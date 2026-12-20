@@ -3,13 +3,15 @@ import type {
   ResourceApplicationService,
   Snapshot,
 } from "./resourceApplication.js";
-import { CommandFeedbackContext } from "./ActionDialog.js";
+import { CommandFeedbackContext, GuidedDialogContext } from "./ActionDialog.js";
 import { ResourceBudgetAlerts } from "./ResourceBudgetAlerts.js";
 import { ResourceObserver } from "./ResourceObserver.js";
 import type { ObservationReadingSession } from "./ResourceObserver.js";
 import { ResourceManagement } from "./ResourceManagement.js";
 import type { ResourceCommand, ManagementPage } from "./ResourceManagement.js";
 import { ModelResponseCheck } from "./ResourceRecovery.js";
+import { ResourcePreparation } from "./ResourcePreparation.js";
+import type { PreparationAction } from "./ResourcePreparation.js";
 import { ResourceCommandGate } from "./resourceCommandGate.js";
 
 export function resourceErrorMessage(error: unknown): string {
@@ -112,7 +114,26 @@ export function ResourceApp({
   service: ResourceApplicationService;
 }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [page, setPage] = useState<"observe" | ManagementPage | "recovery">();
+  const [page, setPage] = useState<
+    "observe" | ManagementPage | "recovery" | "preparation"
+  >();
+  const [guideTarget, setGuideTarget] = useState<string>();
+  const guidance = useRef<string | undefined>(undefined);
+  const navigate = useCallback(
+    (destination: NonNullable<typeof page>, target?: string) => {
+      guidance.current = target;
+      setGuideTarget(target);
+      setPage(destination);
+    },
+    [],
+  );
+  const returnToPreparation = useCallback(
+    () => navigate("preparation"),
+    [navigate],
+  );
+  function prepareAction(action: PreparationAction) {
+    navigate(action.page, action.target);
+  }
   const [busy, setBusy] = useState(false);
   const [pollError, setPollError] = useState("");
   const [feedback, setFeedback] = useState({
@@ -121,6 +142,8 @@ export function ResourceApp({
     notice: "",
     expires: false,
   });
+  const awaitingRefresh = useRef<(() => void) | null>(null);
+  const [snapshotPending, setSnapshotPending] = useState(false);
   const snapshotReceivedAt = useRef(0);
   const observationReading = useRef<ObservationReadingSession>({
     reading: null,
@@ -151,10 +174,10 @@ export function ResourceApp({
   useEffect(
     () =>
       service.onObservationStopOpened?.(() => {
-        setPage("observe");
+        navigate("observe");
         void refresh().catch(() => {});
       }),
-    [service, refresh],
+    [service, refresh, navigate],
   );
   useEffect(() => {
     alive.current = true;
@@ -164,6 +187,7 @@ export function ResourceApp({
       if (
         !gate.current.busy &&
         !stopFlight.current &&
+        !awaitingRefresh.current &&
         document.visibilityState !== "hidden"
       ) {
         try {
@@ -202,53 +226,101 @@ export function ResourceApp({
     }, 4000);
     return () => clearTimeout(timer);
   }, [feedback]);
+  const reportFailure = useCallback((error: string) => {
+    if (alive.current)
+      setFeedback((previous) => ({
+        version: previous.version + 1,
+        error,
+        notice: "",
+        expires: false,
+      }));
+  }, []);
+  const retrySnapshot = useCallback(async () => {
+    const complete = awaitingRefresh.current;
+    if (!complete || gate.current.busy || stopFlight.current) return;
+    setBusy(true);
+    try {
+      const outcome = await gate.current.run(
+        () => fetching.current ?? Promise.resolve(),
+        () => Promise.resolve(),
+        refresh,
+      );
+      if (outcome === "completed" && alive.current) {
+        awaitingRefresh.current = null;
+        setSnapshotPending(false);
+        complete();
+      }
+    } catch {
+      reportFailure(
+        "状態を確認できませんでした。操作は再実行せず、状態の読み込みをやり直してください。",
+      );
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  }, [refresh, reportFailure]);
   const command: ResourceCommand = useCallback(
-    async (work, notice, failureContext) => {
-      if (gate.current.busy || stopFlight.current) return false;
+    async (work, notice, failureContext, completesGuide = true) => {
+      if (gate.current.busy || stopFlight.current || awaitingRefresh.current)
+        return false;
+      const target = guidance.current;
+      let refreshing = false;
+      const complete = (interrupted = false) => {
+        if (!alive.current) return;
+        const message = interrupted
+          ? "停止を要求しました。確定済みの結果と保留は維持しています。"
+          : typeof notice === "function"
+            ? notice()
+            : notice;
+        if (
+          !interrupted &&
+          target &&
+          target === guidance.current &&
+          completesGuide
+        )
+          returnToPreparation();
+        setFeedback((previous) => ({
+          version: previous.version + 1,
+          error: "",
+          expires: !interrupted,
+          notice: message,
+        }));
+      };
       setBusy(true);
       try {
-        // Finish an older read before work, then fetch the saved result once.
-        // A failed command is never automatically repeated.
+        // Wait out older reads. After a successful command, only the read can be retried.
         const outcome = await gate.current.run(
           () => fetching.current ?? Promise.resolve(),
           work,
-          refresh,
+          () => {
+            refreshing = true;
+            return refresh();
+          },
         );
         if (outcome === "busy") return false;
-        if (alive.current) {
-          const message =
-            outcome === "interrupted"
-              ? "停止を要求しました。確定済みの結果と保留は維持しています。"
-              : typeof notice === "function"
-                ? notice()
-                : notice;
-          setFeedback((previous) => ({
-            version: previous.version + 1,
-            error: "",
-            expires: outcome !== "interrupted",
-            notice: message,
-          }));
-        }
-        return true;
+        complete(outcome === "interrupted");
+        return outcome === "completed";
       } catch (error) {
-        if (alive.current)
-          setFeedback((previous) => ({
-            version: previous.version + 1,
-            error:
-              typeof failureContext === "function"
-                ? failureContext(error)
-                : failureContext
-                  ? `${failureContext} ${resourceErrorMessage(error)}`
-                  : resourceErrorMessage(error),
-            notice: "",
-            expires: false,
-          }));
+        if (refreshing && alive.current) {
+          awaitingRefresh.current = complete;
+          setSnapshotPending(true);
+          reportFailure(
+            "操作は受け付けました。最新の状態を読み込めませんでした。状態を更新して続けてください。",
+          );
+        } else {
+          reportFailure(
+            typeof failureContext === "function"
+              ? failureContext(error)
+              : failureContext
+                ? `${failureContext} ${resourceErrorMessage(error)}`
+                : resourceErrorMessage(error),
+          );
+        }
         return false;
       } finally {
         if (alive.current) setBusy(false);
       }
     },
-    [refresh],
+    [refresh, reportFailure, returnToPreparation],
   );
   const interrupt = useCallback(async () => {
     if (stopFlight.current) return false;
@@ -301,159 +373,210 @@ export function ResourceApp({
         aria-current={activePage === id ? "page" : undefined}
         disabled={unavailable}
         aria-describedby={unavailable ? "observe-unavailable" : undefined}
-        onClick={() => setPage(id)}
+        onClick={() => navigate(id)}
       >
         {label}
       </button>
     );
   }
+  const preparation = snapshot && (
+    <ResourcePreparation
+      snapshot={snapshot}
+      busy={busy || interrupting || snapshotPending || !!pollError}
+      onAction={prepareAction}
+      focusHeading={page === "preparation"}
+    />
+  );
   return (
-    <CommandFeedbackContext.Provider
-      value={{ ...feedback, busy: busy || interrupting, interrupt }}
+    <GuidedDialogContext.Provider
+      value={
+        guideTarget
+          ? { target: guideTarget, onReturn: returnToPreparation }
+          : null
+      }
     >
-      <div className={management ? "layout" : "layout observing"}>
-        {!snapshot?.catalog.world && (
-          <header>
-            <h1>Mederium</h1>
-            <p>壁になって推しを愛でる。</p>
-            {snapshot && <small>{snapshot.appVersion}</small>}
-          </header>
-        )}
-        <nav className="primary-navigation" aria-label="画面の切り替え">
-          <div className="nav-group">
-            {tab("observe", "観察")}
-            {tab("garden", "箱庭")}
-            {tab("residents", "住人")}
-          </div>
-          {scopeWorld ? (
-            <span className="nav-scope world-scope">
-              <small>世界</small> {scopeWorld.name}
-            </span>
-          ) : snapshot?.catalog.world ? (
-            <span className="nav-scope" aria-hidden="true">
-              &nbsp;
-            </span>
-          ) : null}
-          <div className="nav-group nav-admin">
-            {tab("usage", "利用量")}
-            {tab("settings", "設定")}
-          </div>
-        </nav>
-        {snapshot && !snapshot.catalog.world && (
-          <small id="observe-unavailable">世界を登録すると観察できます。</small>
-        )}
-        <main aria-busy={busy || interrupting || !snapshot}>
-          {management && (busy || interrupting || snapshot?.busy) && (
-            <button disabled={interrupting} onClick={() => void interrupt()}>
-              処理を中断して会話を停止
-            </button>
+      <CommandFeedbackContext.Provider
+        value={{
+          ...feedback,
+          busy: busy || interrupting,
+          interrupt,
+          retrySnapshot: snapshotPending ? retrySnapshot : undefined,
+        }}
+      >
+        <div className={management ? "layout" : "layout observing"}>
+          {!snapshot?.catalog.world && (
+            <header>
+              <h1>Mederium</h1>
+              <p>壁になって推しを愛でる。</p>
+              {snapshot && <small>{snapshot.appVersion}</small>}
+            </header>
           )}
-          {pollError && pollError !== feedback.error && (
-            <p role="alert" className="error">
-              {pollError}
-            </p>
+          <nav className="primary-navigation" aria-label="画面の切り替え">
+            <div className="nav-group">
+              {tab("observe", "観察")}
+              {tab("garden", "箱庭")}
+              {tab("residents", "住人")}
+            </div>
+            {scopeWorld ? (
+              <span className="nav-scope world-scope">
+                <small>世界</small> {scopeWorld.name}
+              </span>
+            ) : snapshot?.catalog.world ? (
+              <span className="nav-scope" aria-hidden="true">
+                &nbsp;
+              </span>
+            ) : null}
+            <div className="nav-group nav-admin">
+              {tab("usage", "利用量")}
+              {tab("settings", "設定")}
+            </div>
+          </nav>
+          {snapshot && !snapshot.catalog.world && (
+            <small id="observe-unavailable">
+              世界を登録すると観察できます。
+            </small>
           )}
-          {feedback.error && (
-            <p role="alert" className="error command-error">
-              {feedback.error}
-            </p>
-          )}
-          {management &&
-            snapshot?.lastError &&
-            resourceErrorMessage(snapshot.lastError) !== feedback.error && (
+          <main aria-busy={busy || interrupting || !snapshot}>
+            {management && (busy || interrupting || snapshot?.busy) && (
+              <button disabled={interrupting} onClick={() => void interrupt()}>
+                処理を中断して会話を停止
+              </button>
+            )}
+            {pollError && pollError !== feedback.error && (
               <p role="alert" className="error">
-                {resourceErrorMessage(snapshot.lastError)}
+                {pollError}
               </p>
             )}
-          {feedback.notice && (
-            <p role="status" className="notice">
-              {feedback.notice}
-            </p>
-          )}
-          {snapshot && (
-            <ResourceBudgetAlerts
-              alerts={snapshot.settings.budgetAlerts}
-              busy={busy || interrupting}
-              onSettings={() => setPage("usage")}
-              onDismiss={(alert) => {
-                void command(
-                  () =>
-                    service.dismissBudgetAlert(
-                      alert.worldId,
-                      alert.periodId,
-                      alert.alertRevision,
-                    ),
-                  "残量の通知を確認済みにしました。",
-                );
-              }}
-            />
-          )}
-          {!snapshot ? (
-            <p>箱庭を読み込んでいます…</p>
-          ) : management ? (
-            <ResourceManagement
-              openRecovery={page === "recovery"}
-              page={activePage}
-              onNavigate={setPage}
-              snapshot={snapshot}
-              service={service}
-              busy={busy || interrupting}
-              command={command}
-            />
-          ) : (
-            <ResourceObserver
-              snapshot={snapshot}
-              timingObservedAt={pollError ? null : snapshotReceivedAt.current}
-              readingSession={observationReading}
-              busy={busy || interrupting}
-              stopping={interrupting}
-              onStop={interrupt}
-              onManage={() => setPage("garden")}
-              onBudget={() => setPage("usage")}
-              onRecovery={() => setPage("recovery")}
-              onConnectionSettings={() => setPage("settings")}
-              stopMessage={
-                snapshot.lastError
-                  ? resourceErrorMessage(snapshot.lastError)
-                  : undefined
-              }
-              renderResponseCheck={(profile) => (
-                <ModelResponseCheck
-                  profile={profile}
-                  snapshot={snapshot}
-                  busy={busy || interrupting || snapshot.busy}
-                  service={service}
-                  command={command}
-                  buttonLabel="モデルの応答確認へ"
-                />
+            {feedback.error && (
+              <p role="alert" className="error command-error">
+                {feedback.error}
+              </p>
+            )}
+            {management &&
+              snapshot?.lastError &&
+              resourceErrorMessage(snapshot.lastError) !== feedback.error && (
+                <p role="alert" className="error">
+                  {resourceErrorMessage(snapshot.lastError)}
+                </p>
               )}
-              onCare={() => {
-                const world = snapshot.catalog.world;
-                return world
-                  ? command(
-                      () => service.care(world.id),
-                      "お手入れを受け付けました。",
-                    )
-                  : Promise.resolve(false);
-              }}
-              onControl={(action) =>
-                command(
-                  () => service.control(action),
-                  action === "Start"
-                    ? "会話の開始を受け付けました。"
-                    : "会話の操作を受け付けました。",
-                )
-              }
-              onTheme={(text) =>
-                command(
-                  () => service.introduceTheme(text),
-                  "話題の種を受け付けました。住人には次の会話から届きます。",
-                )
-              }
-            />
-          )}
-        </main>
-      </div>
-    </CommandFeedbackContext.Provider>
+            {feedback.notice && (
+              <p role="status" className="notice">
+                {feedback.notice}
+              </p>
+            )}
+            {snapshot && (
+              <ResourceBudgetAlerts
+                alerts={snapshot.settings.budgetAlerts}
+                busy={busy || interrupting}
+                onSettings={() => setPage("usage")}
+                onDismiss={(alert) => {
+                  void command(
+                    () =>
+                      service.dismissBudgetAlert(
+                        alert.worldId,
+                        alert.periodId,
+                        alert.alertRevision,
+                      ),
+                    "残量の通知を確認済みにしました。",
+                  );
+                }}
+              />
+            )}
+            {snapshotPending && (
+              <button
+                type="button"
+                disabled={busy || interrupting}
+                onClick={() => void retrySnapshot()}
+              >
+                状態を読み込み直す
+              </button>
+            )}
+            {guideTarget && (
+              <button
+                type="button"
+                disabled={busy || interrupting}
+                onClick={returnToPreparation}
+              >
+                準備に戻る
+              </button>
+            )}
+            {!snapshot ? (
+              <p>箱庭を読み込んでいます…</p>
+            ) : page === "preparation" ? (
+              preparation
+            ) : management ? (
+              <ResourceManagement
+                openRecovery={page === "recovery"}
+                page={activePage === "preparation" ? "garden" : activePage}
+                onNavigate={navigate}
+                guideTarget={guideTarget}
+                preparation={
+                  !snapshot.editingCatalog.world && !guideTarget
+                    ? preparation
+                    : undefined
+                }
+                onPreparation={returnToPreparation}
+                snapshot={snapshot}
+                service={service}
+                busy={busy || interrupting}
+                command={command}
+              />
+            ) : (
+              <ResourceObserver
+                snapshot={snapshot}
+                timingObservedAt={pollError ? null : snapshotReceivedAt.current}
+                readingSession={observationReading}
+                busy={busy || interrupting}
+                stopping={interrupting}
+                onStop={interrupt}
+                onManage={() => navigate("garden")}
+                onPreparation={returnToPreparation}
+                onBudget={() => navigate("usage")}
+                onRecovery={() => navigate("recovery")}
+                onConnectionSettings={() => navigate("settings")}
+                stopMessage={
+                  snapshot.lastError
+                    ? resourceErrorMessage(snapshot.lastError)
+                    : undefined
+                }
+                renderResponseCheck={(profile) => (
+                  <ModelResponseCheck
+                    profile={profile}
+                    snapshot={snapshot}
+                    busy={busy || interrupting || snapshot.busy}
+                    service={service}
+                    command={command}
+                    buttonLabel="モデルの応答確認へ"
+                  />
+                )}
+                onCare={() => {
+                  const world = snapshot.catalog.world;
+                  return world
+                    ? command(
+                        () => service.care(world.id),
+                        "お手入れを受け付けました。",
+                      )
+                    : Promise.resolve(false);
+                }}
+                onControl={(action) =>
+                  command(
+                    () => service.control(action),
+                    action === "Start"
+                      ? "会話の開始を受け付けました。"
+                      : "会話の操作を受け付けました。",
+                  )
+                }
+                onTheme={(text) =>
+                  command(
+                    () => service.introduceTheme(text),
+                    "話題の種を受け付けました。住人には次の会話から届きます。",
+                  )
+                }
+              />
+            )}
+          </main>
+        </div>
+      </CommandFeedbackContext.Provider>
+    </GuidedDialogContext.Provider>
   );
 }

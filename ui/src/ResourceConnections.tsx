@@ -12,6 +12,7 @@ import type {
   TokenModelSetting,
 } from "./resourceApplication.js";
 import { ActionDialog } from "./ActionDialog.js";
+import { modelPreparation } from "./ResourcePreparation.js";
 import { ModelResponseCheck } from "./ResourceRecovery.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
 type Props = {
@@ -420,6 +421,7 @@ function ConnectionCard({
           </p>
           <ActionDialog
             title="APIキーを登録"
+            guideTarget={`RegisterCredential:${connection.id}`}
             busy={busy}
             disabled={!snapshot.credentialStorageEnabled || !connectionApplied}
           >
@@ -493,6 +495,7 @@ function ConnectionCard({
       )}
       <ActionDialog
         title="送信先を承認"
+        guideTarget={`ApproveRoute:${connection.id}`}
         closeOnSuccess={false}
         busy={busy}
         disabled={!snapshot.realInferenceEnabled || !connectionApplied}
@@ -521,6 +524,7 @@ function ConnectionCard({
               },
               "承認前に表示された送信先を確認してください。",
               routeFailure,
+              false,
             )
           }
         >
@@ -596,7 +600,11 @@ function ConnectionCard({
       >
         モデル一覧を取得
       </button>
-      <ActionDialog title="モデルを登録" busy={busy}>
+      <ActionDialog
+        title="モデルを登録"
+        guideTarget={`profile:${connection.id}`}
+        busy={busy}
+      >
         <ProfileEditor
           connection={connection}
           models={models}
@@ -629,6 +637,7 @@ function ConnectionCard({
         return (
           <section key={`${profile.id}:${profile.revision}`}>
             <h5>{profile.modelId}</h5>
+            <p>登録済み。{modelPreparation(snapshot, profile.id)?.detail}</p>
             {connectionApplied && applied && (
               <ModelResponseCheck
                 profile={profile}
@@ -637,6 +646,7 @@ function ConnectionCard({
                 busy={busy}
                 command={command}
                 buttonLabel="モデルの応答を確認"
+                guideTarget={`CheckResponse:${profile.id}`}
               />
             )}
             <ActionDialog title="モデル情報を編集" busy={busy}>
@@ -655,6 +665,7 @@ function ConnectionCard({
             </ActionDialog>
             <ActionDialog
               title="API形式とモデル情報を確認"
+              guideTarget={`ModelContract:${profile.id}`}
               busy={busy}
               disabled={!connectionApplied || !applied}
             >
@@ -1013,7 +1024,7 @@ export function ResourceConnections(props: Props) {
         外部送信にはAPI利用料金がかかる場合があります。料金や料金上限は接続先で管理してください。外部送信には接続経路の承認が必要です。
       </p>
 
-      <ActionDialog title="接続先を追加" busy={busy}>
+      <ActionDialog title="接続先を追加" guideTarget="connection" busy={busy}>
         <ConnectionEditor
           busy={busy}
           save={(value) =>
@@ -1039,6 +1050,7 @@ export function ResourceConnections(props: Props) {
       {!snapshot.settings.nativeMode && (
         <ActionDialog
           title="外部送信を有効にする"
+          guideTarget="EnableSending"
           busy={busy}
           disabled={!snapshot.realInferenceEnabled}
         >

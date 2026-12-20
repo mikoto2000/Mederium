@@ -322,6 +322,102 @@
           },
         ];
       }
+      if (
+        ["onboarding", "onboarding-read-error", "onboarding-ready"].includes(
+          scene,
+        )
+      ) {
+        Object.assign(catalog, {
+          world: null,
+          place: null,
+          agents: [],
+          profiles: [],
+          connections: [],
+        });
+        snapshot.editingCatalog = catalog;
+        snapshot.settings.worldTokens = null;
+        snapshot.settings.nativeMode = false;
+        snapshot.memberships = [];
+        snapshot.editingMemberships = [];
+        snapshot.residents = [];
+        snapshot.startPreparation = [
+          "ConnectionMissing",
+          "ModelMissing",
+          "BudgetMissing",
+          "ParticipantMissing",
+          "SendingDisabled",
+        ];
+      }
+      if (scene === "onboarding-ready") {
+        const connection = {
+          id: "ready-connection",
+          revision: 1,
+          name: "既存の接続先",
+          url: "https://fixture.invalid/v1",
+          authMode: "none",
+        };
+        catalog.connections = [connection];
+        catalog.profiles = [
+          {
+            id: "ready-profile",
+            revision: 1,
+            connectionId: connection.id,
+            modelId: "登録済みモデル",
+          },
+        ];
+        snapshot.modelPreparation = [
+          { profileId: "ready-profile", status: "Ready" },
+        ];
+        snapshot.settings.nativeMode = true;
+        snapshot.startPreparation = ["BudgetMissing", "ParticipantMissing"];
+      }
+      if (scene === "onboarding-models") {
+        catalog.connections = ["西の接続先", "東の接続先"].map(
+          (name, index) => ({
+            id: `fixture-connection-${index}`,
+            revision: 1,
+            name,
+            url: "https://fixture.invalid/v1",
+            authMode: "none",
+          }),
+        );
+        catalog.profiles = catalog.connections.map((connection, index) => ({
+          id: `fixture-profile-${index}`,
+          revision: 1,
+          connectionId: connection.id,
+          modelId: "同名モデル",
+        }));
+        agent.modelProfileId = catalog.profiles[0].id;
+        const unready = {
+          ...agent,
+          id: "fixture-unready",
+          name: "モデル未割当の住人",
+          modelProfileId: null,
+        };
+        catalog.agents.push(unready);
+        snapshot.memberships.push({
+          agentId: unready.id,
+          present: true,
+          revision: 1,
+        });
+        snapshot.residents.push({
+          id: unready.id,
+          assessmentState: "Pending",
+          canAssess: true,
+          gauge: { ratio: null, label: "準備待ち" },
+        });
+        snapshot.setupResidents = [
+          { agentId: unready.id, status: "ResidentModelMissing" },
+        ];
+        snapshot.modelPreparation = [
+          { profileId: catalog.profiles[0].id, status: "Ready" },
+          { profileId: catalog.profiles[1].id, status: "CheckResponse" },
+        ];
+        snapshot.settings.nativeMode = true;
+        snapshot.lifecycle = "Stopped";
+        snapshot.observationPreparation = "Ready";
+      }
+      let failSnapshot = false;
       const calls = [],
         errors = [];
       let probeProfileId, probeReviewId;
@@ -329,8 +425,28 @@
         if (!ok) errors.push(message);
       };
       const nativeCall = async (command, args) => {
-        if (command === "snapshot") return structuredClone(snapshot);
+        if (command === "snapshot") {
+          if (failSnapshot) {
+            failSnapshot = false;
+            throw "Storage";
+          }
+          return structuredClone(snapshot);
+        }
         calls.push({ command, args });
+        if (
+          ["onboarding", "onboarding-read-error"].includes(scene) &&
+          command === "apply_change"
+        ) {
+          if (args.value.kind === "Connection") {
+            if (args.value.value.name === "Conflict") throw "Conflict";
+            catalog.connections.push({ ...args.value.value, revision: 1 });
+            failSnapshot = scene === "onboarding-read-error";
+            snapshot.startPreparation = snapshot.startPreparation.filter(
+              (reason) => reason !== "ConnectionMissing",
+            );
+            return;
+          }
+        }
         if (scene === "recovery") {
           if (command === "review_connection_probe") {
             check(
@@ -806,7 +922,10 @@
             .join("|") === "観察|箱庭|住人|利用量|設定",
           "the five destinations are reachable in the agreed order",
         );
-        if (scene === "navigation") {
+        if (scene.startsWith("onboarding")) {
+          window.onboardingCalls = calls;
+          window.onboardingSnapshot = snapshot;
+        } else if (scene === "navigation") {
           observed = { viewport: [innerWidth, innerHeight] };
           await document.fonts.ready;
           await wait(
@@ -956,7 +1075,7 @@
             calls.length === 0,
             "empty world does not start setup or inference automatically",
           );
-          button("サンプルを確認").click();
+          document.querySelector("#world-registration button").click();
           await wait(() => document.querySelector(".sample-review"));
           check(
             commandCount("sample_definitions") === 1 &&
@@ -997,10 +1116,11 @@
             "edited draft definitions are submitted in one batch",
           );
           check(
-            !!button("接続先とモデルを設定する"),
-            "connection setup is directly available after sample registration",
+            !!button("観察をはじめる準備"),
+            "preparation can be opened again after sample registration",
           );
-          button("接続先とモデルを設定する").click();
+          button("観察をはじめる準備").click();
+          await wait(() => button("接続先を追加"));
           check(
             commandCount("list_connection_models") === 0,
             "opening setup is local",
@@ -1808,8 +1928,8 @@
             "all native preparation reasons are visible",
           );
           button("箱庭の準備へ").click();
-          await wait(() => button("接続先とモデルを設定する"));
-          button("接続先とモデルを設定する").click();
+          await wait(() => button("観察をはじめる準備"));
+          await visit("設定");
           check(
             commandCount("list_connection_models") === 0,
             "metadata is opt-in",
