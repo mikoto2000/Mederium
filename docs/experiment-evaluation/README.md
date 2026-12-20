@@ -41,7 +41,7 @@ Get-FileHash target/debug/mederium-experiment-dev.exe -Algorithm SHA256
 
 ## 合成の正規チェックポイントを復元する
 
-準備済みの worker、対応表、作成済みの空の非公開検証フォルダの絶対パスを先に変数 `$worker`、`$record`、`$trialDir` に設定します。次の手順は既存の素材から収集指定のない固定 Fake 計画を作ります。
+PowerShell 7 で、準備済みの worker、対応表、作成済みの空の非公開検証フォルダの絶対パスを先に変数 `$worker`、`$record`、`$trialDir` に設定します。次の手順は既存の素材から収集指定のない固定 Fake 計画を作ります。
 
 ```powershell
 $plan = Get-Content scripts/experiment_harness/examples/fake-600.json -Raw | ConvertFrom-Json -AsHashtable
@@ -73,11 +73,12 @@ fork の順序は worker 対応表・実体、元 journal の計画・操作・r
 
 ## 採点・成果物の来歴
 
-固定採点器・テスト・素材の7ファイルは [採点索引](../../scripts/evaluation/scoring/index.json) に記録します。出所は [固定研究ツリー](https://github.com/mikoto2000/Mederium/tree/6faa2e7a27e4778f009d0f3d29f7ab1cfab3860f/verification/memory-comparison-phase3e3b) です。旧実験手順と判断は固定 SHA と現行の [研究文書](../../verification/memory-comparison-phase3e3b/README.md) から参照します。採点が比較するのは同じチェックポイントの両方にある評定です。点数、対応件数、欠測 ID、対応0件の null、重複・不正点の拒否は固定版のままです。
+固定採点器・テスト・素材の7ファイルは [採点索引](../../scripts/evaluation/scoring/index.json) に記録します。出所は [固定研究ツリー](https://github.com/mikoto2000/Mederium/tree/6faa2e7a27e4778f009d0f3d29f7ab1cfab3860f/verification/memory-comparison-phase3e3b) です。旧実験手順と判断は固定 SHA と現行の [研究文書](../../verification/memory-comparison-phase3e3b/README.md) から参照します。採点が比較するのは同じチェックポイントの両方にある評定です。点数、対応件数、欠測 ID、対応0件の null、重複・不正点の拒否は固定版のままです。`ratings.json` はレビュー済みの合成評定だけを含め、`baseline` と `candidate` の下にチェックポイント文字列ごとの `{"id": "...", "score": 0.5}` 配列を置きます。
 
 ```powershell
 python -B -m scripts.evaluation.scoring
-python -B -m scripts.evaluation.scoring <isolated-synthetic-ratings.json>
+$ratings = Join-Path $trialDir 'ratings.json'
+python -B -m scripts.evaluation.scoring $ratings
 python -B -m unittest discover -s scripts/evaluation/scoring/memory-comparison-phase3e3b -p test_score.py
 ```
 
