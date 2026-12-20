@@ -2,7 +2,7 @@
 
 import hashlib
 import sqlite3
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 
 from scripts.experiment_harness.artifacts import check, checkpoint
 from scripts.experiment_harness.core import HarnessError, Journal, canonical, identifier, read_json, validate
@@ -86,6 +86,7 @@ def verify_native_source(source, root, receipt, manifest, pins):
 
 
 def preflight(source, candidate, phase, worker, pins):
+    source.check_plan_record(pins, required=True)
     plan = validate(source.plan)
     check(plan.digest == source.plan_digest, "DefinitionDigestMismatch")
     validate_mederium(plan.value)
@@ -137,7 +138,9 @@ def preflight(source, candidate, phase, worker, pins):
 
 @contextmanager
 def restore_child(destination, plan, lineage, worker):
-    with Journal.create(destination, plan, lineage=lineage) as journal, journal.owner():
+    with Journal.create(destination, plan, lineage=lineage, managed=True) as journal, ExitStack() as resources:
+        journal.check_plan_record(resources, required=True)
+        resources.enter_context(journal.owner())
         journal.save(state="Paused", phase=lineage["phase"],
                      progress=lineage["checkpoint"]["completedTurns"])
         with Mederium(journal, worker) as adapter:

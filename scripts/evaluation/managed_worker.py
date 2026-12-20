@@ -4,8 +4,9 @@ import hashlib
 import os
 import re
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import BinaryIO
 
 from scripts.experiment_harness.artifacts import check
 from scripts.experiment_harness.core import HarnessError, read_json
@@ -26,14 +27,19 @@ class Worker:
     build: str
     product_version: str
     schema: int
+    _pin: BinaryIO | None = field(default=None, repr=False)
+
+    def launch_path(self):
+        check(self._pin is not None and not self._pin.closed, "WorkerRecordRequired")
+        return self.path
 
 
 @contextmanager
 def verified_worker(binary, record):
     # The operator supplies a maintainer-controlled record independently from
     # the candidate executable. A digest is an identity check, not a signature.
-    check(os.name == "nt", "UnsupportedPlatform")
     check(record is not None, "WorkerRecordRequired")
+    check(os.name == "nt", "UnsupportedPlatform")
     path = Path(binary)
     check(path.is_absolute() and path.name.lower() == NAME, "WorkerBinaryInvalid")
     try:
@@ -57,4 +63,4 @@ def verified_worker(binary, record):
         except OSError:
             raise HarnessError("WorkerBinaryInvalid") from None
         check(fingerprint == value["binarySha256"], "WorkerBinaryDigestMismatch")
-        yield Worker(path, value["compatibleBuild"], value["productVersion"], value["schema"])
+        yield Worker(path, value["compatibleBuild"], value["productVersion"], value["schema"], stream)

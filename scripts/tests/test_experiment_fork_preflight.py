@@ -21,14 +21,73 @@ FIXTURE = Path("scripts/experiment_harness/examples/fake-600.json")
 
 
 class ForkPreflightTests(unittest.TestCase):
+    def test_managed_trial_requires_record_at_every_worker_command(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            parent = root / "parent.sqlite"
+            execute(parse_args(["init", str(FIXTURE), str(parent)]), managed=True)
+            before = {p.name: p.read_bytes() for p in root.iterdir()}
+            worker = str(root / "mederium-experiment-dev.exe")
+            commands = [
+                ["start"], ["resume"], ["prepare"], ["budget-status"],
+                ["credential-revoke", "--profile", str(uuid.uuid4()), "--revision", "0",
+                 "--operation-id", str(uuid.uuid4())],
+                ["monitor-allocation", "--lease", str(uuid.uuid4()), "--inbox", str(root / "inbox"),
+                 "--outbox", str(root / "outbox"), "--through-phase", "1"],
+            ]
+            for command, *options in commands:
+                with (
+                    self.subTest(command=command),
+                    patch("scripts.experiment_harness.__main__.check_worker_contract",
+                          side_effect=HarnessError("StaticQueryReached")) as static,
+                    patch.object(Journal, "owner", side_effect=AssertionError("Owner lock reached")) as owner,
+                ):
+                    args = parse_args([command, str(parent), "--worker", worker, *options])
+                    args.worker_record = None
+                    with self.assertRaisesRegex(HarnessError, "WorkerRecordRequired"):
+                        execute(args)
+                    static.assert_not_called()
+                    owner.assert_not_called()
+            self.assertEqual(before, {p.name: p.read_bytes() for p in root.iterdir()})
+
+    def test_fork_refuses_self_consistent_but_unrecorded_plan(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            parent, child = root / "parent.sqlite", root / "child.sqlite"
+            definition = root / "plan.json"
+            source = read_json(FIXTURE.read_bytes())
+            for phase in source["phases"]:
+                phase["options"].pop("capture")
+            definition.write_text(json.dumps(source), encoding="utf-8")
+            execute(parse_args(["init", str(definition), str(parent)]), managed=True)
+            source["setup"]["definitions"]["world"]["name"] = "Changed synthetic world"
+            source["setup"]["definitionsDigest"] = digest(source["setup"]["definitions"])
+            rewritten = validate(source)
+            with Journal(parent) as journal, journal.db:
+                journal.db.execute("UPDATE run SET definition=?,digest=? WHERE id=1",
+                                   (rewritten.encoded, rewritten.digest))
+            before = {p.name: p.read_bytes() for p in root.iterdir()}
+            worker = Worker(root / "mederium-experiment-dev.exe", "a" * 64, "0.1.0", 52)
+            args = parse_args(["fork", str(parent), str(child), "--phase", "1",
+                               "--worker", str(worker.path)])
+            with (patch("scripts.evaluation.managed_worker.verified_worker",
+                        return_value=nullcontext(worker)),
+                  patch("scripts.experiment_harness.__main__.check_worker_contract") as static,
+                  patch.object(Journal, "owner", side_effect=AssertionError("Owner lock reached")) as owner):
+                with self.assertRaisesRegex(HarnessError, "ManagedPlanMismatch"):
+                    execute(args)
+                static.assert_not_called()
+                owner.assert_not_called()
+            self.assertEqual(before, {p.name: p.read_bytes() for p in root.iterdir()})
+
     def test_capture_rejected_before_static_query_or_child_creation(self):
         plan = validate(read_json(FIXTURE.read_bytes()))
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             parent, child = root / "parent.sqlite", root / "child.sqlite"
-            with Journal.create(parent, plan):
+            with Journal.create(parent, plan, managed=True):
                 pass
-            before = parent.read_bytes()
+            before = {p.name: p.read_bytes() for p in root.iterdir()}
             worker = Worker(root / "mederium-experiment-dev.exe", "a" * 64, "0.1.0", 52)
             args = parse_args(["fork", str(parent), str(child), "--phase", "1",
                                "--worker", str(worker.path)])
@@ -38,16 +97,18 @@ class ForkPreflightTests(unittest.TestCase):
                 with self.assertRaisesRegex(HarnessError, "ForkCaptureUnsupported"):
                     execute(args)
                 static.assert_not_called()
-            self.assertEqual(parent.read_bytes(), before)
-            self.assertEqual(sorted(p.name for p in root.iterdir()), [parent.name])
+            self.assertEqual(before, {p.name: p.read_bytes() for p in root.iterdir()})
 
 
 @unittest.skipUnless(os.name == "nt" and os.environ.get("MEDERIUM_TEST_WORKER")
                      and os.environ.get("MEDERIUM_WORKER_RECORD"), "requires approved Windows worker")
 class WindowsForkTests(unittest.TestCase):
-    def cli(self, *args, code=0, entry="scripts.evaluation"):
+    def cli(self, *args, code=0, entry="scripts.evaluation", use_record=True):
+        environment = dict(os.environ)
+        if not use_record:
+            environment.pop("MEDERIUM_WORKER_RECORD", None)
         result = subprocess.run([sys.executable, "-B", "-m", entry, *map(str, args)],
-                                capture_output=True, timeout=75)
+                                capture_output=True, timeout=75, env=environment)
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         return json.loads(result.stdout)
 
@@ -143,13 +204,24 @@ class WindowsForkTests(unittest.TestCase):
 
             unverifiable = root / "unverifiable.sqlite"
             shutil.copyfile(parent, unverifiable)
+            shutil.copyfile(parent.with_suffix(".sqlite.plan.json"),
+                            unverifiable.with_suffix(".sqlite.plan.json"))
             with Journal(unverifiable) as copy:
                 with copy.db:
                     copy.db.execute("UPDATE operations SET response=NULL WHERE label='0:checkpoint'")
             self.assert_no_start(unverifiable, child, worker, "SourceReceiptMismatch", run.parent)
 
+            missing = root / "missing.sqlite"
+            shutil.copyfile(parent, missing)
+            self.assert_no_start(missing, child, worker, "ManagedPlanRequired", run.parent)
+            legacy = root / "legacy.sqlite"
+            self.cli("init", definition, legacy, entry="scripts.experiment_harness", use_record=False)
+            self.assert_no_start(legacy, child, worker, "ManagedPlanRequired", run.parent)
+
             unsettled = root / "unsettled.sqlite"
             shutil.copyfile(parent, unsettled)
+            shutil.copyfile(parent.with_suffix(".sqlite.plan.json"),
+                            unsettled.with_suffix(".sqlite.plan.json"))
             with sqlite3.connect(unsettled) as db:
                 db.execute("PRAGMA journal_mode=WAL")
             db.close()
@@ -169,6 +241,19 @@ class WindowsForkTests(unittest.TestCase):
             self.assert_no_start(parent, child, worker, "UnsupportedProductDefinitionContract",
                                  run.parent, static=True)
             self.assertEqual(self.cli("fork", parent, child, "--phase", "1", *worker)["progress"], 1)
+            stored = [child, child.with_suffix(".sqlite.plan.json"), child.with_suffix(".sqlite.owner")]
+            child_before = [path.read_bytes() for path in stored]
+            for managed_entry in (True, False):
+                args = parse_args(["resume", str(child), *worker])
+                args.worker_record = None
+                with (patch("scripts.experiment_harness.__main__.check_worker_contract",
+                            side_effect=AssertionError("Static query reached")) as static,
+                      patch.object(Journal, "owner", side_effect=AssertionError("Owner lock reached")) as owner):
+                    with self.assertRaisesRegex(HarnessError, "WorkerRecordRequired"):
+                        execute(args, managed=managed_entry)
+                    static.assert_not_called()
+                    owner.assert_not_called()
+            self.assertEqual(child_before, [path.read_bytes() for path in stored])
             at_two = self.cli("resume", child, "--through-phase", "2", *worker)
             self.assertEqual((at_two["state"], at_two["progress"]), ("Paused", 2))
             done = self.cli("resume", child, *worker, entry="scripts.experiment_harness")

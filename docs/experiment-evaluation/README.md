@@ -5,7 +5,7 @@
 | 入口 | 用途 |
 |---|---|
 | `python -B -m scripts.evaluation` | 管理下の評価実行とレポート |
-| `python -B -m scripts.experiment_harness` | 既存 CLI。従来の非 fork 試行を扱う。worker 対応表を指定した起動は管理下入口と同じ照合を行う。fork には対応表が必要 |
+| `python -B -m scripts.experiment_harness` | 既存 CLI。従来の非管理・非 fork 試行と管理下試行を扱う。管理下試行の worker 起動・fork には対応表が必要 |
 | `python -B -m scripts.evaluation.scoring [ratings.json]` | 固定素材の検証と保存済み合成評定のオフライン採点 |
 | `scripts.experiment_harness.research_worker.open_managed` | B1 の管理下 pipe。静的契約照会後に既存の8操作を使う |
 
@@ -37,7 +37,9 @@ Get-FileHash target/debug/mederium-experiment-dev.exe -Algorithm SHA256
 }
 ```
 
-`--worker` と `--worker-record` には絶対パスを指定します。`MEDERIUM_WORKER_RECORD` でも対応表を指定できます。同じ手順が start、resume、監視、資格情報、B1 の管理下起動に適用されます。バイナリは Windows の共有モードで起動完了まで書込み・置換を拒否し、祖先ディレクトリの置換と reparse point を検査します。対応表への信頼はローカルの保管と確認に基づきます。直接 pipe 起動は worker 側の検査を使います。
+`--worker` と `--worker-record` には絶対パスを指定します。`MEDERIUM_WORKER_RECORD` でも対応表を指定できます。同じ worker 照合手順が start、resume、監視、資格情報、B1 の管理下起動に適用されます。管理下の正規試行は `scripts.evaluation init` または旧 CLI の `init --managed` で作成します。対応表の環境変数を設定した状態での旧 CLI の `init` も管理下になります。作成時に journal v2 と、その隣の `<journal名>.plan.json` に全計画の digest、実験 ID、試行 ID を確定します。管理下 journal は旧 CLI に切り替えても、worker を起動するたびに確定記録と対応表を照合します。確定記録を journal から再発行する手順はありません。欠落・不一致時は元ファイルを保全してください。
+
+従来の journal v1 は対応表の指定・環境変数なしで旧 CLI の非 fork 操作を継続できます。v1 は作成時の確定記録がないため、管理下の起動・fork には新規の管理下試行が必要です。確定記録は journal と同じ非公開の管理領域で保全し、両方を独立に管理します。ローカルに書込み権限を持つ主体が両方を変更できる場合の真正性はこの方式の保証範囲外です。バイナリは Windows の共有モードで起動完了まで書込み・置換を拒否し、祖先ディレクトリの置換と reparse point を検査します。対応表への信頼はローカルの保管と確認に基づきます。直接 pipe 起動は worker 側の検査を使います。
 
 ## 合成の正規チェックポイントを復元する
 
@@ -69,7 +71,7 @@ python -B -m scripts.evaluation report $child
 
 親は停止済み、フェーズ境界で一時停止中、または完了済みで、対象フェーズの確定 receipt が必要です。WAL、残留 journal、処理中の操作がある場合は拒否します。親子の全計画を収集なしとし、既存の `fake-600.json` をそのまま使う場合は非 fork で実行します。承認付き Fake と HTTPS の後続フェーズには、既存の凍結条件に従った子専用の grant と、必要な別割当を使います。親の承認と台帳は切替元の照合に使います。HTTPS は既存フィクスチャのループバックで検証します。
 
-fork の順序は worker 対応表・実体、元 journal の計画・操作・receipt、Native の元 receipt と manifest・状態ファイル、静的契約照会、子 journal・owner lock、既存 Native 復元です。静的契約照会の不一致では子を作成しません。Python は元 journal と元 Native DB を書込み・復旧なしで読み、Native は復元時の検査を行います。Native の初期化 digest とハーネスの全計画 digest は別の値です。Fake の全計画は元 journal、HTTPS の全計画は元 journal とスナップショットの凍結計画で照合します。
+fork の順序は worker 対応表・実体、元 journal の計画と作成時の独立した確定記録、操作・receipt、Native の元 receipt と manifest・状態ファイル、静的契約照会、子 journal・owner lock、既存 Native 復元です。静的契約照会の不一致では子を作成しません。Python は元 journal と元 Native DB を書込み・復旧なしで読み、Native は復元時の検査を行います。Native の初期化 digest とハーネスの全計画 digest は別の値です。Fake と HTTPS の全計画を元 journal と作成時の確定記録で照合し、HTTPS ではスナップショットの凍結計画も照合します。
 
 ## 採点・成果物の来歴
 

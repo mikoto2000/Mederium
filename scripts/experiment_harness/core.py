@@ -146,6 +146,15 @@ class Policy:
         return count < self.threshold
 
 
+def plan_record_path(journal_path):
+    return journal_path.with_suffix(journal_path.suffix + ".plan.json")
+
+
+def plan_record(plan, trial, fingerprint):
+    return canonical({"version": 1, "kind": "managedEvaluationPlan", "trialId": trial,
+                      "experimentId": plan["experimentId"], "definitionDigest": fingerprint})
+
+
 class Journal:
     def __init__(self, path, *, readonly=False):
         self.readonly = readonly
@@ -153,10 +162,12 @@ class Journal:
 
     @classmethod
     @contextmanager
-    def create(cls, path, plan, trial=None, lineage=None):
+    def create(cls, path, plan, trial=None, lineage=None, *, managed=False):
         path = Path(path)
-        if trial is not None:
-            identifier(trial)
+        trial = identifier(trial) if trial is not None else str(uuid.uuid4())
+        record = plan_record_path(path)
+        if os.path.lexists(record):
+            raise HarnessError("PlanRecordExists")
         try:
             with path.open("xb"):
                 pass
@@ -167,7 +178,6 @@ class Journal:
             with closing(sqlite3.connect(path)) as db, db:
                 db.executescript("""
                     PRAGMA application_id=1296386098;
-                    PRAGMA user_version=1;
                     CREATE TABLE run (
                         id INTEGER PRIMARY KEY CHECK(id=1), definition BLOB NOT NULL,
                         digest TEXT NOT NULL, trial TEXT NOT NULL,
@@ -182,8 +192,17 @@ class Journal:
                 snapshot = {"state": "Initialized", "phase": 0, "completedPhases": [],
                             "progress": 0, "revision": 0, "history": [], "anomalies": {},
                             "lineage": lineage, "artifacts": {}, "started": False}
+                db.execute("PRAGMA user_version=2" if managed else "PRAGMA user_version=1")
                 db.execute("INSERT INTO run VALUES(1,?,?,?,?,NULL)",
-                           (plan.encoded, plan.digest, trial or str(uuid.uuid4()), canonical(snapshot)))
+                           (plan.encoded, plan.digest, trial, canonical(snapshot)))
+                if managed:
+                    try:
+                        with record.open("xb") as stream:
+                            stream.write(plan_record(plan.value, trial, plan.digest))
+                            stream.flush()
+                            os.fsync(stream.fileno())
+                    except FileExistsError:
+                        raise HarnessError("PlanRecordExists") from None
             with journal:
                 yield journal
         except sqlite3.Error:
@@ -201,9 +220,11 @@ class Journal:
             else:
                 self.db = sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True)
                 self.db.execute("PRAGMA synchronous=FULL")
-            if (self.db.execute("PRAGMA application_id").fetchone()[0],
-                    self.db.execute("PRAGMA user_version").fetchone()[0]) != (1296386098, 1):
+            application = self.db.execute("PRAGMA application_id").fetchone()[0]
+            version = self.db.execute("PRAGMA user_version").fetchone()[0]
+            if application != 1296386098 or version not in (1, 2):
                 raise HarnessError("UnsupportedJournal")
+            self.managed = version == 2
             raw, self.plan_digest, self.trial = self.db.execute(
                 "SELECT definition,digest,trial FROM run WHERE id=1").fetchone()
             if hashlib.sha256(raw if isinstance(raw, bytes) else raw.encode()).hexdigest() != self.plan_digest:
@@ -225,6 +246,26 @@ class Journal:
             self.read_pins.close()
         else:
             self.db.close()
+
+    def check_plan_record(self, pins, *, required=False):
+        from .file_pin import pin_file
+
+        path = plan_record_path(self.path)
+        if not self.managed:
+            if os.path.lexists(path):
+                raise HarnessError("ManagedPlanMismatch")
+            if required:
+                raise HarnessError("ManagedPlanRequired")
+            return
+        try:
+            stream = pins.enter_context(pin_file(path))
+            saved = stream.read(1025)
+        except FileNotFoundError:
+            raise HarnessError("ManagedPlanRequired") from None
+        except OSError:
+            raise HarnessError("ManagedPlanUnavailable") from None
+        if saved != plan_record(self.plan, self.trial, self.plan_digest):
+            raise HarnessError("ManagedPlanMismatch")
 
     def snapshot(self):
         return read_json(self.db.execute("SELECT snapshot FROM run WHERE id=1").fetchone()[0])

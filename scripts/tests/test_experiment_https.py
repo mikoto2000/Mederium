@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 import uuid
+from contextlib import nullcontext
 from pathlib import Path
 
 from scripts.experiment_harness.core import HarnessError, digest
@@ -55,6 +56,12 @@ class HttpsPlanTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("MEDERIUM_TEST_WORKER"), "set MEDERIUM_TEST_WORKER")
 class HttpsWorkerTests(unittest.TestCase):
+    def checked_worker(self, path):
+        from scripts.evaluation.managed_worker import verified_worker
+
+        record = os.environ.get("MEDERIUM_WORKER_RECORD")
+        return verified_worker(path, record) if record else nullcontext(path)
+
     def cli(self, *args, input_bytes=None, success=True):
         run = subprocess.run([sys.executable, "-B", "-m", "scripts.experiment_harness", *map(str,args)],
                              input=input_bytes, capture_output=True, timeout=60)
@@ -141,7 +148,8 @@ class HttpsWorkerTests(unittest.TestCase):
             (("grant", "phase"), terms["grant"]["phase"] + 1),
             (("grant", "maxWireBytes"), terms["grant"]["maxWireBytes"] - 1),
         )
-        with Journal(journal) as run, run.owner(), Mederium(run, worker) as adapter:
+        with (self.checked_worker(worker) as checked, Journal(journal) as run,
+              run.owner(), Mederium(run, checked) as adapter):
             with self.assertRaisesRegex(HarnessError, "ApprovalMismatch"):
                 adapter.ask("authorizeHttps", legacy)
             for path, value in changes:
@@ -165,7 +173,8 @@ class HttpsWorkerTests(unittest.TestCase):
             adapter.pipe.send(changed)
             with self.assertRaisesRegex(HarnessError, "ApprovalMismatch"):
                 adapter._completed(adapter._receipt())
-        with Journal(journal) as run, run.owner(), Mederium(run, worker) as adapter:
+        with (self.checked_worker(worker) as checked, Journal(journal) as run,
+              run.owner(), Mederium(run, checked) as adapter):
             adapter.pipe.send(request)
             self.assertEqual(adapter._completed(adapter._receipt())["result"], approved["result"])
             self.assertEqual(adapter.status()["completedTurns"], 0)
@@ -420,6 +429,8 @@ raise SystemExit(main())
         self.assertEqual(child_result["budget"]["spent"],{"tokens":40,"cost":11,"requests":1})
         self.assertEqual(len(fixtures[1][2]),2)
         self.assertEqual(self.cli("budget-status", *target)["totals"]["spent"], result["budget"]["spent"])
+        print("PASS managed HTTPS child: profile credential empty after restore, one child-only settlement, parent totals unchanged",
+              flush=True)
 
     def test_missing_socket_usage_keeps_full_hold_after_reopen(self):
         self.check_usage_hold("missing")
