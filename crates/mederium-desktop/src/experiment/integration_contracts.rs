@@ -36,17 +36,20 @@ async fn count_requests(store: &Generation2Store) -> (i64, i64, i64) {
     .unwrap()
 }
 
-#[tokio::test]
-async fn reaches_500_and_600_without_starting_an_extra_native_cycle() {
-    offline_campaign(false).await;
+type FixtureDriver = ResourceDriver<FixtureClock, FixtureRandom>;
+
+struct OfflineFixture {
+    driver: Arc<FixtureDriver>,
+    store: Arc<Generation2Store>,
+    agent_id: String,
+    time: Arc<AtomicU64>,
+    profile_b: Uuid,
+    session: artifacts::Session,
+    // Drop the driver and store before releasing the trial's directory pins.
+    trial: Trial,
 }
 
-#[tokio::test]
-async fn ir06_one_offline_turn() {
-    offline_campaign(true).await;
-}
-
-async fn offline_campaign(one_turn: bool) {
+async fn prepare_offline_fixture() -> OfflineFixture {
     let trial_id = Uuid::new_v4();
     let experiment = Uuid::new_v4();
     let mut trial = Trial::create(experiment, trial_id).unwrap();
@@ -146,44 +149,93 @@ async fn offline_campaign(one_turn: bool) {
             .unwrap();
     }
     tx.commit().await.unwrap();
+    OfflineFixture {
+        driver,
+        store,
+        agent_id,
+        time,
+        profile_b,
+        session,
+        trial,
+    }
+}
+
+async fn assert_offline_turn(
+    driver: &FixtureDriver,
+    store: &Generation2Store,
+    time: &AtomicU64,
+    stop: &watch::Receiver<bool>,
+    target: i64,
+    expected: i64,
+) {
+    time.fetch_add(1000, Ordering::AcqRel);
+    // Keep the driver future out of the debug test's enclosing future.
+    let result = match Box::pin(driver.tick_offline(target, stop)).await {
+        Ok(result) => result,
+        Err(error) => {
+            let jobs: Vec<(String, String, Option<String>)> = sqlx::query_as(
+                "SELECT json_extract(context_json, '$.prompt_revision'),status,failure FROM memory_jobs WHERE status NOT IN ('Committed','Superseded') ORDER BY id",
+            )
+            .fetch_all(&store.resources().pool)
+            .await
+            .unwrap();
+            let provider_failures: Vec<String> = sqlx::query_scalar(
+                "SELECT f.failure FROM resource_result_failures f JOIN resource_executions e ON e.id=f.execution_id WHERE e.purpose='Summary' ORDER BY e.created_ms",
+            )
+            .fetch_all(&store.resources().pool)
+            .await
+            .unwrap();
+            panic!(
+                "turn {expected}: {error:?}; active memory jobs: {jobs:?}; summary result failures: {provider_failures:?}"
+            );
+        }
+    };
+    assert!(
+        matches!(&result, Some(ResourceTurnOutcome::Completed { receipt, failure:None }) if receipt.number == expected && receipt.outcome == "silent"),
+        "turn {expected}: {result:?}"
+    );
+}
+
+#[tokio::test]
+async fn ir06_one_offline_turn() {
+    let fixture = Box::pin(prepare_offline_fixture()).await;
+    let (_owner, stop) = watch::channel(false);
+    assert!(Box::pin(fixture.driver.start_offline(&stop)).await.unwrap());
+    assert_offline_turn(
+        &fixture.driver,
+        &fixture.store,
+        &fixture.time,
+        &stop,
+        500,
+        1,
+    )
+    .await;
+    assert!(count_requests(&fixture.store).await.0 > 0);
+}
+
+#[tokio::test]
+async fn reaches_500_and_600_without_starting_an_extra_native_cycle() {
+    let OfflineFixture {
+        trial,
+        store,
+        agent_id,
+        time,
+        driver,
+        profile_b,
+        session,
+    } = Box::pin(prepare_offline_fixture()).await;
+    let experiment = session.experiment_id;
+    let trial_id = session.trial_id;
     let mut last_checkpoint = None;
     let mut snapshots = 0;
     let (observation_root, _observation_pin) = trial.artifact_root("observations", true).unwrap();
     let mut memory_captured = false;
     let (_owner, stop) = watch::channel(false);
     for (from, target) in [(0, 500), (500, 600)] {
-        assert!(driver.start_offline(&stop).await.unwrap());
+        // Keep the large driver futures out of the debug test's campaign state.
+        assert!(Box::pin(driver.start_offline(&stop)).await.unwrap());
         for expected in (from + 1)..=target {
-            time.fetch_add(1000, Ordering::AcqRel);
-            let result = match driver.tick_offline(target, &stop).await {
-                Ok(result) => result,
-                Err(error) => {
-                    let jobs: Vec<(String, String, Option<String>)> = sqlx::query_as(
-                        "SELECT json_extract(context_json, '$.prompt_revision'),status,failure FROM memory_jobs WHERE status NOT IN ('Committed','Superseded') ORDER BY id",
-                    )
-                    .fetch_all(&store.resources().pool)
-                    .await
-                    .unwrap();
-                    let provider_failures: Vec<String> = sqlx::query_scalar(
-                        "SELECT f.failure FROM resource_result_failures f JOIN resource_executions e ON e.id=f.execution_id WHERE e.purpose='Summary' ORDER BY e.created_ms",
-                    )
-                    .fetch_all(&store.resources().pool)
-                    .await
-                    .unwrap();
-                    panic!(
-                        "turn {expected}: {error:?}; active memory jobs: {jobs:?}; summary result failures: {provider_failures:?}"
-                    );
-                }
-            };
-            assert!(
-                matches!(&result, Some(ResourceTurnOutcome::Completed { receipt, failure:None }) if receipt.number == expected && receipt.outcome == "silent"),
-                "turn {expected}: {result:?}"
-            );
-            if one_turn {
-                assert_eq!(expected, 1);
-                assert!(count_requests(&store).await.0 > 0);
-                return;
-            }
+            assert_offline_turn(&driver, &store, &time, &stop, target, expected).await;
             if expected % 25 == 0 {
                 let before = count_requests(&store).await;
                 let observed =
@@ -210,7 +262,10 @@ async fn offline_campaign(one_turn: bool) {
         }
         let before_denial = count_requests(&store).await;
         time.fetch_add(1000, Ordering::AcqRel);
-        assert!(driver.tick_offline(target, &stop).await.unwrap().is_none());
+        assert!(Box::pin(driver.tick_offline(target, &stop))
+            .await
+            .unwrap()
+            .is_none());
         assert_eq!(count_requests(&store).await, before_denial);
         driver.control(ResourceControl::Pause, false).await.unwrap();
         let progress = driver.experiment_progress().await.unwrap();
