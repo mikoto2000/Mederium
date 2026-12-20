@@ -11,7 +11,7 @@
 - Rust 1.99.1（Windows の MSVC ツールチェーン）
 - MSVC C++ Build Tools と Windows SDK
 - WebView2 Runtime
-- Python 3（文書や製品境界の検証を実行する場合）
+- Python 3.11 以上（文書や製品境界の検証を実行する場合）
 
 ## 起動とビルド
 
