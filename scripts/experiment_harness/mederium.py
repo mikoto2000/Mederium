@@ -427,6 +427,7 @@ def match_artifact_receipt(journal, label, receipt, code):
     operation, response = journal.lookup(label)
     check(response is not None and response.get("status") == "completed"
           and response.get("operationId") == operation and response.get("result") == receipt, code)
+    return operation, response
 
 
 def check_resident_observation(plan, observed, contract, *, initial=False):

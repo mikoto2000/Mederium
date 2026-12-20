@@ -5,7 +5,7 @@ import json
 import os
 import sqlite3
 import uuid
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -147,8 +147,9 @@ class Policy:
 
 
 class Journal:
-    def __init__(self, path):
-        self.path = Path(path).resolve()
+    def __init__(self, path, *, readonly=False):
+        self.readonly = readonly
+        self.path = Path(path).absolute() if readonly else Path(path).resolve()
 
     @classmethod
     @contextmanager
@@ -190,8 +191,16 @@ class Journal:
 
     def __enter__(self):
         try:
-            self.db = sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True)
-            self.db.execute("PRAGMA synchronous=FULL")
+            if self.readonly:
+                from .file_pin import pin_file, readonly_database
+                self.read_pins = ExitStack()
+                stream = self.read_pins.enter_context(pin_file(self.path))
+                if stream.read(20)[18:20] != b"\x01\x01":
+                    raise HarnessError("SourceJournalUnsettled")
+                self.db = self.read_pins.enter_context(readonly_database(self.path))
+            else:
+                self.db = sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True)
+                self.db.execute("PRAGMA synchronous=FULL")
             if (self.db.execute("PRAGMA application_id").fetchone()[0],
                     self.db.execute("PRAGMA user_version").fetchone()[0]) != (1296386098, 1):
                 raise HarnessError("UnsupportedJournal")
@@ -201,8 +210,10 @@ class Journal:
                 raise HarnessError("DefinitionDigestMismatch")
             self.plan = read_json(raw)
             identifier(self.trial)
-        except (sqlite3.Error, ValueError, TypeError, HarnessError) as error:
-            if hasattr(self, "db"):
+        except (OSError, sqlite3.Error, ValueError, TypeError, RecursionError, HarnessError) as error:
+            if self.readonly:
+                self.read_pins.close()
+            elif hasattr(self, "db"):
                 self.db.close()
             if isinstance(error, HarnessError):
                 raise
@@ -210,7 +221,10 @@ class Journal:
         return self
 
     def __exit__(self, *_):
-        self.db.close()
+        if self.readonly:
+            self.read_pins.close()
+        else:
+            self.db.close()
 
     def snapshot(self):
         return read_json(self.db.execute("SELECT snapshot FROM run WHERE id=1").fetchone()[0])

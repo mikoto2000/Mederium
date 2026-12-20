@@ -1,4 +1,6 @@
 """Product-neutral framing for the install-only Mederium research worker."""
+from contextlib import contextmanager
+
 from .core import HarnessError, identifier
 from .research_seed import CAPABILITY
 
@@ -11,6 +13,18 @@ SAFE = frozenset(("hello", "status", "researchPrepare", "researchInitialize", "r
 def command(binary, experiment, trial, reopen=False):
     return [str(binary), SCHEMA, identifier(experiment), identifier(trial)] + (
         ["--reopen"] if reopen else [])
+
+
+@contextmanager
+def open_managed(binary, record, experiment, trial, reopen=False):
+    from scripts.evaluation.managed_worker import verified_worker
+    from .mederium import check_worker_contract
+    from .protocol import Pipe
+
+    with verified_worker(binary, record) as worker:
+        check_worker_contract(worker.path)
+        with Pipe(command(worker.path, experiment, trial, reopen)) as pipe:
+            yield pipe
 
 
 def call(pipe, trial, operation_id, method, params=None):

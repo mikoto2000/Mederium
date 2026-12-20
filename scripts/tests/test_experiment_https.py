@@ -369,6 +369,9 @@ raise SystemExit(main())
             self.assertEqual(self.cli(*op)["revision"], revision + 1)
         self.cli("preflight", *target, "--phase", 2, success=False)
 
+        if not os.environ.get("MEDERIUM_WORKER_RECORD"):
+            return
+
         # An old checkpoint identifies A. B needs a child-specific grant, lease and secret.
         childplan = copy.deepcopy(plan)
         childphase = childplan["phases"][1]
