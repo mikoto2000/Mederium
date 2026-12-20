@@ -21,7 +21,7 @@ A/B/C0〜C5の許可された製品実装・機械検証・全PR通常merge/main
 | UI | [SCREEN_LIST](ui/SCREEN_LIST.md)、[SCREEN_TRANSITIONS](ui/SCREEN_TRANSITIONS.md)、[UI_SPECIFICATION](ui/UI_SPECIFICATION.md)、[UX_GUIDELINES](ui/UX_GUIDELINES.md)、[HTML](ui/wireframes/index.html) |
 | 安全性 | [SECURITY](design/SECURITY.md) |
 | 品質 | [ACCEPTANCE_CRITERIA](quality/ACCEPTANCE_CRITERIA.md)、[SIMULATION_EVALUATION](quality/SIMULATION_EVALUATION.md) |
-| 開発 | [DESIGN_TASK](development/DESIGN_TASK.md)、[RELEASE_PLAN](development/RELEASE_PLAN.md)、[ADR](adr/README.md) |
+| 開発 | [開発者向けガイド](../DEVELOPMENT.md)、[DESIGN_TASK](development/DESIGN_TASK.md)、[RELEASE_PLAN](development/RELEASE_PLAN.md)、[ADR](adr/README.md) |
 
 要件の意味は担当する仕様書を正本とし、企画書・ADR・画面例はその規則を上書きしない。矛盾は未決事項に追加し、解消するまで該当実装を確定しない。ワイヤーフレームの数値・人物・文章は例示である。
 
