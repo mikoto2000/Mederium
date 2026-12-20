@@ -388,123 +388,121 @@ export function ResourceApp({
     />
   );
   return (
-    <GuidedDialogContext.Provider
-      value={
-        guideTarget
-          ? { target: guideTarget, onReturn: returnToPreparation }
-          : null
-      }
+    <CommandFeedbackContext.Provider
+      value={{
+        ...feedback,
+        busy: busy || interrupting,
+        interrupt,
+        retrySnapshot: snapshotPending ? retrySnapshot : undefined,
+      }}
     >
-      <CommandFeedbackContext.Provider
-        value={{
-          ...feedback,
-          busy: busy || interrupting,
-          interrupt,
-          retrySnapshot: snapshotPending ? retrySnapshot : undefined,
-        }}
-      >
-        <div className={management ? "layout" : "layout observing"}>
-          {!snapshot?.catalog.world && (
-            <header>
-              <h1>Mederium</h1>
-              <p>壁になって推しを愛でる。</p>
-              {snapshot && <small>{snapshot.appVersion}</small>}
-            </header>
+      <div className={management ? "layout" : "layout observing"}>
+        {!snapshot?.catalog.world && (
+          <header>
+            <h1>Mederium</h1>
+            <p>壁になって推しを愛でる。</p>
+            {snapshot && <small>{snapshot.appVersion}</small>}
+          </header>
+        )}
+        <nav className="primary-navigation" aria-label="画面の切り替え">
+          <div className="nav-group">
+            {tab("observe", "観察")}
+            {tab("garden", "箱庭")}
+            {tab("residents", "住人")}
+          </div>
+          {scopeWorld ? (
+            <span className="nav-scope world-scope">
+              <small>世界</small> {scopeWorld.name}
+            </span>
+          ) : snapshot?.catalog.world ? (
+            <span className="nav-scope" aria-hidden="true">
+              &nbsp;
+            </span>
+          ) : null}
+          <div className="nav-group nav-admin">
+            {tab("usage", "利用量")}
+            {tab("settings", "設定")}
+          </div>
+        </nav>
+        {snapshot && !snapshot.catalog.world && (
+          <small id="observe-unavailable">世界を登録すると観察できます。</small>
+        )}
+        <main aria-busy={busy || interrupting || !snapshot}>
+          {management && (busy || interrupting || snapshot?.busy) && (
+            <button disabled={interrupting} onClick={() => void interrupt()}>
+              処理を中断して会話を停止
+            </button>
           )}
-          <nav className="primary-navigation" aria-label="画面の切り替え">
-            <div className="nav-group">
-              {tab("observe", "観察")}
-              {tab("garden", "箱庭")}
-              {tab("residents", "住人")}
-            </div>
-            {scopeWorld ? (
-              <span className="nav-scope world-scope">
-                <small>世界</small> {scopeWorld.name}
-              </span>
-            ) : snapshot?.catalog.world ? (
-              <span className="nav-scope" aria-hidden="true">
-                &nbsp;
-              </span>
-            ) : null}
-            <div className="nav-group nav-admin">
-              {tab("usage", "利用量")}
-              {tab("settings", "設定")}
-            </div>
-          </nav>
-          {snapshot && !snapshot.catalog.world && (
-            <small id="observe-unavailable">
-              世界を登録すると観察できます。
-            </small>
+          {pollError && pollError !== feedback.error && (
+            <p role="alert" className="error">
+              {pollError}
+            </p>
           )}
-          <main aria-busy={busy || interrupting || !snapshot}>
-            {management && (busy || interrupting || snapshot?.busy) && (
-              <button disabled={interrupting} onClick={() => void interrupt()}>
-                処理を中断して会話を停止
-              </button>
-            )}
-            {pollError && pollError !== feedback.error && (
+          {feedback.error && (
+            <p role="alert" className="error command-error">
+              {feedback.error}
+            </p>
+          )}
+          {management &&
+            snapshot?.lastError &&
+            resourceErrorMessage(snapshot.lastError) !== feedback.error && (
               <p role="alert" className="error">
-                {pollError}
+                {resourceErrorMessage(snapshot.lastError)}
               </p>
             )}
-            {feedback.error && (
-              <p role="alert" className="error command-error">
-                {feedback.error}
-              </p>
-            )}
-            {management &&
-              snapshot?.lastError &&
-              resourceErrorMessage(snapshot.lastError) !== feedback.error && (
-                <p role="alert" className="error">
-                  {resourceErrorMessage(snapshot.lastError)}
-                </p>
-              )}
-            {feedback.notice && (
-              <p role="status" className="notice">
-                {feedback.notice}
-              </p>
-            )}
-            {snapshot && (
-              <ResourceBudgetAlerts
-                alerts={snapshot.settings.budgetAlerts}
-                busy={busy || interrupting}
-                onSettings={() => setPage("usage")}
-                onDismiss={(alert) => {
-                  void command(
-                    () =>
-                      service.dismissBudgetAlert(
-                        alert.worldId,
-                        alert.periodId,
-                        alert.alertRevision,
-                      ),
-                    "残量の通知を確認済みにしました。",
-                  );
-                }}
-              />
-            )}
-            {snapshotPending && (
-              <button
-                type="button"
-                disabled={busy || interrupting}
-                onClick={() => void retrySnapshot()}
-              >
-                状態を読み込み直す
-              </button>
-            )}
-            {guideTarget && (
-              <button
-                type="button"
-                disabled={busy || interrupting}
-                onClick={returnToPreparation}
-              >
-                準備に戻る
-              </button>
-            )}
-            {!snapshot ? (
-              <p>箱庭を読み込んでいます…</p>
-            ) : page === "preparation" ? (
-              preparation
-            ) : management ? (
+          {feedback.notice && (
+            <p role="status" className="notice">
+              {feedback.notice}
+            </p>
+          )}
+          {snapshot && (
+            <ResourceBudgetAlerts
+              alerts={snapshot.settings.budgetAlerts}
+              busy={busy || interrupting}
+              onSettings={() => setPage("usage")}
+              onDismiss={(alert) => {
+                void command(
+                  () =>
+                    service.dismissBudgetAlert(
+                      alert.worldId,
+                      alert.periodId,
+                      alert.alertRevision,
+                    ),
+                  "残量の通知を確認済みにしました。",
+                );
+              }}
+            />
+          )}
+          {snapshotPending && (
+            <button
+              type="button"
+              disabled={busy || interrupting}
+              onClick={() => void retrySnapshot()}
+            >
+              状態を読み込み直す
+            </button>
+          )}
+          {guideTarget && (
+            <button
+              type="button"
+              disabled={busy || interrupting}
+              onClick={returnToPreparation}
+            >
+              準備に戻る
+            </button>
+          )}
+          {!snapshot ? (
+            <p>箱庭を読み込んでいます…</p>
+          ) : page === "preparation" ? (
+            preparation
+          ) : management ? (
+            <GuidedDialogContext.Provider
+              value={
+                guideTarget
+                  ? { target: guideTarget, onReturn: returnToPreparation }
+                  : null
+              }
+            >
               <ResourceManagement
                 openRecovery={page === "recovery"}
                 page={activePage === "preparation" ? "garden" : activePage}
@@ -521,62 +519,62 @@ export function ResourceApp({
                 busy={busy || interrupting}
                 command={command}
               />
-            ) : (
-              <ResourceObserver
-                snapshot={snapshot}
-                timingObservedAt={pollError ? null : snapshotReceivedAt.current}
-                readingSession={observationReading}
-                busy={busy || interrupting}
-                stopping={interrupting}
-                onStop={interrupt}
-                onManage={() => navigate("garden")}
-                onPreparation={returnToPreparation}
-                onBudget={() => navigate("usage")}
-                onRecovery={() => navigate("recovery")}
-                onConnectionSettings={() => navigate("settings")}
-                stopMessage={
-                  snapshot.lastError
-                    ? resourceErrorMessage(snapshot.lastError)
-                    : undefined
-                }
-                renderResponseCheck={(profile) => (
-                  <ModelResponseCheck
-                    profile={profile}
-                    snapshot={snapshot}
-                    busy={busy || interrupting || snapshot.busy}
-                    service={service}
-                    command={command}
-                    buttonLabel="モデルの応答確認へ"
-                  />
-                )}
-                onCare={() => {
-                  const world = snapshot.catalog.world;
-                  return world
-                    ? command(
-                        () => service.care(world.id),
-                        "お手入れを受け付けました。",
-                      )
-                    : Promise.resolve(false);
-                }}
-                onControl={(action) =>
-                  command(
-                    () => service.control(action),
-                    action === "Start"
-                      ? "会話の開始を受け付けました。"
-                      : "会話の操作を受け付けました。",
-                  )
-                }
-                onTheme={(text) =>
-                  command(
-                    () => service.introduceTheme(text),
-                    "話題の種を受け付けました。住人には次の会話から届きます。",
-                  )
-                }
-              />
-            )}
-          </main>
-        </div>
-      </CommandFeedbackContext.Provider>
-    </GuidedDialogContext.Provider>
+            </GuidedDialogContext.Provider>
+          ) : (
+            <ResourceObserver
+              snapshot={snapshot}
+              timingObservedAt={pollError ? null : snapshotReceivedAt.current}
+              readingSession={observationReading}
+              busy={busy || interrupting}
+              stopping={interrupting}
+              onStop={interrupt}
+              onManage={() => navigate("garden")}
+              onPreparation={returnToPreparation}
+              onBudget={() => navigate("usage")}
+              onRecovery={() => navigate("recovery")}
+              onConnectionSettings={() => navigate("settings")}
+              stopMessage={
+                snapshot.lastError
+                  ? resourceErrorMessage(snapshot.lastError)
+                  : undefined
+              }
+              renderResponseCheck={(profile) => (
+                <ModelResponseCheck
+                  profile={profile}
+                  snapshot={snapshot}
+                  busy={busy || interrupting || snapshot.busy}
+                  service={service}
+                  command={command}
+                  buttonLabel="モデルの応答確認へ"
+                />
+              )}
+              onCare={() => {
+                const world = snapshot.catalog.world;
+                return world
+                  ? command(
+                      () => service.care(world.id),
+                      "お手入れを受け付けました。",
+                    )
+                  : Promise.resolve(false);
+              }}
+              onControl={(action) =>
+                command(
+                  () => service.control(action),
+                  action === "Start"
+                    ? "会話の開始を受け付けました。"
+                    : "会話の操作を受け付けました。",
+                )
+              }
+              onTheme={(text) =>
+                command(
+                  () => service.introduceTheme(text),
+                  "話題の種を受け付けました。住人には次の会話から届きます。",
+                )
+              }
+            />
+          )}
+        </main>
+      </div>
+    </CommandFeedbackContext.Provider>
   );
 }

@@ -183,3 +183,21 @@ test("preparation keeps identically named models and resident assessment distinc
   );
   expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
 });
+
+test("preparation remains reachable when native start is blocked", async ({
+  page,
+}) => {
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=onboarding-models&blocked",
+  );
+  await expect(
+    page.getByRole("button", { name: "観察を始める" }),
+  ).toBeDisabled();
+  await page
+    .getByRole("button", { name: "観察をはじめる準備" })
+    .click({ timeout: 2000 });
+  await expect(
+    page.getByRole("region", { name: "観察をはじめる準備" }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
+});

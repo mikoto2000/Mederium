@@ -560,13 +560,11 @@ export function ResourceObserver({
             </button>
           </ActionDialog>
         )}
-        {!startUnavailable &&
-          onPreparation &&
-          snapshot.observationPreparation && (
-            <button type="button" onClick={onPreparation}>
-              観察をはじめる準備
-            </button>
-          )}
+        {onPreparation && snapshot.observationPreparation && (
+          <button type="button" onClick={onPreparation}>
+            観察をはじめる準備
+          </button>
+        )}
         {stoppedResponseProfiles.length === 1 &&
           renderResponseCheck(stoppedResponseProfiles[0])}
         {stoppedResponseProfiles.length > 1 && (

@@ -416,6 +416,10 @@
         snapshot.settings.nativeMode = true;
         snapshot.lifecycle = "Stopped";
         snapshot.observationPreparation = "Ready";
+        if (new URLSearchParams(location.search).has("blocked")) {
+          snapshot.startPreparation = ["ParticipantsUnready"];
+          snapshot.observationPreparation = "Incomplete";
+        }
       }
       let failSnapshot = false;
       const calls = [],
