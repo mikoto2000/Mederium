@@ -12,7 +12,7 @@ use mederium_engine::resource_turn::Context;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-pub(crate) const DECISION_CORRECTION_VERSION: &str = "decision-v5-activity-kind-correction-v1";
+pub(crate) const DECISION_CORRECTION_VERSION: &str = "decision-v6-activity-kind-correction-v1";
 const ACTIVITY_KIND_CORRECTION: &str = "\n現在の行動と同じ説明のまま、activityKind だけを変更してはいけません。今の行動を続ける場合は、currentActivity と activityKind を両方 null にしてください。行動を変える場合は、新しい行動の説明と、それに対応する種別を両方指定してください。その他の出力項目についても、通常の出力仕様に従ってください。";
 
 #[derive(Clone, Copy)]
@@ -21,8 +21,8 @@ pub(crate) enum DecisionCorrection {
     OutputLimit(crate::resource_response::OutputLimitBasis),
 }
 
-const EXPLICIT_OUTPUT_LIMIT_VERSION: &str = "decision-v5-output-limit-explicit-v1";
-const INFERRED_OUTPUT_LIMIT_VERSION: &str = "decision-v5-output-limit-confirmed-usage-v1";
+const EXPLICIT_OUTPUT_LIMIT_VERSION: &str = "decision-v6-output-limit-explicit-v1";
+const INFERRED_OUTPUT_LIMIT_VERSION: &str = "decision-v6-output-limit-confirmed-usage-v1";
 const OUTPUT_LIMIT_INSTRUCTION: &str = "今回の判断では必要以上に複雑な検討を行わず、現在の状況と本人の人格に基づいて簡潔に判断し、規定のJSONを完成させてください。通常の出力仕様と行動に関する制約は引き続き厳守してください。";
 
 impl DecisionCorrection {
@@ -58,6 +58,10 @@ impl DecisionCorrection {
             DECISION_CORRECTION_VERSION,
             EXPLICIT_OUTPUT_LIMIT_VERSION,
             INFERRED_OUTPUT_LIMIT_VERSION,
+            // Historical values are read for diagnostics only.
+            "decision-v5-activity-kind-correction-v1",
+            "decision-v5-output-limit-explicit-v1",
+            "decision-v5-output-limit-confirmed-usage-v1",
         ]
         .into_iter()
         .find(|version| *version == value)

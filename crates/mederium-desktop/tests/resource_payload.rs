@@ -34,7 +34,7 @@ fn frozen_payload_uses_only_allowed_text_and_keeps_count_and_generation_identica
     let decision =
         FrozenResourcePayload::for_context("fixture-model", 1024, TokenPurpose::Decision, &context)
             .unwrap();
-    assert_eq!(decision.version(), "decision-v5");
+    assert_eq!(decision.version(), "decision-v6");
     let generation: serde_json::Value = serde_json::from_slice(decision.generation_body()).unwrap();
     let count: serde_json::Value = serde_json::from_slice(decision.count_body()).unwrap();
     assert_eq!(generation["input"], count["input"]);
@@ -79,7 +79,7 @@ fn frozen_payload_uses_only_allowed_text_and_keeps_count_and_generation_identica
         &context,
     )
     .unwrap();
-    assert_eq!(utterance.version(), "utterance-v5");
+    assert_eq!(utterance.version(), "utterance-v6");
     let wire: serde_json::Value = serde_json::from_slice(utterance.generation_body()).unwrap();
     let count: serde_json::Value = serde_json::from_slice(utterance.count_body()).unwrap();
     assert_eq!(wire["input"], count["input"]);
@@ -182,11 +182,60 @@ fn compatible_stamina_request_is_bounded_non_streaming_chat() {
 }
 
 #[test]
+fn spatial_premise_is_the_only_change_to_both_v5_systems() {
+    use sha2::{Digest, Sha256};
+    const SPATIAL_PREMISE: &str = "\n場の前提：\n\
+あなたが現在いる場は、テラリウムをモチーフとした独立した生活空間です。場の中では自由に移動し、活動できます。\n\
+自分の意思で場の外へ出たり、別の場へ移動したりすることはできません。現在の場を退出したり、場の外で活動していることを現在の事実として描写しないでください。\n\
+会話を終えた後も、現在の場で休息したり、自分の関心に沿って過ごしたり、静かにしていて構いません。\n\
+場の外についての思い出、将来の予定、想像、会話は自由です。\n";
+    let mut context = context();
+    for (purpose, previous_system_sha) in [
+        (
+            TokenPurpose::Decision,
+            "1b68fd872926530e6e20125e198c4777161f64cb4a20bebf924802598708292c",
+        ),
+        (
+            TokenPurpose::Utterance,
+            "002dd332c4bab33e7e856c204ea9c5a0f0a8a8bfd11601628682538bb2bc4ce6",
+        ),
+    ] {
+        if purpose == TokenPurpose::Utterance {
+            context.own_decision = Some(OwnDecision {
+                wants: true,
+                desire: 50,
+                reason: "本人の理由".into(),
+            });
+        }
+        let payload =
+            FrozenResourcePayload::for_context("fixture-model", 1024, purpose, &context).unwrap();
+        let wire: serde_json::Value = serde_json::from_slice(payload.generation_body()).unwrap();
+        let count: serde_json::Value = serde_json::from_slice(payload.count_body()).unwrap();
+        assert_eq!(wire["input"], count["input"]);
+        assert_eq!(wire["input"][0]["role"], "system");
+        let system = wire["input"][0]["content"].as_str().unwrap();
+        assert_eq!(system.matches(SPATIAL_PREMISE).count(), 1);
+        let previous = system.replacen(SPATIAL_PREMISE, "", 1);
+        assert_eq!(
+            format!("{:x}", Sha256::digest(previous.as_bytes())),
+            previous_system_sha
+        );
+        assert!(!wire["input"][1]["content"]
+            .as_str()
+            .unwrap()
+            .contains("場の前提"));
+        let chat = payload.for_chat_completions().unwrap();
+        let chat_wire: serde_json::Value = serde_json::from_slice(chat.generation_body()).unwrap();
+        assert_eq!(chat_wire["messages"], wire["input"]);
+    }
+}
+
+#[test]
 fn native_conversation_payloads_share_the_nine_conversation_principles() {
     let mut context = context();
     for (purpose, version) in [
-        (TokenPurpose::Decision, "decision-v5"),
-        (TokenPurpose::Utterance, "utterance-v5"),
+        (TokenPurpose::Decision, "decision-v6"),
+        (TokenPurpose::Utterance, "utterance-v6"),
     ] {
         if purpose == TokenPurpose::Utterance {
             context.own_decision = Some(OwnDecision {
