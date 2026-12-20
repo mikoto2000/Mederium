@@ -34,6 +34,7 @@ export type ResourceCommand = (
   work: () => Promise<unknown>,
   notice: string | (() => string),
   failureContext?: string | ((error: unknown) => string),
+  completesGuide?: boolean,
 ) => Promise<boolean>;
 
 function tokenPercent(basisPoints: string | null): string {
@@ -121,8 +122,14 @@ export function ResourceManagement({
   openRecovery = false,
   page,
   onNavigate,
+  guideTarget,
+  preparation,
+  onPreparation,
 }: {
   openRecovery?: boolean;
+  guideTarget?: string;
+  preparation?: React.ReactNode;
+  onPreparation?: () => void;
   page: ManagementPage;
   onNavigate: (page: ManagementPage | "observe") => void;
   snapshot: Snapshot;
@@ -137,7 +144,12 @@ export function ResourceManagement({
     profileId: string;
   } | null>(null);
   const recovery = useRef<HTMLDivElement>(null);
-  const [selection, setSelection] = useState<"world" | "place">("world");
+  const [selection, setSelection] = useState<"world" | "place">(
+    guideTarget === "place" ? "place" : "world",
+  );
+  useLayoutEffect(() => {
+    if (guideTarget === "place") setSelection("place");
+  }, [guideTarget]);
   const [expanded, setExpanded] = useState(true);
   useLayoutEffect(() => {
     if (openRecovery) recovery.current?.querySelector("h3")?.focus();
@@ -159,65 +171,18 @@ export function ResourceManagement({
   const occupants = snapshot.catalog.agents.filter((agent) =>
     presentIds.has(agent.id),
   );
-  const hasModel = snapshot.catalog.profiles.length > 0;
-  const needsPreparation =
-    !world ||
-    !hasModel ||
-    !tokens ||
-    !snapshot.memberships.some((member) => member.present);
-  const preparationPanel = needsPreparation && (
-    <section className="settings-card" aria-label="観察の準備">
-      <h3>観察の準備</h3>
-      <ol>
-        <li>
-          {world ? (
-            "世界を登録済み"
-          ) : (
-            <a href="#world-registration">サンプルまたは自作で世界を登録する</a>
-          )}
-        </li>
-        <li>
-          <button type="button" onClick={() => onNavigate("settings")}>
-            {hasModel
-              ? "接続先とモデルの設定を確認する"
-              : "接続先とモデルを設定する"}
-          </button>
-        </li>
-        <li>
-          {tokens ? (
-            "世界の予算を設定済み"
-          ) : world ? (
-            <button onClick={() => onNavigate("usage")}>
-              世界の予算を設定する
-            </button>
-          ) : (
-            "世界を登録してから予算を設定する"
-          )}
-        </li>
-        <li>
-          {world && hasModel && tokens ? (
-            <>
-              <button onClick={() => onNavigate("residents")}>
-                住人を準備して場に招く
-              </button>
-              <button type="button" onClick={() => onNavigate("observe")}>
-                観察画面へ
-              </button>
-            </>
-          ) : (
-            "準備が整ったら観察画面で開始する"
-          )}
-        </li>
-      </ol>
-    </section>
-  );
   return (
     <section className="management-hub" aria-label={pageNames[page]}>
       {!(page === "garden" && world) && <h2>{pageNames[page]}</h2>}
       {page === "settings" && <p className="scope-caption">アプリ共通設定</p>}
       {page === "garden" && (
         <>
-          {!world && preparationPanel}
+          {!world && preparation}
+          {world && onPreparation && (
+            <button type="button" onClick={onPreparation}>
+              観察をはじめる準備
+            </button>
+          )}
           {snapshot.legacyDataPresent && (
             <p className="notice">
               以前の保存データはそのまま残しています。この画面では新しい保存領域の箱庭を使います。
@@ -229,24 +194,56 @@ export function ResourceManagement({
               <p>
                 クラウドの設定やMarkdownの手書きは不要です。まずはサンプルを確認して、世界と住人を登録できます。登録だけでは外部送信しません。
               </p>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  void command(async () => {
-                    setSamples(await service.sampleDefinitions());
-                  }, "サンプル案を読み込みました。")
-                }
-              >
-                サンプルを確認
-              </button>
-              {samples && (
+              {guideTarget === "samples" ? (
+                <ActionDialog
+                  title="サンプルを確認"
+                  guideTarget="samples"
+                  closeOnSuccess={false}
+                  busy={busy}
+                  onOpened={() =>
+                    void command(
+                      async () => {
+                        setSamples(await service.sampleDefinitions());
+                      },
+                      "サンプル案を読み込みました。",
+                      undefined,
+                      false,
+                    )
+                  }
+                >
+                  {samples && (
+                    <ResourceSampleEditor
+                      value={samples}
+                      busy={busy}
+                      save={(value) =>
+                        command(
+                          () => service.loadSamples(value),
+                          "サンプルを登録しました。",
+                        )
+                      }
+                    />
+                  )}
+                </ActionDialog>
+              ) : (
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    void command(async () => {
+                      setSamples(await service.sampleDefinitions());
+                    }, "サンプル案を読み込みました。")
+                  }
+                >
+                  サンプルを確認
+                </button>
+              )}
+              {samples && guideTarget !== "samples" && (
                 <ResourceSampleEditor
                   value={samples}
                   busy={busy}
                   save={(value) =>
                     command(
                       () => service.loadSamples(value),
-                      "サンプルを登録しました。次は「接続先とモデルを設定する」から準備してください。",
+                      "サンプルを登録しました。「観察をはじめる準備」で次の操作を確認してください。",
                     )
                   }
                 />
@@ -335,6 +332,7 @@ export function ResourceManagement({
                   )}
                   <ActionDialog
                     title={world ? "世界の設定" : "自分で世界を登録"}
+                    guideTarget="world"
                     busy={busy}
                   >
                     <ResourceWorldEditor
@@ -432,7 +430,6 @@ export function ResourceManagement({
                       }}
                     />
                   )}
-                  {world && preparationPanel}
                 </>
               )}
               {selection === "place" && world && (
@@ -445,7 +442,11 @@ export function ResourceManagement({
                       </pre>
                     </>
                   )}
-                  <ActionDialog title="場の設定" busy={busy}>
+                  <ActionDialog
+                    title="場の設定"
+                    guideTarget="place"
+                    busy={busy}
+                  >
                     <ResourcePlaceEditor
                       key={`${catalog.place?.id}:${catalog.place?.revision}`}
                       value={catalog.place}
@@ -502,7 +503,11 @@ export function ResourceManagement({
         <section className="settings-card">
           <div className="section-heading">
             <h3 id="world-residents">住人たち</h3>
-            <ActionDialog title="新しい住人を登録" busy={busy}>
+            <ActionDialog
+              title="新しい住人を登録"
+              guideTarget="new-resident"
+              busy={busy}
+            >
               <ResourceResidentEditor
                 worldId={world.id}
                 profiles={snapshot.catalog.profiles}
@@ -569,21 +574,45 @@ export function ResourceManagement({
                     </dd>
                   </dl>
                   <p>{profile?.modelId ?? "モデル未選択"}</p>
-                  <button
-                    disabled={busy}
-                    onClick={() =>
-                      void command(
-                        () => service.setMember(agent.id, !present),
-                        present
-                          ? "退出を受け付けました。"
-                          : "招待を受け付けました。",
-                      )
-                    }
-                  >
-                    {present ? "場から退出" : "場に招く"}
-                  </button>
+                  {guideTarget === `invite:${agent.id}` && !present ? (
+                    <ActionDialog
+                      title={`${agent.name}を場に招く`}
+                      guideTarget={guideTarget}
+                      busy={busy}
+                    >
+                      <p>
+                        {catalog.place?.name}に{agent.name}を招きます。
+                      </p>
+                      <button
+                        disabled={busy}
+                        onClick={() =>
+                          void command(
+                            () => service.setMember(agent.id, true),
+                            "招待を受け付けました。",
+                          )
+                        }
+                      >
+                        招待する
+                      </button>
+                    </ActionDialog>
+                  ) : (
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        void command(
+                          () => service.setMember(agent.id, !present),
+                          present
+                            ? "退出を受け付けました。"
+                            : "招待を受け付けました。",
+                        )
+                      }
+                    >
+                      {present ? "場から退出" : "場に招く"}
+                    </button>
+                  )}
                   <ActionDialog
                     title={`${agent.name}の設定`}
+                    guideTarget={`resident:${agent.id}`}
                     buttonLabel="設定を見る"
                     busy={busy}
                   >
@@ -629,6 +658,7 @@ export function ResourceManagement({
                   {resident?.canAssess && (
                     <ActionDialog
                       title={`${agent.name}の持続力を評価`}
+                      guideTarget={`stamina:${agent.id}`}
                       buttonLabel="準備を進める"
                       busy={busy}
                     >
@@ -722,6 +752,7 @@ export function ResourceManagement({
                       resident.memoryUnknownExecutionId) && (
                       <ActionDialog
                         title={agent.name + "の記憶特性を評価"}
+                        guideTarget={`memory:${agent.id}`}
                         buttonLabel={
                           resident.memoryTraits?.origin === "Assessed"
                             ? "記憶特性を再評価"
@@ -865,7 +896,11 @@ export function ResourceManagement({
             ) : (
               <p>世界の上限を確認してから、外部送信を始められます。</p>
             )}
-            <ActionDialog title="世界の上限設定" busy={busy}>
+            <ActionDialog
+              title="世界の上限設定"
+              guideTarget="budget"
+              busy={busy}
+            >
               <ResourceTokenSettings
                 key={tokens?.revision ?? 0}
                 value={tokens ?? undefined}

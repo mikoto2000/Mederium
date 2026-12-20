@@ -3,6 +3,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -13,12 +14,18 @@ export const CommandFeedbackContext = createContext<{
   notice: string;
   busy: boolean;
   interrupt?: () => Promise<unknown>;
+  retrySnapshot?: () => Promise<void>;
 }>({
   version: 0,
   error: "",
   notice: "",
   busy: false,
 });
+export const GuidedDialogContext = createContext<{
+  target: string;
+  onReturn: () => void;
+} | null>(null);
+
 export function ActionDialog({
   title,
   buttonLabel,
@@ -29,6 +36,7 @@ export function ActionDialog({
   onClosed,
   closeOnSuccess = true,
   allowWhileBusy = false,
+  guideTarget,
 }: {
   title: string;
   buttonLabel?: string;
@@ -39,6 +47,7 @@ export function ActionDialog({
   onClosed?: () => void;
   closeOnSuccess?: boolean;
   allowWhileBusy?: boolean;
+  guideTarget?: string;
 }) {
   const id = useId();
   const modal = useRef<HTMLDialogElement>(null);
@@ -49,6 +58,29 @@ export function ActionDialog({
   const [interrupting, setInterrupting] = useState(false);
   const interruptFlight = useRef(false);
   const locked = busy || (!allowWhileBusy && feedback.busy);
+  const guide = useContext(GuidedDialogContext);
+  const guided = guide !== null && guide.target === guideTarget;
+  const guidedOpened = useRef(false);
+
+  function open() {
+    setOpenedAt(feedback.version);
+    const dialog = modal.current;
+    dialog?.showModal();
+    onOpened?.();
+    dialog
+      ?.querySelector<HTMLElement>(
+        'form input:not([disabled], [type="hidden"], [type="file"]), form select:not([disabled]), form textarea:not([disabled], [readonly])',
+      )
+      ?.focus();
+  }
+
+  useLayoutEffect(() => {
+    if (guided && !guidedOpened.current && !disabled && !locked) {
+      guidedOpened.current = true;
+      open();
+    }
+    if (!guided) guidedOpened.current = false;
+  });
   useEffect(() => {
     if (
       modal.current?.open &&
@@ -76,16 +108,7 @@ export function ActionDialog({
         aria-haspopup="dialog"
         aria-controls={id}
         disabled={disabled || locked}
-        onClick={() => {
-          setOpenedAt(feedback.version);
-          const dialog = modal.current;
-          dialog?.showModal();
-          onOpened?.();
-          const field = dialog?.querySelector<HTMLElement>(
-            'form input:not([disabled], [type="hidden"], [type="file"]), form select:not([disabled]), form textarea:not([disabled], [readonly])',
-          );
-          field?.focus();
-        }}
+        onClick={open}
       >
         {buttonLabel ?? title}
       </button>
@@ -100,7 +123,8 @@ export function ActionDialog({
         onClose={() => {
           if (modal.current?.open) return;
           onClosed?.();
-          opener.current?.focus();
+          if (guided) guide.onReturn();
+          else opener.current?.focus();
         }}
       >
         <div className="dialog-heading">
@@ -139,7 +163,21 @@ export function ActionDialog({
         {feedback.version > openedAt && feedback.notice && (
           <p role="status">{feedback.notice}</p>
         )}
-        {children}
+        {feedback.retrySnapshot && (
+          <button
+            type="button"
+            disabled={locked}
+            onClick={() => void feedback.retrySnapshot?.()}
+          >
+            状態を読み込み直す
+          </button>
+        )}
+        <div
+          style={{ display: "contents" }}
+          inert={feedback.retrySnapshot !== undefined}
+        >
+          {children}
+        </div>
       </dialog>
     </>
   );

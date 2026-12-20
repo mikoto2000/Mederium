@@ -413,6 +413,19 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         });
         Ok(())
     }
+    // Read the same turn and budget prerequisites as Start without advancing
+    // the clock, acquiring a network session or starting an observation.
+    #[cfg(feature = "app-shell")]
+    pub(crate) async fn observation_preparation(&self) -> Result<&'static str, Error> {
+        match self.readiness().await {
+            Ok(readiness) if readiness.budget_ready => Ok("Ready"),
+            Ok(_) => Ok("BudgetWaiting"),
+            Err(Error::GateClosed | Error::Conflict) => Ok("Incomplete"),
+            Err(Error::AccountingReviewRequired) => Ok("AccountingReview"),
+            Err(error) => Err(error),
+        }
+    }
+
     async fn readiness(&self) -> Result<ObservationReadiness, Error> {
         let prep = self
             .store
@@ -1438,6 +1451,11 @@ mod tests {
             .review_connection_probe(&profile.id, 1000, true)
             .await
             .unwrap();
+        #[cfg(feature = "app-shell")]
+        assert_eq!(
+            driver.active_probe_review_id().await.unwrap().as_deref(),
+            Some(review.budget.review_id.as_str())
+        );
         let command = "cccccccc-cccc-4ccc-8ccc-cccccccccccd";
         let receipt = driver
             .approve_connection_probe(command, &review.budget.review_id, true)
@@ -1450,6 +1468,8 @@ mod tests {
                 .unwrap(),
             receipt
         );
+        #[cfg(feature = "app-shell")]
+        assert_eq!(driver.active_probe_review_id().await.unwrap(), None);
         assert!(driver.state.lock().await.approved_probe.is_some());
         assert!(!driver.status().await.run_intent);
         assert_eq!(driver.status().await.lifecycle, "Paused");

@@ -121,6 +121,20 @@ impl ResourceLedger {
             expires_at_ms,
         })
     }
+    #[cfg(feature = "app-shell")]
+    pub(crate) async fn validate_probe_review(
+        &self,
+        review: &str,
+        identity: &RequestIdentity,
+        session: &ResourceClockSession,
+        reading: ClockReading,
+    ) -> Result<(), Error> {
+        session.check_owner(self)?;
+        let mut tx = self.pool.begin().await.map_err(storage)?;
+        fresh_in(&mut tx, review, identity, session, reading).await?;
+        tx.commit().await.map_err(storage)
+    }
+
     pub async fn approve_probe_count_scope(
         &self,
         command: &str,

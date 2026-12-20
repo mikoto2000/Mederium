@@ -36,6 +36,8 @@ const preparationLabels: Record<string, string> = {
   ModelMissing: "モデルを登録し、API形式とモデル情報を確認してください。",
   BudgetMissing: "世界の予算を設定してください。",
   SendingDisabled: "送信先を確認して、外部送信を有効にしてください。",
+  ClockReviewRequired: "期間と時計を確認してください。",
+  AccountingReviewRequired: "利用実績や期間の確認が必要です。",
   ParticipantMissing: "住人の準備を終え、場へ招いてください。",
   ParticipantsUnready: "参加中の住人の準備を確認してください。",
   ResidentModelMissing: "使用するモデルを選んでください。",
@@ -128,6 +130,7 @@ export function ResourceObserver({
   onTheme,
   onCare,
   onManage,
+  onPreparation,
   onRecovery = onManage,
   onConnectionSettings = onManage,
   stopMessage,
@@ -144,6 +147,7 @@ export function ResourceObserver({
   onTheme: (text: string) => Promise<boolean>;
   onCare: () => Promise<unknown>;
   onManage: () => void;
+  onPreparation?: () => void;
   onRecovery?: () => void;
   onConnectionSettings?: () => void;
   stopMessage?: string;
@@ -555,6 +559,11 @@ export function ResourceObserver({
               箱庭の準備へ
             </button>
           </ActionDialog>
+        )}
+        {onPreparation && snapshot.observationPreparation && (
+          <button type="button" onClick={onPreparation}>
+            観察をはじめる準備
+          </button>
         )}
         {stoppedResponseProfiles.length === 1 &&
           renderResponseCheck(stoppedResponseProfiles[0])}

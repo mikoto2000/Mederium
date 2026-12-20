@@ -1415,3 +1415,12 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
 .purpose-reasoning small {
   margin-top: 0.125rem;
 }
+
+.resource-preparation {
+  overflow-wrap: anywhere;
+}
+
+.resource-preparation li button,
+.resource-preparation li span + span {
+  margin-inline-start: 0.5rem;
+}

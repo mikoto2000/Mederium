@@ -41,6 +41,8 @@ struct Snapshot {
     browser_storage_disabled: bool,
     real_inference_enabled: bool,
     start_preparation: Vec<&'static str>,
+    observation_preparation: &'static str,
+    active_probe_review_id: Option<String>,
     credential_storage_enabled: bool,
     automatic_run_enabled: bool,
     lifecycle: &'static str,
@@ -294,12 +296,45 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
                 start_preparation.push("ParticipantsUnready");
             }
             let status = state.driver.status().await;
+            let observation_preparation = if status.run_intent || status.busy {
+                "Active"
+            } else if !start_preparation.is_empty() {
+                "Incomplete"
+            } else if settings
+                .clock_review
+                .as_deref()
+                .is_some_and(|review| review != "unobserved")
+            {
+                start_preparation.push("ClockReviewRequired");
+                "Incomplete"
+            } else {
+                match state.driver.observation_preparation().await? {
+                    "Incomplete" => {
+                        start_preparation.push("ParticipantsUnready");
+                        "Incomplete"
+                    }
+                    "AccountingReview" => {
+                        start_preparation.push("AccountingReviewRequired");
+                        "Incomplete"
+                    }
+                    availability => availability,
+                }
+            };
             Ok::<_, Error>(Snapshot {
                 turn_timing: status.turn_timing,
                 app_version: env!("CARGO_PKG_VERSION"),
                 browser_storage_disabled: state.browser_storage_disabled.load(Ordering::Acquire),
                 real_inference_enabled: state.inference_enabled(),
                 start_preparation,
+                observation_preparation,
+                active_probe_review_id: if state.inference_enabled()
+                    && !status.busy
+                    && !status.run_intent
+                {
+                    state.driver.active_probe_review_id().await?
+                } else {
+                    None
+                },
                 credential_storage_enabled: state.credentials_enabled(),
                 automatic_run_enabled: state.inference_enabled(),
                 lifecycle: status.lifecycle,

@@ -158,6 +158,7 @@ export type Resident = {
   activity: string | null;
   canAssess: boolean;
   assessmentExecutionId: string | null;
+  memoryAssessmentExecutionId?: string;
   memoryAssessmentRevision?: string | null;
   memoryUnknownExecutionId?: string | null;
   memoryAssessmentState?:
@@ -348,18 +349,32 @@ export type DiscoveredModel = {
   contextLimit: number | null;
   maxOutput: number | null;
 };
+export type ModelPreparationStatus =
+  | "ModelContract"
+  | "EnableSending"
+  | "ApproveRoute"
+  | "RegisterCredential"
+  | "CheckResponse"
+  | "Ready";
+type ResidentPreparation = {
+  agentId?: string;
+  name: string;
+  reason: string;
+  responseCheckProfileId?: string;
+};
 export type Snapshot = {
+  observationSettlementExecutionId?: string | null;
+  activeProbeReviewId?: string | null;
+  modelPreparation?: { profileId: string; status: ModelPreparationStatus }[];
+  setupResidents?: { agentId: string; status: string }[];
+  observationPreparation?: "Active" | "Incomplete" | "Ready" | "BudgetWaiting";
   officialResponsesConnectionIds: string[];
   operationContext: { sessionId: string; epoch: string };
   appVersion: string;
   browserStorageDisabled: boolean;
   realInferenceEnabled: boolean;
   startPreparation?: string[];
-  residentPreparation?: {
-    name: string;
-    reason: string;
-    responseCheckProfileId?: string;
-  }[];
+  residentPreparation?: ResidentPreparation[];
   credentialStorageEnabled: boolean;
   automaticRunEnabled: boolean;
   lifecycle: string;

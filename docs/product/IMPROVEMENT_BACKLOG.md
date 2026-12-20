@@ -68,7 +68,7 @@
 | IMP-014 | 小円形封筒テーマボタン | UX | ユーザー決定 | P1 | 採用 | 完了 | 5 | R16 | AC39 |
 | IMP-015 | 箱庭管理入口 | UX | 好意的評価案 | P1 | 採用 | 完了 | 5 | R16/R21 | AC46 |
 | IMP-016 | 新しい住人を迎えるUI | UX | 好意的評価案 | P1 | 保留 | 一部実装済み | 4.5B/5 | R17 | AC40 |
-| IMP-017 | 初期設定体験 | UX | 好意的評価案・2026-12-17ユーザー体験評価・登録依頼 | P1 | 保留 | 一部実装済み | 4.5B/5 | R17 | AC40 |
+| IMP-017 | 初期設定体験 | UX | 好意的評価案・2026-12-17ユーザー体験評価・登録依頼 | P1 | 保留 | 検証中 | Alpha設定改善 | R08/R16/R17/NFR02 | AC46/AC111/AC112 |
 | IMP-018 | キャラクターアイコンの任意設定 | FEATURE/UX | AI将来提案・2026-11-30ユーザー要望 | P1 | 未決定 | 設計中 | 未定 | R16 | 未採番（候補） |
 | IMP-019 | WORLDの背景・一般常識契約 | SPEC | AI提案・役割明確化依頼 | P1 | 採用 | 一部実装済み | 4.5C | R01 | AC43 |
 | IMP-020 | app default LLM | FEATURE | ユーザー要望 | P1 | 未決定 | 設計中 | 4.5B | R17 | AC40 |
@@ -937,10 +937,10 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 - 登録日: 2026-11-29
 - 優先度: P1
 - 採否: 保留
-- 対応状況: 一部実装済み
-- 対応フェーズ: 4.5B/5（当初予定。前倒し実績は下記）
-- 関連要求: R17
-- 関連受け入れ条件: AC40
+- 対応状況: 検証中
+- 対応フェーズ: Alpha設定改善（#163。旧計画は4.5B/5）
+- 関連要求: R08/R16/R17/NFR02
+- 関連受け入れ条件: AC46/AC111/AC112
 - 関連する改善項目: [IMP-015](#imp-015)、[IMP-020](#imp-020)、[IMP-021](#imp-021)、[IMP-022](#imp-022)、[IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-028](#imp-028)
 - 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
 - 関連Issue: [#163](https://github.com/mikoto2000/Mederium/issues/163)
@@ -962,19 +962,23 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 
 [設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.3/17の段階体験は候補。[活動・金銭分離依頼](../development/BUDGET_SEPARATION_TASK.md)で料金確認順序は採用されたが、tutorial全体の採否・詳細は未確定。
 
+2026-12-20 の #163 実装依頼で共通の準備案内を実装・検証する。IMP-017 全体の正式採否は保留のまま。既定設定一式の受け入れ条件 AC40 は当初案の参照として扱い、#163 の判定には AC46、既存応答確認との連携には AC111/112 を使う。
+
 ### 現在の実装状況
+
+#199 統合後の main から作成した専用ブランチで、箱庭・観察の共通準備案内、次の操作、対象ダイアログ、保存後の復帰、モデル単位の準備状態を実装。独立レビューと main 統合待ち。
 
 起動後sample一括作成・不足準備一覧/対象移動・接続/予算/管理画面は利用可能。7段階tutorial、default設定と連動した初回wizardはない。
 
 ### 実装・検証の根拠
 
+[初期設定導線の実行記録](../verification/initial-preparation/RUN_RESULTS.md)。
+
 [`ui/src/App.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/App.tsx)、[`ui/src/PlaySetupPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/PlaySetupPanel.tsx)、[`ui/src/ConnectionTestPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ConnectionTestPanel.tsx)、[`crates/mederium-desktop/src/catalog.rs`](../../crates/mederium-desktop/src/catalog.rs) `load_samples`。PR13〜20の操作/不足理由/費用順序fixtureと[分離の検証](../verification/budget-separation/RUN_RESULTS.md)。
 
 ### 残作業・未検証事項
 
-tutorial全体の採否、画面順序・draft/再開・既存利用者移行を決定し、AC40/NFR02を検証。現行実機の初期設定手順と画面往復を調査し、改善前後を比較する。サンプル・自作世界、設定済みの共通情報の再利用、中断・再起動、世界の作り直し、不足/エラーの案内、既存の送信承認・会計・評価・復旧・観察の回帰を確認する。関連は [IMP-060](#imp-060)、[IMP-066](#imp-066)、[IMP-080](#imp-080)、[IMP-081](#imp-081)、[IMP-082](#imp-082)。
-
-追加検証: 世界追加・モデル追加・設定変更の各経路で、対象別の準備状態・不足理由・次の操作、解消後の更新、Native判定との一致、不要な再確認の防止をFakeと操作回帰で確認する。[IMP-066](#imp-066) の既存導線を活用し、既存安全契約を維持する。
+独立コードレビュー、最新差分での受け入れ確認、main 統合とマージ後の回帰が残る。実機・Fake の対象と残件は[実行記録](../verification/initial-preparation/RUN_RESULTS.md)に追記する。既定設定一式と tutorial 全体は別の判断を要する。関連は [IMP-060](#imp-060)、[IMP-066](#imp-066)、[IMP-080](#imp-080)、[IMP-081](#imp-081)、[IMP-082](#imp-082)。
 
 ### 更新履歴
 
@@ -984,6 +988,12 @@ tutorial全体の採否、画面順序・draft/再開・既存利用者移行を
 - 2026-12-17: 利用者の追加報告により、世界・モデル追加時の利用可能状態の明確化を [#163](https://github.com/mikoto2000/Mederium/issues/163) と本項目に追記。採否・対応状況・優先度は維持。
 
 2026-12-19: 利用者は、サンプル・自作世界から観察開始までの準備状況をまとめる提案を保留。既存の設定、評価、招待の手順は維持する。
+
+- 2026-12-20: #163 の実装依頼を受け、共通準備案内を専用ブランチに実装し、対応状況を検証中へ更新。採否は保留を維持。
+
+- 2026-12-20: #163 の独立レビュー指摘4件を修正し、各合成回帰と WebView2 の合成通しを追加。検証中・採否保留を維持し、独立再レビューを待つ。[検証記録](../verification/initial-preparation/RUN_RESULTS.md#独立レビューの指摘対応)。
+
+- 2026-12-20: 追加の P2 に対応し、世界の登録が適用された後に既存モデルの応答確認を案内する。検証中・採否保留を維持する。[検証記録](../verification/initial-preparation/RUN_RESULTS.md)。
 
 <a id="imp-018"></a>
 

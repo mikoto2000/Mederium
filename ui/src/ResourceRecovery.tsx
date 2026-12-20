@@ -8,7 +8,12 @@ import type {
   UsageReview,
 } from "./resourceApplication.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
-import { ActionDialog } from "./ActionDialog.js";
+import { useContext } from "react";
+import {
+  ActionDialog,
+  CommandFeedbackContext,
+  GuidedDialogContext,
+} from "./ActionDialog.js";
 import { ResourceRecipient } from "./ResourceEditors.js";
 type Limit = Pick<FiniteReview, "maxGenerations"> &
   Partial<Pick<FiniteReview, "maxTokens" | "maxMetadataRequests">> & {
@@ -74,12 +79,14 @@ function FiniteDialog({
   title,
   buttonLabel,
   completionNotice,
+  guideTarget,
   busy,
   enabled,
   command,
   needsLimit = true,
   contextLimit,
   reviewFailureContext,
+  activeReviewId,
   prepare,
   approve,
   execute,
@@ -88,12 +95,14 @@ function FiniteDialog({
   title: string;
   buttonLabel?: string;
   completionNotice?: string;
+  guideTarget?: string;
   busy: boolean;
   enabled: boolean;
   command: ResourceCommand;
   needsLimit?: boolean;
   contextLimit?: number;
   reviewFailureContext?: string;
+  activeReviewId?: string | null;
   prepare: (maxTokens: string) => Promise<Quote>;
   approve: (reviewId: string) => Promise<unknown>;
   execute: (reviewId: string) => Promise<unknown>;
@@ -101,6 +110,10 @@ function FiniteDialog({
 }) {
   const [quote, setQuote] = useState<Quote | null>(null);
   const [completed, setCompleted] = useState(false);
+  const { retrySnapshot } = useContext(CommandFeedbackContext);
+  const quoteCurrent =
+    quote &&
+    (activeReviewId === undefined || activeReviewId === quote.reviewId);
   function reset() {
     setQuote(null);
     setCompleted(false);
@@ -109,6 +122,7 @@ function FiniteDialog({
     <ActionDialog
       title={title}
       buttonLabel={buttonLabel}
+      guideTarget={guideTarget}
       busy={busy}
       disabled={!enabled}
       closeOnSuccess={completed}
@@ -124,15 +138,15 @@ function FiniteDialog({
           event.preventDefault();
           const form = new FormData(event.currentTarget);
           const maxTokens = String(contextLimit ?? form.get("maxTokens") ?? "");
-          const reviewed = await command(
+          await command(
             async () => {
               setQuote(null);
               setQuote(await prepare(maxTokens));
             },
             "今回の復旧内容を確認しました。上限と送信先を確認してください。",
             reviewFailureContext,
+            false,
           );
-          if (!reviewed) setQuote(null);
         }}
       >
         {contextLimit !== undefined && (
@@ -156,7 +170,12 @@ function FiniteDialog({
         )}
         <button disabled={busy}>今回の内容と上限を確認</button>
       </form>
-      {quote && (
+      {quote && !quoteCurrent && !busy && !retrySnapshot && (
+        <p role="status">
+          確認内容は現在の状態で使えません。確認内容を作り直してください。
+        </p>
+      )}
+      {quoteCurrent && (
         <ResourceRecoveryLimit
           quote={quote}
           busy={busy || !enabled}
@@ -188,7 +207,9 @@ export function ModelResponseCheck({
   busy,
   command,
   buttonLabel,
-}: Props & { profile: Profile; buttonLabel?: string }) {
+  guideTarget,
+}: Props & { profile: Profile; buttonLabel?: string; guideTarget?: string }) {
+  if (!snapshot.catalog.world) return null;
   const connection = snapshot.catalog.connections.find(
     (item) => item.id === profile.connectionId,
   );
@@ -201,10 +222,12 @@ export function ModelResponseCheck({
     <FiniteDialog
       title={`モデルの応答を確認 — ${connection?.name ?? "接続先"} / ${profile.modelId}`}
       buttonLabel={buttonLabel}
+      guideTarget={guideTarget}
       contextLimit={needsConfiguredLimit ? profile.contextLimit : undefined}
       busy={busy}
       enabled={snapshot.realInferenceEnabled}
       command={command}
+      activeReviewId={snapshot.activeProbeReviewId}
       completionNotice="モデルの応答を確認しました。観察の準備状況を確認してください。"
       prepare={async (maxTokens) => {
         const review = await service.reviewProbe(profile.id, maxTokens);
@@ -246,6 +269,7 @@ function UsageConfirmation({
   return (
     <ActionDialog
       title="利用実績を確認"
+      guideTarget={`usageRecovery:${executionId}`}
       busy={busy}
       closeOnSuccess={false}
       onClosed={() => setReview(null)}
@@ -257,15 +281,20 @@ function UsageConfirmation({
         onSubmit={(event) => {
           event.preventDefault();
           const form = new FormData(event.currentTarget);
-          void command(async () => {
-            setReview(null);
-            setReview(
-              await service.reviewUsage(executionId, {
-                input: String(form.get("input") ?? ""),
-                output: String(form.get("output") ?? ""),
-              }),
-            );
-          }, "利用実績の確認内容を表示しました。");
+          void command(
+            async () => {
+              setReview(null);
+              setReview(
+                await service.reviewUsage(executionId, {
+                  input: String(form.get("input") ?? ""),
+                  output: String(form.get("output") ?? ""),
+                }),
+              );
+            },
+            "利用実績の確認内容を表示しました。",
+            undefined,
+            false,
+          );
         }}
       >
         <label>
@@ -328,6 +357,7 @@ function ClockConfirmation({
   return (
     <ActionDialog
       title="期間と時計を確認"
+      guideTarget="clock"
       busy={busy}
       closeOnSuccess={false}
       onClosed={() => setReview(null)}
@@ -336,10 +366,15 @@ function ClockConfirmation({
       <button
         disabled={busy}
         onClick={() =>
-          void command(async () => {
-            setReview(null);
-            setReview(await service.reviewClock());
-          }, "期間の確認内容を表示しました。")
+          void command(
+            async () => {
+              setReview(null);
+              setReview(await service.reviewClock());
+            },
+            "期間の確認内容を表示しました。",
+            undefined,
+            false,
+          )
         }
       >
         現在の期間の確認内容を作成
@@ -411,6 +446,7 @@ function MemoryRecoveryDialog({
       enabled={snapshot.realInferenceEnabled}
       command={command}
       needsLimit={false}
+      guideTarget={`memoryRecovery:${notice.jobId}`}
       reviewFailureContext="今回の内容と上限を確認できませんでした。この確認操作で推論は送信していません。"
       prepare={() => service.reviewMemoryRecovery(notice.jobId, action)}
       approve={(id) => service.approveMemoryRecovery(id)}
@@ -432,6 +468,7 @@ const statuses: Record<string, string> = {
   PendingSettlement: "精算の確認待ち",
 };
 export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
+  const guided = useContext(GuidedDialogContext);
   const executions = snapshot.accountingExecutions.filter(
     ({ status }) => status === "Unknown" || status === "PendingSettlement",
   );
@@ -472,6 +509,7 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
         return (
           <FiniteDialog
             key={resident.id}
+            guideTarget={`staminaRecovery:${resident.id}`}
             title={`${agent?.name ?? "住人"}の持続力評価を復旧`}
             busy={busy}
             enabled={snapshot.realInferenceEnabled}
@@ -549,17 +587,25 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
                       command={command}
                     />
                   )}
-                  {execution.status === "PendingSettlement" && (
-                    <div>
+                  {execution.status === "PendingSettlement" &&
+                  guided?.target ===
+                    `usageRecovery:${execution.executionId}` ? (
+                    <ActionDialog
+                      title="保存済み実績で精算"
+                      guideTarget={guided.target}
+                      busy={busy}
+                      disabled={
+                        snapshot.runIntent ||
+                        !["Stopped", "Paused"].includes(snapshot.lifecycle)
+                      }
+                    >
                       <p>
-                        保存済みの実績を使い、未完了の精算を行います。外部送信はありません。会話を止めて操作してください。
+                        {execution.connectionName} / {execution.modelName}
+                        の確定済み実績を精算します。
                       </p>
                       <button
-                        disabled={
-                          busy ||
-                          snapshot.runIntent ||
-                          !["Stopped", "Paused"].includes(snapshot.lifecycle)
-                        }
+                        type="button"
+                        disabled={busy}
                         onClick={() =>
                           void command(
                             () =>
@@ -567,13 +613,40 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
                                 execution.executionId,
                                 execution.usageRevision,
                               ),
-                            "保存済みの実績を精算しました。",
+                            "保存済み実績を精算しました。",
                           )
                         }
                       >
-                        保存済み実績で精算
+                        精算を確定する
                       </button>
-                    </div>
+                    </ActionDialog>
+                  ) : (
+                    execution.status === "PendingSettlement" && (
+                      <div>
+                        <p>
+                          保存済みの実績を使い、未完了の精算を行います。外部送信はありません。会話を止めて操作してください。
+                        </p>
+                        <button
+                          disabled={
+                            busy ||
+                            snapshot.runIntent ||
+                            !["Stopped", "Paused"].includes(snapshot.lifecycle)
+                          }
+                          onClick={() =>
+                            void command(
+                              () =>
+                                service.repairKnownUsage(
+                                  execution.executionId,
+                                  execution.usageRevision,
+                                ),
+                              "保存済みの実績を精算しました。",
+                            )
+                          }
+                        >
+                          保存済み実績で精算
+                        </button>
+                      </div>
+                    )
                   )}
                 </td>
               </tr>
