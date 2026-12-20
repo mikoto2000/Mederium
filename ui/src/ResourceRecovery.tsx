@@ -209,6 +209,7 @@ export function ModelResponseCheck({
   buttonLabel,
   guideTarget,
 }: Props & { profile: Profile; buttonLabel?: string; guideTarget?: string }) {
+  if (!snapshot.catalog.world) return null;
   const connection = snapshot.catalog.connections.find(
     (item) => item.id === profile.connectionId,
   );

@@ -348,6 +348,9 @@
           "SendingDisabled",
         ];
       }
+      const probeNeedsWorld =
+        scene === "onboarding-ready" &&
+        new URLSearchParams(location.search).has("probe-needs-world");
       if (scene === "onboarding-ready") {
         const connection = {
           id: "ready-connection",
@@ -366,7 +369,10 @@
           },
         ];
         snapshot.modelPreparation = [
-          { profileId: "ready-profile", status: "Ready" },
+          {
+            profileId: "ready-profile",
+            status: probeNeedsWorld ? "CheckResponse" : "Ready",
+          },
         ];
         snapshot.settings.nativeMode = true;
         snapshot.startPreparation = ["BudgetMissing", "ParticipantMissing"];
@@ -715,6 +721,32 @@
           snapshot.operationContext = {
             ...snapshot.operationContext,
             epoch: "12",
+          };
+          return;
+        }
+        if (probeNeedsWorld && command === "review_connection_probe") {
+          if (!snapshot.catalog.world) throw "GateClosed";
+          check(
+            args.profileId === "ready-profile",
+            "probe selects the existing model",
+          );
+          snapshot.activeProbeReviewId = "world-probe";
+          return {
+            budget: {
+              reviewId: "world-probe",
+              maxTokens: "4096",
+              maxMetadataRequests: 0,
+              maxGenerations: 1,
+            },
+            connectionName: "既存の接続先",
+            modelName: "登録済みモデル",
+            retainedProbeTokens: "0",
+          };
+        }
+        if (probeNeedsWorld && command === "load_samples") {
+          snapshot.editingCatalog = {
+            ...catalog,
+            world: { ...world, ...args.value.world },
           };
           return;
         }

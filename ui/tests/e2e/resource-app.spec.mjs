@@ -363,3 +363,69 @@ test("review regression completes preparation and explicit start and stop with a
   await runPreparationJourney(page, baseURL);
   expect(requests).toEqual([]);
 });
+
+test("preparation requires a saved and applied world before offering an existing model probe", async ({
+  page,
+}) => {
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=onboarding-ready&probe-needs-world",
+  );
+  const guide = page.getByRole("region", { name: "観察をはじめる準備" });
+  const next = guide.locator("h3 + div").first();
+  const response = guide.getByRole("button", { name: "モデルの応答確認へ" });
+  await expect(
+    next.getByRole("button", { name: "サンプルを確認" }),
+  ).toBeVisible({ timeout: 2500 });
+  await expect(
+    guide.getByRole("button", { name: "自分で世界を登録" }),
+  ).toBeVisible();
+  await expect(guide).toContainText(
+    "世界を登録してからモデルの応答を確認できます",
+  );
+  await expect(response).toHaveCount(0);
+
+  const tab = (name) =>
+    page.getByRole("navigation").getByRole("button", { name, exact: true });
+  await tab("設定").click();
+  await expect(
+    page.getByRole("button", { name: "モデルの応答を確認" }),
+  ).toHaveCount(0);
+  await tab("箱庭").click();
+  await next.getByRole("button", { name: "サンプルを確認" }).click();
+  await page
+    .getByRole("dialog", { name: "サンプルを確認" })
+    .getByRole("button", { name: "この内容で登録確定" })
+    .click();
+  await expect(guide).toContainText("世界の登録を反映しています");
+  await expect(response).toHaveCount(0);
+
+  await page.evaluate(() => {
+    const snapshot = window.onboardingSnapshot;
+    snapshot.catalog = { ...snapshot.editingCatalog };
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(
+    next.getByRole("button", { name: "モデルの応答確認へ" }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() =>
+      window.onboardingCalls.map(({ command }) => command),
+    ),
+  ).toEqual(["sample_definitions", "load_samples"]);
+  await response.click();
+  const review = page.getByRole("dialog", {
+    name: "モデルの応答を確認 — 既存の接続先 / 登録済みモデル",
+  });
+  await review.getByLabel("今回だけ許可するトークン上限").fill("4096");
+  await review.getByRole("button", { name: "今回の内容と上限を確認" }).click();
+  await expect(
+    review.getByRole("button", { name: "表示した上限で承認して実行" }),
+  ).toBeVisible();
+  const calls = await page.evaluate(() => window.onboardingCalls);
+  expect(calls.map(({ command }) => command)).toEqual([
+    "sample_definitions",
+    "load_samples",
+    "review_connection_probe",
+  ]);
+  expect(calls.at(-1).args.profileId).toBe("ready-profile");
+});

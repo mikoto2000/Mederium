@@ -77,6 +77,14 @@ export function modelPreparation(snapshot: Snapshot, profileId: string) {
         : "設定を確認済み。この環境では現在、外部送信を利用できません。",
       ready: true,
     };
+  if (status === "CheckResponse" && !snapshot.catalog.world)
+    return {
+      subject,
+      detail: snapshot.editingCatalog.world
+        ? "世界の登録が反映されると、モデルの応答を確認できます。"
+        : "世界を登録してからモデルの応答を確認できます。",
+      requiresWorld: true,
+    };
   const targetId =
     status === "ModelContract" || status === "CheckResponse"
       ? profileId
@@ -170,6 +178,8 @@ export function ResourcePreparation({
       label: "モデルを登録",
       subject: connection.name,
     };
+  } else if (models.some((model) => model.requiresWorld)) {
+    next = worldActions[0];
   } else if (!configured) {
     next = firstModelAction;
   }
