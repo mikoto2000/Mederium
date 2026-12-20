@@ -66,7 +66,7 @@ v5 の SYSTEM に、下記の共通ブロックを既存の共通9原則の直�
 
 Native の通常版と、同じ凍結ペイロード構築を呼ぶ署名済み実験 worker に適用する。Responses の入力計数と生成は同じ SYSTEM・USER を持ち、互換 Chat Completions も同じロール入力を使う。SYSTEM の変更に合わせて、新規判断補正の版も `decision-v6-activity-kind-correction-v1`、`decision-v6-output-limit-explicit-v1`、`decision-v6-output-limit-confirmed-usage-v1` とする。出力契約は判断の必須5キー JSON と発話本文を維持する。
 
-版は新規要求の凍結時に付与し、その凍結ワイヤを計数・生成SHA・承認・送信意図へ束縛する。承認・予約済みの v5 要求の版・ワイヤ・SHA は保全し、起動時復旧では既存の回復契約に従う。診断DEVは過去の v5 判断補正ラベルを履歴として読み取れる。[体験評価の記録方法](../verification/SPATIAL_PROMPT_EVALUATION.md)
+版は新規要求の凍結時に付与し、その凍結ワイヤを計数・生成SHA・承認・送信意図へ束縛する。承認・予約済みの v5 要求も含め、凍結したワイヤ本文は実行中のメモリに保持する。再起動後は、永続化された版・SHA・処理記録を使い、既存の復旧契約に従う。ワイヤ本文そのものは永続化しない。診断DEVは過去の v5 判断補正ラベルを履歴として読み取れる。[体験評価の記録方法](../verification/SPATIAL_PROMPT_EVALUATION.md)
 
 ## 技術情報とfragment要約の追加契約
 
