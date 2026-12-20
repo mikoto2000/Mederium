@@ -1,7 +1,7 @@
 """Read saved trial evidence and export evaluation reports."""
 
 from scripts.experiment_harness.core import HarnessError, canonical
-from scripts.experiment_harness.mederium import collected_events, verify_collected
+from scripts.experiment_harness.mederium import verify_collected
 
 
 def status(journal):
@@ -35,16 +35,15 @@ def report(journal):
                              "targets": [phase["target"] for phase in journal.plan["phases"]],
                              "policy": journal.plan["policy"], "mode": journal.plan["mode"]}}
 
-def export_events(journal, phase, destination):
-    events = collected_events(journal, phase)
+
+def export_events(events, trial, destination):
     with destination.open("xb") as output:
         for event in events.entries:
             output.write(canonical(event) + b"\n")
-    return {"trialId": journal.trial, "eventCursor": events.cursor}
+    return {"trialId": trial, "eventCursor": events.cursor}
 
 
-def export_report(journal, destination):
-    value = report(journal)
+def export_report(value, destination):
     if destination:
         with destination.open("xb") as output:
             output.write(canonical(value) + b"\n")

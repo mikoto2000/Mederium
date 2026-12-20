@@ -218,14 +218,29 @@ class Journal:
         self.managed = version == 2
         self._inspected = (version, None)
         if self.managed:
-            self._read_settled_plan()
+            self._read_settled()
             self._inspected = (version, (self.trial, self.plan_digest))
         # A legacy v1 trial may require recovery before its plan can be read.
         # Its existing on-disk format and absence of a plan record select
         # legacy recovery, only if the caller did not request management.
         self.check_plan_record(pins, required=required)
 
-    def _read_settled_plan(self):
+    def read_current(self, read):
+        """Return a managed result from a checked read-only view."""
+        expected = self._inspected[1]
+
+        def evaluate(view):
+            if expected != (self.trial, self.plan_digest):
+                raise HarnessError("JournalChanged")
+            self.db = view
+            try:
+                return read()
+            finally:
+                del self.db
+
+        return self._read_settled(evaluate)
+
+    def _read_settled(self, evaluate=None):
         from .file_pin import readonly_database, require_settled
 
         # A running owner may briefly have a rollback journal during a normal
@@ -240,9 +255,10 @@ class Journal:
             try:
                 with readonly_database(self.path) as view:
                     self._read_plan(view)
+                    result = evaluate(view) if evaluate is not None else None
                 require_settled(self.path)
                 if self._sqlite_header()[1] == header:
-                    return
+                    return result
             except (sqlite3.Error, HarnessError) as error:
                 if (self._sqlite_header()[1] == header
                         and not (isinstance(error, HarnessError) and error.code == "SourceJournalUnsettled")):
@@ -288,7 +304,7 @@ class Journal:
                     if version != inspected[0]:
                         raise HarnessError("JournalChanged")
                     if self.managed:
-                        self._read_settled_plan()
+                        self._read_settled()
                         if inspected[1] != (self.trial, self.plan_digest):
                             raise HarnessError("JournalChanged")
                 self.db = sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True)

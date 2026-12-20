@@ -67,10 +67,13 @@ def require_settled(path):
     """Refuse SQLite files that have sidecars requiring a lock or recovery."""
     from .core import HarnessError
 
-    for suffix in ("-wal", "-shm", "-journal"):
-        sibling = Path(str(path) + suffix)
+    for sibling in sqlite_sidecars(path):
         if os.path.lexists(sibling):
             raise HarnessError("SourceJournalUnsettled")
+
+
+def sqlite_sidecars(path):
+    return tuple(Path(str(path) + suffix) for suffix in ("-wal", "-shm", "-journal"))
 
 
 def readonly_database(path):

@@ -43,6 +43,8 @@ Get-FileHash target/debug/mederium-experiment-dev.exe -Algorithm SHA256
 
 既存 journal を書込み可能な SQLite 接続で開く前に、ファイルの入れ替えを防止したうえで SQLite ヘッダーから管理区分を読み取ります。v2 は副作用のない読み取りで計画確定記録を確認し、worker を使う操作では対応表・実体・静的契約を確認します。同時実行による一時的な rollback journal は短時間だけ非書込みで再確認します。v2 の回復用 rollback journal、WAL、SHM が残る場合は `SourceJournalUnsettled` で止まり、DB 本体と回復用ファイルを保持します。従来の v1 の正規非管理操作は、管理下の記録がないことと、worker を使う場合は静的契約を確認したうえで、通常の SQLite 回復を行えます。
 
+管理下 v2 の `status`、`artifacts`、`events`、`report` は最後まで読取り専用接続を使い、回復は行いません。読み取りの前後に SQLite ヘッダーと回復用ファイルを確認し、並行 commit を検出した場合は結果を破棄して短時間だけ再確認します。整合した結果を得てから `events` と `report` の出力ファイルを排他的に作成します。既存の出力ファイルと元 journal は保全されます。[SQLite の読取り専用 URI](https://www.sqlite.org/uri.html#uriimmutable)
+
 ## 合成の正規チェックポイントを復元する
 
 PowerShell 7 で、準備済みの worker、対応表、作成済みの空の非公開検証フォルダの絶対パスを先に変数 `$worker`、`$record`、`$trialDir` に設定します。次の手順は既存の素材から収集指定のない固定 Fake 計画を作ります。

@@ -11,8 +11,9 @@ from pathlib import Path
 from scripts.evaluation.reporting import export_events, export_report, report as report, status
 
 from .campaign import run_campaign
-from .core import HarnessError, Journal, canonical, digest, identifier, read_json, validate
-from .mederium import check_worker_contract, Mederium, validate_mederium, verify_collected
+from .core import HarnessError, Journal, canonical, digest, identifier, plan_record_path, read_json, validate
+from .file_pin import sqlite_sidecars
+from .mederium import check_worker_contract, collected_events, Mederium, validate_mederium, verify_collected
 
 
 def load_plan(path):
@@ -141,6 +142,11 @@ def execute(args, *, managed=False):
                 return status(child)
         journal = Journal(args.journal)
         journal.inspect(resources, required=worker is not None and (managed or record is not None))
+        if command in ("status", "artifacts", "events", "report"):
+            if journal.managed:
+                return _reference(args, journal)
+            with journal:
+                return _reference(args, journal)
         if worker is not None:
             if journal.managed:
                 validate_mederium(validate(journal.plan).value)
@@ -152,16 +158,33 @@ def execute(args, *, managed=False):
             return _execute(args, journal)
 
 
+def _reference(args, journal):
+    output = getattr(args, "output", None)
+    if output is not None and journal.managed:
+        protected = (journal.path, *sqlite_sidecars(journal.path), plan_record_path(journal.path),
+                     journal.path.with_suffix(journal.path.suffix + ".owner"))
+        if output.resolve() in protected:
+            raise HarnessError("OutputPathConflictsWithJournal")
+
+    def read():
+        if args.command == "status":
+            return status(journal)
+        if args.command == "artifacts":
+            return verify_collected(journal)
+        if args.command == "events":
+            return collected_events(journal, args.phase - 1)
+        return report(journal)
+
+    value = journal.read_current(read) if journal.managed else read()
+    if args.command == "events":
+        return export_events(value, journal.trial, output)
+    if args.command == "report":
+        return export_report(value, output)
+    return value
+
+
 def _execute(args, journal):
     command = args.command
-    if command == "status":
-        return status(journal)
-    if command == "artifacts":
-        return verify_collected(journal)
-    if command == "events":
-        return export_events(journal, args.phase - 1, args.output)
-    if command == "report":
-        return export_report(journal, args.output)
     if command in ("pause", "stop"):
         if journal.snapshot()["state"] != "Running":
             raise HarnessError("TrialNotRunning")
