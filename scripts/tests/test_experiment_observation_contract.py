@@ -32,23 +32,18 @@ class ObservationContractTests(unittest.TestCase):
                 phase["target"] = index
                 phase["options"]["observeAt"] = [index]
                 phase["options"]["capture"]["estimatedRows"] = 16
-            definition, journal, child = (root / name for name in ("plan.json", "run.sqlite", "fork.sqlite"))
+            definition, journal = (root / name for name in ("plan.json", "run.sqlite"))
             definition.write_bytes(canonical(plan))
             worker = ("--worker", os.environ["MEDERIUM_TEST_WORKER"])
             self.cli("init", definition, journal)
             run = self.cli("start", journal, *worker)
             complete = self.cli("report", journal)
             self.assertTrue(complete["materialsComplete"], complete.get("materialsError"))
-            self.cli("fork", journal, child, "--phase", 1, *worker)
-            self.cli("resume", child, *worker)
-            self.assertTrue(self.cli("report", child)["materialsComplete"])
-
             native = trial_root(plan["experimentId"])
-            for path in (journal, child):
-                with Journal(path) as saved:
-                    phase = saved.snapshot()["artifacts"]["1"]
-                    check_baseline_observations(self, saved, native / saved.trial,
-                                                phase["checkpoint"], phase["observations"])
+            with Journal(journal) as saved:
+                phase = saved.snapshot()["artifacts"]["1"]
+                check_baseline_observations(self, saved, native / saved.trial,
+                                            phase["checkpoint"], phase["observations"])
             original = native / run["trialId"]
             copies = root / "artifacts"
             copies.mkdir()
@@ -67,7 +62,7 @@ class ObservationContractTests(unittest.TestCase):
             if evidence := os.environ.get("MEDERIUM_TEST_AR03_EVIDENCE"):
                 destination = Path(evidence)
                 destination.mkdir()
-                for label, path in (("parent", journal), ("child", child)):
+                for label, path in (("parent", journal),):
                     fixture = destination / label
                     fixture.mkdir()
                     shutil.copy2(path, fixture / "run.sqlite")

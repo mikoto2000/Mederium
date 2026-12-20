@@ -4,8 +4,9 @@ import hashlib
 import json
 import os
 import sqlite3
+import time
 import uuid
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -146,16 +147,66 @@ class Policy:
         return count < self.threshold
 
 
+def plan_record_path(journal_path):
+    return journal_path.with_suffix(journal_path.suffix + ".plan.json")
+
+
+def plan_record(plan, trial, fingerprint):
+    return canonical({"version": 1, "kind": "managedEvaluationPlan", "trialId": trial,
+                      "experimentId": plan["experimentId"], "definitionDigest": fingerprint})
+
+
+_PENDING_OPERATIONS = (
+    "SELECT request,digest FROM operations WHERE status IN ('pending','accepted') ORDER BY rowid"
+)
+
+
+def _pending_requests(rows):
+    result = []
+    for raw, fingerprint in rows:
+        if hashlib.sha256(raw).hexdigest() != fingerprint:
+            raise HarnessError("OperationDigestMismatch")
+        result.append(read_json(raw))
+    return result
+
+
+@dataclass(frozen=True)
+class JournalSnapshot:
+    trial: str
+    plan_digest: str
+    plan: dict
+    state: dict
+    requested_control: str | None
+    pending_rows: tuple
+    receipts: dict
+
+    def snapshot(self):
+        return self.state
+
+    def control(self):
+        return self.requested_control
+
+    def lookup(self, label):
+        operation, raw = self.receipts.get(label, (None, None))
+        return operation, read_json(raw) if raw else None
+
+    def pending(self):
+        return _pending_requests(self.pending_rows)
+
+
 class Journal:
-    def __init__(self, path):
-        self.path = Path(path).resolve()
+    def __init__(self, path, *, readonly=False):
+        self.readonly = readonly
+        self.path = Path(path).absolute() if readonly else Path(path).resolve()
 
     @classmethod
     @contextmanager
-    def create(cls, path, plan, trial=None, lineage=None):
+    def create(cls, path, plan, trial=None, lineage=None, *, managed=False):
         path = Path(path)
-        if trial is not None:
-            identifier(trial)
+        trial = identifier(trial) if trial is not None else str(uuid.uuid4())
+        record = plan_record_path(path)
+        if os.path.lexists(record):
+            raise HarnessError("PlanRecordExists")
         try:
             with path.open("xb"):
                 pass
@@ -166,7 +217,6 @@ class Journal:
             with closing(sqlite3.connect(path)) as db, db:
                 db.executescript("""
                     PRAGMA application_id=1296386098;
-                    PRAGMA user_version=1;
                     CREATE TABLE run (
                         id INTEGER PRIMARY KEY CHECK(id=1), definition BLOB NOT NULL,
                         digest TEXT NOT NULL, trial TEXT NOT NULL,
@@ -181,28 +231,148 @@ class Journal:
                 snapshot = {"state": "Initialized", "phase": 0, "completedPhases": [],
                             "progress": 0, "revision": 0, "history": [], "anomalies": {},
                             "lineage": lineage, "artifacts": {}, "started": False}
+                db.execute("PRAGMA user_version=2" if managed else "PRAGMA user_version=1")
                 db.execute("INSERT INTO run VALUES(1,?,?,?,?,NULL)",
-                           (plan.encoded, plan.digest, trial or str(uuid.uuid4()), canonical(snapshot)))
+                           (plan.encoded, plan.digest, trial, canonical(snapshot)))
+                if managed:
+                    try:
+                        with record.open("xb") as stream:
+                            stream.write(plan_record(plan.value, trial, plan.digest))
+                            stream.flush()
+                            os.fsync(stream.fileno())
+                    except FileExistsError:
+                        raise HarnessError("PlanRecordExists") from None
             with journal:
                 yield journal
         except sqlite3.Error:
             raise HarnessError("JournalUnavailable") from None
 
+    def inspect(self, pins, *, required=False):
+        """Inspect launch policy before any connection may recover the journal."""
+        from .file_pin import pin_file
+
+        self._path_pin = pins.enter_context(pin_file(self.path, share_write=True))
+        version, _ = self._sqlite_header()
+        self.managed = version == 2
+        self._inspected = (version, None)
+        if self.managed:
+            self._read_settled()
+            self._inspected = (version, (self.trial, self.plan_digest))
+        # A legacy v1 trial may require recovery before its plan can be read.
+        # Its existing on-disk format and absence of a plan record select
+        # legacy recovery, only if the caller did not request management.
+        self.check_plan_record(pins, required=required)
+
+    def read_current(self, command, phase=None):
+        """Capture committed journal data and release SQLite before verification."""
+        return self._read_settled(lambda view: self._capture_snapshot(view, command, phase))
+
+    def _capture_snapshot(self, view, command, phase):
+        if self._inspected[1] != (self.trial, self.plan_digest):
+            raise HarnessError("JournalChanged")
+        raw, control = view.execute("SELECT snapshot,command FROM run WHERE id=1").fetchone()
+        state = read_json(raw)
+        pending = tuple(view.execute(_PENDING_OPERATIONS)) if command in ("status", "report") else ()
+        receipts = {}
+        if command == "events":
+            rows = view.execute("SELECT label,id,response FROM operations WHERE label GLOB ?",
+                                (f"{phase}:events:*",))
+            receipts = {label: (operation, response) for label, operation, response in rows}
+        elif command == "artifacts" or (command == "report" and state["state"] == "Completed"):
+            rows = view.execute("SELECT label,id,response FROM operations")
+            receipts = {label: (operation, response) for label, operation, response in rows}
+        return JournalSnapshot(self.trial, self.plan_digest, self.plan, state, control, pending, receipts)
+
+    def _read_settled(self, evaluate=None):
+        from .file_pin import require_settled, sqlite_rollback_guard
+
+        deadline = time.monotonic() + 1.0
+        while True:
+            try:
+                # Guard the rollback-mode check until SQLite owns a genuine
+                # read transaction. A WAL transition cannot race this handoff.
+                with ExitStack() as driver:
+                    with sqlite_rollback_guard(self._path_pin):
+                        version, header = self._sqlite_header()
+                        if version != 2:
+                            raise HarnessError("JournalChanged")
+                        if header[18:20] != b"\x01\x01":
+                            raise HarnessError("SourceJournalUnsettled")
+                        require_settled(self.path)
+                        view = driver.enter_context(closing(sqlite3.connect(
+                            self.path.as_uri() + "?mode=ro&cache=private&vfs=win32", uri=True, timeout=0)))
+                        view.execute("BEGIN")
+                        self._read_plan(view)
+                    # SQLite now holds the snapshot until the read-only
+                    # connection closes. No generation guessing is needed.
+                    return evaluate(view) if evaluate is not None else None
+            except HarnessError as error:
+                if error.code != "SourceJournalUnsettled":
+                    raise
+            except sqlite3.Error as error:
+                code = getattr(error, "sqlite_errorcode", 0) & 0xff
+                if code not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_READONLY):
+                    raise
+            if time.monotonic() >= deadline:
+                raise HarnessError("SourceJournalUnsettled")
+            time.sleep(0.025)
+
+    def _sqlite_header(self):
+        self._path_pin.seek(0)
+        header = self._path_pin.read(100)
+        if len(header) != 100 or header[:16] != b"SQLite format 3\x00":
+            raise HarnessError("UnsupportedJournal")
+        # SQLite stores user_version and application_id as big-endian
+        # integers in page 1. Reading the header cannot trigger recovery.
+        version = int.from_bytes(header[60:64], "big")
+        application = int.from_bytes(header[68:72], "big")
+        if application != 1296386098 or version not in (1, 2):
+            raise HarnessError("UnsupportedJournal")
+        return version, header
+
+    def _read_plan(self, db):
+        raw, self.plan_digest, self.trial = db.execute(
+            "SELECT definition,digest,trial FROM run WHERE id=1").fetchone()
+        if hashlib.sha256(raw if isinstance(raw, bytes) else raw.encode()).hexdigest() != self.plan_digest:
+            raise HarnessError("DefinitionDigestMismatch")
+        self.plan = read_json(raw)
+        identifier(self.trial)
+
     def __enter__(self):
         try:
-            self.db = sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True)
-            self.db.execute("PRAGMA synchronous=FULL")
-            if (self.db.execute("PRAGMA application_id").fetchone()[0],
-                    self.db.execute("PRAGMA user_version").fetchone()[0]) != (1296386098, 1):
+            if self.readonly:
+                from .file_pin import pin_file, readonly_database
+                self.read_pins = ExitStack()
+                stream = self.read_pins.enter_context(pin_file(self.path))
+                if stream.read(20)[18:20] != b"\x01\x01":
+                    raise HarnessError("SourceJournalUnsettled")
+                self.db = self.read_pins.enter_context(readonly_database(self.path))
+            else:
+                inspected = getattr(self, "_inspected", None)
+                if inspected:
+                    version, _ = self._sqlite_header()
+                    if version != inspected[0]:
+                        raise HarnessError("JournalChanged")
+                    if self.managed:
+                        self._read_settled()
+                        if inspected[1] != (self.trial, self.plan_digest):
+                            raise HarnessError("JournalChanged")
+                self.db = sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True)
+                self.db.execute("PRAGMA synchronous=FULL")
+            application = self.db.execute("PRAGMA application_id").fetchone()[0]
+            version = self.db.execute("PRAGMA user_version").fetchone()[0]
+            if application != 1296386098 or version not in (1, 2):
                 raise HarnessError("UnsupportedJournal")
-            raw, self.plan_digest, self.trial = self.db.execute(
-                "SELECT definition,digest,trial FROM run WHERE id=1").fetchone()
-            if hashlib.sha256(raw if isinstance(raw, bytes) else raw.encode()).hexdigest() != self.plan_digest:
-                raise HarnessError("DefinitionDigestMismatch")
-            self.plan = read_json(raw)
-            identifier(self.trial)
-        except (sqlite3.Error, ValueError, TypeError, HarnessError) as error:
-            if hasattr(self, "db"):
+            self.managed = version == 2
+            self._read_plan(self.db)
+            inspected = getattr(self, "_inspected", None)
+            if inspected and (version != inspected[0] or inspected[1] not in
+                              (None, (self.trial, self.plan_digest))):
+                raise HarnessError("JournalChanged")
+        except (OSError, sqlite3.Error, ValueError, TypeError, RecursionError, HarnessError) as error:
+            if self.readonly:
+                self.read_pins.close()
+            elif hasattr(self, "db"):
                 self.db.close()
             if isinstance(error, HarnessError):
                 raise
@@ -210,7 +380,30 @@ class Journal:
         return self
 
     def __exit__(self, *_):
-        self.db.close()
+        if self.readonly:
+            self.read_pins.close()
+        else:
+            self.db.close()
+
+    def check_plan_record(self, pins, *, required=False):
+        from .file_pin import pin_file
+
+        path = plan_record_path(self.path)
+        if not self.managed:
+            if os.path.lexists(path):
+                raise HarnessError("ManagedPlanMismatch")
+            if required:
+                raise HarnessError("ManagedPlanRequired")
+            return
+        try:
+            stream = pins.enter_context(pin_file(path))
+            saved = stream.read(1025)
+        except FileNotFoundError:
+            raise HarnessError("ManagedPlanRequired") from None
+        except OSError:
+            raise HarnessError("ManagedPlanUnavailable") from None
+        if saved != plan_record(self.plan, self.trial, self.plan_digest):
+            raise HarnessError("ManagedPlanMismatch")
 
     def snapshot(self):
         return read_json(self.db.execute("SELECT snapshot FROM run WHERE id=1").fetchone()[0])
@@ -274,14 +467,7 @@ class Journal:
         return read_json(row[0]) if row and row[0] else None
 
     def pending(self):
-        rows = self.db.execute(
-            "SELECT request,digest FROM operations WHERE status IN ('pending','accepted') ORDER BY rowid")
-        result = []
-        for raw, fingerprint in rows:
-            if hashlib.sha256(raw).hexdigest() != fingerprint:
-                raise HarnessError("OperationDigestMismatch")
-            result.append(read_json(raw))
-        return result
+        return _pending_requests(self.db.execute(_PENDING_OPERATIONS))
 
     @contextmanager
     def owner(self):

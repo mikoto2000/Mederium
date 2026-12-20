@@ -137,3 +137,7 @@ A/B/C0〜C5の許可された製品実装・機械検証・全PR通常merge/main
 ## Phase 3e-1 容量ベースの記憶モデル（設計確定）
 
 [基本設計と評価](design/memory-capacity/README.md)。短期・長期の容量、移行、後続の実装と検証の計画。
+
+## #198 評価基盤の限定分離
+
+[管理下 Windows worker・正規 fork・固定合成採点の利用と保守](experiment-evaluation/README.md)。固定研究資料と移行前の実験記録は既存索引から参照できます。

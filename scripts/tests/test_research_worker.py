@@ -2,20 +2,18 @@ import hashlib
 import json
 import os
 import shutil
-import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
 import uuid
-from contextlib import closing
 from pathlib import Path
 from unittest.mock import Mock
 
 from scripts.experiment_harness.core import HarnessError, read_json
 from scripts.experiment_harness.mederium import PRODUCT_CONTRACT, trial_root
 from scripts.experiment_harness.protocol import Pipe
-from scripts.experiment_harness.research_worker import call, command
+from scripts.experiment_harness.research_worker import call, command, open_managed
 
 FIXTURES = Path("scripts/experiment_harness/fixtures")
 DENIED = (
@@ -123,15 +121,8 @@ class ResearchWorkerTests(unittest.TestCase):
                     with Pipe([worker, PRODUCT_CONTRACT, experiment, target]) as pipe:
                         denial = request(pipe, target, "restore", params)
                         self.assertEqual(denial["error"]["code"], "IncompatibleSnapshot")
-                    fork = path / f"{name}.sqlite"
-                    failed = cli("fork", journal, fork, "--phase", 1, "--worker", worker, succeed=False)
-                    self.assertEqual(failed["error"], "ArtifactDigestMismatch")
-                    # The local CLI journal can exist without a restored product DB.
-                    with closing(sqlite3.connect(fork.as_uri() + "?mode=ro", uri=True)) as local:
-                        fork_trial = local.execute("SELECT trial FROM run WHERE id=1").fetchone()[0]
                     self.assertEqual({p.name: p.read_bytes() for p in checkpoint.iterdir()}, snapshot)
-                    for destination in (target, fork_trial):
-                        self.assertFalse(any((trial_root(experiment) / destination).rglob("*.sqlite*")))
+                    self.assertFalse(any((trial_root(experiment) / target).rglob("*.sqlite*")))
 
     def test_native_pipe_install_replay_reopen_and_closed_routes(self):
         binary = os.environ["MEDERIUM_TEST_WORKER"]
@@ -139,7 +130,10 @@ class ResearchWorkerTests(unittest.TestCase):
         manifest = read_json((FIXTURES / "research-envelope-v1.json").read_bytes())
         experiment_dir = None
         try:
-            with Pipe(command(binary, experiment, trial)) as pipe:
+            record = os.environ.get("MEDERIUM_WORKER_RECORD")
+            opening = (open_managed(binary, record, experiment, trial) if record
+                       else Pipe(command(binary, experiment, trial)))
+            with opening as pipe:
                 hello = call(pipe, trial, str(uuid.uuid4()), "hello")
                 self.assertFalse(hello["realApi"])
                 inbox = Path(call(pipe, trial, str(uuid.uuid4()), "researchPrepare")["inputDirectory"])

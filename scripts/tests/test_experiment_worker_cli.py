@@ -18,7 +18,7 @@ class WorkerCliTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return json.loads(result.stdout)
 
-    def test_multiphase_worker_collection_and_stopped_fork(self):
+    def test_multiphase_worker_collection(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             plan = json.loads(Path("scripts/experiment_harness/examples/fake-600.json").read_bytes())
@@ -29,7 +29,7 @@ class WorkerCliTests(unittest.TestCase):
             for index, phase in enumerate(plan["phases"], 1):
                 phase["options"]["observeAt"] = [index]
                 phase["options"]["capture"]["estimatedRows"] = 16
-            plan_path, journal, branch = [root / name for name in ("plan.json", "run.sqlite", "fork.sqlite")]
+            plan_path, journal = [root / name for name in ("plan.json", "run.sqlite")]
             plan_path.write_text(json.dumps(plan), encoding="utf-8")
             binary = os.environ["MEDERIUM_TEST_WORKER"]
             self.cli("init", plan_path, journal)
@@ -59,24 +59,6 @@ class WorkerCliTests(unittest.TestCase):
             events = [json.loads(line) for line in event_file.read_bytes().splitlines()]
             self.assertEqual(len(events), export["eventCursor"])
             self.assertEqual([event["seq"] for event in events], list(range(1, len(events) + 1)))
-            from scripts.experiment_harness.core import digest
-            changed = json.loads(plan_path.read_bytes())
-            changed["setup"]["definitions"]["agents"][0]["markdown"] += "合成差分"
-            changed["setup"]["definitionsDigest"] = digest(changed["setup"]["definitions"])
-            altered_path = root / "altered.json"
-            altered_path.write_text(json.dumps(changed), encoding="utf8")
-            rejected = self.cli("fork", journal, branch, "--phase", 1, "--worker", binary,
-                                "--definition", altered_path, ok=False)
-            self.assertEqual(rejected["error"], "ForkDefinitionMismatch")
-            self.assertFalse(branch.exists())
-            restored = self.cli("fork", journal, branch, "--phase", 1, "--worker", binary)
-            self.assertEqual(restored["progress"], 1)
-            self.assertEqual(restored["state"], "Paused")
-            self.assertTrue(restored["lineage"]["sourceTrialId"])
-            finished = self.cli("resume", branch, "--worker", binary)
-            self.assertEqual(finished["state"], "Completed")
-            self.assertEqual(finished["progress"], 2)
-
             # Simulate a missing receipt and then a missing observation file in a private journal.
             from scripts.experiment_harness.core import Journal
             with Journal(journal) as run:
