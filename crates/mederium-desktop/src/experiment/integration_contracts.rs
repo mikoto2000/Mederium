@@ -7,7 +7,7 @@ fn id() -> String {
     Uuid::new_v4().to_string()
 }
 
-struct FixtureClock(Arc<AtomicU64>);
+pub(super) struct FixtureClock(Arc<AtomicU64>);
 
 impl Clock for FixtureClock {
     fn monotonic_millis(&self) -> u64 {
@@ -19,10 +19,11 @@ impl Clock for FixtureClock {
     }
 }
 
-struct FixtureRandom;
+pub(super) struct FixtureRandom(Arc<AtomicU64>, u64);
 impl RandomSource for FixtureRandom {
     fn next_u64(&mut self) -> Result<u64, Error> {
-        Ok(17)
+        self.0.fetch_add(1, Ordering::AcqRel);
+        Ok(self.1)
     }
 }
 
@@ -36,13 +37,14 @@ async fn count_requests(store: &Generation2Store) -> (i64, i64, i64) {
     .unwrap()
 }
 
-type FixtureDriver = ResourceDriver<FixtureClock, FixtureRandom>;
+pub(super) type FixtureDriver = ResourceDriver<FixtureClock, FixtureRandom>;
 
-struct OfflineFixture {
-    driver: Arc<FixtureDriver>,
-    store: Arc<Generation2Store>,
+pub(super) struct OfflineFixture {
+    pub(super) driver: Arc<FixtureDriver>,
+    pub(super) store: Arc<Generation2Store>,
     agent_id: String,
-    time: Arc<AtomicU64>,
+    pub(super) time: Arc<AtomicU64>,
+    pub(super) draws: Arc<AtomicU64>,
     profile_b: Uuid,
     session: artifacts::Session,
     // Drop the driver and store before releasing the trial's directory pins.
@@ -50,6 +52,10 @@ struct OfflineFixture {
 }
 
 async fn prepare_offline_fixture() -> OfflineFixture {
+    prepare_comparison_fixture("fake-a").await
+}
+
+pub(super) async fn prepare_comparison_fixture(model: &str) -> OfflineFixture {
     let trial_id = Uuid::new_v4();
     let experiment = Uuid::new_v4();
     let mut trial = Trial::create(experiment, trial_id).unwrap();
@@ -90,7 +96,8 @@ async fn prepare_offline_fixture() -> OfflineFixture {
         .unwrap();
 
     let time = Arc::new(AtomicU64::new(0));
-    let driver = ResourceDriver::new(store.clone(), FixtureClock(time.clone()), FixtureRandom)
+    let draws = Arc::new(AtomicU64::new(0));
+    let driver = ResourceDriver::new(store.clone(), FixtureClock(time.clone()), FixtureRandom(draws.clone(), if model == "offline-public-fixture" { u64::MAX } else { 17 }))
         .await
         .unwrap();
     let profile_b = Uuid::new_v4();
@@ -98,7 +105,7 @@ async fn prepare_offline_fixture() -> OfflineFixture {
         .configure_offline(OfflineSettings {
             connection_id: Uuid::new_v4(),
             profile_id: Uuid::new_v4(),
-            model: "fake-a".into(),
+            model: model.into(),
             world_token_limit: 100_000_000,
             alternate_models: vec![OfflineModel {
                 connection_id: Uuid::new_v4(),
@@ -154,6 +161,7 @@ async fn prepare_offline_fixture() -> OfflineFixture {
         store,
         agent_id,
         time,
+        draws,
         profile_b,
         session,
         trial,
@@ -221,6 +229,7 @@ async fn reaches_500_and_600_without_starting_an_extra_native_cycle() {
         agent_id,
         time,
         driver,
+        draws: _,
         profile_b,
         session,
     } = Box::pin(prepare_offline_fixture()).await;

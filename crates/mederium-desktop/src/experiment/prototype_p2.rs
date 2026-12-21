@@ -215,6 +215,7 @@ struct TurnEvidence {
     activity_updates: Vec<(String, Activity)>,
     private_experiences: Vec<(String, String)>,
     final_energy: Vec<(String, Energy)>,
+    generation_digests: Vec<String>,
 }
 
 fn private_experience_text(agent_id: &str, experience: &Experience) -> (String, String) {
@@ -247,12 +248,24 @@ fn run_turn_with_budget_ending(
 }
 
 fn run_turn_with_budget_evidence(
+    scene: Scene,
+    responses: &BTreeMap<String, SyntheticDecision>,
+    draw: u64,
+    required_energy: i64,
+    budget: &mut TokenBudget,
+    ending: TurnEnding,
+) -> Result<(TurnReport, TurnEvidence), Error> {
+    run_turn_with_wire(scene, responses, draw, required_energy, budget, ending, ("synthetic-model", DECISION_MAX_OUTPUT, None))
+}
+
+fn run_turn_with_wire(
     mut scene: Scene,
     responses: &BTreeMap<String, SyntheticDecision>,
     draw: u64,
     required_energy: i64,
     budget: &mut TokenBudget,
     ending: TurnEnding,
+    wire: (&str, u32, Option<&str>),
 ) -> Result<(TurnReport, TurnEvidence), Error> {
     let residents_template = scene.residents.clone();
     let energy_before = residents_template.iter().map(|r| (r.id.clone(), format!("{:?}", r.energy))).collect::<Vec<_>>();
@@ -277,8 +290,8 @@ fn run_turn_with_budget_evidence(
     let mut decision_bounds = Vec::new();
     for context in &contexts {
         let payload = FrozenResourcePayload::for_context(
-            "synthetic-model",
-            DECISION_MAX_OUTPUT,
+            wire.0,
+            wire.1,
             TokenPurpose::Decision,
             context,
         )?;
@@ -309,16 +322,18 @@ fn run_turn_with_budget_evidence(
     let prospective_len = turn.prospective_utterances()?.len();
     let candidate_not_final = turn.outcome().is_none() && turn.utterance().is_none();
     turn.arbitrate(draw.into())?;
+    let mut generation_digests: Vec<_> = digests.iter().map(|(_, digest, _)| digest.clone()).collect();
     let mut utterance = None;
     if turn.outcome().is_none() {
         let emitted = turn.take_utterance()?.ok_or(Error::InvalidInput)?;
         let speaker_name = names.get(&emitted.agent_id).ok_or(Error::InvalidInput)?;
         let payload = FrozenResourcePayload::for_context(
-            "synthetic-model",
-            DECISION_MAX_OUTPUT,
+            wire.0,
+            wire.1,
             TokenPurpose::Utterance,
             &emitted,
         )?;
+        generation_digests.push(payload.payload_sha256());
         let bound = synthetic_bound(&payload)?;
         match budget.admit(&[bound], false)? {
             Admission::Ready { hold } => {
@@ -326,7 +341,7 @@ fn run_turn_with_budget_evidence(
                 *budget = TokenBudget::new(budget.policy(), budget.consumed(), held)?;
                 let text = match ending {
                     TurnEnding::Valid | TurnEnding::Interrupted => {
-                        format!("{}：合成の発話", speaker_name)
+                        wire.2.map(str::to_owned).unwrap_or_else(|| format!("{}：合成の発話", speaker_name))
                     }
                     TurnEnding::InvalidUtterance => format!("{}：  ", speaker_name),
                 };
@@ -433,6 +448,7 @@ fn run_turn_with_budget_evidence(
         activity_updates: activity_evidence,
         private_experiences: private_evidence,
         final_energy: final_energy.into_iter().collect(),
+        generation_digests,
     };
     Ok((report, evidence))
 }
