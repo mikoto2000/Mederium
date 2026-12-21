@@ -8,7 +8,7 @@
 
 |番号・観点|確認手段と期待結果|負例と期待する拒否・保全|再利用と追加|
 |---|---|---|---|
-|01 起点|Fresh の親を正常2で停止。journal、対応表、操作 bytes、Native 行、manifest、DB と実効進捗が一致|異版、余分なファイル、WAL、未完処理、観測だけの入力を拒否。事前検査で判別できる場合は子・lock 作成前に停止|F、T artifacts。現行 worker を再固定|
+|01 起点|Fresh の親を正常2で停止。journal、対応表、操作 bytes、Native 行、manifest、DB と実効進捗が一致|異版、余分なファイル、WAL、未完処理、観測だけの入力を拒否。事前検査で判別できる場合は子・lock 作成前に停止|F、T artifacts。固定版と承認後の新基点を別々に検証。旧表と新実体の混用も拒否|
 |02 兄弟|同じ起点から子 A を運転・解放し、次に子 B を準備。各々が新しい trial・Paused・正常2、同じ sourceTrialId と checkpoint、別の journal・G2・出力先|宛先再利用、同じ位置の競合、親 ID の流用は二重作成なし。作成中断時は一意に照合できなければ停止|F・J の単一子を再利用。複数子・中断を追加|
 |03 非干渉|開始前・各子終了後に親4種の hash、親の試行別使用量、別試行の印、先に閉じた子の出力を照合。不変。実験合計だけが新規消費分増加|親運転中、別 owner、同一資源の二重取得、他子の出力先への上書きを拒否。片方の障害でも他方を復元し直さない|F・J・G。兄弟と無関係な対照を追加|
 |04 許可差分|A/A で期待計画一致、A/B は P1 と P2。全員の予告、適用 receipt、前後観測と実際の executionUsage を突合|候補外、片方だけの ID 変更、推論変更、住人追加、対象縮小、間隔、上限・期限増、過去 grant、capture、HTTPS を一項目ずつ拒否。従来 fork でも A/B を拒否|F・T definition_contract・worker_cli。許可集合の正負を追加|
@@ -20,13 +20,13 @@
 |10 二重適用防止|復元・変更・発行・精算で応答を失わせ、同じ operation と内容を再照合。一つの効果、一つの execution のみ。同じ使用量 revision は冪等|同じ ID の異内容は衝突、同じ execution の再送拒否。Stopped / Blocked / Completed の同一試行を resume で再稼働させない|T worker_cli、campaign、G。再起動の各境界を追加|
 |11 不明と外部静止|利用量欠落、外部予約後の終了、G2 だけ確定、後続 revision、解放直前を別々に注入。Unknown・保留・未完調停を再起動後も保持|通信終了だけ、lease 満了だけ、usage 既知だけ、偽の drain、他試行の証拠では次子を解禁しない。明示調停と処理終了、割当解放を別々に要求|G、T managed_lease、[精算契約](../experiment-harness-phase2/BUDGET_AND_SETTLEMENT.md)。片側 commit と次子拒否を追加|
 |12 観測と比較|親2、各子の変更前後と4の観測、子別 checkpoint、events、状態・理由・上限・使用量を再読込。継承2＋追加2を識別。実験支出は親＋子の新規分だけ|別子 receipt、過去ターン再集計、欠損・不一致、未報告を0とする集計は不合格。未要求の本文は未評価。正常な使用量0は保持|F、T observation_contract、J、[集計](../../scripts/experiment_harness/mederium_analysis.py)。子別突合を追加|
-|13 隔離|通常版・対象旧版・正規 DEV・研究専用入口の受理範囲を再確認。正例で禁止操作の計測点が動くことも確認|B1 容器・研究 DB、移設・復元・誤った版・直接 pipe で正規実行や送信を副作用前に拒否。canAdvance=false を維持|[B1 統合後の回帰](../experiment-harness-phase4-b1/POST_MERGE_REGRESSION.md)、[IR-06](../../crates/mederium-desktop/src/experiment/ir06.rs)、T research 系と分岐入口の否定例|
+|13 隔離|通常版・対象旧版・正規 DEV・研究専用入口の受理範囲を再確認。正例で禁止操作の計測点が動くことも確認|B1 容器・研究 DB、移設・復元・誤った版・直接 pipe で正規実行や送信を副作用前に拒否。canAdvance=false を維持|[B1 統合後の回帰](../experiment-harness-phase4-b1/POST_MERGE_REGRESSION.md)、[IR-06](../../crates/mederium-desktop/src/experiment/ir06.rs)、[研究 worker 試験](../../scripts/tests/test_research_worker.py)と分岐入口の否定例|
 |14 保全と互換|旧 CLI の非管理回復、管理下単一子、非 fork 収集、旧成果の読取り、Native 長時間回帰、匿名の短い再現手順を照合|確定記録の自動再生成、既存資料破壊、許諾なしの追加全文・秘密、未実行項目の PASS は不可|#200、[既存600証拠](../experiment-harness-phase4-b2/OPTION_C_HANDOFF.md)、T archive・memory_sources。実装差分に応じて回帰|
 
 ## 試験を行う時期
 
-1. **現行特性と手順だけの対照**　01〜03、06、12〜14。既存の単一子・固定計画の拒否、Native の判断から次ターン入力までを先に固定する。現行のまま2子の試験を計画し、A/A が成立するなら同条件用途の新規制御は増やさない。失敗は単一子との差で切り分ける。
-2. **限定した比較の実装承認後**　04〜08。t_wada の TDD で、まず現在の ForkDefinitionMismatch を特性化。比較専用の許可ペアだけが通らない Red、最小の Green、通常入口と共通の検証を維持して Refactor。各負例を一つずつ足し、小さなコミットに分ける。実 worker・実 DB・合成発行元を通す。Mock だけで採用しない。
+1. **現行特性と手順だけの対照**　01〜03、06、12〜14。既存の単一子・固定計画の拒否、Native の判断から次ターン入力までを先に固定する。管理側が現在許可する d5d8dc4 で2子の試験を計画し、A/A が成立するなら同条件用途の新規制御は増やさない。失敗は単一子との差で切り分ける。
+2. **限定した比較の実装承認後**　新基点を明示的に再受入し、新しい親で01〜03を再確認してから04〜08。t_wada の TDD で、まず現在の ForkDefinitionMismatch を特性化。比較専用の許可ペアだけが通らない Red、最小の Green、通常入口と共通の検証を維持して Refactor。各負例を一つずつ足し、小さなコミットに分ける。実 worker・実 DB・合成発行元を通す。Mock だけで採用しない。
 3. **停止と照合**　03、06、08〜12。並行 writer、時刻、操作応答、割当解放の順をテスト時計・barrier・明示的な障害点で固定し、sleep の長さに依存しない。元試行を再起動して台帳と G2 を別々に検査する。未解決時の次子の発行件数は0。
 4. **受入候補**　全行、Python ハーネス、既存 managed fork、Synthetic、関連 Rust、B1・IR-06、Native Fake の500/600、定期24観測・切替・最終復元を同じ候補で実施。短い A/B と非 fork の長時間回帰は別集計。製品境界、文書・リンク、差分、秘密混入を確認する。失敗・skip と環境不足を明記。実通信はこの受入に含めない。
 

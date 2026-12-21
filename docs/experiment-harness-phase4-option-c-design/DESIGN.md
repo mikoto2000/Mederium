@@ -12,6 +12,10 @@
 |推奨する比較 MVP|UC-02 を対照に UC-03、子 A/B 各1本、同じ境界で全員の登録済みモデルを切り替える。直列の Fake Responses に限定|現行の計画全体一致では B を作れない。比較用の事前審査、子のひも付け、切替後の実効条件と差分集計を補う|
 |将来の拡張|能力確認済み推論設定、収集許諾付き分岐、長い窓、反復、別製品|実際の目的と証拠不足が明確になった順に個別判断。最初から入力注入・並列・自動再試行を追加しない|
 
+## 実行版を決める条件
+
+[管理側の固定基点](CURRENT_STATE.md) を第一の境界に置く。現行のままの A/A は既存の d5d8dc4、正規対応表、専用の新しい親で確認する。最新 Native による受入は別に、承認した製品ソース・target・features と実物 hash・compatibleBuild の組を管理側へ明示登録し直す。そこで新しい親を Fresh から作り、親子を同じ一組に限定して A/A を再確認後、A/B へ進む。固定版の読取り・旧対応表の検証を維持する。新しい worker を古い gitSha で登録する、対応表の候補値を実物から自動承認する、checkpoint の build 一致を省く等は禁止。登録の変更が認められなければ最新 Native は未検証のまま止める。
+
 ## 責務と変更箇所
 
 [Phase 0 の再利用方針](../experiment-harness-phase0/REUSE_STRATEGY.md)、[4-A の責務](../experiment-harness-phase4-design/GENERALITY.md)、[評価実行と採点の分離](../experiment-evaluation/README.md) を継続する。
