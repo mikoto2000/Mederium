@@ -64,5 +64,6 @@
 ## 8. ドラフト PR
 
 - ブランチ: `codex/experiment-harness-phase4-b2-prototype-min`（専用 worktree `F:\\project\\mederium\\.worktrees\\pase4-b2`）
+- ドラフト PR: #205 https://github.com/mikoto2000/Mederium/pull/205（base: `codex/experiment-harness-phase4-b2`）
 - 内容: P1〜P3 の test build 限定試作、B1 型付き読取り、共通 `participation` 接続、H1 test probe、受入・報告文書。
 - 正式な B2 受入・main 統合・4-C 以降への着手は含めない。
