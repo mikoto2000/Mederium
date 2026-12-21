@@ -399,11 +399,10 @@ fn run_turn_with_wire(
         .iter()
         .map(|state| (state.id.to_string(), format!("{:?}", state.energy)))
         .collect::<Vec<_>>();
-    let grants = match speaker.as_deref() {
-        Some(id) => {
-            plan_recovery(&states, Some(id), Vigor::Moderate, RecoveryOutcome::Normal)?
-        }
-        None => Vec::new(),
+    let grants = if matches!(outcome.as_str(), "Spoken" | "Silent") {
+        plan_recovery(&states, speaker.as_deref(), Vigor::Moderate, RecoveryOutcome::Normal)?
+    } else {
+        Vec::new()
     };
     let recovery = grants
         .iter()
@@ -486,11 +485,11 @@ fn p2_normal_and_research_paths_match_for_one_confirmed_turn() {
 }
 
 #[test]
-fn p2_all_silent_is_a_confirmed_silent_turn_without_recovery() {
+fn p2_all_silent_is_a_confirmed_silent_turn_with_recovery() {
     let report = run_turn(normal_scene(), &silent_responses(), 0, 1000).unwrap();
     assert_eq!(report.outcome, "Silent");
     assert!(report.utterance.is_none());
-    assert_eq!(report.recovery.len(), 0);
+    assert_eq!(report.recovery.len(), 2);
     assert!(report.activity_updates.len() >= 2);
     assert!(!report.private_experiences.is_empty());
 }

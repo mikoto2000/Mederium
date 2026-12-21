@@ -32,6 +32,7 @@ struct TurnExecution {
 }
 
 struct PreparedTurn {
+    base: TrialSnapshot,
     execution: TurnExecution,
     budget_consumed: i64,
     budget_held: i64,
@@ -43,6 +44,7 @@ struct TrialSnapshot {
     coordinate: u32,
     confirmed_turns: u32,
     committed_len: usize,
+    budget_capacity: i64,
     budget_consumed: i64,
     budget_held: i64,
 }
@@ -128,7 +130,7 @@ fn apply_confirmed(seed: &State, evidence: &TurnEvidence) -> Result<State, Error
             .find(|(agent, _)| agent == &id)
         {
             resident.stamina = energy.level().value();
-            resident.vigor = energy.available();
+            resident.vigor = energy.raw();
         }
         if let Some(full) = compact_experiences(&id, evidence) {
             let used = resident
@@ -137,15 +139,10 @@ fn apply_confirmed(seed: &State, evidence: &TurnEvidence) -> Result<State, Error
                 .map(|episode| MemoryUnits::from_text(&episode.text).get())
                 .sum::<u64>();
             let remaining = resident.short_capacity.saturating_sub(used);
-            let text = if MemoryUnits::from_text(&full).get() <= remaining {
-                full
-            } else {
-                format!("t{turn}")
-            };
-            if MemoryUnits::from_text(&text).get() > remaining {
+            if MemoryUnits::from_text(&full).get() > remaining {
                 return Err(Error::MemoryCapacityExceeded);
             }
-            resident.short.push(research_seed::Experience { turn, text });
+            resident.short.push(research_seed::Experience { turn, text: full });
         }
     }
     if let Some((speaker, text)) = &evidence.utterance {
@@ -179,6 +176,7 @@ impl TrialState {
             coordinate: self.seed.coordinate,
             confirmed_turns: self.confirmed_turns,
             committed_len: self.committed.len(),
+            budget_capacity: self.budget_capacity,
             budget_consumed: self.budget_consumed,
             budget_held: self.budget_held,
         })
@@ -225,6 +223,7 @@ impl TrialState {
         )?;
         let confirmed = matches!(evidence.outcome.as_str(), "Spoken" | "Silent");
         Ok(PreparedTurn {
+            base: self.snapshot()?,
             execution: TurnExecution {
                 confirmed,
                 outcome: evidence.outcome.clone(),
@@ -238,11 +237,14 @@ impl TrialState {
     }
 
     fn commit_trial_turn(&mut self, prepared: PreparedTurn) -> Result<TurnExecution, Error> {
+        if prepared.base != self.snapshot()? {
+            return Err(Error::Conflict);
+        }
         if prepared.execution.confirmed {
             let next = apply_confirmed(&self.seed, &prepared.execution.evidence)?;
-            research_seed::prototype_validate(&next)?;
+            let confirmed_turns = self.confirmed_turns.checked_add(1).ok_or(Error::Overflow)?;
             self.seed = next;
-            self.confirmed_turns = self.confirmed_turns.checked_add(1).ok_or(Error::Overflow)?;
+            self.confirmed_turns = confirmed_turns;
             self.budget_consumed = prepared.budget_consumed;
             self.budget_held = prepared.budget_held;
             self.committed.push(CommittedTurn {
