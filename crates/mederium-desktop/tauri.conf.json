@@ -33,6 +33,8 @@
             "main"
           ],
           "permissions": [
+            "core:event:allow-listen",
+            "core:event:allow-unlisten",
             "allow-snapshot",
             "allow-sample-definitions",
             "allow-load-samples",

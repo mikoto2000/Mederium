@@ -15,6 +15,10 @@ use std::sync::{
     Arc,
 };
 use tauri::{Manager, State};
+#[cfg(not(feature = "diagnostic-dev"))]
+mod stop_notification;
+#[cfg(all(test, not(feature = "diagnostic-dev")))]
+pub(crate) use stop_notification::native_sink;
 type NativeDriver = ResourceDriver<SystemClock, SystemRandom>;
 struct ApplicationService {
     driver: Arc<NativeDriver>,
@@ -37,6 +41,8 @@ struct Snapshot {
     browser_storage_disabled: bool,
     real_inference_enabled: bool,
     start_preparation: Vec<&'static str>,
+    observation_preparation: &'static str,
+    active_probe_review_id: Option<String>,
     credential_storage_enabled: bool,
     automatic_run_enabled: bool,
     lifecycle: &'static str,
@@ -53,7 +59,11 @@ fn safe(error: Error) -> String {
     match error {
         Error::InvalidInput => "InvalidInput",
         Error::Conflict => "Conflict",
-        Error::GateClosed => "GateClosed",
+        Error::GateClosed | Error::MemoryOrganizationFailed => "GateClosed",
+        Error::TurnCommunicationFailed => "TurnCommunicationFailed",
+        Error::TurnResponseIncomplete => "TurnResponseIncomplete",
+        Error::TurnResponseInvalid => "TurnResponseInvalid",
+        Error::TurnInterrupted => "TurnInterrupted",
         Error::BudgetInsufficient => "BudgetInsufficient",
         Error::AccountingReviewRequired => "AccountingReviewRequired",
         Error::ConnectionResponseCheckRequired => "ConnectionResponseCheckRequired",
@@ -286,12 +296,45 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
                 start_preparation.push("ParticipantsUnready");
             }
             let status = state.driver.status().await;
+            let observation_preparation = if status.run_intent || status.busy {
+                "Active"
+            } else if !start_preparation.is_empty() {
+                "Incomplete"
+            } else if settings
+                .clock_review
+                .as_deref()
+                .is_some_and(|review| review != "unobserved")
+            {
+                start_preparation.push("ClockReviewRequired");
+                "Incomplete"
+            } else {
+                match state.driver.observation_preparation().await? {
+                    "Incomplete" => {
+                        start_preparation.push("ParticipantsUnready");
+                        "Incomplete"
+                    }
+                    "AccountingReview" => {
+                        start_preparation.push("AccountingReviewRequired");
+                        "Incomplete"
+                    }
+                    availability => availability,
+                }
+            };
             Ok::<_, Error>(Snapshot {
                 turn_timing: status.turn_timing,
                 app_version: env!("CARGO_PKG_VERSION"),
                 browser_storage_disabled: state.browser_storage_disabled.load(Ordering::Acquire),
                 real_inference_enabled: state.inference_enabled(),
                 start_preparation,
+                observation_preparation,
+                active_probe_review_id: if state.inference_enabled()
+                    && !status.busy
+                    && !status.run_intent
+                {
+                    state.driver.active_probe_review_id().await?
+                } else {
+                    None
+                },
                 credential_storage_enabled: state.credentials_enabled(),
                 automatic_run_enabled: state.inference_enabled(),
                 lifecycle: status.lifecycle,
@@ -940,19 +983,26 @@ pub fn run() {
     compile_error!("Native execution is Windows-only until G6 is satisfied");
     let context = application_context(tauri::generate_context!())
         .expect("Development datastore isolation could not be configured");
-    let result = with_commands(tauri::Builder::default())
-        .plugin(navigation_guard())
+    let builder = with_commands(tauri::Builder::default()).plugin(navigation_guard());
+    #[cfg(not(feature = "diagnostic-dev"))]
+    let builder = builder.plugin(tauri_plugin_notification::init());
+    let result = builder
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             app.manage(crate::profile::ProfileRun::from_environment(
                 &dir.join("profiles"),
             ));
+            #[cfg(not(feature = "diagnostic-dev"))]
+            let stop_notifications = Some(stop_notification::native_sink(app.handle()));
+            #[cfg(feature = "diagnostic-dev")]
+            let stop_notifications = None;
             let driver = tauri::async_runtime::block_on(async {
-                ResourceDriver::new(
+                ResourceDriver::with_stop_notifications(
                     Arc::new(Generation2Store::open(&dir).await?),
                     SystemClock::default(),
                     SystemRandom,
+                    stop_notifications,
                 )
                 .await
             })

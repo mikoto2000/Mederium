@@ -2,6 +2,7 @@
 use mederium_desktop::{
     catalog::{AgentDto, PlaceDto, WorldDto},
     generation2::{Generation2Store, TurnStart},
+    resource_decision_contract::{DECISION_VERSION, UTTERANCE_VERSION},
     resource_ledger::{
         CommunicationFact, NativeOutcome, NativeRequestFacts, PreparedResourceRequest,
         RequestIdentity, ResourceClockSession, ResourceUsage, ResultFact, StaminaPreparation,
@@ -28,7 +29,14 @@ const DECISIONS: [&str; 2] = [
     "77777777-7777-4777-8777-777777777772",
 ];
 fn identity(stamina: bool) -> RequestIdentity {
-    identity_prompt(if stamina { "stamina-v1" } else { "decision-v5" }, stamina)
+    identity_prompt(
+        if stamina {
+            "stamina-v1"
+        } else {
+            DECISION_VERSION
+        },
+        stamina,
+    )
 }
 fn identity_prompt(prompt: &str, stamina: bool) -> RequestIdentity {
     RequestIdentity::from_native_facts(NativeRequestFacts {
@@ -780,7 +788,7 @@ async fn only_the_selected_speaker_gets_one_atomic_utterance_reservation() {
             Some(TURN),
             TokenPurpose::Utterance,
             ReservationBound::new(0, 40, 200, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
-            identity_prompt("utterance-v5", false),
+            identity_prompt(UTTERANCE_VERSION, false),
         )
         .unwrap()
     };
@@ -827,7 +835,7 @@ async fn only_the_selected_speaker_gets_one_atomic_utterance_reservation() {
         .resources()
         .claim_dispatch(
             &request,
-            &identity_prompt("utterance-v5", false),
+            &identity_prompt(UTTERANCE_VERSION, false),
             &clock,
             1000,
         )

@@ -3,8 +3,12 @@ use crate::profile::{measure_sync, Ids, Operation, ProfileRun};
 use std::io::Write;
 
 #[test]
-fn environment_opt_in_is_the_same_for_every_build() {
-    for enabled in [false, true] {
+fn environment_defaults_and_explicit_overrides_follow_the_build_profile() {
+    for (value, enabled) in [
+        (None, cfg!(debug_assertions)),
+        (Some("0"), false),
+        (Some("1"), true),
+    ] {
         let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let mut child = std::process::Command::new(std::env::current_exe().unwrap());
         child
@@ -15,8 +19,8 @@ fn environment_opt_in_is_the_same_for_every_build() {
             ])
             .env("MEDERIUM_PROFILE_PROOF_DIR", &dir)
             .env_remove("MEDERIUM_PROFILE");
-        if enabled {
-            child.env("MEDERIUM_PROFILE", "1");
+        if let Some(value) = value {
+            child.env("MEDERIUM_PROFILE", value);
         }
         assert!(child.status().unwrap().success());
         assert_eq!(dir.exists(), enabled);
@@ -30,7 +34,7 @@ fn environment_opt_in_is_the_same_for_every_build() {
 }
 
 #[test]
-#[ignore = "isolated subprocess for environment opt-in test"]
+#[ignore = "isolated subprocess for profile startup test"]
 fn environment_probe() {
     if std::env::var_os("MEDERIUM_PROFILE_PROOF_BARRIER").is_some() {
         let mut ready = [0u8];

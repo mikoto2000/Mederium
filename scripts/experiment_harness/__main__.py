@@ -2,14 +2,18 @@
 
 import argparse
 import hashlib
-import json
+import os
 import sqlite3
 import sys
+from contextlib import ExitStack
 from pathlib import Path
 
+from scripts.evaluation.reporting import export_events, export_report, report as report, status
+
 from .campaign import run_campaign
-from .core import HarnessError, Journal, canonical, digest, identifier, read_json, validate
-from .mederium import check_worker_contract, Mederium, collected_events, validate_mederium, verify_collected
+from .core import HarnessError, Journal, canonical, digest, identifier, plan_record_path, read_json, validate
+from .file_pin import sqlite_sidecars
+from .mederium import check_worker_contract, collected_events, Mederium, validate_mederium, verify_collected
 
 
 def load_plan(path):
@@ -25,36 +29,9 @@ def load_plan(path):
     return plan, estimates
 
 
-def status(journal):
-    state = journal.snapshot()
-    return {"trialId": journal.trial, "experimentId": journal.plan["experimentId"],
-            "definitionDigest": journal.plan_digest, "requestedControl": journal.control(),
-            "pendingOperations": [request["operationId"] for request in journal.pending()]} | state
-
-
-def report(journal):
-    state = status(journal)
-    phases = state["artifacts"]
-    latest = phases.get(str(state["phase"] - 1), {})
-    history = state["history"]
-    elapsed = (state["finishedUtcMs"] - history[0]["utcMs"]) if history and "finishedUtcMs" in state else None
-    complete = state["state"] == "Completed"
-    verification = {}
-    if complete:
-        try:
-            verify_collected(journal)
-        except HarnessError as error:
-            complete = False
-            verification["materialsError"] = error.code
-    for captured in phases.values():
-        complete &= captured.get("public", {}).get("complete", True)
-        for job in captured.get("memory", {}).values():
-            complete &= job.get("capture", {}).get("complete", False)
-    return state | verification | {"elapsedWallMs": elapsed, "evaluation": latest.get("evaluation"),
-                    "resources": journal.plan["resources"], "materialsComplete": complete,
-                    "plan": {"unit": journal.plan["unit"],
-                             "targets": [phase["target"] for phase in journal.plan["phases"]],
-                             "policy": journal.plan["policy"], "mode": journal.plan["mode"]}}
+def worker_argument(command):
+    command.add_argument("--worker", required=True, type=Path)
+    command.add_argument("--worker-record", type=Path, default=os.environ.get("MEDERIUM_WORKER_RECORD"))
 
 
 def parse_args(argv):
@@ -64,13 +41,14 @@ def parse_args(argv):
     init = commands.add_parser("init")
     init.add_argument("definition", type=Path)
     init.add_argument("journal", type=Path)
+    init.add_argument("--managed", action="store_true", default=bool(os.environ.get("MEDERIUM_WORKER_RECORD")))
     for command in ("start", "resume", "status", "pause", "stop", "artifacts", "events", "report", "fork"):
         subcommand = commands.add_parser(command)
         subcommand.add_argument("journal", type=Path)
         if command in ("start","resume"):
             subcommand.add_argument("--through-phase", type=int)
         if command in ("start", "resume", "fork"):
-            subcommand.add_argument("--worker", required=True, type=Path)
+            worker_argument(subcommand)
         if command == "report":
             subcommand.add_argument("--output", type=Path)
         if command == "events":
@@ -83,7 +61,7 @@ def parse_args(argv):
     for name in ("prepare", "https-configuration", "approve-route", "credential-set", "credential-revoke"):
         cmd = commands.add_parser(name)
         cmd.add_argument("journal", type=Path)
-        cmd.add_argument("--worker", required=True, type=Path)
+        worker_argument(cmd)
         if name != "prepare":
             cmd.add_argument("--profile", required=True)
         if name.startswith("credential-"):
@@ -96,7 +74,7 @@ def parse_args(argv):
         cmd.add_argument("journal", type=Path)
         cmd.add_argument("--phase", required=True, type=int)
         if name != "approval-preview":
-            cmd.add_argument("--worker", required=True, type=Path)
+            worker_argument(cmd)
         if name == "connection-test":
             cmd.add_argument("--operation-id", required=True)
         if name in ("approval-preview", "authorize-https"):
@@ -105,32 +83,32 @@ def parse_args(argv):
             cmd.add_argument("--approved-digest", required=True)
     budget = commands.add_parser("budget-status")
     budget.add_argument("journal", type=Path)
-    budget.add_argument("--worker", required=True, type=Path)
+    worker_argument(budget)
     history = commands.add_parser("usage-history")
     history.add_argument("journal", type=Path)
-    history.add_argument("--worker", required=True, type=Path)
+    worker_argument(history)
     history.add_argument("--execution", required=True)
     history.add_argument("--after", type=int, default=0)
     usage = commands.add_parser("usage-list")
     usage.add_argument("journal", type=Path)
-    usage.add_argument("--worker", required=True, type=Path)
+    worker_argument(usage)
     usage.add_argument("--all", action="store_true")
     usage.add_argument("--after")
     monitor = commands.add_parser("monitor-allocation")
     monitor.add_argument("journal", type=Path)
-    monitor.add_argument("--worker", required=True, type=Path)
+    worker_argument(monitor)
     monitor.add_argument("--lease", required=True)
     monitor.add_argument("--inbox", required=True, type=Path)
     monitor.add_argument("--outbox", required=True, type=Path)
     monitor.add_argument("--through-phase", required=True, type=int)
     status = commands.add_parser("allocation-status")
     status.add_argument("journal", type=Path)
-    status.add_argument("--worker", required=True, type=Path)
+    worker_argument(status)
     status.add_argument("--lease", required=True)
     for name in ("register-pricing", "register-allocation", "allocation-update", "usage-reconcile"):
         pricing = commands.add_parser(name)
         pricing.add_argument("journal", type=Path)
-        pricing.add_argument("--worker", required=True, type=Path)
+        worker_argument(pricing)
         if name in ("allocation-update", "usage-reconcile"):
             pricing.add_argument("--operation-id", required=True)
         pricing.add_argument("--terms", required=True, type=Path)
@@ -139,87 +117,123 @@ def parse_args(argv):
     return parser.parse_args(argv)
 
 
-def execute(args):
+def execute(args, *, managed=False):
+    from scripts.evaluation.fork import preflight, restore_child
+    from scripts.evaluation.managed_worker import verified_worker
+
     command = args.command
     if command in ("validate", "init"):
         plan, estimates = load_plan(args.definition)
         if command == "validate":
             return {"valid": True, "digest": plan.digest, "capacity": estimates}
-        with Journal.create(args.journal, plan) as journal:
+        with Journal.create(args.journal, plan, managed=managed or args.managed) as journal:
             return status(journal)
-    with Journal(args.journal) as journal:
-        if command == "status":
-            return status(journal)
-        if command == "artifacts":
-            return verify_collected(journal)
-        if command == "events":
-            events = collected_events(journal, args.phase - 1)
-            with args.output.open("xb") as output:
-                for event in events.entries:
-                    output.write(canonical(event) + b"\n")
-            return {"trialId": journal.trial, "eventCursor": events.cursor}
-        if command == "report":
-            value = report(journal)
-            if args.output:
-                with args.output.open("xb") as output:
-                    output.write(canonical(value) + b"\n")
-            return value
-        if command in ("pause", "stop"):
-            if journal.snapshot()["state"] != "Running":
-                raise HarnessError("TrialNotRunning")
-            journal.request_control(command)
-            return {"state": "ControlRequested", "action": command, "trialId": journal.trial}
-        plan = validate(journal.plan)
-        validate_mederium(plan.value)
-        if getattr(args, "worker", None):
-            check_worker_contract(args.worker)
-        if command in ("prepare", "https-configuration", "approve-route", "credential-set", "credential-revoke", "approval-preview", "authorize-https", "preflight", "connection-test"):
-            from .https import configure
-            with journal.owner():
-                return configure(command, journal, args)
-        if command == "budget-status":
-            with journal.owner(), Mederium(journal, args.worker) as adapter:
-                return adapter.ask("budgetStatus", {})["result"]
-        if command == "usage-history":
-            with journal.owner(), Mederium(journal, args.worker) as adapter:
-                return adapter.ask("usageHistory", {"execution": identifier(args.execution), "after": args.after})["result"]
-        if command == "usage-list":
-            with journal.owner(), Mederium(journal, args.worker) as adapter:
-                return adapter.ask("usageList", {"all": args.all, "after": args.after})["result"]
-        if command == "monitor-allocation":
-            from .monitor import run
-            return run(journal, args)
-        if command == "allocation-status":
-            from .https import allocation_control
-            return allocation_control(journal, args, "allocationStatus", {"lease": identifier(args.lease)})
-        if command in ("register-pricing", "register-allocation", "allocation-update", "usage-reconcile"):
-            payload = reviewed_evidence(args, plan.value["experimentId"])
-            if command == "usage-reconcile":
-                with journal.owner(), Mederium(journal, args.worker) as adapter:
-                    request = adapter._request("usageReconcile", payload)
-                    request["operationId"] = identifier(args.operation_id)
-                    adapter.pipe.send(request)
-                    return adapter._completed(adapter._receipt())["result"]
-            if command == "allocation-update":
-                from .https import allocation_control
-                return allocation_control(journal, args, "allocationUpdate", payload)
-            with journal.owner(), Mederium(journal, args.worker) as adapter:
-                adapter.initialize()
-                method = "registerPricingEvidence" if command == "register-pricing" else "registerAllocation"
-                return adapter.ask(method, payload)["result"]
+
+    with ExitStack() as resources:
+        worker = getattr(args, "worker", None)
+        record = getattr(args, "worker_record", None)
         if command == "fork":
-            return fork(journal, plan, args)
+            verified = resources.enter_context(verified_worker(worker, record))
+            source = resources.enter_context(Journal(args.journal, readonly=True))
+            candidate = load_plan(args.definition)[0] if args.definition else None
+            plan, lineage = preflight(source, candidate, args.phase, verified, resources)
+            check_worker_contract(verified.launch_path())
+            with restore_child(args.destination, plan, lineage, verified) as child:
+                return status(child)
+        journal = Journal(args.journal)
+        journal.inspect(resources, required=worker is not None and (managed or record is not None))
+        if command in ("status", "artifacts", "events", "report"):
+            output = getattr(args, "output", None)
+            if journal.managed:
+                if output is not None:
+                    protected = (journal.path, *sqlite_sidecars(journal.path), plan_record_path(journal.path),
+                                 journal.path.with_suffix(journal.path.suffix + ".owner"))
+                    if output.resolve() in protected:
+                        raise HarnessError("OutputPathConflictsWithJournal")
+                phase = args.phase - 1 if command == "events" else None
+                snapshot = journal.read_current(command, phase)
+                resources.close()
+                return _reference(args, snapshot)
+            if output is not None and os.path.lexists(output):
+                raise FileExistsError(output)
+            with journal:
+                return _reference(args, journal)
+        if worker is not None:
+            if journal.managed:
+                validate_mederium(validate(journal.plan).value)
+                verified = resources.enter_context(verified_worker(worker, record))
+                args = argparse.Namespace(**(vars(args) | {"worker": verified}))
+                worker = verified.launch_path()
+            check_worker_contract(worker)
+        with journal:
+            return _execute(args, journal)
+
+
+def _reference(args, journal):
+    output = getattr(args, "output", None)
+    if args.command == "status":
+        return status(journal)
+    if args.command == "artifacts":
+        return verify_collected(journal)
+    if args.command == "events":
+        return export_events(collected_events(journal, args.phase - 1), journal.trial, output)
+    return export_report(report(journal), output)
+
+
+def _execute(args, journal):
+    command = args.command
+    if command in ("pause", "stop"):
+        if journal.snapshot()["state"] != "Running":
+            raise HarnessError("TrialNotRunning")
+        journal.request_control(command)
+        return {"state": "ControlRequested", "action": command, "trialId": journal.trial}
+    plan = validate(journal.plan)
+    validate_mederium(plan.value)
+    if command in ("prepare", "https-configuration", "approve-route", "credential-set", "credential-revoke", "approval-preview", "authorize-https", "preflight", "connection-test"):
+        from .https import configure
         with journal.owner():
-            state = journal.snapshot()["state"]
-            if state in ("Completed", "Stopped", "Blocked"):
-                raise HarnessError("TrialTerminal")
-            if command == "start" and state != "Initialized":
-                raise HarnessError("ResumeRequired")
-            if command == "resume" and state == "Initialized":
-                raise HarnessError("StartRequired")
-            with Mederium(journal, args.worker) as adapter:
-                run_campaign(journal, adapter, command, args.through_phase)
-                return status(journal)
+            return configure(command, journal, args)
+    if command == "budget-status":
+        with journal.owner(), Mederium(journal, args.worker) as adapter:
+            return adapter.ask("budgetStatus", {})["result"]
+    if command == "usage-history":
+        with journal.owner(), Mederium(journal, args.worker) as adapter:
+            return adapter.ask("usageHistory", {"execution": identifier(args.execution), "after": args.after})["result"]
+    if command == "usage-list":
+        with journal.owner(), Mederium(journal, args.worker) as adapter:
+            return adapter.ask("usageList", {"all": args.all, "after": args.after})["result"]
+    if command == "monitor-allocation":
+        from .monitor import run
+        return run(journal, args)
+    if command == "allocation-status":
+        from .https import allocation_control
+        return allocation_control(journal, args, "allocationStatus", {"lease": identifier(args.lease)})
+    if command in ("register-pricing", "register-allocation", "allocation-update", "usage-reconcile"):
+        payload = reviewed_evidence(args, plan.value["experimentId"])
+        if command == "usage-reconcile":
+            with journal.owner(), Mederium(journal, args.worker) as adapter:
+                request = adapter._request("usageReconcile", payload)
+                request["operationId"] = identifier(args.operation_id)
+                adapter.pipe.send(request)
+                return adapter._completed(adapter._receipt())["result"]
+        if command == "allocation-update":
+            from .https import allocation_control
+            return allocation_control(journal, args, "allocationUpdate", payload)
+        with journal.owner(), Mederium(journal, args.worker) as adapter:
+            adapter.initialize()
+            method = "registerPricingEvidence" if command == "register-pricing" else "registerAllocation"
+            return adapter.ask(method, payload)["result"]
+    with journal.owner():
+        state = journal.snapshot()["state"]
+        if state in ("Completed", "Stopped", "Blocked"):
+            raise HarnessError("TrialTerminal")
+        if command == "start" and state != "Initialized":
+            raise HarnessError("ResumeRequired")
+        if command == "resume" and state == "Initialized":
+            raise HarnessError("StartRequired")
+        with Mederium(journal, args.worker) as adapter:
+            run_campaign(journal, adapter, command, args.through_phase)
+            return status(journal)
 
 
 def reviewed_evidence(args, experiment):
@@ -248,48 +262,10 @@ def reviewed_evidence(args, experiment):
     return {"terms": terms, "sourceText": text, "approvedTermsSha256": args.approved_digest}
 
 
-def fork(source, plan, args):
-    index = args.phase - 1
-    state = source.snapshot()
-    phase = state["artifacts"].get(str(index), {})
-    if index < 0 or index not in state["completedPhases"] or "checkpoint" not in phase:
-        raise HarnessError("CheckpointRequired")
-    receipt = phase["checkpoint"]
-    lineage = {"sourceTrialId": source.trial, "checkpoint": receipt, "phase": args.phase,
-               "sourceDefinitionDigest": source.plan_digest}
-    if args.definition:
-        candidate, _ = load_plan(args.definition)
-        old, new = plan.value, candidate.value
-        for definition in (old, new):
-            for marked in definition["phases"]:
-                managed = "resource" in marked.get("options", {}).get("fakeGrant", {})
-                marked.get("options", {}).pop("fakeGrant", None)
-                marked.get("options", {}).pop("httpsGrant", None)
-                if (definition["mode"] == "https" or managed) and "change" in marked:
-                    marked["change"].pop("approvalRef", None)
-        if old != new:
-            raise HarnessError("ForkDefinitionMismatch")
-        for before, after in zip(plan.value["phases"][args.phase:],
-                                 candidate.value["phases"][args.phase:], strict=True):
-            key = "httpsGrant" if plan.value["mode"] == "https" else "fakeGrant"
-            prior = before.get("options", {}).get(key)
-            renewed = after.get("options", {}).get(key)
-            if prior and (not renewed or renewed["id"] == prior["id"]):
-                raise HarnessError("NewBudgetApprovalRequired")
-        plan = candidate
-    elif any({"fakeGrant", "httpsGrant"} & phase.get("options", {}).keys() for phase in plan.value["phases"][args.phase:]):
-        raise HarnessError("NewBudgetApprovalRequired")
-    with Journal.create(args.destination, plan, lineage=lineage) as journal, journal.owner():
-        journal.save(state="Paused", phase=args.phase, progress=receipt["completedTurns"])
-        with Mederium(journal, args.worker) as adapter:
-            adapter.initialize()
-        return status(journal)
-
-
-def main(argv=None):
+def main(argv=None, *, managed=False):
     args = parse_args(argv)
     try:
-        value = execute(args)
+        value = execute(args, managed=managed)
     except HarnessError as error:
         sys.stdout.buffer.write(canonical({"error": error.code}) + b"\n")
         return 3

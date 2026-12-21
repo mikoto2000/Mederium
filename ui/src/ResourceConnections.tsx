@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type {
   Connection,
   DiscoveredModel,
@@ -12,6 +12,7 @@ import type {
   TokenModelSetting,
 } from "./resourceApplication.js";
 import { ActionDialog } from "./ActionDialog.js";
+import { modelPreparation } from "./ResourcePreparation.js";
 import { ModelResponseCheck } from "./ResourceRecovery.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
 type Props = {
@@ -20,6 +21,7 @@ type Props = {
   busy: boolean;
   command: ResourceCommand;
 };
+const defaultGenerationTimeoutSeconds = 500;
 const field = (form: FormData, name: string) => String(form.get(name) ?? "");
 function ConnectionEditor({
   value,
@@ -229,7 +231,7 @@ function ProfileEditor({
       {invalidLimits && (
         <p>最大出力トークン数はコンテキスト容量より小さくしてください。</p>
       )}
-      <label>
+      <label className="checkbox-field">
         <input
           name="countTowardsWorldBudget"
           type="checkbox"
@@ -345,6 +347,7 @@ function ConnectionCard({
         busy={busy}
       >
         <ConnectionEditor
+          key={connection.revision}
           value={connection}
           busy={busy}
           save={(value) =>
@@ -376,7 +379,8 @@ function ConnectionCard({
                 service.saveGenerationTimeout(
                   connection.id,
                   connection.revision,
-                  snapshot.generationTimeouts?.[connection.id] ?? 120,
+                  snapshot.generationTimeouts?.[connection.id] ??
+                    defaultGenerationTimeoutSeconds,
                   seconds,
                 ),
               "生成リクエストのタイムアウトを保存しました。",
@@ -384,7 +388,8 @@ function ConnectionCard({
           }}
         >
           <p>
-            発話判断・会話や行動の生成・記憶整理・持続力評価・記憶特性評価に次回の送信から適用します。標準は120秒です。
+            発話判断・会話や行動の生成・記憶整理・持続力評価・記憶特性評価に次回の送信から適用します。標準は
+            {defaultGenerationTimeoutSeconds}秒です。
           </p>
           <label>
             生成リクエストのタイムアウト（秒）
@@ -395,7 +400,10 @@ function ConnectionCard({
               max={600}
               step={1}
               required
-              defaultValue={snapshot.generationTimeouts?.[connection.id] ?? 120}
+              defaultValue={
+                snapshot.generationTimeouts?.[connection.id] ??
+                defaultGenerationTimeoutSeconds
+              }
             />
           </label>
           <button disabled={busy}>タイムアウトを保存</button>
@@ -414,6 +422,7 @@ function ConnectionCard({
           </p>
           <ActionDialog
             title="APIキーを登録"
+            guideTarget={`RegisterCredential:${connection.id}`}
             busy={busy}
             disabled={!snapshot.credentialStorageEnabled || !connectionApplied}
           >
@@ -487,6 +496,7 @@ function ConnectionCard({
       )}
       <ActionDialog
         title="送信先を承認"
+        guideTarget={`ApproveRoute:${connection.id}`}
         closeOnSuccess={false}
         busy={busy}
         disabled={!snapshot.realInferenceEnabled || !connectionApplied}
@@ -515,6 +525,7 @@ function ConnectionCard({
               },
               "承認前に表示された送信先を確認してください。",
               routeFailure,
+              false,
             )
           }
         >
@@ -590,7 +601,11 @@ function ConnectionCard({
       >
         モデル一覧を取得
       </button>
-      <ActionDialog title="モデルを登録" busy={busy}>
+      <ActionDialog
+        title="モデルを登録"
+        guideTarget={`profile:${connection.id}`}
+        busy={busy}
+      >
         <ProfileEditor
           connection={connection}
           models={models}
@@ -607,6 +622,9 @@ function ConnectionCard({
         const setting = snapshot.settings.tokenModels.find(
           (m) => m.profileId === profile.id,
         );
+        const initialResponses = setting
+          ? undefined
+          : responsesDefaults(snapshot, connection, profile);
         const assigned = snapshot.editingCatalog.agents.filter(
           (agent) => agent.modelProfileId === profile.id,
         );
@@ -618,8 +636,9 @@ function ConnectionCard({
           !snapshot.busy &&
           ["Paused", "Stopped"].includes(snapshot.lifecycle);
         return (
-          <section key={`${profile.id}:${profile.revision}`}>
+          <section key={profile.id}>
             <h5>{profile.modelId}</h5>
+            <p>登録済み。{modelPreparation(snapshot, profile.id)?.detail}</p>
             {connectionApplied && applied && (
               <ModelResponseCheck
                 profile={profile}
@@ -628,10 +647,12 @@ function ConnectionCard({
                 busy={busy}
                 command={command}
                 buttonLabel="モデルの応答を確認"
+                guideTarget={`CheckResponse:${profile.id}`}
               />
             )}
             <ActionDialog title="モデル情報を編集" busy={busy}>
               <ProfileEditor
+                key={profile.revision}
                 value={profile}
                 connection={connection}
                 models={models}
@@ -644,28 +665,20 @@ function ConnectionCard({
                 }
               />
             </ActionDialog>
-            <ActionDialog
-              title="API形式とモデル情報を確認"
+            <ModelContractDialog
+              profile={profile}
+              connection={connection}
+              setting={setting}
+              initialResponses={initialResponses}
               busy={busy}
               disabled={!connectionApplied || !applied}
-            >
-              <ModelTransportEditor
-                key={setting?.revision ?? 0}
-                profile={profile}
-                connection={connection}
-                setting={setting}
-                defaultToResponses={snapshot.officialResponsesConnectionIds.includes(
-                  connection.id,
-                )}
-                busy={busy}
-                save={(value) =>
-                  command(
-                    () => service.saveTokenModel(value),
-                    "API形式とモデル情報を保存しました。",
-                  )
-                }
-              />
-            </ActionDialog>
+              save={(value) =>
+                command(
+                  () => service.saveTokenModel(value),
+                  "API形式とモデル情報を保存しました。",
+                )
+              }
+            />
             <ActionDialog
               title={`${profile.modelId}の登録を削除`}
               buttonLabel="モデルを削除"
@@ -703,12 +716,64 @@ function ConnectionCard({
     </article>
   );
 }
+function reasoningEfforts(
+  reasoning: PurposeReasoning,
+): Exclude<ReasoningMode, "default">[] {
+  return (
+    reasoning.confirmed?.efforts ??
+    (reasoning.support === "responsesNone" ? ["nonReasoning"] : [])
+  );
+}
+
 const defaultReasoning: PurposeReasoning = {
   support: "unknown",
   decision: "default",
   utterance: "default",
   summary: "default",
 };
+function responsesDefaults(
+  snapshot: Snapshot,
+  connection: Connection,
+  profile: Profile,
+): PurposeReasoning | undefined {
+  // Only current saved declarations on the same endpoint and exact model ID
+  // are reusable. A model list or endpoint URL alone does not prove support.
+  const sourceRevisions = new Map(
+    snapshot.catalog.profiles
+      .filter(
+        (source) =>
+          source.id !== profile.id &&
+          source.connectionId === connection.id &&
+          source.modelId === profile.modelId,
+      )
+      .map((source) => [source.id, source.revision]),
+  );
+  const matching = snapshot.settings.tokenModels.filter(
+    (setting) =>
+      setting.connectionRevision === connection.revision &&
+      sourceRevisions.has(setting.profileId) &&
+      sourceRevisions.get(setting.profileId) === setting.profileRevision,
+  );
+  if (
+    !matching.length ||
+    matching.some(({ adapter }) => adapter !== "OpenAIResponses")
+  )
+    return undefined;
+  if (
+    !matching.every(
+      ({ reasoning }) =>
+        reasoning && reasoningEfforts(reasoning).includes("nonReasoning"),
+    )
+  )
+    return defaultReasoning;
+  const source = matching[0].reasoning?.confirmed?.source ?? "userConfirmed";
+  return {
+    ...defaultReasoning,
+    summary: "nonReasoning",
+    confirmed: { source, efforts: ["nonReasoning"] },
+  };
+}
+
 const reasoningPurposes = [
   ["decision", "発話判断", "話すかどうかや次の行動を判断します。"],
   ["utterance", "会話・行動生成", "会話本文と行動の表現を生成します。"],
@@ -725,19 +790,66 @@ const explicitReasoning = [
   ["max", "最大"],
 ] as const;
 
+function ModelContractDialog({
+  disabled,
+  ...editor
+}: Omit<
+  Parameters<typeof ModelTransportEditor>[0],
+  "available" | "conflict" | "onReconfirm"
+> & { disabled: boolean }) {
+  const { profile, connection, setting, initialResponses, busy } = editor;
+  const currentRevision = `${profile.revision}:${connection.revision}:${setting?.revision ?? initialResponses?.confirmed?.source ?? "new"}`;
+  const [draft, setDraft] = useState<{
+    opened: string;
+    acknowledged: string;
+  }>();
+  const conflict =
+    draft !== undefined && draft.acknowledged !== currentRevision;
+  return (
+    <ActionDialog
+      title="API形式とモデル情報を確認"
+      guideTarget={`ModelContract:${profile.id}`}
+      busy={busy}
+      disabled={disabled}
+      onOpened={() =>
+        setDraft({ opened: currentRevision, acknowledged: currentRevision })
+      }
+      onClosed={() => setDraft(undefined)}
+    >
+      <ModelTransportEditor
+        key={draft?.opened ?? currentRevision}
+        {...editor}
+        available={!disabled}
+        conflict={conflict}
+        onReconfirm={() =>
+          setDraft(
+            (value) => value && { ...value, acknowledged: currentRevision },
+          )
+        }
+      />
+    </ActionDialog>
+  );
+}
+
 function ModelTransportEditor({
   profile,
   connection,
   setting,
-  defaultToResponses,
+  initialResponses,
   busy,
+  available,
+  conflict,
+  onReconfirm,
   save,
 }: {
-  defaultToResponses: boolean;
+  initialResponses?: PurposeReasoning;
   profile: Profile;
   connection: Connection;
   setting?: TokenModelSetting;
   busy: boolean;
+  available: boolean;
+  conflict: boolean;
+  onReconfirm: () => void;
   save: (value: TokenModelSetting) => Promise<boolean>;
 }) {
   const sameBinding =
@@ -745,13 +857,15 @@ function ModelTransportEditor({
     setting.connectionRevision === connection.revision;
   const [adapter, setAdapter] = useState(
     setting?.adapter ??
-      (defaultToResponses ? "OpenAIResponses" : "OpenAIChatCompletions"),
+      (initialResponses ? "OpenAIResponses" : "OpenAIChatCompletions"),
   );
   const [evidence, setEvidence] = useState(
     sameBinding ? setting.evidenceSource : "",
   );
+  const summaryEdited = useRef(false);
   const [reasoning, setReasoning] = useState<PurposeReasoning>(() => {
-    const previous = setting?.reasoning ?? defaultReasoning;
+    if (!setting) return initialResponses ?? defaultReasoning;
+    const previous = setting.reasoning ?? defaultReasoning;
     return sameBinding
       ? previous
       : {
@@ -762,9 +876,7 @@ function ModelTransportEditor({
         };
   });
   const responses = adapter === "OpenAIResponses";
-  const confirmedEfforts =
-    reasoning.confirmed?.efforts ??
-    (reasoning.support === "responsesNone" ? ["nonReasoning" as const] : []);
+  const confirmedEfforts = reasoningEfforts(reasoning);
   const supports = (mode: ReasoningMode) =>
     mode === "default" || (responses && confirmedEfforts.includes(mode));
   const canSelectExplicit = explicitReasoning.some(([mode]) => supports(mode));
@@ -777,7 +889,7 @@ function ModelTransportEditor({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (invalidSelection) return;
+        if (busy || !available || conflict || invalidSelection) return;
         const form = new FormData(event.currentTarget);
         void save({
           profileId: profile.id,
@@ -795,6 +907,31 @@ function ModelTransportEditor({
         });
       }}
     >
+      {conflict && (
+        <div>
+          <p role="alert">
+            編集中にモデル、接続先、または確認済みの設定が更新されました。保存前に現在の接続先とモデルを確認してください。
+          </p>
+          <p>
+            {connection.name} / {connection.url} / {profile.modelId}
+            （入力・出力上限 {profile.contextLimit} / {profile.maxOutput}）
+          </p>
+          <button
+            type="button"
+            disabled={busy || !available}
+            onClick={() => {
+              setReasoning((value) => ({
+                ...value,
+                support: "unknown",
+                confirmed: undefined,
+              }));
+              onReconfirm();
+            }}
+          >
+            最新の設定を確認して入力を引き継ぐ
+          </button>
+        </div>
+      )}
       {setting && !sameBinding && (
         <p>
           モデル情報または接続先が変わりました。API形式と推論強度への対応を確認し、用途の設定を選び直してください。
@@ -810,6 +947,10 @@ function ModelTransportEditor({
               ...current,
               support: "unknown",
               confirmed: undefined,
+              summary:
+                !setting && !summaryEdited.current
+                  ? "default"
+                  : current.summary,
             }));
             setEvidence("");
           }}
@@ -825,6 +966,9 @@ function ModelTransportEditor({
         接続先が対応するAPI形式を選んでください。Responsesを選ぶと、登録したAPI
         URLの末尾に /responses を付けて送信します。
       </p>
+      {!setting && initialResponses && (
+        <p>同じ接続先・モデルの保存済み設定をもとに初期値を選びました。</p>
+      )}
       <label>
         モデルの表示名
         <input
@@ -861,20 +1005,29 @@ function ModelTransportEditor({
                     : "保存済みの根拠は利用者による確認です。")}
             </p>
             {explicitReasoning.map(([mode, label]) => (
-              <label key={mode}>
+              <label key={mode} className="checkbox-field">
                 <input
                   type="checkbox"
                   name={`confirm-reasoning-${mode}`}
                   checked={confirmedEfforts.includes(mode)}
                   onChange={(event) => {
                     const checked = event.currentTarget.checked;
+                    const useSummaryDefault =
+                      !setting &&
+                      !summaryEdited.current &&
+                      mode === "nonReasoning";
                     setReasoning((current) => {
-                      const efforts = new Set(confirmedEfforts);
+                      const efforts = new Set(reasoningEfforts(current));
                       if (checked) efforts.add(mode);
                       else efforts.delete(mode);
                       return {
                         ...current,
                         support: "unknown",
+                        summary: useSummaryDefault
+                          ? checked
+                            ? "nonReasoning"
+                            : "default"
+                          : current.summary,
                         confirmed: efforts.size
                           ? { source: "userConfirmed", efforts: [...efforts] }
                           : undefined,
@@ -899,6 +1052,7 @@ function ModelTransportEditor({
               }
               onChange={(event) => {
                 const value = event.currentTarget.value as ReasoningMode;
+                if (key === "summary") summaryEdited.current = true;
                 setReasoning((current) => ({ ...current, [key]: value }));
               }}
             >
@@ -918,7 +1072,7 @@ function ModelTransportEditor({
           選択した強度が使えない場合は、接続先の対応を確認するか、対象の用途を「既定」に戻してください。
         </p>
       </fieldset>
-      <button disabled={busy || invalidSelection}>
+      <button disabled={busy || !available || conflict || invalidSelection}>
         API形式とモデル情報を保存
       </button>
     </form>
@@ -933,7 +1087,7 @@ export function ResourceConnections(props: Props) {
         外部送信にはAPI利用料金がかかる場合があります。料金や料金上限は接続先で管理してください。外部送信には接続経路の承認が必要です。
       </p>
 
-      <ActionDialog title="接続先を追加" busy={busy}>
+      <ActionDialog title="接続先を追加" guideTarget="connection" busy={busy}>
         <ConnectionEditor
           busy={busy}
           save={(value) =>
@@ -946,7 +1100,7 @@ export function ResourceConnections(props: Props) {
       </ActionDialog>
       {snapshot.editingCatalog.connections.map((connection) => (
         <ConnectionCard
-          key={`${connection.id}:${connection.revision}`}
+          key={connection.id}
           {...props}
           connection={connection}
         />
@@ -959,6 +1113,7 @@ export function ResourceConnections(props: Props) {
       {!snapshot.settings.nativeMode && (
         <ActionDialog
           title="外部送信を有効にする"
+          guideTarget="EnableSending"
           busy={busy}
           disabled={!snapshot.realInferenceEnabled}
         >

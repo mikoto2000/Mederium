@@ -2293,7 +2293,7 @@ async fn run_args(mut args: impl ExactSizeIterator<Item = std::ffi::OsString>) -
             }
         };
     }
-    let profile = if std::env::var_os("MEDERIUM_PROFILE").is_some_and(|value| value == "1") {
+    let profile = if crate::profile::enabled_from_environment() {
         match worker.trial.artifact_root("diagnostics", true) {
             Ok((directory, _pin)) => {
                 let session = directory.join(worker.owner_epoch.to_string());

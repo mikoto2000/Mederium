@@ -1,0 +1,431 @@
+import { expect, test } from "@playwright/test";
+import { runPreparationJourney } from "./preparation-journey.mjs";
+
+const scenes = [
+  "navigation",
+  "observe",
+  "dormant",
+  "manage",
+  "usage",
+  "setup",
+  "models",
+  "reasoning",
+  "recovery",
+];
+
+for (const width of [500, 1182]) {
+  for (const scene of scenes) {
+    test(`${scene} at ${width}px`, async ({ page, context, baseURL }) => {
+      const externalRequests = [];
+      await context.route("**/*", (route) => {
+        const url = new URL(route.request().url());
+        if (url.origin === baseURL) return route.continue();
+        externalRequests.push(url.origin);
+        return route.abort();
+      });
+      await page.setViewportSize({ width, height: 832 });
+      await page.goto(`/ui/tests/fixtures/resource-ui.html?scene=${scene}`);
+
+      const output = page.locator("#resource-ui-result");
+      await expect(output).not.toBeEmpty({ timeout: 20_000 });
+      const result = JSON.parse(await output.textContent());
+      expect(result.scene).toBe(scene);
+      expect(result.errors).toEqual([]);
+      expect(result.passed).toBe(true);
+      if (scene === "navigation") {
+        await page.getByRole("button", { name: "住人", exact: true }).click();
+        await page.getByRole("button", { name: "新しい住人を登録" }).click();
+        const checkbox = page.getByRole("checkbox", {
+          name: /登録時に1回だけ持続力を評価する/,
+        });
+        await expect(checkbox).not.toBeChecked();
+        await checkbox.press("Space");
+        await expect(checkbox).toBeChecked();
+        await checkbox.press("Space");
+        await expect(checkbox).not.toBeChecked();
+      }
+      expect(externalRequests).toEqual([]);
+    });
+  }
+}
+
+test("preparation opens the exact editor and returns after a successful save", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 500, height: 832 });
+  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=onboarding");
+  const guide = page.getByRole("region", { name: "観察をはじめる準備" });
+  await expect(guide).toBeVisible();
+  await guide.getByRole("button", { name: "接続先を追加" }).press("Enter");
+  const editor = page.getByRole("dialog", { name: "接続先を追加" });
+  await expect(editor.getByLabel("接続名")).toBeFocused();
+  await editor.getByLabel("接続名").fill("Conflict");
+  await editor.getByLabel("送信先のAPI URL").fill("https://fixture.invalid/v1");
+  await editor.getByRole("button", { name: "接続先を保存" }).click();
+  await expect(editor.getByRole("alert")).toContainText("変更がありました");
+  await expect(editor.getByLabel("送信先のAPI URL")).toHaveValue(
+    "https://fixture.invalid/v1",
+  );
+  await editor.getByLabel("接続名").fill("隔離テスト");
+  await editor.getByRole("button", { name: "接続先を保存" }).click();
+  await expect(
+    guide.getByRole("button", { name: "モデルを登録" }),
+  ).toBeVisible();
+  await expect(editor).toHaveCount(0);
+  expect(
+    await page.evaluate(() =>
+      window.onboardingCalls.map(({ command }) => command),
+    ),
+  ).toEqual(["apply_change", "apply_change"]);
+});
+
+test("preparation retries only the snapshot when a save succeeded", async ({
+  page,
+}) => {
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=onboarding-read-error",
+  );
+  const guide = page.getByRole("region", { name: "観察をはじめる準備" });
+  await guide.getByRole("button", { name: "接続先を追加" }).click();
+  const editor = page.getByRole("dialog", { name: "接続先を追加" });
+  await editor.getByLabel("接続名").fill("隔離テスト");
+  await editor.getByRole("button", { name: "接続先を保存" }).click();
+  await expect(editor.getByRole("alert")).toContainText(
+    "最新の状態を読み込めません",
+  );
+  await expect(editor.getByLabel("接続名")).toHaveValue("隔離テスト");
+  await editor.getByRole("button", { name: "状態を読み込み直す" }).click();
+  await expect(
+    guide.getByRole("button", { name: "モデルを登録" }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() =>
+      window.onboardingCalls.map(({ command }) => command),
+    ),
+  ).toEqual(["apply_change"]);
+});
+
+test("preparation reuses an existing model and offers either world creation path", async ({
+  page,
+}) => {
+  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=onboarding-ready");
+  const guide = page.getByRole("region", { name: "観察をはじめる準備" });
+  await expect(guide).toContainText("既存の接続先 / 登録済みモデル");
+  await expect(guide.getByRole("button", { name: "接続先を追加" })).toHaveCount(
+    0,
+  );
+  const manual = guide.getByRole("button", { name: "自分で世界を登録" });
+  await manual.click();
+  const editor = page.getByRole("dialog", { name: "自分で世界を登録" });
+  await expect(editor).toBeVisible();
+  await editor.press("Escape");
+  await expect(
+    guide.getByRole("heading", { name: "観察をはじめる準備" }),
+  ).toBeFocused();
+  await guide.getByRole("button", { name: "サンプルを確認" }).click();
+  const samples = page.getByRole("dialog", { name: "サンプルを確認" });
+  await samples.getByRole("button", { name: "この内容で登録確定" }).click();
+  await expect(
+    guide.getByRole("button", { name: "世界の上限設定" }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() =>
+      window.onboardingCalls.map(({ command }) => command),
+    ),
+  ).toEqual(["sample_definitions", "load_samples"]);
+});
+
+test("preparation keeps identically named models and resident assessment distinct", async ({
+  page,
+}) => {
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=onboarding-models",
+  );
+  await page.getByRole("button", { name: "観察をはじめる準備" }).click();
+  const guide = page.getByRole("region", { name: "観察をはじめる準備" });
+  await expect(guide).toContainText("記憶特性評価済み");
+  await expect(
+    guide.getByRole("button", { name: "記憶特性を評価", exact: true }),
+  ).toHaveCount(0);
+  await expect(guide).toContainText("開始前の条件が揃いました");
+  await expect(guide.getByRole("button", { name: "観察画面へ" })).toBeVisible();
+  await expect(
+    guide.getByRole("button", { name: "使うモデルを選ぶ" }),
+  ).toBeVisible();
+  const east = guide
+    .getByRole("listitem")
+    .filter({ hasText: /^東の接続先 \/ 同名モデル/ });
+  await east.getByRole("button", { name: "モデルの応答確認へ" }).click();
+  const dialog = page.getByRole("dialog", {
+    name: "モデルの応答を確認 — 東の接続先 / 同名モデル",
+  });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("承認すると");
+  await dialog.press("Escape");
+  await page.evaluate(() => {
+    const state = window.onboardingSnapshot;
+    state.editingCatalog = structuredClone(state.catalog);
+    state.editingCatalog.profiles[1].revision += 1;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(guide).toContainText(
+    "東の接続先 / 同名モデル — 登録済み。設定の反映を待っています。",
+  );
+  await expect(guide).toContainText(
+    "西の接続先 / 同名モデル — 会話用の接続とモデル設定を確認済み",
+  );
+  await page.evaluate(() => {
+    window.onboardingSnapshot.observationPreparation = "BudgetWaiting";
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(guide).toContainText("開始すると予算待ちになります");
+  await expect(guide.getByRole("button", { name: "観察画面へ" })).toHaveCount(
+    0,
+  );
+  expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
+});
+
+test("preparation remains reachable when native start is blocked", async ({
+  page,
+}) => {
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=onboarding-models&blocked",
+  );
+  await expect(
+    page.getByRole("button", { name: "観察を始める" }),
+  ).toBeDisabled();
+  await page
+    .getByRole("button", { name: "観察をはじめる準備" })
+    .click({ timeout: 2000 });
+  await expect(
+    page.getByRole("region", { name: "観察をはじめる準備" }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
+});
+
+async function openReviewFixture(page) {
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=onboarding-models",
+  );
+  await page.getByRole("button", { name: "観察をはじめる準備" }).click();
+  return page.getByRole("region", { name: "観察をはじめる準備" });
+}
+
+test("review regression selects only the native world or resident settlement execution", async ({
+  page,
+}) => {
+  const guide = await openReviewFixture(page);
+  await page.evaluate(() => {
+    const state = window.onboardingSnapshot;
+    const execution = (executionId, status, modelName) => ({
+      executionId,
+      status,
+      modelName,
+      modelId: modelName,
+      usageRevision: 1,
+    });
+    state.accountingExecutions = [
+      execution("past-unknown", "Unknown", "過去の利用"),
+      execution("resident-settlement", "PendingSettlement", "住人の評価"),
+      execution("world-settlement", "PendingSettlement", "現在の世界"),
+    ];
+    state.observationSettlementExecutionId = "world-settlement";
+    state.settings.worldTokens.admissionBlocked = true;
+    state.observationPreparation = "Incomplete";
+    const resident = state.residents[0];
+    resident.memoryAssessmentState = "SettlementRequired";
+    resident.memoryAssessmentExecutionId = "resident-settlement";
+    state.setupResidents.unshift({
+      agentId: resident.id,
+      status: "ResidentMemoryAssessmentMissing",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await guide.getByRole("button", { name: "復旧を確認", exact: true }).click();
+  let dialog = page.getByRole("dialog", { name: "保存済み実績で精算" });
+  await expect(dialog).toContainText("現在の世界", { timeout: 2500 });
+  await dialog.press("Escape");
+  await guide.getByRole("button", { name: "記憶特性評価の精算へ" }).click();
+  await expect(dialog).toContainText("住人の評価");
+  expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
+});
+
+test("review regression retains a valid probe after refreshing without resending", async ({
+  page,
+}) => {
+  const guide = await openReviewFixture(page);
+  await guide.getByRole("button", { name: "モデルの応答確認へ" }).click();
+  const dialog = page.getByRole("dialog", { name: /東の接続先/ });
+  await dialog.getByLabel("今回だけ許可するトークン上限").fill("4096");
+  await dialog.getByRole("button", { name: "今回の内容と上限を確認" }).click();
+  await dialog.getByRole("button", { name: "状態を読み込み直す" }).click();
+  const approve = dialog.getByRole("button", {
+    name: "表示した上限で承認して実行",
+  });
+  await expect(approve).toBeVisible({ timeout: 2500 });
+  await expect(dialog).toContainText("4096");
+  await page.evaluate(() => {
+    window.onboardingSnapshot.activeProbeReviewId = null;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(approve).toHaveCount(0);
+  await expect(dialog).toContainText("確認内容を作り直してください");
+  expect(
+    await page.evaluate(() =>
+      window.onboardingCalls.map(({ command }) => command),
+    ),
+  ).toEqual(["review_connection_probe"]);
+});
+
+test("review regression model edit survives concurrent revisions and requires reconfirmation", async ({
+  page,
+}) => {
+  const guide = await openReviewFixture(page);
+  await page.evaluate(() => {
+    window.onboardingSnapshot.modelPreparation[1].status = "ModelContract";
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await guide
+    .getByRole("button", { name: "API形式とモデル情報を確認" })
+    .click();
+  const dialog = page.getByRole("dialog", {
+    name: "API形式とモデル情報を確認",
+  });
+  const evidence = dialog.getByLabel("出典（任意）");
+  await evidence.fill("保持する合成の出典");
+  await page.evaluate(() => {
+    window.onboardingSnapshot.catalog.profiles[1].revision++;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(dialog.getByRole("alert")).toContainText("編集中に", {
+    timeout: 2500,
+  });
+  await expect(evidence).toHaveValue("保持する合成の出典");
+  const save = dialog.getByRole("button", {
+    name: "API形式とモデル情報を保存",
+  });
+  await expect(save).toBeDisabled();
+  await dialog
+    .getByRole("button", { name: "最新の設定を確認して入力を引き継ぐ" })
+    .click();
+  await expect(evidence).toHaveValue("保持する合成の出典");
+  await expect(save).toBeEnabled();
+  expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
+  await save.click();
+  await expect(guide).toBeVisible();
+  const writes = await page.evaluate(() => window.onboardingCalls);
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({
+    command: "save_token_model",
+    args: {
+      value: { profileRevision: 2, evidenceSource: "保持する合成の出典" },
+    },
+  });
+});
+
+test("review regression shows an accepted invitation waiting for application", async ({
+  page,
+}) => {
+  const guide = await openReviewFixture(page);
+  await page.evaluate(() => {
+    const state = window.onboardingSnapshot;
+    const agentId = state.residents[0].id;
+    state.memberships = [{ agentId, present: false, revision: 1 }];
+    state.editingMemberships = [{ agentId, present: true, revision: 2 }];
+    state.observationPreparation = "Incomplete";
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(guide).toContainText("招待済み・参加の反映待ち", {
+    timeout: 2500,
+  });
+  await expect(guide.getByRole("button", { name: "場に招く" })).toHaveCount(0);
+  await page.evaluate(() => {
+    const state = window.onboardingSnapshot;
+    state.memberships = structuredClone(state.editingMemberships);
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(guide).not.toContainText("招待済み・参加の反映待ち");
+  expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
+});
+
+test("review regression completes preparation and explicit start and stop with a fake", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const requests = [];
+  await context.route("**/*", (route) => {
+    if (new URL(route.request().url()).origin === baseURL)
+      return route.continue();
+    requests.push(route.request().url());
+    return route.abort();
+  });
+  await runPreparationJourney(page, baseURL);
+  expect(requests).toEqual([]);
+});
+
+test("preparation requires a saved and applied world before offering an existing model probe", async ({
+  page,
+}) => {
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=onboarding-ready&probe-needs-world",
+  );
+  const guide = page.getByRole("region", { name: "観察をはじめる準備" });
+  const next = guide.locator("h3 + div").first();
+  const response = guide.getByRole("button", { name: "モデルの応答確認へ" });
+  await expect(
+    next.getByRole("button", { name: "サンプルを確認" }),
+  ).toBeVisible({ timeout: 2500 });
+  await expect(
+    guide.getByRole("button", { name: "自分で世界を登録" }),
+  ).toBeVisible();
+  await expect(guide).toContainText(
+    "世界を登録してからモデルの応答を確認できます",
+  );
+  await expect(response).toHaveCount(0);
+
+  const tab = (name) =>
+    page.getByRole("navigation").getByRole("button", { name, exact: true });
+  await tab("設定").click();
+  await expect(
+    page.getByRole("button", { name: "モデルの応答を確認" }),
+  ).toHaveCount(0);
+  await tab("箱庭").click();
+  await next.getByRole("button", { name: "サンプルを確認" }).click();
+  await page
+    .getByRole("dialog", { name: "サンプルを確認" })
+    .getByRole("button", { name: "この内容で登録確定" })
+    .click();
+  await expect(guide).toContainText("世界の登録を反映しています");
+  await expect(response).toHaveCount(0);
+
+  await page.evaluate(() => {
+    const snapshot = window.onboardingSnapshot;
+    snapshot.catalog = { ...snapshot.editingCatalog };
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(
+    next.getByRole("button", { name: "モデルの応答確認へ" }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() =>
+      window.onboardingCalls.map(({ command }) => command),
+    ),
+  ).toEqual(["sample_definitions", "load_samples"]);
+  await response.click();
+  const review = page.getByRole("dialog", {
+    name: "モデルの応答を確認 — 既存の接続先 / 登録済みモデル",
+  });
+  await review.getByLabel("今回だけ許可するトークン上限").fill("4096");
+  await review.getByRole("button", { name: "今回の内容と上限を確認" }).click();
+  await expect(
+    review.getByRole("button", { name: "表示した上限で承認して実行" }),
+  ).toBeVisible();
+  const calls = await page.evaluate(() => window.onboardingCalls);
+  expect(calls.map(({ command }) => command)).toEqual([
+    "sample_definitions",
+    "load_samples",
+    "review_connection_probe",
+  ]);
+  expect(calls.at(-1).args.profileId).toBe("ready-profile");
+});

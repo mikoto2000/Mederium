@@ -56,25 +56,33 @@ impl ResourceLedger {
         tx: &mut Transaction<'_, Sqlite>,
         world: &str,
     ) -> Result<(), Error> {
-        let unsettled: bool = sqlx::query_scalar(
-            "SELECT EXISTS(
-                SELECT 1 FROM resource_executions e
+        if Self::postpaid_settlement_execution_in(tx, world)
+            .await?
+            .is_some()
+        {
+            Err(Error::AccountingReviewRequired)
+        } else {
+            Ok(())
+        }
+    }
+
+    pub(crate) async fn postpaid_settlement_execution_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        world: &str,
+    ) -> Result<Option<String>, Error> {
+        sqlx::query_scalar(
+            "SELECT e.id FROM resource_executions e
                 JOIN resource_effective_usage u ON u.execution_id=e.id
                 JOIN resource_required_accounts a ON a.execution_id=e.id
                 WHERE e.world_id=? AND e.scope='World' AND u.total IS NOT NULL
                   AND NOT EXISTS(SELECT 1 FROM resource_account_versions v
                     WHERE v.execution_id=a.execution_id AND v.account=a.account AND v.usage_revision=u.revision)
-            )",
+                ORDER BY e.rowid LIMIT 1",
         )
         .bind(world)
-        .fetch_one(&mut **tx)
+        .fetch_optional(&mut **tx)
         .await
-        .map_err(storage)?;
-        if unsettled {
-            Err(Error::AccountingReviewRequired)
-        } else {
-            Ok(())
-        }
+        .map_err(storage)
     }
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn reserve_turn_in(

@@ -108,6 +108,8 @@ pub struct PlayerResident {
     pub assessment_execution_id: Option<String>,
     pub memory_traits: Option<PlayerMemoryTraits>,
     pub memory_assessment_state: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_assessment_execution_id: Option<String>,
     pub memory_assessment_revision: Option<String>,
     pub memory_unknown_execution_id: Option<String>,
 }
@@ -125,6 +127,7 @@ pub struct PlayerMemoryTraits {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResidentPreparation {
+    pub agent_id: String,
     name: String,
     reason: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -132,7 +135,24 @@ pub struct ResidentPreparation {
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SetupResidentPreparation {
+    agent_id: String,
+    status: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelPreparation {
+    profile_id: String,
+    status: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PlayerStoreSnapshot {
+    pub model_preparation: Vec<ModelPreparation>,
+    pub setup_residents: Vec<SetupResidentPreparation>,
+    pub observation_settlement_execution_id: Option<String>,
     pub credential_states: Vec<PlayerCredentialState>,
     pub memory_notices: Vec<PlayerMemoryNotice>,
     pub accounting_executions: Vec<PlayerAccountingExecution>,
@@ -236,8 +256,8 @@ impl Generation2Store {
                 short_basis: row.get(5),
                 long_basis: row.get(6),
             });
-            let latest_memory: Option<(Option<String>, Option<i64>, bool, bool)> = sqlx::query_as(
-                "SELECT r.status,u.total,v.execution_id IS NOT NULL,t.execution_id IS NOT NULL
+            let latest_memory: Option<(Option<String>, Option<i64>, bool, bool, String)> = sqlx::query_as(
+                "SELECT r.status,u.total,v.execution_id IS NOT NULL,t.execution_id IS NOT NULL,e.id
                  FROM resource_executions e
                  LEFT JOIN resource_result_facts r ON r.execution_id=e.id
                  LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
@@ -262,11 +282,13 @@ impl Generation2Store {
             .fetch_optional(&mut *tx)
             .await
             .map_err(storage)?;
-            let memory_assessment_state = match latest_memory {
-                Some((_, _, _, true)) => "Assessed",
-                Some((_, None, _, _)) => "ReviewRequired",
-                Some((_, Some(_), false, _)) => "SettlementRequired",
-                Some((Some(status), Some(_), true, _)) if status == "Valid" => "SettledUnapplied",
+            let memory_assessment_state = match latest_memory.as_ref() {
+                Some((_, _, _, true, _)) => "Assessed",
+                Some((_, None, _, _, _)) => "ReviewRequired",
+                Some((_, Some(_), false, _, _)) => "SettlementRequired",
+                Some((Some(status), Some(_), true, _, _)) if status == "Valid" => {
+                    "SettledUnapplied"
+                }
                 Some(_) => "Failed",
                 None if memory_traits.is_some() => "Provisional",
                 None => "Pending",
@@ -283,6 +305,7 @@ impl Generation2Store {
                 id: agent_id,
                 memory_traits,
                 memory_assessment_state,
+                memory_assessment_execution_id: latest_memory.map(|(_, _, _, _, id)| id),
                 memory_assessment_revision,
                 memory_unknown_execution_id,
                 gauge: EnergyGauge::new(energy),
@@ -310,13 +333,20 @@ impl Generation2Store {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(storage)?;
-        for member in memberships.iter().filter(|member| member.present) {
-            let Some(agent) = agents
-                .iter()
-                .find(|agent: &&AgentDto| agent.id == member.agent_id)
-            else {
-                continue;
-            };
+        let mut model_preparation = Vec::with_capacity(profiles.len());
+        for profile in &profiles {
+            model_preparation.push(ModelPreparation {
+                status: crate::resource_binding::model_preparation_in(
+                    &mut tx,
+                    &profile.id,
+                    native_mode,
+                )
+                .await?,
+                profile_id: profile.id.clone(),
+            });
+        }
+        let mut setup_residents = Vec::new();
+        for agent in &agents {
             let resident = residents.iter().find(|resident| resident.id == agent.id);
             let assessed = resident.is_some_and(|resident| resident.assessment_state == "Assessed");
             let reason = if agent.model_profile_id.is_none() {
@@ -367,10 +397,20 @@ impl Generation2Store {
                 } else {
                     None
                 };
-                resident_preparation.push(ResidentPreparation {
-                    name: agent.name.clone(),
-                    reason,
-                    response_check_profile_id,
+                if memberships
+                    .iter()
+                    .any(|m| m.present && m.agent_id == agent.id)
+                {
+                    resident_preparation.push(ResidentPreparation {
+                        agent_id: agent.id.clone(),
+                        name: agent.name.clone(),
+                        reason,
+                        response_check_profile_id,
+                    });
+                }
+                setup_residents.push(SetupResidentPreparation {
+                    agent_id: agent.id.clone(),
+                    status: reason,
                 });
             }
         }
@@ -403,7 +443,32 @@ impl Generation2Store {
             profiles,
         };
         let management = management::project_in(&mut tx, &catalog, &memberships).await?;
-        let administration = administration::project_in(&mut tx, &catalog).await?;
+        let observation_settlement_execution_id = match &catalog.world {
+            Some(world) => {
+                crate::resource_ledger::ResourceLedger::postpaid_settlement_execution_in(
+                    &mut tx, &world.id,
+                )
+                .await?
+            }
+            None => None,
+        };
+        let recovery_targets: Vec<&str> = observation_settlement_execution_id
+            .iter()
+            .map(String::as_str)
+            .chain(residents.iter().flat_map(|resident| {
+                [
+                    resident.assessment_execution_id.as_deref(),
+                    resident
+                        .memory_assessment_execution_id
+                        .as_deref()
+                        .filter(|_| resident.memory_assessment_state == "SettlementRequired"),
+                ]
+                .into_iter()
+                .flatten()
+            }))
+            .collect();
+        let administration =
+            administration::project_in(&mut tx, &catalog, &recovery_targets).await?;
         tx.commit().await.map_err(storage)?;
         Ok(PlayerStoreSnapshot {
             credential_states: administration.credential_states,
@@ -429,6 +494,9 @@ impl Generation2Store {
             residents,
             memberships,
             resident_preparation,
+            setup_residents,
+            observation_settlement_execution_id,
+            model_preparation,
             timeline,
             legacy_data_present: self.legacy_data_present(),
         })

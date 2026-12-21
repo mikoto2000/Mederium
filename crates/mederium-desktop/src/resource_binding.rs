@@ -160,6 +160,93 @@ pub(crate) fn bind_payload(
     Ok(payload)
 }
 
+type CredentialMetadata = (i64, i64, Option<i64>, String);
+
+struct ModelRoute {
+    route: RouteSnapshot,
+    route_revision: i64,
+    credential: Option<CredentialMetadata>,
+    credential_revision: Option<i64>,
+}
+
+async fn model_route_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    connection: &crate::catalog::ConnectionDto,
+) -> Result<ModelRoute, Error> {
+    let route = SqliteStore::approved_route_in(tx, &connection.id, connection.revision)
+        .await
+        .map_err(|error| match error {
+            Error::GateClosed => Error::RouteApprovalRequired,
+            other => other,
+        })?;
+    let route_revision: i64 = sqlx::query_scalar(
+        "SELECT max(revision) FROM connection_route_approvals WHERE connection_id=?",
+    )
+    .bind(&connection.id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    let credential: Option<CredentialMetadata> =sqlx::query_as("SELECT config_revision,revision,generation,state FROM credential_states WHERE connection_id=?").bind(&connection.id).fetch_optional(&mut **tx).await.map_err(storage)?;
+    let credential_revision = match connection.auth_mode.as_str() {
+        "none" => None,
+        "bearer" => match &credential {
+            Some((revision, credential_revision, Some(_), state))
+                if *revision == connection.revision && state == "Stored" =>
+            {
+                Some(*credential_revision)
+            }
+            _ => return Err(Error::CredentialUnavailable),
+        },
+        _ => return Err(Error::GateClosed),
+    };
+    Ok(ModelRoute {
+        route,
+        route_revision,
+        credential,
+        credential_revision,
+    })
+}
+
+/// Applied model configuration for conversation. No observation, world budget,
+/// local secret access or runtime transport check is performed here.
+pub(crate) async fn model_preparation_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    profile: &str,
+    native_mode: bool,
+) -> Result<&'static str, Error> {
+    let model = match crate::resource_model::load_in(tx, profile).await {
+        Ok(model) => model,
+        Err(
+            Error::GateClosed
+            | Error::ModelContractMissing
+            | Error::ModelContractChanged
+            | Error::ModelVerificationRequired
+            | Error::ModelFixedSnapshotRequired
+            | Error::ModelCapabilitiesChanged
+            | Error::ModelApiFormatInvalid
+            | Error::ModelSourceRequired
+            | Error::ModelReasoningUnavailable,
+        ) => return Ok("ModelContract"),
+        Err(error) => return Err(error),
+    };
+    if !native_mode {
+        return Ok("EnableSending");
+    }
+    match model_route_in(tx, model.connection()).await {
+        Ok(_) => {}
+        Err(Error::RouteApprovalRequired) => return Ok("ApproveRoute"),
+        Err(Error::CredentialUnavailable) => return Ok("RegisterCredential"),
+        Err(error) => return Err(error),
+    }
+    match crate::resource_ledger::ResourceLedger::connection_ready_in(tx, &model.connection().id)
+        .await
+    {
+        Ok(_) => Ok("Ready"),
+        Err(Error::GateClosed) => Ok("CheckResponse"),
+        Err(error) => Err(error),
+    }
+}
+
 async fn source_in(
     tx: &mut Transaction<'_, Sqlite>,
     agent: &str,
@@ -223,32 +310,12 @@ async fn source_in(
                 (SourcePurpose::Readiness, Error::GateClosed) => Error::AccountingReviewRequired,
                 _ => error,
             })?;
-    let route = SqliteStore::approved_route_in(tx, &connection.id, connection.revision)
-        .await
-        .map_err(|error| match error {
-            Error::GateClosed => Error::RouteApprovalRequired,
-            other => other,
-        })?;
-    let route_revision: i64 = sqlx::query_scalar(
-        "SELECT max(revision) FROM connection_route_approvals WHERE connection_id=?",
-    )
-    .bind(&connection.id)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(storage)?;
-    let credential:Option<(i64,i64,Option<i64>,String)>=sqlx::query_as("SELECT config_revision,revision,generation,state FROM credential_states WHERE connection_id=?").bind(&connection.id).fetch_optional(&mut **tx).await.map_err(storage)?;
-    let credential_revision = match connection.auth_mode.as_str() {
-        "none" => None,
-        "bearer" => match &credential {
-            Some((revision, credential_revision, Some(_), state))
-                if *revision == connection.revision && state == "Stored" =>
-            {
-                Some(*credential_revision)
-            }
-            _ => return Err(Error::CredentialUnavailable),
-        },
-        _ => return Err(Error::GateClosed),
-    };
+    let ModelRoute {
+        route,
+        route_revision,
+        credential,
+        credential_revision,
+    } = model_route_in(tx, connection).await?;
     let source: Value = json!({"agentId":agent.id,"worldId":agent.world_id,"agentRevision":agent.revision,"soulSha256":soul_hash,"profile":model.profile(),"contractRevision":model.contract().revision(),"modelName":model.model_name(),"connection":connection,"connectionGuardRevision":connection_guard_revision,"route":{"base":route.base_url(),"addresses":route.addresses(),"network":route.network_identity(),"interface":route.interface(),"revision":route_revision},"credential":credential,"mode":mode});
     let fingerprint = digest(&source)?;
     let activity:Option<(String,String)>=sqlx::query_as("SELECT c.text,k.kind FROM current_activities c JOIN current_activity_kinds k USING(agent_id) WHERE c.agent_id=?").bind(&agent.id).fetch_optional(&mut **tx).await.map_err(storage)?;
@@ -280,14 +347,10 @@ impl NativeResourceDraft {
         if self.payload.purpose() != TokenPurpose::Decision {
             return Err(crate::response_contract::ResultFailure::PurposeContract);
         }
-        let parsed = crate::resource_decision_contract::parse_decision_v4(
+        crate::resource_decision_contract::validate_native_decision(
             text,
             self.source.activity.as_ref(),
-            &[],
-        )?;
-        let (wants, desire, reason, update) = parsed.into_parts();
-        mederium_engine::resource_turn::Decision::new(wants, desire, reason, update)
-            .map_err(|_| crate::response_contract::ResultFailure::PurposeContract)
+        )
     }
     pub(crate) fn validate_utterance(
         &self,
@@ -1422,6 +1485,26 @@ pub(crate) mod tests {
                 }
             }
             let id = reserved.execution_id().to_owned();
+            if boundary == 4 {
+                let view = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+                assert_eq!(view["observationSettlementExecutionId"], id);
+                assert_eq!(view["residents"][0]["memoryAssessmentExecutionId"], id);
+                assert_eq!(
+                    view["residents"][0]["memoryAssessmentState"],
+                    "SettlementRequired"
+                );
+                assert!(view["accountingExecutions"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|execution| execution["executionId"] == id
+                        && execution["status"] == "PendingSettlement"));
+                let mut tx = store.resources().pool.begin().await.unwrap();
+                assert_eq!(
+                    crate::resource_ledger::ResourceLedger::postpaid_guard_in(&mut tx, WORLD).await,
+                    Err(mederium_domain::Error::AccountingReviewRequired)
+                );
+            }
             if boundary >= 5 {
                 ledger.settle_world(&id).await.unwrap();
             }
@@ -1432,12 +1515,11 @@ pub(crate) mod tests {
             drop(draft);
             store.close().await;
             let recovered = Generation2Store::open(&dir).await.unwrap();
-            let resident = recovered
-                .player_snapshot()
-                .await
-                .unwrap()
-                .residents
-                .remove(0);
+            let mut snapshot = recovered.player_snapshot().await.unwrap();
+            if boundary == 6 {
+                assert!(snapshot.setup_residents.is_empty());
+            }
+            let resident = snapshot.residents.remove(0);
             let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_account_versions WHERE execution_id=? AND account='World'")
                 .bind(&id).fetch_one(&recovered.resources().pool).await.unwrap();
             let claims: i64 = sqlx::query_scalar(
@@ -1835,6 +1917,13 @@ pub(crate) mod tests {
             Err(mederium_domain::Error::RouteApprovalRequired)
         ));
 
+        let preparation = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+        assert_eq!(
+            preparation["modelPreparation"],
+            serde_json::json!([{ "profileId": PROFILE, "status": "ApproveRoute" }])
+        );
+        assert_eq!(preparation["residentPreparation"], serde_json::json!([]));
+
         let route = RouteSnapshot::new(
             url,
             &["127.0.0.1:18743".parse().unwrap()],
@@ -1858,6 +1947,18 @@ pub(crate) mod tests {
             )
             .await
             .unwrap();
+        let preparation = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+        assert_eq!(
+            preparation["modelPreparation"],
+            serde_json::json!([{ "profileId": PROFILE, "status": "Ready" }])
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_dispatch_claims")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            0
+        );
         let draft = store
             .prepare_stamina_draft(AGENT, signal.permit())
             .await

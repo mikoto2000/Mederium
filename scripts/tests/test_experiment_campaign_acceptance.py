@@ -37,6 +37,10 @@ class CampaignAcceptance(unittest.TestCase):
     def test_short_handoff(self):
         self.handoff(2, 4)
 
+    @unittest.skipUnless(os.environ.get("MEDERIUM_WORKER_RECORD"), "requires approved Windows worker")
+    def test_capture_free_managed_fake_fork(self):
+        self.handoff(2, 4, capture=False)
+
     @unittest.skipUnless(os.environ.get("MEDERIUM_TEST_600") == "1", "explicit full 500+100 run")
     def test_full_handoff(self):
         self.handoff(500, 600)
@@ -159,7 +163,7 @@ class CampaignAcceptance(unittest.TestCase):
                             (job_id,)).fetchall()
                         self.assertEqual(staged, [(after[1],)])
 
-    def handoff(self, boundary, target):
+    def handoff(self, boundary, target, *, capture=True):
         plan = json.loads(Path("scripts/experiment_harness/examples/fake-600.json").read_bytes())
         plan["experimentId"] = uid()
         plan["resources"]["mode"] = "exclusive"
@@ -167,6 +171,8 @@ class CampaignAcceptance(unittest.TestCase):
         limits = {"cost": 8192, "requests": 8192, "tokens": 8000000}
         for i, phase in enumerate(plan["phases"]):
             phase["target"] = (boundary, target)[i]
+            if not capture:
+                phase["options"].pop("capture")
             grant = {"id": uid(), "version": 1, "notBeforeMs": 0, "expiresMs": expiry,
                      "experimentLimit": limits, "trialLimit": limits,
                      "ceiling": {"cost": 1, "requests": 1, "tokens": 32768},
@@ -233,7 +239,8 @@ class CampaignAcceptance(unittest.TestCase):
         artifacts=report["artifacts"]
         observations=[o["completedTurns"] for capture in artifacts.values() for o in capture["observations"]]
         self.assertEqual(observations,list(range(25,target+1,25)) if target>=25 else [boundary,target])
-        self.check_sources(plan["experimentId"], trial, artifacts)
+        if capture:
+            self.check_sources(plan["experimentId"], trial, artifacts)
         for i,state in enumerate([first,final]):
             ev = artifacts[str(i)]["evaluation"]["usage"]
             spent = state["budget"]["spent"]
@@ -246,27 +253,33 @@ class CampaignAcceptance(unittest.TestCase):
             self.assertGreater(report["evaluation"]["turns"]["silent"],0)
             self.assertTrue(any(job["capture"]["kinds"].get("Experience") and job["capture"]["kinds"].get("AfterSummary")
                                 for job in artifacts["1"]["memory"].values()))
-        renewed=copy.deepcopy(plan)
-        new=renewed["phases"][1]["options"]["fakeGrant"]
-        new["id"],new["resource"]["lease"]=uid(),uid()
-        renewed["phases"][1]["change"]["approvalRef"]=new["id"]
-        fork_plan=root/"fork.json"
-        fork_plan.write_text(json.dumps(renewed),encoding="utf8")
-        fork=self.cli("fork",*args,root/"fork.sqlite","--definition",fork_plan,"--phase",1)
-        self.assertEqual(fork["progress"],boundary)
-        self.assertNotEqual(fork["trialId"],trial)
-        self.assertEqual(self.cli("usage-list",root/"fork.sqlite","--worker",args[-1],"--all")["executions"],[])
-        self.assertEqual(self.cli("budget-status",*args)["totals"],final["budget"])
-        if target < 25:
-            fork_args = [root / "fork.sqlite", "--worker", args[-1]]
+        if not capture:
+            renewed = copy.deepcopy(plan)
+            fork_plan, child = root / "fork.json", root / "fork.sqlite"
+            fork_plan.write_text(json.dumps(renewed), encoding="utf8")
+            rejected = self.cli("fork", *args, child, "--definition", fork_plan, "--phase", 1, ok=False)
+            self.assertEqual(rejected["error"], "NewBudgetApprovalRequired")
+            self.assertFalse(child.exists())
+            self.assertFalse(child.with_suffix(".sqlite.owner").exists())
+            new = renewed["phases"][1]["options"]["fakeGrant"]
+            new["id"], new["resource"]["lease"] = uid(), uid()
+            renewed["phases"][1]["change"]["approvalRef"] = new["id"]
+            fork_plan.write_text(json.dumps(renewed), encoding="utf8")
+            fork = self.cli("fork", *args, child, "--definition", fork_plan, "--phase", 1)
+            self.assertEqual(fork["progress"], boundary)
+            self.assertNotEqual(fork["trialId"], trial)
+            fork_args = [child, "--worker", args[-1]]
+            self.assertEqual(self.cli("usage-list", *fork_args, "--all")["executions"], [])
+            self.assertEqual(self.cli("budget-status", *fork_args)["totals"]["spent"]["requests"], 0)
             register(1, owner=fork["trialId"], run_args=fork_args, definition=renewed)
             continued = self.cli("resume", *fork_args)
             self.assertEqual(continued["progress"], target)
             self.assertEqual(self.cli("budget-status", *args)["totals"], final["budget"])
             self.assertGreater(continued["budget"]["spent"]["requests"], 0)
             release(1, owner=fork["trialId"], run_args=fork_args, definition=renewed)
+            return
         result={"trial":trial,"observations":observations,"checkpoints":[boundary,target],
                 "turns":report["evaluation"]["turns"],"budget":final["budget"],"jobs":len(artifacts["1"]["memory"]),
-                "public":artifacts["1"]["public"]["kinds"],"fork":fork["trialId"]}
+                "public":artifacts["1"]["public"]["kinds"]}
         (root/"result.json").write_text(json.dumps(result,indent=2),encoding="utf8")
         print("R14",root, json.dumps(result),flush=True)

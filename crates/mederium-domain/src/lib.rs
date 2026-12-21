@@ -30,6 +30,10 @@ pub enum Error {
     ModelListResponseInvalid,
     ModelListCommunicationFailed,
     GateClosed,
+    TurnCommunicationFailed,
+    TurnResponseIncomplete,
+    TurnResponseInvalid,
+    TurnInterrupted,
     ModelVerificationRequired,
     ModelCapabilitiesChanged,
     ModelContractMissing,
@@ -52,6 +56,7 @@ pub enum Error {
     MemoryConfigurationBlocked,
     MemoryBackgroundExceedsContext,
     MemoryContextStillTooLarge,
+    MemoryOrganizationFailed,
 }
 
 #[derive(Debug, PartialEq, Eq)]

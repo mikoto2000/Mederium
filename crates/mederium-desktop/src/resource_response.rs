@@ -225,6 +225,22 @@ fn parse_usage<I: Default>(
         Err(()) => ResourceUsage::Invalid,
     }
 }
+pub(crate) fn validate_reported_reasoning(
+    non_reasoning: bool,
+    usage: ResourceUsage,
+) -> Result<(), ResultFailure> {
+    if non_reasoning
+        && matches!(
+            usage,
+            ResourceUsage::Normalized(usage) if usage.reported()
+                .and_then(|report| report.reasoning_output()).is_some_and(|tokens| tokens > 0)
+        )
+    {
+        return Err(ResultFailure::Unsupported);
+    }
+    Ok(())
+}
+
 pub fn parse_responses_resource(body: &[u8]) -> ResourceResponse {
     let parsed = crate::response_contract::parse_responses_response(body);
     ResourceResponse {

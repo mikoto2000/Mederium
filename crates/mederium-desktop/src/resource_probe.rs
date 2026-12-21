@@ -140,6 +140,26 @@ impl PreparedResourceProbe {
     pub fn review(&self) -> &ResourceProbeReview {
         &self.review
     }
+    #[cfg(feature = "app-shell")]
+    pub(crate) async fn validate_review(
+        &self,
+        store: &Generation2Store,
+        clock: &ResourceClockSession,
+        mut now: ClockReading,
+    ) -> Result<(), Error> {
+        if now.utc_ms >= self.review.budget.expires_at_ms {
+            return Err(Error::GateClosed);
+        }
+        // Polling checks the last trusted UTC anchor and current monotonic age.
+        // Approval separately observes the clock and validates the request.
+        now.utc_ms = clock.observed_reading().ok_or(Error::GateClosed)?.utc_ms;
+        validate(store, self.owner, &self.source, &self.signal).await?;
+        store
+            .resources()
+            .validate_probe_review(&self.review.budget.review_id, &self.identity, clock, now)
+            .await
+    }
+
     pub async fn approve(
         self,
         store: &Generation2Store,

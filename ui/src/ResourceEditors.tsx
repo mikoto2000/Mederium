@@ -289,7 +289,7 @@ export function ResourceResidentEditor({
       />
       {!registered && (
         <>
-          <label>
+          <label className="checkbox-field">
             <input name="assessWhenReady" type="checkbox" disabled={busy} />
             設定が揃っていれば、登録時に1回だけ持続力を評価する
           </label>
@@ -367,7 +367,7 @@ export function ResourceTokenSettings({
           />
         </label>
       ) : (
-        <label>
+        <label className="checkbox-field">
           <input
             name="uncappedConsent"
             type="checkbox"
@@ -414,7 +414,7 @@ export function ResourceTokenSettings({
       <p>
         設定を変更しても、確定済みの利用や未確定の保留は消えません。保存だけで会話を開始しません。
       </p>
-      <label>
+      <label className="checkbox-field">
         <input
           type="checkbox"
           name="alertEnabled"
@@ -687,7 +687,7 @@ export function DefinitionCorrection({
                 <pre className="definition-diff">
                   {diff.after || "追加なし"}
                 </pre>
-                <label>
+                <label className="checkbox-field">
                   <input
                     type="checkbox"
                     checked={agreed}

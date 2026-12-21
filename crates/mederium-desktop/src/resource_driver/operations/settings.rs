@@ -59,7 +59,11 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     }
     /// Budget edits can wake an already requested Dormant world, but cannot
     /// create intent. No live request may overlap this free configuration work.
-    async fn observe_budget_idle(&self, state: &mut DriverState<D>) -> Result<ClockReading, Error> {
+    async fn observe_budget_idle(
+        &self,
+        state: &mut DriverState<D>,
+        notice: &mut DeferredStop<'_>,
+    ) -> Result<ClockReading, Error> {
         self.observe_epoch(state);
         if state.run.active()
             || !matches!(
@@ -73,16 +77,10 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             return Err(Error::GateClosed);
         }
         let reading = self.reading()?;
-        if self
-            .store
-            .resources()
-            .observe_clock(state.clock.as_mut().ok_or(Error::Conflict)?, reading)
+        if !self
+            .observe_observation_clock(state, reading, notice)
             .await?
-            != ClockStatus::Trusted
         {
-            state.run.sleep();
-            self.cancel();
-            self.persist(state).await?;
             return Err(Error::AccountingReviewRequired);
         }
         Ok(reading)
@@ -95,9 +93,11 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         value: crate::resource_player::PlayerWorldConfiguration,
     ) -> Result<crate::resource_ledger::ConfigurationReceipt, Error> {
         let configuration = value.try_into()?;
-        let lease = self.lease()?;
+        let mut lease = self.lease()?;
         let mut state = self.state.lock().await;
-        let reading = self.observe_budget_idle(&mut state).await?;
+        let reading = self
+            .observe_budget_idle(&mut state, &mut lease.stop_notice)
+            .await?;
         if !lease.is_current() {
             return Err(Error::GateClosed);
         }
@@ -130,9 +130,11 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         world: &str,
         revision: i64,
     ) -> Result<crate::resource_ledger::PeriodRenewalReceipt, Error> {
-        let lease = self.lease()?;
+        let mut lease = self.lease()?;
         let mut state = self.state.lock().await;
-        let reading = self.observe_budget_idle(&mut state).await?;
+        let reading = self
+            .observe_budget_idle(&mut state, &mut lease.stop_notice)
+            .await?;
         if !lease.is_current() {
             return Err(Error::GateClosed);
         }

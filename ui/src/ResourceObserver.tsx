@@ -36,6 +36,8 @@ const preparationLabels: Record<string, string> = {
   ModelMissing: "モデルを登録し、API形式とモデル情報を確認してください。",
   BudgetMissing: "世界の予算を設定してください。",
   SendingDisabled: "送信先を確認して、外部送信を有効にしてください。",
+  ClockReviewRequired: "期間と時計を確認してください。",
+  AccountingReviewRequired: "利用実績や期間の確認が必要です。",
   ParticipantMissing: "住人の準備を終え、場へ招いてください。",
   ParticipantsUnready: "参加中の住人の準備を確認してください。",
   ResidentModelMissing: "使用するモデルを選んでください。",
@@ -123,10 +125,15 @@ export function ResourceObserver({
   timingObservedAt,
   busy,
   onControl,
+  stopping,
+  onStop,
   onTheme,
   onCare,
   onManage,
+  onPreparation,
   onRecovery = onManage,
+  onConnectionSettings = onManage,
+  stopMessage,
   renderResponseCheck,
   onBudget = onManage,
 }: {
@@ -134,11 +141,16 @@ export function ResourceObserver({
   readingSession?: RefObject<ObservationReadingSession>;
   timingObservedAt?: number | null;
   busy: boolean;
-  onControl: (action: "Start" | "Pause" | "Stop") => Promise<unknown>;
+  onControl: (action: "Start" | "Pause") => Promise<unknown>;
+  stopping: boolean;
+  onStop: () => Promise<boolean>;
   onTheme: (text: string) => Promise<boolean>;
   onCare: () => Promise<unknown>;
   onManage: () => void;
+  onPreparation?: () => void;
   onRecovery?: () => void;
+  onConnectionSettings?: () => void;
+  stopMessage?: string;
   renderResponseCheck: (profile: Profile) => ReactNode;
   onBudget?: () => void;
 }) {
@@ -197,13 +209,22 @@ export function ResourceObserver({
     )
     .map(({ name }) => name);
 
-  const stoppedAfterError =
-    !memoryBlocksObservation &&
-    snapshot.lastError &&
+  const stopReason =
     !snapshot.runIntent &&
+    !snapshot.busy &&
+    ["Paused", "Stopped", "Error"].includes(snapshot.lifecycle)
+      ? snapshot.lastError
+      : null;
+  const offerModelCheck =
+    !memoryBlocksObservation &&
     snapshot.realInferenceEnabled &&
-    (snapshot.lifecycle === "Paused" || snapshot.lifecycle === "Stopped");
-  const stoppedResponseProfiles = stoppedAfterError
+    [
+      "GateClosed",
+      "ConnectionTimedOut",
+      "TurnCommunicationFailed",
+      "ConnectionResponseCheckRequired",
+    ].includes(stopReason ?? "");
+  const stoppedResponseProfiles = offerModelCheck
     ? snapshot.catalog.profiles.filter(
         (profile) =>
           participants.some((agent) => agent.modelProfileId === profile.id) &&
@@ -253,6 +274,45 @@ export function ResourceObserver({
     : 0;
   return (
     <section className="simulation" aria-label="箱庭の観察">
+      {stopReason && (
+        <div id="observation-stop-reason">
+          <p role="alert" className="error">
+            <strong>停止した理由</strong>
+            {" · "}
+            {stopReason === "GateClosed"
+              ? "詳しい停止理由は不明です。"
+              : stopMessage}
+          </p>
+          {["BudgetInsufficient", "WorldBudgetUnconfigured"].includes(
+            stopReason,
+          ) && (
+            <button type="button" onClick={onBudget}>
+              世界の予算へ
+            </button>
+          )}
+          {[
+            "AccountingReviewRequired",
+            "ConnectionResponseCheckRequired",
+          ].includes(stopReason) && (
+            <button type="button" onClick={onRecovery}>
+              利用実績・復旧へ
+            </button>
+          )}
+          {[
+            "ModelContextExceeded",
+            "ProviderContextExceeded",
+            "RequestBodyTooLarge",
+            "TurnResponseIncomplete",
+            "TurnResponseInvalid",
+            "MemoryBackgroundExceedsContext",
+            "MemoryContextStillTooLarge",
+          ].includes(stopReason) && (
+            <button type="button" onClick={onConnectionSettings}>
+              接続とモデルの設定へ
+            </button>
+          )}
+        </div>
+      )}
       {memoryBlocksObservation && (
         <div id="observation-memory-recovery" className="error">
           <p role="alert">
@@ -407,7 +467,7 @@ export function ResourceObserver({
       <div className="observer-toolbar">
         {startUnavailable && (
           <p className="observer-preparation-note" id="observation-preparation">
-            {preparation[0]}
+            再開の条件 · {preparation[0]}
           </p>
         )}
         {reading && (
@@ -445,14 +505,21 @@ export function ResourceObserver({
           <ActionDialog
             title="会話を停止する"
             buttonLabel="停止"
-            busy={busy}
-            disabled={snapshot.lifecycle === "Stopped"}
+            busy={stopping}
+            allowWhileBusy
+            closeOnSuccess={false}
+            disabled={
+              snapshot.lifecycle === "Stopped" && !snapshot.busy && !busy
+            }
           >
             <p>停止を要求します。履歴・記憶・未確定の利用は保持されます。</p>
             <button
               type="button"
-              disabled={busy}
-              onClick={() => void onControl("Stop")}
+              disabled={stopping}
+              onClick={async (event) => {
+                const dialog = event.currentTarget.closest("dialog");
+                if (await onStop()) dialog?.close();
+              }}
             >
               停止を確定する
             </button>
@@ -492,6 +559,11 @@ export function ResourceObserver({
               箱庭の準備へ
             </button>
           </ActionDialog>
+        )}
+        {onPreparation && snapshot.observationPreparation && (
+          <button type="button" onClick={onPreparation}>
+            観察をはじめる準備
+          </button>
         )}
         {stoppedResponseProfiles.length === 1 &&
           renderResponseCheck(stoppedResponseProfiles[0])}

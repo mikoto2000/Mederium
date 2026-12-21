@@ -427,6 +427,7 @@ def match_artifact_receipt(journal, label, receipt, code):
     operation, response = journal.lookup(label)
     check(response is not None and response.get("status") == "completed"
           and response.get("operationId") == operation and response.get("result") == receipt, code)
+    return operation, response
 
 
 def check_resident_observation(plan, observed, contract, *, initial=False):
@@ -618,12 +619,23 @@ class Mederium:
         self.plan = journal.plan
         self.experiment = self.plan["experimentId"]
         self.trial = journal.trial
-        self.binary = Path(binary).resolve()
+        if journal.managed:
+            from scripts.evaluation.managed_worker import Worker
+
+            check(isinstance(binary, Worker), "WorkerRecordRequired")
+            self._worker = binary
+        else:
+            self._worker = None
+            self._legacy_binary = Path(binary).resolve()
         check(self.binary.is_file() and self.binary.name.lower() == "mederium-experiment-dev.exe",
               "WorkerBinaryInvalid")
         self.trials = trial_root(self.experiment)
         self.root = self.trials / self.trial
         self.rev = 0
+
+    @property
+    def binary(self):
+        return self._worker.launch_path() if self._worker else self._legacy_binary
 
     def __enter__(self):
         command = [str(self.binary), PRODUCT_CONTRACT, self.experiment, self.trial]

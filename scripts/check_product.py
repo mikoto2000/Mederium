@@ -28,7 +28,10 @@ expected = {
     "review-memory-recovery", "approve-memory-recovery", "execute-memory-recovery",
     "review-clock", "approve-clock", "review-usage", "approve-usage", "set-credential", "delete-credential",
 }
-assert permissions == {f"allow-{name}" for name in expected}
+assert permissions == {
+    "core:event:allow-listen", "core:event:allow-unlisten",
+    *(f"allow-{name}" for name in expected),
+}
 application = (root / "crates/mederium-desktop/src/application.rs").read_text(encoding="utf-8-sig")
 registry = re.search(r"tauri::generate_handler!\[([^]]+)\]", application).group(1)
 assert {name.strip().replace("_", "-") for name in registry.split(",") if name.strip()} == expected

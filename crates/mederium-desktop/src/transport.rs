@@ -4,6 +4,7 @@ use crate::{
     credential_lease::CredentialLease,
     dispatch_permit::{self, DispatchPermit},
     input_token_count::{parse_input_count, InputCountEvidence},
+    profile::{GenerationOutcome, GenerationWait},
     response_contract::{
         parse_chat_response, parse_responses_response, ParsedResponse, ResultFailure, UsageEvidence,
     },
@@ -135,6 +136,23 @@ impl ModelEndpoint {
         }
     }
 }
+pub(crate) const NATIVE_RESPONSE_BODY_LIMIT: usize = 1024 * 1024;
+
+// Redirects are refused before the body is inspected or its length classified.
+pub(crate) fn check_response_headers(
+    status: reqwest::StatusCode,
+    content_length: Option<u64>,
+    max_body: usize,
+) -> Result<(), TransportFailure> {
+    if status.is_redirection() {
+        return Err(TransportFailure::Redirect);
+    }
+    if content_length.is_some_and(|length| length > max_body as u64) {
+        return Err(TransportFailure::BodyTooLarge);
+    }
+    Ok(())
+}
+
 pub struct TransportResponse {
     pub status: u16,
     pub body: Vec<u8>,
@@ -185,7 +203,18 @@ impl TransportResponse {
         self.resource_contract(None)
     }
 
-    fn resource_contract(
+    #[cfg(feature = "decision-measurement")]
+    pub(crate) fn offline_compatible_responses(status: u16, body: Vec<u8>) -> Self {
+        Self {
+            status,
+            body,
+            redacted_usage: None,
+            endpoint: ModelEndpoint::Responses,
+            official_responses: false,
+        }
+    }
+
+    pub(crate) fn resource_contract(
         self,
         decision_limit: Option<(u32, bool)>,
     ) -> crate::resource_response::ResourceResponse {
@@ -310,12 +339,18 @@ pub struct PinnedTransport {
     credential: Option<CredentialLease>,
     consent_revision: i64,
     model_endpoint: ModelEndpoint,
+    generation_profile: Option<crate::profile::Ids>,
     #[cfg(feature = "experiment-dev")]
     experiment_reservation: Option<crate::experiment::admission::DispatchReservation>,
     #[cfg(any(test, feature = "experiment-dev"))]
     test_wire: Option<std::sync::Arc<dyn RawWire>>,
 }
 impl PinnedTransport {
+    pub(crate) fn with_generation_profile(mut self, execution_id: &str) -> Self {
+        self.generation_profile = Some(crate::profile::Ids::execution(execution_id));
+        self
+    }
+
     #[cfg(feature = "experiment-dev")]
     pub(crate) fn with_experiment_reservation(
         mut self,
@@ -453,6 +488,7 @@ impl PinnedTransport {
             credential: None,
             consent_revision,
             model_endpoint,
+            generation_profile: None,
             #[cfg(feature = "experiment-dev")]
             experiment_reservation: None,
             #[cfg(any(test, feature = "experiment-dev"))]
@@ -517,10 +553,14 @@ impl PinnedTransport {
                 if body.len() > 1024 * 1024 {
                     return Err(trace.error(TransportFailure::BodyTooLarge));
                 }
+                let mut wait = GenerationWait::default();
                 let dispatch = async {
-                    dispatch_permit::guard(permit, self.send_inner(body, &trace, observer))
-                        .await
-                        .map_err(|_| TransportFailure::DispatchInvalidated)?
+                    dispatch_permit::guard(
+                        permit,
+                        self.send_inner(body, &trace, observer, &mut wait),
+                    )
+                    .await
+                    .map_err(|_| TransportFailure::DispatchInvalidated)?
                 };
                 let result = tokio::select! {
                     biased;
@@ -528,7 +568,16 @@ impl PinnedTransport {
                     result = tokio::time::timeout(self.limits.total,dispatch) =>
                         result.unwrap_or(Err(TransportFailure::TotalTimeout)),
                 };
-                result.map_err(|kind| trace.error(kind))
+                result.map_err(|kind| {
+                    wait.finish(match kind {
+                        TransportFailure::TotalTimeout => GenerationOutcome::TotalTimeout,
+                        TransportFailure::Cancelled | TransportFailure::DispatchInvalidated => {
+                            GenerationOutcome::Interrupted
+                        }
+                        _ => GenerationOutcome::Failed,
+                    });
+                    trace.error(kind)
+                })
             },
         )
         .await
@@ -538,6 +587,7 @@ impl PinnedTransport {
         body: &[u8],
         trace: &DispatchTrace,
         observer: &H,
+        wait: &mut GenerationWait,
     ) -> Result<TransportResponse, TransportFailure> {
         #[cfg(all(test, feature = "experiment-dev", windows))]
         crate::experiment::ir06::hit("transport-entry");
@@ -584,6 +634,9 @@ impl PinnedTransport {
         // Once the send future starts, an error cannot prove that no bytes or
         // billable work reached the peer (including TLS/connect failures).
         trace.may_have_sent.store(true, Ordering::Release);
+        if let Some(ids) = self.generation_profile {
+            wait.start(ids, self.limits.total);
+        }
         #[cfg(any(test, feature = "experiment-dev"))]
         if let Some(wire) = &self.test_wire {
             // Replace only raw I/O, after the same route and credential
@@ -604,13 +657,8 @@ impl PinnedTransport {
                 .received(status)
                 .await
                 .map_err(|_| TransportFailure::ProgressPersistence)?;
-            if status_code.is_redirection() {
-                return Err(TransportFailure::Redirect);
-            }
-            if bytes.len() > self.limits.max_body {
-                return Err(TransportFailure::BodyTooLarge);
-            }
-            return self.finish_response(status, bytes);
+            check_response_headers(status_code, Some(bytes.len() as u64), self.limits.max_body)?;
+            return self.finish_response(status, bytes, wait);
         }
 
         #[cfg(all(test, feature = "experiment-dev", windows))]
@@ -645,15 +693,11 @@ impl PinnedTransport {
             .received(response.status().as_u16())
             .await
             .map_err(|_| TransportFailure::ProgressPersistence)?;
-        if response.status().is_redirection() {
-            return Err(TransportFailure::Redirect);
-        }
-        if response
-            .content_length()
-            .is_some_and(|n| n > self.limits.max_body as u64)
-        {
-            return Err(TransportFailure::BodyTooLarge);
-        }
+        check_response_headers(
+            response.status(),
+            response.content_length(),
+            self.limits.max_body,
+        )?;
         let status = response.status().as_u16();
         let mut bytes = Vec::new();
         crate::profile::measure(
@@ -675,13 +719,20 @@ impl PinnedTransport {
             },
         )
         .await?;
-        self.finish_response(status, bytes)
+        self.finish_response(status, bytes, wait)
     }
+
     fn finish_response(
         &self,
         status: u16,
         mut bytes: Vec<u8>,
+        wait: &mut GenerationWait,
     ) -> Result<TransportResponse, TransportFailure> {
+        wait.finish(if (200..300).contains(&status) {
+            GenerationOutcome::Ok
+        } else {
+            GenerationOutcome::Failed
+        });
         let official_responses = self.model_endpoint == ModelEndpoint::Responses
             && self.route.base_url() == "https://api.openai.com/v1";
         if self
@@ -867,11 +918,10 @@ mod tests {
         }
     }
     #[tokio::test(start_paused = true)]
-    async fn a_150_second_generation_uses_its_total_deadline_or_stops_early() {
+    async fn generation_profile_records_the_applied_deadline_and_wire_outcome() {
         use std::sync::{atomic::AtomicUsize, Arc};
 
-        #[derive(Default)]
-        struct DelayedWire(AtomicUsize);
+        struct DelayedWire(AtomicUsize, u16);
         impl RawWire for DelayedWire {
             fn response_delay(&self) -> Duration {
                 Duration::from_secs(150)
@@ -883,12 +933,21 @@ mod tests {
                 _: &[u8],
             ) -> Result<(u16, Vec<u8>), TransportFailure> {
                 self.0.fetch_add(1, Ordering::Relaxed);
-                Ok((200, b"{}".to_vec()))
+                Ok((self.1, b"PRIVATE RESPONSE".to_vec()))
             }
         }
 
-        for (seconds, stop) in [(120, false), (180, false), (180, true)] {
-            let wire = Arc::new(DelayedWire::default());
+        for (seconds, stop, status, outcome) in [
+            (120, false, 200, "totalTimeout"),
+            (180, false, 200, "ok"),
+            (500, false, 200, "ok"),
+            (180, true, 200, "interrupted"),
+            (180, false, 503, "failed"),
+        ] {
+            let execution = uuid::Uuid::new_v4().to_string();
+            let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+            let profile = crate::profile::ProfileRun::start(&dir, true).unwrap();
+            let wire = Arc::new(DelayedWire(AtomicUsize::new(0), status));
             let route = RouteSnapshot::new(
                 "http://fixture.invalid:8888/v1",
                 &["127.0.0.1:8888".parse().unwrap()],
@@ -907,7 +966,8 @@ mod tests {
                 },
             )
             .unwrap()
-            .with_test_wire(wire.clone());
+            .with_test_wire(wire.clone())
+            .with_generation_profile(&execution);
             let (sender, mut cancel) = watch::channel(false);
             if stop {
                 tokio::spawn(async move {
@@ -916,8 +976,13 @@ mod tests {
                 });
             }
             let start = tokio::time::Instant::now();
-            let result = transport
-                .post_chat(b"{}", &mut cancel, &CurrentPermit)
+            let result = profile
+                .profile()
+                .measure(
+                    crate::profile::Operation::LlmRequest,
+                    crate::profile::Ids::execution(&execution),
+                    transport.post_chat(b"PRIVATE PROMPT", &mut cancel, &CurrentPermit),
+                )
                 .await;
             if stop || seconds == 120 {
                 assert!(matches!(result, Err(TransportError {
@@ -929,10 +994,41 @@ mod tests {
                     Duration::from_secs(if stop { 20 } else { 120 })
                 );
             } else {
-                assert!(matches!(result, Ok(response) if response.status == 200));
+                assert!(matches!(result, Ok(response) if response.status == status));
                 assert_eq!(start.elapsed(), Duration::from_secs(150));
             }
             assert_eq!(wire.0.load(Ordering::Relaxed), 1);
+            profile.finish();
+            let log = std::fs::read_to_string(dir.join("profile-0.jsonl")).unwrap();
+            assert!(!log.contains("PRIVATE"));
+            let rows: Vec<serde_json::Value> = log
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            let ends: Vec<_> = rows
+                .iter()
+                .filter(|row| row["event"] == "spanEnd")
+                .collect();
+            let waits: Vec<_> = ends
+                .iter()
+                .filter(|row| row["operation"] == "generationWait")
+                .collect();
+            assert_eq!(waits.len(), 1);
+            let wait = waits[0];
+            let transport = ends
+                .iter()
+                .find(|row| row["spanId"] == wait["parentSpanId"])
+                .unwrap();
+            assert_eq!(transport["operation"], "llmRequest");
+            assert_eq!(wait["executionId"], execution);
+            assert_eq!(wait["timeoutMs"], seconds * 1000);
+            assert_eq!(wait["outcome"], outcome);
+            let start = wait["startOffsetUs"].as_u64().unwrap();
+            let end = wait["endOffsetUs"].as_u64().unwrap();
+            assert_eq!(wait["durationUs"], end - start);
+            assert!(start >= transport["startOffsetUs"].as_u64().unwrap());
+            assert!(end <= transport["endOffsetUs"].as_u64().unwrap());
+            std::fs::remove_dir_all(dir).unwrap();
         }
     }
 
@@ -1340,6 +1436,248 @@ mod tests {
         assert_eq!(usage.output(), Quantity::Unknown);
         assert_eq!(usage.total().unwrap(), None);
     }
+    #[cfg(feature = "decision-measurement")]
+    #[tokio::test]
+    async fn offline_decision_measurement_matches_compatible_responses_fake() {
+        use crate::resource_decision_contract::validate_native_decision;
+        use mederium_domain::resources::activity::{Activity, ActivityKind};
+        use serde_json::{json, Value};
+
+        const MARKER: &str = "PRIVATE_SYNTHETIC_ECHO_SENTINEL";
+        let activity = Activity::new(MARKER.into(), ActivityKind::Normal).unwrap();
+        let metadata = json!({
+            "http_status": 200, "max_output_tokens": 13, "reasoning_mode": "default",
+            "current_activity":{"text":MARKER,"kind":"NORMAL"}
+        });
+        let route = RouteSnapshot::new(
+            "https://fixture.invalid/v1",
+            &["127.0.0.1:443".parse().unwrap()],
+            "offline",
+            None,
+        )
+        .unwrap();
+        let limits = TransportLimits {
+            connect: Duration::from_secs(1),
+            body_idle: Duration::from_secs(1),
+            total: Duration::from_secs(2),
+            max_body: 1024,
+        };
+        let decision = |text, kind| {
+            json!({
+                "wantsToSpeak":true,"speakingDesire":30,"reason":MARKER,
+                "currentActivity":text,"activityKind":kind
+            })
+            .to_string()
+        };
+        for (text, extraction, decision_result, detail) in [
+            (
+                Some(decision("new action", "NORMAL")),
+                "accepted",
+                Some("accepted"),
+                None,
+            ),
+            (
+                Some(decision(MARKER, "NORMAL")),
+                "accepted",
+                Some("accepted"),
+                None,
+            ),
+            (
+                Some(decision(MARKER, "REST")),
+                "accepted",
+                Some("decision_contract"),
+                Some("ActivityKindOnlyChange"),
+            ),
+            (
+                Some("{".to_owned()),
+                "accepted",
+                Some("decision_contract"),
+                Some("InvalidJson"),
+            ),
+            (None, "empty", None, None),
+        ] {
+            let body = serde_json::to_vec(&json!({"status":"completed",
+                "output":[{"type":"message","role":"assistant","status":"completed",
+                            "content":[{"type":"output_text","text":text}]}],
+                "usage":{"input_tokens":10,"output_tokens":3,"total_tokens":13,
+                         "input_tokens_details":{"cached_tokens":8}}
+            }))
+            .unwrap();
+            let wire = FixtureReply {
+                endpoint: ModelEndpoint::Responses,
+                status: 200,
+                body: body.clone(),
+            };
+            let transport =
+                PinnedTransport::build_at_endpoint(&route, 1, limits, ModelEndpoint::Responses)
+                    .unwrap()
+                    .with_test_wire(std::sync::Arc::new(wire));
+            let (_owner, mut cancel) = watch::channel(false);
+            let response = transport
+                .post_chat(b"{}", &mut cancel, &CurrentPermit)
+                .await
+                .unwrap();
+            let product = response.resource_contract_for_request(200, Some((13, false)));
+            let product_decision = match product.result {
+                Ok(text) => Some(validate_native_decision(&text, Some(&activity))),
+                Err(error) => {
+                    assert_eq!(error, ResultFailure::Empty);
+                    None
+                }
+            };
+            let crate::resource_ledger::ResourceUsage::Normalized(usage) = product.usage else {
+                panic!("expected reported usage from fake");
+            };
+            let mut frame = serde_json::to_vec(&metadata).unwrap();
+            frame.push(b'\n');
+            frame.extend(body);
+            let measured = crate::decision_measurement::inspect(frame.as_slice()).unwrap();
+            let output = serde_json::to_string(&measured).unwrap();
+            assert!(!output.contains(MARKER));
+            let measured: Value = serde_json::from_str(&output).unwrap();
+            assert_eq!(measured["extraction"], extraction);
+            assert_eq!(measured["decision"]["result"].as_str(), decision_result);
+            match (product_decision, decision_result) {
+                (None, None) => assert!(measured["decision"].is_null()),
+                (Some(Ok(_)), Some("accepted")) => {}
+                (
+                    Some(Err(ResultFailure::DecisionContract(observed))),
+                    Some("decision_contract"),
+                ) => {
+                    assert_eq!(measured["decision"]["detail"], json!(observed));
+                    assert_eq!(measured["decision"]["detail"]["code"].as_str(), detail);
+                }
+                _ => panic!("product and measurement disagree"),
+            }
+            assert_eq!(
+                measured["usage"]["cached_input"],
+                json!(usage.reported().unwrap().cached_input())
+            );
+        }
+    }
+
+    #[cfg(feature = "decision-measurement")]
+    #[tokio::test]
+    async fn offline_measurement_matches_native_receive_and_reasoning_order() {
+        use crate::resource_decision_contract::validate_native_decision;
+        use crate::resource_model::ReasoningMode;
+        use crate::resource_response::validate_reported_reasoning;
+        use serde_json::{json, Value};
+
+        const MARKER: &str = "PRIVATE_SYNTHETIC_ECHO_SENTINEL";
+        let route = RouteSnapshot::new(
+            "https://fixture.invalid/v1",
+            &["127.0.0.1:443".parse().unwrap()],
+            "offline",
+            None,
+        )
+        .unwrap();
+        let limits = TransportLimits {
+            connect: Duration::from_secs(1),
+            body_idle: Duration::from_secs(1),
+            total: Duration::from_secs(2),
+            max_body: NATIVE_RESPONSE_BODY_LIMIT,
+        };
+        let cap = NATIVE_RESPONSE_BODY_LIMIT;
+        let modes = [ReasoningMode::Default, ReasoningMode::NonReasoning];
+        let reasoning = modes.into_iter().flat_map(|mode| {
+            [None, Some(0), Some(1)]
+                .into_iter()
+                .map(move |count| (200, None, mode, count))
+        });
+        let boundaries = [
+            (429, Some(cap - 1)),
+            (429, Some(cap)),
+            (429, Some(cap + 1)),
+            (429, Some(1_100_422)),
+            (302, Some(cap + 1)),
+        ]
+        .into_iter()
+        .map(|(status, size)| (status, size, ReasoningMode::NonReasoning, Some(1)));
+        for (status, size, mode, count) in reasoning.chain(boundaries) {
+            let decision = json!({"wantsToSpeak":true,"speakingDesire":30,"reason":MARKER,
+                                  "currentActivity":null,"activityKind":null});
+            let mut usage = json!({"input_tokens":10,"output_tokens":3,"total_tokens":13,
+                                   "input_tokens_details":{"cached_tokens":8}});
+            if let Some(count) = count {
+                usage["output_tokens_details"] = json!({"reasoning_tokens": count});
+            }
+            let mut body = serde_json::to_vec(&json!({
+                "status":"completed",
+                "output":[{"type":"message","role":"assistant","status":"completed",
+                            "content":[{"type":"output_text","text":decision.to_string()}]}],
+                "usage":usage
+            }))
+            .unwrap();
+            if let Some(size) = size {
+                body.resize(size, b' ');
+            }
+            let wire = FixtureReply {
+                endpoint: ModelEndpoint::Responses,
+                status,
+                body: body.clone(),
+            };
+            let transport =
+                PinnedTransport::build_at_endpoint(&route, 1, limits, ModelEndpoint::Responses)
+                    .unwrap()
+                    .with_test_wire(std::sync::Arc::new(wire));
+            let (_owner, mut cancel) = watch::channel(false);
+            let product = transport
+                .post_chat(b"{}", &mut cancel, &CurrentPermit)
+                .await;
+            let mut frame = serde_json::to_vec(&json!({
+                "http_status":status,"max_output_tokens":13,"current_activity":null,"reasoning_mode":mode,
+            })).unwrap();
+            frame.push(b'\n');
+            frame.extend(body);
+            let report = serde_json::to_string(
+                &crate::decision_measurement::inspect(frame.as_slice()).unwrap(),
+            )
+            .unwrap();
+            assert!(!report.contains(MARKER));
+            let measured: Value = serde_json::from_str(&report).unwrap();
+            match product {
+                Err(error) => {
+                    let expected = match error.kind {
+                        TransportFailure::BodyTooLarge => "body_too_large",
+                        TransportFailure::Redirect => "redirect",
+                        _ => panic!("unexpected Fake transport failure"),
+                    };
+                    assert_eq!(measured["transport"], expected);
+                    assert!(measured["extraction"].is_null());
+                    assert!(measured["decision"].is_null());
+                    assert_eq!(measured["usage"]["state"], "unavailable");
+                }
+                Ok(response) => {
+                    let parsed = response.resource_contract_for_request(200, Some((13, false)));
+                    let usage = parsed.usage;
+                    assert_eq!(measured["transport"], "accepted");
+                    if status == 429 {
+                        assert!(matches!(parsed.result, Err(ResultFailure::HttpStatus)));
+                        assert_eq!(measured["extraction"], "http_status");
+                        assert!(measured["decision"].is_null());
+                    } else {
+                        let text = parsed.result.unwrap();
+                        let result =
+                            validate_reported_reasoning(mode == ReasoningMode::NonReasoning, usage)
+                                .and_then(|()| validate_native_decision(&text, None));
+                        let expected = if mode == ReasoningMode::NonReasoning && count == Some(1) {
+                            assert!(matches!(result, Err(ResultFailure::Unsupported)));
+                            "unsupported"
+                        } else {
+                            assert!(result.is_ok());
+                            "accepted"
+                        };
+                        assert_eq!(measured["extraction"], "accepted");
+                        assert_eq!(measured["decision"]["result"], expected);
+                    }
+                    assert_eq!(measured["usage"]["reasoning_output"], json!(count));
+                    assert_eq!(measured["usage"]["cached_input"], 8);
+                }
+            }
+        }
+    }
+
     #[test]
     fn resource_contract_preserves_token_facts_after_http_or_secret_rejection() {
         let body=br#"{"status":"completed","output":[],"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15,"cost":999}}"#;

@@ -21,6 +21,7 @@ pub use care::{CareAcceptance, CareReceipt, WorldVigorView};
 mod connection_holds;
 mod executions;
 mod generation_timeout;
+pub(crate) use generation_timeout::DEFAULT_GENERATION_TIMEOUT_SECONDS;
 mod metadata_count;
 mod outcomes;
 mod result_failure;

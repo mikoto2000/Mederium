@@ -112,7 +112,9 @@ class ProductDefinitionTests(unittest.TestCase):
             mismatch = subprocess.CompletedProcess([], 0, b"another-contract", b"")
             with patch("subprocess.run", return_value=mismatch) as probe, patch.object(Journal, "owner") as owner:
                 with self.assertRaises(HarnessError) as error:
-                    execute(parse_args(["start", str(path), "--worker", str(binary)]))
+                    args = parse_args(["start", str(path), "--worker", str(binary)])
+                    args.worker_record = None
+                    execute(args)
                 self.assertEqual(error.exception.code, "UnsupportedProductDefinitionContract")
                 self.assertEqual(probe.call_args.args[0], [str(binary), "--definition-contract"])
                 owner.assert_not_called()

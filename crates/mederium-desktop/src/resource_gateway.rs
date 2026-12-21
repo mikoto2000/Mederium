@@ -179,6 +179,7 @@ pub struct ResourceGateway<'a, R, N, C> {
     network: &'a N,
     now: &'a C,
     limits: TransportLimits,
+    default_generation_timeout: std::time::Duration,
     #[cfg(feature = "experiment-dev")]
     pub(crate) experiment_budget: Option<crate::experiment::admission::DispatchBudget>,
     #[cfg(test)]
@@ -202,6 +203,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             network,
             now,
             limits,
+            default_generation_timeout: limits.total,
             #[cfg(feature = "experiment-dev")]
             experiment_budget: None,
             #[cfg(test)]
@@ -210,6 +212,20 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             test_wire: None,
         }
     }
+    pub(crate) fn new_product(
+        store: &'a Generation2Store,
+        resolver: &'a R,
+        network: &'a N,
+        now: &'a C,
+        limits: TransportLimits,
+    ) -> Self {
+        let mut gateway = Self::new(store, resolver, network, now, limits);
+        gateway.default_generation_timeout = std::time::Duration::from_secs(
+            crate::resource_ledger::DEFAULT_GENERATION_TIMEOUT_SECONDS.into(),
+        );
+        gateway
+    }
+
     #[cfg(feature = "experiment-dev")]
     fn guard_experiment<S: NativeHttpSource>(
         &self,
@@ -579,7 +595,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 limits.total = self
                     .store
                     .resources()
-                    .generation_timeout(connection_id, limits.total)
+                    .generation_timeout(connection_id, self.default_generation_timeout)
                     .await?;
                 Ok((limits, Some(limits.total)))
             }
@@ -700,13 +716,16 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             claim: &claim,
         };
         let permit = StartedFlight::new(draft.signal(), flight);
-        if let Some(timeout) = timeout {
+        let transport = if let Some(timeout) = timeout {
             let _ = self
                 .store
                 .resources()
                 .record_generation_timeout(&claim, timeout)
                 .await;
-        }
+            transport.with_generation_profile(reserved.execution_id())
+        } else {
+            transport
+        };
         let started = std::time::Instant::now();
         let response = self
             .wait_http(
@@ -908,16 +927,12 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             response.into_resource_contract()
         };
         let known = matches!(parsed.usage,ResourceUsage::Normalized(u) if u.total()?.is_some());
-        let reported_reasoning = matches!(
-            parsed.usage,
-            ResourceUsage::Normalized(usage) if usage.reported()
-                .and_then(|report| report.reasoning_output()).is_some_and(|tokens| tokens > 0)
-        );
-        let validated = match parsed.result {
-            Ok(_) if draft.payload().non_reasoning() && reported_reasoning => {
-                Err(ResultFailure::Unsupported)
-            }
-            Ok(text) => match draft.payload().purpose() {
+        let validated = parsed.result.and_then(|text| {
+            crate::resource_response::validate_reported_reasoning(
+                draft.payload().non_reasoning(),
+                parsed.usage,
+            )?;
+            match draft.payload().purpose() {
                 TokenPurpose::MemoryTraits => crate::memory_trait_contract::parse(&text)
                     .map(ResourceResult::MemoryTraits)
                     .map_err(ResultFailure::MemoryTraitContract),
@@ -935,9 +950,8 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                     Ok(ResourceResult::Summary(text))
                 }
                 _ => Err(ResultFailure::PurposeContract),
-            },
-            Err(failure) => Err(failure),
-        };
+            }
+        });
         let issue = if matches!(validated, Err(ResultFailure::CredentialEcho)) {
             Some(ResourceConnectionIssue::SecurityRejected)
         } else if !(200..300).contains(&status) {
@@ -1198,9 +1212,9 @@ pub(crate) mod tests {
         connection.id = uuid::Uuid::new_v4().to_string();
         connection.revision = 0;
         store.save_connection(connection.clone()).await.unwrap();
-        store
-            .resources()
-            .set_generation_timeout(&first, 1, 120, 500)
+        sqlx::query("INSERT INTO resource_generation_timeouts VALUES(?, 120)")
+            .bind(&first)
+            .execute(&store.resources().pool)
             .await
             .unwrap();
         let now = || unreachable!("timeout resolution does not dispatch");
@@ -1208,12 +1222,13 @@ pub(crate) mod tests {
             total: Duration::from_secs(120),
             ..limits()
         };
-        let gateway = super::ResourceGateway::new(&store, &NoNetwork, &NoNetwork, &now, defaults);
-        for expected in [120, 180] {
+        let gateway =
+            super::ResourceGateway::new_product(&store, &NoNetwork, &NoNetwork, &now, defaults);
+        for expected in [500, 180] {
             if expected == 180 {
                 store
                     .resources()
-                    .set_generation_timeout(&connection.id, 1, 120, 180)
+                    .set_generation_timeout(&connection.id, 1, 500, 180)
                     .await
                     .unwrap();
             }
@@ -1224,7 +1239,7 @@ pub(crate) mod tests {
                 TokenPurpose::Stamina,
                 TokenPurpose::MemoryTraits,
             ] {
-                for (id, seconds) in [(&first, 500), (&connection.id, expected)] {
+                for (id, seconds) in [(&first, 120), (&connection.id, expected)] {
                     let (actual, recorded) = gateway.generation_limits(purpose, id).await.unwrap();
                     assert_eq!(actual.total, Duration::from_secs(seconds));
                     assert_eq!(recorded, Some(actual.total));
@@ -1708,10 +1723,6 @@ pub(crate) mod tests {
             .await
             .unwrap();
         ledger
-            .set_generation_timeout(&connection.id, connection.revision, 120, 500)
-            .await
-            .unwrap();
-        ledger
             .configure(
                 &uuid::Uuid::new_v4().to_string(),
                 &world.id,
@@ -1755,7 +1766,8 @@ pub(crate) mod tests {
                 monotonic_ms: 0,
             })
         };
-        let mut gateway = super::ResourceGateway::new(&store, &Loopback, &Loopback, &now, limits());
+        let mut gateway =
+            super::ResourceGateway::new_product(&store, &Loopback, &Loopback, &now, limits());
         gateway.test_root = Some(certificates.root());
         let mut clock = ledger.clock_session().await.unwrap();
         let utc = gateway.refresh(&mut clock).await.unwrap();
@@ -2301,7 +2313,7 @@ pub(crate) mod tests {
             let connection = catalog.connections.remove(0);
             store
                 .resources()
-                .set_generation_timeout(&connection.id, connection.revision, 120, 180)
+                .set_generation_timeout(&connection.id, connection.revision, 500, 180)
                 .await
                 .unwrap();
             store

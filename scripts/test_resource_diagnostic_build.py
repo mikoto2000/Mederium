@@ -22,7 +22,11 @@ class DiagnosticBuildTests(unittest.TestCase):
         self.assertEqual(config["build"]["frontendDist"], "../../dist")
         self.assertEqual(config["app"]["windows"][0]["label"], "main")
         self.assertIn("DEV", config["app"]["windows"][0]["title"])
-        self.assertEqual(config["app"]["security"], normal["app"]["security"])
+        normal_security = normal["app"]["security"]
+        permissions = normal_security["capabilities"][0]["permissions"]
+        for permission in ("core:event:allow-listen", "core:event:allow-unlisten"):
+            permissions.remove(permission)
+        self.assertEqual(config["app"]["security"], normal_security)
         self.assertFalse(config["app"]["windows"][0]["devtools"])
         self.assertNotIn("diagnostic-dev", normal["build"]["features"])
 if __name__ == "__main__": unittest.main()

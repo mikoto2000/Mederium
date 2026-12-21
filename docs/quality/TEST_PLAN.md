@@ -141,12 +141,17 @@ AC48–54。pure domain予約行列、native方針/CAS/凍結送信/独立精算
 今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。
 
 
-## R23と将来のPlaywright
+## R23とPlaywright
 
-今回のCIへtest:memory-uiの架空データ試験を追加する。実アプリのデータ・APIキー・実LLMは使わない。Computer Use/手動実機画面テストは依頼者指定により省略し、不可欠になった場合のみ理由を提示して許可を得る。
+通常画面のPlaywright（IMP-037）はReactアプリを架空データのFakeサービスで起動し、観察・初期設定・住人・接続・利用量・復旧の導線を通常幅と狭幅で検証する。テストサーバーはループバックに限定し、ブラウザーの外部通信を拒否する。
 
-IMP-037は後続フェーズでPlaywrightを採用する。実AppのApplicationServiceを差し替える画面E2Eと、Tauri/Rust/保存まで通すnative E2Eを区別する。Windows WebView2のCDP方式、Tauri公式WebDriverとの責任分担、専用保存先・機密非記録・CIでのbrowser準備を設計してから着手する。現行のRust境界/精算/記憶保護試験を画面E2Eだけで置換しない。
+```powershell
+npm ci
+npx playwright install chromium
+npm run test:resources-e2e
+```
 
+既存のChromeを使う場合は `MEDERIUM_PLAYWRIGHT_CHANNEL=chrome` を指定する。Windowsの製品ワークフローも既存のChromeで実行する。画面検証ではtrace・スクリーンショット・動画を保存しない。Tauri IPC、永続化、OS資格情報、精算、記憶保全はそれぞれ既存のNative試験で確認する。 [Playwrightのブラウザー設定](https://playwright.dev/docs/browsers)
 
 ## R24〜R26 観察体験の改善
 

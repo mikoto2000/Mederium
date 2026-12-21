@@ -9,10 +9,11 @@ use mederium_domain::{
     Error,
 };
 use mederium_engine::resource_turn::Context;
-use serde_json::json;
+use serde::Serialize;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-pub(crate) const DECISION_CORRECTION_VERSION: &str = "decision-v5-activity-kind-correction-v1";
+pub(crate) const DECISION_CORRECTION_VERSION: &str = "decision-v6-activity-kind-correction-v1";
 const ACTIVITY_KIND_CORRECTION: &str = "\n現在の行動と同じ説明のまま、activityKind だけを変更してはいけません。今の行動を続ける場合は、currentActivity と activityKind を両方 null にしてください。行動を変える場合は、新しい行動の説明と、それに対応する種別を両方指定してください。その他の出力項目についても、通常の出力仕様に従ってください。";
 
 #[derive(Clone, Copy)]
@@ -21,8 +22,8 @@ pub(crate) enum DecisionCorrection {
     OutputLimit(crate::resource_response::OutputLimitBasis),
 }
 
-const EXPLICIT_OUTPUT_LIMIT_VERSION: &str = "decision-v5-output-limit-explicit-v1";
-const INFERRED_OUTPUT_LIMIT_VERSION: &str = "decision-v5-output-limit-confirmed-usage-v1";
+const EXPLICIT_OUTPUT_LIMIT_VERSION: &str = "decision-v6-output-limit-explicit-v1";
+const INFERRED_OUTPUT_LIMIT_VERSION: &str = "decision-v6-output-limit-confirmed-usage-v1";
 const OUTPUT_LIMIT_INSTRUCTION: &str = "今回の判断では必要以上に複雑な検討を行わず、現在の状況と本人の人格に基づいて簡潔に判断し、規定のJSONを完成させてください。通常の出力仕様と行動に関する制約は引き続き厳守してください。";
 
 impl DecisionCorrection {
@@ -58,6 +59,10 @@ impl DecisionCorrection {
             DECISION_CORRECTION_VERSION,
             EXPLICIT_OUTPUT_LIMIT_VERSION,
             INFERRED_OUTPUT_LIMIT_VERSION,
+            // Historical values are read for diagnostics only.
+            "decision-v5-activity-kind-correction-v1",
+            "decision-v5-output-limit-explicit-v1",
+            "decision-v5-output-limit-confirmed-usage-v1",
         ]
         .into_iter()
         .find(|version| *version == value)
@@ -83,6 +88,20 @@ pub(crate) const COMPATIBLE_PROBE_VERSION: &str = "connection-test-compatible-v1
 /// A nonempty H1 summary must occupy at least this much space on the wire.
 pub(crate) fn minimum_pressure_summary() -> mederium_engine::turn::Experience {
     mederium_engine::turn::Experience::MemorySummary("x".into())
+}
+
+/// Field declaration order is the wire order: stable context precedes turn data.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ConversationInput<'a> {
+    name: &'a str,
+    soul: &'a str,
+    world: &'a str,
+    place: &'a str,
+    current_activity: Option<&'a str>,
+    experiences: Vec<Value>,
+    own_decision: Option<Value>,
+    participants: Vec<Value>,
 }
 
 /// No Clone, Debug or Serialize: private input is kept in zeroizing wire buffers.
@@ -128,7 +147,21 @@ impl FrozenResourcePayload {
             .own_decision
             .as_ref()
             .map(|d| json!({"wantsToSpeak":d.wants,"speakingDesire":d.desire,"reason":d.reason}));
-        let input=json!({"name":context.name,"soul":context.soul,"world":context.world,"place":context.place,"currentActivity":context.current_activity,"participants":context.participants.iter().map(|p|json!({"name":p.name,"currentActivity":p.current_activity})).collect::<Vec<_>>(),"experiences":experiences,"ownDecision":decision}).to_string();
+        let input = serde_json::to_string(&ConversationInput {
+            name: &context.name,
+            soul: &context.soul,
+            world: &context.world,
+            place: &context.place,
+            current_activity: context.current_activity.as_deref(),
+            experiences,
+            own_decision: decision,
+            participants: context
+                .participants
+                .iter()
+                .map(|p| json!({"name":p.name,"currentActivity":p.current_activity}))
+                .collect(),
+        })
+        .map_err(|_| Error::InvalidInput)?;
         Ok(Self {
             model: model.into(),
             payload: ResponsesPayload::new(model, &system, &input, max_output)?,

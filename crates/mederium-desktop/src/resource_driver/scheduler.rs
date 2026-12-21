@@ -27,10 +27,13 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .await
     }
     pub fn request_shutdown(&self) -> bool {
+        let _order = self.observation_order();
         if self.closing.swap(true, Ordering::AcqRel) {
             return false;
         }
-        self.notify_power(true);
+        self.suspended.store(true, Ordering::Release);
+        self.invalidate_operation_epoch();
+        self.wake.notify_one();
         true
     }
     pub async fn wait_idle(&self) {
@@ -66,18 +69,11 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             if !enabled() && self.status().await.run_intent {
                 // Losing the native owner gate removes intent. Regaining it
                 // requires a new explicit Start, never an automatic resume.
-                let _ = self.control(ResourceControl::Pause, false).await;
+                let _ = self.stop_or_pause(ResourceControl::Pause, true).await;
             }
-            if let Err(error) = self.tick(backend).await {
-                if error == Error::Conflict {
-                    self.wait_idle().await;
-                    continue;
-                }
-                let mut state = self.state.lock().await;
-                state.run.pause();
-                state.last_error = Some(error);
-                self.cancel();
-                let _ = self.persist(&state).await;
+            if matches!(self.tick(backend).await, Err(Error::Conflict)) {
+                self.wait_idle().await;
+                continue;
             }
             if self.closing.load(Ordering::Acquire) {
                 break;
