@@ -15,6 +15,7 @@ experiment-dev = ["dep:ring", "uuid/serde", "windows-sys/Win32_Security_Authoriz
 desktop-shell = ["app-shell"]
 custom-protocol = ["tauri/custom-protocol"]
 secret-boundary-proof = []
+decision-measurement = []
 playable-proof = []
 memory-inspector = []
 memory-dev = ["memory-inspector", "dep:tauri", "dep:tauri-build", "dep:webview2-com"]
@@ -53,6 +54,11 @@ required-features = ["desktop-shell", "secret-boundary-proof"]
 name = "mederium-playable-proof"
 path = "../../verification/product-playable/main.rs"
 required-features = ["desktop-shell", "playable-proof"]
+
+[[bin]]
+name = "mederium-measure-decision"
+path = "../../verification/prompt-cache-measurement/main.rs"
+required-features = ["decision-measurement"]
 
 [build-dependencies]
 tauri-build = { version = "=2.7.6", optional = true, features = [] }

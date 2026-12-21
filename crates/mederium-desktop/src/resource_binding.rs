@@ -347,14 +347,10 @@ impl NativeResourceDraft {
         if self.payload.purpose() != TokenPurpose::Decision {
             return Err(crate::response_contract::ResultFailure::PurposeContract);
         }
-        let parsed = crate::resource_decision_contract::parse_decision_v4(
+        crate::resource_decision_contract::validate_native_decision(
             text,
             self.source.activity.as_ref(),
-            &[],
-        )?;
-        let (wants, desire, reason, update) = parsed.into_parts();
-        mederium_engine::resource_turn::Decision::new(wants, desire, reason, update)
-            .map_err(|_| crate::response_contract::ResultFailure::PurposeContract)
+        )
     }
     pub(crate) fn validate_utterance(
         &self,

@@ -186,7 +186,18 @@ impl TransportResponse {
         self.resource_contract(None)
     }
 
-    fn resource_contract(
+    #[cfg(feature = "decision-measurement")]
+    pub(crate) fn offline_compatible_responses(status: u16, body: Vec<u8>) -> Self {
+        Self {
+            status,
+            body,
+            redacted_usage: None,
+            endpoint: ModelEndpoint::Responses,
+            official_responses: false,
+        }
+    }
+
+    pub(crate) fn resource_contract(
         self,
         decision_limit: Option<(u32, bool)>,
     ) -> crate::resource_response::ResourceResponse {
@@ -1417,6 +1428,126 @@ mod tests {
         assert_eq!(usage.output(), Quantity::Unknown);
         assert_eq!(usage.total().unwrap(), None);
     }
+    #[cfg(feature = "decision-measurement")]
+    #[tokio::test]
+    async fn offline_decision_measurement_matches_compatible_responses_fake() {
+        use crate::resource_decision_contract::validate_native_decision;
+        use mederium_domain::resources::activity::{Activity, ActivityKind};
+        use serde_json::{json, Value};
+
+        const MARKER: &str = "PRIVATE_SYNTHETIC_ECHO_SENTINEL";
+        let activity = Activity::new(MARKER.into(), ActivityKind::Normal).unwrap();
+        let metadata = json!({
+            "http_status": 200, "max_output_tokens": 13,
+            "current_activity":{"text":MARKER,"kind":"NORMAL"}
+        });
+        let route = RouteSnapshot::new(
+            "https://fixture.invalid/v1",
+            &["127.0.0.1:443".parse().unwrap()],
+            "offline",
+            None,
+        )
+        .unwrap();
+        let limits = TransportLimits {
+            connect: Duration::from_secs(1),
+            body_idle: Duration::from_secs(1),
+            total: Duration::from_secs(2),
+            max_body: 1024,
+        };
+        let decision = |text, kind| {
+            json!({
+                "wantsToSpeak":true,"speakingDesire":30,"reason":MARKER,
+                "currentActivity":text,"activityKind":kind
+            })
+            .to_string()
+        };
+        for (text, extraction, decision_result, detail) in [
+            (
+                Some(decision("new action", "NORMAL")),
+                "accepted",
+                Some("accepted"),
+                None,
+            ),
+            (
+                Some(decision(MARKER, "NORMAL")),
+                "accepted",
+                Some("accepted"),
+                None,
+            ),
+            (
+                Some(decision(MARKER, "REST")),
+                "accepted",
+                Some("decision_contract"),
+                Some("ActivityKindOnlyChange"),
+            ),
+            (
+                Some("{".to_owned()),
+                "accepted",
+                Some("decision_contract"),
+                Some("InvalidJson"),
+            ),
+            (None, "empty", None, None),
+        ] {
+            let body = serde_json::to_vec(&json!({"status":"completed",
+                "output":[{"type":"message","role":"assistant","status":"completed",
+                            "content":[{"type":"output_text","text":text}]}],
+                "usage":{"input_tokens":10,"output_tokens":3,"total_tokens":13,
+                         "input_tokens_details":{"cached_tokens":8}}
+            }))
+            .unwrap();
+            let wire = FixtureReply {
+                endpoint: ModelEndpoint::Responses,
+                status: 200,
+                body: body.clone(),
+            };
+            let transport =
+                PinnedTransport::build_at_endpoint(&route, 1, limits, ModelEndpoint::Responses)
+                    .unwrap()
+                    .with_test_wire(std::sync::Arc::new(wire));
+            let (_owner, mut cancel) = watch::channel(false);
+            let response = transport
+                .post_chat(b"{}", &mut cancel, &CurrentPermit)
+                .await
+                .unwrap();
+            let product = response.resource_contract_for_request(200, Some((13, false)));
+            let product_decision = match product.result {
+                Ok(text) => Some(validate_native_decision(&text, Some(&activity))),
+                Err(error) => {
+                    assert_eq!(error, ResultFailure::Empty);
+                    None
+                }
+            };
+            let crate::resource_ledger::ResourceUsage::Normalized(usage) = product.usage else {
+                panic!("expected reported usage from fake");
+            };
+            let mut frame = serde_json::to_vec(&metadata).unwrap();
+            frame.push(b'\n');
+            frame.extend(body);
+            let measured = crate::decision_measurement::inspect(frame.as_slice()).unwrap();
+            let output = serde_json::to_string(&measured).unwrap();
+            assert!(!output.contains(MARKER));
+            let measured: Value = serde_json::from_str(&output).unwrap();
+            assert_eq!(measured["extraction"], extraction);
+            assert_eq!(measured["decision"]["result"].as_str(), decision_result);
+            match (product_decision, decision_result) {
+                (None, None) => assert!(measured["decision"].is_null()),
+                (Some(Ok(_)), Some("accepted")) => {}
+                (
+                    Some(Err(ResultFailure::DecisionContract(observed))),
+                    Some("decision_contract"),
+                ) => {
+                    assert_eq!(measured["decision"]["detail"], json!(observed));
+                    assert_eq!(measured["decision"]["detail"]["code"].as_str(), detail);
+                }
+                _ => panic!("product and measurement disagree"),
+            }
+            assert_eq!(
+                measured["usage"]["cached_input"],
+                json!(usage.reported().unwrap().cached_input())
+            );
+        }
+    }
+
     #[test]
     fn resource_contract_preserves_token_facts_after_http_or_secret_rejection() {
         let body=br#"{"status":"completed","output":[],"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15,"cost":999}}"#;
