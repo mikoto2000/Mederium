@@ -36,11 +36,20 @@ impl MemoryJob {
         self.context.prompt_revision == h1::REVISION
     }
 
+    fn pressure_target_required(&self) -> bool {
+        self.is_h1() && self.options().token_pressure
+    }
+
+    #[cfg(test)]
+    pub(crate) fn prototype_pressure_target_required(&self) -> bool {
+        self.pressure_target_required()
+    }
+
     pub(super) async fn require_pressure_target_in(
         &self,
         tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     ) -> Result<(), Error> {
-        if self.is_h1() && self.options().token_pressure {
+        if self.pressure_target_required() {
             super::generation2::require_memory_pressure_target_in(tx, &self.agent_id).await?;
         }
         Ok(())
@@ -285,4 +294,70 @@ pub struct MemoryStatus {
     pub status: String,
     pub started_steps: i64,
     pub failure: Option<String>,
+}
+
+#[cfg(test)]
+pub(crate) mod prototype_probe {
+    use super::*;
+
+    pub(crate) struct JobView(MemoryJob);
+
+    pub(crate) fn job(prompt_revision: &str, token_pressure: bool) -> Result<JobView, Error> {
+        let options = MemoryJobOptions {
+            token_pressure,
+            mode: "Native".into(),
+            context_limit: 8192,
+            target_tokens: 1024,
+            output_limit: 2048,
+            measurement_method: "OpenAIExactInputTokens".into(),
+            max_depth: 2,
+            max_steps: 4,
+        };
+        options.validate()?;
+        let context = MemoryContext {
+            capacity: Some(FrozenMemoryCapacity {
+                revision: 1,
+                short: 100_000,
+                long: 32_000,
+                meter: "synthetic".into(),
+            }),
+            options,
+            name: "合成住人".into(),
+            soul: "合成生います".into(),
+            world: "合成世界".into(),
+            place: "合成場所".into(),
+            participants: Vec::new(),
+            agent_revision: 1,
+            world_revision: 1,
+            profile_id: None,
+            profile_revision: None,
+            contract_revision: None,
+            prompt_revision: prompt_revision.into(),
+            h1_candidates: Vec::new(),
+        };
+        Ok(JobView(MemoryJob {
+            id: "synthetic-probe".into(),
+            agent_id: "synthetic-agent".into(),
+            generation: 1,
+            expected_head_revision: 0,
+            source_turn_count: 0,
+            compacted_through: 0,
+            sources: Vec::new(),
+            context,
+        }))
+    }
+
+    impl JobView {
+        pub(crate) fn is_h1(&self) -> bool {
+            self.0.is_h1()
+        }
+
+        pub(crate) fn requires_pressure_target(&self) -> bool {
+            self.0.prototype_pressure_target_required()
+        }
+
+        pub(crate) fn check_summary_revision(&self) -> Result<(), Error> {
+            self.0.require_current_summary_revision()
+        }
+    }
 }

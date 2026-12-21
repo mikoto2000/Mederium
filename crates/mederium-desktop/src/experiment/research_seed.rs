@@ -53,88 +53,88 @@ struct Provenance {
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct State {
-    contract: String,
-    definitions: Definitions,
-    coordinate: u32,
-    participant_order: Vec<Uuid>,
-    capacity_table: String,
-    residents: Vec<Resident>,
-    sources: Vec<Source>,
-    public_history: Vec<PublicEvent>,
-    clock: Clock,
-    random: Random,
+pub(super) struct State {
+    pub(super) contract: String,
+    pub(super) definitions: Definitions,
+    pub(super) coordinate: u32,
+    pub(super) participant_order: Vec<Uuid>,
+    pub(super) capacity_table: String,
+    pub(super) residents: Vec<Resident>,
+    pub(super) sources: Vec<Source>,
+    pub(super) public_history: Vec<PublicEvent>,
+    pub(super) clock: Clock,
+    pub(super) random: Random,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Resident {
+    pub(super) agent_id: Uuid,
+    pub(super) ability_origin: String,
+    pub(super) stamina: u8,
+    pub(super) short_level: u8,
+    pub(super) long_level: u8,
+    pub(super) short_capacity: u64,
+    pub(super) long_capacity: u64,
+    pub(super) vigor: i64,
+    pub(super) activity: Option<Active>,
+    pub(super) frontier: u32,
+    pub(super) memory_revision: u32,
+    pub(super) short: Vec<Experience>,
+    pub(super) long: Option<LongMemory>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Active {
+    pub(super) text: String,
+    pub(super) kind: String,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Experience {
+    pub(super) turn: u32,
+    pub(super) text: String,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct LongMemory {
+    pub(super) text: String,
+    pub(super) sources: Vec<Uuid>,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Resident {
-    agent_id: Uuid,
-    ability_origin: String,
-    stamina: u8,
-    short_level: u8,
-    long_level: u8,
-    short_capacity: u64,
-    long_capacity: u64,
-    vigor: i64,
-    activity: Option<Active>,
-    frontier: u32,
-    memory_revision: u32,
-    short: Vec<Experience>,
-    long: Option<LongMemory>,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct Active {
-    text: String,
-    kind: String,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct Experience {
-    turn: u32,
-    text: String,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct LongMemory {
-    text: String,
-    sources: Vec<Uuid>,
+pub(super) struct Source {
+    pub(super) id: Uuid,
+    pub(super) agent_id: Uuid,
+    pub(super) turn: u32,
+    pub(super) text: String,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Source {
-    id: Uuid,
-    agent_id: Uuid,
-    turn: u32,
-    text: String,
+pub(super) struct PublicEvent {
+    pub(super) turn: u32,
+    pub(super) agent_id: Uuid,
+    pub(super) text: String,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct PublicEvent {
-    turn: u32,
-    agent_id: Uuid,
-    text: String,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Clock {
-    utc_millis: u64,
-    monotonic_millis: u64,
+pub(super) struct Clock {
+    pub(super) utc_millis: u64,
+    pub(super) monotonic_millis: u64,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Random {
-    algorithm: String,
-    seed: u64,
-    position: u64,
+pub(super) struct Random {
+    pub(super) algorithm: String,
+    pub(super) seed: u64,
+    pub(super) position: u64,
 }
 
 pub(super) fn hash(bytes: &[u8]) -> String {
@@ -188,11 +188,16 @@ impl Envelope {
     }
 
     pub(super) fn verify(&self, bytes: &[u8]) -> Result<Value, Error> {
+        let state = self.verified_state(bytes)?;
+        serde_json::to_value(state).map_err(|_| Error::InvalidInput)
+    }
+
+    pub(super) fn verified_state(&self, bytes: &[u8]) -> Result<State, Error> {
         self.validate()?;
         require(bytes.len() == self.artifact.size && hash(bytes) == self.artifact.sha256)?;
         let value = checked_state(bytes)?;
         let state: State =
-            serde_json::from_value(value.clone()).map_err(|_| Error::InvalidInput)?;
+            serde_json::from_value(value).map_err(|_| Error::InvalidInput)?;
         require(
             state
                 .sources
@@ -200,7 +205,7 @@ impl Envelope {
                 .map(|s| s.id)
                 .eq(self.provenance.source_ids.iter().copied()),
         )?;
-        Ok(value)
+        Ok(state)
     }
 }
 fn checked_state(raw: &[u8]) -> Result<Value, Error> {
@@ -469,4 +474,10 @@ mod tests {
         );
         assert!(checked_state(duplicate.as_bytes()).is_err());
     }
+}
+
+#[cfg(test)]
+pub(crate) fn prototype_validate(state: &State) -> Result<(), Error> {
+    let bytes = canonical(state)?;
+    crate::experiment::research_seed::checked_state(&bytes).map(|_| ())
 }

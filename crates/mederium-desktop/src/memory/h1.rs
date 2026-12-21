@@ -338,3 +338,38 @@ pub(super) async fn record_commit(
 #[cfg(test)]
 #[path = "h1_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+pub(crate) mod prototype_probe {
+    use super::*;
+    use mederium_domain::memory::MemoryUnits;
+
+    pub(crate) fn revision() -> &'static str {
+        REVISION
+    }
+
+    pub(crate) fn round_trip(
+        rows: &[(i64, &str, &str)],
+        rating_body: &str,
+        capacity: u64,
+        through: i64,
+    ) -> Result<(String, usize, String), Error> {
+        let candidates = rows
+            .iter()
+            .map(|(turn, text, event)| Candidate {
+                turn: *turn,
+                parent: true,
+                text: (*text).into(),
+                origins: vec![Origin {
+                    event: (*event).into(),
+                    subject: None,
+                }],
+            })
+            .collect::<Vec<_>>();
+        let input = super::input(&candidates)?;
+        let (body, entries) =
+            super::materialize(&candidates, rating_body, MemoryUnits::new(capacity))?;
+        let reread = super::read(&body, entries, through)?;
+        Ok((input, reread.len(), body))
+    }
+}

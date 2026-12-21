@@ -188,6 +188,13 @@ impl Store {
         Ok(receipt)
     }
 
+    #[cfg(test)]
+    pub(super) fn prototype_read(&self) -> Result<(super::research_seed::State, Value), Error> {
+        let record = self.load()?.ok_or(Error::GateClosed)?;
+        let state = record.envelope.verified_state(record.artifact_raw.as_bytes())?;
+        Ok((state, record.receipt))
+    }
+
     fn load(&self) -> Result<Option<Committed>, Error> {
         let path = self.root.join("state.seed");
         if !present(&path)? {
@@ -261,6 +268,31 @@ mod tests {
         ))
         .unwrap()
     }
+    #[test]
+    fn prototype_read_returns_the_typed_verified_b1_state() {
+        let id = Uuid::new_v4();
+        let trial = Uuid::new_v4();
+        let operation = Uuid::new_v4();
+        let owner = Trial::claim_research(id, trial, false).unwrap();
+        let store = Store::new(owner, trial, true).unwrap();
+        let inbox = store.prepare().unwrap()["inputDirectory"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        fs::write(
+            Path::new(&inbox).join(format!("{}.json", envelope().artifact.id)),
+            SEED,
+        )
+        .unwrap();
+        store.install(operation, envelope()).unwrap();
+        let (state, receipt) = store.prototype_read().unwrap();
+        assert_eq!(state.coordinate, 386);
+        assert_eq!(state.residents.len(), 1);
+        assert_eq!(state.residents[0].ability_origin, "researchAssigned");
+        assert_eq!(receipt["observation"]["completedTurns"], 0);
+        assert_eq!(receipt["executable"], false);
+    }
+
     #[test]
     fn write_failure_at_each_install_boundary_cannot_publish_partial_state() {
         use InstallBoundary::*;

@@ -93,6 +93,14 @@ pub struct Generation2Store {
     _lock: Option<DatastoreLock>,
     legacy_data_present: bool,
 }
+#[cfg(all(test, windows, feature = "experiment-dev"))]
+pub(crate) async fn prototype_native_scene(
+    pool: &sqlx::SqlitePool,
+) -> Result<(mederium_engine::resource_turn::Scene, String), Error> {
+    let mut tx = pool.begin().await.map_err(storage)?;
+    let native = scene::load_in(&mut tx).await?;
+    Ok((native.scene, native.fingerprint))
+}
 fn storage(_: sqlx::Error) -> Error {
     Error::Storage
 }

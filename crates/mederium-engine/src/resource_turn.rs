@@ -71,6 +71,52 @@ impl Decision {
         Ok(self)
     }
 }
+/// Typed provenance of participation inputs. Adapters supply typed values; a
+/// precomputed eligibility flag from another path is never an input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Presence {
+    Present,
+    Absent,
+    Unknown,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ability {
+    Assessed,
+    ResearchAssigned,
+    Unevaluated,
+    Unknown,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InferenceReadiness {
+    NotRequired,
+    Ready,
+    Unavailable,
+    Unknown,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParticipationInput {
+    pub presence: Presence,
+    pub ability: Ability,
+    pub readiness: InferenceReadiness,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Participation {
+    pub can_decide: bool,
+    pub can_speak: bool,
+}
+/// Shared participation rule. Unknown or partial inputs fail closed.
+pub fn participation(input: ParticipationInput) -> Participation {
+    let allowed = matches!(input.presence, Presence::Present)
+        && matches!(input.ability, Ability::Assessed | Ability::ResearchAssigned)
+        && matches!(
+            input.readiness,
+            InferenceReadiness::Ready | InferenceReadiness::NotRequired
+        );
+    Participation {
+        can_decide: allowed,
+        can_speak: allowed,
+    }
+}
 #[derive(Clone)]
 pub struct Resident {
     pub id: String,

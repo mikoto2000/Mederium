@@ -8,6 +8,8 @@ mod baseline_capture;
 mod capture;
 pub(crate) mod https;
 #[cfg(test)]
+mod prototype;
+#[cfg(test)]
 mod integration_contracts;
 #[cfg(test)]
 pub(crate) mod ir06;
