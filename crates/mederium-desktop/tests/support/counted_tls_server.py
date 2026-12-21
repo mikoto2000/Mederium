@@ -120,6 +120,19 @@ with socket.socket() as listener:
                     reply["usage"]["output_tokens"] = 300
                     reply["usage"]["total_tokens"] = 1200
                 completed += 1
+            if mode in ("normal-turn", "normal-invalid") and not path.endswith("input_tokens") and completed > 0:
+                assert [message["role"] for message in value["input"]] == ["system", "user"]
+                user = json.loads(value["input"][1]["content"])
+                keys = ["name", "soul", "world", "place", "currentActivity", "experiences", "ownDecision", "participants"]
+                if list(user) != keys:
+                    print("TURN_USER_ORDER_MISMATCH: " + ",".join(user), flush=True)
+                    # End immediately so the client can report the wire regression.
+                    sys.exit(1)
+                assert user["name"] == "resident" and user["place"] == "public place"
+                if completed == 1:
+                    assert user["ownDecision"] is None
+                else:
+                    assert user["ownDecision"] == {"wantsToSpeak": True, "speakingDesire": 100, "reason": "ひと休み"}
             if mode in ("normal-turn", "normal-invalid", "normal-oversized") and not path.endswith("input_tokens"):
                 if completed == 0:
                     text = json.dumps({"staminaLevel": 3, "reason": "標準"}, ensure_ascii=False)

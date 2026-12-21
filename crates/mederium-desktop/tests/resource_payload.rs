@@ -103,6 +103,102 @@ fn frozen_payload_uses_only_allowed_text_and_keeps_count_and_generation_identica
     )
     .is_err());
 }
+fn common_prefix_bytes(left: &str, right: &str) -> usize {
+    left.bytes()
+        .zip(right.bytes())
+        .take_while(|(left, right)| left == right)
+        .count()
+}
+
+#[test]
+fn conversation_wire_moves_only_the_fixed_top_level_fields() {
+    for (purpose, version, decision_json) in [
+        (TokenPurpose::Decision, "decision-v6", "null"),
+        (
+            TokenPurpose::Utterance,
+            "utterance-v6",
+            r#"{"reason":"理由","speakingDesire":50,"wantsToSpeak":true}"#,
+        ),
+    ] {
+        let mut context = context();
+        context.participants.push(Participant {
+            name: "同席者".into(),
+            current_activity: None,
+        });
+        if purpose == TokenPurpose::Utterance {
+            context.own_decision = Some(OwnDecision {
+                wants: true,
+                desire: 50,
+                reason: "理由".into(),
+            });
+        }
+        let wire = |context: &Context| {
+            let payload =
+                FrozenResourcePayload::for_context("fixture-model", 1024, purpose, context)
+                    .unwrap();
+            assert_eq!(payload.version(), version);
+            let generation: serde_json::Value =
+                serde_json::from_slice(payload.generation_body()).unwrap();
+            let count: serde_json::Value = serde_json::from_slice(payload.count_body()).unwrap();
+            let chat = payload.for_chat_completions().unwrap();
+            let chat: serde_json::Value = serde_json::from_slice(chat.generation_body()).unwrap();
+            assert_eq!(generation["input"], count["input"]);
+            assert_eq!(generation["input"], chat["messages"]);
+            assert_eq!(generation["input"].as_array().unwrap().len(), 2);
+            assert_eq!(generation["input"][0]["role"], "system");
+            assert_eq!(generation["input"][1]["role"], "user");
+            assert_eq!(generation["store"], false);
+            assert_eq!(generation["stream"], false);
+            generation
+        };
+        let before = wire(&context);
+        let user = |generation: &serde_json::Value| {
+            generation["input"][1]["content"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let original_user = user(&before);
+        let fixed = r#""name":"本人","soul":"本人SOUL","world":"世界","place":"場所""#;
+        let participants = r#"[{"currentActivity":"確定した活動","name":"他者"},{"currentActivity":null,"name":"同席者"}]"#;
+        let experiences = serde_json::json!([{"text":"沈黙も保持"},{"ownReflection":"本人の記憶"}]);
+        let expected = format!(
+            r#"{{{fixed},"currentActivity":"読書","experiences":{experiences},"ownDecision":{decision_json},"participants":{participants}}}"#
+        );
+        assert_eq!(original_user, expected);
+
+        context.current_activity = None;
+        context.experiences[0] = Experience::Public("別の公開経験".into());
+        let after = wire(&context);
+        assert_eq!(before["input"][0], after["input"][0]);
+        let changed_user = user(&after);
+        let old_order = |current: &str| {
+            serde_json::from_str::<serde_json::Value>(current)
+                .unwrap()
+                .to_string()
+        };
+        let old = common_prefix_bytes(&old_order(&original_user), &old_order(&changed_user));
+        let new = common_prefix_bytes(&original_user, &changed_user);
+        assert_eq!(old, r#"{"currentActivity":"#.len());
+        assert_eq!(new, format!(r#"{{{fixed},"currentActivity":"#).len());
+        println!("{version}: USER UTF-8 common prefix {old} -> {new} bytes");
+
+        for value in [
+            &mut context.name,
+            &mut context.soul,
+            &mut context.world,
+            &mut context.place,
+        ] {
+            value.push('改');
+        }
+        let corrected = wire(&context);
+        let corrected_user: serde_json::Value = serde_json::from_str(&user(&corrected)).unwrap();
+        for key in ["name", "soul", "world", "place"] {
+            assert!(corrected_user[key].as_str().unwrap().ends_with('改'));
+        }
+    }
+}
+
 #[test]
 fn stamina_contains_only_soul_and_safe_bound_receives_the_complete_frozen_wire_body() {
     let payload = FrozenResourcePayload::for_stamina("fixture-model", 512, "本人SOUL").unwrap();

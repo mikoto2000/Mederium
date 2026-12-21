@@ -9,7 +9,8 @@ use mederium_domain::{
     Error,
 };
 use mederium_engine::resource_turn::Context;
-use serde_json::json;
+use serde::Serialize;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 pub(crate) const DECISION_CORRECTION_VERSION: &str = "decision-v6-activity-kind-correction-v1";
@@ -89,6 +90,20 @@ pub(crate) fn minimum_pressure_summary() -> mederium_engine::turn::Experience {
     mederium_engine::turn::Experience::MemorySummary("x".into())
 }
 
+/// Field declaration order is the wire order: stable context precedes turn data.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ConversationInput<'a> {
+    name: &'a str,
+    soul: &'a str,
+    world: &'a str,
+    place: &'a str,
+    current_activity: Option<&'a str>,
+    experiences: Vec<Value>,
+    own_decision: Option<Value>,
+    participants: Vec<Value>,
+}
+
 /// No Clone, Debug or Serialize: private input is kept in zeroizing wire buffers.
 pub struct FrozenResourcePayload {
     payload: ResponsesPayload,
@@ -132,7 +147,21 @@ impl FrozenResourcePayload {
             .own_decision
             .as_ref()
             .map(|d| json!({"wantsToSpeak":d.wants,"speakingDesire":d.desire,"reason":d.reason}));
-        let input=json!({"name":context.name,"soul":context.soul,"world":context.world,"place":context.place,"currentActivity":context.current_activity,"participants":context.participants.iter().map(|p|json!({"name":p.name,"currentActivity":p.current_activity})).collect::<Vec<_>>(),"experiences":experiences,"ownDecision":decision}).to_string();
+        let input = serde_json::to_string(&ConversationInput {
+            name: &context.name,
+            soul: &context.soul,
+            world: &context.world,
+            place: &context.place,
+            current_activity: context.current_activity.as_deref(),
+            experiences,
+            own_decision: decision,
+            participants: context
+                .participants
+                .iter()
+                .map(|p| json!({"name":p.name,"currentActivity":p.current_activity}))
+                .collect(),
+        })
+        .map_err(|_| Error::InvalidInput)?;
         Ok(Self {
             model: model.into(),
             payload: ResponsesPayload::new(model, &system, &input, max_output)?,
