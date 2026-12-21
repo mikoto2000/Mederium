@@ -1,5 +1,7 @@
 # Phase 4-A 比較実験のための基盤拡張
 
+現在の進捗は [Phase 4 のロードマップ](ROADMAP.md#2026-12-22-時点の進行状況jst) に記録。以下の設計レビュー時点の進捗は履歴。
+
 2026-12-13 JST。調査対象は作業開始時に取得した [origin/main の dc8f8acad91112cad385ab78940da63e0de2a8bf](https://github.com/mikoto2000/Mederium/tree/dc8f8acad91112cad385ab78940da63e0de2a8bf)。**設計調査は PASS 維持。利用者判断 D01〜D12 を維持。指定 HEAD の独立設計レビューは PARTIAL で、P4A-IR-01〜05 の文書対応を完了した。** Phase 4-A の正式完了は独立再レビュー待ち。4-B1 は個別の実装承認待ち。
 
 ## 結論
