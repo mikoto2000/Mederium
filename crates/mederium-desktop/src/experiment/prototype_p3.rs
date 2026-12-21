@@ -1,7 +1,7 @@
 use super::{
     effective_from_state, fixture_state, positive_responses, project_scene, research_seed,
-    research_seed::State, run_turn_with_wire, two_agent_state, Error,
-    SyntheticDecision, TurnEnding, TurnEvidence, TurnReport, ID1, ID2,
+    research_seed::State, run_turn_with_wire, two_agent_state, Error, SyntheticDecision,
+    TurnEnding, TurnEvidence, TurnReport, ID1, ID2,
 };
 use crate::memory::h1::prototype_probe as h1_probe;
 use crate::memory::prototype_probe as memory_probe;
@@ -107,11 +107,7 @@ fn apply_confirmed(seed: &State, evidence: &TurnEvidence) -> Result<State, Error
         .monotonic_millis
         .checked_add(1)
         .ok_or(Error::Overflow)?;
-    next.random.position = next
-        .random
-        .position
-        .checked_add(1)
-        .ok_or(Error::Overflow)?;
+    next.random.position = next.random.position.checked_add(1).ok_or(Error::Overflow)?;
     for resident in &mut next.residents {
         let id = resident.agent_id.to_string();
         if let Some((_, activity)) = evidence
@@ -124,11 +120,7 @@ fn apply_confirmed(seed: &State, evidence: &TurnEvidence) -> Result<State, Error
                 kind: kind_name(activity.kind()).into(),
             });
         }
-        if let Some((_, energy)) = evidence
-            .final_energy
-            .iter()
-            .find(|(agent, _)| agent == &id)
-        {
+        if let Some((_, energy)) = evidence.final_energy.iter().find(|(agent, _)| agent == &id) {
             resident.stamina = energy.level().value();
             resident.vigor = energy.raw();
         }
@@ -142,7 +134,9 @@ fn apply_confirmed(seed: &State, evidence: &TurnEvidence) -> Result<State, Error
             if MemoryUnits::from_text(&full).get() > remaining {
                 return Err(Error::MemoryCapacityExceeded);
             }
-            resident.short.push(research_seed::Experience { turn, text: full });
+            resident
+                .short
+                .push(research_seed::Experience { turn, text: full });
         }
     }
     if let Some((speaker, text)) = &evidence.utterance {
@@ -189,7 +183,13 @@ impl TrialState {
         required_energy: i64,
         ending: TurnEnding,
     ) -> Result<PreparedTurn, Error> {
-        self.prepare_trial_turn_with_wire(responses, draw, required_energy, ending, ("synthetic-model", super::DECISION_MAX_OUTPUT, None))
+        self.prepare_trial_turn_with_wire(
+            responses,
+            draw,
+            required_energy,
+            ending,
+            ("synthetic-model", super::DECISION_MAX_OUTPUT, None),
+        )
     }
 
     fn prepare_trial_turn_with_wire(
@@ -268,7 +268,6 @@ impl TrialState {
         self.commit_trial_turn(prepared)
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -371,8 +370,14 @@ mod tests {
         let resumed_next = resumed
             .prepare_trial_turn(&positive_responses(), 1, 1000, TurnEnding::Valid)
             .unwrap();
-        assert_eq!(original_next.execution.contexts, resumed_next.execution.contexts);
-        assert_eq!(original_next.execution.report, resumed_next.execution.report);
+        assert_eq!(
+            original_next.execution.contexts,
+            resumed_next.execution.contexts
+        );
+        assert_eq!(
+            original_next.execution.report,
+            resumed_next.execution.report
+        );
         assert_eq!(original_next.budget_consumed, resumed_next.budget_consumed);
         assert_eq!(original_next.budget_held, resumed_next.budget_held);
 
@@ -602,15 +607,14 @@ mod tests {
 #[tokio::test]
 async fn native_comparison_runs_silence_and_speech_for_two_turns() {
     use crate::experiment::{
-        integration_contracts::prepare_comparison_fixture, isolation::Trial, offline::fixture_decision,
-        research_store::Store, PRODUCT_CONTRACT,
+        integration_contracts::prepare_comparison_fixture, isolation::Trial,
+        offline::comparison_decision, research_store::Store, PRODUCT_CONTRACT,
     };
     use crate::{generation2::prototype_native_scene, resource_turn_runner::ResourceTurnOutcome};
     use mederium_engine::turn::Experience;
     use serde_json::{json, Value};
     use std::{path::Path, sync::atomic::Ordering};
 
-    let mut missing_recovery = Vec::new();
     for (model, speaks) in [("fake-a", false), ("offline-public-fixture", true)] {
         let fixture = Box::pin(prepare_comparison_fixture(model)).await;
         let (_owner, stop) = tokio::sync::watch::channel(false);
@@ -652,57 +656,92 @@ async fn native_comparison_runs_silence_and_speech_for_two_turns() {
         let raw = research_seed::canonical(&artifact).unwrap();
         let mut envelope: Value = serde_json::from_str(include_str!(
             "../../../../scripts/experiment_harness/fixtures/research-envelope-v1.json"
-        )).unwrap();
+        ))
+        .unwrap();
         envelope["artifact"]["size"] = json!(raw.len());
         envelope["artifact"]["sha256"] = json!(research_seed::hash(&raw));
         envelope["provenance"]["sourceIds"] = json!([]);
         let envelope: research_seed::Envelope = serde_json::from_value(envelope).unwrap();
         let trial_id = Uuid::new_v4();
-        let store = Store::new(Trial::claim_research(Uuid::new_v4(), trial_id, false).unwrap(), trial_id, true).unwrap();
+        let store = Store::new(
+            Trial::claim_research(Uuid::new_v4(), trial_id, false).unwrap(),
+            trial_id,
+            true,
+        )
+        .unwrap();
         let prepared = store.prepare().unwrap();
         std::fs::write(
-            Path::new(prepared["inputDirectory"].as_str().unwrap()).join(format!("{}.json", envelope.artifact.id)),
+            Path::new(prepared["inputDirectory"].as_str().unwrap())
+                .join(format!("{}.json", envelope.artifact.id)),
             &raw,
-        ).unwrap();
+        )
+        .unwrap();
         let receipt = store.install(Uuid::new_v4(), envelope).unwrap();
         let (seed, loaded) = store.prototype_read().unwrap();
         assert_eq!(loaded, receipt);
         assert_eq!(receipt["executable"], false);
         let mut trial = TrialState {
-            seed, budget_capacity: 100_000_000, budget_consumed: 0, budget_held: 0,
-            confirmed_turns: 0, committed: Vec::new(),
+            seed,
+            budget_capacity: 100_000_000,
+            budget_consumed: 0,
+            budget_held: 0,
+            confirmed_turns: 0,
+            committed: Vec::new(),
         };
         let an_opening = project_scene(&effective_from_state(&trial.seed).unwrap()).unwrap();
         assert_eq!(opening.world, an_opening.world);
         assert_eq!(opening.place, an_opening.place);
         assert_eq!(resident.energy, an_opening.residents[0].energy);
         assert_eq!(resident.soul, an_opening.residents[0].soul);
-        let decision: Value = serde_json::from_str(&fixture_decision(speaks)).unwrap();
-        let responses = BTreeMap::from([(id.clone(), SyntheticDecision {
-            wants: speaks,
-            desire: decision["speakingDesire"].as_u64().unwrap() as u8,
-            reason: decision["reason"].as_str().unwrap().into(),
-            activity_text: decision["currentActivity"].as_str().map(str::to_owned),
-            activity_kind: ActivityKind::Normal,
-        })]);
+        let decision: Value = serde_json::from_str(&comparison_decision(speaks)).unwrap();
+        let responses = BTreeMap::from([(
+            id.clone(),
+            SyntheticDecision {
+                wants: speaks,
+                desire: decision["speakingDesire"].as_u64().unwrap() as u8,
+                reason: decision["reason"].as_str().unwrap().into(),
+                activity_text: decision["currentActivity"].as_str().map(str::to_owned),
+                activity_kind: ActivityKind::Normal,
+            },
+        )]);
         let shape = |scene: &mederium_engine::resource_turn::Scene| {
-            scene.residents[0].experiences.iter().map(|value| match value {
-                Experience::Public(_) => "public",
-                Experience::OwnReflection(_) => "self",
-                Experience::MemorySummary(_) => "memory",
-                _ => "other",
-            }).collect::<Vec<_>>()
+            scene.residents[0]
+                .experiences
+                .iter()
+                .map(|value| match value {
+                    Experience::Public(_) => "public",
+                    Experience::OwnReflection(_) => "self",
+                    Experience::MemorySummary(_) => "memory",
+                    _ => "other",
+                })
+                .collect::<Vec<_>>()
         };
         for n in 1..=2 {
             let (before, _) = prototype_native_scene(pool).await.unwrap();
-            let research_before = project_scene(&effective_from_state(&trial.seed).unwrap()).unwrap();
+            let research_before =
+                project_scene(&effective_from_state(&trial.seed).unwrap()).unwrap();
             let draws = fixture.draws.load(Ordering::Acquire);
             fixture.time.fetch_add(1000, Ordering::AcqRel);
-            let result = Box::pin(fixture.driver.tick_offline(3, &stop)).await.unwrap().unwrap();
-            let ResourceTurnOutcome::Completed { receipt, failure: None } = result else {
+            let result = Box::pin(fixture.driver.tick_offline(3, &stop))
+                .await
+                .unwrap()
+                .unwrap();
+            let ResourceTurnOutcome::Completed {
+                receipt,
+                failure: None,
+            } = result
+            else {
                 panic!("Native turn did not commit: {result:?}");
             };
-            let prepared = trial.prepare_trial_turn_with_wire(&responses, 0, 1000, TurnEnding::Valid, (model, 512, Some("庭の風が心地いいね。"))).unwrap();
+            let prepared = trial
+                .prepare_trial_turn_with_wire(
+                    &responses,
+                    0,
+                    1000,
+                    TurnEnding::Valid,
+                    (model, 512, Some("庭の風が心地いいね。")),
+                )
+                .unwrap();
             let tested = trial.commit_trial_turn(prepared).unwrap();
             assert!(tested.confirmed);
             assert_eq!(tested.outcome.to_ascii_lowercase(), receipt.outcome);
@@ -711,31 +750,54 @@ async fn native_comparison_runs_silence_and_speech_for_two_turns() {
                  JOIN resource_executions e ON e.id=x.execution_id WHERE x.turn_id=? ORDER BY x.role",
             ).bind(&receipt.turn_id).fetch_all(pool).await.unwrap();
             let (after, _) = prototype_native_scene(pool).await.unwrap();
-            let research_after = project_scene(&effective_from_state(&trial.seed).unwrap()).unwrap();
+            let research_after =
+                project_scene(&effective_from_state(&trial.seed).unwrap()).unwrap();
             let recovery: (i64, i64) = sqlx::query_as(
                 "SELECT own_requested,own_applied FROM turn_recovery_receipts WHERE turn_id=? AND agent_id=?",
             ).bind(&receipt.turn_id).bind(&id).fetch_one(pool).await.unwrap();
-            let jobs: i64 = sqlx::query_scalar("SELECT count(*) FROM memory_jobs").fetch_one(pool).await.unwrap();
-            println!("NATIVE_COMPARISON {}", json!({
-                "model": model, "turn": n, "outcome": receipt.outcome,
-                "nativeBefore": shape(&before), "researchBefore": shape(&research_before),
-                "nativeAfter": shape(&after), "researchAfter": shape(&research_after),
-                "nativeVigor": [before.residents[0].energy.raw(),after.residents[0].energy.raw()],
-                "researchVigor": [research_before.residents[0].energy.raw(),research_after.residents[0].energy.raw()],
-                "nativeRecovery": recovery, "researchRecovery": tested.report.recovery,
-                "nativeDraws": fixture.draws.load(Ordering::Acquire) - draws,
-                "researchPosition": trial.seed.random.position,
-                "nativeGenerationWires": native_rows, "researchGenerationWires": tested.evidence.generation_digests,
-                "nativeMemoryJobs": jobs
-            }));
-            if recovery.0 > 0 && tested.report.recovery.is_empty() {
-                missing_recovery.push((model, n));
-            }
+            let jobs: i64 = sqlx::query_scalar("SELECT count(*) FROM memory_jobs")
+                .fetch_one(pool)
+                .await
+                .unwrap();
+            println!(
+                "NATIVE_COMPARISON {}",
+                json!({
+                    "model": model, "turn": n, "outcome": receipt.outcome,
+                    "nativeBefore": shape(&before), "researchBefore": shape(&research_before),
+                    "nativeAfter": shape(&after), "researchAfter": shape(&research_after),
+                    "nativeVigor": [before.residents[0].energy.raw(),after.residents[0].energy.raw()],
+                    "researchVigor": [research_before.residents[0].energy.raw(),research_after.residents[0].energy.raw()],
+                    "nativeRecovery": recovery, "researchRecovery": tested.report.recovery,
+                    "nativeDraws": fixture.draws.load(Ordering::Acquire) - draws,
+                    "researchPosition": trial.seed.random.position,
+                    "nativeGenerationWires": native_rows, "researchGenerationWires": tested.evidence.generation_digests,
+                    "nativeMemoryJobs": jobs
+                })
+            );
+            assert_eq!(tested.report.recovery.len(), 1);
+            assert!(tested.report.recovery[0].1.contains(&format!(
+                "own_requested={};own_applied={};",
+                recovery.0, recovery.1
+            )));
+            assert_eq!(
+                after.residents[0].energy.raw(),
+                research_after.residents[0].energy.raw()
+            );
+            assert_eq!(
+                after.residents[0].activity,
+                research_after.residents[0].activity
+            );
+            assert_ne!(shape(&before), shape(&research_before));
+            assert_eq!(native_rows.len(), if speaks { 2 } else { 1 });
+            assert_eq!(native_rows.len(), tested.evidence.generation_digests.len());
+            assert!(native_rows
+                .iter()
+                .zip(&tested.evidence.generation_digests)
+                .all(|((_, native), research)| native != research));
         }
         assert_eq!(trial.confirmed_turns, 2);
         assert_eq!(store.status().unwrap()["receipt"], loaded);
     }
-    assert!(missing_recovery.is_empty(), "Native requested recovery that the prototype skipped: {missing_recovery:?}");
 }
 
 #[test]
@@ -747,7 +809,10 @@ fn native_comparison_does_not_confirm_substituted_experience_when_full() {
     resident.short.clear();
     while remaining > 0 {
         let units = remaining.min(1024);
-        resident.short.push(research_seed::Experience { turn, text: "x".repeat((units * 4) as usize) });
+        resident.short.push(research_seed::Experience {
+            turn,
+            text: "x".repeat((units * 4) as usize),
+        });
         remaining -= units;
         turn += 1;
     }
@@ -763,10 +828,17 @@ fn native_comparison_does_not_confirm_substituted_experience_when_full() {
 fn native_comparison_does_not_commit_a_prepared_turn_after_another_commit() {
     let mut trial = TrialState::new();
     let inputs = positive_responses();
-    let first = trial.prepare_trial_turn(&inputs, 1, 1000, TurnEnding::Valid).unwrap();
-    let stale = trial.prepare_trial_turn(&inputs, 1, 1000, TurnEnding::Valid).unwrap();
+    let first = trial
+        .prepare_trial_turn(&inputs, 1, 1000, TurnEnding::Valid)
+        .unwrap();
+    let stale = trial
+        .prepare_trial_turn(&inputs, 1, 1000, TurnEnding::Valid)
+        .unwrap();
     assert!(trial.commit_trial_turn(first).unwrap().confirmed);
     let before = trial.snapshot().unwrap();
-    assert!(matches!(trial.commit_trial_turn(stale), Err(Error::Conflict)));
+    assert!(matches!(
+        trial.commit_trial_turn(stale),
+        Err(Error::Conflict)
+    ));
     assert_eq!(trial.snapshot().unwrap(), before);
 }

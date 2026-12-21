@@ -18,8 +18,10 @@ use uuid::Uuid;
 
 const ID1: &str = "00000000-0000-4000-8000-000000000003";
 const ID2: &str = "00000000-0000-4000-8000-000000000005";
-const GOOD: &[u8] = include_bytes!("../../../../scripts/experiment_harness/fixtures/research-seed-v1.json");
-const ENVELOPE: &str = include_str!("../../../../scripts/experiment_harness/fixtures/research-envelope-v1.json");
+const GOOD: &[u8] =
+    include_bytes!("../../../../scripts/experiment_harness/fixtures/research-seed-v1.json");
+const ENVELOPE: &str =
+    include_str!("../../../../scripts/experiment_harness/fixtures/research-envelope-v1.json");
 const FIXED_CLOCK_TICK: u64 = 42;
 const DECISION_MAX_OUTPUT: u32 = 256;
 const SYNTHETIC_CONTEXT_LIMIT: i64 = 4096;
@@ -51,7 +53,10 @@ fn two_agent_state() -> State {
         text: "合成活動B".into(),
         kind: "maintenance".into(),
     });
-    resident.short = vec![research_seed::Experience { turn: 270, text: "別の本人経験".into() }];
+    resident.short = vec![research_seed::Experience {
+        turn: 270,
+        text: "別の本人経験".into(),
+    }];
     let second_source = Uuid::parse_str("00000000-0000-4000-8000-000000000006").unwrap();
     state.sources.push(research_seed::Source {
         id: second_source,
@@ -75,10 +80,13 @@ fn normal_scene() -> Scene {
         place: "合成場所の定義".into(),
         residents: vec![
             Resident {
-                id: ID1.into(), name: "合成住人".into(), soul: "合成住人の定義".into(),
+                id: ID1.into(),
+                name: "合成住人".into(),
+                soul: "合成住人の定義".into(),
                 activity: Some(Activity::new("合成活動A".into(), ActivityKind::Normal).unwrap()),
                 energy: Energy::restore(StaminaLevel::new(3).unwrap(), 100000, 0).unwrap(),
-                can_decide: true, can_speak: true,
+                can_decide: true,
+                can_speak: true,
                 experiences: vec![
                     Experience::MemorySummary("合成の長期記憶".into()),
                     Experience::OwnReflection("合成の短期経験".into()),
@@ -86,10 +94,15 @@ fn normal_scene() -> Scene {
                 ],
             },
             Resident {
-                id: ID2.into(), name: "別の合成住人".into(), soul: "別の非公開SOUL".into(),
-                activity: Some(Activity::new("合成活動B".into(), ActivityKind::Maintenance).unwrap()),
+                id: ID2.into(),
+                name: "別の合成住人".into(),
+                soul: "別の非公開SOUL".into(),
+                activity: Some(
+                    Activity::new("合成活動B".into(), ActivityKind::Maintenance).unwrap(),
+                ),
                 energy: Energy::restore(StaminaLevel::new(4).unwrap(), 120000, 0).unwrap(),
-                can_decide: true, can_speak: true,
+                can_decide: true,
+                can_speak: true,
                 experiences: vec![
                     Experience::MemorySummary("別の長期要約".into()),
                     Experience::OwnReflection("別の本人経験".into()),
@@ -102,7 +115,9 @@ fn normal_scene() -> Scene {
 
 fn experience_text(episode: &Experience) -> &str {
     match episode {
-        Experience::Public(value) | Experience::OwnReflection(value) | Experience::MemorySummary(value) => value,
+        Experience::Public(value)
+        | Experience::OwnReflection(value)
+        | Experience::MemorySummary(value) => value,
         _ => "<other>",
     }
 }
@@ -121,11 +136,14 @@ impl SyntheticDecision {
         let (activity, kind) = match &self.activity_text {
             Some(text) => (
                 serde_json::Value::String(text.clone()),
-                serde_json::Value::String(match self.activity_kind {
-                    ActivityKind::Normal => "NORMAL",
-                    ActivityKind::Rest => "REST",
-                    ActivityKind::Maintenance => "MAINTENANCE",
-                }.into()),
+                serde_json::Value::String(
+                    match self.activity_kind {
+                        ActivityKind::Normal => "NORMAL",
+                        ActivityKind::Rest => "REST",
+                        ActivityKind::Maintenance => "MAINTENANCE",
+                    }
+                    .into(),
+                ),
             ),
             None => (serde_json::Value::Null, serde_json::Value::Null),
         };
@@ -135,7 +153,8 @@ impl SyntheticDecision {
             "reason": self.reason,
             "currentActivity": activity,
             "activityKind": kind,
-        }).to_string()
+        })
+        .to_string()
     }
 }
 
@@ -163,14 +182,29 @@ enum TurnEnding {
 }
 
 fn context_signature(context: &mederium_engine::resource_turn::Context) -> String {
-    let experiences = context.experiences.iter().map(experience_text).collect::<Vec<_>>().join("|");
-    let participants = context.participants.iter().map(|p| {
-        format!("{}|{}", p.name, p.current_activity.as_deref().unwrap_or(""))
-    }).collect::<Vec<_>>().join(";");
+    let experiences = context
+        .experiences
+        .iter()
+        .map(experience_text)
+        .collect::<Vec<_>>()
+        .join("|");
+    let participants = context
+        .participants
+        .iter()
+        .map(|p| format!("{}|{}", p.name, p.current_activity.as_deref().unwrap_or("")))
+        .collect::<Vec<_>>()
+        .join(";");
     format!(
         "{}|{}|{}|{}|{}|{:?}|{}|{}|{}|own={}",
-        context.agent_id, context.name, context.soul, context.world, context.place,
-        context.current_activity, context.fatigue.label(), experiences, participants,
+        context.agent_id,
+        context.name,
+        context.soul,
+        context.world,
+        context.place,
+        context.current_activity,
+        context.fatigue.label(),
+        experiences,
+        participants,
         context.own_decision.is_none()
     )
 }
@@ -191,7 +225,10 @@ fn run_turn(
     required_energy: i64,
 ) -> Result<TurnReport, Error> {
     let mut budget = TokenBudget::new(
-        Policy::Capped { capacity: 1_000_000, cycle: Cycle::Manual },
+        Policy::Capped {
+            capacity: 1_000_000,
+            cycle: Cycle::Manual,
+        },
         0,
         0,
     )?;
@@ -205,7 +242,14 @@ fn run_turn_with_budget(
     required_energy: i64,
     budget: &mut TokenBudget,
 ) -> Result<TurnReport, Error> {
-    run_turn_with_budget_ending(scene, responses, draw, required_energy, budget, TurnEnding::Valid)
+    run_turn_with_budget_ending(
+        scene,
+        responses,
+        draw,
+        required_energy,
+        budget,
+        TurnEnding::Valid,
+    )
 }
 
 #[derive(Clone, Debug)]
@@ -255,7 +299,15 @@ fn run_turn_with_budget_evidence(
     budget: &mut TokenBudget,
     ending: TurnEnding,
 ) -> Result<(TurnReport, TurnEvidence), Error> {
-    run_turn_with_wire(scene, responses, draw, required_energy, budget, ending, ("synthetic-model", DECISION_MAX_OUTPUT, None))
+    run_turn_with_wire(
+        scene,
+        responses,
+        draw,
+        required_energy,
+        budget,
+        ending,
+        ("synthetic-model", DECISION_MAX_OUTPUT, None),
+    )
 }
 
 fn run_turn_with_wire(
@@ -268,17 +320,32 @@ fn run_turn_with_wire(
     wire: (&str, u32, Option<&str>),
 ) -> Result<(TurnReport, TurnEvidence), Error> {
     let residents_template = scene.residents.clone();
-    let energy_before = residents_template.iter().map(|r| (r.id.clone(), format!("{:?}", r.energy))).collect::<Vec<_>>();
-    let names: BTreeMap<String, String> = residents_template.iter().map(|r| (r.id.clone(), r.name.clone())).collect();
-    let original_energies: BTreeMap<String, Energy> = residents_template.iter().map(|r| (r.id.clone(), r.energy)).collect();
-    let current_activities: BTreeMap<String, Activity> = residents_template.iter().filter_map(|r| {
-        r.activity.clone().map(|activity| (r.id.clone(), activity))
-    }).collect();
+    let energy_before = residents_template
+        .iter()
+        .map(|r| (r.id.clone(), format!("{:?}", r.energy)))
+        .collect::<Vec<_>>();
+    let names: BTreeMap<String, String> = residents_template
+        .iter()
+        .map(|r| (r.id.clone(), r.name.clone()))
+        .collect();
+    let original_energies: BTreeMap<String, Energy> = residents_template
+        .iter()
+        .map(|r| (r.id.clone(), r.energy))
+        .collect();
+    let current_activities: BTreeMap<String, Activity> = residents_template
+        .iter()
+        .filter_map(|r| r.activity.clone().map(|activity| (r.id.clone(), activity)))
+        .collect();
     let mut reserved = BTreeMap::new();
     for resident in &mut scene.residents {
-        if !resident.can_decide { continue; }
+        if !resident.can_decide {
+            continue;
+        }
         match resident.energy.reserve(required_energy) {
-            Ok(energy) => { resident.energy = energy; reserved.insert(resident.id.clone(), energy); }
+            Ok(energy) => {
+                resident.energy = energy;
+                reserved.insert(resident.id.clone(), energy);
+            }
             Err(Error::BudgetInsufficient) => resident.can_decide = false,
             Err(error) => return Err(error),
         }
@@ -289,14 +356,14 @@ fn run_turn_with_wire(
     let mut prepared = Vec::new();
     let mut decision_bounds = Vec::new();
     for context in &contexts {
-        let payload = FrozenResourcePayload::for_context(
-            wire.0,
-            wire.1,
-            TokenPurpose::Decision,
-            context,
-        )?;
+        let payload =
+            FrozenResourcePayload::for_context(wire.0, wire.1, TokenPurpose::Decision, context)?;
         decision_bounds.push(synthetic_bound(&payload)?);
-        prepared.push((context.agent_id.clone(), payload.payload_sha256(), payload.max_output_tokens()));
+        prepared.push((
+            context.agent_id.clone(),
+            payload.payload_sha256(),
+            payload.max_output_tokens(),
+        ));
     }
     if !decision_bounds.is_empty() {
         match budget.admit(&decision_bounds, false)? {
@@ -310,7 +377,9 @@ fn run_turn_with_wire(
     let mut digests = Vec::with_capacity(prepared.len());
     for (context, digest) in contexts.iter().zip(prepared) {
         digests.push(digest);
-        let response = responses.get(&context.agent_id).ok_or(Error::InvalidInput)?;
+        let response = responses
+            .get(&context.agent_id)
+            .ok_or(Error::InvalidInput)?;
         let text = response.contract_json();
         let current = current_activities.get(&context.agent_id);
         let parsed = parse_decision_v4(&text, current, &[]).map_err(|_| Error::InvalidInput)?;
@@ -322,17 +391,16 @@ fn run_turn_with_wire(
     let prospective_len = turn.prospective_utterances()?.len();
     let candidate_not_final = turn.outcome().is_none() && turn.utterance().is_none();
     turn.arbitrate(draw.into())?;
-    let mut generation_digests: Vec<_> = digests.iter().map(|(_, digest, _)| digest.clone()).collect();
+    let mut generation_digests: Vec<_> = digests
+        .iter()
+        .map(|(_, digest, _)| digest.clone())
+        .collect();
     let mut utterance = None;
     if turn.outcome().is_none() {
         let emitted = turn.take_utterance()?.ok_or(Error::InvalidInput)?;
         let speaker_name = names.get(&emitted.agent_id).ok_or(Error::InvalidInput)?;
-        let payload = FrozenResourcePayload::for_context(
-            wire.0,
-            wire.1,
-            TokenPurpose::Utterance,
-            &emitted,
-        )?;
+        let payload =
+            FrozenResourcePayload::for_context(wire.0, wire.1, TokenPurpose::Utterance, &emitted)?;
         generation_digests.push(payload.payload_sha256());
         let bound = synthetic_bound(&payload)?;
         match budget.admit(&[bound], false)? {
@@ -340,9 +408,10 @@ fn run_turn_with_wire(
                 let held = budget.held().checked_add(hold).ok_or(Error::Overflow)?;
                 *budget = TokenBudget::new(budget.policy(), budget.consumed(), held)?;
                 let text = match ending {
-                    TurnEnding::Valid | TurnEnding::Interrupted => {
-                        wire.2.map(str::to_owned).unwrap_or_else(|| format!("{}：合成の発話", speaker_name))
-                    }
+                    TurnEnding::Valid | TurnEnding::Interrupted => wire
+                        .2
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| format!("{}：合成の発話", speaker_name)),
                     TurnEnding::InvalidUtterance => format!("{}：  ", speaker_name),
                 };
                 turn.finish_utterance(Ok(text))?;
@@ -352,7 +421,9 @@ fn run_turn_with_wire(
             }
             _ => turn.finish_utterance(Err(Error::BudgetInsufficient))?,
         }
-        utterance = turn.utterance().map(|(id, text)| (id.to_string(), text.to_string()));
+        utterance = turn
+            .utterance()
+            .map(|(id, text)| (id.to_string(), text.to_string()));
     }
     let outcome = format!("{:?}", turn.outcome().ok_or(Error::InvalidInput)?);
     let activity_evidence = turn.activity_updates();
@@ -392,7 +463,10 @@ fn run_turn_with_wire(
             id: resident.id.as_str(),
             energy,
             present: true,
-            kind: kinds.get(&resident.id).copied().unwrap_or(ActivityKind::Normal),
+            kind: kinds
+                .get(&resident.id)
+                .copied()
+                .unwrap_or(ActivityKind::Normal),
         });
     }
     let energy_after = states
@@ -400,7 +474,12 @@ fn run_turn_with_wire(
         .map(|state| (state.id.to_string(), format!("{:?}", state.energy)))
         .collect::<Vec<_>>();
     let grants = if matches!(outcome.as_str(), "Spoken" | "Silent") {
-        plan_recovery(&states, speaker.as_deref(), Vigor::Moderate, RecoveryOutcome::Normal)?
+        plan_recovery(
+            &states,
+            speaker.as_deref(),
+            Vigor::Moderate,
+            RecoveryOutcome::Normal,
+        )?
     } else {
         Vec::new()
     };
@@ -454,15 +533,51 @@ fn run_turn_with_wire(
 
 fn positive_responses() -> BTreeMap<String, SyntheticDecision> {
     BTreeMap::from([
-        (ID1.into(), SyntheticDecision { wants: true, desire: 80, reason: "合成の決定理由A".into(), activity_text: Some("合成の新しい活動A".into()), activity_kind: ActivityKind::Normal }),
-        (ID2.into(), SyntheticDecision { wants: true, desire: 40, reason: "合成の決定理由B".into(), activity_text: Some("合成の新しい活動B".into()), activity_kind: ActivityKind::Rest }),
+        (
+            ID1.into(),
+            SyntheticDecision {
+                wants: true,
+                desire: 80,
+                reason: "合成の決定理由A".into(),
+                activity_text: Some("合成の新しい活動A".into()),
+                activity_kind: ActivityKind::Normal,
+            },
+        ),
+        (
+            ID2.into(),
+            SyntheticDecision {
+                wants: true,
+                desire: 40,
+                reason: "合成の決定理由B".into(),
+                activity_text: Some("合成の新しい活動B".into()),
+                activity_kind: ActivityKind::Rest,
+            },
+        ),
     ])
 }
 
 fn silent_responses() -> BTreeMap<String, SyntheticDecision> {
     BTreeMap::from([
-        (ID1.into(), SyntheticDecision { wants: false, desire: 10, reason: "合成の沈黙理由A".into(), activity_text: Some("合成の沈黙活動A".into()), activity_kind: ActivityKind::Normal }),
-        (ID2.into(), SyntheticDecision { wants: false, desire: 20, reason: "合成の沈黙理由B".into(), activity_text: Some("合成の沈黙活動B".into()), activity_kind: ActivityKind::Rest }),
+        (
+            ID1.into(),
+            SyntheticDecision {
+                wants: false,
+                desire: 10,
+                reason: "合成の沈黙理由A".into(),
+                activity_text: Some("合成の沈黙活動A".into()),
+                activity_kind: ActivityKind::Normal,
+            },
+        ),
+        (
+            ID2.into(),
+            SyntheticDecision {
+                wants: false,
+                desire: 20,
+                reason: "合成の沈黙理由B".into(),
+                activity_text: Some("合成の沈黙活動B".into()),
+                activity_kind: ActivityKind::Rest,
+            },
+        ),
     ])
 }
 
@@ -498,7 +613,10 @@ fn p2_all_silent_is_a_confirmed_silent_turn_with_recovery() {
 fn p2_invalid_decision_is_rejected_before_confirmation() {
     let mut responses = positive_responses();
     responses.get_mut(ID1).unwrap().desire = 101;
-    assert!(matches!(run_turn(normal_scene(), &responses, 0, 1000), Err(Error::InvalidInput)));
+    assert!(matches!(
+        run_turn(normal_scene(), &responses, 0, 1000),
+        Err(Error::InvalidInput)
+    ));
 }
 
 #[test]
@@ -521,7 +639,10 @@ fn p2_energy_request_above_capacity_is_rejected() {
 
 fn run_with_capacity(capacity: i64) -> Result<TurnReport, Error> {
     let mut budget = TokenBudget::new(
-        Policy::Capped { capacity, cycle: Cycle::Manual },
+        Policy::Capped {
+            capacity,
+            cycle: Cycle::Manual,
+        },
         0,
         0,
     )?;
@@ -534,11 +655,18 @@ fn p2_world_budget_boundary_blocks_decision_cohort_and_utterance_without_confirm
     let mut hi = 1_000_000i64;
     while lo < hi {
         let mid = (lo + hi) / 2;
-        if run_with_capacity(mid).is_ok() { hi = mid; } else { lo = mid + 1; }
+        if run_with_capacity(mid).is_ok() {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
     }
     let first_decision = lo;
     assert!(first_decision > 0);
-    assert!(matches!(run_with_capacity(first_decision - 1), Err(Error::BudgetInsufficient)));
+    assert!(matches!(
+        run_with_capacity(first_decision - 1),
+        Err(Error::BudgetInsufficient)
+    ));
 
     let after_decisions = run_with_capacity(first_decision).unwrap();
     assert_eq!(after_decisions.outcome, "Failed");
@@ -552,7 +680,11 @@ fn p2_world_budget_boundary_blocks_decision_cohort_and_utterance_without_confirm
     while lo < hi {
         let mid = (lo + hi) / 2;
         let confirmed = matches!(run_with_capacity(mid), Ok(report) if report.utterance.is_some());
-        if confirmed { hi = mid; } else { lo = mid + 1; }
+        if confirmed {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
     }
     let first_utterance = lo;
     assert!(first_utterance > first_decision);
@@ -569,11 +701,8 @@ fn with_recovery_headroom(headroom: i64) -> Scene {
     let mut scene = normal_scene();
     let specs = [(3u8, 100_000i64), (4u8, 120_000i64)];
     for (resident, (level, capacity)) in scene.residents.iter_mut().zip(specs) {
-        resident.energy = Energy::restore(
-            StaminaLevel::new(level).unwrap(),
-            capacity - headroom,
-            0,
-        ).unwrap();
+        resident.energy =
+            Energy::restore(StaminaLevel::new(level).unwrap(), capacity - headroom, 0).unwrap();
     }
     scene
 }
@@ -601,14 +730,32 @@ fn recovery_requested_applied(entry: &str) -> (i64, i64) {
 fn p2_recovery_request_is_capped_by_capacity_and_applied_in_full_with_headroom() {
     let capped = run_turn(with_recovery_headroom(100), &positive_responses(), 1, 1000).unwrap();
     assert!(!capped.recovery.is_empty());
-    let capped_amounts = capped.recovery.iter().map(|(_, entry)| recovery_requested_applied(entry)).collect::<Vec<_>>();
+    let capped_amounts = capped
+        .recovery
+        .iter()
+        .map(|(_, entry)| recovery_requested_applied(entry))
+        .collect::<Vec<_>>();
     assert!(capped_amounts.iter().all(|(_, applied)| *applied <= 100));
-    assert!(capped_amounts.iter().any(|(requested, applied)| *requested > *applied));
+    assert!(capped_amounts
+        .iter()
+        .any(|(requested, applied)| *requested > *applied));
 
-    let roomy = run_turn(with_recovery_headroom(20_000), &positive_responses(), 1, 1000).unwrap();
+    let roomy = run_turn(
+        with_recovery_headroom(20_000),
+        &positive_responses(),
+        1,
+        1000,
+    )
+    .unwrap();
     assert!(!roomy.recovery.is_empty());
-    let roomy_amounts = roomy.recovery.iter().map(|(_, entry)| recovery_requested_applied(entry)).collect::<Vec<_>>();
-    assert!(roomy_amounts.iter().all(|(requested, applied)| requested == applied));
+    let roomy_amounts = roomy
+        .recovery
+        .iter()
+        .map(|(_, entry)| recovery_requested_applied(entry))
+        .collect::<Vec<_>>();
+    assert!(roomy_amounts
+        .iter()
+        .all(|(requested, applied)| requested == applied));
     assert!(roomy_amounts.iter().any(|(requested, _)| *requested > 0));
 }
 
@@ -619,10 +766,14 @@ fn p2_invalid_utterance_and_interruption_publish_no_confirmed_turn() {
         (TurnEnding::Interrupted, "Interrupted"),
     ] {
         let mut budget = TokenBudget::new(
-            Policy::Capped { capacity: 1_000_000, cycle: Cycle::Manual },
+            Policy::Capped {
+                capacity: 1_000_000,
+                cycle: Cycle::Manual,
+            },
             0,
             0,
-        ).unwrap();
+        )
+        .unwrap();
         let report = run_turn_with_budget_ending(
             normal_scene(),
             &positive_responses(),
@@ -630,7 +781,8 @@ fn p2_invalid_utterance_and_interruption_publish_no_confirmed_turn() {
             1000,
             &mut budget,
             ending,
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(report.outcome, expected);
         assert!(report.candidate_not_final);
         assert!(report.utterance.is_none());

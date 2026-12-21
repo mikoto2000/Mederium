@@ -97,9 +97,20 @@ pub(super) async fn prepare_comparison_fixture(model: &str) -> OfflineFixture {
 
     let time = Arc::new(AtomicU64::new(0));
     let draws = Arc::new(AtomicU64::new(0));
-    let driver = ResourceDriver::new(store.clone(), FixtureClock(time.clone()), FixtureRandom(draws.clone(), if model == "offline-public-fixture" { u64::MAX } else { 17 }))
-        .await
-        .unwrap();
+    let driver = ResourceDriver::new(
+        store.clone(),
+        FixtureClock(time.clone()),
+        FixtureRandom(
+            draws.clone(),
+            if model == "offline-public-fixture" {
+                u64::MAX
+            } else {
+                17
+            },
+        ),
+    )
+    .await
+    .unwrap();
     let profile_b = Uuid::new_v4();
     driver
         .configure_offline(OfflineSettings {

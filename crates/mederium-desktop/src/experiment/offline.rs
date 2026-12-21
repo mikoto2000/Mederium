@@ -42,7 +42,12 @@ impl NetworkSource for OfflineNetwork {
     }
 }
 
-pub(super) fn fixture_decision(speaks: bool) -> String {
+#[cfg(test)]
+pub(super) fn comparison_decision(speaks: bool) -> String {
+    fixture_decision(speaks)
+}
+
+fn fixture_decision(speaks: bool) -> String {
     // Both silent and public synthetic experiences must remain large enough for
     // all ratings in a normal H1 batch to fit the fixture's 512-output cap.
     let reason = concat!(
