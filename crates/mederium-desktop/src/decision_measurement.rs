@@ -3,23 +3,27 @@
 use crate::{
     resource_decision_contract::{validate_native_decision, DecisionFailure},
     resource_ledger::ResourceUsage,
+    resource_model::ReasoningMode,
+    resource_response::validate_reported_reasoning,
     response_contract::ResultFailure,
-    transport::TransportResponse,
+    transport::{
+        check_response_headers, TransportFailure, TransportResponse, NATIVE_RESPONSE_BODY_LIMIT,
+    },
 };
 use mederium_domain::resources::activity::{Activity, ActivityKind};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use zeroize::Zeroizing;
 
 const METADATA_LIMIT: usize = 2048;
-const BODY_LIMIT: usize = 2 * 1024 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Metadata<'a> {
     http_status: u16,
     max_output_tokens: u32,
+    reasoning_mode: ReasoningMode,
     #[serde(borrow)]
     current_activity: &'a RawValue,
 }
@@ -104,6 +108,7 @@ struct DecisionObservation {
 #[derive(Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 enum UsageObservation {
+    Unavailable,
     Missing,
     Invalid,
     Reported {
@@ -136,9 +141,10 @@ impl From<ResourceUsage> for UsageObservation {
 #[derive(Serialize)]
 struct Observation {
     http_status: u16,
+    transport: &'static str,
     response_status: &'static str,
     incomplete_reason: Option<&'static str>,
-    extraction: &'static str,
+    extraction: Option<&'static str>,
     decision: Option<DecisionObservation>,
     usage: UsageObservation,
 }
@@ -146,17 +152,17 @@ struct Observation {
 /// Read one metadata line followed by the exact provider response bytes.
 /// Invalid input is reported by the caller using a constant error message.
 pub fn inspect(input: impl Read) -> Option<impl Serialize> {
-    let cap = METADATA_LIMIT + 1 + BODY_LIMIT;
-    let mut frame = Zeroizing::new(Vec::new());
-    input.take((cap + 1) as u64).read_to_end(&mut frame).ok()?;
-    if frame.len() > cap {
+    let mut reader = BufReader::new(input);
+    let mut header = Zeroizing::new(Vec::new());
+    reader
+        .by_ref()
+        .take((METADATA_LIMIT + 1) as u64)
+        .read_until(b'\n', &mut header)
+        .ok()?;
+    if header.pop() != Some(b'\n') {
         return None;
     }
-    let boundary = frame.iter().position(|&byte| byte == b'\n')?;
-    if boundary > METADATA_LIMIT || frame.len() - boundary - 1 > BODY_LIMIT {
-        return None;
-    }
-    let metadata: Metadata<'_> = serde_json::from_slice(&frame[..boundary]).ok()?;
+    let metadata: Metadata<'_> = serde_json::from_slice(&header).ok()?;
     if !(100..=599).contains(&metadata.http_status) || metadata.max_output_tokens == 0 {
         return None;
     }
@@ -172,9 +178,34 @@ pub fn inspect(input: impl Read) -> Option<impl Serialize> {
     let Metadata {
         http_status,
         max_output_tokens,
+        reasoning_mode,
         ..
     } = metadata;
-    let body = frame.split_off(boundary + 1);
+    let http = reqwest::StatusCode::from_u16(http_status).ok()?;
+    let rejected = |transport| Observation {
+        http_status,
+        transport,
+        response_status: "unavailable",
+        incomplete_reason: None,
+        extraction: None,
+        decision: None,
+        usage: UsageObservation::Unavailable,
+    };
+    if check_response_headers(http, None, NATIVE_RESPONSE_BODY_LIMIT)
+        == Err(TransportFailure::Redirect)
+    {
+        return Some(rejected("redirect"));
+    }
+    let mut body = Zeroizing::new(Vec::new());
+    reader
+        .take((NATIVE_RESPONSE_BODY_LIMIT + 1) as u64)
+        .read_to_end(&mut body)
+        .ok()?;
+    if check_response_headers(http, Some(body.len() as u64), NATIVE_RESPONSE_BODY_LIMIT)
+        == Err(TransportFailure::BodyTooLarge)
+    {
+        return Some(rejected("body_too_large"));
+    }
     let (status, reason) = serde_json::from_slice::<ResponseLabels<'_>>(&body)
         .map(|labels| {
             (
@@ -183,14 +214,20 @@ pub fn inspect(input: impl Read) -> Option<impl Serialize> {
             )
         })
         .unwrap_or(("unavailable", None));
-    let response = TransportResponse::offline_compatible_responses(http_status, body);
+    let response =
+        TransportResponse::offline_compatible_responses(http_status, std::mem::take(&mut *body));
     // The compatible route has no confirmed reasoning/output coverage. Keep the
     // production HTTP and explicit truncation classification, without estimates.
     let parsed = response.resource_contract(Some((max_output_tokens, false)));
     let (extraction, decision) = match parsed.result {
         Ok(text) => {
             let text = Zeroizing::new(text);
-            let result = match validate_native_decision(&text, current.as_ref()) {
+            let result = match validate_reported_reasoning(
+                reasoning_mode == ReasoningMode::NonReasoning,
+                parsed.usage,
+            )
+            .and_then(|()| validate_native_decision(&text, current.as_ref()))
+            {
                 Ok(_) => DecisionObservation {
                     result: "accepted",
                     detail: None,
@@ -209,9 +246,10 @@ pub fn inspect(input: impl Read) -> Option<impl Serialize> {
     };
     Some(Observation {
         http_status,
+        transport: "accepted",
         response_status: status,
         incomplete_reason: reason,
-        extraction,
+        extraction: Some(extraction),
         decision,
         usage: parsed.usage.into(),
     })

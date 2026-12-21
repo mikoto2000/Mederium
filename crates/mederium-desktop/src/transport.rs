@@ -136,6 +136,23 @@ impl ModelEndpoint {
         }
     }
 }
+pub(crate) const NATIVE_RESPONSE_BODY_LIMIT: usize = 1024 * 1024;
+
+// Redirects are refused before the body is inspected or its length classified.
+pub(crate) fn check_response_headers(
+    status: reqwest::StatusCode,
+    content_length: Option<u64>,
+    max_body: usize,
+) -> Result<(), TransportFailure> {
+    if status.is_redirection() {
+        return Err(TransportFailure::Redirect);
+    }
+    if content_length.is_some_and(|length| length > max_body as u64) {
+        return Err(TransportFailure::BodyTooLarge);
+    }
+    Ok(())
+}
+
 pub struct TransportResponse {
     pub status: u16,
     pub body: Vec<u8>,
@@ -640,12 +657,7 @@ impl PinnedTransport {
                 .received(status)
                 .await
                 .map_err(|_| TransportFailure::ProgressPersistence)?;
-            if status_code.is_redirection() {
-                return Err(TransportFailure::Redirect);
-            }
-            if bytes.len() > self.limits.max_body {
-                return Err(TransportFailure::BodyTooLarge);
-            }
+            check_response_headers(status_code, Some(bytes.len() as u64), self.limits.max_body)?;
             return self.finish_response(status, bytes, wait);
         }
 
@@ -681,15 +693,11 @@ impl PinnedTransport {
             .received(response.status().as_u16())
             .await
             .map_err(|_| TransportFailure::ProgressPersistence)?;
-        if response.status().is_redirection() {
-            return Err(TransportFailure::Redirect);
-        }
-        if response
-            .content_length()
-            .is_some_and(|n| n > self.limits.max_body as u64)
-        {
-            return Err(TransportFailure::BodyTooLarge);
-        }
+        check_response_headers(
+            response.status(),
+            response.content_length(),
+            self.limits.max_body,
+        )?;
         let status = response.status().as_u16();
         let mut bytes = Vec::new();
         crate::profile::measure(
@@ -1438,7 +1446,7 @@ mod tests {
         const MARKER: &str = "PRIVATE_SYNTHETIC_ECHO_SENTINEL";
         let activity = Activity::new(MARKER.into(), ActivityKind::Normal).unwrap();
         let metadata = json!({
-            "http_status": 200, "max_output_tokens": 13,
+            "http_status": 200, "max_output_tokens": 13, "reasoning_mode": "default",
             "current_activity":{"text":MARKER,"kind":"NORMAL"}
         });
         let route = RouteSnapshot::new(
@@ -1545,6 +1553,128 @@ mod tests {
                 measured["usage"]["cached_input"],
                 json!(usage.reported().unwrap().cached_input())
             );
+        }
+    }
+
+    #[cfg(feature = "decision-measurement")]
+    #[tokio::test]
+    async fn offline_measurement_matches_native_receive_and_reasoning_order() {
+        use crate::resource_decision_contract::validate_native_decision;
+        use crate::resource_model::ReasoningMode;
+        use crate::resource_response::validate_reported_reasoning;
+        use serde_json::{json, Value};
+
+        const MARKER: &str = "PRIVATE_SYNTHETIC_ECHO_SENTINEL";
+        let route = RouteSnapshot::new(
+            "https://fixture.invalid/v1",
+            &["127.0.0.1:443".parse().unwrap()],
+            "offline",
+            None,
+        )
+        .unwrap();
+        let limits = TransportLimits {
+            connect: Duration::from_secs(1),
+            body_idle: Duration::from_secs(1),
+            total: Duration::from_secs(2),
+            max_body: NATIVE_RESPONSE_BODY_LIMIT,
+        };
+        let cap = NATIVE_RESPONSE_BODY_LIMIT;
+        let modes = [ReasoningMode::Default, ReasoningMode::NonReasoning];
+        let reasoning = modes.into_iter().flat_map(|mode| {
+            [None, Some(0), Some(1)]
+                .into_iter()
+                .map(move |count| (200, None, mode, count))
+        });
+        let boundaries = [
+            (429, Some(cap - 1)),
+            (429, Some(cap)),
+            (429, Some(cap + 1)),
+            (429, Some(1_100_422)),
+            (302, Some(cap + 1)),
+        ]
+        .into_iter()
+        .map(|(status, size)| (status, size, ReasoningMode::NonReasoning, Some(1)));
+        for (status, size, mode, count) in reasoning.chain(boundaries) {
+            let decision = json!({"wantsToSpeak":true,"speakingDesire":30,"reason":MARKER,
+                                  "currentActivity":null,"activityKind":null});
+            let mut usage = json!({"input_tokens":10,"output_tokens":3,"total_tokens":13,
+                                   "input_tokens_details":{"cached_tokens":8}});
+            if let Some(count) = count {
+                usage["output_tokens_details"] = json!({"reasoning_tokens": count});
+            }
+            let mut body = serde_json::to_vec(&json!({
+                "status":"completed",
+                "output":[{"type":"message","role":"assistant","status":"completed",
+                            "content":[{"type":"output_text","text":decision.to_string()}]}],
+                "usage":usage
+            }))
+            .unwrap();
+            if let Some(size) = size {
+                body.resize(size, b' ');
+            }
+            let wire = FixtureReply {
+                endpoint: ModelEndpoint::Responses,
+                status,
+                body: body.clone(),
+            };
+            let transport =
+                PinnedTransport::build_at_endpoint(&route, 1, limits, ModelEndpoint::Responses)
+                    .unwrap()
+                    .with_test_wire(std::sync::Arc::new(wire));
+            let (_owner, mut cancel) = watch::channel(false);
+            let product = transport
+                .post_chat(b"{}", &mut cancel, &CurrentPermit)
+                .await;
+            let mut frame = serde_json::to_vec(&json!({
+                "http_status":status,"max_output_tokens":13,"current_activity":null,"reasoning_mode":mode,
+            })).unwrap();
+            frame.push(b'\n');
+            frame.extend(body);
+            let report = serde_json::to_string(
+                &crate::decision_measurement::inspect(frame.as_slice()).unwrap(),
+            )
+            .unwrap();
+            assert!(!report.contains(MARKER));
+            let measured: Value = serde_json::from_str(&report).unwrap();
+            match product {
+                Err(error) => {
+                    let expected = match error.kind {
+                        TransportFailure::BodyTooLarge => "body_too_large",
+                        TransportFailure::Redirect => "redirect",
+                        _ => panic!("unexpected Fake transport failure"),
+                    };
+                    assert_eq!(measured["transport"], expected);
+                    assert!(measured["extraction"].is_null());
+                    assert!(measured["decision"].is_null());
+                    assert_eq!(measured["usage"]["state"], "unavailable");
+                }
+                Ok(response) => {
+                    let parsed = response.resource_contract_for_request(200, Some((13, false)));
+                    let usage = parsed.usage;
+                    assert_eq!(measured["transport"], "accepted");
+                    if status == 429 {
+                        assert!(matches!(parsed.result, Err(ResultFailure::HttpStatus)));
+                        assert_eq!(measured["extraction"], "http_status");
+                        assert!(measured["decision"].is_null());
+                    } else {
+                        let text = parsed.result.unwrap();
+                        let result =
+                            validate_reported_reasoning(mode == ReasoningMode::NonReasoning, usage)
+                                .and_then(|()| validate_native_decision(&text, None));
+                        let expected = if mode == ReasoningMode::NonReasoning && count == Some(1) {
+                            assert!(matches!(result, Err(ResultFailure::Unsupported)));
+                            "unsupported"
+                        } else {
+                            assert!(result.is_ok());
+                            "accepted"
+                        };
+                        assert_eq!(measured["extraction"], "accepted");
+                        assert_eq!(measured["decision"]["result"], expected);
+                    }
+                    assert_eq!(measured["usage"]["reasoning_output"], json!(count));
+                    assert_eq!(measured["usage"]["cached_input"], 8);
+                }
+            }
         }
     }
 

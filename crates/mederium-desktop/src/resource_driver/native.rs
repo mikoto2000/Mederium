@@ -241,7 +241,7 @@ pub(super) fn limits() -> TransportLimits {
         connect: Duration::from_secs(10),
         body_idle: Duration::from_secs(30),
         total: Duration::from_secs(120),
-        max_body: 1024 * 1024,
+        max_body: crate::transport::NATIVE_RESPONSE_BODY_LIMIT,
     }
 }
 pub(super) async fn execute_probe_work<C: Clock + Send + Sync>(

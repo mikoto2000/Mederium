@@ -927,16 +927,12 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             response.into_resource_contract()
         };
         let known = matches!(parsed.usage,ResourceUsage::Normalized(u) if u.total()?.is_some());
-        let reported_reasoning = matches!(
-            parsed.usage,
-            ResourceUsage::Normalized(usage) if usage.reported()
-                .and_then(|report| report.reasoning_output()).is_some_and(|tokens| tokens > 0)
-        );
-        let validated = match parsed.result {
-            Ok(_) if draft.payload().non_reasoning() && reported_reasoning => {
-                Err(ResultFailure::Unsupported)
-            }
-            Ok(text) => match draft.payload().purpose() {
+        let validated = parsed.result.and_then(|text| {
+            crate::resource_response::validate_reported_reasoning(
+                draft.payload().non_reasoning(),
+                parsed.usage,
+            )?;
+            match draft.payload().purpose() {
                 TokenPurpose::MemoryTraits => crate::memory_trait_contract::parse(&text)
                     .map(ResourceResult::MemoryTraits)
                     .map_err(ResultFailure::MemoryTraitContract),
@@ -954,9 +950,8 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                     Ok(ResourceResult::Summary(text))
                 }
                 _ => Err(ResultFailure::PurposeContract),
-            },
-            Err(failure) => Err(failure),
-        };
+            }
+        });
         let issue = if matches!(validated, Err(ResultFailure::CredentialEcho)) {
             Some(ResourceConnectionIssue::SecurityRejected)
         } else if !(200..300).contains(&status) {

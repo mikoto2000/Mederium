@@ -38,7 +38,8 @@ def usage(cache):
 
 class Measurement(unittest.TestCase):
     def measure(self, response, status=200, metadata=None, exit_code=0):
-        meta = {"http_status": status, "max_output_tokens": 3, "current_activity": CURRENT}
+        meta = {"http_status": status, "max_output_tokens": 3, "current_activity": CURRENT,
+                "reasoning_mode": "default"}
         if metadata:
             meta.update(metadata)
         frame = encoded(meta) + b"\n" + (response if isinstance(response, bytes) else encoded(response))
@@ -116,13 +117,51 @@ class Measurement(unittest.TestCase):
         self.assertEqual(self.measure(envelope(), metadata={"model": MARKER}, exit_code=2),
                          {"input": "invalid"})
 
+    def test_reasoning_rejection_requires_the_frozen_non_reasoning_mode(self):
+        for mode in ("default", "nonReasoning"):
+            for reasoning in (None, 0, 1):
+                report = usage(8)
+                if reasoning is not None:
+                    report["output_tokens_details"] = {"reasoning_tokens": reasoning}
+                with self.subTest(mode=mode, reasoning=reasoning):
+                    result = self.measure(envelope(usage=report), metadata={"reasoning_mode": mode})
+                    self.assertEqual(result["extraction"], "accepted")
+                    self.assertEqual(result["decision"]["result"],
+                                     "unsupported" if mode == "nonReasoning" and reasoning else "accepted")
+                    self.assertEqual(result["usage"]["reasoning_output"], reasoning)
+        positive = usage(0)
+        positive["output_tokens_details"] = {"reasoning_tokens": 1}
+        rejected = self.measure(envelope("{", usage=positive), metadata={"reasoning_mode": "nonReasoning"})
+        self.assertEqual(rejected["decision"], {"result": "unsupported"})
+        for extra in ({}, {"usage": usage(0)}, {"usage": positive}):
+            result = self.measure(envelope(**extra), 429, metadata={"reasoning_mode": "nonReasoning"})
+            self.assertEqual(result["extraction"], "http_status")
+            self.assertIsNone(result["decision"])
+
+    def test_response_body_limit_precedes_http_and_usage_parsing(self):
+        raw = encoded(envelope(usage=usage(8)))
+        cap = 1024 * 1024
+        for size, rejection in ((cap - 1, None), (cap, None), (cap + 1, "body_too_large"),
+                                (1_100_422, "body_too_large")):
+            with self.subTest(size=size):
+                result = self.measure(raw.ljust(size), status=429)
+                self.assertEqual(result["transport"], rejection or "accepted")
+                self.assertEqual(result["extraction"], None if rejection else "http_status")
+                self.assertEqual(result["usage"]["state"], "unavailable" if rejection else "reported")
+                self.assertIsNone(result["decision"])
+        result = self.measure(raw.ljust(cap + 1), status=302)
+        self.assertEqual(result["transport"], "redirect")
+        self.assertIsNone(result["extraction"])
+
     def test_input_is_bounded_and_activity_must_be_explicit(self):
-        self.assertEqual(self.measure(b" " * (2 * 1024 * 1024 + 1), exit_code=2),
+        self.assertEqual(self.measure(b" " * (2 * 1024 * 1024 + 1))["transport"],
+                         "body_too_large")
+        self.assertEqual(self.measure(envelope(), metadata={"reasoning_mode": "UNKNOWN"}, exit_code=2),
                          {"input": "invalid"})
         self.assertEqual(self.measure(envelope(), metadata={"current_activity": {
             "text": MARKER, "kind": "UNKNOWN"
         }}, exit_code=2), {"input": "invalid"})
-        frame = encoded({"http_status": 200, "max_output_tokens": 3}) + b"\n" + encoded(envelope())
+        frame = encoded({"http_status": 200, "max_output_tokens": 3, "reasoning_mode": "default"}) + b"\n" + encoded(envelope())
         run = subprocess.run([sys.executable, str(HERE / "measure.py"), str(BINARY)],
                              input=frame, capture_output=True, timeout=10)
         self.assertFalse(MARKER.encode() in run.stdout + run.stderr, "private fixture marker leaked")
