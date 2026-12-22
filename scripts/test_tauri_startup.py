@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
 import tomllib
@@ -25,6 +26,26 @@ class TauriStartupTests(unittest.TestCase):
         self.assertTrue(set(manifest["bin"][0]["required-features"]) <= enabled)
         self.assertTrue({"dep:tauri", "dep:tauri-build"} <= enabled)
         self.assertNotIn("custom-protocol", enabled)
+
+    def test_application_icon_includes_windows_display_sizes(self):
+        icon = (CRATE / "icons/icon.ico").read_bytes()
+        reserved, icon_type, count = struct.unpack_from("<3H", icon)
+        self.assertEqual((reserved, icon_type), (0, 1))
+        self.assertGreaterEqual(len(icon), 6 + 16 * count)
+        sizes = set()
+        for index in range(count):
+            width, height, _, _, _, _, length, offset = struct.unpack_from(
+                "<4B2H2I", icon, 6 + 16 * index
+            )
+            self.assertEqual(width, height)
+            self.assertGreater(length, 0)
+            self.assertGreaterEqual(offset, 6 + 16 * count)
+            self.assertLessEqual(offset + length, len(icon))
+            sizes.add(width or 256)
+        self.assertTrue({16, 32, 48, 256} <= sizes)
+        self.assertTrue(
+            (CRATE / "icons/icon.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+        )
 
     def test_build_script_uses_target_os_for_windows_linker_arguments(self):
         # Use Cargo's real headless build artifact, including its actual sha2
