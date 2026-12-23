@@ -1,0 +1,33 @@
+# 固定オフライン合成評価の準備
+
+[#230](https://github.com/mikoto2000/Mederium/issues/230) の評価プレビューを Windows から利用できます。Windows x64 の評価 worker を対象に、同梱の架空の WORLD、PLACE、住人1名から始める固定条件を表示します。試行は Fresh 1件、並行度1、正常2ターンで打ち切り、異常時は stop-first です。収集範囲はイベント、ターン数、会計、停止の証跡です。本文採取、観察スナップショット、checkpoint、分岐は対象外です。
+
+## 保存先を読み取り検査する
+
+リポジトリ直下で、ローカル固定ドライブに用意した空の専用フォルダーの絶対パスを指定します。
+
+```powershell
+python -B -m scripts.evaluation synthetic --storage-root 'C:\path\to\empty-evaluation'
+```
+
+状態 `PreviewOnly` の JSON が標準出力に出ます。保存先の正規パス、Windows のディレクトリ ID、予定 journal パス、fixture のファイルと SHA-256、標準 JSON 化した fixture 計画の digest、定義 digest をまとめています。旧評価ルートの下、製品・観察・研究の保護領域、リンク、UNC、非空のフォルダーは拒否します。Windows の保護先を安全に照合できない場合も拒否します。ディレクトリ ID と空であることはプレビュー時点の観測です。将来開始できるようになった時点で開始直前に再検査します。
+
+プレビューは stdout の出力で完了します。終了コード 0 は準備成功を表します。CLI 引数の誤りは 2、保存先または同梱 fixture の拒否は 3 です。任意の定義、worker、承認ファイル、接続先、起動指示を受け付ける引数はありません。
+
+| 項目 | 固定 fixture の値 |
+|---|---|
+| 試行と advance | Fake grant の有効幅900秒、advance 上限120秒 |
+| 要求あたり | 1要求、32,768トークン、最大65,536 wire bytes、最大512出力トークン |
+| 試行・実験それぞれ | 32要求、1,048,576トークン、Fake 費用0 |
+| 世界 | 1,048,576トークン、外部 lease なし |
+| 収集 | イベント、ターン数、会計、停止の証跡 |
+
+fixture の日時と ID は固定された参照値です。プレビューで試行 ID、確定試行 plan の digest、実行物の来歴は未確定（`null`）です。表示される900秒は予定 grant の有効幅です。試行全体の期限判定と期限到達時の停止連携は、開始経路の後続実装で検証します。
+
+## 独立レビュー担当へ渡す入力
+
+JSON を [既存の独立承認経路](STORAGE_ROOT.md#独立承認の発行元を確認する) の確認資料に使います。管理者が指定した発行元から得る独立承認原本と worker 対応表が引き続き必要です。発行担当者はレビュー対象のソース SHA、ビルド手順、target、feature、`compatibleBuild`、実行物 SHA-256、定義・保存契約と schema を照合します。プレビューは対応表に必要な固定の契約項目を表示します。独立承認記録は既存の発行元が発行します。
+
+開始は独立承認と真正な所有者確認が揃うまで保留です。Windows の本人確認方式は候補段階です。実機試験を依頼する前に、承認発行元が指定する所有者と対象 Windows ユーザーとの対応、既存 OS 設定での可用性、利用する信頼済みウィンドウ、確認内容と保存範囲を確定し、試験の許可を得ます。候補方式では、そのウィンドウに固定した試行条件を表示し、所有者本人が Windows の確認 UI で一度同意します。確認する対象は worker と独立承認の来歴、fixture と確定 plan、試行 ID、保存先実体、期限、上限、収集範囲です。中止・期限切れ・変更・所有者不一致では開始を保留します。[Windows デスクトップの確認 API](https://learn.microsoft.com/en-us/windows/win32/api/userconsentverifierinterop/nf-userconsentverifierinterop-iuserconsentverifierinterop-requestverificationforwindowasync)
+
+テストでは専用 worktree でビルドした評価 worker と、一時領域の合成入力を使います。正規の管理下 CLI を通す合成回帰で、定義から時刻・試行用 ID を付けたテスト用の計画を作成します。評価プレビューにテスト用 worker 入力や確認方式は公開しません。利用者向けの本人確認試験と #224 の本試行にはそれぞれ別途承認が必要です。

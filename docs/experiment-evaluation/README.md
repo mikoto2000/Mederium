@@ -5,6 +5,7 @@
 | 入口 | 用途 |
 |---|---|
 | `python -B -m scripts.evaluation` | 管理下の評価実行とレポート |
+| `python -B -m scripts.evaluation synthetic --storage-root <絶対パス>` | [固定オフライン Fake 評価の読み取り専用プレビュー](SYNTHETIC.md) |
 | `python -B -m scripts.experiment_harness` | 既存 CLI。従来の非管理・非 fork 試行と管理下試行を扱う。管理下試行の worker 起動・fork には対応表が必要 |
 | `python -B -m scripts.evaluation.scoring [ratings.json]` | 固定素材の検証と保存済み合成評定のオフライン採点 |
 | `scripts.experiment_harness.research_worker.open_managed` | B1 の管理下 pipe。静的契約照会後に既存の8操作を使う |
