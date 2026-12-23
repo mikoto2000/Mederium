@@ -672,6 +672,155 @@ os._exit(0)
         self.assertEqual((rollback.read_bytes(), sidecar.read_bytes()), saved)
         self.assertEqual(list(self.product.iterdir()), [self.sentinel])
 
+    def init_synthetic_fixture(self, root, *, expired=False, cap=None, interval=None, timeout=None):
+        root.mkdir()
+        preview = self.cli("synthetic", "--storage-root", root)
+        raw = Path(preview["fixture"]["path"]).read_bytes()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), preview["fixture"]["sha256"])
+        self.plan = json.loads(raw)
+        self.assertEqual(digest(self.plan), preview["fixture"]["planDigest"])
+        self.assertEqual(self.plan["phases"][0]["options"].get("observeAt", []), [])
+        # Only these isolated Native tests materialize a fresh timed grant.
+        self.plan["experimentId"] = str(uuid.uuid4())
+        grant = self.plan["phases"][0]["options"]["fakeGrant"]
+        starts = time.time_ns() // 1_000_000 - 1000
+        duration = grant["expiresMs"] - grant["notBeforeMs"]
+        if expired:
+            starts -= duration
+        grant.update(id=str(uuid.uuid4()), notBeforeMs=starts, expiresMs=starts + duration)
+        if cap is not None:
+            grant["experimentLimit"][cap] = grant["trialLimit"][cap] = grant["ceiling"][cap]
+        if interval is not None:
+            definitions = self.plan["setup"]["definitions"]
+            definitions["world"]["intervalSeconds"] = interval
+            self.plan["setup"]["definitionsDigest"] = digest(definitions)
+        if timeout is not None:
+            self.plan["phases"][0]["options"]["timeoutSeconds"] = timeout
+        return self.init(root)
+
+    def test_synthetic_fixture_stops_at_two_turns_and_settles_usage(self):
+        root = self.base / "synthetic"
+        journal, init = self.init_synthetic_fixture(root)
+        worker_args = self.worker_args(root)
+        completed = self.cli("start", journal, *worker_args)
+        self.assertEqual((completed["state"], completed["progress"]), ("Completed", 2), completed)
+        self.assertEqual(completed["pendingOperations"], [])
+        ledger = root / "admission" / "budget-v1.sqlite"
+        with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as db:
+            settlement = db.execute(
+                "SELECT execution,usage_revision,cost,tokens,requests FROM reservations WHERE trial=?",
+                (init["trialId"],),
+            ).fetchall()
+        self.assertTrue(settlement)
+        self.assertTrue(all(revision is not None for _, revision, *_ in settlement))
+        self.assertEqual(completed["budget"]["held"], {"cost": 0, "tokens": 0, "requests": 0})
+        spent = {key: sum(row[index] for row in settlement)
+                 for index, key in enumerate(("cost", "tokens", "requests"), 2)}
+        self.assertEqual(completed["budget"]["spent"], spent)
+        self.assertEqual(spent["cost"], 0)
+        self.assertLessEqual(spent["requests"], 32)
+        self.assertLessEqual(spent["tokens"], 1048576)
+
+        report = self.cli("report", journal, "--storage-root", root)
+        self.assertTrue(report["materialsComplete"])
+        self.assertEqual(report["evaluation"]["turns"]["normal"], 2)
+        events = root / "exports" / "synthetic.jsonl"
+        self.cli("events", journal, "--storage-root", root, "--phase", 1, "--output", events)
+        entries = [json.loads(line) for line in events.read_bytes().splitlines()]
+        self.assertEqual([entry["payload"]["turnNumber"] for entry in entries
+                          if entry["kind"] == "mederium.turnStarted"], [1, 2])
+        finished, = [entry["payload"] for entry in entries if entry["kind"] == "mederium.advanceFinished"]
+        self.assertEqual((finished["target"], finished["stopReason"]), (2, "TargetReached"))
+        usage = self.cli("usage-list", journal, *worker_args, "--all")
+        self.assertIsNone(usage["next"])
+        rows = {row["execution"]: row for row in usage["executions"]}
+        self.assertEqual(set(rows), {item[0] for item in settlement})
+        for execution, revision, cost, tokens, requests in settlement:
+            entry = rows[execution]
+            self.assertEqual((entry["g2Revision"], entry["settledRevision"]), (revision, revision))
+            self.assertEqual(entry["spent"], {"cost": cost, "tokens": tokens, "requests": requests})
+            self.assertLessEqual(entry["reserved"]["tokens"], 32768)
+        self.assertEqual(self.cli("resume", journal, *worker_args, code=3)["error"], "TrialTerminal")
+        trial = self.trial_path(root, init["trialId"])
+        for namespace in ("captures", "checkpoints", "observations"):
+            path = trial / namespace
+            self.assertFalse(path.exists() and any(path.iterdir()), namespace)
+        self.assertEqual(self.sentinel.read_bytes(), b"synthetic sentinel")
+        self.assertEqual(list(self.product.iterdir()), [self.sentinel])
+
+    def test_synthetic_expired_grant_and_finite_caps_stop_the_fixture(self):
+        for label, variant in (("expired", {"expired": True}), ("requests", {"cap": "requests"}),
+                               ("tokens", {"cap": "tokens"})):
+            with self.subTest(variant=label):
+                root = self.base / label
+                journal, _ = self.init_synthetic_fixture(root, **variant)
+                worker_args = self.worker_args(root)
+                result = self.cli("start", journal, *worker_args, code=5)
+                self.assertEqual((result["state"], result["progress"]), ("Blocked", 0), result)
+                self.assertEqual(result["budget"]["spent"]["requests"], 0 if label == "expired" else 1)
+                self.assertEqual(result["budget"]["held"]["requests"], 0)
+                before = journal.read_bytes()
+                self.assertEqual(self.cli("resume", journal, *worker_args, code=3)["error"], "TrialTerminal")
+                self.assertEqual(journal.read_bytes(), before)
+
+    def test_synthetic_stop_records_acceptance_and_drain(self):
+        root = self.base / "user-stop"
+        journal, _ = self.init_synthetic_fixture(root, interval=5)
+        with subprocess.Popen(self.command("start", journal, *self.worker_args(root)),
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=self.env) as owner:
+            try:
+                with closing(sqlite3.connect(journal.as_uri() + "?mode=ro", uri=True)) as db:
+                    deadline = time.monotonic() + 12
+                    while time.monotonic() < deadline:
+                        active = db.execute(
+                            "SELECT 1 FROM operations WHERE status='accepted' "
+                            "AND json_extract(request,'$.method')='advance'"
+                        ).fetchone()
+                        if active:
+                            break
+                        self.assertIsNone(owner.poll())
+                        time.sleep(0.05)
+                    else:
+                        self.fail("No accepted advance to stop")
+                accepted = self.cli("stop", journal, "--storage-root", root)
+                self.assertEqual(accepted["state"], "ControlRequested")
+                output, errors = owner.communicate(timeout=15)
+                self.assertEqual(owner.returncode, 0, output + errors)
+            finally:
+                if owner.poll() is None:
+                    owner.kill()
+                    owner.communicate(timeout=5)
+
+        stopped = json.loads(output)
+        self.assertEqual((stopped["state"], stopped["stopReason"]), ("Stopped", "stop"))
+        self.assertLess(stopped["progress"], 2)
+        self.assertEqual(stopped["pendingOperations"], [])
+        self.assertEqual(stopped["budget"]["held"]["requests"], 0)
+        with closing(sqlite3.connect(journal.as_uri() + "?mode=ro", uri=True)) as db:
+            receipt, = db.execute("SELECT response FROM operations "
+                                  "WHERE json_extract(request,'$.method')='stop'").fetchone()
+        self.assertTrue(json.loads(receipt)["result"]["readyStopped"])
+        before = journal.read_bytes()
+        self.assertEqual(self.cli("resume", journal, *self.worker_args(root), code=3)["error"], "TrialTerminal")
+        self.assertEqual(journal.read_bytes(), before)
+
+
+    def test_synthetic_advance_timeout_preserves_the_original_operation(self):
+        root = self.base / "advance-timeout"
+        journal, _ = self.init_synthetic_fixture(root, interval=5, timeout=1)
+        self.assertEqual(self.cli("start", journal, *self.worker_args(root), code=3),
+                         {"error": "ResponseTimeout"})
+        snapshot = self.cli("status", journal, "--storage-root", root)
+        self.assertEqual((snapshot["state"], snapshot["stopReason"]), ("Interrupted", "ResponseTimeout"))
+        with closing(sqlite3.connect(journal.as_uri() + "?mode=ro", uri=True)) as db:
+            operation, = db.execute("SELECT id FROM operations "
+                                    "WHERE json_extract(request,'$.method')='advance'").fetchone()
+        self.assertEqual(snapshot["pendingOperations"], [operation])
+        before = journal.read_bytes()
+        self.assertEqual(self.cli("status", journal, "--storage-root", root), snapshot)
+        self.assertEqual(journal.read_bytes(), before)
+
+
     def test_frozen_baseline_capture_collects_the_approved_range(self):
         root = self.base / "baseline"
         self.plan["setup"]["baselineEvidence"] = 1
