@@ -10,6 +10,14 @@
 
 `git diff d5d8dc4 fa1d93c` では、worker 本体の `experiment/mod.rs`、`artifacts.rs`、`admission.rs`、`offline.rs` に差分はない。一方、Native の resource_payload、resource_turn_runner、resource_driver/experiment_offline、transport と統合試験に差分がある。build.rs の `experiment_build_id` は Desktop の src を含むファイル群と target から指紋を作る。固定版の受入を最新 Native に転記できない。#200 の別指紋拒否と F の gitSha 不一致拒否を維持する。以下は最新 main の実装調査と、各受入時点で確認した契約の対応関係。
 
+### 固定版 A/A に入る前の照合
+
+現時点では **事前照合未確認、A/A 着手準備 NOT READY**。ソースの固定 SHA と既存の受入記録は確認した。過去の #198 作業領域には同名 exe があるが、当該実体が保守担当が承認した固定版であること、SHA-256、compatibleBuild、独立対応表、両者の保管と有効な承認の組は特定できていない。同名ファイルを起動せず、対応表も作成していない。
+
+1. 保守担当が検証・保護された `mederium-experiment-dev.exe` の絶対パスと独立管理の v1 対応表、承認記録を提示する。gitSha は `d5d8dc41d2328e729e218e6a3c047b9b45bde7ac`、target は `x86_64-pc-windows-msvc`、feature は `experiment-dev`、定義契約は `mederium-resident-memory-v2`、製品版0.1.0、schema 52。
+2. 操作担当は保護されたパスと来歴を確認し、実体から独立に得た SHA-256 を対応表の binarySha256 と照合する。ビルド記録と compatibleBuild、静的契約と hello、同一ビルドの親 checkpoint と復元先を既存 verifier で照合する。取得と照合、実行の個別承認を分ける。比較用の権限は新規試行に限り別途確認する。
+3. 不在、不一致、証拠なし、古い承認の流用が必要なら開始しない。利用者に保全対象の所在提示または別の進め方の承認を求める。最新版の実体を固定版とみなす対応表、互換照合の省略、旧成果の上書きを禁止する。
+
 ## 判定と追跡方法
 
 「対応済み」は実装と受入証拠あり。「組合せで対応可能」は既存部品で構成できる。「設定・手順整備のみ」は運用の固定で足りる。「部分対応」は保証の一部が欠ける。「未対応」は実装が要る。「対象外」は案Cで扱わない。「未確認」は検証または設計を要する。右端に不足と次の作業を示す。否定的な判定で挙げる試験は隣接機能または拒否の証拠。空白を成功扱いしない。
@@ -44,7 +52,7 @@
 |親非改変と子分離|対応済み|F `test_capture_free_fixed_plan_through_both_entrypoints` で親 journal・G2 の bytes、子の2・3区間、report、events、親の後続運転を確認。J `test_capture_free_managed_fake_fork` は完了親の途中地点から子1本、親予算不変|試行別 DB・journal・出力先。共有台帳全体は進む。親を同時運転しない。両試験の条件を統合して再確認|
 |同一地点の兄弟2本|未確認|E restore_child は宛先ごとの新規作成。F・J に単一子の証拠。公開された親を消費する操作は見当たらない|2回呼ぶ構成は可能と見込む。兄弟間の grant・lease 重複、片側停止、親と他子の不変、累積枠を実証するまで未受入|
 |子の権限と資源|対応済み|E `check_grants`、W `switch_projection / budget_for`、J。境界までの grant 一致、以降の有無維持、親にない ID と lease、lease 以外の資源条件一致。旧 grant は復元元との読取照合。子は登録前 usage 空・試行消費0、専用割当後に継続|親の実績は履歴。再送権や消費済み枠は複製しない。HTTPS は W `Frozen::inherit` の target 列照合、子の承認・必要な vault が別途必要。T https のループバック試験は子別 credential・承認・割当を扱う。HTTPS 兄弟の成立は未確認|
-|固定計画の同条件反復|組合せで対応可能|E `comparable_plan`、F・J。両計画全体から各 grant と所定の切替 approvalRef を除いて比較。子向けの再承認を伴う同条件の続行が可能|grant 本文全体の一致や兄弟横断の一意性までこの比較は保証しない。比較用に許す更新を狭める。複数子の実証は上記のとおり|
+|固定計画の同条件反復|組合せで対応可能|E `comparable_plan`、F・J。両計画全体から各 grant と所定の切替 approvalRef を除いて比較。子向けの再承認を伴う同条件の続行が可能|後続 grant・lease 等は子に再発行し、実効条件の一致を別照合。全 JSON が同一という意味ではない。現行比較は grant 本文全体の一致や兄弟横断の一意性を保証しない。比較では許す更新を狭め、二子は追加検証する|
 |本文収集付き fork|未対応|E `reject_capture`、F `test_capture_rejected_before_static_query_or_child_creation`。親・子のいずれかの setup.baselineEvidence またはどの区間でも options.capture が存在すると `ForkCaptureUnsupported`|後続区間だけでも不可。試行別許諾、出典、ページ・再開・重複処理を別設計。確定済み計画から削除しない|
 |自由交流・上限・終了|対応済み|H core, campaign、W `run_to_target`、[Native 試験](../../crates/mederium-desktop/src/experiment/integration_contracts.rs)。1〜128区間、定義1 MiB、絶対 target は昇順の正整数、定義上最大 2³¹−1。spoken＋silent のみ加算|容量・時間・予算の方が先に尽き得る。失敗・中断・物理番号を別記。最終区間完了と資料完全性を分離|
 |外からの固定入力|未対応|H `validate` と `validate_mederium`、T definition_contract、[D05](../experiment-harness-phase4-design/DECISIONS_REQUIRED.md)。初期定義固定と自由進行は可能|指定ターンへの一回限りの介入と消費 receipt は別契約。MVP は介入なし|
@@ -71,7 +79,7 @@
 
 |要求|判定|実装と確認範囲|制約・必要作業|
 |---|---|---|---|
-|実験全体・子別・一通信|対応済み|W admission `insert_grant / available_for`、G、J。checkpoint 外の `admission/budget-v1.sqlite` の scopes に experiment と trial の額・tokens・requests を固定。同一キーの異額を拒否。held＋spent を両枠から控除して ceiling（要求1）を照合|同じ台帳と experimentId が必須。親分を含む。別 ID・別台帳を束ねない。観測後の警告値と別。全分岐の正常数合計は計画から算出|
+|実験全体・子別・一通信|対応済み|W admission `insert_grant / available_for`、G、J。checkpoint 外の `admission/budget-v1.sqlite` の scopes に experiment と trial の額・tokens・requests を固定。同一キーの異額を拒否。held＋spent を両枠から控除して ceiling（要求1）を照合|同じ台帳と experimentId が必須。親分を含む。budgetStatus は試行別額。実験全体は参加 trial の完全な集合と試行別額を静止境界で照合して集計し、最終予約の保証と区別する。別 ID・別台帳を束ねない。全分岐の正常数合計は計画から算出|
 |目的・データの許否|対応済み|W `Grant::matches`、admission/dispatch、T https・G。モデル、接続・版、経路、用途、入力種別、wire 長・出力上限を照合|承認文字列だけで実際の用途を決めない。Fake は無予算でも動く経路あり。比較入口では全区間 grant と資源を必須化|
 |用途・理由別回数と再試行|未対応（独立枠）|W admission、D resource_turn_runner の DecisionCorrection、T https・G。計数と生成は別予約。判断の補正は失敗別に元要求から追加の補正段階を通り、整理の分割等もあり得る|同一 execution の再送は0回。別 ID の追加生成を初回と用途名だけで区別できない。stop-first は内部呼出回数を制御しない。必要時は既存予約 transaction に理由・親・回数枠を追加|
 |送信前上限と実測|部分対応|W admission/dispatch `before_wire`、pricing、G・T pricing_evidence、[料金契約](../experiment-harness-phase2/BUDGET_AND_SETTLEMENT.md)。要求・最大 tokens・最大額を最終送信前に一括予約。明細確定、保守消費、保留を区別|実効上界は入力制限、推論込み出力、単価・固定加算の証拠に依存。bytes 換算・実測閾値では保証不能。Fake の合成値を実料金に使わない|
