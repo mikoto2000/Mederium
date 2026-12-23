@@ -4,7 +4,7 @@
 
 ## 保存先を読み取り検査する
 
-リポジトリ直下で、ローカル固定ドライブに用意した空の専用フォルダーの絶対パスを指定します。
+リポジトリ直下で、ローカル固定ドライブに用意した空の専用フォルダーの絶対パスを指定します。ドライブ文字と区切りを含めて88 UTF-16コード単位以内です。
 
 ```powershell
 python -B -m scripts.evaluation synthetic --storage-root 'C:\path\to\empty-evaluation'
@@ -16,13 +16,14 @@ python -B -m scripts.evaluation synthetic --storage-root 'C:\path\to\empty-evalu
 
 | 項目 | 固定 fixture の値 |
 |---|---|
-| 試行と advance | Fake grant の有効幅900秒、advance 上限120秒 |
+| Fake grant の有効幅 | 900秒（`conditions.fakeGrantValiditySeconds`） |
+| advance 上限 | 120秒（`conditions.advanceTimeoutSeconds`） |
 | 要求あたり | 1要求、32,768トークン、最大65,536 wire bytes、最大512出力トークン |
 | 試行・実験それぞれ | 32要求、1,048,576トークン、Fake 費用0 |
 | 世界 | 1,048,576トークン、外部 lease なし |
 | 収集 | イベント、ターン数、会計、停止の証跡 |
 
-fixture の日時と ID は固定された参照値です。プレビューで試行 ID、確定試行 plan の digest、実行物の来歴は未確定（`null`）です。表示される900秒は予定 grant の有効幅です。試行全体の期限判定と期限到達時の停止連携は、開始経路の後続実装で検証します。
+fixture の日時と ID は固定された参照値です。プレビューで試行 ID、確定試行 plan の digest、実行物の来歴は未確定（`null`）です。900秒は fixture に記載した Fake grant の開始時刻から失効時刻までの幅です。試行全体の期限を強制して停止する処理は、開始経路の後続実装で検証します。
 
 ## 独立レビュー担当へ渡す入力
 
@@ -30,4 +31,4 @@ JSON を [既存の独立承認経路](STORAGE_ROOT.md#独立承認の発行元�
 
 開始は独立承認と真正な所有者確認が揃うまで保留です。Windows の本人確認方式は候補段階です。実機試験を依頼する前に、承認発行元が指定する所有者と対象 Windows ユーザーとの対応、既存 OS 設定での可用性、利用する信頼済みウィンドウ、確認内容と保存範囲を確定し、試験の許可を得ます。候補方式では、そのウィンドウに固定した試行条件を表示し、所有者本人が Windows の確認 UI で一度同意します。確認する対象は worker と独立承認の来歴、fixture と確定 plan、試行 ID、保存先実体、期限、上限、収集範囲です。中止・期限切れ・変更・所有者不一致では開始を保留します。[Windows デスクトップの確認 API](https://learn.microsoft.com/en-us/windows/win32/api/userconsentverifierinterop/nf-userconsentverifierinterop-iuserconsentverifierinterop-requestverificationforwindowasync)
 
-テストでは専用 worktree でビルドした評価 worker と、一時領域の合成入力を使います。正規の管理下 CLI を通す合成回帰で、定義から時刻・試行用 ID を付けたテスト用の計画を作成します。評価プレビューにテスト用 worker 入力や確認方式は公開しません。利用者向けの本人確認試験と #224 の本試行にはそれぞれ別途承認が必要です。
+CI 相当のローカル手順（[scripts/local_ci.ps1](../../scripts/local_ci.ps1)）の `evaluation-synthetic-preview` は、Windows で `python -B -m unittest -v scripts.tests.test_experiment_synthetic` を実行します。この項目には Native 実行物や承認ファイルの指定は不要です。Native 回帰では専用 worktree でビルドした評価 worker と、一時領域の合成入力を使います。正規の管理下 CLI を通す合成回帰で、定義から時刻・試行用 ID を付けたテスト用の計画を作成します。評価プレビューにテスト用 worker 入力や確認方式は公開しません。利用者向けの本人確認試験と #224 の本試行にはそれぞれ別途承認が必要です。

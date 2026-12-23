@@ -65,7 +65,7 @@ def preview(storage_root):
             "policy": value["policy"]["kind"],
             "targetCompletedTurns": phase["target"],
             "advanceTimeoutSeconds": advance["timeoutSeconds"],
-            "trialExpirySeconds": (grant["expiresMs"] - grant["notBeforeMs"]) // 1000,
+            "fakeGrantValiditySeconds": (grant["expiresMs"] - grant["notBeforeMs"]) // 1000,
             "worldTokenLimit": value["setup"]["fakeSettings"]["worldTokenLimit"],
             "perRequestLimit": grant["ceiling"],
             "trialLimit": grant["trialLimit"],
