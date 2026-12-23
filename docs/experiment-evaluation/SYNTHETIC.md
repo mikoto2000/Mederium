@@ -25,6 +25,21 @@ python -B -m scripts.evaluation synthetic --storage-root 'C:\path\to\empty-evalu
 
 fixture の日時と ID は固定された参照値です。プレビューで試行 ID、確定試行 plan の digest、実行物の来歴は未確定（`null`）です。900秒は fixture に記載した Fake grant の開始時刻から失効時刻までの幅です。試行全体の期限を強制して停止する処理は、開始経路の後続実装で検証します。
 
+## 固定合成回帰を直接実行する
+
+Windows のリポジトリ直下で、上のプレビューが標準出力に `PreviewOnly` を返し、終了コードが 0 であることを確認します。次に、同じ作業ディレクトリで既存の Python 回帰を直接起動します。回帰用の保存先、worker、承認ファイルの指定や追加の認証・確認 UI は不要です。
+
+```powershell
+python -B -m unittest -v `
+    scripts.tests.test_experiment_synthetic.SyntheticPreviewTests `
+    scripts.tests.test_experiment_campaign.CampaignTests `
+    scripts.tests.test_experiment_harness.DefinitionTests
+```
+
+このコマンドはプレビューの読み取り境界、モックによる進行・中断、定義と journal の検証を実行します。テストは隔離された一時領域に合成データとテスト用 DB を作成します。結果は端末の標準出力・標準エラーに表示される `unittest` の一覧と集計で確認できます。PowerShell の `$LASTEXITCODE` が 0 なら実行された項目は成功です。`skipped` と表示された項目は未実行です。
+
+この3クラスは Python のテストです。固定 fixture を Native worker で実行した隔離回帰は、[PR #231 の検証記録](https://github.com/mikoto2000/Mederium/pull/231#issuecomment-8011495109)を参照してください。プレビューは読み取り専用で、この手順から指定先に本試行 DB や永続レポートを保存する機能は未実装です。正式な管理下評価の開始は保留で、[#224 の本試行](https://github.com/mikoto2000/Mederium/issues/224)は未実施です。
+
 ## 独立レビュー担当へ渡す入力
 
 JSON を [既存の独立承認経路](STORAGE_ROOT.md#独立承認の発行元を確認する) の確認資料に使います。管理者が指定した発行元から得る独立承認原本と worker 対応表が引き続き必要です。発行担当者はレビュー対象のソース SHA、ビルド手順、target、feature、`compatibleBuild`、実行物 SHA-256、定義・保存契約と schema を照合します。プレビューは対応表に必要な固定の契約項目を表示します。独立承認記録は既存の発行元が発行します。
