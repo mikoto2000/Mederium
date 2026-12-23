@@ -1,5 +1,6 @@
 """Windows CLI regression for explicit evaluation storage."""
 import base64
+import copy
 import hashlib
 import json
 import os
@@ -49,9 +50,15 @@ class NativeStorageRootTests(unittest.TestCase):
         with self.binary.open("rb") as stream:
             fingerprint = hashlib.file_digest(stream, "sha256").hexdigest()
         self.record = self.base / "synthetic-worker-record.json"
-        self.record.write_bytes(canonical(contract | {
-            "version": 2, "storageRootContract": 1, "gitSha": "f" * 40,
+        candidate = contract | {
+            "version": 2, "storageRootContract": contract["version"], "gitSha": "f" * 40,
             "binarySha256": fingerprint,
+        }
+        self.record.write_bytes(canonical(candidate))
+        # Test-only inputs. Real approvals are managed independently.
+        self.approval = self.base / "synthetic-review-approval.json"
+        self.approval.write_bytes(canonical({
+            "version": 1, "kind": "reviewedExperimentStorageWorker", "worker": candidate,
         }))
         self.plan = json.loads(Path("scripts/experiment_harness/examples/fake-600.json").read_bytes())
         self.plan["experimentId"] = str(uuid.uuid4())
@@ -77,15 +84,49 @@ class NativeStorageRootTests(unittest.TestCase):
     def init(self, root, *, code=0):
         self.definition.write_bytes(canonical(self.plan))
         journal = root / "journals" / "run.sqlite"
-        init = self.cli("init", self.definition, journal, "--storage-root", root,
-                        "--worker", self.binary, "--worker-record", self.record, code=code)
+        init = self.cli("init", self.definition, journal, *self.worker_args(root), code=code)
         return journal, init
 
     def worker_args(self, root):
-        return ("--storage-root", root, "--worker", self.binary, "--worker-record", self.record)
+        return ("--storage-root", root, "--worker", self.binary, "--worker-record", self.record,
+                "--worker-approval", self.approval)
 
     def trial_path(self, root, trial):
         return root / "experiments" / self.plan["experimentId"] / "trials" / trial
+
+    def native(self, root, journal, trial, *, reopen=False):
+        fingerprint = hashlib.sha256(journal.with_suffix(".sqlite.plan.json").read_bytes()).hexdigest()
+        command = [self.binary, PRODUCT_CONTRACT, self.plan["experimentId"], trial,
+                   "--storage-root", root, journal.name, fingerprint]
+        return command + (["--reopen"] if reopen else [])
+
+    @staticmethod
+    def request(trial, method, params=None, revision=None):
+        frame = {"operationId": str(uuid.uuid4()), "trialId": trial, "protocolVersion": 1,
+                 "method": method, "params": params or {}}
+        if revision is not None:
+            frame["expectedRevision"] = revision
+        return frame
+
+    def shutdown(self, pipe, trial):
+        pipe.send(self.request(trial, "shutdown"))
+        self.assertEqual(pipe.receive()["status"], "completed")
+        self.assertEqual(pipe.child.wait(timeout=10), 0)
+
+    def test_independent_approval_refuses_before_root_creation(self):
+        root = self.base / "approval"
+        self.definition.write_bytes(canonical(self.plan))
+        target = ("init", self.definition, root / "journals" / "run.sqlite", *self.worker_args(root))
+        self.assertEqual(self.cli(*target[:-2], code=3)["error"], "WorkerApprovalRequired")
+        review = json.loads(self.approval.read_bytes())
+        for field, replacement in (("gitSha", "e" * 40), ("compatibleBuild", "2" * 64),
+                                   ("binarySha256", "1" * 64)):
+            changed = review | {"worker": review["worker"] | {field: replacement}}
+            self.approval.write_bytes(canonical(changed))
+            self.assertEqual(self.cli(*target, code=3)["error"], "WorkerApprovalMismatch")
+            self.assertFalse(root.exists())
+        self.approval.write_bytes(canonical(review))
+        self.init(root)
 
     def test_managed_cli_resumes_and_exports_only_with_matching_root(self):
         root = self.base / "A"
@@ -101,6 +142,13 @@ class NativeStorageRootTests(unittest.TestCase):
         self.assertEqual((paused["state"], paused["progress"]), ("Paused", 1), paused)
         trial = self.trial_path(root, init["trialId"])
         self.assertTrue((trial / "generation-2" / "mederium.db").is_file())
+        root_id = json.loads((root / ".mederium-evaluation-root.json").read_bytes())["rootId"]
+        with closing(sqlite3.connect((trial / "generation-2" / "mederium.db").as_uri() + "?mode=ro", uri=True)) as db:
+            self.assertEqual(db.execute("SELECT root_id, trial_id, plan_digest FROM experiment_storage_binding").fetchone(),
+                             (root_id, init["trialId"], init["definitionDigest"]))
+        with closing(sqlite3.connect((root / "admission" / "budget-v1.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
+            self.assertEqual(db.execute("SELECT root_id FROM experiment_admission_storage").fetchone(),
+                             (root_id,))
         self.assertTrue((trial / "owner.lock").is_file())
         self.assertTrue((trial / "storage-plan.json").is_file())
         self.assertTrue(any((trial / "diagnostics").rglob("*.jsonl")))
@@ -192,7 +240,15 @@ class NativeStorageRootTests(unittest.TestCase):
                 pipe.send({"operationId": str(uuid.uuid4()), "trialId": trial, "protocolVersion": 1,
                            "method": method, "params": {}})
                 self.assertEqual(pipe.receive()["error"]["code"], "StorageRootOfflineOnly")
-            setup = self.plan["setup"]
+            approved_setup = self.plan["setup"] | {"settingsVersion": 1}
+            for params in (
+                approved_setup | {"fakeSettings": approved_setup["fakeSettings"] | {"model": "other-fake"}},
+                approved_setup | {"approvalRef": str(uuid.uuid4())},
+                approved_setup | {"capturePolicy": []},
+            ):
+                pipe.send(self.request(trial, "initialize", params, revision=0))
+                self.assertEqual(pipe.receive()["error"]["code"], "StorageInitializationMismatch")
+            setup = copy.deepcopy(self.plan["setup"])
             setup["definitions"]["world"]["name"] = "A different synthetic world"
             pipe.send({"operationId": str(uuid.uuid4()), "trialId": trial, "protocolVersion": 1,
                        "method": "initialize", "expectedRevision": 0,
@@ -234,6 +290,47 @@ class NativeStorageRootTests(unittest.TestCase):
         self.assertTrue((self.trial_path(left, initial["trialId"]) / "generation-2" / "mederium.db").exists())
         self.assertTrue((self.trial_path(right, initial["trialId"]) / "generation-2" / "mederium.db").exists())
         self.assertEqual(self.cli("status", journal, "--storage-root", left)["progress"], 1)
+        child_db = self.trial_path(left, fork["trialId"]) / "generation-2" / "mederium.db"
+        with closing(sqlite3.connect(child_db.as_uri() + "?mode=ro", uri=True)) as db:
+            self.assertEqual(db.execute("SELECT trial_id,plan_digest FROM experiment_storage_binding").fetchone(),
+                             (fork["trialId"], fork["definitionDigest"]))
+
+        left_db = self.trial_path(left, initial["trialId"]) / "generation-2" / "mederium.db"
+        right_db = self.trial_path(right, initial["trialId"]) / "generation-2" / "mederium.db"
+        saved = left_db.read_bytes()
+        foreign_db = right_db.read_bytes()
+        left_db.write_bytes(foreign_db)
+        try:
+            self.assertEqual(self.cli("resume", journal, *self.worker_args(left), code=3)["error"],
+                             "StorageTrialUnavailable")
+            self.assertEqual(left_db.read_bytes(), foreign_db)
+            self.assertEqual(right_db.read_bytes(), foreign_db)
+        finally:
+            left_db.write_bytes(saved)
+        alias = self.base / "additional-link.sqlite"
+        alias.hardlink_to(left_db)
+        try:
+            self.assertEqual(self.cli("resume", journal, *self.worker_args(left), code=3)["error"],
+                             "StorageTrialUnavailable")
+            self.assertEqual(left_db.read_bytes(), saved)
+        finally:
+            alias.unlink()
+
+        ledger = left / "admission" / "budget-v1.sqlite"
+        foreign_ledger = (right / "admission" / ledger.name).read_bytes()
+        saved = ledger.read_bytes()
+        ledger.write_bytes(foreign_ledger)
+        try:
+            self.assertEqual(self.cli("status", journal, "--storage-root", left, code=3)["error"],
+                             "StorageAdmissionMismatch")
+            native = subprocess.run(self.native(left, journal, initial["trialId"], reopen=True),
+                                    input=b"", capture_output=True, timeout=10)
+            self.assertEqual((native.returncode, native.stderr.strip()), (1, b"StorageRootMismatch"))
+            self.assertEqual(ledger.read_bytes(), foreign_ledger)
+        finally:
+            ledger.write_bytes(saved)
+        self.assertEqual(self.cli("resume", journal, *self.worker_args(left))["progress"], 2)
+
 
     @staticmethod
     def fake_grant():
@@ -336,3 +433,139 @@ class NativeStorageRootTests(unittest.TestCase):
         status = self.cli("allocation-status", journal, *self.worker_args(root), *lease_args)
         self.assertEqual((status["state"], status["revision"], status["monitorStopReason"]),
                          ("Revoked", 2, "IssuerEvidenceMismatch"))
+
+    def test_unknown_response_keeps_the_original_fake_execution_on_reopen(self):
+        root = self.base / "unknown"
+        self.plan["setup"]["fakeSettings"]["model"] = "offline-unknown-failure"
+        self.plan["phases"] = [{"target": 1, "options": {"fakeGrant": self.fake_grant()}}]
+        journal, init = self.init(root)
+        trial = init["trialId"]
+        stopped = self.cli("start", journal, *self.worker_args(root), code=5)
+        self.assertEqual((stopped["state"], stopped["progress"]), ("Blocked", 0))
+        self.assertGreater(stopped["budget"]["held"]["requests"], 0)
+        ledger = root / "admission" / "budget-v1.sqlite"
+        product = self.trial_path(root, trial) / "generation-2" / "mederium.db"
+        with closing(sqlite3.connect(journal.as_uri() + "?mode=ro", uri=True)) as db:
+            request, response = db.execute(
+                "SELECT request,response FROM operations WHERE id=?", (stopped["lastAdvance"],)
+            ).fetchone()
+        previous = json.loads(response)
+        self.assertEqual(previous["result"]["anomalyClass"], "blocking")
+
+        def evidence():
+            with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as db:
+                reservations = db.execute(
+                    "SELECT execution,usage_revision,cost,tokens,requests FROM reservations ORDER BY execution"
+                ).fetchall()
+            with closing(sqlite3.connect(product.as_uri() + "?mode=ro", uri=True)) as db:
+                executions = db.execute("SELECT execution_id FROM resource_dispatch_claims ORDER BY execution_id").fetchall()
+            return reservations, executions
+
+        # The dispatch and reservation are durable, while the response had no usable usage.
+        before = evidence()
+        held = {row[0] for row in before[0] if row[1] is None}
+        self.assertTrue(held)
+        self.assertTrue(held <= {execution[0] for execution in before[1]})
+        self.assertEqual(self.cli("resume", journal, *self.worker_args(root), code=3)["error"], "TrialTerminal")
+        with Pipe(self.native(root, journal, trial, reopen=True)) as pipe:
+            wrong_budget = json.loads(request)
+            wrong_budget["operationId"] = str(uuid.uuid4())
+            wrong_budget["params"]["fakeBudget"]["id"] = str(uuid.uuid4())
+            pipe.send(wrong_budget)
+            self.assertEqual(pipe.receive()["error"]["code"], "StorageApprovalMismatch")
+            pipe.send(json.loads(request))
+            self.assertEqual(pipe.receive()["result"], previous["result"])
+            self.shutdown(pipe, trial)
+        self.assertEqual(evidence(), before)
+
+    def test_interrupted_checkpoint_and_sqlite_sidecars_stay_in_root(self):
+        root = self.base / "recover"
+        journal, init = self.init(root)
+        trial = init["trialId"]
+        paused = self.cli("start", journal, "--through-phase", 1, *self.worker_args(root))
+        checkpoint = self.request(trial, "checkpoint", {"completedTurns": 1}, paused["revision"])
+        destination = self.trial_path(root, trial) / "checkpoints" / checkpoint["operationId"]
+        native = self.native(root, journal, trial, reopen=True)
+        with Pipe(native) as pipe:
+            pipe.send(self.request(trial, "capturePage", {"completedTurns": 1, "after": 0, "limit": 128,
+                       "approvalRef": self.plan["setup"]["approvalRef"]}, revision=paused["revision"]))
+            self.assertEqual(pipe.receive()["status"], "rejected")
+            self.assertFalse((destination.parent.parent / "captures").exists())
+            pipe.send(checkpoint)
+            published = pipe.receive()["result"]
+            self.shutdown(pipe, trial)
+        staging = destination.with_suffix(".staging")
+        destination.rename(staging)
+        before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in staging.iterdir()}
+        with Pipe(native) as pipe:
+            pipe.send(checkpoint)
+            self.assertEqual(pipe.receive()["error"]["code"], "ArtifactIncomplete")
+            self.shutdown(pipe, trial)
+        self.assertFalse(destination.exists())
+        self.assertEqual(before, {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in staging.iterdir()})
+        staging.rename(destination)
+        with Pipe(native) as pipe:
+            pipe.send(checkpoint)
+            self.assertEqual(pipe.receive()["result"], published)
+            self.shutdown(pipe, trial)
+        self.assertFalse(staging.exists())
+
+        # Leave a genuine SQLite WAL and index by ending only the synthetic writer.
+        writer = """import os, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("PRAGMA journal_mode=WAL")
+db.execute("CREATE TABLE interrupted_write (value INTEGER)")
+db.execute("INSERT INTO interrupted_write VALUES(1)")
+db.commit()
+os._exit(0)
+"""
+        subprocess.run([sys.executable, "-B", "-c", writer, str(journal)],
+                       capture_output=True, check=True, timeout=10)
+        before = {p.name: p.read_bytes() for p in journal.parent.iterdir()}
+        self.assertIn(journal.name + "-wal", before)
+        self.assertIn(journal.name + "-shm", before)
+        self.assertEqual(self.cli("status", journal, "--storage-root", root, code=3)["error"],
+                         "SourceJournalUnsettled")
+        self.assertEqual(before, {p.name: p.read_bytes() for p in journal.parent.iterdir()})
+        rollback = journal.with_name("rollback.sqlite")
+        with ExitStack() as pins:
+            storage = StorageRoot.open(root, pins)
+            with Journal.create(rollback, validate(self.plan), storage=storage) as fixture:
+                with fixture.db:
+                    fixture.db.execute("CREATE TABLE crash_fixture (body BLOB)")
+                    fixture.db.executemany("INSERT INTO crash_fixture VALUES (?)", [(b"x" * 4096,)] * 32)
+        writer = """import os, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("PRAGMA cache_size=1")
+db.execute("BEGIN IMMEDIATE")
+db.execute("UPDATE crash_fixture SET body=zeroblob(4096)")
+os._exit(0)
+"""
+        subprocess.run([sys.executable, "-B", "-c", writer, str(rollback)], capture_output=True,
+                       check=True, timeout=10)
+        sidecar = Path(str(rollback) + "-journal")
+        saved = rollback.read_bytes(), sidecar.read_bytes()
+        report = root / "exports" / "interrupted.json"
+        self.assertEqual(self.cli("report", rollback, "--storage-root", root, "--output", report,
+                                  code=3)["error"], "SourceJournalUnsettled")
+        self.assertFalse(report.exists())
+        self.assertEqual((rollback.read_bytes(), sidecar.read_bytes()), saved)
+        self.assertEqual(list(self.product.iterdir()), [self.sentinel])
+
+    def test_frozen_baseline_capture_collects_the_approved_range(self):
+        root = self.base / "baseline"
+        self.plan["setup"]["baselineEvidence"] = 1
+        self.plan["phases"] = [{
+            "target": 1,
+            "options": {"observeAt": [1], "capture": {
+                "approvalRef": self.plan["setup"]["approvalRef"], "public": True,
+                "memory": False, "estimatedRows": 16,
+            }},
+        }]
+        journal, init = self.init(root)
+        completed = self.cli("start", journal, *self.worker_args(root))
+        self.assertEqual((completed["state"], completed["progress"]), ("Completed", 1))
+        page = completed["artifacts"]["0"]["public"]["pages"][0]
+        self.assertEqual(page["scope"]["formatVersion"], 2)
+        self.assertEqual(page["scope"]["fromCompletedTurns"], 0)
+        self.assertTrue((self.trial_path(root, init["trialId"]) / "captures").is_dir())
