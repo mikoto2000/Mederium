@@ -8,7 +8,7 @@
 | --- | --- |
 | Phase 4-A / Phase 4-B1 | 正式完了 |
 | Phase 4-B2 の案B | 利用者判断で凍結。B2 は未完了・HOLD、正式受入条件を維持 |
-| 案C（正規 checkpoint 起点） | 要求整理・基本設計の指摘対応を提出、独立再レビュー・正式承認待ち。固定版 A/A・実装は未承認。[案Cの優先順序](../experiment-harness-phase4-option-c-design/ROADMAP.md#採用した優先順序と依存関係) |
+| 案C（正規 checkpoint 起点） | 現行機能調査・要求整理・基本設計は PR #217 で正式完了。固定版 A/A は未実施・延期。最新 Native の単一 Fresh 共通再受入を優先し、個別承認待ち。[案Cの優先順序](../experiment-harness-phase4-option-c-design/ROADMAP.md#採用した優先順序と依存関係) |
 | Phase 4-C 以降 | 未承認 |
 | Phase 3b-2 以降／Phase 3c | HOLD を維持／NOT READY を維持 |
 
