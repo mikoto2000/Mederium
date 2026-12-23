@@ -134,7 +134,7 @@ def allocation_control(journal, args, method, params):
     if method == "allocationUpdate":
         request["operationId"] = identifier(args.operation_id)
     try:
-        result = subprocess.run([str(adapter.binary), PRODUCT_CONTRACT, adapter.experiment, adapter.trial, "--allocation-control"],
+        result = subprocess.run(adapter.command() + ["--allocation-control"],
                                 input=canonical(request), capture_output=True, timeout=30, close_fds=True)
     except subprocess.TimeoutExpired:
         raise HarnessError("AllocationOutcomeUnknown") from None

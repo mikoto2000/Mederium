@@ -66,7 +66,7 @@ def owner_alive(journal):
 def stop_marker(journal):
     experiment = identifier(journal.plan["experimentId"])
     trial = identifier(journal.trial)
-    return trial_root(experiment).parents[2] / "admission" / f"monitor-stop-{experiment}-{trial}"
+    return trial_root(experiment, getattr(journal, "storage", None)).parents[2] / "admission" / f"monitor-stop-{experiment}-{trial}"
 
 
 def halt(journal, args, lease, reason):
@@ -147,6 +147,9 @@ def run(journal, args):
                 request = {"operationId":operation,"lease":lease,"experiment":journal.plan["experimentId"],
                            "trial":journal.trial,"expectedRevision":revision,"action":action}
                 outgoing = outbox/(operation+".json")
+                if getattr(journal, "storage", None):
+                    from .storage_root import plain_existing
+                    plain_existing(outgoing)
                 if not outgoing.exists():
                     staging = outbox/(operation+".tmp-"+str(uuid.uuid4()))
                     with staging.open("xb") as stream:

@@ -418,6 +418,14 @@ impl Ledger {
     }
 
     pub(crate) async fn create_empty(path: &Path) -> Result<Self, Refusal> {
+        Self::create_at(path, None).await
+    }
+
+    pub(super) async fn create_scoped(path: &Path, root: Uuid) -> Result<Self, Refusal> {
+        Self::create_at(path, Some(root)).await
+    }
+
+    async fn create_at(path: &Path, root: Option<Uuid>) -> Result<Self, Refusal> {
         #[cfg(test)]
         crate::experiment::ir06::hit("ledger-create");
         #[cfg(test)]
@@ -451,7 +459,17 @@ impl Ledger {
         sqlx::raw_sql(HTTPS_APPROVAL_SCHEMA)
             .execute(&mut *tx)
             .await?;
+        if let Some(root) = root {
+            super::storage_binding::install_admission(&mut tx, root)
+                .await
+                .map_err(|_| Refusal::Storage)?;
+        }
         tx.commit().await?;
+        if root.is_some() {
+            super::storage_binding::persist(&pool)
+                .await
+                .map_err(|_| Refusal::Storage)?;
+        }
         Ok(Self(pool, path.to_owned()))
     }
 
@@ -519,8 +537,7 @@ impl Ledger {
         Ok(Self(pool, path.to_owned()))
     }
 
-    #[cfg(test)]
-    pub async fn close(&self) {
+    pub(crate) async fn close(&self) {
         self.0.close().await;
     }
 

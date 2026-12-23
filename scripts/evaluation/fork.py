@@ -117,7 +117,7 @@ def preflight(source, candidate, phase, worker, pins):
           and operation == receipt.get("artifactId") and state["progress"] >= target, "SourceReceiptMismatch")
     check_grants(plan.value, candidate.value, index)
     experiment = source.plan["experimentId"]
-    root = trial_root(experiment) / source.trial
+    root = trial_root(experiment, source.storage) / source.trial
     artifact = identifier(receipt["artifactId"])
     directory = root / "checkpoints" / artifact
     try:
@@ -137,8 +137,8 @@ def preflight(source, candidate, phase, worker, pins):
 
 
 @contextmanager
-def restore_child(destination, plan, lineage, worker):
-    with Journal.create(destination, plan, lineage=lineage, managed=True) as journal, ExitStack() as resources:
+def restore_child(destination, plan, lineage, worker, *, storage=None):
+    with Journal.create(destination, plan, lineage=lineage, managed=True, storage=storage) as journal, ExitStack() as resources:
         journal.check_plan_record(resources, required=True)
         resources.enter_context(journal.owner())
         journal.save(state="Paused", phase=lineage["phase"],

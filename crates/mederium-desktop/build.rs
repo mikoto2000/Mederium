@@ -192,6 +192,19 @@ fn experiment_build_id() {
     }
     let target = std::env::var("TARGET").expect("build target");
     digest.update(target.as_bytes());
+    let mut features: Vec<_> = std::env::vars_os()
+        .filter_map(|(name, _)| {
+            name.to_str()
+                .and_then(|name| name.strip_prefix("CARGO_FEATURE_"))
+                .map(|name| name.to_ascii_lowercase().replace('_', "-"))
+        })
+        .collect();
+    features.sort_unstable();
+    println!(
+        "cargo:rustc-env=MEDERIUM_EXPERIMENT_FEATURES={}",
+        features.join(",")
+    );
+
     println!(
         "cargo:rustc-env=MEDERIUM_EXPERIMENT_BUILD={:x}",
         digest.finalize()
