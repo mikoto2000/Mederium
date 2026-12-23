@@ -897,10 +897,24 @@ pub(super) async fn restore_source(
     source: Uuid,
     artifact: Uuid,
     digest: Option<&str>,
+    scope: Option<&super::storage_root::Scope>,
 ) -> Result<RestoreSource, Error> {
-    let trial = Trial::claim(experiment, source, true)?;
+    let trial = match scope {
+        Some(scope) => scope.claim_source(experiment, source)?,
+        None => Trial::claim(experiment, source, true)?,
+    };
     let (root, root_pin) = trial.artifact_root("checkpoints", false)?;
     let checkpoint = verified_checkpoint(&root, experiment, source, artifact).await?;
+    if scope.is_some() {
+        use sqlx::sqlite::SqliteConnectOptions;
+        let pool = sqlx::SqlitePool::connect_with(
+            SqliteConnectOptions::new().filename(root.join(artifact.to_string()).join("state.sqlite"))
+                .read_only(true).immutable(true),
+        ).await.map_err(storage)?;
+        let offline = super::require_offline_trial(&pool).await;
+        pool.close().await;
+        offline?;
+    }
     if digest.is_some_and(|expected| expected != checkpoint.digest) {
         return Err(Error::Conflict);
     }

@@ -38,14 +38,16 @@ use windows_sys::Win32::{
         Threading::{GetCurrentProcess, OpenProcessToken},
         WindowsProgramming::DRIVE_FIXED,
     },
-    UI::Shell::{FOLDERID_LocalAppData, SHGetKnownFolderPath},
+    UI::Shell::{FOLDERID_LocalAppData, FOLDERID_RoamingAppData, SHGetKnownFolderPath},
 };
 
-const ROOT: &str = "dev.mederium.experiment";
+pub(super) const ROOT: &str = "dev.mederium.experiment";
 
 pub(super) struct Trial {
     pub(super) experiment_id: Uuid,
     path: PathBuf,
+    pub(super) scope: Option<super::storage_root::Scope>,
+    pub(super) expected_definitions_digest: Option<String>,
     _owner: File,
     _directories: Vec<File>,
 }
@@ -57,7 +59,7 @@ impl Trial {
     }
 
     pub(super) fn claim(experiment: Uuid, trial: Uuid, reopen: bool) -> Result<Self, Error> {
-        Self::claim_in(experiment, trial, reopen, "experiments")
+        Self::claim_in(experiment, trial, reopen, "experiments", None)
     }
 
     pub(super) fn claim_research(
@@ -65,7 +67,16 @@ impl Trial {
         trial: Uuid,
         reopen: bool,
     ) -> Result<Self, Error> {
-        Self::claim_in(experiment, trial, reopen, "research-experiments")
+        Self::claim_in(experiment, trial, reopen, "research-experiments", None)
+    }
+
+    pub(super) fn claim_scoped(
+        experiment: Uuid,
+        trial: Uuid,
+        reopen: bool,
+        scope: &super::storage_root::Scope,
+    ) -> Result<Self, Error> {
+        Self::claim_in(experiment, trial, reopen, "experiments", Some(scope))
     }
 
     fn claim_in(
@@ -73,8 +84,9 @@ impl Trial {
         trial: Uuid,
         reopen: bool,
         namespace: &str,
+        scope: Option<&super::storage_root::Scope>,
     ) -> Result<Self, Error> {
-        let (path, directories) = Self::pin_trial(experiment, trial, reopen, namespace)?;
+        let (path, directories) = Self::pin_trial(experiment, trial, reopen, namespace, scope)?;
         // create_new guards initialization; reopen accepts only the trial's
         // existing plain lock file and must reacquire the OS lock.
         let owner = OpenOptions::new()
@@ -90,6 +102,8 @@ impl Trial {
         Ok(Self {
             experiment_id: experiment,
             path,
+            scope: scope.cloned(),
+            expected_definitions_digest: None,
             _owner: owner,
             _directories: directories,
         })
@@ -100,39 +114,27 @@ impl Trial {
         trial: Uuid,
         reopen: bool,
         namespace: &str,
+        scope: Option<&super::storage_root::Scope>,
     ) -> Result<(PathBuf, Vec<File>), Error> {
-        let base = local_app_data()?;
-        let mut parts = base.components();
-        let prefix = match parts.next() {
-            Some(Component::Prefix(prefix))
-                if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)) =>
-            {
-                prefix
-            }
-            _ => return Err(Error::GateClosed),
+        let base = match scope {
+            Some(scope) => scope.path.clone(),
+            None => local_app_data()?,
         };
-        if parts.next() != Some(Component::RootDir) {
-            return Err(Error::GateClosed);
-        }
-        let mut path = PathBuf::from(prefix.as_os_str());
-        path.push(Path::new(r"\"));
-        // SAFETY: the UTF-16 path is NUL terminated and live for the call.
-        if unsafe { GetDriveTypeW(wide(path.as_os_str()).as_ptr()) } != DRIVE_FIXED {
-            return Err(Error::GateClosed);
-        }
-        let mut directories = vec![open_directory(&path, false)?];
-        for part in parts {
-            let Component::Normal(name) = part else {
-                return Err(Error::GateClosed);
-            };
-            path.push(name);
-            directories.push(open_directory(&path, false)?);
-        }
+        let mut directories = pin_fixed_path(&base)?;
+        let mut path = base;
         let security = PrivateSecurity::current_user()?;
-        let experiment_name = experiment.to_string();
-        for name in [ROOT, namespace, &experiment_name, "trials"] {
-            path.push(name);
+        if scope.is_none() {
+            path.push(ROOT);
             directories.push(if reopen {
+                security.existing_directory(&path)?
+            } else {
+                security.directory(&path, false)?
+            });
+        }
+        let experiment_name = experiment.to_string();
+        for name in [namespace, &experiment_name, "trials"] {
+            path.push(name);
+            directories.push(if reopen || (scope.is_some() && name == namespace) {
                 security.existing_directory(&path)?
             } else {
                 security.directory(&path, false)?
@@ -144,16 +146,26 @@ impl Trial {
         } else {
             security.directory(&path, true)?
         });
-
         Ok((path, directories))
+    }
+
+    pub(super) fn binding_path(&self) -> PathBuf {
+        self.path.join("storage-plan.json")
     }
 
     pub(super) fn existing_admission(
         experiment: Uuid,
         trial: Uuid,
+        scope: Option<&super::storage_root::BoundPlan>,
     ) -> Result<(PathBuf, Vec<File>), Error> {
-        let (trial_path, mut pins) = Self::pin_trial(experiment, trial, true, "experiments")?;
-        let (path, pin) = Self::admission_at(&trial_path, false)?;
+        let (trial_path, mut pins) = Self::pin_trial(
+            experiment, trial, true, "experiments", scope.map(|plan| &plan.scope),
+        )?;
+        if let Some(plan) = scope {
+            plan.verify_launch()?;
+            plan.verify_trial(&trial_path.join("storage-plan.json"))?;
+        }
+        let (path, pin) = Self::admission_at(&trial_path, false, scope.is_some())?;
         pins.push(pin);
         Ok((path, pins))
     }
@@ -177,10 +189,10 @@ impl Trial {
     }
 
     pub(super) fn admission_path(&self) -> Result<(PathBuf, File), Error> {
-        Self::admission_at(&self.path, true)
+        Self::admission_at(&self.path, true, self.scope.is_some())
     }
 
-    fn admission_at(trial_path: &Path, create: bool) -> Result<(PathBuf, File), Error> {
+    fn admission_at(trial_path: &Path, create: bool, scoped: bool) -> Result<(PathBuf, File), Error> {
         #[cfg(test)]
         if crate::experiment::ir06::active() {
             crate::experiment::ir06::hit("admission-path");
@@ -192,24 +204,16 @@ impl Trial {
             .ok_or(Error::InvariantViolation)?;
         let directory = root.join("admission");
         let security = PrivateSecurity::current_user()?;
-        let pin = if create {
+        let pin = if create && !scoped {
             security.directory(&directory, false)?
         } else {
             security.existing_directory(&directory)?
         };
         let path = directory.join("budget-v1.sqlite");
-        match fs::symlink_metadata(&path) {
-            Ok(_) => {
-                let file = OpenOptions::new()
-                    .access_mode(FILE_READ_ATTRIBUTES)
-                    .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-                    .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
-                    .open(&path)
-                    .map_err(|_| Error::GateClosed)?;
-                verify_file(&file)?;
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(_) => return Err(Error::Storage),
+        if scoped {
+            verify_scoped_admission(&directory)?;
+        } else {
+            verify_optional_file(&path)?;
         }
         Ok((path, pin))
     }
@@ -249,6 +253,36 @@ impl Trial {
     }
 }
 
+pub(super) fn pin_fixed_path(base: &Path) -> Result<Vec<File>, Error> {
+    let mut parts = base.components();
+    let prefix = match parts.next() {
+        Some(Component::Prefix(prefix))
+            if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)) =>
+        {
+            prefix
+        }
+        _ => return Err(Error::GateClosed),
+    };
+    if parts.next() != Some(Component::RootDir) {
+        return Err(Error::GateClosed);
+    }
+    let mut path = PathBuf::from(prefix.as_os_str());
+    path.push(Path::new(r"\"));
+    // SAFETY: the UTF-16 path is NUL terminated and live for the call.
+    if unsafe { GetDriveTypeW(wide(path.as_os_str()).as_ptr()) } != DRIVE_FIXED {
+        return Err(Error::GateClosed);
+    }
+    let mut directories = vec![open_directory(&path, false)?];
+    for part in parts {
+        let Component::Normal(name) = part else {
+            return Err(Error::GateClosed);
+        };
+        path.push(name);
+        directories.push(open_directory(&path, false)?);
+    }
+    Ok(directories)
+}
+
 pub(super) fn artifact_directory(path: &Path, create: bool) -> Result<File, Error> {
     let security = PrivateSecurity::current_user()?;
     if create {
@@ -274,31 +308,81 @@ fn verify_file(file: &File) -> Result<(), Error> {
     if !metadata.is_file() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return Err(Error::GateClosed);
     }
-    let mut info = MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
-    // SAFETY: Windows receives a valid file handle and out buffer. Read the
-    // information only when Windows reports that the buffer was filled.
-    let links = unsafe {
-        if GetFileInformationByHandle(file.as_raw_handle(), info.as_mut_ptr()) == 0 {
-            return Err(Error::Storage);
-        }
-        info.assume_init().nNumberOfLinks
-    };
-    if links != 1 {
+    if file_information(file)?.nNumberOfLinks != 1 {
         return Err(Error::GateClosed);
     }
     Ok(())
+}
+
+pub(super) fn file_information(file: &File) -> Result<BY_HANDLE_FILE_INFORMATION, Error> {
+    let mut info = MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
+    // SAFETY: Windows receives a valid file handle and output buffer.
+    unsafe {
+        if GetFileInformationByHandle(file.as_raw_handle(), info.as_mut_ptr()) == 0 {
+            return Err(Error::Storage);
+        }
+        Ok(info.assume_init())
+    }
+}
+
+pub(super) fn verify_scoped_admission(directory: &Path) -> Result<(), Error> {
+    for name in ["budget-v1.sqlite", "budget-v1.initialized"] {
+        let file = OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+            .open(directory.join(name))
+            .map_err(|_| Error::GateClosed)?;
+        verify_file(&file)?;
+    }
+    for name in ["budget-v1.sqlite-wal", "budget-v1.sqlite-shm", "budget-v1.sqlite-journal"] {
+        verify_optional_file(&directory.join(name))?;
+    }
+    Ok(())
+}
+
+fn verify_optional_file(path: &Path) -> Result<(), Error> {
+    match OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .open(path)
+    {
+        Ok(file) => verify_file(&file),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err(Error::GateClosed),
+    }
+}
+
+pub(super) fn pin_journal(path: &Path) -> Result<File, Error> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .open(path)
+        .map_err(|_| Error::GateClosed)?;
+    verify_file(&file)?;
+    Ok(file)
 }
 
 fn wide(value: &OsStr) -> Vec<u16> {
     value.encode_wide().chain([0]).collect()
 }
 
-fn local_app_data() -> Result<PathBuf, Error> {
+pub(super) fn local_app_data() -> Result<PathBuf, Error> {
+    known_folder(&FOLDERID_LocalAppData)
+}
+
+pub(super) fn roaming_app_data() -> Result<PathBuf, Error> {
+    known_folder(&FOLDERID_RoamingAppData)
+}
+
+fn known_folder(folder: &windows_sys::core::GUID) -> Result<PathBuf, Error> {
     // SAFETY: the shell allocates a NUL-terminated path on success. Copy it
     // before releasing that allocation with the matching COM allocator.
     unsafe {
         let mut path = null_mut();
-        let result = SHGetKnownFolderPath(&FOLDERID_LocalAppData, 0, null_mut(), &mut path);
+        let result = SHGetKnownFolderPath(folder, 0, null_mut(), &mut path);
         let copy = (result >= 0 && !path.is_null()).then(|| copy_wide(path));
         CoTaskMemFree(path.cast());
         copy.map(PathBuf::from).ok_or(Error::GateClosed)

@@ -151,9 +151,12 @@ def plan_record_path(journal_path):
     return journal_path.with_suffix(journal_path.suffix + ".plan.json")
 
 
-def plan_record(plan, trial, fingerprint):
-    return canonical({"version": 1, "kind": "managedEvaluationPlan", "trialId": trial,
-                      "experimentId": plan["experimentId"], "definitionDigest": fingerprint})
+def plan_record(plan, trial, fingerprint, storage=None, path=None):
+    record = {"version": 1, "kind": "managedEvaluationPlan", "trialId": trial,
+                      "experimentId": plan["experimentId"], "definitionDigest": fingerprint}
+    if storage is not None:
+        record.update(version=2, rootId=storage.root_id, journal=path.name)
+    return canonical(record)
 
 
 _PENDING_OPERATIONS = (
@@ -179,6 +182,7 @@ class JournalSnapshot:
     requested_control: str | None
     pending_rows: tuple
     receipts: dict
+    storage: object = None
 
     def snapshot(self):
         return self.state
@@ -195,14 +199,31 @@ class JournalSnapshot:
 
 
 class Journal:
-    def __init__(self, path, *, readonly=False):
+    def __init__(self, path, *, readonly=False, storage=None):
         self.readonly = readonly
-        self.path = Path(path).absolute() if readonly else Path(path).resolve()
+        self.storage = storage
+        if storage is not None:
+            self.path = storage.journal(path)
+        else:
+            self.path = Path(path).absolute() if readonly else Path(path).resolve()
+
+    def _journal_version(self, version):
+        if (version == 3) != (self.storage is not None):
+            raise HarnessError("StorageRootMismatch" if self.storage else "StorageRootRequired")
+        self.managed = version in (2, 3)
 
     @classmethod
     @contextmanager
-    def create(cls, path, plan, trial=None, lineage=None, *, managed=False):
-        path = Path(path)
+    def create(cls, path, plan, trial=None, lineage=None, *, managed=False, storage=None):
+        from .file_pin import sqlite_sidecars
+
+        journal = cls(path, storage=storage)
+        path = journal.path if storage else Path(path)
+        if storage and any(os.path.lexists(item) for item in (
+                path.with_suffix(".sqlite.owner"), path.with_suffix(".sqlite.native"),
+                *sqlite_sidecars(path))):
+            raise HarnessError("TrialExists")
+        managed = managed or storage is not None
         trial = identifier(trial) if trial is not None else str(uuid.uuid4())
         record = plan_record_path(path)
         if os.path.lexists(record):
@@ -212,7 +233,6 @@ class Journal:
                 pass
         except FileExistsError:
             raise HarnessError("TrialExists") from None
-        journal = cls(path)
         try:
             with closing(sqlite3.connect(path)) as db, db:
                 db.executescript("""
@@ -231,13 +251,18 @@ class Journal:
                 snapshot = {"state": "Initialized", "phase": 0, "completedPhases": [],
                             "progress": 0, "revision": 0, "history": [], "anomalies": {},
                             "lineage": lineage, "artifacts": {}, "started": False}
-                db.execute("PRAGMA user_version=2" if managed else "PRAGMA user_version=1")
+                db.execute(f"PRAGMA user_version={3 if storage else 2 if managed else 1}")
                 db.execute("INSERT INTO run VALUES(1,?,?,?,?,NULL)",
                            (plan.encoded, plan.digest, trial, canonical(snapshot)))
                 if managed:
+                    encoded = plan_record(plan.value, trial, plan.digest, storage, path)
+                    if storage:
+                        db.execute("CREATE TABLE storage_binding (digest TEXT NOT NULL)")
+                        db.execute("INSERT INTO storage_binding VALUES(?)",
+                                   (hashlib.sha256(encoded).hexdigest(),))
                     try:
                         with record.open("xb") as stream:
-                            stream.write(plan_record(plan.value, trial, plan.digest))
+                            stream.write(encoded)
                             stream.flush()
                             os.fsync(stream.fileno())
                     except FileExistsError:
@@ -253,7 +278,7 @@ class Journal:
 
         self._path_pin = pins.enter_context(pin_file(self.path, share_write=True))
         version, _ = self._sqlite_header()
-        self.managed = version == 2
+        self._journal_version(version)
         self._inspected = (version, None)
         if self.managed:
             self._read_settled()
@@ -281,7 +306,7 @@ class Journal:
         elif command == "artifacts" or (command == "report" and state["state"] == "Completed"):
             rows = view.execute("SELECT label,id,response FROM operations")
             receipts = {label: (operation, response) for label, operation, response in rows}
-        return JournalSnapshot(self.trial, self.plan_digest, self.plan, state, control, pending, receipts)
+        return JournalSnapshot(self.trial, self.plan_digest, self.plan, state, control, pending, receipts, self.storage)
 
     def _read_settled(self, evaluate=None):
         from .file_pin import require_settled, sqlite_rollback_guard
@@ -294,7 +319,7 @@ class Journal:
                 with ExitStack() as driver:
                     with sqlite_rollback_guard(self._path_pin):
                         version, header = self._sqlite_header()
-                        if version != 2:
+                        if version != self._inspected[0]:
                             raise HarnessError("JournalChanged")
                         if header[18:20] != b"\x01\x01":
                             raise HarnessError("SourceJournalUnsettled")
@@ -326,7 +351,7 @@ class Journal:
         # integers in page 1. Reading the header cannot trigger recovery.
         version = int.from_bytes(header[60:64], "big")
         application = int.from_bytes(header[68:72], "big")
-        if application != 1296386098 or version not in (1, 2):
+        if application != 1296386098 or version not in (1, 2, 3):
             raise HarnessError("UnsupportedJournal")
         return version, header
 
@@ -337,6 +362,13 @@ class Journal:
             raise HarnessError("DefinitionDigestMismatch")
         self.plan = read_json(raw)
         identifier(self.trial)
+        if self.storage is not None:
+            expected = plan_record(self.plan, self.trial, self.plan_digest, self.storage, self.path)
+            if db.execute("SELECT digest FROM storage_binding").fetchall() != [
+                    (hashlib.sha256(expected).hexdigest(),)]:
+                raise HarnessError("StorageRootMismatch")
+            if self.plan.get("mode") != "fake":
+                raise HarnessError("StorageRootOfflineOnly")
 
     def __enter__(self):
         try:
@@ -344,7 +376,10 @@ class Journal:
                 from .file_pin import pin_file, readonly_database
                 self.read_pins = ExitStack()
                 stream = self.read_pins.enter_context(pin_file(self.path))
-                if stream.read(20)[18:20] != b"\x01\x01":
+                self._path_pin = stream
+                version, header = self._sqlite_header()
+                self._journal_version(version)
+                if header[18:20] != b"\x01\x01":
                     raise HarnessError("SourceJournalUnsettled")
                 self.db = self.read_pins.enter_context(readonly_database(self.path))
             else:
@@ -357,13 +392,19 @@ class Journal:
                         self._read_settled()
                         if inspected[1] != (self.trial, self.plan_digest):
                             raise HarnessError("JournalChanged")
+                if not inspected:
+                    from .file_pin import pin_file
+                    with pin_file(self.path, share_write=True) as stream:
+                        self._path_pin = stream
+                        version, _ = self._sqlite_header()
+                        self._journal_version(version)
                 self.db = sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True)
                 self.db.execute("PRAGMA synchronous=FULL")
             application = self.db.execute("PRAGMA application_id").fetchone()[0]
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
-            if application != 1296386098 or version not in (1, 2):
+            if application != 1296386098 or version not in (1, 2, 3):
                 raise HarnessError("UnsupportedJournal")
-            self.managed = version == 2
+            self._journal_version(version)
             self._read_plan(self.db)
             inspected = getattr(self, "_inspected", None)
             if inspected and (version != inspected[0] or inspected[1] not in
@@ -402,8 +443,8 @@ class Journal:
             raise HarnessError("ManagedPlanRequired") from None
         except OSError:
             raise HarnessError("ManagedPlanUnavailable") from None
-        if saved != plan_record(self.plan, self.trial, self.plan_digest):
-            raise HarnessError("ManagedPlanMismatch")
+        if saved != plan_record(self.plan, self.trial, self.plan_digest, self.storage, self.path):
+            raise HarnessError("StorageRootMismatch" if self.storage else "ManagedPlanMismatch")
 
     def snapshot(self):
         return read_json(self.db.execute("SELECT snapshot FROM run WHERE id=1").fetchone()[0])

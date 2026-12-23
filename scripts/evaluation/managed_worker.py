@@ -3,6 +3,7 @@
 import hashlib
 import os
 import re
+import subprocess
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -35,11 +36,12 @@ class Worker:
 
 
 @contextmanager
-def verified_worker(binary, record):
+def verified_worker(binary, record, *, explicit=False):
     # The operator supplies a maintainer-controlled record independently from
     # the candidate executable. A digest is an identity check, not a signature.
     check(record is not None, "WorkerRecordRequired")
     check(os.name == "nt", "UnsupportedPlatform")
+    check(binary is not None, "WorkerBinaryInvalid")
     path = Path(binary)
     check(path.is_absolute() and path.name.lower() == NAME, "WorkerBinaryInvalid")
     try:
@@ -50,6 +52,11 @@ def verified_worker(binary, record):
     expected = {"version": 1, "gitSha": BASE, "target": TARGET, "features": ["experiment-dev"],
                 "definitionContract": PRODUCT_CONTRACT, "productVersion": PRODUCT_VERSION,
                 "schema": SCHEMA}
+    if explicit:
+        check(isinstance(value, dict) and isinstance(value.get("gitSha"), str)
+              and re.fullmatch(r"[0-9a-f]{40}", value["gitSha"])
+              and type(value.get("storageRootContract")) is int, "WorkerRecordInvalid")
+        expected.update(version=2, gitSha=value["gitSha"], storageRootContract=1)
     check(isinstance(value, dict)
           and value == expected | {"binarySha256": value.get("binarySha256"),
                                    "compatibleBuild": value.get("compatibleBuild")}
@@ -63,4 +70,20 @@ def verified_worker(binary, record):
         except OSError:
             raise HarnessError("WorkerBinaryInvalid") from None
         check(fingerprint == value["binarySha256"], "WorkerBinaryDigestMismatch")
-        yield Worker(path, value["compatibleBuild"], value["productVersion"], value["schema"], stream)
+        worker = Worker(path, value["compatibleBuild"], value["productVersion"], value["schema"], stream)
+        if explicit:
+            check_storage_worker(worker)
+        yield worker
+
+
+def check_storage_worker(worker):
+    try:
+        result = subprocess.run([str(worker.launch_path()), "--storage-root-contract"],
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
+        expected = {"version": 1, "target": TARGET, "features": ["experiment-dev"],
+                    "definitionContract": PRODUCT_CONTRACT, "compatibleBuild": worker.build,
+                    "productVersion": worker.product_version, "schema": worker.schema}
+        check(result.returncode == 0 and len(result.stdout) <= 1024
+              and read_json(result.stdout) == expected, "WorkerStorageContractMismatch")
+    except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired):
+        raise HarnessError("WorkerStorageContractMismatch") from None

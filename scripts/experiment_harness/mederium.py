@@ -359,8 +359,9 @@ def local_app_data():
         ctypes.windll.ole32.CoTaskMemFree(path)
 
 
-def trial_root(experiment):
-    return local_app_data() / "dev.mederium.experiment" / "experiments" / identifier(experiment) / "trials"
+def trial_root(experiment, storage=None):
+    root = storage.path if storage is not None else local_app_data() / "dev.mederium.experiment"
+    return root / "experiments" / identifier(experiment) / "trials"
 
 
 # The build fingerprints below identify the archived producers whose output was
@@ -490,7 +491,7 @@ def check_resident_observation(plan, observed, contract, *, initial=False):
 
 def verify_collected(journal):
     experiment, trial = journal.plan["experimentId"], journal.trial
-    root = trial_root(experiment) / trial
+    root = trial_root(experiment, getattr(journal, "storage", None)) / trial
     snapshot = journal.snapshot()
     phases = journal.plan["phases"]
     first = (snapshot.get("lineage") or {}).get("phase", 0)
@@ -629,7 +630,8 @@ class Mederium:
             self._legacy_binary = Path(binary).resolve()
         check(self.binary.is_file() and self.binary.name.lower() == "mederium-experiment-dev.exe",
               "WorkerBinaryInvalid")
-        self.trials = trial_root(self.experiment)
+        self.storage = getattr(journal, "storage", None)
+        self.trials = trial_root(self.experiment, self.storage)
         self.root = self.trials / self.trial
         self.rev = 0
 
@@ -637,9 +639,22 @@ class Mederium:
     def binary(self):
         return self._worker.launch_path() if self._worker else self._legacy_binary
 
-    def __enter__(self):
+    def command(self):
         command = [str(self.binary), PRODUCT_CONTRACT, self.experiment, self.trial]
+        if self.storage:
+            command.extend(self.storage.worker_arguments(self.journal))
+        return command
+
+    def __enter__(self):
+        command = self.command()
         reopen = self.root.exists()
+        if self.storage:
+            snapshot = self.journal.snapshot()
+            if snapshot.get("nativeLaunchRecorded"):
+                check(reopen, "StorageTrialMissing")
+            else:
+                check(not os.path.lexists(self.root), "StorageTrialUnexpected")
+                self.journal.save(nativeLaunchRecorded=True)
         if reopen:
             command.append("--reopen")
         deadline = time.monotonic() + 3.0
@@ -678,6 +693,9 @@ class Mederium:
                    "preflightHttps", "budgetStatus"} <= set(hello["capabilities"]), "UnsupportedCapability")
         identifier(hello.get("ownerEpoch"))
         self.observation_contract = runtime_observation_contract(hello)
+        if self.storage:
+            check(hello.get("storageRootId") == self.storage.root_id
+                  and self.observation_contract["compatibleBuild"] == self._worker.build, "StorageRootMismatch")
         _, saved = observation_origin(self.journal, self.journal.snapshot()["lineage"])
         if saved is not None:
             self._check_observation_origin(saved)

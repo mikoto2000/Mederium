@@ -362,7 +362,7 @@ async fn reaches_500_and_600_without_starting_an_extra_native_cycle() {
     Arc::try_unwrap(store).ok().unwrap().close().await;
     drop(trial);
     let (artifact, digest) = last_checkpoint.unwrap();
-    let source = artifacts::restore_source(experiment, trial_id, artifact, Some(&digest))
+    let source = artifacts::restore_source(experiment, trial_id, artifact, Some(&digest), None)
         .await
         .unwrap();
     let mut fork = Trial::create(experiment, Uuid::new_v4()).unwrap();

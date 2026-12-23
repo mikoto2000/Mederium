@@ -519,8 +519,7 @@ impl Ledger {
         Ok(Self(pool, path.to_owned()))
     }
 
-    #[cfg(test)]
-    pub async fn close(&self) {
+    pub(crate) async fn close(&self) {
         self.0.close().await;
     }
 
