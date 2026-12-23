@@ -6,6 +6,7 @@ mod approval;
 mod artifacts;
 mod baseline_capture;
 mod capture;
+mod fork_contract;
 pub(crate) mod https;
 #[cfg(test)]
 mod integration_contracts;
@@ -1829,6 +1830,11 @@ impl Worker {
         {
             return Err("InvalidInput");
         }
+        let scoped = match (&self.trial.scope, &self.trial.frozen) {
+            (Some(scope), Some(frozen)) => Some(frozen.fork(scope, &params)?),
+            (None, None) => None,
+            _ => return Err("ForkLineageMismatch"),
+        };
         let fingerprint = format!(
             "{:x}",
             Sha256::digest(
@@ -1862,7 +1868,7 @@ impl Worker {
             params.source_trial_id,
             params.checkpoint_id,
             params.manifest_digest.as_deref(),
-            self.trial.scope.as_ref(),
+            scoped,
         )
         .await
         .map_err(|_| "IncompatibleSnapshot")?;
@@ -2290,7 +2296,7 @@ async fn run_args(mut args: impl ExactSizeIterator<Item = std::ffi::OsString>) -
         println!(
             "{}",
             json!({
-                "version": 2, "target": "x86_64-pc-windows-msvc", "features": ["experiment-dev"],
+                "version": 3, "target": "x86_64-pc-windows-msvc", "features": ["experiment-dev"],
                 "definitionContract": PRODUCT_CONTRACT, "compatibleBuild": artifacts::BUILD,
                 "productVersion": env!("CARGO_PKG_VERSION"), "schema": crate::resource_ledger::SCHEMAS.len(),
             })

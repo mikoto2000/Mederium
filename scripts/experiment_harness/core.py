@@ -151,11 +151,13 @@ def plan_record_path(journal_path):
     return journal_path.with_suffix(journal_path.suffix + ".plan.json")
 
 
-def plan_record(plan, trial, fingerprint, storage=None, path=None):
+def plan_record(plan, trial, fingerprint, storage=None, path=None, *, lineage=None):
     record = {"version": 1, "kind": "managedEvaluationPlan", "trialId": trial,
                       "experimentId": plan["experimentId"], "definitionDigest": fingerprint}
     if storage is not None:
         record.update(version=2, rootId=storage.root_id, journal=path.name)
+        if lineage is not None:
+            record["lineageDigest"] = digest(lineage)
     return canonical(record)
 
 
@@ -202,6 +204,7 @@ class Journal:
     def __init__(self, path, *, readonly=False, storage=None):
         self.readonly = readonly
         self.storage = storage
+        self.lineage = None
         if storage is not None:
             self.path = storage.journal(path)
         else:
@@ -255,7 +258,7 @@ class Journal:
                 db.execute("INSERT INTO run VALUES(1,?,?,?,?,NULL)",
                            (plan.encoded, plan.digest, trial, canonical(snapshot)))
                 if managed:
-                    encoded = plan_record(plan.value, trial, plan.digest, storage, path)
+                    encoded = plan_record(plan.value, trial, plan.digest, storage, path, lineage=lineage)
                     if storage:
                         db.execute("CREATE TABLE storage_binding (digest TEXT NOT NULL)")
                         db.execute("INSERT INTO storage_binding VALUES(?)",
@@ -363,7 +366,13 @@ class Journal:
         self.plan = read_json(raw)
         identifier(self.trial)
         if self.storage is not None:
-            expected = plan_record(self.plan, self.trial, self.plan_digest, self.storage, self.path)
+            raw_snapshot, = db.execute("SELECT snapshot FROM run WHERE id=1").fetchone()
+            snapshot = read_json(raw_snapshot)
+            if not isinstance(snapshot, dict) or "lineage" not in snapshot:
+                raise HarnessError("StorageRootMismatch")
+            self.lineage = snapshot["lineage"]
+            expected = plan_record(self.plan, self.trial, self.plan_digest, self.storage, self.path,
+                                   lineage=self.lineage)
             if db.execute("SELECT digest FROM storage_binding").fetchall() != [
                     (hashlib.sha256(expected).hexdigest(),)]:
                 raise HarnessError("StorageRootMismatch")
@@ -443,7 +452,8 @@ class Journal:
             raise HarnessError("ManagedPlanRequired") from None
         except OSError:
             raise HarnessError("ManagedPlanUnavailable") from None
-        if saved != plan_record(self.plan, self.trial, self.plan_digest, self.storage, self.path):
+        if saved != plan_record(self.plan, self.trial, self.plan_digest, self.storage, self.path,
+                                lineage=self.lineage):
             raise HarnessError("StorageRootMismatch" if self.storage else "ManagedPlanMismatch")
 
     def snapshot(self):

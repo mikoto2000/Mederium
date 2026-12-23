@@ -117,7 +117,7 @@ pub(super) async fn verify_admission(path: &Path, root: Uuid) -> Result<File, Er
     Ok(pin)
 }
 
-async fn immutable(path: &Path) -> Result<SqliteConnection, Error> {
+pub(super) async fn immutable(path: &Path) -> Result<SqliteConnection, Error> {
     // Read only the durable binding in the main file. SQLite must not
     // open a recovery journal or create a WAL index during this check.
     SqliteConnection::connect_with(

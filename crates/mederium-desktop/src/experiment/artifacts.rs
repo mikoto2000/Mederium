@@ -874,6 +874,7 @@ pub(super) async fn checkpoint(
 pub(super) struct RestoreSource {
     _trial: Trial,
     _root: File,
+    _source_pins: Vec<File>,
     checkpoint: VerifiedCheckpoint,
 }
 
@@ -897,31 +898,40 @@ pub(super) async fn restore_source(
     source: Uuid,
     artifact: Uuid,
     digest: Option<&str>,
-    scope: Option<&super::storage_root::Scope>,
+    scoped: Option<super::fork_contract::ScopedFork<'_>>,
 ) -> Result<RestoreSource, Error> {
-    let mut trial = match scope {
-        Some(scope) => scope.claim_source(experiment, source)?,
-        None => Trial::claim(experiment, source, true)?,
+    let (mut trial, mut source_pins) = match &scoped {
+        Some(fork) => fork.scope.claim_source(experiment, fork).await?,
+        None => (Trial::claim(experiment, source, true)?, Vec::new()),
     };
     let (root, root_pin) = trial.artifact_root("checkpoints", false)?;
     let checkpoint = verified_checkpoint(&root, experiment, source, artifact).await?;
-    if let Some(binding) = trial.binding.clone() {
+    if let Some(fork) = scoped {
+        let binding = trial.binding.clone().ok_or(Error::GateClosed)?;
         let origin = trial.existing_database()?.join("generation-2/mederium.db");
+        source_pins.push(open_artifact(&origin)?);
+        super::storage_root::require_settled(&origin)?;
         let _origin_pin = binding.verify(&origin).await?;
+        fork.verify_origin(
+            &origin,
+            checkpoint.receipt(),
+            &checkpoint.manifest.plan_digest,
+        )
+        .await?;
         let snapshot = root.join(artifact.to_string()).join("state.sqlite");
         let _snapshot_pin = binding.verify(&snapshot).await?;
         use sqlx::sqlite::SqliteConnectOptions;
         let pool = sqlx::SqlitePool::connect_with(
             SqliteConnectOptions::new()
-                .filename(root.join(artifact.to_string()).join("state.sqlite"))
+                .filename(snapshot)
                 .read_only(true)
                 .immutable(true),
         )
         .await
         .map_err(storage)?;
-        let offline = super::require_offline_trial(&pool).await;
+        let proof = fork.verify_snapshot(&pool).await;
         pool.close().await;
-        offline?;
+        proof?;
     }
     if digest.is_some_and(|expected| expected != checkpoint.digest) {
         return Err(Error::Conflict);
@@ -929,6 +939,7 @@ pub(super) async fn restore_source(
     Ok(RestoreSource {
         _trial: trial,
         _root: root_pin,
+        _source_pins: source_pins,
         checkpoint,
     })
 }

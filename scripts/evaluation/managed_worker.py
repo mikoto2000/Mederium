@@ -19,7 +19,7 @@ TARGET = "x86_64-pc-windows-msvc"
 NAME = "mederium-experiment-dev.exe"
 PRODUCT_VERSION = "0.1.0"
 SCHEMA = 52
-STORAGE_CONTRACT = 2
+STORAGE_CONTRACT = 3
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 
 

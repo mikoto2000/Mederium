@@ -113,6 +113,123 @@ class NativeStorageRootTests(unittest.TestCase):
         self.assertEqual(pipe.receive()["status"], "completed")
         self.assertEqual(pipe.child.wait(timeout=10), 0)
 
+    def fork_journal(self, root, filename, plan, lineage):
+        path = root / "journals" / filename
+        with ExitStack() as pins:
+            storage = StorageRoot.open(root, pins)
+            with Journal.create(path, validate(plan), lineage=lineage, storage=storage) as child:
+                if lineage:
+                    child.save(state="Paused", phase=lineage["phase"],
+                               progress=lineage["checkpoint"]["completedTurns"])
+                return path, child.trial
+
+    def test_native_scoped_restore_checks_lineage_and_source_before_creating_db(self):
+        root = self.base / "fork"
+        parent, init = self.init(root)
+        paused = self.cli("start", parent, "--through-phase", 1, *self.worker_args(root))
+        lineage = {"sourceTrialId": init["trialId"], "sourceDefinitionDigest": init["definitionDigest"],
+                   "checkpoint": paused["artifacts"]["0"]["checkpoint"], "phase": 1}
+        checkpoint = lineage["checkpoint"]
+        approved = {"sourceTrialId": init["trialId"], "checkpointId": checkpoint["artifactId"],
+                    "manifestDigest": checkpoint["digest"]}
+        another = copy.deepcopy(self.plan)
+        another["setup"]["definitions"]["world"]["name"] = "Different synthetic world"
+        another["setup"]["definitionsDigest"] = digest(another["setup"]["definitions"])
+        collecting = copy.deepcopy(self.plan)
+        collecting["phases"][0]["options"]["capture"] = {
+            "public": True, "memory": False, "estimatedRows": 16,
+            "approvalRef": self.plan["setup"]["approvalRef"],
+        }
+
+        def refuses(name, plan, frozen, params, error):
+            path, trial = self.fork_journal(root, name + ".sqlite", plan, frozen)
+            with Pipe(self.native(root, path, trial)) as worker:
+                worker.send(self.request(trial, "restore", params, revision=0))
+                self.assertEqual(worker.receive()["error"]["code"], error)
+                self.shutdown(worker, trial)
+            self.assertFalse((self.trial_path(root, trial) / "generation-2").exists())
+
+        refuses("fresh", self.plan, None, approved, "ForkLineageMismatch")
+        refuses("no-digest", self.plan, lineage,
+                {key: value for key, value in approved.items() if key != "manifestDigest"},
+                "ForkLineageMismatch")
+        refuses("different-checkpoint", self.plan, lineage, approved | {"checkpointId": str(uuid.uuid4())},
+                "ForkLineageMismatch")
+        refuses("different-source", self.plan, lineage, approved | {"sourceTrialId": str(uuid.uuid4())},
+                "ForkLineageMismatch")
+        refuses("different-phase", self.plan, lineage | {"phase": 2}, approved, "IncompatibleSnapshot")
+        refuses("source-plan", self.plan, lineage | {"sourceDefinitionDigest": "a" * 64},
+                approved, "IncompatibleSnapshot")
+        refuses("child-plan", another, lineage, approved, "IncompatibleSnapshot")
+        refuses("collecting", collecting, lineage, approved, "IncompatibleSnapshot")
+
+        source_db = self.trial_path(root, init["trialId"]) / "generation-2" / "mederium.db"
+        saved = source_db.read_bytes()
+        with closing(sqlite3.connect(source_db)) as db, db:
+            db.execute("UPDATE experiment_checkpoints SET receipt='null' WHERE operation_id=?",
+                       (checkpoint["artifactId"],))
+        try:
+            refuses("unsettled-native-receipt", self.plan, lineage, approved, "IncompatibleSnapshot")
+        finally:
+            source_db.write_bytes(saved)
+
+        saved = parent.read_bytes()
+        with closing(sqlite3.connect(parent)) as db, db:
+            db.execute("UPDATE operations SET status='pending' WHERE id=?", (checkpoint["artifactId"],))
+        try:
+            refuses("unsettled-source-journal", self.plan, lineage, approved, "IncompatibleSnapshot")
+        finally:
+            parent.write_bytes(saved)
+
+        path, child = self.fork_journal(root, "changed-lineage.sqlite", self.plan, lineage)
+        with closing(sqlite3.connect(path)) as db, db:
+            raw = db.execute("SELECT snapshot FROM run WHERE id=1").fetchone()[0]
+            snapshot = json.loads(raw)
+            snapshot["lineage"]["phase"] = 2
+            db.execute("UPDATE run SET snapshot=? WHERE id=1", (canonical(snapshot),))
+        self.assertEqual(self.cli("status", path, "--storage-root", root, code=3)["error"],
+                         "StorageRootMismatch")
+        native = subprocess.run(self.native(root, path, child), input=b"", capture_output=True, timeout=10)
+        self.assertEqual((native.returncode, native.stderr.strip()), (1, b"StorageRootMismatch"))
+        self.assertFalse(self.trial_path(root, child).exists())
+
+        path, child = self.fork_journal(root, "approved.sqlite", self.plan, lineage)
+        with Pipe(self.native(root, path, child)) as worker:
+            init_params = self.plan["setup"] | {"settingsVersion": 1}
+            worker.send(self.request(child, "initialize", init_params, revision=0))
+            self.assertEqual(worker.receive()["error"]["code"], "ForkLineageMismatch")
+            restore = self.request(child, "restore", approved, revision=0)
+            worker.send(restore)
+            restored = worker.receive()
+            self.assertEqual(restored["status"], "completed")
+            self.assertEqual(restored["result"]["completedTurns"], 1)
+            self.shutdown(worker, child)
+        with Pipe(self.native(root, path, child, reopen=True)) as worker:
+            worker.send(restore)
+            self.assertEqual(worker.receive()["result"], restored["result"])
+            self.shutdown(worker, child)
+        self.assertEqual(parent.read_bytes(), saved)
+
+    def test_native_scoped_restore_refuses_a_capture_source(self):
+        root = self.base / "capturing"
+        self.plan["phases"][0]["options"]["capture"] = {
+            "public": True, "memory": False, "estimatedRows": 16,
+            "approvalRef": self.plan["setup"]["approvalRef"],
+        }
+        parent, init = self.init(root)
+        paused = self.cli("start", parent, "--through-phase", 1, *self.worker_args(root))
+        receipt = paused["artifacts"]["0"]["checkpoint"]
+        lineage = {"sourceTrialId": init["trialId"], "sourceDefinitionDigest": init["definitionDigest"],
+                   "checkpoint": receipt, "phase": 1}
+        path, child = self.fork_journal(root, "child.sqlite", self.plan, lineage)
+        with Pipe(self.native(root, path, child)) as worker:
+            worker.send(self.request(child, "restore", {"sourceTrialId": init["trialId"],
+                                                        "checkpointId": receipt["artifactId"],
+                                                        "manifestDigest": receipt["digest"]}, revision=0))
+            self.assertEqual(worker.receive()["error"]["code"], "IncompatibleSnapshot")
+            self.shutdown(worker, child)
+        self.assertFalse((self.trial_path(root, child) / "generation-2").exists())
+
     def test_independent_approval_refuses_before_root_creation(self):
         root = self.base / "approval"
         self.definition.write_bytes(canonical(self.plan))
@@ -279,6 +396,9 @@ class NativeStorageRootTests(unittest.TestCase):
         child = left / "journals" / "child.sqlite"
         fork = self.cli("fork", journal, child, "--phase", 1, *self.worker_args(left))
         self.assertEqual(fork["lineage"]["sourceTrialId"], initial["trialId"])
+        child_record = json.loads(child.with_suffix(".sqlite.plan.json").read_bytes())
+        self.assertEqual(child_record["lineageDigest"], digest(fork["lineage"]))
+
         self.assertNotEqual(fork["trialId"], initial["trialId"])
         self.assertEqual(self.cli("resume", child, *self.worker_args(left))["progress"], 2)
         outside = right / "journals" / "child.sqlite"

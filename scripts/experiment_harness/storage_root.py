@@ -135,6 +135,7 @@ class StorageRoot:
     def worker_arguments(self, journal):
         from .core import plan_record
 
-        record = plan_record(journal.plan, journal.trial, journal.plan_digest, self, journal.path)
+        record = plan_record(journal.plan, journal.trial, journal.plan_digest, self, journal.path,
+                             lineage=journal.lineage)
         return ["--storage-root", str(self.path), journal.path.name,
                 hashlib.sha256(record).hexdigest()]
