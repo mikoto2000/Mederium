@@ -2,8 +2,10 @@
 import hashlib
 import os
 import re
+import sqlite3
 import stat
 import subprocess
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -87,15 +89,27 @@ class StorageRoot:
             marker = path / ROOT_RECORD
             plain_existing(marker, required=True)
             record = read_json(pins.enter_context(pin_file(marker)).read(4097))
-            if (not isinstance(record, dict) or record != {"version": 1, "rootId": record["rootId"], "path": str(path),
+            if (not isinstance(record, dict) or record != {"version": 2, "rootId": record["rootId"], "path": str(path),
                            "directoryId": directory_identity(directory)}
                     or type(record["version"]) is not int):
                 raise HarnessError("StorageRootMismatch")
             for namespace in NAMESPACES:
                 pins.enter_context(pin_directory(path / namespace))
-            for name in ("budget-v1.sqlite", "budget-v1.initialized"):
-                plain_existing(path / "admission" / name, required=True)
-            return cls(path, identifier(record["rootId"]))
+            root_id = identifier(record["rootId"])
+            directory = path / "admission"
+            ledger = directory / "budget-v1.sqlite"
+            for required in (ledger, directory / "budget-v1.initialized"):
+                plain_existing(required, required=True)
+            pins.enter_context(pin_file(ledger, share_write=True))
+            try:
+                with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+                    db.execute("PRAGMA trusted_schema=OFF")
+                    saved = db.execute("SELECT version,root_id FROM experiment_admission_storage").fetchall()
+            except sqlite3.Error:
+                raise HarnessError("StorageAdmissionMismatch") from None
+            if saved != [(1, root_id)]:
+                raise HarnessError("StorageAdmissionMismatch")
+            return cls(path, root_id)
         except (OSError, ValueError, TypeError, KeyError, RecursionError):
             raise HarnessError("StorageRootUnavailable") from None
 

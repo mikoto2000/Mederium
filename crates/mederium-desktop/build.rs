@@ -200,7 +200,10 @@ fn experiment_build_id() {
         })
         .collect();
     features.sort_unstable();
-    println!("cargo:rustc-env=MEDERIUM_EXPERIMENT_FEATURES={}", features.join(","));
+    println!(
+        "cargo:rustc-env=MEDERIUM_EXPERIMENT_FEATURES={}",
+        features.join(",")
+    );
 
     println!(
         "cargo:rustc-env=MEDERIUM_EXPERIMENT_BUILD={:x}",

@@ -664,6 +664,9 @@ class Mederium:
                 return self._open_worker(command)
             except HarnessError as error:
                 self.stack.close()
+                startup_code = getattr(getattr(self, "pipe", None), "startup_code", None)
+                if self.storage and startup_code and startup_code != "IdConflict":
+                    raise HarnessError(startup_code) from None
                 owner_still_draining = (reopen and error.code == "TransportClosed"
                                         and self.pipe.startup_code == "IdConflict")
                 if not owner_still_draining:
@@ -678,7 +681,7 @@ class Mederium:
                 raise
 
     def _open_worker(self, command):
-        self.pipe = self.stack.enter_context(Pipe(command))
+        self.pipe = self.stack.enter_context(Pipe(command, scoped=True) if self.storage else Pipe(command))
         hello = self.ask("hello", {})["result"]
         check(hello.get("protocolVersion") == 1 and hello.get("realApi") is False
               and hello.get("progressUnits") == ["completed_turn"]

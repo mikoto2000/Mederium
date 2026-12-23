@@ -899,18 +899,26 @@ pub(super) async fn restore_source(
     digest: Option<&str>,
     scope: Option<&super::storage_root::Scope>,
 ) -> Result<RestoreSource, Error> {
-    let trial = match scope {
+    let mut trial = match scope {
         Some(scope) => scope.claim_source(experiment, source)?,
         None => Trial::claim(experiment, source, true)?,
     };
     let (root, root_pin) = trial.artifact_root("checkpoints", false)?;
     let checkpoint = verified_checkpoint(&root, experiment, source, artifact).await?;
-    if scope.is_some() {
+    if let Some(binding) = trial.binding.clone() {
+        let origin = trial.existing_database()?.join("generation-2/mederium.db");
+        let _origin_pin = binding.verify(&origin).await?;
+        let snapshot = root.join(artifact.to_string()).join("state.sqlite");
+        let _snapshot_pin = binding.verify(&snapshot).await?;
         use sqlx::sqlite::SqliteConnectOptions;
         let pool = sqlx::SqlitePool::connect_with(
-            SqliteConnectOptions::new().filename(root.join(artifact.to_string()).join("state.sqlite"))
-                .read_only(true).immutable(true),
-        ).await.map_err(storage)?;
+            SqliteConnectOptions::new()
+                .filename(root.join(artifact.to_string()).join("state.sqlite"))
+                .read_only(true)
+                .immutable(true),
+        )
+        .await
+        .map_err(storage)?;
         let offline = super::require_offline_trial(&pool).await;
         pool.close().await;
         offline?;

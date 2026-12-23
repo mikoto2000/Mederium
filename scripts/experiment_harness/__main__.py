@@ -30,8 +30,9 @@ def load_plan(path):
     return plan, estimates
 
 
-def worker_argument(command):
-    command.add_argument("--worker", required=True, type=Path)
+def worker_argument(command, *, required=True):
+    command.add_argument("--worker", required=required, type=Path)
+    command.add_argument("--worker-approval", type=Path)
     command.add_argument("--worker-record", type=Path, default=os.environ.get("MEDERIUM_WORKER_RECORD"))
 
 
@@ -42,8 +43,7 @@ def parse_args(argv):
     init = commands.add_parser("init")
     init.add_argument("definition", type=Path)
     init.add_argument("journal", type=Path)
-    init.add_argument("--worker", type=Path)
-    init.add_argument("--worker-record", type=Path, default=os.environ.get("MEDERIUM_WORKER_RECORD"))
+    worker_argument(init, required=False)
     init.add_argument("--managed", action="store_true", default=bool(os.environ.get("MEDERIUM_WORKER_RECORD")))
     for command in ("start", "resume", "status", "pause", "stop", "artifacts", "events", "report", "fork"):
         subcommand = commands.add_parser(command)
@@ -130,6 +130,9 @@ def execute(args, *, managed=False):
     command = args.command
     root = getattr(args, "storage_root", None)
     path = root_argument(root) if root is not None else None
+    approval = getattr(args, "worker_approval", None)
+    if path is not None and approval is not None and approval.resolve().is_relative_to(path):
+        raise HarnessError("WorkerApprovalInvalid")
     if path is not None and command in (
             "prepare", "https-configuration", "approve-route", "credential-set", "credential-revoke",
             "approval-preview", "authorize-https", "preflight", "connection-test"):
@@ -144,7 +147,7 @@ def execute(args, *, managed=False):
                 if plan.value["mode"] != "fake":
                     raise HarnessError("StorageRootOfflineOnly")
                 scoped_file(path / "journals", args.journal, journal=True)
-                verified = resources.enter_context(verified_worker(args.worker, args.worker_record, explicit=True))
+                verified = resources.enter_context(verified_worker(args.worker, args.worker_record, explicit=True, approval=approval))
                 StorageRoot.prepare(path, verified)
                 storage = StorageRoot.open(path, resources)
             with Journal.create(args.journal, plan, managed=managed or args.managed, storage=storage) as journal:
@@ -163,7 +166,8 @@ def execute(args, *, managed=False):
                 args.outbox = storage.outbox(args.outbox, resources)
         if command == "fork":
             source = resources.enter_context(Journal(args.journal, readonly=True, storage=storage))
-            verified = resources.enter_context(verified_worker(worker, record, explicit=bool(storage)))
+            verified = resources.enter_context(verified_worker(worker, record, explicit=True, approval=approval)
+                         if storage else verified_worker(worker, record))
             candidate = load_plan(args.definition)[0] if args.definition else None
             plan, lineage = preflight(source, candidate, args.phase, verified, resources)
             check_worker_contract(verified.launch_path())
@@ -191,7 +195,8 @@ def execute(args, *, managed=False):
         if worker is not None:
             if journal.managed:
                 validate_mederium(validate(journal.plan).value)
-                verified = resources.enter_context(verified_worker(worker, record, explicit=bool(storage)))
+                verified = resources.enter_context(verified_worker(worker, record, explicit=True, approval=approval)
+                         if storage else verified_worker(worker, record))
                 args = argparse.Namespace(**(vars(args) | {"worker": verified}))
                 worker = verified.launch_path()
             check_worker_contract(worker)

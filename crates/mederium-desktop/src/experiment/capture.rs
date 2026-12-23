@@ -46,6 +46,23 @@ pub(super) async fn page(
         (None, Some(job)) if !job.is_nil() => json!({"kind":"memory","jobId":job}),
         _ => return Err(Error::InvalidInput),
     };
+    if let Some(frozen) = &trial.frozen {
+        let completed: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM simulation_turns WHERE outcome IN ('spoken','silent')",
+        )
+        .fetch_one(&store.resources().pool)
+        .await
+        .map_err(|_| Error::Storage)?;
+        if !frozen.permits_capture(
+            completed,
+            request.approval_ref,
+            request.baseline_boundary,
+            request.completed_turns,
+            request.memory_job_id.is_some(),
+        ) {
+            return Err(Error::GateClosed);
+        }
+    }
     let baseline = super::baseline_capture::authorize(
         &store.resources().pool,
         request.approval_ref,

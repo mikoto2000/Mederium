@@ -1,7 +1,11 @@
 //! Storage contract for canonical Windows offline evaluations.
-use super::isolation::{self, artifact_directory, open_artifact, Trial};
+use super::{
+    isolation::{self, artifact_directory, open_artifact, Trial},
+    storage_binding::{self, TrialBinding},
+};
 use mederium_domain::Error;
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteConnection},
@@ -68,7 +72,8 @@ pub(super) struct BoundPlan {
     pub(super) scope: Scope,
     bytes: Vec<u8>,
     launch_record: PathBuf,
-    definitions_digest: String,
+    binding: TrialBinding,
+    frozen: FrozenFake,
     _pins: Vec<File>,
 }
 
@@ -105,28 +110,40 @@ fn canonical_dos(path: &Path) -> Result<PathBuf, Error> {
     Ok(PathBuf::from(normalized))
 }
 
-fn overlaps_protected(path: &Path, base: &Path) -> bool {
+const PROTECTED_APPS: [&str; 5] = [
+    isolation::ROOT,
+    "dev.mederium.desktop",
+    "dev.mederium.development",
+    "dev.mederium.simulation",
+    "dev.mederium.memory-inspector",
+];
+
+fn overlaps(path: &Path, protected: &Path) -> bool {
     let folded = |path: &Path| PathBuf::from(path.to_string_lossy().to_uppercase());
     let path = folded(path);
-    [
-        isolation::ROOT,
-        "dev.mederium.desktop",
-        "dev.mederium.development",
-        "dev.mederium.simulation",
-        "dev.mederium.memory-inspector",
-    ]
-    .iter()
-    .any(|app| {
-        let protected = folded(&base.join(app));
-        path.starts_with(&protected) || protected.starts_with(&path)
-    })
+    let protected = folded(protected);
+    path.starts_with(&protected) || protected.starts_with(&path)
+}
+
+fn check_protected_at(path: &Path, base: &Path) -> Result<(), Error> {
+    for app in PROTECTED_APPS {
+        let protected = base.join(app);
+        if overlaps(path, &protected) {
+            return Err(Error::GateClosed);
+        }
+        match fs::symlink_metadata(&protected) {
+            Ok(_) if overlaps(path, &canonical_dos(&protected)?) => return Err(Error::GateClosed),
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(_) => return Err(Error::GateClosed),
+        }
+    }
+    Ok(())
 }
 
 fn check_protected(path: &Path) -> Result<(), Error> {
     for base in [isolation::local_app_data()?, isolation::roaming_app_data()?] {
-        if overlaps_protected(path, &canonical_dos(&base)?) {
-            return Err(Error::GateClosed);
-        }
+        check_protected_at(path, &canonical_dos(&base)?)?;
     }
     Ok(())
 }
@@ -205,7 +222,7 @@ pub(super) async fn prepare(path: &Path) -> Result<(), Error> {
         return Err(Error::GateClosed);
     }
     match fs::symlink_metadata(path.join(ROOT_RECORD)) {
-        Ok(_) => return PinnedRoot::open(path).map(|_| ()),
+        Ok(_) => return PinnedRoot::open(path).await.map(|_| ()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(_) => return Err(Error::Storage),
     }
@@ -218,7 +235,7 @@ pub(super) async fn prepare(path: &Path) -> Result<(), Error> {
     }
     let root = pins.last().ok_or(Error::InvariantViolation)?;
     let record = RootRecord {
-        version: 1,
+        version: 2,
         root_id: Uuid::new_v4(),
         path: path.to_owned(),
         directory_id: directory_id(root)?,
@@ -227,7 +244,7 @@ pub(super) async fn prepare(path: &Path) -> Result<(), Error> {
         pins.push(artifact_directory(&path.join(namespace), true)?);
     }
     let ledger_path = path.join("admission").join("budget-v1.sqlite");
-    let ledger = super::admission::Ledger::create_empty(&ledger_path)
+    let ledger = super::admission::Ledger::create_scoped(&ledger_path, record.root_id)
         .await
         .map_err(|_| Error::Storage)?;
     ledger.close().await;
@@ -237,7 +254,7 @@ pub(super) async fn prepare(path: &Path) -> Result<(), Error> {
 }
 
 impl PinnedRoot {
-    fn open(path: &Path) -> Result<Self, Error> {
+    async fn open(path: &Path) -> Result<Self, Error> {
         let _parents = root_parent(path)?;
         let mut pins = isolation::pin_fixed_path(path)?;
         if canonical_dos(path)?.as_os_str() != path.as_os_str() {
@@ -247,7 +264,7 @@ impl PinnedRoot {
         let record: RootRecord =
             serde_json::from_slice(&read_small(&marker)?).map_err(|_| Error::GateClosed)?;
         let root = pins.last().ok_or(Error::InvariantViolation)?;
-        if record.version != 1
+        if record.version != 2
             || record.root_id.is_nil()
             || record.path.as_os_str() != path.as_os_str()
             || record.directory_id != directory_id(root)?
@@ -258,7 +275,12 @@ impl PinnedRoot {
         for namespace in NAMESPACES {
             pins.push(artifact_directory(&path.join(namespace), false)?);
         }
-        isolation::verify_scoped_admission(&path.join("admission"))?;
+        let admission = path.join("admission");
+        isolation::verify_scoped_admission(&admission)?;
+        pins.push(
+            storage_binding::verify_admission(&admission.join("budget-v1.sqlite"), record.root_id)
+                .await?,
+        );
         Ok(Self {
             scope: Scope {
                 path: path.to_owned(),
@@ -305,7 +327,7 @@ impl BoundPlan {
         if !valid_journal(journal) || !valid_digest(digest) {
             return Err(Error::InvalidInput);
         }
-        let PinnedRoot { scope, mut pins } = PinnedRoot::open(path)?;
+        let PinnedRoot { scope, mut pins } = PinnedRoot::open(path).await?;
         let directory = scope.path.join("journals");
         let record = open_artifact(&directory.join(format!("{journal}.plan.json")))?;
         let bytes = read_small(&record)?;
@@ -323,7 +345,7 @@ impl BoundPlan {
         }
         let launch_record = directory.join(format!("{journal}.native"));
         let journal_path = directory.join(journal);
-        let mut journal = isolation::pin_journal(&journal_path)?;
+        let mut journal = isolation::pin_database(&journal_path)?;
         let mut header = [0; 100];
         journal
             .read_exact(&mut header)
@@ -365,16 +387,20 @@ impl BoundPlan {
         {
             return Err(Error::GateClosed);
         }
-        let definitions_digest = frozen["setup"]["definitionsDigest"]
-            .as_str()
-            .filter(|digest| valid_digest(digest))
-            .ok_or(Error::GateClosed)?;
+        let frozen = FrozenFake::read(frozen)?;
+        let binding = TrialBinding {
+            root_id: scope.id,
+            experiment_id: experiment,
+            trial_id: trial,
+            plan_digest: frozen_digest,
+        };
         pins.extend([record, journal]);
         Ok(Self {
             scope,
             bytes,
             launch_record,
-            definitions_digest: definitions_digest.to_owned(),
+            binding,
+            frozen,
             _pins: pins,
         })
     }
@@ -393,13 +419,18 @@ impl BoundPlan {
             write_new(&self.launch_record, &self.bytes)?;
         }
         let mut owner = Trial::claim_scoped(experiment, trial, reopen, &self.scope)?;
-        owner.expected_definitions_digest = Some(self.definitions_digest.clone());
+        owner.binding = Some(self.binding.clone());
+        owner.frozen = Some(self.frozen.clone());
         if reopen {
             self.verify_trial(&owner.binding_path())?;
         } else {
             write_new(&owner.binding_path(), &self.bytes)?;
         }
         Ok(owner)
+    }
+
+    pub(super) async fn verify_database(&self, path: &Path) -> Result<File, Error> {
+        self.binding.verify(path).await
     }
 
     pub(super) fn verify_launch(&self) -> Result<(), Error> {
@@ -416,7 +447,7 @@ impl BoundPlan {
 
 impl Scope {
     pub(super) fn claim_source(&self, experiment: Uuid, source: Uuid) -> Result<Trial, Error> {
-        let trial = Trial::claim_scoped(experiment, source, true, self)?;
+        let mut trial = Trial::claim_scoped(experiment, source, true, self)?;
         let bytes = read_small(&open_artifact(&trial.binding_path())?)?;
         let plan: PlanRecord = serde_json::from_slice(&bytes).map_err(|_| Error::GateClosed)?;
         if plan.version != 2
@@ -424,10 +455,184 @@ impl Scope {
             || plan.root_id != self.id
             || plan.trial_id != source
             || plan.experiment_id != experiment
+            || !valid_digest(&plan.definition_digest)
         {
             return Err(Error::GateClosed);
         }
+        trial.binding = Some(TrialBinding {
+            root_id: self.id,
+            experiment_id: experiment,
+            trial_id: source,
+            plan_digest: plan.definition_digest,
+        });
         Ok(trial)
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct FrozenFake {
+    initialize: Value,
+    capture: Vec<Value>,
+    phases: Vec<Value>,
+    baseline: bool,
+}
+
+impl FrozenFake {
+    fn read(plan: Value) -> Result<Self, Error> {
+        let mut settings = plan["setup"]
+            .as_object()
+            .cloned()
+            .ok_or(Error::GateClosed)?;
+        if !settings
+            .get("definitionsDigest")
+            .and_then(Value::as_str)
+            .is_some_and(valid_digest)
+        {
+            return Err(Error::GateClosed);
+        }
+        let baseline = match settings.remove("baselineEvidence") {
+            None => false,
+            Some(value) if value == 1 => true,
+            _ => return Err(Error::GateClosed),
+        };
+        settings.insert("settingsVersion".into(), json!(1));
+        let mut prior = 0;
+        let mut capture = Vec::new();
+        let phases = plan["phases"]
+            .as_array()
+            .cloned()
+            .ok_or(Error::GateClosed)?;
+        for phase in &phases {
+            let Some(policy) = phase["options"].get("capture") else {
+                continue;
+            };
+            let target = phase["target"]
+                .as_i64()
+                .filter(|target| *target > prior)
+                .ok_or(Error::GateClosed)?;
+            let public = policy["public"].as_bool().ok_or(Error::GateClosed)?;
+            let memory = policy["memory"].as_bool().ok_or(Error::GateClosed)?;
+            let approval = policy["approvalRef"].as_str().ok_or(Error::GateClosed)?;
+            if (!public && !memory) || Uuid::parse_str(approval).is_err() {
+                return Err(Error::GateClosed);
+            }
+            capture.push(
+                json!({"boundary": target, "from": prior, "approvalRef": approval,
+                                "public": public, "memory": memory}),
+            );
+            if public {
+                prior = target;
+            }
+        }
+        if baseline {
+            settings.insert("capturePolicy".into(), json!(capture));
+        }
+        Ok(Self {
+            initialize: Value::Object(settings),
+            capture,
+            phases,
+            baseline,
+        })
+    }
+
+    pub(super) fn verify_initialize(&self, input: &Value) -> Result<(), &'static str> {
+        if input["definitionsDigest"] != self.initialize["definitionsDigest"] {
+            return Err("StorageDefinitionMismatch");
+        }
+        if input != &self.initialize {
+            return Err("StorageInitializationMismatch");
+        }
+        Ok(())
+    }
+
+    pub(super) fn verify_fake_grant(
+        &self,
+        request: &Value,
+        experiment: Uuid,
+        trial: Uuid,
+    ) -> Result<(), &'static str> {
+        let phase = request["phase"]
+            .as_u64()
+            .and_then(|i| usize::try_from(i).ok())
+            .filter(|i| *i < self.phases.len())
+            .ok_or("StorageApprovalMismatch")?;
+        let mut grant = self.phases[phase]["options"]["fakeGrant"]
+            .as_object()
+            .cloned()
+            .ok_or("StorageApprovalMismatch")?;
+        let settings = &self.initialize["fakeSettings"];
+        let selected = self.phases[..=phase]
+            .iter()
+            .rev()
+            .find_map(|p| p["change"].get("profileId"));
+        let model = match selected {
+            Some(profile) if profile != &settings["profileId"] => settings["alternateModels"]
+                .as_array()
+                .and_then(|models| models.iter().find(|model| &model["profileId"] == profile))
+                .ok_or("StorageApprovalMismatch")?,
+            _ => settings,
+        };
+        let connection = model["connectionId"]
+            .as_str()
+            .and_then(|id| Uuid::parse_str(id).ok())
+            .ok_or("StorageApprovalMismatch")?;
+        grant
+            .entry("resource")
+            .or_insert_with(|| json!({"mode": "unrestricted"}));
+        let fields = json!({
+            "experiment": experiment, "trial": trial, "phase": phase,
+            "route": format!("https://{}.invalid/v1", connection.simple()),
+            "model": model["model"], "connectionId": connection, "profileId": model["profileId"],
+            "connectionRevision": 1, "routeRevision": 1, "profileRevision": 1, "contractRevision": 1,
+        });
+        grant.extend(fields.as_object().expect("binding object").clone());
+        if request != &Value::Object(grant) {
+            return Err("StorageApprovalMismatch");
+        }
+        Ok(())
+    }
+
+    pub(super) fn permits_budget(
+        &self,
+        target: i64,
+        id: Option<Uuid>,
+        version: Option<u32>,
+    ) -> bool {
+        let Some(phase) = self.phases.iter().find(|phase| phase["target"] == target) else {
+            return false;
+        };
+        match phase["options"].get("fakeGrant") {
+            Some(grant) => {
+                id.is_some_and(|id| grant["id"] == id.to_string())
+                    && version.is_some_and(|version| grant["version"] == version)
+            }
+            None => id.is_none() && version.is_none(),
+        }
+    }
+
+    pub(super) fn permits_capture(
+        &self,
+        completed: i64,
+        approval: Uuid,
+        boundary: Option<i64>,
+        target: Option<i64>,
+        memory: bool,
+    ) -> bool {
+        if self.baseline {
+            // The installed, frozen baseline policy performs the bounded range check.
+            return boundary.is_some();
+        }
+        let approval = approval.to_string();
+        boundary.is_none()
+            && self.capture.iter().any(|policy| {
+                policy["boundary"] == completed
+                    && policy["approvalRef"] == approval
+                    && (if memory {
+                        policy["memory"] == true && target.is_none()
+                    } else {
+                        policy["public"] == true && target == Some(completed)
+                    })
+            })
     }
 }
 
@@ -438,29 +643,43 @@ mod tests {
     #[test]
     fn rejects_product_and_default_paths_and_either_overlap_direction() {
         let folder = Path::new(r"C:\synthetic\AppData");
-        for app in [
-            isolation::ROOT,
-            "dev.mederium.desktop",
-            "dev.mederium.development",
-            "dev.mederium.simulation",
-            "dev.mederium.memory-inspector",
-        ] {
+        for app in PROTECTED_APPS {
             let path = folder.join(app.to_ascii_uppercase());
-            assert!(overlaps_protected(&path, folder));
-            assert!(overlaps_protected(
+            assert!(overlaps(&path, &folder.join(app)));
+            assert!(overlaps(
                 &path.join("worktrees").join("synthetic"),
-                folder
+                &folder.join(app)
             ));
+            assert!(overlaps(folder, &path));
+            assert!(overlaps(folder.parent().unwrap(), &path));
         }
-        assert!(overlaps_protected(folder, folder));
-        assert!(overlaps_protected(folder.parent().unwrap(), folder));
-        assert!(!overlaps_protected(
-            &folder.join("dev.mederium.desktop-synthetic"),
-            folder
-        ));
-        assert!(!overlaps_protected(
-            &folder.join("separate").join("run"),
-            folder
-        ));
+        assert!(check_protected_at(&folder.join("dev.mederium.desktop-synthetic"), folder).is_ok());
+        assert!(check_protected_at(&folder.join("separate").join("run"), folder).is_ok());
+    }
+
+    #[test]
+    fn rejects_the_real_destination_of_a_synthetic_protected_alias() {
+        let scratch = std::env::temp_dir().join(format!("protected-alias-{}", Uuid::new_v4()));
+        let folder = scratch.join("AppData");
+        let destination = scratch.join("protected");
+        let nested = destination.join("nested");
+        fs::create_dir_all(&nested).unwrap();
+        fs::create_dir(&folder).unwrap();
+        let alias = folder.join("dev.mederium.desktop");
+        let sentinel = destination.join("sentinel");
+        fs::write(&sentinel, b"unchanged").unwrap();
+        isolation::tests::make_test_junction(&alias, &destination);
+        let result = check_protected_at(
+            &canonical_dos(&nested).unwrap(),
+            &canonical_dos(&folder).unwrap(),
+        );
+        fs::remove_dir(alias).unwrap();
+        assert_eq!(result, Err(Error::GateClosed));
+        assert_eq!(fs::read(&sentinel).unwrap(), b"unchanged");
+        fs::remove_file(sentinel).unwrap();
+        fs::remove_dir(nested).unwrap();
+        fs::remove_dir(destination).unwrap();
+        fs::remove_dir(folder).unwrap();
+        fs::remove_dir(scratch).unwrap();
     }
 }

@@ -21,6 +21,7 @@ mod research_seed;
 mod research_store;
 mod research_worker;
 mod source_manifest;
+mod storage_binding;
 mod storage_root;
 
 use crate::{
@@ -326,15 +327,12 @@ impl Worker {
         if self.driver.is_some() {
             return Err("IdConflict");
         }
-        if self.trial.expected_definitions_digest.as_ref()
-            .is_some_and(|expected| expected != &params.definitions_digest)
-        {
-            return Err("StorageDefinitionMismatch");
-        }
         let policy = params.capture_policy.take();
         let https = params.https_settings.take();
         let plan = params.https_plan.take();
-        if self.trial.scope.is_some() && (https.is_some() || plan.is_some() || params.fake_settings.is_none()) {
+        if self.trial.scope.is_some()
+            && (https.is_some() || plan.is_some() || params.fake_settings.is_none())
+        {
             return Err("StorageRootOfflineOnly");
         }
         if https.is_some() != plan.is_some()
@@ -419,6 +417,9 @@ impl Worker {
         )
         .await?;
         artifacts::schema(&mut tx).await?;
+        if let Some(binding) = &self.trial.binding {
+            binding.install(&mut tx).await?;
+        }
         if let Some(frozen) = frozen {
             frozen.store(&mut tx).await.map_err(|_| Error::Storage)?;
         }
@@ -457,14 +458,30 @@ impl Worker {
                 .await
                 .map_err(|_| Error::Storage)?;
         }
+        if self.trial.binding.is_some() {
+            storage_binding::persist(&store.resources().pool).await?;
+        }
         Ok(driver)
     }
 
     async fn reopen(&mut self) -> Result<(), Error> {
         if !self.trial.has_database_directory()? {
-            return if self.trial.scope.is_some() { Err(Error::GateClosed) } else { Ok(()) };
+            return if self.trial.scope.is_some() {
+                Err(Error::GateClosed)
+            } else {
+                Ok(())
+            };
         }
-        let store = Arc::new(Generation2Store::open(self.trial.existing_database()?).await?);
+        let path = self.trial.existing_database()?.to_owned();
+        let _verified = match &self.trial.binding {
+            Some(binding) => Some(
+                binding
+                    .verify(&path.join("generation-2/mederium.db"))
+                    .await?,
+            ),
+            None => None,
+        };
+        let store = Arc::new(Generation2Store::open(&path).await?);
         if self.trial.scope.is_some() {
             require_offline_trial(&store.resources().pool).await?;
         }
@@ -695,9 +712,14 @@ impl Worker {
             return Err("InvalidInput");
         }
         if self.trial.scope.is_some()
-            && matches!(request.method,
-                "httpsConfiguration" | "approveHttpsRoute" | "authorizeHttps" |
-                "connectionTest" | "preflightHttps")
+            && matches!(
+                request.method,
+                "httpsConfiguration"
+                    | "approveHttpsRoute"
+                    | "authorizeHttps"
+                    | "connectionTest"
+                    | "preflightHttps"
+            )
         {
             return Err("StorageRootOfflineOnly");
         }
@@ -724,6 +746,9 @@ impl Worker {
                 != Some(&serde_json::to_value(&params.definitions).map_err(|_| "InvalidInput")?)
             {
                 return Err("InvalidInput");
+            }
+            if let Some(frozen) = &self.trial.frozen {
+                frozen.verify_initialize(&wire)?;
             }
             let canonical = json!({
                 "method": request.method,
@@ -857,7 +882,9 @@ impl Worker {
         path: &std::path::Path,
     ) -> Result<admission::Ledger, &'static str> {
         if self.trial.scope.is_some() {
-            return admission::Ledger::open(path).await.map_err(|_| "ResourceUnavailable");
+            return admission::Ledger::open(path)
+                .await
+                .map_err(|_| "ResourceUnavailable");
         }
         // The private installation marker survives checkpoint rollback and loss of the database file.
         let marker = path.with_extension("initialized");
@@ -920,6 +947,14 @@ impl Worker {
         let params: AuthorizeGrant =
             serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
         let grant = params.grant;
+        if let Some(frozen) = &self.trial.frozen {
+            let wire: Value =
+                serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
+            if params.lease.is_some() {
+                return Err("StorageApprovalMismatch");
+            }
+            frozen.verify_fake_grant(&wire["grant"], self.trial.experiment_id, self.trial_id)?;
+        }
         let https = request.method == "authorizeHttps";
         if grant.experiment != self.trial.experiment_id || grant.trial != self.trial_id {
             return Err("ReadinessBlocked");
@@ -1143,6 +1178,18 @@ impl Worker {
         };
         if params.fake_budget.is_some() && params.https_budget.is_some() {
             return Err("InvalidInput");
+        }
+        if let Some(frozen) = &self.trial.frozen {
+            let fake = params.fake_budget.as_ref();
+            if params.https_budget.is_some()
+                || !frozen.permits_budget(
+                    params.target,
+                    fake.map(|budget| budget.id),
+                    fake.map(|budget| budget.version),
+                )
+            {
+                return Err("StorageApprovalMismatch");
+            }
         }
         let reference = params.https_budget.as_ref().or(params.fake_budget.as_ref());
         let fingerprint = if params.https_budget.is_some() {
@@ -1891,7 +1938,18 @@ impl Worker {
             .execute(&mut *tx)
             .await
             .map_err(|_| "ArtifactIncomplete")?;
+        if let Some(binding) = &self.trial.binding {
+            binding
+                .bind_fork(&mut tx)
+                .await
+                .map_err(|_| "ArtifactIncomplete")?;
+        }
         tx.commit().await.map_err(|_| "ArtifactIncomplete")?;
+        if self.trial.binding.is_some() {
+            storage_binding::persist(pool)
+                .await
+                .map_err(|_| "ArtifactIncomplete")?;
+        }
         store.close().await;
         self.reopen().await.map_err(|_| "ArtifactIncomplete")?;
         let ready = self
@@ -2140,7 +2198,11 @@ fn uuid_arg(arg: std::ffi::OsString) -> Option<Uuid> {
 }
 
 // Independent external writer. The G2 owner can be sending an already admitted request.
-async fn allocation_control(experiment: Uuid, trial: Uuid, scope: Option<&storage_root::BoundPlan>) -> Result<Value, Error> {
+async fn allocation_control(
+    experiment: Uuid,
+    trial: Uuid,
+    scope: Option<&storage_root::BoundPlan>,
+) -> Result<Value, Error> {
     let mut bytes = Vec::new();
     io::stdin()
         .lock()
@@ -2158,7 +2220,7 @@ async fn allocation_control(experiment: Uuid, trial: Uuid, scope: Option<&storag
     {
         return Err(Error::InvalidInput);
     }
-    let (path, _pins) = Trial::existing_admission(experiment, trial, scope)?;
+    let (path, _pins) = Trial::existing_admission(experiment, trial, scope).await?;
     let ledger = admission::Ledger::open(&path).await?;
     match request.method {
         "allocationStop" => {
@@ -2221,20 +2283,27 @@ async fn run_args(mut args: impl ExactSizeIterator<Item = std::ffi::OsString>) -
         println!("{PRODUCT_CONTRACT}");
         return ExitCode::SUCCESS;
     }
-    if contract.as_deref() == Some(std::ffi::OsStr::new("--storage-root-contract")) && args.len() == 0
+    if contract.as_deref() == Some(std::ffi::OsStr::new("--storage-root-contract"))
+        && args.len() == 0
         && supports_storage_root()
     {
-        println!("{}", json!({
-            "version": 1, "target": "x86_64-pc-windows-msvc", "features": ["experiment-dev"],
-            "definitionContract": PRODUCT_CONTRACT, "compatibleBuild": artifacts::BUILD,
-            "productVersion": env!("CARGO_PKG_VERSION"), "schema": crate::resource_ledger::SCHEMAS.len(),
-        }));
+        println!(
+            "{}",
+            json!({
+                "version": 2, "target": "x86_64-pc-windows-msvc", "features": ["experiment-dev"],
+                "definitionContract": PRODUCT_CONTRACT, "compatibleBuild": artifacts::BUILD,
+                "productVersion": env!("CARGO_PKG_VERSION"), "schema": crate::resource_ledger::SCHEMAS.len(),
+            })
+        );
         return ExitCode::SUCCESS;
     }
     if contract.as_deref() == Some(std::ffi::OsStr::new("--prepare-storage-root")) {
         if supports_storage_root() {
             if let (Some(path), 0) = (args.next(), args.len()) {
-                if storage_root::prepare(std::path::Path::new(&path)).await.is_ok() {
+                if storage_root::prepare(std::path::Path::new(&path))
+                    .await
+                    .is_ok()
+                {
                     return ExitCode::SUCCESS;
                 }
             }
@@ -2272,12 +2341,20 @@ async fn run_args(mut args: impl ExactSizeIterator<Item = std::ffi::OsString>) -
             return ExitCode::FAILURE;
         }
         let scope = match (args.next(), args.next(), args.next()) {
-            (Some(path), Some(journal), Some(digest)) => match (journal.to_str(), digest.to_str()) {
-                (Some(journal), Some(digest)) => storage_root::BoundPlan::open(
-                    std::path::Path::new(&path), journal, digest, experiment_id, trial_id,
-                ).await.ok(),
-                _ => None,
-            },
+            (Some(path), Some(journal), Some(digest)) => {
+                match (journal.to_str(), digest.to_str()) {
+                    (Some(journal), Some(digest)) => storage_root::BoundPlan::open(
+                        std::path::Path::new(&path),
+                        journal,
+                        digest,
+                        experiment_id,
+                        trial_id,
+                    )
+                    .await
+                    .ok(),
+                    _ => None,
+                }
+            }
             _ => None,
         };
         let Some(scope) = scope else {
@@ -2303,7 +2380,9 @@ async fn run_args(mut args: impl ExactSizeIterator<Item = std::ffi::OsString>) -
                 }
             };
         }
-        Some(flag) if scope.is_none() && (flag == "--credential-set" || flag == "--credential-revoke") => {
+        Some(flag)
+            if scope.is_none() && (flag == "--credential-set" || flag == "--credential-revoke") =>
+        {
             let profile = args.next().and_then(uuid_arg);
             let operation = args.next().and_then(uuid_arg);
             let revision = args
@@ -2336,6 +2415,8 @@ async fn run_args(mut args: impl ExactSizeIterator<Item = std::ffi::OsString>) -
                 "{}",
                 if error == Error::Conflict {
                     "IdConflict"
+                } else if scope.is_some() {
+                    "StorageTrialUnavailable"
                 } else {
                     "ResourceUnavailable"
                 }
@@ -2355,10 +2436,19 @@ async fn run_args(mut args: impl ExactSizeIterator<Item = std::ffi::OsString>) -
         running: None,
     };
     if reopen && worker.reopen().await.is_err() {
-        eprintln!("ReadinessBlocked");
+        eprintln!(
+            "{}",
+            if scope.is_some() {
+                "StorageTrialUnavailable"
+            } else {
+                "ReadinessBlocked"
+            }
+        );
         return ExitCode::FAILURE;
     }
-    if scope.is_none() && crate::credentials::bind_experiment_trial(experiment_id, trial_id).is_err() {
+    if scope.is_none()
+        && crate::credentials::bind_experiment_trial(experiment_id, trial_id).is_err()
+    {
         return ExitCode::FAILURE;
     }
     if let Some((set, profile, operation, revision)) = credential {
@@ -2381,9 +2471,9 @@ async fn run_args(mut args: impl ExactSizeIterator<Item = std::ffi::OsString>) -
             Ok((directory, _pin)) => {
                 let session = directory.join(worker.owner_epoch.to_string());
                 match isolation::artifact_directory(&session, true) {
-                    Ok(pin) if scope.is_some() => {
-                        crate::profile::ProfileRun::start(&session, true).ok().map(|run| (run, pin))
-                    }
+                    Ok(pin) if scope.is_some() => crate::profile::ProfileRun::start(&session, true)
+                        .ok()
+                        .map(|run| (run, pin)),
                     Ok(pin) => Some((crate::profile::ProfileRun::from_environment(&session), pin)),
                     Err(_) => {
                         eprintln!("MederiumProfileUnavailable");
@@ -2433,7 +2523,11 @@ async fn require_offline_trial(pool: &sqlx::SqlitePool) -> Result<(), Error> {
     .fetch_one(pool)
     .await
     .map_err(|_| Error::Storage)?;
-    if offline { Ok(()) } else { Err(Error::GateClosed) }
+    if offline {
+        Ok(())
+    } else {
+        Err(Error::GateClosed)
+    }
 }
 
 #[cfg(test)]

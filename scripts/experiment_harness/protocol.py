@@ -12,7 +12,7 @@ ERROR_CODE = re.compile(r"[A-Z][A-Za-z0-9]{0,63}\Z")
 
 
 class Pipe:
-    def __init__(self, command, timeout=15):
+    def __init__(self, command, timeout=15, *, scoped=False):
         self.command = command
         self.timeout = timeout
         self.requests = {}
@@ -20,6 +20,7 @@ class Pipe:
         self.input = queue.Queue(1)
         self.closing = threading.Event()
         self.startup_code = None
+        self.scoped = scoped
 
     def __enter__(self):
         try:
@@ -101,6 +102,9 @@ class Pipe:
             first = self.child.stderr.readline(64)
             if first in (b"IdConflict\n", b"IdConflict\r\n"):
                 self.startup_code = "IdConflict"
+            elif self.scoped and first.rstrip(b"\r\n") in (
+                    b"StorageRootMismatch", b"StorageRootUnavailable", b"StorageTrialUnavailable"):
+                self.startup_code = first.rstrip(b"\r\n").decode("ascii")
             while self.child.stderr.read(8192):
                 pass
         except OSError:

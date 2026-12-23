@@ -47,7 +47,8 @@ pub(super) struct Trial {
     pub(super) experiment_id: Uuid,
     path: PathBuf,
     pub(super) scope: Option<super::storage_root::Scope>,
-    pub(super) expected_definitions_digest: Option<String>,
+    pub(super) frozen: Option<super::storage_root::FrozenFake>,
+    pub(super) binding: Option<super::storage_binding::TrialBinding>,
     _owner: File,
     _directories: Vec<File>,
 }
@@ -103,7 +104,8 @@ impl Trial {
             experiment_id: experiment,
             path,
             scope: scope.cloned(),
-            expected_definitions_digest: None,
+            frozen: None,
+            binding: None,
             _owner: owner,
             _directories: directories,
         })
@@ -153,17 +155,24 @@ impl Trial {
         self.path.join("storage-plan.json")
     }
 
-    pub(super) fn existing_admission(
+    pub(super) async fn existing_admission(
         experiment: Uuid,
         trial: Uuid,
         scope: Option<&super::storage_root::BoundPlan>,
     ) -> Result<(PathBuf, Vec<File>), Error> {
         let (trial_path, mut pins) = Self::pin_trial(
-            experiment, trial, true, "experiments", scope.map(|plan| &plan.scope),
+            experiment,
+            trial,
+            true,
+            "experiments",
+            scope.map(|plan| &plan.scope),
         )?;
         if let Some(plan) = scope {
             plan.verify_launch()?;
             plan.verify_trial(&trial_path.join("storage-plan.json"))?;
+            let database = trial_path.join("generation-2");
+            pins.push(artifact_directory(&database, false)?);
+            pins.push(plan.verify_database(&database.join("mederium.db")).await?);
         }
         let (path, pin) = Self::admission_at(&trial_path, false, scope.is_some())?;
         pins.push(pin);
@@ -192,7 +201,11 @@ impl Trial {
         Self::admission_at(&self.path, true, self.scope.is_some())
     }
 
-    fn admission_at(trial_path: &Path, create: bool, scoped: bool) -> Result<(PathBuf, File), Error> {
+    fn admission_at(
+        trial_path: &Path,
+        create: bool,
+        scoped: bool,
+    ) -> Result<(PathBuf, File), Error> {
         #[cfg(test)]
         if crate::experiment::ir06::active() {
             crate::experiment::ir06::hit("admission-path");
@@ -231,6 +244,10 @@ impl Trial {
         let security = PrivateSecurity::current_user()?;
         self._directories
             .push(security.existing_directory(&database)?);
+        if self.scope.is_some() {
+            self._directories
+                .push(pin_database(&database.join("mederium.db"))?);
+        }
         for (name, required) in [
             ("mederium.db", true),
             ("mederium.lock", true),
@@ -335,7 +352,11 @@ pub(super) fn verify_scoped_admission(directory: &Path) -> Result<(), Error> {
             .map_err(|_| Error::GateClosed)?;
         verify_file(&file)?;
     }
-    for name in ["budget-v1.sqlite-wal", "budget-v1.sqlite-shm", "budget-v1.sqlite-journal"] {
+    for name in [
+        "budget-v1.sqlite-wal",
+        "budget-v1.sqlite-shm",
+        "budget-v1.sqlite-journal",
+    ] {
         verify_optional_file(&directory.join(name))?;
     }
     Ok(())
@@ -354,7 +375,7 @@ fn verify_optional_file(path: &Path) -> Result<(), Error> {
     }
 }
 
-pub(super) fn pin_journal(path: &Path) -> Result<File, Error> {
+pub(super) fn pin_database(path: &Path) -> Result<File, Error> {
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
@@ -557,9 +578,19 @@ unsafe fn acl_bytes<'a>(acl: *const ACL) -> &'a [u8] {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use std::{fs, process::Command};
+
+    pub(in crate::experiment) fn make_test_junction(junction: &Path, target: &Path) {
+        let status = Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command",
+                "$ErrorActionPreference = 'Stop'; New-Item -ItemType Junction -Path $env:MEDERIUM_TEST_JUNCTION -Target $env:MEDERIUM_TEST_TARGET | Out-Null"])
+            .env("MEDERIUM_TEST_JUNCTION", junction)
+            .env("MEDERIUM_TEST_TARGET", target)
+            .status().unwrap();
+        assert!(status.success());
+    }
 
     #[test]
     fn rejects_junctions_and_unprotected_directories_before_use() {
@@ -573,13 +604,7 @@ mod tests {
 
         let junction_id = Uuid::new_v4();
         let junction = trials.join(junction_id.to_string());
-        let status = Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-Command",
-                "$ErrorActionPreference = 'Stop'; New-Item -ItemType Junction -Path $env:MEDERIUM_TEST_JUNCTION -Target $env:MEDERIUM_TEST_TARGET | Out-Null"])
-            .env("MEDERIUM_TEST_JUNCTION", &junction)
-            .env("MEDERIUM_TEST_TARGET", &target)
-            .status().unwrap();
-        assert!(status.success());
+        make_test_junction(&junction, &target);
         assert!(matches!(
             open_directory(&junction, true),
             Err(Error::GateClosed)
