@@ -53,7 +53,7 @@ const decisionFailureLabels: Record<string, string> = {
 function label(value: string) {
   return Object.hasOwn(labels, value) ? labels[value] : value;
 }
-function utc(ms: string) {
+export function usageUtc(ms: string) {
   const n = Number(ms);
   return Number.isSafeInteger(n) && n <= 8640000000000000
     ? new Date(n).toISOString()
@@ -205,7 +205,7 @@ export function ResourceUsage({
                   : `削除した世界（${query.worldId}）`}{" "}
               </span>
             )}
-            検索期間: {utc(query.fromMs)} 〜 {utc(query.toMs)}
+            検索期間: {usageUtc(query.fromMs)} 〜 {usageUtc(query.toMs)}
             （終了を含まず）・記録 {report.rowCount} 件
           </p>
           <p>
@@ -324,7 +324,7 @@ export function ResourceUsage({
             {report.rows.map((r) => (
               <li key={`${r.category}:${r.requestId}`}>
                 <p>
-                  {utc(r.acceptedMs)} — {r.connectionName} /{" "}
+                  {usageUtc(r.acceptedMs)} — {r.connectionName} /{" "}
                   {r.modelName ?? "—"}・{label(r.scope)}・
                   {label(r.purpose ?? r.category)}
                 </p>

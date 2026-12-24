@@ -1478,3 +1478,65 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
 .local-evaluation code {
   overflow-wrap: anywhere;
 }
+
+.world-usage-history {
+  min-width: 0;
+  margin-block: 1rem;
+}
+
+.world-usage-figure {
+  margin: 0.75rem 0;
+}
+
+.world-usage-figure canvas {
+  display: block;
+  width: 100%;
+  height: clamp(8rem, 25vw, 13rem);
+  touch-action: pan-y;
+}
+
+.world-usage-axis,
+.world-usage-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  font-size: 0.85rem;
+}
+
+.world-usage-axis {
+  justify-content: space-between;
+}
+
+.world-usage-legend {
+  padding: 0;
+  list-style: none;
+}
+
+.world-usage-selection {
+  display: grid;
+  gap: 0.25rem;
+  max-width: 28rem;
+}
+
+.world-usage-selection input[type="range"] {
+  width: 100%;
+  min-width: 0;
+}
+
+.world-usage-point {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (forced-colors: active) {
+  .world-usage-figure canvas {
+    color: CanvasText;
+  }
+}
+
+@media (max-width: 360px) {
+  .world-usage-axis {
+    column-gap: 0.25rem;
+  }
+}

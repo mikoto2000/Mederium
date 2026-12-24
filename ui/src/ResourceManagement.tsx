@@ -16,6 +16,8 @@ import { ResourceGauge } from "./ResourceObserver.js";
 import { ResourceConnections } from "./ResourceConnections.js";
 import { ResourceRecovery } from "./ResourceRecovery.js";
 import { ResourceUsage } from "./ResourceUsage.js";
+import { WorldUsageHistory } from "./WorldUsageHistory.js";
+import { tokenPercent, tokenQuantity } from "./worldUsageChart.js";
 import { ObservationCreation } from "./ObservationCreation.js";
 import { ResidentTransferControl } from "./ResidentTransferControl.js";
 import {
@@ -42,11 +44,6 @@ export type ResourceCommand = (
   completesGuide?: boolean,
 ) => Promise<boolean>;
 
-function tokenPercent(basisPoints: string | null): string {
-  if (basisPoints == null) return "上限なし";
-  const n = BigInt(basisPoints);
-  return `${n / 100n}.${(n % 100n).toString().padStart(2, "0")}%`;
-}
 function ResourcePlaceEditor({
   value,
   worldId,
@@ -963,19 +960,26 @@ export function ResourceManagement({
                   </div>
                   <div>
                     <dt>確定した利用の消費率</dt>
-                    <dd>{tokenPercent(tokens.consumptionBasisPoints)}</dd>
+                    <dd>
+                      {tokens.limit === "0"
+                        ? "表示できません"
+                        : tokens.consumptionBasisPoints == null
+                          ? "上限なし"
+                          : tokenPercent(BigInt(tokens.consumptionBasisPoints))}
+                    </dd>
                   </div>
                   <div>
                     <dt>確定した利用</dt>
-                    <dd>{tokens.consumed}</dd>
+                    <dd>{tokenQuantity.format(BigInt(tokens.consumed))}</dd>
                   </div>
                   {tokens.overspent != null && tokens.overspent !== "0" && (
                     <div>
                       <dt>確定した超過</dt>
-                      <dd>{tokens.overspent}</dd>
+                      <dd>{tokenQuantity.format(BigInt(tokens.overspent))}</dd>
                     </div>
                   )}
                 </dl>
+                <WorldUsageHistory tokens={tokens} service={service} />
                 {tokens.admissionBlocked && (
                   <p className="notice">
                     確定した利用の計上処理を確認するまで、新しい会話を待機します。

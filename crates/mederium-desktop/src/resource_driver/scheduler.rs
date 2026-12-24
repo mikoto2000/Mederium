@@ -8,6 +8,16 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     ) -> Result<crate::resource_ledger::usage_report::UsageReport, Error> {
         self.store.resources().usage_report(query).await
     }
+    pub async fn world_usage_chart(
+        &self,
+        query: &crate::resource_ledger::world_usage_chart::WorldUsageChartQuery,
+    ) -> Result<crate::resource_ledger::world_usage_chart::WorldUsageChart, Error> {
+        self.store
+            .resources()
+            .world_usage_chart(&query.world_id, &query.period_id)
+            .await
+    }
+
     pub async fn export_usage(
         &self,
         query: &crate::resource_ledger::usage_report::UsageQuery,

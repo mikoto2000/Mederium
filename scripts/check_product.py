@@ -29,7 +29,7 @@ expected = {
     "delete-profile", "delete-world", "correct-definition", "review-resident-registration", "register-resident",
     "export-resident-file", "preview-resident-file", "cancel-resident-file-preview", "accept-resident-file",
     "create-observation-world", "select-observation-scope", "transfer-local-resident",
-    "simulation-control", "care", "save-world-tokens", "save-world-vigor", "dismiss-budget-alert", "query-usage", "export-usage", "repair-known-usage", "renew-world-period", "save-token-model", "save-generation-timeout",
+    "simulation-control", "care", "save-world-tokens", "save-world-vigor", "dismiss-budget-alert", "world-usage-chart", "query-usage", "export-usage", "repair-known-usage", "renew-world-period", "save-token-model", "save-generation-timeout",
     "enable-native", "review-connection-route", "approve-connection-route", "list-connection-models",
     "assess-stamina", "assess-memory-traits", "review-stamina-retry", "approve-stamina-retry", "execute-stamina-retry",
     "review-model-format", "cancel-model-format-review", "execute-model-format",

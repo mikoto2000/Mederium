@@ -246,6 +246,86 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
     assert_eq!(usage["groups"], serde_json::json!([]));
     assert_eq!(invoke("repair_known_usage",serde_json::json!({"executionId":"77777777-7777-4777-8777-777777777777","usageRevision":1,"input":"0","output":"0"}),local).unwrap_err(),serde_json::json!("InvalidInput"));
     assert_eq!(invoke("repair_known_usage",serde_json::json!({"executionId":"77777777-7777-4777-8777-777777777777","usageRevision":1}),local).unwrap_err(),serde_json::json!("InvalidInput"));
+    let chart_query = serde_json::json!({
+        "worldId":"11111111-1111-4111-8111-111111111111",
+        "periodId":"22222222-2222-4222-8222-222222222222"
+    });
+    assert_eq!(
+        invoke("world_usage_chart", chart_query.clone(), local).unwrap_err(),
+        serde_json::json!("StaleBudgetSnapshot")
+    );
+    assert!(invoke(
+        "world_usage_chart",
+        chart_query.clone(),
+        "https://remote.invalid"
+    )
+    .is_err());
+    let mut injected_chart = chart_query.clone();
+    injected_chart["page"] = serde_json::json!(0);
+    assert_eq!(
+        invoke("world_usage_chart", injected_chart, local).unwrap_err(),
+        serde_json::json!("InvalidInput")
+    );
+    let configured = tauri::async_runtime::block_on(async {
+        let world_id = chart_query["worldId"].as_str().unwrap();
+        driver
+            .store()
+            .save_world(crate::catalog::WorldDto {
+                id: world_id.into(),
+                name: "利用量の合成世界".into(),
+                markdown: "外部送信を行わない合成世界".into(),
+                revision: 0,
+                interval_seconds: 60,
+            })
+            .await
+            .unwrap();
+        use mederium_domain::resources::world::{Cycle, Policy};
+        driver
+            .store()
+            .resources()
+            .configure(
+                "88888888-8888-4888-8888-888888888888",
+                world_id,
+                0,
+                crate::resource_ledger::WorldConfiguration {
+                    policy: Policy::Uncapped,
+                    cycle: Cycle::Manual,
+                    timezone: "UTC".into(),
+                    alert_enabled: false,
+                    alert_threshold: 0,
+                },
+                1000,
+            )
+            .await
+            .unwrap()
+    });
+    let chart = invoke(
+        "world_usage_chart",
+        serde_json::json!({
+            "worldId": configured.world_id, "periodId": configured.period_id
+        }),
+        local,
+    )
+    .unwrap()
+    .deserialize::<serde_json::Value>()
+    .unwrap();
+    let keys: std::collections::BTreeSet<_> = chart
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        keys,
+        ["worldId", "periodId", "revision", "limit", "consumed", "pending", "series"]
+            .into_iter()
+            .collect()
+    );
+    assert_eq!(chart["consumed"], "0");
+    assert_eq!(
+        chart["series"]["points"][0],
+        serde_json::json!({"atMs": 1000, "consumed": "0"})
+    );
     for command in ["query_usage", "export_usage"] {
         assert!(invoke(command, query.clone(), "https://remote.invalid").is_err());
         let mut injected = query.clone();

@@ -68,6 +68,7 @@
             "allow-save-world-tokens",
           "allow-save-world-vigor",
           "allow-dismiss-budget-alert",
+          "allow-world-usage-chart",
           "allow-query-usage",
           "allow-export-usage",
           "allow-repair-known-usage",
