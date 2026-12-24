@@ -50,3 +50,28 @@ Red の元ログは `review-retry-red.txt` と `review-reader-red.txt`。前者�
 | Tauri・文書 | `cargo check --offline --locked -j 2 -p mederium-desktop --lib --features desktop-shell,custom-protocol,tauri/test`、`python -B scripts/check_docs.py`、`python -B scripts/check_product.py`、`git diff --check` | 成功。 `review-shell.txt`、`review-docs.txt`、`review-product.txt` |
 
 自己確認では、新規推論の前に権限・送信・先行未確定受付の既存ゲートを通ること、公開の補完が既出ファイルを置換しないこと、UI と reader に非公開データや資格情報の出力を増やさないことを確認した。依存・ライセンスの変更と、実利用 DB・実LLM・707e・有料API・#243 の実行は0件。レビュー再判定、CI、実機 WebView、全 workspace 回帰、SQLite hot journal を含む全中断地点の網羅は未確認。
+
+
+## 再レビュー指摘への修正と #242 統合
+
+再レビュー時の HEAD は `abc5385ab79c856f5682fe756535d2d6ceeb6bad`。#242 の PR #259 を含む main `262adab904f577375f186ff1d1fa0e2527a83ce0` を専用ブランチへ取り込んだ。未決事項台帳の #242 と #254 の記録を両方保持し、既存評価 DB を開く台帳にも #242 の精算時計を設定した。
+
+| 受入条件 | 合成検証 |
+| --- | --- |
+| AC-1 同一試行の再開と累計枠 | 単一試行の初回結果、再開記録、再開済み結果の各発行途中を再現。既出の保存結果・断片を維持し、同じ確定ターン、受付、使用量から追加送信0件で発行を補った。復旧が繰り返し中断した状態からも既存断片を残して確定した。目標3、正常1、判断の一次枠残り1では、不足を再開確認に表示し、承認を拒否した。旧リトライ鎖、確定済みターン、口座別精算、経験、記憶 head は同じ DB に保持された。確定済み旧鎖のゲートは元のセグメント内で新規要求を拒否し、次のセグメントに旧鎖の制約を持ち越さないことを個別に照合した。 |
+| AC-2 比較試行の継続 | 単一と比較親子で世代ファイルの範囲、欠番、先行記録と末尾の途中記録を送信前に照合する。単一 fixture では上限外、欠番、大小文字違い、対応記録のない結果、重複キーを入れ、承認拒否・原本保持・追加送信0件を確認。比較の発行中断、期限内引渡し、期限切れの B 未作成、B 再開時の A の保持、公開履歴と DB の送信前照合を再実行した。 |
+| AC-3 既存の操作と reader | Python reader が Native の復旧結果を再読取できること、異常世代を構造化エラーと終了コード3で報告することを確認した。通常観察、#253 の準備・記憶・再試行、#242 の確定日時・使用量グラフと、枠不足の確認 UI を合成回帰に含めた。 |
+
+かならず判断が必要な残り正常ターン数と、未実施と確認できる準備を、一次枠・総要求枠・用途別枠の残りと照合する。発話と記憶整理は将来の判断で変わるため固定の最低数に含めない。ステージは既出のパスを置換せず、発行名ごとに最大64回の復旧ステージを使用できる。上限に達した場合はファイルを残して停止する。
+
+Red は `rereview-red.txt` に3件。途中の再開記録で発行エラー、上限外世代で再開を許可、一次枠不足で再開を許可した。試験原本の保存先は `.workflow-state/issue-254-resume/`。
+
+| 検証 | コマンド・元ログ | 結果 |
+| --- | --- | --- |
+| 合同 Native | 上表の合同 Native のフィルターに `resource_ledger::world_usage_chart` を追加。 `rereview-final-build.txt`、`rereview-final-native.txt` | 118件成功、失敗0件、既定の除外4件 |
+| #242 精算統合 | `cargo test --offline --locked -j 2 -p mederium-desktop --test resource_execution_storage world_chart_reads_settlement_time_and_signed_corrections -- --exact`、`rereview-chart-ledger.txt` | 1件成功 |
+| reader・評価器 | `python -B -m unittest discover -s scripts/tests -p 'test_*evaluation*.py'`、`rereview-final-reader.txt` | 34件成功 |
+| UI | `npm test`、`npm run build`、上記の専用設定による全 Chrome 回帰。 `rereview-ui.txt`、`rereview-ui-build.txt`、`rereview-playwright.txt` | 単体67件、Chrome 80件、ビルド成功 |
+| 権限・文書 | 上記の Tauri コンパイル・起動設定、文書・製品境界のチェック、`git diff --check`。 `rereview-final-shell.txt`、`rereview-startup.txt`、`rereview-docs.txt`、`rereview-product.txt` | 成功 |
+
+自己確認では、世代の異常時に推論許可へ進まず、途中ファイルの内容を実行入力として使わず、公開結果へ新たな秘密情報を含めないことを確認した。依存とライセンスの変更は0件。独立再レビュー、CI、実機 WebView、全 workspace、全強制終了地点と SQLite hot journal、#242 の長期性能計測は未確認。実データ・実LLM・707e・有料API・#243 の実行は0件。
