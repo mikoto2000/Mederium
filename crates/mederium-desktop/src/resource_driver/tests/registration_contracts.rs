@@ -895,7 +895,10 @@ mod compatible_http {
                 if let Some(name) = input["name"].as_str().filter(|_| {
                     input["currentActivity"].is_string() && input["ownDecision"].is_null()
                 }) {
-                    if corrected {
+                    if correction_case == "format-retry" && first_decisions.contains_key(name) {
+                        let (initial, _) = first_decisions.get(name).unwrap();
+                        assert_eq!(&body, initial);
+                    } else if corrected {
                         let (initial, initial_system): &(serde_json::Value, String) =
                             first_decisions.get(name).unwrap();
                         assert!(system.starts_with(initial_system));
@@ -926,6 +929,13 @@ mod compatible_http {
                         INVALID
                     } else {
                         valid
+                    }
+                } else if correction_case == "format-retry" && input["name"] == "correction-1" {
+                    if first_decisions.contains_key("format-sent") {
+                        valid
+                    } else {
+                        first_decisions.insert("format-sent".into(), (body.clone(), system.into()));
+                        "{}"
                     }
                 } else if (input["name"] == "correction-1" && correction_case != "all-valid")
                     || (matches!(correction_case, "multiple" | "limit-mixed")
@@ -1183,7 +1193,7 @@ mod compatible_http {
 
     #[tokio::test]
     async fn decision_correction_only_resends_affected_residents_in_the_same_turn() {
-        for (case, corrections, valid) in [
+        exercise_decision_corrections(&[
             ("single", 1, true),
             ("multiple", 2, true),
             ("mixed", 0, false),
@@ -1201,7 +1211,16 @@ mod compatible_http {
             ("limit-silent", 1, true),
             ("limit-speech-failed", 1, false),
             ("all-valid", 0, true),
-        ] {
+        ], false).await;
+    }
+
+    #[tokio::test]
+    async fn normal_observation_retries_invalid_decision_on_a_new_execution() {
+        exercise_decision_corrections(&[("format-retry", 1, true)], true).await;
+    }
+
+    async fn exercise_decision_corrections(cases: &[(&'static str, usize, bool)], normal: bool) {
+        for &(case, corrections, valid) in cases {
             let CompatibleFixture {
                 store,
                 signal,
@@ -1303,9 +1322,11 @@ mod compatible_http {
                 "{case}"
             );
             driver.time.0.store(180_000, Ordering::Release);
-            let outcome = Box::pin(driver.tick(&CycleBackend(&store, &wire)))
-                .await
-                .unwrap();
+            let backend = CycleBackend(&store, &wire);
+            let outcome = Box::pin(driver.tick(&backend)).await.unwrap();
+            if normal {
+                assert!(matches!(&outcome, Some(ResourceTurnOutcome::Completed { receipt, failure: None }) if receipt.outcome == "spoken"), "{case}: {outcome:?}");
+            }
             let Some(ResourceTurnOutcome::Completed { receipt, failure }) = outcome else {
                 panic!("{case}: unexpected outcome {outcome:?}");
             };
