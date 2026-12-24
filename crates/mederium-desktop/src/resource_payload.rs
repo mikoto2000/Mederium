@@ -169,12 +169,38 @@ impl FrozenResourcePayload {
             purpose,
         })
     }
+    #[cfg(any(feature = "app-shell", test))]
+    pub(crate) fn for_format_check(
+        model: &str,
+        max_output: u32,
+        attempt: crate::resource_probe::FormatTrial,
+    ) -> Result<Self, Error> {
+        use crate::resource_probe::FormatTrial;
+        let mut payload = Self::for_compatible_probe(model, max_output)?;
+        match attempt {
+            FormatTrial::Responses => Ok(payload),
+            FormatTrial::ChatCompletions => payload.for_chat_completions(),
+            FormatTrial::ResponsesNone => {
+                payload.apply_reasoning(crate::resource_model::ReasoningMode::NonReasoning)?;
+                Ok(payload)
+            }
+        }
+    }
+
     /// Fixed public connection test. It accepts no WORLD/SOUL/Memory or user
     /// content, and its payload is bound to a separately approved finite scope.
     pub fn for_probe(model: &str, max_output: u32) -> Result<Self, Error> {
-        Ok(Self { model: model.into(), payload: ResponsesPayload::new(model,
-            "接続確認です。次の架空の挨拶へ短く返答してください。外部操作やツールは使用しません。",
-            "こんにちは。", max_output)?, version: "connection-test-v2", purpose: TokenPurpose::ConnectionTest })
+        Ok(Self {
+            model: model.into(),
+            payload: ResponsesPayload::new(
+                model,
+                crate::resource_probe::PROBE_SYSTEM,
+                crate::resource_probe::PROBE_INPUT,
+                max_output,
+            )?,
+            version: "connection-test-v2",
+            purpose: TokenPurpose::ConnectionTest,
+        })
     }
     pub(crate) fn for_compatible_probe(model: &str, max_output: u32) -> Result<Self, Error> {
         let mut payload = Self::for_probe(model, max_output)?;

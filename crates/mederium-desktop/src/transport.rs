@@ -181,6 +181,32 @@ impl TransportResponse {
         }
         crate::model_catalog::parse(&self.body)
     }
+    #[cfg(test)]
+    pub(crate) fn fixture_responses_unsupported(&self, model: &str) -> bool {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Evidence<'a> {
+            code: &'a str,
+            model: &'a str,
+            endpoint: &'a str,
+            generation_started: bool,
+        }
+        #[derive(serde::Deserialize)]
+        struct Envelope<'a> {
+            #[serde(borrow)]
+            error: Evidence<'a>,
+        }
+        self.endpoint == ModelEndpoint::Responses
+            && matches!(self.status, 400 | 404 | 405 | 422)
+            && self.redacted_usage.is_none()
+            && serde_json::from_slice::<Envelope<'_>>(&self.body).is_ok_and(|body| {
+                body.error.code == "fixture_model_api_format_unsupported"
+                    && body.error.model == model
+                    && body.error.endpoint == "responses"
+                    && !body.error.generation_started
+            })
+    }
+
     /// One native contract for valid output, HTTP failures and secret echoes.
     /// Verified numeric usage survives output rejection; no echoed text does.
     pub fn into_contract(self) -> ParsedResponse {

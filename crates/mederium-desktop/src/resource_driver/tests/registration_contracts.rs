@@ -518,6 +518,8 @@ mod compatible_http {
         gateway
     }
 
+    mod model_format;
+
     struct Loopback;
     impl AddressResolver for Loopback {
         async fn resolve(&self, _: &str, _: u16) -> Result<Vec<SocketAddr>, ObservationFailure> {

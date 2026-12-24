@@ -208,6 +208,16 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         command: &str,
         value: crate::resource_model::TokenModelSetting,
     ) -> Result<crate::resource_model::TokenModelReceipt, Error> {
+        self.save_token_model_with_candidate(command, value, None)
+            .await
+    }
+
+    pub(crate) async fn save_token_model_with_candidate(
+        &self,
+        command: &str,
+        value: crate::resource_model::TokenModelSetting,
+        format_candidate_id: Option<&str>,
+    ) -> Result<crate::resource_model::TokenModelReceipt, Error> {
         let _lease = self.lease()?;
         let mut state = self.state.lock().await;
         self.observe_epoch(&mut state);
@@ -215,7 +225,19 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         if self.suspended.load(Ordering::Acquire) || self.closing.load(Ordering::Acquire) {
             return Err(Error::GateClosed);
         }
-        let receipt = self.store.save_token_model(command, value).await?;
+        let candidate = format_candidate_id
+            .map(|id| {
+                state
+                    .format_candidates
+                    .iter()
+                    .find(|candidate| candidate.id == id)
+                    .ok_or(Error::StaleBudgetSnapshot)
+            })
+            .transpose()?;
+        let receipt = self
+            .store
+            .save_token_model_with_candidate(command, value, candidate)
+            .await?;
         state.clear_stopped_handles();
         self.admission.close();
         Ok(receipt)

@@ -36,9 +36,28 @@ pub struct NativeRequestFacts {
 #[derive(Clone, PartialEq, Eq)]
 pub struct RequestIdentity {
     facts: NativeRequestFacts,
+    format_check: bool,
 }
 impl RequestIdentity {
     pub fn from_native_facts(facts: NativeRequestFacts) -> Result<Self, Error> {
+        if facts.contract_revision <= 0 {
+            return Err(Error::InvalidInput);
+        }
+        Self::validate(facts, false)
+    }
+
+    pub(crate) fn for_format_check(facts: NativeRequestFacts) -> Result<Self, Error> {
+        if facts.contract_revision != 0
+            || facts.prompt_version != crate::resource_payload::COMPATIBLE_PROBE_VERSION
+            || facts.agent_revision.is_some()
+            || facts.memory_revision.is_some()
+        {
+            return Err(Error::InvalidInput);
+        }
+        Self::validate(facts, true)
+    }
+
+    fn validate(facts: NativeRequestFacts, format_check: bool) -> Result<Self, Error> {
         uuid(&facts.connection_id)?;
         uuid(&facts.profile_id)?;
         let bounded_text = |s: &str, limit: usize| {
@@ -56,13 +75,8 @@ impl RequestIdentity {
             || !bounded_text(&facts.model_id, 500)
             || !bounded_text(&facts.model_name, 500)
             || !bounded_text(&facts.prompt_version, 100)
-            || [
-                facts.connection_revision,
-                facts.profile_revision,
-                facts.contract_revision,
-            ]
-            .into_iter()
-            .any(|n| n <= 0)
+            || facts.connection_revision <= 0
+            || facts.profile_revision <= 0
             || facts.route_revision < 0
             || facts.credential_revision.is_some_and(|n| n <= 0)
             || facts.agent_revision.is_some_and(|n| n <= 0)
@@ -72,10 +86,31 @@ impl RequestIdentity {
         {
             return Err(Error::InvalidInput);
         }
-        Ok(Self { facts })
+        Ok(Self {
+            facts,
+            format_check,
+        })
+    }
+    pub(crate) fn is_format_check(&self) -> bool {
+        self.format_check
     }
     pub(super) fn encode(&self) -> Result<String, Error> {
-        serde_json::to_string(&self.facts).map_err(|_| Error::Storage)
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct FormatFacts<'a> {
+            #[serde(flatten)]
+            facts: &'a NativeRequestFacts,
+            format_check_policy: &'static str,
+        }
+        if self.format_check {
+            serde_json::to_string(&FormatFacts {
+                facts: &self.facts,
+                format_check_policy: crate::resource_probe::FORMAT_CHECK_VERSION,
+            })
+        } else {
+            serde_json::to_string(&self.facts)
+        }
+        .map_err(|_| Error::Storage)
     }
     pub(crate) fn facts(&self) -> &NativeRequestFacts {
         &self.facts
