@@ -539,3 +539,213 @@ for (const change of ["approval", "delete", "stop"]) {
     );
   });
 }
+
+const formatDialog = (page) =>
+  page.getByRole("dialog", { name: "API形式とモデル情報を確認" });
+
+for (const [width, useList] of [
+  [500, true],
+  [1182, false],
+]) {
+  test(
+    "format check follows first registration by " +
+      (useList ? "list" : "manual") +
+      " at " +
+      width,
+    async ({ page, context, baseURL }) => {
+      await page.setViewportSize({ width, height: 832 });
+      await open(page, context, baseURL, "&approved&format-check");
+      await page.getByRole("button", { name: "設定", exact: true }).click();
+      const east = card(page, "東");
+      await east
+        .getByRole("button", { name: "モデルを登録", exact: true })
+        .click();
+      const register = registration(page);
+      if (useList) {
+        await getList(register).click();
+        await listing(register).selectOption("listed-model");
+      } else {
+        await register
+          .getByRole("button", { name: "モデルIDを手入力する" })
+          .click();
+        await register
+          .getByLabel("モデルID", { exact: true })
+          .fill("manual-format-model");
+        await register.getByLabel("コンテキスト容量（トークン）").fill("4096");
+        await register.getByLabel("最大出力トークン数").fill("512");
+      }
+      await register.getByRole("button", { name: "モデル情報を保存" }).click();
+      await east
+        .getByRole("button", { name: "API形式とモデル情報を確認" })
+        .click();
+      const dialog = formatDialog(page);
+      const before = useList
+        ? ["list_connection_models", "apply_change"]
+        : ["apply_change"];
+      expect((await calls(page)).map(({ command }) => command)).toEqual(before);
+      await expect(
+        dialog.getByRole("combobox", { name: "API形式", exact: true }),
+      ).toHaveValue("OpenAIChatCompletions");
+      await dialog
+        .getByLabel("Responses の確認後に、記憶整理向けの非推論も確認")
+        .check();
+      await dialog
+        .getByRole("button", { name: "API形式を確認", exact: true })
+        .click();
+      expect((await calls(page)).map(({ command }) => command)).toEqual([
+        ...before,
+        "review_model_format",
+      ]);
+      const approval = dialog.getByRole("region", {
+        name: "API形式の送信承認",
+      });
+      await expect(approval).toContainText(
+        "https://fixture-0.invalid/v1/responses",
+      );
+      await expect(approval).toContainText(
+        useList ? "listed-model" : "manual-format-model",
+      );
+      await expect(approval).toContainText("こんにちは。");
+      await expect(approval).toContainText("最大 2 回");
+      await approval
+        .getByRole("button", { name: "送信を承認して確認" })
+        .click();
+      await expect(
+        dialog.getByRole("status", { name: "API形式の確認結果" }),
+      ).toContainText("応答を受理");
+      await expect(
+        dialog.getByRole("combobox", { name: "API形式", exact: true }),
+      ).toHaveValue("OpenAIResponses");
+      await expect(dialog.getByLabel("発話判断", { exact: true })).toHaveValue(
+        "default",
+      );
+      await expect(
+        dialog.getByLabel("会話・行動生成", { exact: true }),
+      ).toHaveValue("default");
+      await expect(dialog.getByLabel("記憶整理", { exact: true })).toHaveValue(
+        "nonReasoning",
+      );
+      expect((await calls(page)).map(({ command }) => command)).toEqual([
+        ...before,
+        "review_model_format",
+        "execute_model_format",
+      ]);
+      await dialog
+        .getByRole("button", { name: "API形式とモデル情報を保存" })
+        .click();
+      await expect(dialog).not.toBeVisible();
+      expect((await calls(page)).at(-1)).toMatchObject({
+        command: "save_token_model",
+        args: {
+          formatCandidateId: "fake-format-review",
+          value: {
+            adapter: "OpenAIResponses",
+            reasoning: {
+              summary: "nonReasoning",
+              confirmed: {
+                source: "modelFormatCheck",
+                efforts: ["nonReasoning"],
+              },
+            },
+          },
+        },
+      });
+    },
+  );
+}
+
+test("format check Unknown leaves the existing saved format and manual reasoning untouched", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await open(page, context, baseURL, "&approved&format-check&existing-model");
+  await editSnapshot(page, () => {
+    window.discovery.formatOutcome = "unknown";
+    window.onboardingSnapshot.settings.tokenModels.push({
+      profileId: "fixture-existing-model",
+      profileRevision: 1,
+      connectionRevision: 1,
+      revision: 1,
+      modelName: "保存済み",
+      adapter: "OpenAIResponses",
+      inputMethod: "Unavailable",
+      totalOutputConfirmed: false,
+      evidenceSource: "手入力",
+      reasoning: {
+        support: "unknown",
+        decision: "default",
+        utterance: "default",
+        summary: "default",
+      },
+    });
+  });
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await card(page, "東")
+    .getByRole("button", { name: "API形式とモデル情報を確認" })
+    .press("Enter");
+  const dialog = formatDialog(page);
+  await dialog
+    .getByRole("button", { name: "API形式を確認", exact: true })
+    .click();
+  await dialog.getByRole("button", { name: "送信を承認して確認" }).click();
+  await expect(
+    dialog.getByRole("status", { name: "API形式の確認結果" }),
+  ).toContainText("未確定・保留");
+  await expect(
+    dialog.getByRole("status", { name: "API形式の確認結果" }),
+  ).toContainText("手動で選べます");
+  await expect(
+    dialog.getByRole("combobox", { name: "API形式", exact: true }),
+  ).toHaveValue("OpenAIResponses");
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "review_model_format",
+    "execute_model_format",
+  ]);
+});
+
+test("format check drops a candidate after route approval changes and permits a fresh review", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await open(page, context, baseURL, "&approved&format-check&existing-model");
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await card(page, "東")
+    .getByRole("button", { name: "API形式とモデル情報を確認" })
+    .press("Enter");
+  const dialog = formatDialog(page);
+  await dialog
+    .getByRole("button", { name: "API形式を確認", exact: true })
+    .click();
+  await dialog.getByRole("button", { name: "送信承認を取り消す" }).click();
+  await expect(
+    dialog.getByRole("region", { name: "API形式の送信承認" }),
+  ).toHaveCount(0);
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "review_model_format",
+    "cancel_model_format_review",
+  ]);
+  await dialog
+    .getByRole("button", { name: "API形式を確認", exact: true })
+    .click();
+  await dialog.getByRole("button", { name: "送信を承認して確認" }).click();
+  const save = dialog.getByRole("button", {
+    name: "API形式とモデル情報を保存",
+  });
+  await expect(save).toBeEnabled();
+  await editSnapshot(page, () => {
+    window.onboardingSnapshot.connectionDiscovery[0].approvalRevision++;
+  });
+  await expect(save).toBeDisabled();
+  await expect(
+    dialog.getByRole("status", { name: "API形式の確認結果" }),
+  ).toHaveCount(0);
+  expect(
+    (await calls(page)).filter(({ command }) => command === "save_token_model"),
+  ).toHaveLength(0);
+  await dialog
+    .getByRole("button", { name: "最新の設定を確認して入力を引き継ぐ" })
+    .click();
+  await expect(save).toBeEnabled();
+});
