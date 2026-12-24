@@ -36,13 +36,37 @@
 - `format_check_revalidates_after_first_settlement_and_rejects_a_new_clock_session`
 - `format_check_does_not_send_again_when_known_usage_cannot_be_settled`
 
-## 実行結果
+## 初回候補 cdbfa7b の実行結果
 
 - Rust のワークスペース試験は583件成功、既定の ignored 28件。既存の500ターン Chat Completions 合成試験を含む。Native の追加8件はすべて成功。通常版の `cargo check --offline --locked -p mederium-desktop --features app-shell` と診断版の `--features diagnostic-dev` の確認も成功。Windows の通常回帰は `RUST_MIN_STACK=16777216`、テストスレッド4で実行した。
 - `npm test` は57件、`npm run build` は成功。Chrome の Playwright は60件成功。追加の5件は一覧候補からの登録と形式確認（500px）、手入力からの登録と形式確認（1182px）、Unknown のときの保存値保持、取消と経路承認改訂での候補失効、送信中に経路承認が変わった場合の遅延結果の破棄。ブラウザーからの通信は専用 loopback Vite に限定し、Native IPC は Fake を使用した。
 - `python scripts/check_product.py`、`python scripts/check_docs.py`、`python scripts/test_backlog_contract.py`（12件）、`python scripts/test_tauri_startup.py`（4件）、`git diff --check` は成功。
 - 検証原本の SHA-256 は Native テスト `6ef7225a6ab4a4acd56d31d09893fa3c22e48259697e3ea0646f175032b6f7d1`、ブラウザーテスト `9b104b1384df832bede0ffdfa40d7fa7e30b379e65034070ae37e6ecf20693ad`。
 
-## 未検証事項
+## 初回候補での未検証事項
 
 実LLM、外部サービスへの生成、有料API、利用者DBは使用0件。実サービス互換性・課金・実モデルの推論実装・実モデル長時間運転・他OSは未検証。#210 専用の同時2クライアントと送信直後の強制再起動の通し試験は未実施。独立レビュー、push、PR、main 統合と統合後回帰は保留。
+
+
+## 独立レビュー指摘への修正
+
+対象は `cdbfa7bf62f6f55258ca5bbd5ad9000ee75cb88a`。レビュー原本は `01a2a85c-0400-71d3-93d4-d220a74fc7bb` の `issue-210-independent-tests.patch`（SHA-256 `79204179a3317fe64ed3659a92c9009ddc364a0d99935371eb7817f28445fd24`）。#212 を含む main `f6f553492e34faff01efeb0c326a94a1d49bfcd8`（tree `fe06f73037733ca94535bb58e5df7aa3f1454c25`）を取り込み、OPEN_ISSUES は #210・#212・#222 の記録を保全した。
+
+| 指摘 | Red と修正 |
+| --- | --- |
+| P1 実測の非推論を記憶整理に限定 | 原本の Native 試験では発話判断・会話／行動生成に非推論を含む設定が保存され、ブラウザでも実測根拠付きで保存できた。Native のモデル設定検証は実測根拠で発話判断または会話／行動生成に推論強度を指定すると拒否する。画面も用途で候補を制限する。別の強度を手動確認する操作で実測の非推論を手動確認に繰り越さない。接続先の仕様で非推論を個別に確認した場合の手動設定は既存経路を使う。 |
+| P2 通常版の実行可能な上限を表示 | Red では Chat Completions の追加確認チェックが表示された。接続先別の非対応判定規則が確認できるまで、通常版の画面・IPC・試行計画から Chat の選択を外した。Responses の確認は最大1回で、利用者が非推論確認を選んだ場合だけ最大2回。判定不能時は手動選択へ案内する。Fake 専用の型付きエラーと排他的分岐の検証を継続する。 |
+
+原本の初回 POST 中断・再オープン試験は Red の段階から成功した。恒久試験では独立した一時 DB だけを使い、二重オープンの拒否、初回 claim 1件、Unknown の保留、再オープン後の追加 POST 0件を照合する。Native の用途制限試験は確認結果を使う保存と保存済み設定の通常更新を扱う。ブラウザー試験は記憶整理の候補、発話判断・会話／行動生成の候補不在、別の強度を確認した後の非推論の未確認状態、明示的な手動確認による保存を照合する。
+
+### 最終回帰
+
+- `cargo test --offline --locked --workspace -- --test-threads=4` は46スイートで587件成功、失敗0、既定の除外28件。追加分を含む形式確認10件、従来の500ターン Chat Completions 合成試験、通常観察の失敗時経路、単回応答確認、記憶整理・精算・停止復旧の回帰を含む。Rust 1.99.1、`RUST_MIN_STACK=16777216`。
+- `format_check_independent_scope_is_summary_only` は実測根拠による発話判断と会話／行動生成への非推論指定をそれぞれ拒否し、記憶整理のみの保存を許可した。候補を伴わない通常更新での流用も拒否した。
+- `format_check_independent_abandoned_first_post_is_not_replayed` はループバックの初回 POST 1件を捕捉し、別オープンと旧承認を拒否した。再オープン後は claim 1件、原始使用量 Unknown、利用量の保留を保持し、追加 POST は0件。
+- `npm test` は57件成功、`npm run build` は成功。Playwright は62件成功。P1 の `independent format evidence is offered only for memory` と P2 の `production format review offers only the optional none trial` に加え、#209 の候補選択・手入力両方を含む。
+- 恒久回帰ソースの SHA-256 は Native `4b833d97dfca352dca43d7a7b4845b630e436e97c8d112f50a987eb8551c2776`、Playwright `2f95d68ec17ee2c276427cf51f86975642898513d70ad68e36d9c10ad40cd55c`。
+- Tauri の `app-shell,tauri/test` で #212 の `startup_lifecycle` 4件と `actual_registry` 2件が成功。新規・停止済み・中断済みのチェックポイントを隔離 DB の再オープンで照合し、明示した記憶特性評価はループバックで1回だけ送信・精算した。単回応答確認と精算・記憶整理の回帰はワークスペース試験に含む。 [#212 の起動試験](../../../crates/mederium-desktop/tests/support/startup_lifecycle.rs)
+- Tauri 通常版と診断版のオフライン型・コンパイル検査、製品境界、文書、改善台帳（12件）、Rust と対象 UI ファイルの整形、差分の空白検査が成功。
+
+実サービス、外部 LLM、有料API、利用者DBの使用は0件。実接続先の型付き非対応根拠、実 WebView2、他OS、実モデルでの使用量・応答品質、独立再レビューと統合後回帰は未確認。
