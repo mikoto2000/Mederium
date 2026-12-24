@@ -141,35 +141,40 @@ impl ModelEndpoint {
 }
 pub(crate) const NATIVE_RESPONSE_BODY_LIMIT: usize = 1024 * 1024;
 
-// Redirects are refused before the body is inspected or its length classified.
 fn classify_send_failure(error: reqwest::Error) -> TransportFailure {
     use std::{error::Error as _, io::ErrorKind};
 
-    // DNS, TCP setup and TLS failures are grouped under Connect by reqwest.
-    // Only a request-phase, typed stream interruption can be retried.
-    if error.is_request() && !error.is_connect() {
-        if error.is_timeout() {
-            return TransportFailure::TotalTimeout;
+    // Setup errors may also wrap EOF or timeouts. Only an interruption
+    // during a request on an established connection can qualify.
+    if !error.is_request() || error.is_dns() || error.is_connect() {
+        return TransportFailure::Connect;
+    }
+    if error.is_timeout() {
+        return TransportFailure::TotalTimeout;
+    }
+    let mut cause = error.source();
+    while let Some(error) = cause {
+        let incomplete_http = error
+            .downcast_ref::<hyper::Error>()
+            .is_some_and(hyper::Error::is_incomplete_message);
+        let interrupted_stream = error.downcast_ref::<std::io::Error>().is_some_and(|error| {
+            matches!(
+                error.kind(),
+                ErrorKind::ConnectionReset
+                    | ErrorKind::ConnectionAborted
+                    | ErrorKind::BrokenPipe
+                    | ErrorKind::UnexpectedEof
+            )
+        });
+        if incomplete_http || interrupted_stream {
+            return TransportFailure::ConnectionInterrupted;
         }
-        let mut cause = error.source();
-        while let Some(error) = cause {
-            if error.downcast_ref::<std::io::Error>().is_some_and(|error| {
-                matches!(
-                    error.kind(),
-                    ErrorKind::ConnectionReset
-                        | ErrorKind::ConnectionAborted
-                        | ErrorKind::BrokenPipe
-                        | ErrorKind::UnexpectedEof
-                )
-            }) {
-                return TransportFailure::ConnectionInterrupted;
-            }
-            cause = error.source();
-        }
+        cause = error.source();
     }
     TransportFailure::Connect
 }
 
+// Redirects are refused before the body is inspected or its length classified.
 pub(crate) fn check_response_headers(
     status: reqwest::StatusCode,
     content_length: Option<u64>,
@@ -975,6 +980,67 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
     use zeroize::Zeroizing;
+
+    #[tokio::test]
+    async fn request_setup_failures_remain_connect_failures() {
+        struct RejectDns;
+        impl reqwest::dns::Resolve for RejectDns {
+            fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+                assert_eq!(name.as_str(), "transport-fixture.invalid");
+                Box::pin(async {
+                    Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into())
+                })
+            }
+        }
+
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .http1_only()
+            .retry(reqwest::retry::never())
+            .dns_resolver(std::sync::Arc::new(RejectDns))
+            .timeout(Duration::from_secs(3))
+            .build()
+            .unwrap();
+        let dns = client
+            .post("http://transport-fixture.invalid")
+            .send()
+            .await
+            .unwrap_err();
+        assert!(dns.is_dns());
+        assert_eq!(classify_send_failure(dns), TransportFailure::Connect);
+
+        // Keep the port bound without listening so nothing can accept the TCP request.
+        let bound = tokio::net::TcpSocket::new_v4().unwrap();
+        bound.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let refused = client
+            .post(format!("http://{}", bound.local_addr().unwrap()))
+            .send()
+            .await
+            .unwrap_err();
+        assert!(refused.is_connect());
+        assert_eq!(classify_send_failure(refused), TransportFailure::Connect);
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut peer, _) = listener.accept().await.unwrap();
+            let mut record_type = [0];
+            peer.read_exact(&mut record_type).await.unwrap();
+            assert_eq!(record_type, [22]); // TLS handshake record.
+            peer.shutdown().await.unwrap();
+        });
+        let tls = client
+            .post(format!("https://{address}"))
+            .send()
+            .await
+            .unwrap_err();
+        assert!(tls.is_connect());
+        assert_eq!(classify_send_failure(tls), TransportFailure::Connect);
+        tokio::time::timeout(Duration::from_secs(3), server)
+            .await
+            .unwrap()
+            .unwrap();
+    }
 
     struct FixtureReply {
         endpoint: ModelEndpoint,
