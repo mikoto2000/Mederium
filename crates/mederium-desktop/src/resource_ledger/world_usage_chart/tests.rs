@@ -61,7 +61,7 @@ async fn seed_history(ledger: &ResourceLedger, count: i64, days: i64) {
     // payloads are intentionally simple and do not contribute to the chart.
     sqlx::raw_sql(
         "INSERT INTO resource_send_intents SELECT id,created_ms FROM resource_executions;
-         INSERT INTO resource_dispatch_claims SELECT execution_id,recorded_ms FROM resource_send_intents;
+         INSERT INTO resource_dispatch_claims(execution_id,claimed_ms) SELECT execution_id,recorded_ms FROM resource_send_intents;
          INSERT INTO resource_communication_facts SELECT execution_id,'Response' FROM resource_dispatch_claims;
          INSERT INTO resource_required_accounts SELECT id,'World' FROM resource_executions;"
     ).execute(&mut *tx).await.unwrap();
