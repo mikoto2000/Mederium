@@ -923,6 +923,8 @@ mod compatible_http {
                     | "timeout-repeat"
                     | "timeout-stop-before-wire"
                     | "body-retry"
+                    | "closed-before-headers"
+                    | "closed-before-headers-utterance"
                     | "incomplete-retry"
                     | "http-429"
                     | "http-503"
@@ -951,6 +953,9 @@ mod compatible_http {
                     }
                     "body-retry" if initial => {
                         return Ok((200, b"fixture incomplete body".to_vec()))
+                    }
+                    "closed-before-headers" | "closed-before-headers-utterance" if initial => {
+                        return Err(TransportFailure::ConnectionInterrupted)
                     }
                     "http-429" if initial => return Ok((429, b"{}".to_vec())),
                     "http-503" if initial => return Ok((503, b"{}".to_vec())),
@@ -1181,7 +1186,9 @@ mod compatible_http {
                     socket.read_exact(&mut body).await.unwrap();
                     let endpoint = if responses { ModelEndpoint::Responses } else { ModelEndpoint::ChatCompletions };
                     let Ok((status, response)) = server_wire.respond(endpoint, &body) else {
-                        return; // Simulate a connection closed before response headers.
+                        // The entire POST was read. Send a FIN without HTTP response headers.
+                        socket.shutdown().await.unwrap();
+                        return;
                     };
                     socket
                         .write_all(
@@ -1343,6 +1350,19 @@ mod compatible_http {
         }
     }
 
+    #[cfg(not(feature = "experiment-dev"))]
+    #[tokio::test]
+    async fn normal_observation_retries_when_peer_closes_before_response_headers() {
+        exercise_decision_corrections(
+            &[
+                ("closed-before-headers", 1, true),
+                ("closed-before-headers-utterance", 1, true),
+            ],
+            true,
+        )
+        .await;
+    }
+
     #[tokio::test]
     async fn normal_observation_accounts_for_failed_utterances_before_retry() {
         exercise_decision_corrections(
@@ -1380,7 +1400,10 @@ mod compatible_http {
                 stop_server,
                 server,
             } = compatible_fixture_with_correction(
-                if matches!(case, "format-utterance" | "body-retry") {
+                if matches!(
+                    case,
+                    "format-utterance" | "body-retry" | "closed-before-headers-utterance"
+                ) {
                     "OpenAIChatCompletions"
                 } else {
                     "OpenAIResponses"
@@ -1610,7 +1633,24 @@ mod compatible_http {
                          LEFT JOIN resource_account_versions a ON a.execution_id=e.id AND a.usage_revision=u.revision AND a.account='World'
                          WHERE e.id IN (?,?)",
                     ).bind(original).bind(correction).fetch_all(&store.resources().pool).await.unwrap();
-                    let unknown = case.starts_with("timeout-") || case == "body-retry";
+                    let closed_before_headers = case.starts_with("closed-before-headers");
+                    let unknown = case.starts_with("timeout-")
+                        || case == "body-retry"
+                        || closed_before_headers;
+                    if closed_before_headers {
+                        let failure: (String, String, Option<i64>) = sqlx::query_as(
+                            "SELECT reason,evidence,http_status FROM resource_transport_failures
+                             WHERE execution_id=?",
+                        )
+                        .bind(original)
+                        .fetch_one(&store.resources().pool)
+                        .await
+                        .unwrap();
+                        assert_eq!(
+                            (failure.0.as_str(), failure.1.as_str(), failure.2),
+                            ("ConnectionInterrupted", "Unknown", None),
+                        );
+                    }
                     let initial = usage_rows.iter().find(|row| &row.0 == original).unwrap();
                     if unknown {
                         assert_eq!((initial.1, initial.2), (None, None), "{case}");
