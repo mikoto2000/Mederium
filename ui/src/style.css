@@ -1,4 +1,6 @@
 :root {
+  --main-content-width: 1100px;
+  --main-padding: 2rem;
   font-family: system-ui, "Yu Gothic", sans-serif;
   color: #27342f;
   background: #f5f3ed;
@@ -168,9 +170,9 @@ button:disabled {
   cursor: default;
 }
 main {
-  max-width: 1100px;
+  max-width: var(--main-content-width);
   margin: auto;
-  padding: 2rem;
+  padding: var(--main-padding);
 }
 * {
   box-sizing: border-box;
@@ -355,8 +357,8 @@ footer {
   .two-columns {
     grid-template-columns: 1fr;
   }
-  main {
-    padding: 1.25rem;
+  :root {
+    --main-padding: 1.25rem;
   }
   header,
   nav {
@@ -568,8 +570,8 @@ button[aria-current="page"],
   gap: 8px;
 }
 @media (max-width: 600px) {
-  main {
-    padding: 1rem;
+  :root {
+    --main-padding: 1rem;
   }
   header,
   nav {
@@ -1099,8 +1101,23 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
   font-weight: bold;
   box-shadow: inset 0 -3px #856540;
 }
+.management-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+}
+.management-actions > button {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
 .layout:has(.garden-panes) {
   height: 100dvh;
+}
+.layout:has(.garden-panes) > main > .management-actions {
+  width: 100%;
+  max-width: var(--main-content-width);
+  margin-inline: auto;
+  padding: var(--main-padding) var(--main-padding) 0.25rem;
 }
 .layout:has(.garden-panes) > main {
   min-height: 0;
