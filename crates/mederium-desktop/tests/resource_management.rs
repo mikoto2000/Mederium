@@ -82,7 +82,7 @@ async fn fifo_preview_and_both_revision_guards_survive_restart_without_starting_
     assert_eq!(status(&store, "w2").await, "Applied");
     store.apply_resource_management_boundary().await.unwrap();
     assert_eq!(store.catalog().await.unwrap().world.unwrap().revision, 3);
-    assert_eq!(store.lifecycle().await.unwrap(), "Paused");
+    assert_eq!(store.lifecycle().await.unwrap(), "Stopped");
     assert!(store
         .player_snapshot()
         .await
