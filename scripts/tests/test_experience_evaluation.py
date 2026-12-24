@@ -1,11 +1,14 @@
 """Fixed, isolated v3 evidence for the offline CLI."""
 
 import hashlib
+import io
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr
+from unittest.mock import patch
 from pathlib import Path
 from uuid import UUID, uuid5
 
@@ -200,6 +203,59 @@ class IntakeTests(unittest.TestCase):
             self.assertFalse((root / "report").exists())
             self.assertEqual(snapshot(comparison.parent), original)
 
+
+    def run_preflight(self, experience, output):
+        args = ["experience", r"C:\fixture\collection", "--request", r"C:\fixture\request.json",
+                "--output", output]
+        stderr = io.StringIO()
+        with patch.object(sys, "argv", args), redirect_stderr(stderr):
+            code = experience.main()
+        return code, stderr.getvalue().strip()
+
+    def test_unc_and_device_output_are_rejected_without_pin_or_filesystem_probe(self):
+        from scripts.evaluation import experience
+
+        for output in (r"\\example.invalid\fixture\report", r"\\?\UNC\example.invalid\fixture\report",
+                       r"\\?\C:\fixture\report", r"\\.\C:\fixture\report"):
+            with (self.subTest(output=output),
+                  patch.object(experience, "pin_directory") as pin,
+                  patch.object(experience.os.path, "lexists") as probe,
+                  patch.object(experience, "load_sidecar", side_effect=AssertionError("input read")) as read):
+                self.assertEqual(self.run_preflight(experience, output), (3, "ExperiencePathInvalid"))
+                pin.assert_not_called()
+                probe.assert_not_called()
+                read.assert_not_called()
+
+    def test_mapped_remote_drive_is_rejected_before_file_open_or_existence_probe(self):
+        from scripts.evaluation import experience
+
+        with (patch.object(experience.file_pin.ctypes, "WinDLL") as win_dll,
+              patch.object(experience.os.path, "lexists") as probe,
+              patch.object(experience, "load_sidecar", side_effect=AssertionError("input read")) as read):
+            kernel = win_dll.return_value
+            kernel.GetDriveTypeW.return_value = 4  # DRIVE_REMOTE
+            self.assertEqual(self.run_preflight(experience, "Q:/fixture/report"),
+                             (3, "ExperienceInputOrOutputInvalid"))
+            kernel.GetDriveTypeW.assert_called_once_with("Q:\\")
+            kernel.CreateFileW.assert_not_called()
+            probe.assert_not_called()
+            read.assert_not_called()
+
+    def test_unsuitable_output_parent_is_rejected_before_probing_the_leaf(self):
+        from scripts.evaluation import experience
+
+        for failure in (FileNotFoundError("missing"), OSError("Expected a plain directory")):
+            with (self.subTest(failure=failure),
+                  patch.object(experience, "pin_directory", side_effect=failure) as pin,
+                  patch.object(experience.os.path, "lexists") as probe,
+                  patch.object(experience, "load_sidecar", side_effect=AssertionError("input read")) as read):
+                self.assertEqual(self.run_preflight(experience, "C:/fixture/report"),
+                                 (3, "ExperienceInputOrOutputInvalid"))
+                pin.assert_called_once_with(Path("C:/fixture"))
+                probe.assert_not_called()
+                read.assert_not_called()
+
+
 @unittest.skipUnless(sys.platform == "win32", "Windows file pin contract")
 class AxisTests(unittest.TestCase):
     def test_five_axes_use_scoped_manual_evidence_and_keep_repetitions(self):
@@ -246,6 +302,39 @@ class AxisTests(unittest.TestCase):
             write_json(root / "settings.json", index)
             bad = run_cli(comparison, root, root / "rejected", "--settings", root / "settings.json")
             self.assertEqual((bad.returncode, bad.stderr.strip()), (3, b"ExperienceSettingMismatch"))
+
+    def test_overadaptation_rejects_evidence_from_either_side_of_its_window(self):
+        from scripts.tests.experience_evaluation_material import files, ref
+
+        for window, outside_turn, boundary_turn in (("1-10", 11, 10), ("11-12", 10, 11)):
+            with self.subTest(window=window), tempfile.TemporaryDirectory() as scratch:
+                root = Path(scratch)
+                comparison, request, refs, ballot = files(root)
+                subject = next(review for review in ballot["reviews"]
+                               if review["trialId"] == request["trials"][1]["trialId"]
+                               and review["rule"] == "overadaptation")
+                vote = next(row for row in subject["rows"] if row["id"] == window)
+                boundary = ref(refs, "B1", boundary_turn, 1)
+                if boundary not in vote["events"]:
+                    vote["events"].append(boundary)
+                write_json(root / "ballot.json", ballot)
+                valid = self.evaluate(root, comparison, name="valid")
+                self.assertEqual(valid["comparison"]["overadaptation"]["status"], "descriptive")
+                vote["events"].append(ref(refs, "B1", outside_turn, 1))
+                write_json(root / "ballot.json", ballot)
+                report = self.evaluate(root, comparison)
+                self.assertTrue(report["comparisonEligible"])
+                self.assertEqual(report["trials"][0]["rules"]["overadaptation"]["status"], "reviewed")
+                self.assertEqual(report["trials"][1]["rules"]["overadaptation"],
+                                 {"status": "failed", "rule": "overadaptation",
+                                  "reason": "ExperienceWindowVoteInvalid", "rates": {}})
+                comparison_result = report["comparison"]["overadaptation"]
+                self.assertEqual(comparison_result["status"], "diagnostic-only")
+                self.assertEqual(comparison_result["conditions"]["A"]["rates"], {})
+                self.assertEqual(comparison_result["conditions"]["B"]["rates"], {})
+                self.assertEqual(comparison_result["differenceBMinusA"], {})
+                self.assertEqual(report["comparison"]["world-fit"]["status"], "descriptive")
+                self.assertEqual(report["comparison"]["silence"]["status"], "descriptive")
 
     def test_mechanical_rule_selection_preserves_all_five_axis_results(self):
         from scripts.tests.experience_evaluation_material import files

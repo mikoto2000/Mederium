@@ -3,8 +3,10 @@
 import argparse
 import hashlib
 import os
+import re
 import sys
 import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -286,32 +288,39 @@ def markdown(report):
     return "\n".join(lines)
 
 
-def publish(source_root, destination, report):
+@contextmanager
+def pin_output(source_root, destination):
     destination = local_path(destination)
-    require(not os.path.lexists(destination), "ExperienceOutputCollision")
-    with pin_directory(source_root) as source, pin_directory(destination.parent):
+    require(re.fullmatch(r"[A-Za-z]:", destination.drive) and destination.name, "ExperiencePathInvalid")
+    # Pin the fixed-drive parent before probing the output name.
+    with pin_directory(destination.parent), pin_directory(source_root) as source:
         source_identity = directory_identity(source)
         for parent in destination.parents:
             with pin_directory(parent) as handle:
                 require(directory_identity(handle) != source_identity, "ExperienceOutputOverlapsSource")
-        raw_report = canonical(report) + b"\n"
-        readable_report = markdown(report).encode("utf-8")
-        staging = Path(tempfile.mkdtemp(prefix=".experience-", dir=destination.parent))
-        try:
+        require(not os.path.lexists(destination), "ExperienceOutputCollision")
+        yield destination
+
+
+def publish(destination, report):
+    raw_report = canonical(report) + b"\n"
+    readable_report = markdown(report).encode("utf-8")
+    staging = Path(tempfile.mkdtemp(prefix=".experience-", dir=destination.parent))
+    try:
+        with pin_directory(staging):
+            with (staging / "report.json").open("xb") as file:
+                file.write(raw_report)
+            with (staging / "report.md").open("xb") as file:
+                file.write(readable_report)
+        # Windows rename refuses an existing target, including a concurrent publisher.
+        os.rename(staging, destination)
+    except OSError:
+        if staging.exists():
             with pin_directory(staging):
-                with (staging / "report.json").open("xb") as file:
-                    file.write(raw_report)
-                with (staging / "report.md").open("xb") as file:
-                    file.write(readable_report)
-            # Windows rename refuses an existing target, including a concurrent publisher.
-            os.rename(staging, destination)
-        except OSError:
-            if staging.exists():
-                with pin_directory(staging):
-                    for name in ("report.json", "report.md"):
-                        (staging / name).unlink(missing_ok=True)
-                staging.rmdir()
-            raise
+                for name in ("report.json", "report.md"):
+                    (staging / name).unlink(missing_ok=True)
+            staging.rmdir()
+        raise
 
 
 def main():
@@ -325,19 +334,20 @@ def main():
     args = parser.parse_args()
     try:
         comparison = local_path(args.comparison)
-        request, request_sha = load_sidecar(args.request, 64 * 1024, "ExperienceRequestInvalid")
-        with pin_directory(comparison), pin_file(comparison / "comparison-started.json"):
-            header = read_document(comparison / "comparison-started.json", START_LIMIT)
-            validate_request(request, header)
-            verified, _ = comparison_result.read_comparison_result(comparison)
-            settings = (load_sidecar(args.settings, 256 * 1024, "ExperienceSettingMismatch")
-                        if args.settings else (None, None))
-            ballot = (load_sidecar(args.ballot, 2 * 1024 * 1024, "ExperienceBallotInvalid")
-                      if args.ballot else (None, None))
-            calibration = (load_sidecar(args.calibration_ballot, 2 * 1024 * 1024, "ExperienceBallotInvalid")
-                           if args.calibration_ballot else (None, None))
-            report = evaluate(header, verified, request, request_sha, settings, ballot, calibration)
-            publish(comparison.parent, args.output, report)
+        with pin_output(comparison.parent, args.output) as output:
+            request, request_sha = load_sidecar(args.request, 64 * 1024, "ExperienceRequestInvalid")
+            with pin_directory(comparison), pin_file(comparison / "comparison-started.json"):
+                header = read_document(comparison / "comparison-started.json", START_LIMIT)
+                validate_request(request, header)
+                verified, _ = comparison_result.read_comparison_result(comparison)
+                settings = (load_sidecar(args.settings, 256 * 1024, "ExperienceSettingMismatch")
+                            if args.settings else (None, None))
+                ballot = (load_sidecar(args.ballot, 2 * 1024 * 1024, "ExperienceBallotInvalid")
+                          if args.ballot else (None, None))
+                calibration = (load_sidecar(args.calibration_ballot, 2 * 1024 * 1024, "ExperienceBallotInvalid")
+                               if args.calibration_ballot else (None, None))
+                report = evaluate(header, verified, request, request_sha, settings, ballot, calibration)
+                publish(output, report)
     except (OSError, KeyError, ValueError, TypeError, RecursionError, HarnessError) as error:
         print(getattr(error, "code", "ExperienceInputOrOutputInvalid"), file=sys.stderr)
         return 3

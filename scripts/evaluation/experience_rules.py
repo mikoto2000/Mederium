@@ -46,7 +46,8 @@ def overadaptation_windows(trial, rows):
         can_rate = start == first and end == last and len(observed) == last - first + 1
         status = "clipped" if (first, last) != (start, end) else "missing"
         if vote:
-            if (not can_rate or not any(first <= event["turnNumber"] <= last for event in vote["evidence"])
+            if (not can_rate or not vote["evidence"]
+                    or any(not first <= event["turnNumber"] <= last for event in vote["evidence"])
                     or (not candidate_events and vote["label"] != "excluded")):
                 raise HarnessError("ExperienceWindowVoteInvalid")
             status = vote["label"]
