@@ -326,20 +326,16 @@ fn run_smoke_child(fixture_root: &Path) {
                             .map_err(|_| "schedule-tray-loss")?;
                         require(removed.await.unwrap_or(false), "remove-owned-tray")?;
                         println!("owned-tray-removed");
-                        wait_for(|| {
-                            !tray.available.load(Ordering::Acquire) && owned_dialog(hwnd).is_some()
-                        })
-                        .await?;
-                        post(
-                            owned_dialog(hwnd).ok_or("fallback-dialog")?,
-                            WM_COMMAND,
-                            IDOK as usize,
-                            0,
-                        )?;
-                        wait_for(|| owned_dialog(hwnd).is_none()).await?;
+                        wait_for(|| !tray.available.load(Ordering::Acquire))
+                            .await
+                            .map_err(|_| "tray-loss-not-detected")?;
+                        println!("tray-loss-detected");
+                        wait_for(|| window.is_visible().unwrap_or(false))
+                            .await
+                            .map_err(|_| "tray-loss-did-not-reveal-window")?;
                         require(
-                            window.is_visible().unwrap_or(false),
-                            "tray-loss-restores-window",
+                            window.title().as_deref().ok() == Some(NO_TRAY),
+                            "tray-loss-shows-exit-route",
                         )?;
                         require(
                             setup_driver.status().await.run_intent,

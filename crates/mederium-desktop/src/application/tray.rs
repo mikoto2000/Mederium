@@ -28,7 +28,7 @@ const PAUSE: &str = "observation-tray-pause";
 const EXIT: &str = "observation-tray-exit";
 const UNAVAILABLE: &str = "観察状態を確認できません";
 const INITIAL: &str = "観察状態を確認中";
-const NO_TRAY: &str = "タスクトレイを利用できません。このウィンドウの「閉じる」から終了できます。";
+const NO_TRAY: &str = "Mederium — タスクトレイを利用できません。閉じると終了します。";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mark {
@@ -322,9 +322,11 @@ fn lose_tray(window: &WebviewWindow, tray: &TraySession) {
         ui.ticket = None;
         ui.menu_ticket = None;
     }
+    // Leave the exit route visible and actionable immediately, even if the
+    // tray is lost while the app has no foreground window.
+    let _ = window.set_title(NO_TRAY);
     let _ = reveal(window);
     drop(window.app_handle().remove_tray_by_id(TRAY_ID));
-    message(window, NO_TRAY, MB_OK | MB_ICONWARNING);
 }
 
 fn message(window: &WebviewWindow, text: &str, flags: u32) -> i32 {
