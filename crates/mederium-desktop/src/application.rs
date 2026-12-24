@@ -269,17 +269,21 @@ enum PlayerControl {
     Stop,
 }
 args!(ControlArgs { action:PlayerControl,operation_context:Option<OperationContext> });
-#[tauri::command]
-async fn observation_history(
-    state: State<'_, ApplicationService>,
+args!(ObservationHistoryArgs {
     world_id: String,
     place_id: String,
     before_sequence: String,
+});
+#[tauri::command]
+async fn observation_history(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
 ) -> Result<ObservationPage, String> {
+    let args: ObservationHistoryArgs = arguments(&request)?;
     state
         .driver
         .store()
-        .observation_history(&world_id, &place_id, &before_sequence)
+        .observation_history(&args.world_id, &args.place_id, &args.before_sequence)
         .await
         .map_err(safe)
 }
