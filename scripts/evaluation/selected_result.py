@@ -39,13 +39,16 @@ def read_document(path, bound):
 def verify_header(header, directory):
     require(isinstance(header, dict) and set(header) == HEADER
             and header["kind"] == "selectedFreshEvaluation"
-            and natural(header["formatVersion"], 1, 1)
+            and natural(header["formatVersion"], 1, 2)
             and identifier(header["trialId"]) == directory.name)
     producer = header["producer"]
     require(shape(producer, "name version") and producer["name"] == "mederium-native"
             and isinstance(producer["version"], str) and 0 < len(producer["version"]) <= 64)
     plan = header["plan"]
-    require(shape(plan, "definitions model maxTurns requestLimit tokenLimit costCeiling")
+    plan_keys = "definitions model maxTurns requestLimit tokenLimit costCeiling"
+    if header["formatVersion"] == 2:
+        plan_keys += " turnIntervalSeconds deadlineSeconds"
+    require(shape(plan, plan_keys)
             and digest(plan) == header["planSha256"]
             and natural(plan["maxTurns"], 1, 100)
             and natural(plan["requestLimit"], 1, 512)
@@ -62,6 +65,14 @@ def verify_header(header, directory):
             and all(natural(model[key], 1, 2**53 - 1) for key in
                     ("revision", "connectionRevision", "contractRevision", "contextLimit", "maxOutput", "generationTimeoutSeconds"))
             and all(isinstance(model[key], str) and bool(model[key]) for key in ("name", "destination", "adapter")))
+    if header["formatVersion"] == 2:
+        require(natural(plan["turnIntervalSeconds"], 1, 86400)
+                and natural(model["generationTimeoutSeconds"], 120, 600)
+                and plan["requestLimit"] == 4 * plan["maxTurns"] + 8
+                and plan["tokenLimit"] == plan["requestLimit"] * model["contextLimit"]
+                and natural(plan["deadlineSeconds"], 1, 100 * 86400 + 408 * 600 + 120)
+                and plan["deadlineSeconds"] == plan["maxTurns"] * plan["turnIntervalSeconds"]
+                + plan["requestLimit"] * model["generationTimeoutSeconds"] + 120)
     cost = plan["costCeiling"]
     require(shape(cost, "currency amountMicros") and natural(cost["amountMicros"], 0, 2**53 - 1)
             and (isinstance(cost["currency"], str) or cost["currency"] is None))

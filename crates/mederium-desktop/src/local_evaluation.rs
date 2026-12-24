@@ -285,7 +285,7 @@ mod tests;
 async fn selected_plan_reserves_a_bounded_request_before_dispatch() {
     use crate::local_evaluation::selected::{limits, RequestBudget};
     let (requests, tokens) = limits(2, 32_768).unwrap();
-    let budget = RequestBudget::new(requests, tokens, 32_768);
+    let budget = RequestBudget::new(requests, tokens, 32_768, Duration::from_secs(60));
     for _ in 0..requests {
         budget.reserve().unwrap();
     }

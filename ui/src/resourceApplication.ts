@@ -477,6 +477,8 @@ export type SelectedEvaluationPreview = {
     maxTurns: number;
     requestLimit: number;
     tokenLimit: number;
+    turnIntervalSeconds: number;
+    deadlineSeconds: number;
     costCeiling: { currency: string | null; amountMicros: number | null };
   };
   confirmation: string;

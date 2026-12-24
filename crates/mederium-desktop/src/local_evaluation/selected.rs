@@ -150,7 +150,7 @@ impl SelectedEvaluation {
             }
         })?;
         let header = json!({
-            "kind": "selectedFreshEvaluation", "formatVersion": 1, "trialId": trial,
+            "kind": "selectedFreshEvaluation", "formatVersion": 2, "trialId": trial,
             "producer": {"name": "mederium-native", "version": env!("CARGO_PKG_VERSION")},
             "plan": frozen.plan,
             "planSha256": value_digest(&frozen.plan).map_err(|_| "EvaluationStorageUnavailable")?,
@@ -169,7 +169,7 @@ impl SelectedEvaluation {
         };
         *current = Some((view.clone(), stop));
         let per_request = frozen.plan["model"]["contextLimit"].as_u64().unwrap() as u32;
-        let budget = RequestBudget::new(frozen.requests, frozen.tokens, per_request).bind(
+        let budget = RequestBudget::new(frozen.requests, frozen.tokens, per_request, frozen.duration).bind(
             source,
             selection,
             frozen.confirmation.clone(),

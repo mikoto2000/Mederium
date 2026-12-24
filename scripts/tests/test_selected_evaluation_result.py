@@ -44,6 +44,23 @@ class SelectedResultTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
             self.assertEqual(json.loads(result.stdout)["result"], payload)
             self.assertEqual(read("scripts.evaluation.local_result").returncode, 3)
+            plan.update(turnIntervalSeconds=180, deadlineSeconds=6300)
+            header.update(formatVersion=2, planSha256=digest(plan))
+
+            def publish():
+                (root / "selected-started.json").write_bytes(canonical(header))
+                (root / "selected-result.json").write_bytes(canonical(
+                    header | {"result": payload, "resultSha256": digest(payload)}))
+
+            publish()
+            self.assertEqual(read("scripts.evaluation.selected_result").returncode, 0)
+            plan["deadlineSeconds"] = 900
+            header["planSha256"] = digest(plan)
+            publish()
+            self.assertEqual(read("scripts.evaluation.selected_result").returncode, 3)
+            plan["deadlineSeconds"] = 6300
+            header["planSha256"] = digest(plan)
+            publish()
             payload["turns"][0]["speech"] = "uncommitted body"
             (root / "selected-result.json").write_bytes(canonical(
                 header | {"result": payload, "resultSha256": digest(payload)}))

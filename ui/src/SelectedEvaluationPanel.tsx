@@ -30,6 +30,18 @@ const problemText: Record<string, string> = {
   EvaluationAlreadyRunning: "ほかの評価を実行中です。",
 };
 
+function formatDuration(seconds: number) {
+  return [
+    [Math.floor(seconds / 86400), "日"],
+    [Math.floor(seconds / 3600) % 24, "時間"],
+    [Math.floor(seconds / 60) % 60, "分"],
+    [seconds % 60, "秒"],
+  ]
+    .filter(([value]) => value !== 0)
+    .map(([value, unit]) => value + String(unit))
+    .join("");
+}
+
 export function SelectedEvaluationPanel({
   service,
   catalog,
@@ -258,7 +270,12 @@ function Controls({
             <dt>上限</dt>
             <dd>
               {preview.plan.maxTurns}ターン · {preview.plan.requestLimit}要求 ·{" "}
-              {preview.plan.tokenLimit} tokens · 15分
+              {preview.plan.tokenLimit} tokens
+            </dd>
+            <dt>ターン間隔と試行期限</dt>
+            <dd>
+              {formatDuration(preview.plan.turnIntervalSeconds)}間隔 · 開始から
+              {formatDuration(preview.plan.deadlineSeconds)}
             </dd>
             <dt>費用上限</dt>
             <dd>

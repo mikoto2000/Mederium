@@ -41,6 +41,7 @@ pub(super) struct Frozen {
     pub problem: Option<&'static str>,
     pub requests: u32,
     pub tokens: u64,
+    pub duration: Duration,
 }
 
 fn storage(_: sqlx::Error) -> Error {
@@ -91,13 +92,18 @@ pub(crate) struct RequestBudget {
 }
 
 impl RequestBudget {
-    pub(in crate::local_evaluation) fn new(requests: u32, tokens: u64, per_request: u32) -> Self {
+    pub(in crate::local_evaluation) fn new(
+        requests: u32,
+        tokens: u64,
+        per_request: u32,
+        duration: Duration,
+    ) -> Self {
         let allowed = tokens.checked_div(u64::from(per_request)).unwrap_or(0);
         Self {
             requests: u64::from(requests).min(allowed) as u32,
             per_request,
             used: AtomicU32::new(0),
-            deadline: Instant::now() + Duration::from_secs(900),
+            deadline: Instant::now() + duration,
             stop: None,
             origin: None,
             denied: false.into(),
@@ -293,6 +299,13 @@ impl Frozen {
             None
         };
         let (requests, tokens) = limits(selection.max_turns, profile.context_limit)?;
+        // Allow an interval even before the first tick, one timeout for every
+        // permitted request (including assessments), and two minutes of local work.
+        let duration = Duration::from_secs(
+            u64::from(selection.max_turns) * u64::from(world.interval_seconds)
+                + u64::from(requests) * u64::from(generation_timeout)
+                + 120,
+        );
         let plan = json!({
             "definitions": {
                 "world": {"id": world.id, "revision": world.revision, "name": world.name, "markdown": world.markdown},
@@ -307,6 +320,7 @@ impl Frozen {
                 "adapter": token_setting.adapter, "generationTimeoutSeconds": generation_timeout,
             },
             "maxTurns": selection.max_turns, "requestLimit": requests, "tokenLimit": tokens,
+            "turnIntervalSeconds": world.interval_seconds, "deadlineSeconds": duration.as_secs(),
             "costCeiling": {"currency": null, "amountMicros": if self_managed_route { Some(0u32) } else { None }},
         });
         if serde_json::to_vec(&plan).map_err(|_| Error::Storage)?.len() > 120 * 1024 {
@@ -314,7 +328,7 @@ impl Frozen {
         }
         // Only the digest crosses IPC. Credential metadata never enters the artifact.
         let confirmation = value_digest(&json!({
-            "plan": plan, "interval": world.interval_seconds, "route": route,
+            "plan": plan, "route": route,
             "credential": credential, "tokenModel": token_model, "problem": problem,
         }))?;
         Ok(Self {
@@ -332,6 +346,7 @@ impl Frozen {
             problem,
             requests,
             tokens,
+            duration,
         })
     }
 

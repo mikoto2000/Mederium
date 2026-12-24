@@ -526,6 +526,9 @@ test("selected Fresh UI requires review and confirmation without contacting its 
   await expect(panel.getByText("登録したWORLD", { exact: true })).toBeVisible();
   await expect(panel.getByText("登録したSOUL", { exact: true })).toBeVisible();
   await expect(
+    panel.getByText("3分間隔 · 開始から2時間21分20秒"),
+  ).toBeVisible();
+  await expect(
     page.getByText("http://192.168.55.44:18743/v1", { exact: true }),
   ).toBeVisible();
   const start = page.getByRole("button", { name: "この条件で評価を開始" });

@@ -489,3 +489,30 @@ async fn selected_stops_before_next_send_after_reported_overrun() {
     assert_eq!(result["result"]["usage"]["knownTokens"], 4097);
     assert_eq!(wire.seen.lock().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn selected_preview_binds_a_finite_deadline_for_a_hundred_turns() {
+    let scratch = Scratch::new();
+    let (source, mut selection) = fixture().await;
+    selection.max_turns = 100;
+    let service = LocalEvaluation::in_product_data(&scratch.0);
+    let mut world = source.catalog().await.unwrap().world.unwrap();
+    world.interval_seconds = 180;
+    source.save_world(world).await.unwrap();
+    let preview = service.preview_selected(&source, &selection).await.unwrap();
+    let seconds = preview.plan["deadlineSeconds"]
+        .as_u64()
+        .expect("visible deadline");
+    assert!(seconds > 99 * 180);
+    let generation_timeout = preview.plan["model"]["generationTimeoutSeconds"]
+        .as_u64()
+        .unwrap();
+    assert_eq!(seconds, 100 * 180 + 408 * generation_timeout + 120);
+    assert_eq!(preview.plan["requestLimit"], 408);
+    let mut world = source.catalog().await.unwrap().world.unwrap();
+    world.interval_seconds = 90;
+    source.save_world(world).await.unwrap();
+    let shorter = service.preview_selected(&source, &selection).await.unwrap();
+    assert!(shorter.plan["deadlineSeconds"].as_u64().unwrap() < seconds);
+    assert_ne!(shorter.confirmation, preview.confirmation);
+}
