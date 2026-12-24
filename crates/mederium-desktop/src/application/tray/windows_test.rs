@@ -1,0 +1,435 @@
+use super::*;
+use crate::{
+    dispatch_permit::SignalPermit,
+    generation2::{Generation2Store, TurnReceipt},
+    resource_driver::{ResourceCycleBackend, ResourceFlight},
+    resource_ledger::ResourceClockSession,
+    resource_turn_runner::ResourceTurnOutcome,
+};
+use mederium_domain::Error;
+use std::sync::atomic::AtomicU64;
+use tauri::Listener;
+use tokio::sync::{watch, Notify};
+use windows_sys::{
+    core::BOOL,
+    Win32::{
+        Foundation::{HWND, LPARAM},
+        UI::WindowsAndMessaging::{
+            EnumThreadWindows, GetClassNameW, GetMenuItemID, GetWindow, GetWindowThreadProcessId,
+            IsWindowVisible, PostMessageW, GW_OWNER, IDOK, WM_COMMAND, WM_LBUTTONDBLCLK,
+            WM_RBUTTONDOWN,
+        },
+    },
+};
+
+// The synthetic click messages target only this test's tray HWND. This is the
+// callback message in the lockfile's tray-icon 0.25.1 Windows implementation.
+const TRAY_CALLBACK: u32 = 6002;
+
+#[derive(Clone, Default)]
+struct FakeClock(Arc<AtomicU64>);
+impl Clock for FakeClock {
+    fn monotonic_millis(&self) -> u64 {
+        self.0.load(Ordering::Acquire)
+    }
+
+    fn accounting_utc_seconds(&self) -> Result<i64, Error> {
+        Ok(1 + (self.monotonic_millis() / 1000) as i64)
+    }
+}
+
+struct NoDraw;
+impl RandomSource for NoDraw {
+    fn next_u64(&mut self) -> Result<u64, Error> {
+        panic!("the Fake must not draw");
+    }
+}
+
+#[derive(Default)]
+struct FakeCycle {
+    calls: AtomicU64,
+    active: Notify,
+    finish: Notify,
+}
+impl ResourceCycleBackend for FakeCycle {
+    async fn execute(
+        &self,
+        _: &mut ResourceClockSession,
+        _: &mut (dyn RandomSource + Send),
+        _: SignalPermit,
+        _: ResourceFlight,
+        _: watch::Receiver<bool>,
+    ) -> Result<ResourceTurnOutcome, Error> {
+        let number = self.calls.fetch_add(1, Ordering::AcqRel) + 1;
+        if number == 3 {
+            self.active.notify_one();
+            self.finish.notified().await;
+        }
+        let outcome = if number == 2 { "spoken" } else { "silent" };
+        println!("fake-cycle {number} {outcome}");
+        Ok(ResourceTurnOutcome::Completed {
+            receipt: TurnReceipt {
+                turn_id: format!("fixture-{number}"),
+                number: number as i64,
+                outcome: outcome.into(),
+            },
+            failure: None,
+        })
+    }
+}
+
+#[test]
+#[ignore = "Interactive Windows shell smoke with a dedicated app ID, profile, Fake and database"]
+fn windows_owned_tray_smoke() {
+    let lose_route = std::env::var_os("MEDERIUM_IMP096_TRAY_LOSS").is_some();
+    let temp = std::env::temp_dir().canonicalize().unwrap();
+    let fixture_root = temp.join(format!("mederium-imp096-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&fixture_root).unwrap();
+    println!("isolated-root: {}", fixture_root.display());
+    let (store, network, _) = tauri::async_runtime::block_on(async {
+        crate::resource_binding::tests::assessed_fixture_on(
+            Generation2Store::open(&fixture_root.join("state"))
+                .await
+                .unwrap(),
+        )
+        .await
+    });
+    let store = Arc::new(store);
+    let clock = FakeClock::default();
+    let driver =
+        tauri::async_runtime::block_on(ResourceDriver::new(store.clone(), clock.clone(), NoDraw))
+            .unwrap();
+    let setup_driver = driver.clone();
+    let mut context = tauri::generate_context!();
+    let config = context.config_mut();
+    config.identifier = "dev.mederium.imp096.smoke".into();
+    config.app.app_directories_override = Some(tauri::utils::config::AppDirectoriesOverride::Root(
+        fixture_root.join("app").into(),
+    ));
+    config.app.windows[0].data_directory = Some(fixture_root.join("webview"));
+    config.app.windows[0].title = "Mederium IMP-096 — isolated Fake".into();
+    let app = tauri::Builder::default()
+        .any_thread()
+        .setup(move |app| {
+            let window = app.get_webview_window("main").unwrap();
+            let handle = app.handle().clone();
+            let open = ObservationOpen::default();
+            let events = Arc::new(AtomicU64::new(0));
+            let observed = events.clone();
+            window.listen("observation-stop-opened", move |_| {
+                observed.fetch_add(1, Ordering::AcqRel);
+            });
+            let tray = install(
+                &window,
+                setup_driver.clone(),
+                open.clone(),
+                super::super::shutdown_action(&handle, setup_driver.clone(), None),
+            );
+            tauri::async_runtime::spawn(async move {
+                let test = async {
+                    let hwnd = window.hwnd().map_err(|_| "main-hwnd")?.0 as usize;
+                    let tray_hwnd = handle
+                        .tray_by_id(TRAY_ID)
+                        .ok_or("tray-registration")?
+                        .with_inner_tray_icon(|icon| icon.hwnd() as usize)
+                        .map_err(|_| "tray-hwnd")?;
+                    require(tray.available.load(Ordering::Acquire), "tray-available")?;
+                    setup_driver
+                        .start_fixture(network.permit())
+                        .await
+                        .map_err(|_| "fake-start")?;
+                    let backend = FakeCycle::default();
+                    let interval = u64::from(
+                        setup_driver
+                            .store()
+                            .catalog()
+                            .await
+                            .map_err(|_| "catalog")?
+                            .world
+                            .ok_or("no-fixture-world")?
+                            .interval_seconds,
+                    ) * 1000;
+                    require(
+                        setup_driver
+                            .tick(&backend)
+                            .await
+                            .map_err(|_| "visible-cycle")?
+                            .is_some(),
+                        "visible-cycle",
+                    )?;
+                    window.minimize().map_err(|_| "minimize")?;
+                    wait_for(|| window.is_minimized().unwrap_or(false)).await?;
+                    clock.0.store(interval, Ordering::Release);
+                    require(
+                        setup_driver
+                            .tick(&backend)
+                            .await
+                            .map_err(|_| "minimized-cycle")?
+                            .is_some(),
+                        "minimized-cycle",
+                    )?;
+                    require(
+                        setup_driver.status().await.run_intent,
+                        "intent-after-minimize",
+                    )?;
+                    window.unminimize().map_err(|_| "unminimize")?;
+
+                    window.close().map_err(|_| "close-to-cancel")?;
+                    wait_for(|| owned_dialog(hwnd).is_some()).await?;
+                    post(
+                        owned_dialog(hwnd).ok_or("cancel-dialog")?,
+                        WM_COMMAND,
+                        IDCANCEL as usize,
+                        0,
+                    )?;
+                    wait_for(|| owned_dialog(hwnd).is_none()).await?;
+                    require(window.is_visible().unwrap_or(false), "cancel-keeps-visible")?;
+                    require(
+                        !tray.prompted.load(Ordering::Acquire),
+                        "cancel-keeps-first-prompt",
+                    )?;
+
+                    clock.0.store(interval * 2 - 1, Ordering::Release);
+                    require(
+                        setup_driver
+                            .tick(&backend)
+                            .await
+                            .map_err(|_| "early-cycle")?
+                            .is_none(),
+                        "no-early-turn",
+                    )?;
+                    clock.0.store(interval * 2, Ordering::Release);
+                    let hide_during_turn = async {
+                        backend.active.notified().await;
+                        let result = async {
+                            window.close().map_err(|_| "close-to-hide")?;
+                            wait_for(|| owned_dialog(hwnd).is_some()).await?;
+                            post(
+                                owned_dialog(hwnd).ok_or("confirm-dialog")?,
+                                WM_COMMAND,
+                                IDOK as usize,
+                                0,
+                            )?;
+                            wait_for(|| !window.is_visible().unwrap_or(true)).await?;
+                            require(
+                                tray.prompted.load(Ordering::Acquire),
+                                "accepted-first-prompt",
+                            )?;
+                            require(
+                                !setup_driver.shutdown_started(),
+                                "hide-does-not-start-shutdown",
+                            )?;
+                            require(
+                                setup_driver
+                                    .tray_projection()
+                                    .await
+                                    .map_err(|_| "active-projection")?
+                                    .status
+                                    == TrayStatus::Processing,
+                                "processing-while-hidden",
+                            )?;
+                            require(
+                                setup_driver.status().await.run_intent,
+                                "intent-continues-hidden",
+                            )
+                        }
+                        .await;
+                        backend.finish.notify_one();
+                        result
+                    };
+                    let (cycle, hidden) =
+                        tokio::join!(setup_driver.tick(&backend), hide_during_turn);
+                    hidden?;
+                    require(cycle.map_err(|_| "hidden-cycle")?.is_some(), "hidden-cycle")?;
+                    require(
+                        backend.calls.load(Ordering::Acquire) == 3,
+                        "exactly-three-fake-cycles",
+                    )?;
+
+                    post(tray_hwnd, TRAY_CALLBACK, 0, WM_LBUTTONDBLCLK as isize)?;
+                    wait_for(|| window.is_visible().unwrap_or(false) && open.request() == 1)
+                        .await?;
+                    require(
+                        window.hwnd().map_err(|_| "reopened-hwnd")?.0 as usize == hwnd,
+                        "same-main-hwnd",
+                    )?;
+                    require(
+                        handle
+                            .tray_by_id(TRAY_ID)
+                            .ok_or("same-tray")?
+                            .with_inner_tray_icon(|icon| icon.hwnd() as usize)
+                            .map_err(|_| "reopened-tray")?
+                            == tray_hwnd,
+                        "same-tray-hwnd",
+                    )?;
+                    wait_for(|| events.load(Ordering::Acquire) == 1).await?;
+
+                    window.close().map_err(|_| "repeat-close")?;
+                    wait_for(|| !window.is_visible().unwrap_or(true)).await?;
+                    require(owned_dialog(hwnd).is_none(), "repeat-without-prompt")?;
+                    if lose_route {
+                        let removed = handle.remove_tray_by_id(TRAY_ID);
+                        require(removed.is_some(), "remove-owned-tray")?;
+                        drop(removed);
+                        wait_for(|| {
+                            !tray.available.load(Ordering::Acquire) && owned_dialog(hwnd).is_some()
+                        })
+                        .await?;
+                        post(
+                            owned_dialog(hwnd).ok_or("fallback-dialog")?,
+                            WM_COMMAND,
+                            IDOK as usize,
+                            0,
+                        )?;
+                        wait_for(|| owned_dialog(hwnd).is_none()).await?;
+                        require(
+                            window.is_visible().unwrap_or(false),
+                            "tray-loss-restores-window",
+                        )?;
+                        require(
+                            setup_driver.status().await.run_intent,
+                            "loss-keeps-observing",
+                        )?;
+                        println!("visible-fallback-confirmed");
+                        window.close().map_err(|_| "fallback-close")?;
+                    } else {
+                        menu_command(&tray, tray_hwnd, 0)?;
+                        wait_for(|| window.is_visible().unwrap_or(false) && open.request() == 2)
+                            .await?;
+                        wait_for(|| tray.ui().ticket.is_some()).await?;
+                        post(tray_hwnd, TRAY_CALLBACK, 0, WM_RBUTTONDOWN as isize)?;
+                        wait_for(|| tray.ui().menu_ticket.is_some()).await?;
+                        menu_command(&tray, tray_hwnd, 1)?;
+                        tokio::time::timeout(Duration::from_secs(5), async {
+                            while setup_driver.status().await.run_intent {
+                                tokio::time::sleep(Duration::from_millis(25)).await;
+                            }
+                        })
+                        .await
+                        .map_err(|_| "pause-not-accepted")?;
+                        menu_command(&tray, tray_hwnd, 0)?;
+                        wait_for(|| open.request() == 3).await?;
+                        require(
+                            !setup_driver.status().await.run_intent,
+                            "reopen-does-not-start",
+                        )?;
+                        println!("menu-open-pause-reopen-confirmed");
+                        menu_command(&tray, tray_hwnd, 2)?;
+                    }
+                    Ok::<(), &'static str>(())
+                };
+                match tokio::time::timeout(Duration::from_secs(25), test).await {
+                    Ok(Ok(())) => println!("isolated-window-operations-complete"),
+                    result => {
+                        eprintln!("isolated-window-operations-failed: {result:?}");
+                        handle.exit(1);
+                    }
+                }
+            });
+            Ok(())
+        })
+        .build(context)
+        .unwrap();
+    let code = app.run_return(|_, _| {});
+    let (closing, status) = tauri::async_runtime::block_on(async {
+        let status: String = sqlx::query_scalar("SELECT lifecycle FROM checkpoint")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        (driver.shutdown_started(), status)
+    });
+    println!("shutdown-fence={closing} durable-lifecycle={status}");
+    drop(driver);
+    tauri::async_runtime::block_on(store.resources().pool.close());
+    drop(store);
+    let resolved = fixture_root.canonicalize().unwrap();
+    assert_eq!(resolved.parent(), Some(temp.as_path()));
+    assert_eq!(resolved.file_name(), fixture_root.file_name());
+    assert!(fixture_root
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .starts_with("mederium-imp096-"));
+    // WebView2 may take a moment to release its files after the window exits.
+    for attempt in 0..30 {
+        match std::fs::remove_dir_all(&resolved) {
+            Ok(()) => break,
+            Err(error) if attempt == 29 => panic!("isolated fixture cleanup: {error}"),
+            Err(_) => std::thread::sleep(Duration::from_millis(100)),
+        }
+    }
+    assert!(!fixture_root.exists());
+    println!("isolated-root-removed");
+    assert_eq!(code, 0);
+    assert!(closing);
+    assert_eq!(status, "Stopped");
+}
+
+fn require(condition: bool, operation: &'static str) -> Result<(), &'static str> {
+    condition.then_some(()).ok_or(operation)
+}
+
+async fn wait_for(condition: impl Fn() -> bool) -> Result<(), &'static str> {
+    tokio::time::timeout(Duration::from_secs(4), async {
+        while !condition() {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .map_err(|_| "window or tray condition timed out")
+}
+
+fn post(window: usize, message: u32, wparam: usize, lparam: isize) -> Result<(), &'static str> {
+    // SAFETY: callers use only the HWNDs of this test app's window, tray, or
+    // exact owned dialog. Parameters are numeric Windows message data.
+    require(
+        unsafe { PostMessageW(window as HWND, message, wparam, lparam) } != 0,
+        "post-owned-message",
+    )
+}
+
+fn menu_command(tray: &TraySession, window: usize, position: i32) -> Result<(), &'static str> {
+    let menu = tray.smoke_menu.load(Ordering::Acquire);
+    require(menu != 0, "owned-menu-handle")?;
+    // SAFETY: the fixture retains the tray and its menu for these commands.
+    let id = unsafe { GetMenuItemID(menu as _, position) };
+    require(id < u16::MAX.into(), "owned-menu-id")?;
+    post(window, WM_COMMAND, id as usize, 0)
+}
+
+fn owned_dialog(window: usize) -> Option<usize> {
+    const DIALOG_CLASS: [u16; 6] = [
+        b'#' as u16,
+        b'3' as u16,
+        b'2' as u16,
+        b'7' as u16,
+        b'7' as u16,
+        b'0' as u16,
+    ];
+    unsafe extern "system" fn find(hwnd: HWND, data: LPARAM) -> BOOL {
+        // SAFETY: EnumThreadWindows calls synchronously with this live tuple.
+        let (owner, found) = unsafe { &mut *(data as *mut (HWND, Option<usize>)) };
+        let mut class = [0u16; 16];
+        // SAFETY: Win32 writes at most the declared class buffer size.
+        if unsafe {
+            GetWindow(hwnd, GW_OWNER) == *owner
+                && IsWindowVisible(hwnd) != 0
+                && GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32) == 6
+        } && class[..6] == DIALOG_CLASS
+        {
+            *found = Some(hwnd as usize);
+            return 0;
+        }
+        1
+    }
+    let mut search = (window as HWND, None);
+    // SAFETY: enumerate only this test window's UI thread. find additionally
+    // requires the exact owner HWND and the standard dialog window class.
+    unsafe {
+        let thread = GetWindowThreadProcessId(search.0, std::ptr::null_mut());
+        if thread != 0 {
+            EnumThreadWindows(thread, Some(find), (&mut search as *mut _) as LPARAM);
+        }
+    }
+    search.1
+}

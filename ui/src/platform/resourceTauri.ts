@@ -111,7 +111,7 @@ export class TauriResourceAdapter implements ResourceApplicationService {
     return this.call<LocalEvaluationView>("stop_local_evaluation", {});
   }
 
-  onObservationStopOpened(open: () => void) {
+  onObservationOpened(open: () => void) {
     let disposed = false;
     const subscription = listen("observation-stop-opened", () => {
       if (!disposed) open();

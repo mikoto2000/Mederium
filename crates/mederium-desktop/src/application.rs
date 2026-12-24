@@ -23,8 +23,24 @@ use std::sync::{
 };
 use tauri::{Manager, State};
 #[cfg(not(feature = "diagnostic-dev"))]
+mod observation_window;
+#[cfg(not(feature = "diagnostic-dev"))]
 mod stop_notification;
-#[cfg(all(test, not(feature = "diagnostic-dev")))]
+#[cfg(all(windows, not(feature = "diagnostic-dev")))]
+mod tray;
+#[cfg(all(
+    test,
+    windows,
+    feature = "custom-protocol",
+    not(feature = "diagnostic-dev")
+))]
+pub(crate) use observation_window::ObservationOpen;
+#[cfg(all(
+    test,
+    windows,
+    feature = "custom-protocol",
+    not(feature = "diagnostic-dev")
+))]
 pub(crate) use stop_notification::native_sink;
 type NativeDriver = ResourceDriver<SystemClock, SystemRandom>;
 struct ApplicationService {
@@ -32,6 +48,8 @@ struct ApplicationService {
     native_inference_ready: bool,
     credential_storage_ready: bool,
     browser_storage_disabled: Arc<AtomicBool>,
+    #[cfg(not(feature = "diagnostic-dev"))]
+    observation_open: observation_window::ObservationOpen,
 }
 impl ApplicationService {
     fn inference_enabled(&self) -> bool {
@@ -44,6 +62,8 @@ impl ApplicationService {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Snapshot {
+    #[cfg(not(feature = "diagnostic-dev"))]
+    observation_open_request: String,
     app_version: &'static str,
     local_evaluation_available: bool,
     browser_storage_disabled: bool,
@@ -348,6 +368,8 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
                 }
             };
             Ok::<_, Error>(Snapshot {
+                #[cfg(not(feature = "diagnostic-dev"))]
+                observation_open_request: state.observation_open.request().to_string(),
                 turn_timing: status.turn_timing,
                 app_version: env!("CARGO_PKG_VERSION"),
                 local_evaluation_available: !cfg!(feature = "diagnostic-dev"),
@@ -1152,6 +1174,8 @@ pub fn secret_verification_builder(
             native_inference_ready: false,
             credential_storage_ready: true,
             browser_storage_disabled,
+            #[cfg(not(feature = "diagnostic-dev"))]
+            observation_open: observation_window::ObservationOpen::default(),
         })
 }
 #[cfg(feature = "secret-boundary-proof")]
@@ -1170,6 +1194,8 @@ pub fn recording_verification_builder(
             native_inference_ready: false,
             credential_storage_ready: false,
             browser_storage_disabled,
+            #[cfg(not(feature = "diagnostic-dev"))]
+            observation_open: observation_window::ObservationOpen::default(),
         })
 }
 #[cfg(feature = "playable-proof")]
@@ -1208,7 +1234,12 @@ pub fn run() {
                 &dir.join("profiles"),
             ));
             #[cfg(not(feature = "diagnostic-dev"))]
-            let stop_notifications = Some(stop_notification::native_sink(app.handle()));
+            let observation_open = observation_window::ObservationOpen::default();
+            #[cfg(not(feature = "diagnostic-dev"))]
+            let stop_notifications = Some(stop_notification::native_sink(
+                app.handle(),
+                observation_open.clone(),
+            ));
             #[cfg(feature = "diagnostic-dev")]
             let stop_notifications = None;
             let driver = tauri::async_runtime::block_on(async {
@@ -1257,33 +1288,14 @@ pub fn run() {
                 unsafe { crate::power::install(hwnd.0.cast(), sink) }
                     .map_err(|_| std::io::Error::other("PowerNotificationUnavailable"))?;
             }
-            let closing = driver.clone();
-            let handle = app.handle().clone();
+            let shutdown = shutdown_action(app.handle(), driver.clone(), evaluation);
+            #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+            tray::install(&window, driver.clone(), observation_open.clone(), shutdown);
+            #[cfg(feature = "diagnostic-dev")]
             window.on_window_event(move |event| {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
-                    if let Some(evaluation) = &evaluation {
-                        evaluation.stop();
-                        evaluation.shutdown_selected();
-                    }
-                    if closing.request_shutdown() {
-                        let driver = closing.clone();
-                        let handle = handle.clone();
-                        let evaluation = evaluation.clone();
-                        tauri::async_runtime::spawn(async move {
-                            let _ = driver.control(ResourceControl::Stop, false).await;
-                            let _ =
-                                tokio::time::timeout(std::time::Duration::from_secs(5), async {
-                                    tokio::join!(driver.wait_idle(), async {
-                                        if let Some(evaluation) = evaluation {
-                                            evaluation.wait_selected_idle().await;
-                                        }
-                                    });
-                                })
-                                .await;
-                            handle.exit(0);
-                        });
-                    }
+                    shutdown();
                 }
             });
             let verified = cfg!(all(windows, target_arch = "x86_64"));
@@ -1292,6 +1304,8 @@ pub fn run() {
                 native_inference_ready: verified,
                 credential_storage_ready: verified,
                 browser_storage_disabled: browser.clone(),
+                #[cfg(not(feature = "diagnostic-dev"))]
+                observation_open,
             });
             tauri::async_runtime::spawn(
                 driver.run_background(move || verified && browser.load(Ordering::Acquire)),
@@ -1304,6 +1318,42 @@ pub fn run() {
         std::process::exit(1);
     }
 }
+fn shutdown_action<C, D>(
+    handle: &tauri::AppHandle,
+    driver: Arc<ResourceDriver<C, D>>,
+    evaluation: Option<LocalEvaluation>,
+) -> Arc<dyn Fn() + Send + Sync>
+where
+    C: mederium_engine::Clock + Send + Sync + 'static,
+    D: mederium_engine::RandomSource + Send + 'static,
+{
+    let handle = handle.clone();
+    Arc::new(move || {
+        if !driver.request_shutdown() {
+            return;
+        }
+        if let Some(evaluation) = &evaluation {
+            evaluation.stop();
+            evaluation.shutdown_selected();
+        }
+        let driver = driver.clone();
+        let handle = handle.clone();
+        let evaluation = evaluation.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = driver.control(ResourceControl::Stop, false).await;
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                tokio::join!(driver.wait_idle(), async {
+                    if let Some(evaluation) = evaluation {
+                        evaluation.wait_selected_idle().await;
+                    }
+                });
+            })
+            .await;
+            handle.exit(0);
+        });
+    })
+}
+
 fn application_context<R: tauri::Runtime>(
     mut context: tauri::Context<R>,
 ) -> std::io::Result<tauri::Context<R>> {

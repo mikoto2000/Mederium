@@ -178,14 +178,12 @@ export function ResourceApp({
   const discoveryInterruption = useRef(0);
   const [interrupting, setInterrupting] = useState(false);
   const fetching = useRef<Promise<void> | null>(null);
+  const lastObservationOpenRequest = useRef("0");
   const refresh = useCallback((): Promise<void> => {
     if (fetching.current) return fetching.current;
     const task = (async () => {
       const value = await service.snapshot();
       if (alive.current) {
-        setPage(
-          (current) => current ?? (value.catalog.world ? "observe" : "garden"),
-        );
         const scope = JSON.stringify([
           value.catalog.world?.id,
           value.catalog.place?.id,
@@ -197,6 +195,16 @@ export function ResourceApp({
             anchor: null,
             pending: null,
           };
+        }
+        const request = value.observationOpenRequest;
+        if (request && request !== lastObservationOpenRequest.current) {
+          lastObservationOpenRequest.current = request;
+          navigate("observe");
+        } else {
+          setPage(
+            (current) =>
+              current ?? (value.catalog.world ? "observe" : "garden"),
+          );
         }
         snapshotReceivedAt.current = performance.now();
         latestSnapshot.current = value;
@@ -218,14 +226,18 @@ export function ResourceApp({
     });
     fetching.current = task;
     return task;
-  }, [service]);
+  }, [service, navigate]);
   useEffect(
     () =>
-      service.onObservationStopOpened?.(() => {
-        navigate("observe");
-        void refresh().catch(() => {});
+      service.onObservationOpened?.(() => {
+        // A read already in progress may have captured the previous request.
+        const pending = fetching.current ?? Promise.resolve();
+        void pending
+          .catch(() => {})
+          .then(() => refresh())
+          .catch(() => {});
       }),
-    [service, refresh, navigate],
+    [service, refresh],
   );
   useEffect(() => {
     alive.current = true;

@@ -1426,7 +1426,7 @@
       };
       const service = new TauriResourceAdapter(nativeCall);
       let openObservationStop;
-      service.onObservationStopOpened = (open) => {
+      service.onObservationOpened = (open) => {
         openObservationStop = open;
         return () => (openObservationStop = undefined);
       };
@@ -1935,7 +1935,15 @@
           );
           await visit("設定");
           const controlsBeforeOpening = commandCount("simulation_control");
+          snapshot.observationOpenRequest = "1";
+          document.dispatchEvent(new Event("visibilitychange"));
+          await wait(stopCause);
+          await visit("設定");
+          document.dispatchEvent(new Event("visibilitychange"));
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          check(!stopCause(), "the same request does not reopen observation");
           snapshot.lastError = "ConnectionTimedOut";
+          snapshot.observationOpenRequest = "2";
           openObservationStop();
           await wait(
             () =>

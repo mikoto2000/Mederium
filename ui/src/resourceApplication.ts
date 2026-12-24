@@ -363,6 +363,7 @@ type ResidentPreparation = {
   responseCheckProfileId?: string;
 };
 export type Snapshot = {
+  observationOpenRequest?: string;
   observationSettlementExecutionId?: string | null;
   activeProbeReviewId?: string | null;
   modelPreparation?: { profileId: string; status: ModelPreparationStatus }[];
@@ -611,7 +612,7 @@ export interface ResourceApplicationService {
   localEvaluationStatus(): Promise<LocalEvaluationView>;
   startLocalEvaluation(): Promise<LocalEvaluationView>;
   stopLocalEvaluation(): Promise<LocalEvaluationView>;
-  onObservationStopOpened?(open: () => void): () => void;
+  onObservationOpened?(open: () => void): () => void;
   queryUsage(query: UsageQuery): Promise<UsageReport>;
   exportUsage(query: UsageQuery): Promise<boolean>;
   repairKnownUsage(executionId: string, usageRevision: number): Promise<void>;
