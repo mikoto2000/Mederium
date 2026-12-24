@@ -1,25 +1,29 @@
 # Windows 観察トレイの実装検証
 
-2026-12-24。R44・AC128〜132・IMP-096。[Issue #220](https://github.com/mikoto2000/Mederium/issues/220) と [設計](../../design/WINDOWS_OBSERVATION_TRAY.md)。起点のリモート main は `f23b7bbf258a687ae2e2ebb99c8541b82bd963e5`。設計原本 `061ea6da5e4e7d9ed9f4f703a7f1dc42daeadf8b` を `2fabba2c79df2692769ce13293c99bc5119ff035` として取り込んだ。
+2026-12-24。R44・AC128〜132・IMP-096。[Issue #220](https://github.com/mikoto2000/Mederium/issues/220) と [設計](../../design/WINDOWS_OBSERVATION_TRAY.md)。起点のリモート main は `f23b7bbf258a687ae2e2ebb99c8541b82bd963e5`。設計原本 `061ea6da5e4e7d9ed9f4f703a7f1dc42daeadf8b` を `2fabba2c79df2692769ce13293c99bc5119ff035` として取り込んだ。Windows の検証候補は、着手後に進んだ main `6369824d93156600164c077032c711d660f8d9ea` へリベースした。通常版のアイコン更新を含むベースと合わせて検証した。
 
 ## 実装と境界
 
 - Windows 通常版は初回格納時に所有窓の確認ダイアログを出す。閉じる操作を安全終了の入口より前で分岐させ、同じ窓を保持する。明示終了とトレイが使えない場合の閉じる操作は、一回限りの Native 終了フェンス、評価停止、Native Stop、既存の idle 待ちを使う。
 - トレイと停止通知の復帰は同じ既存窓に対し、既存のペイロードなしイベントを発行する。通常 snapshot にはメモリ上の復帰要求番号だけを追加し、購読開始や画面更新との競合にも対応する。
 - 公開世界名と最新採番を同じ SQLite 読み取りで取得する。状態を Native の表示用投影へ絞り、表示用の Pause 権限をメニューを開いた時点の実行世代に結びつける。前回の更新完了から最短 2 秒で更新する。復旧の判断・通信・精算の操作は既存画面と Native 経路に残す。
-- Tauri のトレイハンドル生成後に Windows 側の登録を検査する。登録喪失を検知すると同じ窓を表示し、閉じる操作から安全に終了できる。ツールチップは 127 UTF-16 単位を上限とし、状態と採番を優先する。動作中・休止・休眠・警告を図形で区別する。
+- Tauri のトレイハンドル生成後に Windows 側の登録を検査する。登録喪失を検知すると同じ窓を表示し、タイトルに閉じる操作で終了できることを案内する。ツールチップは 127 UTF-16 単位を上限とし、状態と採番を優先する。動作中・休止・休眠・警告を図形で区別する。
 
 ## 結果
 
 | 条件 | 検証と現在の結果 |
 | --- | --- |
-| AC128 | 同じ HWND とトレイ、初回取消、格納中の Fake ターン、復帰・一時停止・終了を Windows 専用スモークで検証する。Windows 実行結果を確認中。 |
-| AC129 | SQLite の採番、停止・休眠・処理中・復旧、同名の世界切替、Unicode の固定長ツールチップを対象にした。Native 結果を確認中。明暗・高 DPI の目視は未実施。 |
-| AC130 | 古い Pause の拒否、処理中の graceful Pause、終了フェンスを回帰対象にした。トレイ喪失時の可視窓への復帰は Windows 専用スモークの第2ケースで確認する。 |
-| AC131 | 既存のペイロードなし通知クリックを共用。画面復帰要求をイベントなしでも取得し、重複処理しないケースは Chromium の広幅・狭幅と Playwright で成功した。OS バナーの実クリックと通知センターは未確認。 |
-| AC132 | UI 単体57件、Playwright 32件、通常／メモリ検査 UI build、Prettier、製品検査、Tauri 起動構成3件、文書374ファイルと台帳12件が成功した。通常 Rust・Windows ビルドは確認中。 |
+| AC128 | Windows 11 Pro で成功。同じ HWND とトレイ、最小化、初回取消、格納中の Fake ターン、復帰・一時停止・終了を確認した。時計を進める前の追加ターンは0件。ウィンドウ可視・最小化・格納をまたぐ Fake 3件の結果は沈黙・発話・沈黙だった。左ダブルクリックとメニューは所有 HWND への合成メッセージで操作した。 |
+| AC129 | SQLite の採番、停止・休眠・処理中・復旧、同名の世界切替、Unicode の固定長ツールチップを対象にした。Native トレイ6件と、図形・ツールチップ2件が成功した。明暗・高 DPI の目視は未実施。 |
+| AC130 | 古い Pause の拒否、処理中の graceful Pause、終了フェンスが成功した。Windows では所有トレイを除去して喪失を注入し、観察を続けたまま同じ窓を表示し、タイトルの案内から閉じて SQLite の Stopped を確認した。通常操作と喪失の両方で試験ルートを削除した。Explorer の再起動、初期化失敗・格納失敗の個別注入、送信段階をすべて組み合わせた実機検証は未実施。 |
+| AC131 | 既存のペイロードなし通知クリックを共用。画面復帰要求をイベントなしでも取得し、重複処理しないケースは Chromium の広幅・狭幅と Playwright で成功した。Native 停止通知13件も成功した。OS バナーの実クリックと通知センターは未確認。 |
+| AC132 | UI 単体57件、Playwright 32件、通常／メモリ検査 UI build、Prettier、製品検査、Tauri 起動構成3件、文書374ファイルと台帳12件が成功した。Windows シェルのライブラリ回帰340件が成功し、既定の29件を除外した。通常 Rust workspace は581件成功、既定の28件を除外した。最終コードの Windows Debug／Release ビルド、両 PE のアイコンリソース検査、起動構成4件が成功した。診断・メモリ検査・実験 worker のビルドチェックも成功した。 |
 
 実装前の Native テストは着手時点のソースにテストだけを追加して実行した。手続きは `cargo test --offline --locked -p mederium-desktop --lib tray_contracts`。`tray_projection` と `pause_from_tray` が未実装のため失敗した。Chromium の `recovery` ケースは復帰要求を届けるイベントがないと失敗し、更新後は広幅と狭幅で成功した。固定の仮想時間で走る旧レイアウトランナーは `reasoning` で結果が欠落し、同じコマンドで実装前にも再現した。
+
+通常 Rust の初回は Windows で `0xc0000409` により異常終了した。既存検証と同じ `RUST_MIN_STACK=16777216` と `--test-threads=2` で再実行した。既存の記憶通知4件で新しい SQLite 条件の引数順の問題を検出し、番号付き引数へ修正した。4件とも再実行で成功した。
+
+Windows スモークの初回は操作と停止保存の後、WebView2 の保持ファイルを同一プロセス内で削除できなかった。子プロセス終了後の削除に変更した。喪失時の案内はモーダルを待たず、閉じる操作を継続できる窓タイトルにした。試験 exe の既定アイコン取得警告が出たため、スモーク窓には試験用アイコンを設定した。
 
 ## Windows スモークの実行範囲
 
@@ -27,11 +31,31 @@
 
 ```powershell
 npm run build
+$env:RUST_MIN_STACK = '16777216'
 cargo test --offline --locked -p mederium-desktop --lib --features app-shell,custom-protocol,tauri/test application::tray::windows_test::windows_owned_tray_smoke -- --ignored --exact --nocapture --test-threads=1
 $env:MEDERIUM_IMP096_TRAY_LOSS = "1"
 cargo test --offline --locked -p mederium-desktop --lib --features app-shell,custom-protocol,tauri/test application::tray::windows_test::windows_owned_tray_smoke -- --ignored --exact --nocapture --test-threads=1
 Remove-Item Env:MEDERIUM_IMP096_TRAY_LOSS
 ```
+
+## 実行コマンドと証跡
+
+Windows 11 Pro 10.0.26300、Rust 1.99.1、Node.js 24.22.1。製品コードの検証候補は `c250605716a19d782f6c3d4d5ead5bebed3c9a49`、tree は `d826b8cb41765fc9fc61d308e629484b8d5e744f`。
+
+| コマンド | 結果 |
+| --- | --- |
+| `cargo test --offline --locked --workspace -- --test-threads=2` | 581成功、既定の ignored 28件。子プロセス出力を合計から除外。 |
+| `cargo test --offline --locked -p mederium-desktop --lib --features app-shell,custom-protocol,tauri/test --no-run` のテスト exe を `--test-threads=2` で実行 | 340成功、既定の ignored 29件。フォールバック修正後に再実行した。 |
+| `npm test`、`npm run build`、`npm run build:memory-dev`、`npm run format:check` | 成功。 |
+| `cargo build --offline --locked -p mederium-desktop --features app-shell,custom-protocol --bin mederium` と同じコマンドに `--release` を追加した構成 | 成功。両 PE に Tauri のアイコン ID 32512 と 16・24・32・48・64・256 のサイズを確認した。 |
+| `npm run test:resources-e2e -- --workers=1` と `MEDERIUM_PLAYWRIGHT_CHANNEL=chrome` | 32成功。 |
+| `cargo check --offline --locked -p mederium-desktop --features diagnostic-dev,custom-protocol --bin mederium-diagnostic-dev` | 成功。 |
+| `cargo check --offline --locked -p mederium-desktop --features memory-dev,custom-protocol --bin mederium-memory-dev` | 成功。 |
+| `cargo check --offline --locked -p mederium-desktop --features experiment-dev --bin mederium-experiment-dev` | 成功。 |
+| `python scripts/check_product.py`、`python scripts/check_docs.py`、`python scripts/test_backlog_contract.py` | 製品境界、374ファイル、台帳12件が成功。 |
+| `PYTHONUTF8=1` で `python scripts/test_tauri_startup.py` | 4件成功。Windows の既定 CP932 で発生した Cargo 出力の読み込み失敗を UTF-8 指定で解消した。 |
+
+対象の実機ログ、テスト出力、Cargo の依存ツリー、差分パッチと SHA-256 の一覧をレビュー資料に保存した。Windows の runtime graph は通常版と診断の共有依存で tray-icon を解決し、メモリ検査版と実験 worker では解決しない。診断の専用アダプター除外は Rust の条件付きコンパイルで制御する。
 
 ## 情報境界の確認
 

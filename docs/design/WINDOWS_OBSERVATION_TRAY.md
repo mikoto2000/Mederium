@@ -1,6 +1,6 @@
 # Windows のタスクトレイ常駐と観察状態（IMP-096）
 
-2026-12-24。調査基点はリモート `main` と照合した `f23b7bbf258a687ae2e2ebb99c8541b82bd963e5`。[Issue #220](https://github.com/mikoto2000/Mederium/issues/220) の本文とコメント全件（0件）を確認した。要求と検証条件は [R44](../product/REQUIREMENTS.md#r44)・[AC128〜132](../quality/ACCEPTANCE_CRITERIA.md#ac128-132) に記す。このブランチは設計のレビュー用。
+2026-12-24。調査基点はリモート `main` と照合した `f23b7bbf258a687ae2e2ebb99c8541b82bd963e5`。[Issue #220](https://github.com/mikoto2000/Mederium/issues/220) の本文とコメント全件（0件）を確認した。要求と検証条件は [R44](../product/REQUIREMENTS.md#r44)・[AC128〜132](../quality/ACCEPTANCE_CRITERIA.md#ac128-132) に記す。本書は設計時の記録を保持する。実装と現在の検証状況は [検証記録](../verification/observation-tray/RUN_RESULTS.md) を参照。
 
 ## 現行の入口と変更範囲
 
