@@ -209,6 +209,12 @@ pub struct ResourceLedger {
     #[cfg(feature = "diagnostic-dev")]
     diagnostic: std::sync::OnceLock<crate::diagnostic::DiagnosticLink>,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StartupLifecycle {
+    Product,
+    AlwaysPaused,
+}
+
 impl ResourceLedger {
     #[cfg(feature = "diagnostic-dev")]
     pub(crate) fn attach_diagnostics(&self, link: crate::diagnostic::DiagnosticLink) {
@@ -230,14 +236,26 @@ impl ResourceLedger {
         self.instance_id
     }
     pub async fn memory() -> Result<Self, Error> {
-        Self::connect(SqliteConnectOptions::new().in_memory(true), None).await
+        Self::connect(
+            SqliteConnectOptions::new().in_memory(true),
+            None,
+            StartupLifecycle::AlwaysPaused,
+        )
+        .await
     }
     pub async fn open(path: &Path) -> Result<Self, Error> {
+        Self::open_with_startup(path, StartupLifecycle::AlwaysPaused).await
+    }
+    pub(crate) async fn open_with_startup(
+        path: &Path,
+        startup: StartupLifecycle,
+    ) -> Result<Self, Error> {
         Self::connect(
             SqliteConnectOptions::new()
                 .filename(path)
                 .create_if_missing(true),
             Some(path),
+            startup,
         )
         .await
     }
@@ -252,11 +270,16 @@ impl ResourceLedger {
                 .create_if_missing(false)
                 .journal_mode(sqlx::sqlite::SqliteJournalMode::Persist),
             None,
+            StartupLifecycle::AlwaysPaused,
         )
         .await
     }
 
-    async fn connect(options: SqliteConnectOptions, path: Option<&Path>) -> Result<Self, Error> {
+    async fn connect(
+        options: SqliteConnectOptions,
+        path: Option<&Path>,
+        startup: StartupLifecycle,
+    ) -> Result<Self, Error> {
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .connect_with(
@@ -275,7 +298,7 @@ impl ResourceLedger {
             #[cfg(feature = "diagnostic-dev")]
             diagnostic: std::sync::OnceLock::new(),
         };
-        ledger.store_id = match ledger.initialize(path).await {
+        ledger.store_id = match ledger.initialize(path, startup).await {
             Ok(id) => id,
             Err(error) => {
                 ledger.pool.close().await;
@@ -284,7 +307,11 @@ impl ResourceLedger {
         };
         Ok(ledger)
     }
-    async fn initialize(&self, path: Option<&Path>) -> Result<uuid::Uuid, Error> {
+    async fn initialize(
+        &self,
+        path: Option<&Path>,
+        startup: StartupLifecycle,
+    ) -> Result<uuid::Uuid, Error> {
         let mut connection = self.pool.acquire().await.map_err(storage)?;
         if let Some(path) = path {
             Self::archive_obsolete_resource_history(&mut connection, path).await?;
@@ -295,7 +322,7 @@ impl ResourceLedger {
             .execute(&mut *connection)
             .await
             .map_err(storage)?;
-        let result = Self::initialize_schema(&mut connection).await;
+        let result = Self::initialize_schema(&mut connection, startup).await;
         sqlx::query("PRAGMA legacy_alter_table=OFF")
             .execute(&mut *connection)
             .await
@@ -365,7 +392,10 @@ impl ResourceLedger {
         Ok(())
     }
 
-    async fn initialize_schema(connection: &mut SqliteConnection) -> Result<uuid::Uuid, Error> {
+    async fn initialize_schema(
+        connection: &mut SqliteConnection,
+        startup: StartupLifecycle,
+    ) -> Result<uuid::Uuid, Error> {
         let mut tx = connection
             .begin_with("BEGIN IMMEDIATE")
             .await
@@ -435,6 +465,18 @@ impl ResourceLedger {
                 .is_some()
         {
             return Err(Error::InvariantViolation);
+        }
+        if !exists && startup == StartupLifecycle::Product {
+            let changed = sqlx::query(
+                "UPDATE checkpoint SET lifecycle='Stopped',run_intent=0 WHERE singleton=1",
+            )
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?
+            .rows_affected();
+            if changed != 1 {
+                return Err(Error::InvariantViolation);
+            }
         }
         tx.commit().await.map_err(storage)?;
         Ok(parsed)

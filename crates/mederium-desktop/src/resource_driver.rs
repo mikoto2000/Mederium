@@ -282,13 +282,23 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .map(|w| u64::from(w.interval_seconds) * 1000)
             .unwrap_or(180_000);
         let clock = store.resources().clock_session().await?;
+        let checkpoint: (String, bool) =
+            sqlx::query_as("SELECT lifecycle,run_intent FROM checkpoint WHERE singleton=1")
+                .fetch_one(&store.resources().pool)
+                .await
+                .map_err(storage)?;
+        let run = match (checkpoint.0.as_str(), checkpoint.1) {
+            ("Stopped", false) => WorldRun::scheduler(interval)?,
+            ("Paused", false) => WorldRun::recovered_scheduler(interval)?,
+            _ => return Err(Error::InvariantViolation),
+        };
         let driver = Arc::new(Self {
             operation_session: uuid::Uuid::new_v4(),
             store,
             time,
             route_consents: crate::route_consents::RouteConsentService::new(),
             state: Mutex::new(DriverState {
-                run: WorldRun::recovered_scheduler(interval)?,
+                run,
                 clock: Some(clock),
                 random: Some(random),
                 session: None,

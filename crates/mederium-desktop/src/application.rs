@@ -1351,5 +1351,8 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
     ])
 }
 #[cfg(test)]
+#[path = "../tests/support/startup_lifecycle.rs"]
+mod startup_lifecycle_tests;
+#[cfg(test)]
 #[path = "application/resource_registry_tests.rs"]
 mod tests;
