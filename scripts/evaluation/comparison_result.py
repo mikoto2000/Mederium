@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from scripts.evaluation import retry_contract
 from scripts.evaluation.selected_result import (
-    RESULT_LIMIT, START_LIMIT, TERMINAL, natural, read_document, require, shape,
+    RESULT_LIMIT, START_LIMIT, TERMINAL, natural, read_document, read_generations, require, shape,
 )
 from scripts.experiment_harness.core import HarnessError, canonical, digest, identifier, read_json
 from scripts.experiment_harness.file_pin import pin_directory, pin_file
@@ -28,7 +28,23 @@ TRIAL_HEADER = (
 TERMINAL_STATES = TERMINAL | {"storageFailed"}
 
 
-def verify_events(path, metadata, turns, resident_keys, kinds=KINDS):
+def event_lines(parts):
+    for path, delta in parts:
+        with pin_file(path) as file:
+            stat = os.fstat(file.fileno())
+            require(stat.st_nlink == 1 and stat.st_size == delta["bytes"])
+            size, count = 0, 0
+            hasher = hashlib.sha256()
+            while line := file.readline(MAX_LINE + 1):
+                size += len(line)
+                count += 1
+                require(len(line) <= MAX_LINE and size <= delta["bytes"] and count <= delta["count"])
+                hasher.update(line)
+                yield line
+            require(size == delta["bytes"] and count == delta["count"] and hasher.hexdigest() == delta["sha256"])
+
+
+def verify_events(path, metadata, turns, resident_keys, kinds=KINDS, parts=None):
     require(shape(metadata, "count bytes sha256 sequenceBoundary firstSequence lastSequence")
             and natural(metadata["count"], 0, MAX_EVENTS)
             and natural(metadata["bytes"], 0, MAX_BYTES)
@@ -42,10 +58,7 @@ def verify_events(path, metadata, turns, resident_keys, kinds=KINDS):
     endings = Counter()
     hasher = hashlib.sha256()
     size = 0
-    with pin_file(path) as file:
-        stat = os.fstat(file.fileno())
-        require(stat.st_nlink == 1 and stat.st_size == metadata["bytes"])
-        while line := file.readline(MAX_LINE + 1):
+    for line in event_lines(parts if parts is not None else [(path, metadata)]):
             size += len(line)
             require(len(line) <= MAX_LINE and line.endswith(b"\n")
                     and size <= metadata["bytes"] and len(events) < metadata["count"])
@@ -107,13 +120,36 @@ def verify_trial(root, parent, trial, resident_keys):
         if v4:
             retry_contract.verify_window(header["window"], parent["plan"]["perTrial"]["deadlineSeconds"],
                                          parent["window"])
-        payload = read_document(directory / "selected-result.json", RESULT_LIMIT if v4 else START_LIMIT)
-        require(shape(payload, header_keys + " result")
-                and canonical({key: payload[key] for key in header}) == canonical(header)
-                and digest(payload) == trial["resultSha256"])
+        def verify(value, prior_roots=frozenset()):
+            require(shape(value, header_keys + " result")
+                    and canonical({key: value[key] for key in header}) == canonical(header))
+            body = value["result"]
+            require(isinstance(body, dict))
+            v4_keys = " retryEvidence normalBoundary segment stopReason" if v4 else ""
+            if v4 and isinstance(body.get("segment"), dict) and body["segment"].get("generation") != 1:
+                v4_keys += " discardedNativeNumbers"
+            require(shape(body, "turns events completion usage" + v4_keys))
+            if v4:
+                retry_contract.verify_evidence(body, parent["plan"]["retryPolicy"], comparison=True,
+                                               prior_roots=prior_roots)
+
+        try:
+            initial = read_document(directory / "selected-result.json", RESULT_LIMIT if v4 else START_LIMIT)
+        except FileNotFoundError:
+            require(v4)
+            initial = None
+        if initial is not None:
+            verify(initial)
+            if v4:
+                require(initial["result"]["segment"]["generation"] == 1)
+        if v4:
+            ledgers, pending = read_generations(directory, header, initial, verify, digest)
+            require(ledgers and not pending and digest(ledgers[-1]) == trial["resultSha256"])
+        else:
+            ledgers = [initial]
+        payload = ledgers[-1]
+        require(digest(payload) == trial["resultSha256"])
         result = payload["result"]
-        require(shape(result, "turns events completion usage" + (
-            " retryEvidence normalBoundary segment stopReason" if v4 else "")))
         turns, completion, usage = (result[key] for key in ("turns", "completion", "usage"))
         require(isinstance(turns, list) and len(turns) == trial["normalTurns"]
                 and shape(completion, "state normal missing databaseReleased")
@@ -136,10 +172,27 @@ def verify_trial(root, parent, trial, resident_keys):
             require(shape(turn, "turnId number outcome") and natural(turn["number"], number, number)
                     and turn["outcome"] in ("spoken", "silent") and identifier(turn["turnId"]) not in ids)
             ids.add(turn["turnId"])
-        if v4:
-            retry_contract.verify_evidence(result, parent["plan"]["retryPolicy"], comparison=True)
-        events = verify_events(directory / "public-events.jsonl", result["events"], turns,
-                               resident_keys, parent["plan"]["publicScope"])
+        parts = []
+        for version in ledgers:
+            stream = version["result"]["events"]
+            generation = version["result"]["segment"]["generation"] if v4 else 1
+            if generation == 1:
+                parts.append((directory / "public-events.jsonl", stream))
+            else:
+                require(shape(stream, "count bytes sha256 sequenceBoundary firstSequence lastSequence delta"))
+                delta = stream["delta"]
+                require(shape(delta, "count bytes sha256 sequenceBoundary firstSequence lastSequence")
+                        and natural(delta["count"], 0, MAX_EVENTS) and natural(delta["bytes"], 0, MAX_BYTES))
+                parts.append((directory / f"public-events-g{generation:04}.jsonl", delta))
+            total = {key: value for key, value in stream.items() if key != "delta"}
+            # Verify old cumulative ranges as well as the latest projection.
+            events = verify_events(None, total, version["result"]["turns"], resident_keys,
+                                   parent["plan"]["publicScope"], parts)
+            if generation > 1:
+                suffix = events[len(events) - delta["count"]:] if delta["count"] else []
+                require(delta["firstSequence"] == (suffix[0]["sequence"] if suffix else None)
+                        and delta["lastSequence"] == (suffix[-1]["sequence"] if suffix else None)
+                        and delta["sequenceBoundary"] == total["sequenceBoundary"])
     return payload, events
 
 
@@ -251,6 +304,41 @@ def verify_plan(plan, v4=False):
     return keys, order
 
 
+def parent_generations(directory, header, initial):
+    names = {}
+    for entry in directory.iterdir():
+        if entry.name.startswith(("comparison-result-g", "comparison-resume-g")):
+            match = re.fullmatch(r"(comparison-result|comparison-resume)-g([0-9]{4})\.json", entry.name)
+            require(match is not None and 2 <= int(match[2]) <= 64)
+            names[int(match[2])] = names.get(int(match[2]), set()) | {match[1]}
+    require(sorted(names) == list(range(2, len(names) + 2)))
+    result = initial
+    at = header["window"]["startedAtUtcMs"]
+    for generation, names in sorted(names.items()):
+        require("comparison-resume" in names)
+        intent = read_document(directory / f"comparison-resume-g{generation:04}.json", 4096)
+        require(shape(intent, "generation previousResultSha256 atUtcMs")
+                and natural(intent["generation"], generation, generation)
+                and intent["previousResultSha256"] == (digest(result) if result else None)
+                and natural(intent["atUtcMs"], at, 2**53 - 1)
+                and (not result or result["result"]["state"] != "completed"))
+        if "comparison-result" not in names:
+            require(generation == max(int(path.stem[-4:]) for path in directory.glob("comparison-resume-g*.json")))
+            return None
+        next_result = read_document(directory / f"comparison-result-g{generation:04}.json", START_LIMIT)
+        require(shape(next_result, " ".join(header) + " result")
+                and all(next_result[key] == value for key, value in header.items())
+                and next_result["result"]["segment"] == intent)
+        if result is not None:
+            old = result["result"]["trials"]
+            new = next_result["result"]["trials"]
+            require(len(old) == len(new)
+                    and all(a == b for a, b in zip(old, new) if a["state"] == "completed"))
+        at = intent["atUtcMs"]
+        result = next_result
+    return result
+
+
 def read_comparison_result(directory):
     directory = Path(directory)
     require(directory.is_absolute() and ".." not in directory.parts)
@@ -285,11 +373,18 @@ def read_comparison_result(directory):
         try:
             final = read_document(directory / "comparison-result.json", START_LIMIT)
         except FileNotFoundError:
+            final = None
+        if v4:
+            if final is not None:
+                require(shape(final["result"], "state resolved trials"))
+            final = parent_generations(directory, header, final)
+        if final is None:
             return {"comparisonId": header["comparisonId"], "state": "unconfirmed"}, 3
         require(isinstance(final, dict) and set(final) == set(header) | {"result"}
                 and canonical({key: final[key] for key in header}) == canonical(header))
         outcome = final["result"]
-        require(shape(outcome, "state resolved trials") and outcome["state"] in TERMINAL_STATES
+        outcome_keys = "state resolved trials" + (" segment" if v4 and "segment" in outcome else "")
+        require(shape(outcome, outcome_keys) and outcome["state"] in TERMINAL_STATES
                 and type(outcome["resolved"]) is bool and isinstance(outcome["trials"], list)
                 and len(outcome["trials"]) == len(expected))
         public = []

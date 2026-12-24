@@ -287,6 +287,81 @@ impl ResourceLedger {
         .await
     }
 
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    pub(crate) async fn open_existing_trial(
+        path: &Path,
+        expected_store: &str,
+        read_only: bool,
+    ) -> Result<Self, Error> {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .max_lifetime(None)
+            .idle_timeout(None)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(path)
+                    .create_if_missing(false)
+                    .read_only(read_only)
+                    .foreign_keys(true)
+                    .busy_timeout(Duration::from_secs(5)),
+            )
+            .await
+            .map_err(storage)?;
+        let result = async {
+            let installed: Vec<(i64, i64, String)> = sqlx::query_as(
+                "SELECT generation,version,source FROM resource_schema ORDER BY version LIMIT ?",
+            )
+            .bind(SCHEMAS.len() as i64 + 1)
+            .fetch_all(&pool)
+            .await
+            .map_err(storage)?;
+            let id: String =
+                sqlx::query_scalar("SELECT id FROM resource_store_identity WHERE singleton=1")
+                    .fetch_one(&pool)
+                    .await
+                    .map_err(storage)?;
+            let id = uuid::Uuid::parse_str(&id).map_err(|_| Error::Conflict)?;
+            let integrity: Vec<String> = sqlx::query_scalar("PRAGMA quick_check(1)")
+                .fetch_all(&pool)
+                .await
+                .map_err(storage)?;
+            if installed.len() != SCHEMAS.len()
+                || installed.iter().zip(SCHEMAS).enumerate().any(
+                    |(index, ((generation, version, source), expected))| {
+                        *generation != 2 || *version != index as i64 + 1 || source != expected
+                    },
+                )
+                || id.is_nil()
+                || id.to_string() != expected_store
+                || integrity != ["ok"]
+                || sqlx::query("PRAGMA foreign_key_check")
+                    .fetch_optional(&pool)
+                    .await
+                    .map_err(storage)?
+                    .is_some()
+            {
+                return Err(Error::Conflict);
+            }
+            Ok(id)
+        }
+        .await;
+        let store_id = match result {
+            Ok(id) => id,
+            Err(error) => {
+                pool.close().await;
+                return Err(error);
+            }
+        };
+        Ok(Self {
+            pool,
+            instance_id: uuid::Uuid::new_v4(),
+            store_id,
+            dispatch_order: tokio::sync::Mutex::new(()),
+            #[cfg(feature = "diagnostic-dev")]
+            diagnostic: std::sync::OnceLock::new(),
+        })
+    }
+
     async fn connect(
         options: SqliteConnectOptions,
         path: Option<&Path>,

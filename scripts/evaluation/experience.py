@@ -219,8 +219,14 @@ def evaluate(header, verified, request, request_sha, settings, ballot, calibrati
     for trial in trials:
         trial_id = trial.slot["trialId"]
         outcomes = {key: checked_rule(key, RULES[key], trial, reviews.get((trial_id, key))) for key in selected}
-        rows.append({**trial.as_report(), "rules": outcomes,
-                     "reviewSamples": experience_calibration.review_samples(trial)})
+        row = {**trial.as_report(), "rules": outcomes,
+               "reviewSamples": experience_calibration.review_samples(trial)}
+        published = public.get(trial_id)
+        if published:
+            segment = published["report"]["result"].get("segment")
+            if segment and segment["generation"] > 1:
+                row["resume"] = segment
+        rows.append(row)
         if alternate_value is not None:
             primary_votes, alternate_votes = {}, {}
             for key in selected.keys() & MANUAL_RULES:

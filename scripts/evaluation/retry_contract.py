@@ -74,15 +74,33 @@ def verify_boundaries(rows, turns, comparison):
         native = row["nativeNumber"]
 
 
-def verify_evidence(result, limits, comparison=False):
+def verify_evidence(result, limits, comparison=False, prior_roots=frozenset()):
     completion, usage = result["completion"], result["usage"]
     reason = result["stopReason"]
     require(reason in STOP_REASONS[completion["state"]])
     segment = result["segment"]
-    require(shape(segment, "number generation previousResultSha256")
-            and natural(segment["number"], 1, 1) and natural(segment["generation"], 1, 1)
-            and segment["previousResultSha256"] is None)
+    require(isinstance(segment, dict))
+    if segment.get("generation") == 1:
+        require(shape(segment, "number generation previousResultSha256")
+                and natural(segment["number"], 1, 1) and natural(segment["generation"], 1, 1)
+                and segment["previousResultSha256"] is None)
+    else:
+        require(shape(segment, "number generation previousResultSha256 atUtcMs normalBefore action")
+                and natural(segment["generation"], 2, 64)
+                and natural(segment["number"], 1, segment["generation"])
+                and natural(segment["atUtcMs"], 1, 2**53 - 1)
+                and natural(segment["normalBefore"], 0, len(result["turns"]))
+                and segment["action"] in {"resume", "publish"})
     verify_boundaries(result["normalBoundary"], result["turns"], comparison)
+    if segment["generation"] > 1:
+        skipped = result["discardedNativeNumbers"]
+        require(isinstance(skipped, list) and len(skipped) <= 10000
+                and all(natural(number, 1, 10000) for number in skipped)
+                and skipped == sorted(set(skipped)))
+        normal = [row["nativeNumber"] for row in result["normalBoundary"]]
+        sequence = sorted(normal + skipped)
+        require(sequence == list(range(1, len(sequence) + 1))
+                and (completion["state"] != "completed" or normal[-1:] == sequence[-1:]))
     evidence = result["retryEvidence"]
     require(shape(evidence, "admittedByPurpose chains"))
     admitted, chains = evidence["admittedByPurpose"], evidence["chains"]
@@ -159,9 +177,11 @@ def verify_evidence(result, limits, comparison=False):
             primary[purpose] += int(attempt["primary"])
             seen.add(request_id)
         leaf = attempts[-1]
+        prior_incomplete = root in prior_roots and normal_turn is None and purpose in {"Decision", "Utterance", "Summary"}
         if completion["state"] == "completed":
             require(leaf["resolved"] and (
-                leaf["terminal"] == "valid" or (leaf["terminal"] == "unsent" and not leaf["claimed"])))
+                leaf["terminal"] == "valid" or (leaf["terminal"] == "unsent" and not leaf["claimed"])
+                or prior_incomplete))
         exhausted |= (len(attempts) == 4 and leaf["admitted"] and leaf["claimed"] and leaf["resolved"]
                       and leaf["terminal"] in {"format", "capacityExceeded", "retryableUnsent"})
         if normal_turn is not None:
@@ -170,7 +190,8 @@ def verify_evidence(result, limits, comparison=False):
         elif leaf["terminal"] == "valid" and leaf["resolved"]:
             if purpose in {"Stamina", "MemoryTraits"}:
                 preparation[purpose] += 1
-            require(completion["state"] != "completed" or purpose not in {"Decision", "Utterance"})
+            require(completion["state"] != "completed" or purpose not in {"Decision", "Utterance"}
+                    or prior_incomplete)
     residents = 3 if comparison else 1
     if result["turns"]:
         require(preparation == {"Stamina": residents, "MemoryTraits": residents})

@@ -1,5 +1,6 @@
 """Synthetic v3 files with internally consistent checksums."""
 
+from copy import deepcopy
 import hashlib
 from pathlib import Path
 import subprocess
@@ -203,6 +204,73 @@ class ComparisonReaderTests(unittest.TestCase):
                     capture_output=True, check=False, timeout=10,
                 )
                 self.assertEqual(result.returncode, 0 if fault is None else 3, result.stdout[:300])
+
+
+    def test_resumed_child_validates_delta_and_preserves_preceding_result(self):
+        from scripts.evaluation.comparison_result import read_comparison_result
+        from scripts.experiment_harness.core import HarnessError, read_json
+
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            collection = fixture(root, None, v4=True)
+            parent_path = collection / "comparison-result.json"
+            parent = read_json(parent_path.read_bytes())
+            a, b = parent["result"]["trials"]
+            directory = root / b["trialId"]
+            child_path = directory / "selected-result.json"
+            final = read_json(child_path.read_bytes())
+            result = final["result"]
+            prefix = deepcopy(final)
+            old = prefix["result"]
+            old["turns"] = old["turns"][:1]
+            old["normalBoundary"] = old["normalBoundary"][:1]
+            old["completion"].update(state="stopped", normal=1, missing=1)
+            old["stopReason"] = "stopped"
+            old["usage"].update(requests=9, knownTokens=90)
+            old["retryEvidence"]["chains"] = old["retryEvidence"]["chains"][:9]
+            old["retryEvidence"]["admittedByPurpose"]["Decision"] = {"requests": 3, "primary": 3}
+            events_path = directory / "public-events.jsonl"
+            lines = events_path.read_bytes().splitlines(keepends=True)
+            original, addition = b"".join(lines[:2]), lines[2]
+            old["events"].update(count=2, bytes=len(original), sha256=hashlib.sha256(original).hexdigest(),
+                                 sequenceBoundary=2, lastSequence=2)
+            events_path.write_bytes(original)
+            write_json(child_path, prefix)
+            parent["result"].update(state="stopped", trials=[a, dict(b, state="stopped", normalTurns=1,
+                                                                    resultSha256=digest(prefix))])
+            write_json(parent_path, parent)
+
+            at = final["window"]["startedAtUtcMs"] + 1000
+            result["segment"] = {"number": 2, "generation": 2, "previousResultSha256": digest(prefix),
+                                 "action": "resume", "normalBefore": 1, "atUtcMs": at}
+            result["normalBoundary"][1]["nativeNumber"] = 3
+            result["discardedNativeNumbers"] = [2]
+            result["events"]["delta"] = {"count": 1, "bytes": len(addition),
+                                        "sha256": hashlib.sha256(addition).hexdigest(),
+                                        "sequenceBoundary": 3, "firstSequence": 3, "lastSequence": 3}
+            write_json(directory / "resume-g0002.json", result["segment"])
+            write_json(directory / "selected-result-g0002.json", final)
+            delta = directory / "public-events-g0002.jsonl"
+            delta.write_bytes(addition)
+            parent_segment = {"generation": 2, "previousResultSha256": digest(parent), "atUtcMs": at}
+            write_json(collection / "comparison-resume-g0002.json", parent_segment)
+            self.assertEqual(read_comparison_result(collection)[1], 3)
+            write_json(collection / "comparison-result-g0002.json", {
+                **parent, "result": {"state": "completed", "resolved": True, "segment": parent_segment,
+                                     "trials": [a, dict(b, resultSha256=digest(final))]},
+            })
+            verified, code = read_comparison_result(collection)
+            self.assertEqual(code, 0)
+            self.assertEqual(verified["public"][1]["report"]["result"]["normalBoundary"][1]["nativeNumber"], 3)
+            self.assertEqual(len(verified["public"][1]["events"]), 3)
+            self.assertEqual(verified["manifest"]["result"]["trials"][0], a)
+            delta.write_bytes(addition + b"\n")
+            with self.assertRaises(HarnessError):
+                read_comparison_result(collection)
+            delta.write_bytes(addition)
+            write_json(directory / "resume-g0004.json", result["segment"])
+            with self.assertRaises(HarnessError):
+                read_comparison_result(collection)
 
 
 if __name__ == "__main__":

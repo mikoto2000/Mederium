@@ -41,6 +41,7 @@ pub(crate) struct ComparisonProbe {
     paused: AtomicBool,
     fail_account: bool,
     hold_database: bool,
+    pub(super) defer_parent_handoff: bool,
     pub(in crate::local_evaluation) small_memory: bool,
     pub(super) memory_allowance: Option<u32>,
     audits: Mutex<Vec<TrialAudit>>,
@@ -1010,7 +1011,7 @@ async fn memory_case(pressure: bool, retry: bool, legacy: Option<LegacySummary>)
         budget: &budget,
         wire: Some(wire.clone()),
     };
-    Box::pin(backend.start(&driver, &setup.residents, &stop))
+    Box::pin(backend.start(&driver, &setup.residents, &stop, false))
         .await
         .unwrap();
     let pool = &isolated.resources().pool;
@@ -1668,4 +1669,348 @@ async fn comparison_decision_corrections_use_the_whole_turn_allowance_once_per_r
         );
     }
     assert_eq!(wire.0.seen.lock().unwrap().len(), 52);
+}
+
+async fn stop_at_one(service: &LocalEvaluation, slot: usize) -> ComparisonRun {
+    tokio::time::timeout(Duration::from_secs(25), async {
+        loop {
+            let view = service.comparison_status().unwrap().unwrap();
+            if view.trials[slot].normal_turns == 1 && view.trials[slot].state == "running" {
+                service.stop_comparison().unwrap();
+                return finished(service).await;
+            }
+            assert_eq!(view.state, "running", "{}", json!(view));
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn comparison_resume_finishes_a_before_b_then_keeps_a_untouched() {
+    use super::super::resume_service::Mode;
+
+    let scratch = Scratch::new();
+    let (source, single) = fixture().await;
+    let wire = Arc::new(Wire::default());
+    let initial = service(&scratch, wire.clone());
+    let mut draft = selection(&single.profile_id);
+    draft.repetitions = 1;
+    let preview = initial
+        .preview_comparison(&source, draft.clone())
+        .await
+        .unwrap();
+    let started = initial
+        .start_comparison(source.clone(), draft, &preview.confirmation, true)
+        .await
+        .unwrap();
+    let a_stopped = stop_at_one(&initial, 0).await;
+    let root = scratch.0.join("local-evaluation");
+    let a_path = root.join(&started.trials[0].trial_id);
+    let b_path = root.join(&started.trials[1].trial_id);
+    assert_eq!(a_stopped.trials[1].state, "unstarted");
+    assert!(!b_path.exists());
+    let a_first = fs::read(a_path.join("selected-result.json")).unwrap();
+    let a_events = fs::read(a_path.join("public-events.jsonl")).unwrap();
+    drop(initial);
+
+    let approve = |preview: &Value| {
+        preview["decision"]["confirmationId"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let reference = || {
+        serde_json::from_value(json!({
+            "kind":"comparison","id":started.comparison_id,
+        }))
+        .unwrap()
+    };
+    let first_restart = service(&scratch, wire.clone());
+    let sends = wire.seen.lock().unwrap().len();
+    let preview = first_restart
+        .preview_evaluation_resume(&source, reference())
+        .await
+        .unwrap();
+    assert_eq!(preview["slot"], "A1", "{preview}");
+    assert_eq!(preview["decision"]["kind"], "resume", "{preview}");
+    assert_eq!(wire.seen.lock().unwrap().len(), sends);
+    first_restart
+        .confirm_evaluation_resume(
+            source.clone(),
+            reference(),
+            &approve(&preview),
+            Mode::Resume,
+            true,
+        )
+        .await
+        .unwrap();
+    let b_stopped = stop_at_one(&first_restart, 1).await;
+    assert_eq!(b_stopped.trials[0].state, "completed");
+    let a_final = fs::read(a_path.join("selected-result-g0002.json")).unwrap();
+    let a_db = fs::metadata(a_path.join("generation-2/mederium.db"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    assert_eq!(
+        fs::read(a_path.join("selected-result.json")).unwrap(),
+        a_first
+    );
+    assert_eq!(
+        fs::read(a_path.join("public-events.jsonl")).unwrap(),
+        a_events
+    );
+    drop(first_restart);
+
+    let second_restart = service(&scratch, wire.clone());
+    let sends = wire.seen.lock().unwrap().len();
+    let preview = second_restart
+        .preview_evaluation_resume(&source, reference())
+        .await
+        .unwrap();
+    assert_eq!(preview["slot"], "B1", "{preview}");
+    assert_eq!(preview["decision"]["kind"], "resume", "{preview}");
+    second_restart
+        .confirm_evaluation_resume(source, reference(), &approve(&preview), Mode::Resume, true)
+        .await
+        .unwrap();
+    let completed = finished(&second_restart).await;
+    assert_eq!(completed.state, "completed", "{}", json!(completed));
+    assert_eq!(completed.comparison_id, started.comparison_id);
+    assert_eq!(
+        completed.trials[0].result_sha256,
+        b_stopped.trials[0].result_sha256
+    );
+    assert_eq!(completed.trials[1].trial_id, started.trials[1].trial_id);
+    assert_eq!(wire.seen.lock().unwrap().len(), sends + 3);
+    assert_eq!(
+        fs::read(a_path.join("selected-result-g0002.json")).unwrap(),
+        a_final
+    );
+    assert_eq!(
+        fs::metadata(a_path.join("generation-2/mederium.db"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        a_db
+    );
+    assert!(b_path.join("public-events-g0002.jsonl").is_file());
+
+    let bundle = read_with_python(
+        "scripts.evaluation.comparison_result",
+        &root.join(&started.comparison_id),
+    );
+    assert_eq!(bundle["manifest"]["result"]["state"], "completed");
+    assert_eq!(
+        bundle["public"][0]["report"]["result"]["completion"]["normal"],
+        2
+    );
+    assert_eq!(
+        bundle["public"][1]["report"]["result"]["completion"]["normal"],
+        2
+    );
+}
+
+pub(in crate::local_evaluation::selected) fn read_with_python(module: &str, path: &Path) -> Value {
+    let output = std::process::Command::new("python")
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .args(["-B", "-m", module])
+        .arg(path)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{} {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+const CRASH_FIXTURE: &str = "MEDERIUM_EVALUATION_RESUME_TEST_ROOT";
+
+#[tokio::test]
+#[ignore = "spawned with an isolated root by the process interruption test"]
+async fn single_resume_process_fixture() {
+    let Some(path) = std::env::var_os(CRASH_FIXTURE) else {
+        return;
+    };
+    let path = PathBuf::from(path);
+    let origin = Generation2Store::open(&path).await.unwrap();
+    let (source, mut selection) = super::super::tests::fixture_on_disk(origin).await;
+    let mut world = source.catalog().await.unwrap().world.unwrap();
+    world.interval_seconds = 60;
+    source.save_world(world).await.unwrap();
+    selection.max_turns = 2;
+    let mut service = LocalEvaluation::in_product_data(&path);
+    service.selected.wire = Some(Arc::new(Wire::default()));
+    let preview = service.preview_selected(&source, &selection).await.unwrap();
+    let run = service
+        .start_selected(source, selection, &preview.confirmation, true)
+        .await
+        .unwrap();
+    let trial = serde_json::to_value(&run).unwrap()["trialId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    loop {
+        let run = service.selected_status().unwrap();
+        let view = serde_json::to_value(run).unwrap();
+        if view["turns"].as_array().unwrap().len() == 1 {
+            fs::write(path.join("ready"), &trial).unwrap();
+            std::future::pending::<()>().await;
+        }
+        assert_eq!(view["state"], "running");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+struct FixtureChild(std::process::Child);
+impl Drop for FixtureChild {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[tokio::test]
+async fn single_resume_after_process_exit_reads_the_durable_native_checkpoint() {
+    use super::super::resume_service::Mode;
+
+    let scratch = Scratch::new();
+    let mut child = FixtureChild(
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "local_evaluation::selected::multi::tests::single_resume_process_fixture",
+                "--exact",
+                "--ignored",
+            ])
+            .env(CRASH_FIXTURE, &scratch.0)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let trial = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            if let Ok(id) = fs::read_to_string(scratch.0.join("ready")) {
+                if crate::local_evaluation::storage::evaluation_id(&id) {
+                    break id;
+                }
+            }
+            assert!(child.0.try_wait().unwrap().is_none());
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    child.0.kill().unwrap();
+    assert!(!child.0.wait().unwrap().success());
+
+    let source = Arc::new(Generation2Store::open(&scratch.0).await.unwrap());
+    let wire = Arc::new(Wire::default());
+    let mut restarted = LocalEvaluation::in_product_data(&scratch.0);
+    restarted.selected.wire = Some(wire.clone());
+    let directory = scratch.0.join("local-evaluation").join(&trial);
+    assert!(!directory.join("selected-result.json").exists());
+    let reference = || serde_json::from_value(json!({"kind":"single","id":trial})).unwrap();
+    let preview = restarted
+        .preview_evaluation_resume(&source, reference())
+        .await
+        .unwrap();
+    assert_eq!(preview["progress"]["normal"], 1, "{preview}");
+    assert_eq!(preview["decision"]["kind"], "resume", "{preview}");
+    assert!(wire.seen.lock().unwrap().is_empty());
+    restarted
+        .confirm_evaluation_resume(
+            source.clone(),
+            reference(),
+            preview["decision"]["confirmationId"].as_str().unwrap(),
+            Mode::Resume,
+            true,
+        )
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(25), restarted.selected.wait_idle())
+        .await
+        .unwrap();
+    let complete = serde_json::to_value(restarted.selected_status().unwrap()).unwrap();
+    assert_eq!(complete["state"], "completed", "{complete}");
+    assert_eq!(complete["trialId"], trial);
+    assert_eq!(wire.seen.lock().unwrap().len(), 1);
+    let result = read_with_python("scripts.evaluation.selected_result", &directory);
+    assert_eq!(result["result"]["turns"][0]["outcome"], "spoken");
+    assert_eq!(result["result"]["turns"][1]["outcome"], "silent");
+    source.resources().close().await;
+}
+
+#[tokio::test]
+async fn comparison_resume_supplements_a_parent_reference_without_sending() {
+    use super::super::resume_service::Mode;
+    let scratch = Scratch::new();
+    let (source, single) = fixture().await;
+    let wire = Arc::new(Wire::default());
+    let mut original = service(&scratch, wire.clone());
+    original.observe_comparison(Arc::new(ComparisonProbe {
+        defer_parent_handoff: true,
+        ..Default::default()
+    }));
+    let mut draft = selection(&single.profile_id);
+    draft.repetitions = 1;
+    draft.max_turns = 1;
+    let preview = original
+        .preview_comparison(&source, draft.clone())
+        .await
+        .unwrap();
+    let started = original
+        .start_comparison(source.clone(), draft, &preview.confirmation, true)
+        .await
+        .unwrap();
+    let stopped = finished(&original).await;
+    assert_eq!(stopped.state, "storageFailed");
+    let root = scratch.0.join("local-evaluation");
+    let a = root.join(&started.trials[0].trial_id);
+    let b = root.join(&started.trials[1].trial_id);
+    let parent = root.join(&started.comparison_id);
+    let saved = fs::read(a.join("comparison-handoff.json")).unwrap();
+    let sends = wire.seen.lock().unwrap().len();
+    assert!(!parent.join("trial-1-handoff.json").exists());
+    assert!(!b.exists());
+    drop(original);
+
+    let restarted = service(&scratch, wire.clone());
+    let reference =
+        || serde_json::from_value(json!({"kind":"comparison","id":started.comparison_id})).unwrap();
+    let preview = restarted
+        .preview_evaluation_resume(&source, reference())
+        .await
+        .unwrap();
+    assert_eq!(preview["slot"], "A1", "{preview}");
+    assert_eq!(preview["decision"]["kind"], "publish", "{preview}");
+    restarted
+        .confirm_evaluation_resume(
+            source.clone(),
+            reference(),
+            preview["decision"]["confirmationId"].as_str().unwrap(),
+            Mode::Publish,
+            false,
+        )
+        .await
+        .unwrap();
+    let supplemented = finished(&restarted).await;
+    assert_eq!(supplemented.state, "interrupted");
+    assert_eq!(supplemented.trials[0].state, "completed");
+    assert_eq!(wire.seen.lock().unwrap().len(), sends);
+    assert!(!b.exists());
+    assert_eq!(
+        fs::read(parent.join("trial-1-handoff.json")).unwrap(),
+        saved
+    );
+    assert_eq!(fs::read(a.join("comparison-handoff.json")).unwrap(), saved);
+    let next = restarted
+        .preview_evaluation_resume(&source, reference())
+        .await
+        .unwrap();
+    assert_eq!(next["slot"], "B1", "{next}");
+    assert_eq!(next["decision"]["kind"], "resume");
 }

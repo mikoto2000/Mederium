@@ -44,7 +44,9 @@ pub(super) fn verify_publication(
 }
 
 fn document_limit(stem: &str, value: &Value) -> u64 {
-    if stem == "selected-result" && value["formatVersion"] == 4 {
+    if (stem == "selected-result" || stem.starts_with("selected-result-g"))
+        && value["formatVersion"] == 4
+    {
         2 * 1024 * 1024
     } else {
         HEADER_LIMIT
@@ -56,6 +58,17 @@ pub(super) async fn write_events(
     files: &TrialStorage,
     residents: &BTreeMap<String, String>,
     observed: usize,
+) -> Result<(Value, Value), Error> {
+    write_event_generation(store, files, residents, observed, "public-events", None).await
+}
+
+pub(super) async fn write_event_generation(
+    store: &Generation2Store,
+    files: &TrialStorage,
+    residents: &BTreeMap<String, String>,
+    observed: usize,
+    stem: &str,
+    previous: Option<&Value>,
 ) -> Result<(Value, Value), Error> {
     let mut tx = store.resources().pool.begin().await.map_err(storage)?;
     let rows = super::turn_boundary::read_in(&mut tx).await?;
@@ -95,7 +108,19 @@ pub(super) async fn write_events(
         return Err(Error::Storage);
     }
 
-    let mut stage = files.stage_events().map_err(storage)?;
+    let previous_count = previous
+        .and_then(|meta| meta["count"].as_u64())
+        .unwrap_or(0);
+    let previous_bytes = previous
+        .and_then(|meta| meta["bytes"].as_u64())
+        .unwrap_or(0);
+    if previous_count > count as u64 {
+        return Err(Error::InvariantViolation);
+    }
+    let mut stage = files.stage_events(stem).map_err(storage)?;
+    let mut prefix = Sha256::new();
+    let mut suffix = Sha256::new();
+    let mut suffix_first = None;
     let mut ids = BTreeSet::new();
     let mut first = None;
     let mut after = 0;
@@ -163,7 +188,19 @@ pub(super) async fn write_events(
             if bytes > MAX_BYTES || ids.len() as i64 > count {
                 return Err(Error::Storage);
             }
-            stage.file.write_all(&line).map_err(storage)?;
+            if ids.len() as u64 <= previous_count {
+                prefix.update(&line);
+                if ids.len() as u64 == previous_count
+                    && (bytes != previous_bytes
+                        || previous.is_none_or(|meta| meta["lastSequence"] != sequence))
+                {
+                    return Err(Error::InvariantViolation);
+                }
+            } else {
+                stage.file.write_all(&line).map_err(storage)?;
+                suffix.update(&line);
+                suffix_first.get_or_insert(sequence);
+            }
             digest.update(line);
             first.get_or_insert(sequence);
             after = sequence;
@@ -173,20 +210,43 @@ pub(super) async fn write_events(
     if ids.len() as i64 != count || by_id.values().any(|(_, _, endings)| *endings != 1) {
         return Err(Error::InvariantViolation);
     }
+    if previous.is_some_and(|meta| meta["sha256"] != format!("{:x}", prefix.finalize()))
+        || previous_bytes > bytes
+    {
+        return Err(Error::InvariantViolation);
+    }
     tx.commit().await.map_err(storage)?;
     let expected = format!("{:x}", digest.finalize());
     stage.publish().map_err(storage)?;
-    let metadata = json!({
+    let mut metadata = json!({
         "count": count, "bytes": bytes, "sha256": expected, "sequenceBoundary": boundary,
         "firstSequence": first, "lastSequence": first.map(|_| after),
     });
-    verify_public_events(files, &metadata)?;
+    if stem == "public-events" {
+        verify_public_events(files, &metadata)?;
+    } else {
+        let delta = json!({
+            "count": count as u64 - previous_count, "bytes": bytes - previous_bytes,
+            "sha256": format!("{:x}", suffix.finalize()), "sequenceBoundary": boundary,
+            "firstSequence": suffix_first, "lastSequence": suffix_first.map(|_| after),
+        });
+        verify_event_file(&files.directory, stem, &delta)?;
+        metadata["delta"] = delta;
+    }
     Ok((json!(turns), metadata))
 }
 
 pub(super) fn verify_public_events(files: &TrialStorage, metadata: &Value) -> Result<(), Error> {
+    verify_event_file(&files.directory, "public-events", metadata)
+}
+
+pub(super) fn verify_event_file(
+    directory: &std::path::Path,
+    stem: &str,
+    metadata: &Value,
+) -> Result<(), Error> {
     let actual = TrialStorage::read_published(
-        &files.directory.join("public-events.jsonl"),
+        &directory.join(format!("{stem}.jsonl")),
         MAX_BYTES,
         |file| {
             let mut hash = Sha256::new();

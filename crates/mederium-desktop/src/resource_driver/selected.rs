@@ -68,11 +68,21 @@ impl SelectedBackend<'_> {
         driver: &ResourceDriver<C, R>,
         residents: &[crate::catalog::AgentDto],
         stop: &watch::Receiver<bool>,
+        resumed: bool,
     ) -> Result<(), Error> {
+        let progress = if resumed {
+            preparation_progress(self.store, residents).await?
+        } else {
+            vec![0; residents.len()]
+        };
         let admission = Arc::new(crate::dispatch_permit::PermitSignal::new());
         admission.activate();
-        for resident in residents {
-            self.prepare(driver, &admission, &resident.id, stop).await?;
+        for (resident, completed) in residents.iter().zip(progress) {
+            self.prepare(driver, &admission, &resident.id, stop, completed)
+                .await?;
+        }
+        if *stop.borrow() {
+            return Err(Error::TurnInterrupted);
         }
         driver
             .start_with_session(self.network(&admission)?, true)
@@ -84,8 +94,12 @@ impl SelectedBackend<'_> {
         admission: &Arc<crate::dispatch_permit::PermitSignal>,
         agent: &str,
         stop: &watch::Receiver<bool>,
+        completed: usize,
     ) -> Result<(), Error> {
-        for purpose in [Assessment::Stamina, Assessment::MemoryTraits] {
+        for purpose in [Assessment::Stamina, Assessment::MemoryTraits]
+            .into_iter()
+            .skip(completed)
+        {
             if *stop.borrow() {
                 return Err(Error::TurnInterrupted);
             }
@@ -119,6 +133,9 @@ impl SelectedBackend<'_> {
             .await
             .map_err(ResourceGatewayFailure::public_error)?;
         }
+        if completed == 3 {
+            return Ok(());
+        }
         if *stop.borrow() {
             return Err(Error::TurnInterrupted);
         }
@@ -136,6 +153,53 @@ impl SelectedBackend<'_> {
             .await?;
         Ok(())
     }
+}
+
+// Completed preparation is a prefix in resident order. A reserved or
+// attempted assessment with no authoritative completion requires recovery.
+pub(crate) async fn preparation_progress(
+    store: &Generation2Store,
+    residents: &[crate::catalog::AgentDto],
+) -> Result<Vec<usize>, Error> {
+    let mut tx = store
+        .resources()
+        .pool
+        .begin()
+        .await
+        .map_err(|_| Error::Storage)?;
+    let mut found_unstarted = false;
+    let mut progress = Vec::with_capacity(residents.len());
+    for resident in residents {
+        let (stamina, traits, member, stamina_attempted, traits_attempted):
+            (Option<String>, Option<String>, bool, bool, bool) = sqlx::query_as(
+            "SELECT (SELECT execution_id FROM resident_assessments WHERE agent_id=?1),
+             (SELECT execution_id FROM resident_memory_traits WHERE agent_id=?1 AND origin='Assessed'),
+             COALESCE((SELECT present FROM memberships WHERE agent_id=?1),0),
+             EXISTS(SELECT 1 FROM resource_executions WHERE agent_id=?1 AND purpose='Stamina'),
+             EXISTS(SELECT 1 FROM resource_executions WHERE agent_id=?1 AND purpose='MemoryTraits')",
+        ).bind(&resident.id).fetch_one(&mut *tx).await.map_err(|_| Error::Storage)?;
+        let mut complete = 0;
+        for (finished, attempted) in [
+            (stamina.is_some(), stamina_attempted),
+            (traits.is_some(), traits_attempted),
+            (member, false),
+        ] {
+            if finished {
+                if found_unstarted {
+                    return Err(Error::InvariantViolation);
+                }
+                complete += 1;
+            } else {
+                if attempted {
+                    return Err(Error::AccountingReviewRequired);
+                }
+                found_unstarted = true;
+            }
+        }
+        progress.push(complete);
+    }
+    tx.commit().await.map_err(|_| Error::Storage)?;
+    Ok(progress)
 }
 
 enum Assessment {

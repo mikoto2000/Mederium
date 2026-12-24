@@ -372,3 +372,21 @@ fn refuses_publication_when_a_native_turn_exists_after_the_goal() {
         Err(ResumeBlocked::InconsistentEvidence)
     );
 }
+
+#[test]
+fn uses_an_already_reconciled_child_within_the_parent_deadline() {
+    let child = TrialAction::Continue {
+        boundary: BOUNDARY,
+        preparation: Preparation::Ready,
+        remaining_turns: 2,
+        remaining_ms: NonZeroU64::new(200).unwrap(),
+    };
+    let slots = [
+        ComparisonSlot::HandedOff(&A1),
+        ComparisonSlot::Reconciled(child),
+    ];
+    let result = comparison_action(&slots, window(), Some(NOW));
+    assert!(matches!(result.next, Ok(ComparisonAction::ForTrial {
+        slot: 1, action: TrialAction::Continue { remaining_ms, .. },
+    }) if remaining_ms.get() == DEADLINE - NOW));
+}

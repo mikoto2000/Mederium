@@ -155,7 +155,9 @@ pub(super) enum ComparisonSlot<'a, T> {
     // The same timely handoff evidence exists in the child, but the parent
     // has not published the corresponding reference yet.
     ParentReferenceMissing(&'a T),
+    #[cfg(test)]
     Stopped(Result<TrialCheckpoint<'a>, ResumeBlocked>),
+    Reconciled(TrialAction<'a>),
     // The shared read established that no child intent exists. The result
     // carries the checks for an initial start, including this slot's capacity.
     Unstarted(Result<(), ResumeBlocked>),
@@ -208,11 +210,18 @@ fn next_comparison_action<'a, T>(
             let remaining_ms = window.remaining(trusted_now_utc_ms)?;
             Ok(ComparisonAction::StartFresh { slot, remaining_ms })
         }
+        #[cfg(test)]
         ComparisonSlot::Stopped(checkpoint) => {
             let mut trial = checkpoint?;
             trial.window.deadline_utc_ms = trial.window.deadline_utc_ms.min(window.deadline_utc_ms);
             trial.window.capacity_available &= window.capacity_available;
             let action = trial_action(Ok(trial), trusted_now_utc_ms)?;
+            Ok(ComparisonAction::ForTrial { slot, action })
+        }
+        ComparisonSlot::Reconciled(mut action) => {
+            if let TrialAction::Continue { remaining_ms, .. } = &mut action {
+                *remaining_ms = (*remaining_ms).min(window.remaining(trusted_now_utc_ms)?);
+            }
             Ok(ComparisonAction::ForTrial { slot, action })
         }
         ComparisonSlot::HandedOff(_) => Err(ResumeBlocked::InconsistentEvidence),

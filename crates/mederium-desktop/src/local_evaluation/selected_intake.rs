@@ -23,7 +23,8 @@ const SCHEMA: &str = "
         execution_id TEXT PRIMARY KEY REFERENCES resource_executions(id),
         purpose TEXT NOT NULL CHECK(purpose IN ('Stamina','MemoryTraits','Decision','Utterance','Summary')),
         admitted_ms INTEGER NOT NULL CHECK(admitted_ms>=0),
-        primary_request INTEGER NOT NULL CHECK(primary_request IN (0,1))
+        primary_request INTEGER NOT NULL CHECK(primary_request IN (0,1)),
+        segment INTEGER NOT NULL DEFAULT 1 CHECK(segment BETWEEN 1 AND 64)
     ) STRICT;
     CREATE INDEX selected_evaluation_intake_purpose ON selected_evaluation_intake(purpose);
     CREATE VIEW selected_evaluation_retryable_unsent AS
@@ -87,6 +88,7 @@ pub(super) async fn write(
     purpose: TokenPurpose,
     now: i64,
     limits: TrialLimits,
+    segment: u32,
 ) -> Result<(), Error> {
     let previously_admitted: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM selected_evaluation_intake WHERE execution_id=?)",
@@ -125,6 +127,21 @@ pub(super) async fn write(
         return Err(Error::GateClosed);
     }
     let primary_request = retry.is_none();
+    if !primary_request {
+        let belongs_to_segment: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM selected_evaluation_retries r
+             JOIN selected_evaluation_intake i ON i.execution_id=r.previous_execution_id
+             WHERE r.execution_id=? AND i.segment=?)",
+        )
+        .bind(id)
+        .bind(segment)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)?;
+        if !belongs_to_segment {
+            return Err(Error::GateClosed);
+        }
+    }
     let (used, primary_used, purpose_used, purpose_primary): (i64, i64, i64, i64) = sqlx::query_as(
         "SELECT count(*), count(*) FILTER (WHERE primary_request=1),
              count(*) FILTER (WHERE purpose=?1),
@@ -145,11 +162,12 @@ pub(super) async fn write(
         return Err(Error::BudgetInsufficient);
     }
 
-    sqlx::query("INSERT INTO selected_evaluation_intake VALUES(?,?,?,?)")
+    sqlx::query("INSERT INTO selected_evaluation_intake VALUES(?,?,?,?,?)")
         .bind(id)
         .bind(purpose.value())
         .bind(now)
         .bind(primary_request)
+        .bind(segment)
         .execute(&mut **tx)
         .await
         .map_err(storage)?;

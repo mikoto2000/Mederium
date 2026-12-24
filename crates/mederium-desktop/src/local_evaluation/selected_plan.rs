@@ -86,6 +86,7 @@ pub(super) fn value_digest(value: &Value) -> Result<String, Error> {
 pub(crate) struct RequestBudget {
     pub(super) limits: TrialLimits,
     pub(super) window: InitialDeadline,
+    segment: u32,
     stop: Option<watch::Receiver<bool>>,
     origin: Option<RequestOrigin>,
     #[cfg(test)]
@@ -103,12 +104,18 @@ impl RequestBudget {
         Self {
             limits,
             window,
+            segment: 1,
             stop: None,
             origin: None,
             #[cfg(test)]
             mock_retry_clock: false,
             denied: false.into(),
         }
+    }
+
+    pub(super) fn for_segment(mut self, segment: u32) -> Self {
+        self.segment = segment;
+        self
     }
 
     pub(super) fn bind(
@@ -166,7 +173,8 @@ impl RequestBudget {
         super::accounting::require_earlier_claims_resolved_in(&mut tx).await?;
         super::accounting::require_transport_chain_in(&mut tx, id).await?;
         self.check_active()?;
-        let written = super::intake::write(&mut tx, id, purpose, utc_ms, self.limits).await;
+        let written =
+            super::intake::write(&mut tx, id, purpose, utc_ms, self.limits, self.segment).await;
         if written == Err(Error::BudgetInsufficient) {
             self.denied.store(true, Ordering::Release);
         }

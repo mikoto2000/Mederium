@@ -119,6 +119,26 @@ pub(super) async fn usage_in(
     })
 }
 
+pub(super) async fn resume_local_repair_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+) -> Result<bool, Error> {
+    // Only existing ledger recovery may classify an abandoned unclaimed ID
+    // or finalize reported usage with an already durable terminal result.
+    sqlx::query_scalar(evidence!(
+        "SELECT EXISTS(SELECT 1 FROM terminal WHERE NOT resolved)
+            AND NOT EXISTS(SELECT 1 FROM terminal
+                WHERE NOT resolved AND NOT ((reported_usage AND has_result)
+                OR (NOT claimed AND NOT responded AND NOT EXISTS(
+                    SELECT 1 FROM resource_header_facts h WHERE h.execution_id=terminal.id
+                ) AND NOT EXISTS(
+                    SELECT 1 FROM resource_communication_facts c WHERE c.execution_id=terminal.id
+                ))))"
+    ))
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| Error::Storage)
+}
+
 #[cfg(test)]
 pub(super) async fn handoff_settled(store: &Generation2Store) -> Result<bool, Error> {
     let mut tx = store
