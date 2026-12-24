@@ -15,7 +15,7 @@
 | --- | --- |
 | AC128 | Windows 11 Pro で成功。同じ HWND とトレイ、最小化、初回取消、格納中の Fake ターン、復帰・一時停止・終了を確認した。時計を進める前の追加ターンは0件。ウィンドウ可視・最小化・格納をまたぐ Fake 3件の結果は沈黙・発話・沈黙だった。左ダブルクリックとメニューは所有 HWND への合成メッセージで操作した。 |
 | AC129 | SQLite の採番、停止・休眠・処理中・復旧、同名の世界切替、Unicode の固定長ツールチップを対象にした。Native トレイ6件と、図形・ツールチップ2件が成功した。明暗・高 DPI の目視は未実施。 |
-| AC130 | 古い Pause の拒否、処理中の graceful Pause、終了フェンスが成功した。Windows では所有トレイを除去して喪失を注入し、観察を続けたまま同じ窓を表示し、タイトルの案内から閉じて SQLite の Stopped を確認した。通常操作と喪失の両方で試験ルートを削除した。Explorer の再起動、初期化失敗・格納失敗の個別注入、送信段階をすべて組み合わせた実機検証は未実施。 |
+| AC130 | 古い Pause の拒否、処理中の graceful Pause、終了フェンスが成功した。Windows では所有トレイを除去して喪失を注入し、観察を続けたまま同じ窓を表示し、タイトルの案内から閉じて SQLite の Stopped を確認した。通常操作と喪失の両方で試験ルートを削除した。登録確認の失敗を隔離試験で注入し、可視窓で観察を開始でき、閉じる操作で Stopped が保存され、試験ルートが削除されることを確認した。Explorer の再起動、登録確認以外の初期化段階と格納失敗の個別注入、送信段階をすべて組み合わせた実機検証は未実施。 |
 | AC131 | 既存のペイロードなし通知クリックを共用。画面復帰要求をイベントなしでも取得し、重複処理しないケースは Chromium の広幅・狭幅と Playwright で成功した。Native 停止通知13件も成功した。OS バナーの実クリックと通知センターは未確認。 |
 | AC132 | UI 単体57件、Playwright 32件、通常／メモリ検査 UI build、Prettier、製品検査、Tauri 起動構成3件、文書374ファイルと台帳12件が成功した。Windows シェルのライブラリ回帰340件が成功し、既定の29件を除外した。通常 Rust workspace は581件成功、既定の28件を除外した。最終コードの Windows Debug／Release ビルド、両 PE のアイコンリソース検査、起動構成4件が成功した。診断・メモリ検査・実験 worker のビルドチェックも成功した。 |
 
@@ -23,7 +23,7 @@
 
 通常 Rust の初回は Windows で `0xc0000409` により異常終了した。既存検証と同じ `RUST_MIN_STACK=16777216` と `--test-threads=2` で再実行した。既存の記憶通知4件で新しい SQLite 条件の引数順の問題を検出し、番号付き引数へ修正した。4件とも再実行で成功した。
 
-Windows スモークの初回は操作と停止保存の後、WebView2 の保持ファイルを同一プロセス内で削除できなかった。子プロセス終了後の削除に変更した。喪失時の案内はモーダルを待たず、閉じる操作を継続できる窓タイトルにした。試験 exe の既定アイコン取得警告が出たため、スモーク窓には試験用アイコンを設定した。
+Windows スモークの初回は操作と停止保存の後、WebView2 の保持ファイルを同一プロセス内で削除できなかった。子プロセス終了後の削除に変更した。喪失時の案内はモーダルを待たず、閉じる操作を継続できる窓タイトルにした。試験 exe の既定アイコン取得警告が出たため、スモーク窓には試験用アイコンを設定した。 初期登録確認の失敗は、試験用のエラー注入前に可視フォールバックの期待値で失敗し、注入後は通常と共通のエラー経路で表示、観察開始と安全終了を確認した。
 
 ## Windows スモークの実行範囲
 
@@ -36,6 +36,9 @@ cargo test --offline --locked -p mederium-desktop --lib --features app-shell,cus
 $env:MEDERIUM_IMP096_TRAY_LOSS = "1"
 cargo test --offline --locked -p mederium-desktop --lib --features app-shell,custom-protocol,tauri/test application::tray::windows_test::windows_owned_tray_smoke -- --ignored --exact --nocapture --test-threads=1
 Remove-Item Env:MEDERIUM_IMP096_TRAY_LOSS
+$env:MEDERIUM_IMP096_TRAY_STARTUP_FAILURE = "1"
+cargo test --offline --locked -p mederium-desktop --lib --features app-shell,custom-protocol,tauri/test application::tray::windows_test::windows_owned_tray_smoke -- --ignored --exact --nocapture --test-threads=1
+Remove-Item Env:MEDERIUM_IMP096_TRAY_STARTUP_FAILURE
 ```
 
 ## 実行コマンドと証跡
@@ -59,11 +62,13 @@ Windows 11 Pro 10.0.26300、Rust 1.99.1、Node.js 24.22.1。製品コードの�
 
 ## main の後続統合と #212 との結合
 
-庭画面の変更が入った main `4fb07e77c4459e08364c077032c711d660f8d9ea` を専用ブランチに取り込んだ。未決事項の競合では #213 と #220 の両方の記録を保全した。Rust・Cargo.lock・Windows アイコン・起動構成検査は直前の検証済みコードと同一。合流した UI は単体57件、Playwright 39件、通常ビルドと整形が成功した。
+庭画面の変更が入った main `4fb07e77c4459e08364f6ff5933b4874c65090a1` を専用ブランチに取り込んだ。未決事項の競合では #213 と #220 の両方の記録を保全した。Rust・Cargo.lock・Windows アイコン・起動構成検査は直前の検証済みコードと同一。合流した UI は単体57件、Playwright 39件、通常ビルドと整形が成功した。
+
+#209 と #222 を含む main `15321eaac4179e7a932059c3d2d9ff27fcc7958b` も取り込んだ。未決事項の競合では #222 と #220 の記録を保持した。UI 単体57件、Chrome Playwright 55件、通常／メモリ検査 UI ビルド、Prettier が成功した。製品境界、文書383ファイル、台帳12件、Rust 整形も成功した。
 
 [#212](https://github.com/mikoto2000/Mederium/issues/212) との結合試験は、隔離アプリで処理中の格納、既存窓への復帰、明示的なトレイ終了を順に行う。別プロセスで同じ SQLite を開き、通常 IPC の最初の `snapshot` が `Stopped`、`runIntent=false`、`turnTiming=null`、復帰要求番号 `0` になることを確認する。
 
-#212 未統合時の実機では、格納中の観察継続とトレイ終了後の SQLite `Stopped` まで成功した。起動時の `snapshot` は `Paused`、`runIntent=false` となり、`Stopped` の期待値だけが失敗した。この試験でも隔離ルートは削除した。正式統合後に同じケースを再実行する。
+#212 未統合時の実機では、格納中の観察継続とトレイ終了後の SQLite `Stopped` まで成功した。起動時の `snapshot` は `Paused`、`runIntent=false` となり、`Stopped` の期待値だけが失敗した。この試験でも隔離ルートは削除した。PR #241 初期候補と #220 を独立ツリーに合成し、起動 IPC の試験サービスに復帰要求の初期化を施した先行試験では、トレイ明示終了とトレイ喪失後の閉じる操作の両方で最初の `snapshot` の全項目が成功した。起動ライフサイクル4件、Windows シェル全346件（既定の除外29件）も成功した。この候補はリモート main への正式統合前のもの。正式統合後に同じケースを再実行する。
 
 ## 情報境界の確認
 
