@@ -1,0 +1,122 @@
+"""Verify an isolated selected-definition Fresh result without opening its database."""
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+from scripts.experiment_harness.core import HarnessError, canonical, digest, identifier, read_json
+from scripts.experiment_harness.file_pin import pin_directory, pin_file
+
+
+HEADER = {"kind", "formatVersion", "trialId", "producer", "plan", "planSha256"}
+TERMINAL = {"completed", "stopped", "budget", "anomaly", "interrupted", "missing"}
+START_LIMIT = 128 * 1024
+RESULT_LIMIT = 2 * 1024 * 1024
+
+
+def require(predicate):
+    if not predicate:
+        raise HarnessError("SelectedEvaluationResultInvalid")
+
+
+def shape(value, keys):
+    return isinstance(value, dict) and set(value) == set(keys.split())
+
+
+def natural(value, low, high):
+    return type(value) is int and low <= value <= high
+
+
+def read_document(path, bound):
+    with pin_file(path) as file:
+        require(os.fstat(file.fileno()).st_nlink == 1)
+        data = file.read(bound + 1)
+    require(0 < len(data) <= bound)
+    return read_json(data)
+
+
+def verify_header(header, directory):
+    require(isinstance(header, dict) and set(header) == HEADER
+            and header["kind"] == "selectedFreshEvaluation"
+            and natural(header["formatVersion"], 1, 1)
+            and identifier(header["trialId"]) == directory.name)
+    producer = header["producer"]
+    require(shape(producer, "name version") and producer["name"] == "mederium-native"
+            and isinstance(producer["version"], str) and 0 < len(producer["version"]) <= 64)
+    plan = header["plan"]
+    require(shape(plan, "definitions model maxTurns requestLimit tokenLimit costCeiling")
+            and digest(plan) == header["planSha256"]
+            and natural(plan["maxTurns"], 1, 100)
+            and natural(plan["requestLimit"], 1, 512)
+            and natural(plan["tokenLimit"], 1, 2**53 - 1))
+    definitions = plan["definitions"]
+    require(shape(definitions, "world place resident"))
+    for entry in definitions.values():
+        require(shape(entry, "id name markdown revision") and identifier(entry["id"])
+                and natural(entry["revision"], 0, 2**53 - 1)
+                and all(isinstance(entry[key], str) and bool(entry[key]) for key in ("name", "markdown")))
+    model = plan["model"]
+    require(shape(model, "id revision name connectionId connectionRevision contractRevision destination contextLimit maxOutput")
+            and identifier(model["id"]) and identifier(model["connectionId"])
+            and all(natural(model[key], 1, 2**53 - 1) for key in
+                    ("revision", "connectionRevision", "contractRevision", "contextLimit", "maxOutput"))
+            and all(isinstance(model[key], str) and bool(model[key]) for key in ("name", "destination")))
+    cost = plan["costCeiling"]
+    require(shape(cost, "currency amountMicros") and natural(cost["amountMicros"], 0, 2**53 - 1)
+            and (isinstance(cost["currency"], str) or cost["currency"] is None))
+
+
+def verify_result(payload, plan):
+    require(shape(payload, "turns completion usage"))
+    completion, turns, usage = (payload[key] for key in ("completion", "turns", "usage"))
+    target = plan["maxTurns"]
+    require(shape(completion, "state normal missing") and completion["state"] in TERMINAL
+            and isinstance(turns, list) and natural(completion["normal"], 0, target)
+            and completion["normal"] == len(turns) and natural(completion["missing"], 0, target)
+            and completion["missing"] + len(turns) == target
+            and (completion["state"] == "completed") == (len(turns) == target))
+    require(shape(usage, "requests knownTokens unknown")
+            and natural(usage["requests"], 0, plan["requestLimit"])
+            and natural(usage["unknown"], 0, usage["requests"])
+            and natural(usage["knownTokens"], 0, 2**53 - 1)
+            and (completion["state"] != "completed" or usage["unknown"] == 0))
+    for number, turn in enumerate(turns, 1):
+        require(shape(turn, "number outcome speech activity")
+                and natural(turn["number"], number, number)
+                and (turn["activity"] is None or isinstance(turn["activity"], str))
+                and ((turn["outcome"] == "silent" and turn["speech"] is None)
+                     or (turn["outcome"] == "spoken" and isinstance(turn["speech"], str) and turn["speech"])))
+
+
+def read_selected_result(directory):
+    directory = Path(directory)
+    require(directory.is_absolute() and ".." not in directory.parts)
+    with pin_directory(directory):
+        started = read_document(directory / "selected-started.json", START_LIMIT)
+        verify_header(started, directory)
+        try:
+            result = read_document(directory / "selected-result.json", RESULT_LIMIT)
+        except FileNotFoundError:
+            return {"trialId": started["trialId"], "state": "unconfirmed", "reason": "ResultNotPublished"}, 3
+        require(not any(os.path.lexists(directory / f"selected-{name}.pending") for name in ("started", "result")))
+        require(isinstance(result, dict) and set(result) == HEADER | {"result", "resultSha256"}
+                and canonical({key: result[key] for key in HEADER}) == canonical(started)
+                and digest(result["result"]) == result["resultSha256"])
+        verify_result(result["result"], started["plan"])
+        return result, 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("directory")
+    try:
+        value, code = read_selected_result(parser.parse_args().directory)
+    except (OSError, ValueError, TypeError, RecursionError, HarnessError) as error:
+        value, code = {"error": getattr(error, "code", "SelectedEvaluationResultInvalid")}, 3
+    sys.stdout.buffer.write(canonical(value) + b"\n")
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
