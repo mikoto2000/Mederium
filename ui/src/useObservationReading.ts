@@ -35,6 +35,10 @@ function compareSequence(a: string, b: string) {
   return a.length - b.length || (a === b ? 0 : a < b ? -1 : 1);
 }
 
+function scrollGeometry(log: HTMLDivElement) {
+  return `${log.clientWidth}:${log.clientHeight}:${log.scrollHeight}`;
+}
+
 function readAnchor(log: HTMLDivElement): Anchor | null {
   const viewport = log.getBoundingClientRect();
   for (const row of log.querySelectorAll<HTMLElement>(
@@ -88,6 +92,7 @@ export function useObservationReading(
   const [loading, setLoading] = useState(() => session.pending !== null);
   const [message, setMessage] = useState("");
   const mounted = useRef(false);
+  const alignedGeometry = useRef("");
   const adjustedTop = useRef<number | null>(null);
 
   const events = reading?.events ?? snapshot.timeline;
@@ -130,6 +135,11 @@ export function useObservationReading(
   }
 
   function onScroll(log: HTMLDivElement) {
+    // The browser can clamp scrollTop before ResizeObserver delivers the size change.
+    if (scrollGeometry(log) !== alignedGeometry.current) {
+      align();
+      return;
+    }
     if (adjustedTop.current !== null) {
       if (Math.abs(adjustedTop.current - log.scrollTop) <= 0.5) return;
       adjustedTop.current = null;
@@ -160,18 +170,25 @@ export function useObservationReading(
   const align = useCallback(() => {
     const log = history.current;
     if (!log) return;
-    const saved = session;
-    const requested = saved.reading
-      ? saved.anchor && anchorScrollTop(log, saved.anchor)
+    const geometry = scrollGeometry(log);
+    const layoutChanged = geometry !== alignedGeometry.current;
+    alignedGeometry.current = geometry;
+    const requested = session.reading
+      ? session.anchor && anchorScrollTop(log, session.anchor)
       : log.scrollHeight;
-    if (requested === null) return;
-    const top = Math.max(
-      0,
-      Math.min(requested, log.scrollHeight - log.clientHeight),
-    );
-    if (Math.abs(log.scrollTop - top) <= 0.5) return;
-    log.scrollTop = top;
-    adjustedTop.current = log.scrollTop;
+    if (requested !== null) {
+      const top = Math.max(
+        0,
+        Math.min(requested, log.scrollHeight - log.clientHeight),
+      );
+      if (Math.abs(log.scrollTop - top) > 0.5) {
+        log.scrollTop = top;
+        adjustedTop.current = log.scrollTop;
+        return;
+      }
+    }
+    // A resize may already have clamped the scroll position to the target.
+    if (layoutChanged) adjustedTop.current = log.scrollTop;
   }, [session]);
 
   useLayoutEffect(align, [
