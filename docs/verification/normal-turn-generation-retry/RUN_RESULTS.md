@@ -85,8 +85,23 @@ $filters = @(
 
 ## 自己レビューと未確認事項
 
-自己レビューで、例外条件は元の永続通信・隔離と新 ID のリンクだけを参照し、成功後の解消は元の Transport 一件に限ることを確認した。既存の認証・経路・peer 照合、リダイレクト拒否、HTTP クライアントの自動再送禁止を維持した。ログ・診断の変更は固定補正版と実行 ID の参照で、依存関係の追加はない。
+自己レビューで、例外条件は元の永続通信・隔離と新 ID のリンクだけを参照し、成功後の解消は元の Transport 一件に限ることを確認した。既存の認証・経路・peer 照合、リダイレクト拒否、HTTP クライアントの自動再送禁止を維持した。初版のログ・診断の変更は固定補正版と実行 ID の参照。追加レビュー後の依存宣言は下記に記録する。
 
 #210 の実装との結合、DEV 診断 feature、既存データを移す試験、全ワークスペース回帰、独立レビュー、CI、PR は未確認。起動スクリプトの試行は専用 worktree の一時出力への書き込み権限と Windows の Python 文字コードで停止した。
 
 レビュー前の push・main へのマージは行っていない。専用 worktree とローカルブランチを保持する。
+
+
+## 独立レビュー指摘への修正
+
+### AC128 ヘッダー前の切断
+
+- Red `673eddc41c7f751cb4c2738aa7959c4bc585e27b`（tree `06132c9648afbdf31290d9f48cfc9af0e7365e7b`）。`RUST_MIN_STACK=33554432` で `cargo test -p mederium-desktop --lib --locked --offline normal_observation_retries_when_peer_closes_before_response_headers -- --nocapture`。1件が期待どおり失敗。ループバックが POST 全体を読み終え、応答ヘッダーなしで FIN を送った後、通常観察は `Transport(Connect)` で `failed` になった。
+- Green `2046f4f5ef679feed886cdc3a2bc428cede4a779`（tree `4fc02c13b58b389756c7bb0443621717129ff6a9`）。同じスタック設定で `cargo test -p mederium-desktop --lib --locked --offline -- normal_observation_ request_setup_failures_remain_connect_failures --test-threads=4 --nocapture`。6件成功・失敗0、14.68秒。新しい AC128 試験では Responses の判断と Chat Completions の発話の双方で、元実行の `ConnectionInterrupted`、ヘッダー未受信、利用量 Unknown と口座精算行の不在、同一ターンでの新 ID 一回、同じ wire、正常確定を確認。新しい接続境界試験は合成 DNS エラー、TCP 接続拒否、TLS 確立中の切断を `Connect` に分類することを確認した。
+- 同じバイナリ `target/debug/deps/mederium_desktop-064b12a1da6a0967.exe`（SHA-256 `5cbac2fb12e2755fbc03f6ff023d43d67bf9356c1d57ab9387ff325e151937b8`）で追加19件が成功・失敗0、39.30秒。初版の追加17件のフィルターと、`models_get_sends_no_body_and_never_follows_redirects_or_publishes_secret_echo`、`invalidated_dispatch_does_not_connect_or_resume_a_pending_read` を使用。Fresh、両 API の現行応答確認、R39/R40、別実行の隔離、再起動・予算・停止を再確認した。429/503 の回帰は Green の通常観察テストに含む。
+
+reqwest 0.13.5 の原因チェーンを Hyper 1.13.0 の公開エラー型で判定する。このバージョンは既存の lock と reqwest の接続処理で使用済みで、ライセンスは MIT。既に選択されている `client`・`http1` feature を直接宣言した。依存パッケージの追加・更新はない。`cargo tree -p mederium-desktop --locked --offline -i hyper --depth 2` で同じバージョンを照合した。従来の `ConnectionInterrupted` と既存の SQL 判定を再利用し、通信失敗の種類以外の再試行ゲートは変更していない。
+
+### R44 の隔離と空発話
+
+後続結果の成功と必要な既知精算を確認し、同一ターンで設定・許可・停止状態の再検証を通過した後、元の一過性 `Transport` 一件の解消を記録する。元の Unknown と他の隔離を保持し、残りの通常送信は既存の承認と予算に従う。成功後も手動応答確認を必須にする案は、同じ接続で残りの判断が必要なターンを止め、AC128〜129 の継続契約を変えるため、利用者判断を要する。R44 の既存実装の範囲を[設計](../../design/NORMAL_TURN_GENERATION_RETRY.md)・[要件](../../product/REQUIREMENTS.md)・[未決事項](../../product/OPEN_ISSUES.md)に揃えた。空本文は当該実行の失敗とし、進行中の通常観察だけが同じ話者の新 ID で一度再生成できる。
