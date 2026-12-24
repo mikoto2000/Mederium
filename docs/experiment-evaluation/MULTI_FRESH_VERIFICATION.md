@@ -73,7 +73,7 @@ push、PR、マージ、マージ後回帰、専用 worktree の削除は独立�
 
 | 検証 | 結果 |
 | --- | --- |
-| `cargo test -j 2 --workspace --locked --offline -- --test-threads=2` | 最終のワークスペース回帰577成功、既定 ignored 28件。`RUST_MIN_STACK=16777216`。 |
+| `cargo test -j 2 --workspace --locked --offline -- --test-threads=2` | ワークスペース回帰574成功、既定 ignored 28件。スイートごとの最終結果を集計し、入れ子の子プロセス出力を除外。IPC の別実行3件は下の2行に別記。`RUST_MIN_STACK=16777216`。 |
 | `cargo test -j 2 -p mederium-desktop --lib --locked --offline local_evaluation -- --test-threads=2` | 28成功、既定 ignored 2。 |
 | `cargo test -j 2 -p mederium-desktop --lib --features app-shell,custom-protocol,tauri/test --locked --offline evaluation_ipc -- --test-threads=1` | 固定・単一から比較の既存登録テスト2成功。 |
 | 同じ feature のテスト実行体に `comparison_ipc_rejects_stale_contract_and_route_and_stops_at_handoff --test-threads=1` を指定 | 比較用の登録 IPC 1成功。モデル変更・経路削除の合成失効・A1後の Stop の3ケース。MockRuntime のアイコン取得警告を観測した。 |
@@ -91,3 +91,9 @@ push、PR、マージ、マージ後回帰、専用 worktree の削除は独立�
 この観測は Windows 上の該当2ファイルの解放を確認する。実電源断、記憶装置の故障、SQLite ワーカーの異常終了は未検証。合成の解放失敗は実ファイルハンドルを残し、Windows の排他的な再オープンに失敗させて確認した。結果を再読込した後にも試行期限を確認し、次試行の作成直前にも引渡し時点の期限を確認する。
 
 修正版の公開前 v3 は `completion.databaseReleased` を必須にした。レビュー前の合成 v3 原本は `fe5352b` の reader で参照できる。従来の単一評価 v1/v2 と固定 Garden は既存 reader で読み取る。依存・ライセンスの変更は0。再検証は同じ専用 checkout、同じ専用 target を使用した。実LLM・実API・707e、実資格情報・実データ・課金、旧管理下正式試行は今回の合成検証範囲外。
+
+### 再レビュー後の reader 契約照合
+
+再レビュー対象 `130a0db0f0918f895cd8454c81088be60e6cd284`。比較 reader のモデル名は UTF-8 で200バイト以下、出力上限は文脈上限未満、Chat Completions の用途別推論設定はすべて `default` とした。製品の `catalog::normalize_profile` と `PurposeReasoning::validate` の、公開計画から照合できる条件に合わせた。202バイトのモデル名、出力上限と文脈上限が同値、Chat Completions の判断が `low` の3ケースは、チェックサムが一致していても終了コード3となる。
+
+`python -B -m unittest -v scripts.tests.test_comparison_evaluation_result scripts.tests.test_selected_evaluation_result scripts.tests.test_local_evaluation_result` は5件成功。比較 reader の正例2件と負例9件を含む。既存の Rust テスト実行体で `local_evaluation --test-threads=2` を再実行し、2×2 Native、公開イベント1,201件、固定 Garden を含む28件成功・既定 ignored 2件。今回の差分は Python reader、合成 fixture、記録の3ファイルで、Rust の再ビルドは実施していない。製品境界・文書の検査も成功した。

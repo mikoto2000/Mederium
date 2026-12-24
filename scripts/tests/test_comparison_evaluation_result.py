@@ -65,6 +65,15 @@ def fixture(root, fault):
         producer["extraProvenance"] = "Unapproved provenance"
     if fault == "extraModel":
         plan["model"]["unexpected"] = "Unapproved provenance"
+    if fault == "modelNameTooLong":
+        plan["model"]["name"] = "é" * 101
+    if fault == "contextFullyReserved":
+        plan["model"]["maxOutput"] = plan["model"]["contextLimit"]
+    if fault == "chatReasoning":
+        plan["reasoning"]["decision"] = "low"
+    if fault == "validBoundaryModel":
+        plan["model"]["name"] = "é" * 100
+        plan["model"]["maxOutput"] = plan["model"]["contextLimit"] - 1
     started = []
     completed = []
     for condition in ("A", "B"):
@@ -109,7 +118,13 @@ def fixture(root, fault):
 @unittest.skipUnless(sys.platform == "win32", "Windows file pin contract")
 class ComparisonReaderTests(unittest.TestCase):
     def test_reader_enforces_the_public_contract_even_with_matching_checksums(self):
-        for fault, expected in [(None, 0), ("undeclared", 3), ("scope", 3), ("scopeOnly", 3), ("producerExtra", 3), ("order", 3), ("extraModel", 3)]:
+        cases = [
+            (None, 0), ("validBoundaryModel", 0),
+            ("undeclared", 3), ("scope", 3), ("scopeOnly", 3),
+            ("producerExtra", 3), ("order", 3), ("extraModel", 3),
+            ("modelNameTooLong", 3), ("contextFullyReserved", 3), ("chatReasoning", 3),
+        ]
+        for fault, expected in cases:
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as scratch:
                 path = fixture(Path(scratch), fault)
                 result = subprocess.run(

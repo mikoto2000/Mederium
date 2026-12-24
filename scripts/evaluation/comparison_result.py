@@ -190,10 +190,11 @@ def verify_plan(plan):
     require(shape(model, "id revision name connectionId connectionRevision contractRevision destination contextLimit maxOutput adapter generationTimeoutSeconds")
             and model["id"] == definition["profileId"] and identifier(model["connectionId"])
             and all(natural(model[key], 1, 2**53 - 1) for key in ("revision", "connectionRevision", "contractRevision"))
-            and isinstance(model["name"], str) and 0 < len(model["name"].strip()) <= 500
+            and isinstance(model["name"], str) and bool(model["name"].strip())
+            and len(model["name"].encode("utf-8")) <= 200
             and model["adapter"] in ("OpenAIChatCompletions", "OpenAIResponses")
             and natural(model["contextLimit"], 1, 2**32 - 1)
-            and natural(model["maxOutput"], 1, model["contextLimit"])
+            and natural(model["maxOutput"], 1, model["contextLimit"] - 1)
             and natural(model["generationTimeoutSeconds"], 120, 600))
     destination = urlsplit(model["destination"])
     require(destination.scheme in ("http", "https") and destination.hostname
@@ -203,6 +204,8 @@ def verify_plan(plan):
     require(shape(reasoning, "decision utterance summary")
             and all(mode in ("default", "nonReasoning", "minimal", "low", "medium", "high", "xhigh", "max")
                     for mode in reasoning.values()))
+    if model["adapter"] == "OpenAIChatCompletions":
+        require(all(mode == "default" for mode in reasoning.values()))
     versions = plan["promptVersions"]
     require(shape(versions, "decision utterance decisionCorrection memoryTraits memoryAssessment summary")
             and all(re.fullmatch(r"[a-zA-Z0-9-]{1,100}", version) for version in versions.values()))
