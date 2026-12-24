@@ -105,10 +105,21 @@ export function WorldUsageHistory({
   const failed =
     sample && (chart === null || (matches && chart.series === null));
   const series = matches ? chart.series : null;
-  const [selection, setSelection] = useState<{
-    period: string;
-    atMs: number;
+  // Keep the control mounted while waiting for a series matching the summary.
+  // A retained series supplies the control's position only.
+  const [previous, setPrevious] = useState<{
+    worldId: string;
+    periodId: string;
+    series: WorldUsageSeries;
   } | null>(null);
+  useLayoutEffect(() => {
+    if (series) setPrevious({ worldId, periodId, series });
+  }, [worldId, periodId, series]);
+  const controlSeries =
+    series ??
+    (previous && previous.worldId === worldId && previous.periodId === periodId
+      ? previous.series
+      : null);
   const heading = useId();
   return (
     <section className="world-usage-history" aria-labelledby={heading}>
@@ -126,15 +137,22 @@ export function WorldUsageHistory({
             グラフを再取得
           </button>
         </>
-      ) : series ? (
-        <WorldUsagePlot
-          series={series}
-          configuredLimit={chart?.limit ?? null}
-          selectedTime={selection?.period === periodId ? selection.atMs : null}
-          selectTime={(atMs) => setSelection({ period: periodId, atMs })}
-        />
-      ) : (
+      ) : !series ? (
         <p>グラフを読み込み中です。</p>
+      ) : null}
+      {controlSeries && (
+        <WorldUsagePlot
+          key={JSON.stringify([worldId, periodId])}
+          series={controlSeries}
+          configuredLimit={tokens.limit}
+          unavailableMessage={
+            series
+              ? null
+              : failed
+                ? "グラフを取得できませんでした。"
+                : "グラフを更新中です。"
+          }
+        />
       )}
       {matches && chart.pending && (
         <p>未確定・計上待ちの利用は含まれません。</p>
@@ -142,6 +160,17 @@ export function WorldUsageHistory({
     </section>
   );
 }
+
+const rangeKeys = new Set([
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "ArrowDown",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+]);
 
 const axisTime = new Intl.DateTimeFormat("ja-JP", {
   timeZone: "UTC",
@@ -164,13 +193,11 @@ function nearestPoint({ points }: WorldUsageSeries, time: number): number {
 function WorldUsagePlot({
   series,
   configuredLimit,
-  selectedTime,
-  selectTime,
+  unavailableMessage,
 }: {
   series: WorldUsageSeries;
   configuredLimit: string | null;
-  selectedTime: number | null;
-  selectTime: (atMs: number) => void;
+  unavailableMessage: string | null;
 }) {
   const { points, intervalMs } = series;
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -184,12 +211,24 @@ function WorldUsagePlot({
     series: WorldUsageSeries;
     index: number;
   } | null>(null);
+  const previousPoint = cursor?.series.points[cursor.index];
+  const samePoint = previousPoint
+    ? points.findIndex(
+        (p) =>
+          p.atMs === previousPoint.atMs &&
+          p.consumed === previousPoint.consumed,
+      )
+    : -1;
   const selected =
     cursor?.series === series
       ? cursor.index
-      : selectedTime === null
-        ? points.length - 1
-        : nearestPoint(series, selectedTime);
+      : samePoint >= 0
+        ? samePoint
+        : previousPoint
+          ? nearestPoint(series, previousPoint.atMs)
+          : points.length - 1;
+  const showSeries = unavailableMessage === null;
+  const canSelect = showSeries && points.length > 1;
   const point = points[selected];
   const selectedDetails = pointDetails(point.consumed, limit);
   const top = pointDetails(maximum.toString(), limit);
@@ -197,8 +236,7 @@ function WorldUsagePlot({
     limit === null && maximum === 1n && points.every((p) => p.consumed === "0");
 
   function choose(index: number) {
-    setCursor({ series, index });
-    selectTime(points[index].atMs);
+    if (canSelect) setCursor({ series, index });
   }
 
   function chooseAt(event: PointerEvent<HTMLCanvasElement>) {
@@ -277,56 +315,60 @@ function WorldUsagePlot({
       contrast.removeEventListener("change", draw);
       theme.removeEventListener("change", draw);
     };
-  }, [points, span, first, point, maximum, limit]);
+  }, [showSeries, points, span, first, point, maximum, limit]);
 
   return (
     <>
-      <p id={help}>
-        {limit !== null
-          ? "現在の上限 " +
-            tokenQuantity.format(limit) +
-            " トークンを 100% として表示します。"
-          : configuredLimit === "0"
-            ? "上限が 0 のため消費率を表示できません。"
-            : "上限なし。確定したトークン量を表示します。"}{" "}
-        {intervalMs === null
-          ? "確定時刻ごとの値（秒単位）。"
-          : tokenQuantity.format(intervalMs / 1000) +
-            " 秒ごとの代表点（最初・最後・最小・最大）。"}
-        {" 横ばいは確定消費量に変化がない区間です。"}
-      </p>
-      <ul className="world-usage-legend" aria-label="グラフの凡例">
-        <li>実線　確定消費量</li>
-        {limit !== null && <li>破線　現在の上限（100%）</li>}
-      </ul>
-      <figure className="world-usage-figure" aria-describedby={help}>
-        <div className="world-usage-axis">
-          <span>{limit === null ? "トークン" : "消費率"}</span>
-          <span>{onlyZero ? "" : (top.rate ?? top.quantity)}</span>
-        </div>
-        <canvas
-          ref={canvas}
-          aria-hidden="true"
-          onPointerMove={(event) => {
-            if (event.pointerType === "mouse") chooseAt(event);
-          }}
-          onPointerDown={(event) => {
-            if (event.pointerType !== "mouse") chooseAt(event);
-          }}
-        />
-        <div className="world-usage-axis">
-          <span>{limit === null ? "0" : "0%"}</span>
-        </div>
-        <div className="world-usage-axis">
-          <time dateTime={usageUtc(String(first.atMs))}>
-            {axisTime.format(first.atMs)}
-          </time>
-          <span>UTC</span>
-          <time dateTime={usageUtc(String(last.atMs))}>
-            {axisTime.format(last.atMs)}
-          </time>
-        </div>
-      </figure>
+      {showSeries && (
+        <>
+          <p id={help}>
+            {limit !== null
+              ? "現在の上限 " +
+                tokenQuantity.format(limit) +
+                " トークンを 100% として表示します。"
+              : configuredLimit === "0"
+                ? "上限が 0 のため消費率を表示できません。"
+                : "上限なし。確定したトークン量を表示します。"}{" "}
+            {intervalMs === null
+              ? "確定時刻ごとの値（秒単位）。"
+              : tokenQuantity.format(intervalMs / 1000) +
+                " 秒ごとの代表点（最初・最後・最小・最大）。"}
+            {" 横ばいは確定消費量に変化がない区間です。"}
+          </p>
+          <ul className="world-usage-legend" aria-label="グラフの凡例">
+            <li>実線　確定消費量</li>
+            {limit !== null && <li>破線　現在の上限（100%）</li>}
+          </ul>
+          <figure className="world-usage-figure" aria-describedby={help}>
+            <div className="world-usage-axis">
+              <span>{limit === null ? "トークン" : "消費率"}</span>
+              <span>{onlyZero ? "" : (top.rate ?? top.quantity)}</span>
+            </div>
+            <canvas
+              ref={canvas}
+              aria-hidden="true"
+              onPointerMove={(event) => {
+                if (event.pointerType === "mouse") chooseAt(event);
+              }}
+              onPointerDown={(event) => {
+                if (event.pointerType !== "mouse") chooseAt(event);
+              }}
+            />
+            <div className="world-usage-axis">
+              <span>{limit === null ? "0" : "0%"}</span>
+            </div>
+            <div className="world-usage-axis">
+              <time dateTime={usageUtc(String(first.atMs))}>
+                {axisTime.format(first.atMs)}
+              </time>
+              <span>UTC</span>
+              <time dateTime={usageUtc(String(last.atMs))}>
+                {axisTime.format(last.atMs)}
+              </time>
+            </div>
+          </figure>
+        </>
+      )}
       <label className="world-usage-selection">
         グラフの時点
         <input
@@ -334,28 +376,37 @@ function WorldUsagePlot({
           min={0}
           max={Math.max(1, points.length - 1)}
           value={selected}
-          disabled={points.length === 1}
-          aria-describedby={help}
+          aria-disabled={!canSelect || undefined}
+          aria-describedby={showSeries ? help : undefined}
           aria-valuetext={
+            unavailableMessage ??
             usageUtc(String(point.atMs)) +
-            "、" +
-            selectedDetails.quantity +
-            " トークン" +
-            (selectedDetails.rate ? "、" + selectedDetails.rate : "")
+              "、" +
+              selectedDetails.quantity +
+              " トークン" +
+              (selectedDetails.rate ? "、" + selectedDetails.rate : "")
           }
           onChange={(event) => choose(event.currentTarget.valueAsNumber)}
+          onPointerDown={(event) => {
+            if (!canSelect) event.preventDefault();
+          }}
+          onKeyDown={(event) => {
+            if (!canSelect && rangeKeys.has(event.key)) event.preventDefault();
+          }}
         />
       </label>
-      <p className="world-usage-point">
-        <time dateTime={usageUtc(String(point.atMs))}>
-          {usageUtc(String(point.atMs))}
-        </time>
-        {" · "}
-        {selectedDetails.quantity} トークン
-        {selectedDetails.rate && " · " + selectedDetails.rate}
-        {selectedDetails.overrun &&
-          " · 超過 " + selectedDetails.overrun + " トークン"}
-      </p>
+      {showSeries && (
+        <p className="world-usage-point">
+          <time dateTime={usageUtc(String(point.atMs))}>
+            {usageUtc(String(point.atMs))}
+          </time>
+          {" · "}
+          {selectedDetails.quantity} トークン
+          {selectedDetails.rate && " · " + selectedDetails.rate}
+          {selectedDetails.overrun &&
+            " · 超過 " + selectedDetails.overrun + " トークン"}
+        </p>
+      )}
     </>
   );
 }

@@ -123,3 +123,109 @@ for (const width of [1182, 500, 320]) {
     },
   );
 }
+
+test("keyboard selection survives ordinary same-period settlement", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await context.route("**/*", (route) =>
+    new URL(route.request().url()).origin === baseURL
+      ? route.continue()
+      : route.abort(),
+  );
+  await page.clock.install();
+  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=usage-chart");
+  await expect(page.locator("#resource-ui-result")).not.toBeEmpty();
+  await page.getByRole("button", { name: "利用量", exact: true }).click();
+  await page.getByRole("button", { name: "グラフを再取得" }).click();
+  const graph = page.getByRole("region", { name: "現在期間の累積消費量" });
+  const slider = graph.getByRole("slider", { name: "グラフの時点" });
+  const point = graph.locator(".world-usage-point");
+  await expect(point).toContainText("950 トークン · 95.00%");
+  await slider.focus();
+  await page.keyboard.press("Home");
+  await expect(slider).toBeFocused();
+  await expect(point).toContainText("0 トークン · 0.00%");
+  const selectedTime = await point.locator("time").getAttribute("datetime");
+
+  async function holdSettlement(consumed) {
+    await page.evaluate((consumed) => {
+      window.worldChartFixture.hold();
+      window.worldChartFixture.set({
+        consumed,
+        consumptionBasisPoints: consumed + "0",
+      });
+    }, consumed);
+    await expect(
+      page.locator(".budget-summary").getByText(consumed, { exact: true }),
+    ).toBeVisible();
+    await expect(graph.getByText("グラフを読み込み中です。")).toBeVisible();
+    await expect(point).toHaveCount(0);
+    await expect(graph.locator("canvas")).toHaveCount(0);
+    await page.clock.fastForward(10_200);
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.worldChartFixture.readyToRelease()),
+      )
+      .toBe(true);
+  }
+
+  await holdSettlement("960");
+  await expect.soft(slider).toBeFocused({ timeout: 1000 });
+  await expect
+    .soft(slider)
+    .toHaveAttribute("aria-disabled", "true", { timeout: 1000 });
+  await expect
+    .soft(slider)
+    .toHaveAttribute("aria-valuetext", "グラフを更新中です。", {
+      timeout: 1000,
+    });
+  await page.keyboard.press("End");
+  await page.evaluate(() => window.worldChartFixture.release());
+  await expect(point).toContainText("0 トークン · 0.00%");
+  await expect(point.locator("time")).toHaveAttribute("datetime", selectedTime);
+  await expect(slider).toBeFocused({ timeout: 1000 });
+  await expect(slider).toBeEnabled();
+  await page.keyboard.press("ArrowRight");
+  await expect(point).toContainText("250 トークン · 25.00%");
+  const secondTime = await point.locator("time").getAttribute("datetime");
+
+  await holdSettlement("970");
+  await expect(slider).toBeFocused();
+  await page.keyboard.press("Tab");
+  const budgetButton = page.getByRole("button", {
+    name: "世界の上限設定",
+    exact: true,
+  });
+  await expect(budgetButton).toBeFocused();
+  await page.evaluate(() => window.worldChartFixture.release());
+  await expect(point.locator("time")).toHaveAttribute("datetime", secondTime);
+  await expect(budgetButton).toBeFocused();
+  await slider.focus();
+  await page.keyboard.press("End");
+  await expect(point).toContainText("970 トークン · 97.00%");
+
+  await page.keyboard.press("Home");
+  await expect(point).toContainText("0 トークン");
+  await page.evaluate(() => {
+    window.worldChartFixture.hold();
+    window.worldChartFixture.set({
+      worldId: "another-world",
+      consumed: "980",
+      consumptionBasisPoints: "9800",
+    });
+  });
+  await expect
+    .poll(() => page.evaluate(() => window.worldChartFixture.readyToRelease()))
+    .toBe(true);
+  await expect(point).toHaveCount(0);
+  await expect(slider).toHaveCount(0);
+  const recent = await page.evaluate(() =>
+    window.worldChartFixture.calls.slice(-2),
+  );
+  expect(recent[1].worldId).toBe("another-world");
+  expect(recent[1].periodId).toBe(recent[0].periodId);
+  await page.evaluate(() => window.worldChartFixture.release());
+  await expect(point).toContainText("980 トークン · 98.00%");
+});
