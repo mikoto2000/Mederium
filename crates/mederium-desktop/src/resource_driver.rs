@@ -397,11 +397,13 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     }
     fn observe_epoch(&self, state: &mut DriverState<D>) {
         let epoch = self.epoch.load(Ordering::Acquire);
-        if epoch != state.observed_epoch
-            || self.suspended.load(Ordering::Acquire)
-            || self.closing.load(Ordering::Acquire)
-        {
-            state.run.sleep();
+        let closing = self.closing.load(Ordering::Acquire);
+        if epoch != state.observed_epoch || self.suspended.load(Ordering::Acquire) || closing {
+            // Shutdown has already fenced dispatch. Preserve the Stop
+            // transition when a late tick or a finishing flight sees the fence.
+            if !closing || !matches!(state.run.state(), RunState::Stopping | RunState::Stopped) {
+                state.run.sleep();
+            }
             state.clear_stopped_handles();
             state.observed_epoch = epoch;
         }
