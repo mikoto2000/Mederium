@@ -275,3 +275,28 @@ test("memory trait approval sends one dedicated request with the approved revisi
     },
   ]);
 });
+
+test("selected evaluation sends only configured IDs and an explicit confirmation", async () => {
+  const calls = [];
+  const adapter = new TauriResourceAdapter(async (...args) => calls.push(args));
+  const selection = {
+    worldId: "world",
+    placeId: "place",
+    residentId: "agent",
+    profileId: "profile",
+    maxTurns: 2,
+  };
+  await adapter.previewSelectedEvaluation(selection);
+  await adapter.selectedEvaluationStatus();
+  await adapter.startSelectedEvaluation(selection, "preview-digest", true);
+  await adapter.stopSelectedEvaluation();
+  assert.deepEqual(calls, [
+    ["preview_selected_evaluation", selection],
+    ["selected_evaluation_status", {}],
+    [
+      "start_selected_evaluation",
+      { selection, confirmation: "preview-digest", confirmedUnmetered: true },
+    ],
+    ["stop_selected_evaluation", {}],
+  ]);
+});

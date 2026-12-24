@@ -493,3 +493,73 @@ test("preparation requires a saved and applied world before offering an existing
   ]);
   expect(calls.at(-1).args.profileId).toBe("ready-profile");
 });
+
+test("selected Fresh UI requires review and confirmation without contacting its configured model", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const external = [];
+  await context.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === baseURL) return route.continue();
+    external.push(url.origin);
+    return route.abort();
+  });
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=selected-evaluation",
+  );
+  await page.getByRole("button", { name: "箱庭", exact: true }).click();
+  const panel = page.locator("#selected-evaluation-content");
+  const applications = () =>
+    page.evaluate(() => window.selectedEvaluationCalls);
+  expect(await applications()).toEqual([]);
+  await page.getByRole("button", { name: "設定済みの箱庭で評価" }).click();
+  await page
+    .getByRole("combobox", { name: "住人", exact: true })
+    .selectOption({ label: "アリス" });
+  await page
+    .getByRole("combobox", { name: "モデル", exact: true })
+    .selectOption({ label: "selected-fixture-model · 合成 LAN" });
+  const review = page.getByRole("button", { name: "条件を確認", exact: true });
+  await review.click();
+  await expect(panel.getByText("登録したWORLD", { exact: true })).toBeVisible();
+  await expect(panel.getByText("登録したSOUL", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("http://192.168.55.44:18743/v1", { exact: true }),
+  ).toBeVisible();
+  const start = page.getByRole("button", { name: "この条件で評価を開始" });
+  await expect(start).toBeDisabled();
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  expect(
+    (await applications()).filter(
+      ({ command }) => command === "start_selected_evaluation",
+    ),
+  ).toEqual([]);
+  await review.click();
+  await page
+    .getByRole("checkbox", {
+      name: "この自己管理接続と転送先で課金されないことを確認しました",
+    })
+    .check();
+  await start.click();
+  await expect(
+    page.getByText("C:/selected-fixture/selected-result.json"),
+  ).toBeVisible();
+  const sends = (await applications()).filter(
+    ({ command }) => command === "start_selected_evaluation",
+  );
+  expect(sends).toHaveLength(1);
+  expect(sends[0].args).toEqual({
+    selection: {
+      worldId: "11111111-1111-4111-8111-111111111111",
+      placeId: "22222222-2222-4222-8222-222222222222",
+      residentId: "33333333-3333-4333-8333-333333333333",
+      profileId: "66666666-6666-4666-8666-666666666666",
+      maxTurns: 2,
+    },
+    confirmation: "fixture-confirmation",
+    confirmedUnmetered: true,
+  });
+  expect(external).toEqual([]);
+});
