@@ -64,6 +64,8 @@ impl ApplicationService {
 struct Snapshot {
     #[cfg(not(feature = "diagnostic-dev"))]
     observation_open_request: String,
+    #[cfg(not(feature = "diagnostic-dev"))]
+    observation_open_target: Option<crate::resource_driver::ObservationStopTarget>,
     app_version: &'static str,
     local_evaluation_available: bool,
     browser_storage_disabled: bool,
@@ -78,6 +80,7 @@ struct Snapshot {
     run_intent: bool,
     busy: bool,
     last_error: Option<String>,
+    observation_generation: String,
     operation_context: OperationContext,
     settings: PlayerSettingsSnapshot,
     #[serde(flatten)]
@@ -173,6 +176,22 @@ args!(ChangeArgs {
     expected_accepted: i64,
     expected_applied: i64,
     world_scope: Option<WorldWriteScope>
+});
+args!(CreateObservationWorldArgs {
+    world: catalog::WorldDto,
+    place: catalog::PlaceDto,
+    operation_context: OperationContext
+});
+args!(TransferLocalResidentArgs {
+    operation_id: uuid::Uuid,
+    source: crate::resident_transfer::SourceGuard,
+    destination: crate::resident_transfer::DestinationGuard,
+    kind: crate::resident_transfer::LocalTransferKind,
+    operation_context: OperationContext
+});
+args!(SelectObservationScopeArgs {
+    destination: crate::resident_transfer::DestinationGuard,
+    operation_context: OperationContext
 });
 args!(DeleteProfileArgs {
     id: String,
@@ -321,6 +340,7 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
         crate::profile::Operation::Snapshot,
         crate::profile::Ids::default(),
         async {
+            let operation_context = state.driver.snapshot_context().await;
             let simulation = state.driver.store().player_snapshot().await?;
             let settings = state.driver.store().player_settings().await?;
             let mut start_preparation = Vec::new();
@@ -374,9 +394,17 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
                     availability => availability,
                 }
             };
+            if state.driver.snapshot_context().await != operation_context {
+                return Err(Error::Conflict);
+            }
+            #[cfg(not(feature = "diagnostic-dev"))]
+            let (observation_open_request, observation_open_target) =
+                state.observation_open.request();
             Ok::<_, Error>(Snapshot {
                 #[cfg(not(feature = "diagnostic-dev"))]
-                observation_open_request: state.observation_open.request().to_string(),
+                observation_open_request: observation_open_request.to_string(),
+                #[cfg(not(feature = "diagnostic-dev"))]
+                observation_open_target,
                 turn_timing: status.turn_timing,
                 app_version: env!("CARGO_PKG_VERSION"),
                 local_evaluation_available: !cfg!(feature = "diagnostic-dev"),
@@ -398,7 +426,8 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
                 run_intent: status.run_intent,
                 busy: status.busy,
                 last_error: status.last_error.map(safe),
-                operation_context: state.driver.operation_context(),
+                observation_generation: status.observation_generation.to_string(),
+                operation_context,
                 settings,
                 simulation,
             })
@@ -440,6 +469,51 @@ async fn apply_change(
                 a.expected_applied,
                 a.world_scope,
             )
+            .await,
+    )
+}
+#[tauri::command]
+async fn create_observation_world(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let a: CreateObservationWorldArgs = arguments(&request)?;
+    output(
+        state
+            .driver
+            .create_observation_world(a.world, a.place, &a.operation_context)
+            .await,
+    )
+}
+#[tauri::command]
+async fn transfer_local_resident(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let a: TransferLocalResidentArgs = arguments(&request)?;
+    output(
+        state
+            .driver
+            .transfer_local_resident(
+                a.operation_id,
+                &a.source,
+                &a.destination,
+                a.kind,
+                &a.operation_context,
+            )
+            .await,
+    )
+}
+#[tauri::command]
+async fn select_observation_scope(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let a: SelectObservationScopeArgs = arguments(&request)?;
+    output(
+        state
+            .driver
+            .select_observation_scope(&a.destination, &a.operation_context)
             .await,
     )
 }
@@ -1458,6 +1532,9 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         sample_definitions,
         load_samples,
         apply_change,
+        create_observation_world,
+        select_observation_scope,
+        transfer_local_resident,
         delete_profile,
         delete_world,
         correct_definition,

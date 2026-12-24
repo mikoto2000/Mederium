@@ -155,6 +155,7 @@ export type Resident = {
   id: string;
   gauge: Gauge;
   assessmentState: string;
+  placeId?: string | null;
   activity: string | null;
   canAssess: boolean;
   assessmentExecutionId: string | null;
@@ -392,6 +393,8 @@ export type UsageReview = {
 };
 export type AccountingExecution = {
   executionId: string;
+  worldId: string | null;
+  worldName: string | null;
   connectionName: string;
   modelId: string;
   modelName: string;
@@ -420,8 +423,36 @@ type ResidentPreparation = {
   reason: string;
   responseCheckProfileId?: string;
 };
+export type ObservationPlace = { id: string; name: string; revision: number };
+export type ObservationWorld = {
+  id: string;
+  name: string;
+  revision: number;
+  selectedPlaceId: string | null;
+  places: ObservationPlace[];
+};
+export type LocalTransferKind = "Relocate" | "Copy" | "Move";
+export type LocalTransferSource = {
+  residentId: string;
+  residentRevision: number;
+  scope: ObservationDestination;
+};
+export type ObservationStopTarget = {
+  worldId: string;
+  placeId: string;
+  runGeneration: string;
+};
+export type ObservationDestination = {
+  worldId: string;
+  worldRevision: number;
+  placeId: string;
+  placeRevision: number;
+};
 export type Snapshot = {
   observationOpenRequest?: string;
+  observationOpenTarget?: ObservationStopTarget | null;
+  observationWorlds?: ObservationWorld[];
+  observationGeneration?: string;
   observationSettlementExecutionId?: string | null;
   activeProbeReviewId?: string | null;
   modelPreparation?: { profileId: string; status: ModelPreparationStatus }[];
@@ -702,6 +733,15 @@ export interface ResourceApplicationService {
   ): Promise<ObservationPage>;
   sampleDefinitions(): Promise<SampleDraft>;
   loadSamples(value: SampleDraft): Promise<void>;
+  transferLocalResident(
+    operationId: string,
+    source: LocalTransferSource,
+    destination: ObservationDestination,
+    kind: LocalTransferKind,
+    operationContext: Snapshot["operationContext"],
+  ): Promise<{ residentId: string; sourceRetired: boolean }>;
+  createObservationWorld(world: World, place: Place): Promise<void>;
+  selectObservationScope(destination: ObservationDestination): Promise<void>;
   saveWorld(value: World): Promise<void>;
   correctDefinition(
     kind: "World" | "Soul",

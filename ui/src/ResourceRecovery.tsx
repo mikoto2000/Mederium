@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type {
+  AccountingExecution,
   ClockReview,
   FiniteReview,
   Profile,
@@ -254,18 +255,30 @@ export function ModelResponseCheck({
   );
 }
 
+function AccountingOwner({ execution }: { execution: AccountingExecution }) {
+  if (execution.scope === "ConnectionTest") return <>接続確認（世界予算外）</>;
+  if (!execution.worldId) return <>所有世界不明</>;
+  return (
+    <>
+      {execution.worldName ?? "世界"}
+      <small className="accounting-world-id">世界 ID {execution.worldId}</small>
+    </>
+  );
+}
+
 function UsageConfirmation({
-  executionId,
+  execution,
   service,
   busy,
   command,
 }: {
-  executionId: string;
+  execution: AccountingExecution;
   service: ResourceApplicationService;
   busy: boolean;
   command: ResourceCommand;
 }) {
   const [review, setReview] = useState<UsageReview | null>(null);
+  const { executionId } = execution;
   return (
     <ActionDialog
       title="利用実績を確認"
@@ -274,6 +287,9 @@ function UsageConfirmation({
       closeOnSuccess={false}
       onClosed={() => setReview(null)}
     >
+      <p>
+        確認先の利用 <AccountingOwner execution={execution} />
+      </p>
       <p>
         プロバイダーの明細で確認した入力と出力を記入してください。不明な値を0として登録しません。この確認は新しい推論を送りません。
       </p>
@@ -558,6 +574,7 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
           <caption>確認が必要な利用</caption>
           <thead>
             <tr>
+              <th>所有世界</th>
               <th>接続・モデル</th>
               <th>状態</th>
               <th>入力</th>
@@ -569,6 +586,9 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
           <tbody>
             {executions.map((execution) => (
               <tr key={execution.executionId}>
+                <td id={`accounting-owner-${execution.executionId}`}>
+                  <AccountingOwner execution={execution} />
+                </td>
                 <td>
                   {execution.connectionName}
                   <br />
@@ -581,7 +601,7 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
                 <td>
                   {execution.status === "Unknown" && (
                     <UsageConfirmation
-                      executionId={execution.executionId}
+                      execution={execution}
                       service={service}
                       busy={busy}
                       command={command}
@@ -599,6 +619,9 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
                         !["Stopped", "Paused"].includes(snapshot.lifecycle)
                       }
                     >
+                      <p>
+                        精算先 <AccountingOwner execution={execution} />
+                      </p>
                       <p>
                         {execution.connectionName} / {execution.modelName}
                         の確定済み実績を精算します。
@@ -627,6 +650,7 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
                           保存済みの実績を使い、未完了の精算を行います。外部送信はありません。会話を止めて操作してください。
                         </p>
                         <button
+                          aria-describedby={`accounting-owner-${execution.executionId}`}
                           disabled={
                             busy ||
                             snapshot.runIntent ||

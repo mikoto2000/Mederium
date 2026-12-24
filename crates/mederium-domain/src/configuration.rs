@@ -35,6 +35,22 @@ identifier!(ConnectionId);
 identifier!(ModelProfileId);
 identifier!(BudgetAccountId);
 
+/// Identifies the one world and place a turn belongs to. Storage verifies ownership.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ObservationScope {
+    pub world_id: WorldId,
+    pub place_id: PlaceId,
+}
+
+impl ObservationScope {
+    pub fn parse(world: &str, place: &str) -> Result<Self, Error> {
+        Ok(Self {
+            world_id: WorldId::parse(world)?,
+            place_id: PlaceId::parse(place)?,
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Definition {
     pub name: String,

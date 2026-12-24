@@ -137,17 +137,15 @@ impl ResourceLedger {
                 Err(Error::Conflict)
             };
         }
-        if sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT 1 FROM worlds WHERE id=? AND singleton IS NULL)",
-        )
-        .bind(world)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(storage)?
+        if sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM retired_worlds WHERE id=?)")
+            .bind(world)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(storage)?
         {
             return Err(Error::Conflict);
         }
-        let targets:Vec<(String,bool)>=sqlx::query_as("SELECT r.agent_id,r.state='Assessed' AND e.agent_id IS NOT NULL FROM resource_residents r LEFT JOIN resident_energy e USING(agent_id) WHERE r.world_id=? ORDER BY r.agent_id").bind(world).fetch_all(&mut *tx).await.map_err(storage)?;
+        let targets:Vec<(String,bool)>=sqlx::query_as("SELECT r.agent_id,r.state='Assessed' AND e.agent_id IS NOT NULL FROM resource_residents r LEFT JOIN resident_energy e USING(agent_id) WHERE r.world_id=? AND NOT EXISTS(SELECT 1 FROM resident_retirements x WHERE x.agent_id=r.agent_id) ORDER BY r.agent_id").bind(world).fetch_all(&mut *tx).await.map_err(storage)?;
         let eligible = u32::try_from(targets.iter().filter(|(_, eligible)| *eligible).count())
             .map_err(|_| Error::Overflow)?;
         let excluded = u32::try_from(targets.len())

@@ -28,7 +28,7 @@ pub(super) async fn context_current(
     {
         return Err(Error::Conflict);
     }
-    let place:String=sqlx::query_scalar("SELECT json_extract(p.data,'$.markdown') FROM places p JOIN agents a ON a.world_id=p.world_id WHERE a.id=?")
+    let place:String=sqlx::query_scalar("SELECT json_extract(p.data,'$.markdown') FROM places p JOIN resident_placements r ON p.id=r.place_id WHERE r.agent_id=?")
         .bind(&job.agent_id).fetch_one(&mut **tx).await.map_err(storage)?;
     if place != job.context.place {
         return Err(Error::Conflict);

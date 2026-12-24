@@ -1,3 +1,59 @@
+DROP TRIGGER place_adopts_world_publications;
+DROP TRIGGER scope_management_receipt;
+DROP TABLE management_receipt_scopes;
+DROP TABLE management_target_scopes;
+
+DROP TRIGGER assign_observation_turn_position;
+DROP TABLE observation_turn_positions;
+DROP VIEW observation_recovery_events;
+DROP TRIGGER record_observation_lifecycle;
+DROP TABLE observation_lifecycle_events;
+DROP TABLE observation_runtime_details;
+
+DROP TRIGGER retired_resident_no_definition_update;
+DROP TRIGGER retired_resident_no_new_execution;
+DROP TRIGGER retired_resident_no_reinvite_update;
+DROP TRIGGER retired_resident_no_reinvite_insert;
+DROP TABLE resident_retirements;
+DROP TABLE local_resident_transfers;
+
+-- Remove scope ownership before replaying earlier migrations.
+DROP INDEX simulation_one_active_per_place;
+CREATE UNIQUE INDEX simulation_single_active ON simulation_turns((1)) WHERE outcome IS NULL;
+DROP TRIGGER record_observation_turn_origin;
+DROP TABLE observation_turn_origins;
+DROP VIEW selected_publication_pending;
+DROP VIEW selected_resident_placements;
+DROP TRIGGER assign_publication_place;
+DROP TABLE publication_places;
+DROP TRIGGER resident_placement_owner_on_update;
+DROP TRIGGER resident_placement_owner_on_insert;
+DROP TRIGGER initial_resident_placements_after_place;
+DROP TRIGGER initial_resident_placement;
+DROP TABLE resident_placements;
+
+-- Remove the place checkpoints and selection before replaying earlier migrations.
+DROP TRIGGER persist_selected_checkpoint;
+DROP TRIGGER initialize_place_observation;
+DROP TABLE place_checkpoints;
+DROP VIEW selected_observation_place;
+DROP TABLE world_selected_places;
+DROP VIEW retired_worlds;
+
+-- Remove v54 memory positions, v53 acceptance storage and v52 trigger changes before replaying older migrations.
+DROP VIEW resident_memory_events;
+DROP VIEW resident_memory_turns;
+DROP TRIGGER resident_memory_position_after_experience;
+DROP TRIGGER resident_memory_cursor_requires_new_resident;
+DROP TABLE resident_memory_positions;
+DROP TABLE resident_memory_cursors;
+DROP TABLE memory_transferred_job_turns;
+DROP TRIGGER resident_transfer_stamina_requires_origin;
+DROP TRIGGER resident_transfer_memory_traits_requires_origin;
+DROP TRIGGER resident_transfer_memory_traits_update_requires_origin;
+DROP TABLE resident_remembered_transfers;
+DROP TABLE resident_transfer_acceptances;
+
 -- Remove v53 objects that depend on the v52 schema before replaying migrations.
 DROP VIEW resource_turn_retry_sources;
 DROP TRIGGER resource_decision_correction_single_slot;

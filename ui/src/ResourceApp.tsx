@@ -4,6 +4,8 @@ import type {
   DiscoveredModel,
   ResourceApplicationService,
   Snapshot,
+  ObservationWorld,
+  ObservationPlace,
 } from "./resourceApplication.js";
 import { CommandFeedbackContext, GuidedDialogContext } from "./ActionDialog.js";
 import { ResourceBudgetAlerts } from "./ResourceBudgetAlerts.js";
@@ -161,6 +163,10 @@ export function ResourceApp({
   const awaitingRefresh = useRef<(() => void) | null>(null);
   const [snapshotPending, setSnapshotPending] = useState(false);
   const snapshotReceivedAt = useRef(0);
+  const scopeKey = JSON.stringify([
+    snapshot?.catalog.world?.id,
+    snapshot?.catalog.place?.id,
+  ]);
   const observationReading = useRef<ObservationReadingSession>({
     reading: null,
     anchor: null,
@@ -199,7 +205,12 @@ export function ResourceApp({
         const request = value.observationOpenRequest;
         if (request && request !== lastObservationOpenRequest.current) {
           lastObservationOpenRequest.current = request;
-          navigate("observe");
+          const target = value.observationOpenTarget;
+          const current =
+            target?.worldId === value.catalog.world?.id &&
+            target?.placeId === value.catalog.place?.id &&
+            target?.runGeneration === value.observationGeneration;
+          navigate(!target || current ? "observe" : "garden");
         } else {
           setPage(
             (current) =>
@@ -501,6 +512,33 @@ export function ResourceApp({
       : activePage === "usage" || activePage === "residents"
         ? snapshot?.editingCatalog.world
         : null;
+  const worlds = snapshot?.observationWorlds ?? [];
+  const currentWorld = worlds.find(
+    (world) => world.id === snapshot?.catalog.world?.id,
+  );
+  const scopeLocked =
+    !snapshot ||
+    busy ||
+    interrupting ||
+    snapshot.busy ||
+    snapshot.runIntent ||
+    snapshot.lifecycle !== "Stopped";
+  function selectScope(world: ObservationWorld, place: ObservationPlace) {
+    void command(
+      () =>
+        service.selectObservationScope({
+          worldId: world.id,
+          worldRevision: world.revision,
+          placeId: place.id,
+          placeRevision: place.revision,
+        }),
+      "観察する場を切り替えました。",
+      "切替先の場を開けませんでした。",
+      false,
+    ).then((selected) => {
+      if (selected) navigate(page ?? "observe");
+    });
+  }
   function tab(id: ManagementPage | "observe", label: string) {
     const unavailable = id === "observe" && !snapshot?.catalog.world;
     return (
@@ -547,7 +585,68 @@ export function ResourceApp({
             {tab("garden", "箱庭")}
             {tab("residents", "住人")}
           </div>
-          {scopeWorld ? (
+          {worlds.length > 1 ||
+          (worlds.length > 0 && !currentWorld) ||
+          (currentWorld?.places.length ?? 0) > 1 ? (
+            <div className="nav-scope scope-controls">
+              {(worlds.length > 1 || !currentWorld) && (
+                <select
+                  aria-label="世界を選択"
+                  value={currentWorld?.id ?? ""}
+                  disabled={scopeLocked}
+                  title={
+                    scopeLocked
+                      ? "会話を停止すると切り替えられます。"
+                      : undefined
+                  }
+                  onChange={(event) => {
+                    const world = worlds.find(
+                      (item) => item.id === event.currentTarget.value,
+                    );
+                    const place = world?.places.find(
+                      (item) => item.id === world.selectedPlaceId,
+                    );
+                    if (world && place) selectScope(world, place);
+                  }}
+                >
+                  {!currentWorld && <option value="">世界を選択</option>}
+                  {worlds.map((world) => (
+                    <option
+                      key={world.id}
+                      value={world.id}
+                      disabled={!world.places.length}
+                    >
+                      {world.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {currentWorld && currentWorld.places.length > 1 && (
+                <select
+                  aria-label="場を選択"
+                  value={snapshot?.catalog.place?.id ?? ""}
+                  disabled={scopeLocked}
+                  title={
+                    scopeLocked
+                      ? "会話を停止すると切り替えられます。"
+                      : undefined
+                  }
+                  onChange={(event) => {
+                    const place = currentWorld.places.find(
+                      (item) => item.id === event.currentTarget.value,
+                    );
+                    if (place) selectScope(currentWorld, place);
+                  }}
+                >
+                  {currentWorld.places.map((place) => (
+                    <option key={place.id} value={place.id}>
+                      {place.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          ) : scopeWorld ? (
             <span className="nav-scope world-scope">
               <small>世界</small> {scopeWorld.name}
             </span>
@@ -662,6 +761,7 @@ export function ResourceApp({
                 }}
               >
                 <ResourceManagement
+                  key={scopeKey}
                   openRecovery={page === "recovery"}
                   page={activePage === "preparation" ? "garden" : activePage}
                   onNavigate={navigate}

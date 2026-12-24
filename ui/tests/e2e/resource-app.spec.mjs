@@ -341,6 +341,9 @@ test("review regression selects only the native world or resident settlement exe
       status,
       modelName,
       modelId: modelName,
+      scope: "World",
+      worldId: `owner-of-${executionId}`,
+      worldName: "精算先の世界",
       usageRevision: 1,
     });
     state.accountingExecutions = [
@@ -363,6 +366,7 @@ test("review regression selects only the native world or resident settlement exe
   await guide.getByRole("button", { name: "復旧を確認", exact: true }).click();
   let dialog = page.getByRole("dialog", { name: "保存済み実績で精算" });
   await expect(dialog).toContainText("現在の世界", { timeout: 2500 });
+  await expect(dialog).toContainText("owner-of-world-settlement");
   await dialog.press("Escape");
   await guide.getByRole("button", { name: "記憶特性評価の精算へ" }).click();
   await expect(dialog).toContainText("住人の評価");
@@ -708,4 +712,45 @@ test("comparison Fresh UI confirms two conditions, starts once and shows unstart
     confirmedUnmetered: true,
   });
   expect(external).toEqual([]);
+});
+
+test("usage recovery identifies both owning worlds before confirming either kind of record", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 500, height: 700 });
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=accounting-owners",
+  );
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  const recovery = page.getByRole("table", { name: "確認が必要な利用" });
+  const world = (name) =>
+    recovery.getByRole("row").filter({ hasText: `所有世界${name}` });
+  await expect(world("A")).toHaveCount(2);
+  await expect(world("B")).toHaveCount(2);
+  await expect(world("A").first()).toContainText("共通の接続");
+  await expect(world("B").first()).toContainText("共通の接続");
+  await world("A").getByRole("button", { name: "利用実績を確認" }).click();
+  const dialog = page.getByRole("dialog", { name: "利用実績を確認" });
+  await expect(dialog).toContainText("所有世界A");
+  await expect(dialog).toContainText("owner-a");
+  await dialog.getByLabel("確認済み入力トークン").fill("8");
+  await dialog.getByLabel("確認済み出力トークン").fill("5");
+  await dialog.getByRole("button", { name: "実績の確認内容を作成" }).click();
+  await expect(dialog).toContainText("owner-a");
+  await dialog.getByRole("button", { name: "この実績を承認" }).click();
+  await expect(dialog).not.toBeVisible();
+  const repair = world("A").getByRole("button", { name: "保存済み実績で精算" });
+  await expect(repair).toHaveAccessibleDescription(/所有世界A.*owner-a/);
+  await repair.click();
+  await expect(world("A")).toHaveCount(0);
+  await expect(world("B")).toHaveCount(2);
+  const calls = await page.evaluate(() => window.accountingOwnerCalls);
+  expect(calls.map(({ command }) => command)).toEqual([
+    "review_usage",
+    "approve_usage",
+    "repair_known_usage",
+  ]);
+  expect(calls[0].args.executionId).toBe("A-Unknown");
+  expect(calls[1].args.reviewId).toBe("A-Unknown");
+  expect(calls[2].args.executionId).toBe("A-PendingSettlement");
 });

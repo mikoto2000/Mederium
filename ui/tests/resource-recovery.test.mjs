@@ -24,6 +24,8 @@ test("known pending settlement offers free receipt repair without a quantity inp
             modelId: "model",
             modelName: "モデル",
             scope: "World",
+            worldId: "world-a",
+            worldName: "精算先の世界A",
             status: "PendingSettlement",
             input: "10",
             output: "5",
@@ -40,6 +42,8 @@ test("known pending settlement offers free receipt repair without a quantity inp
     }),
   );
   assert.match(html, /保存済み実績で精算/);
+  assert.match(html, /精算先の世界A/);
+  assert.match(html, /world-a/);
   assert.match(html, /外部送信はありません/);
   assert.doesNotMatch(html, /<input|プロバイダーの明細|value="0"/);
 });
@@ -90,6 +94,8 @@ test("unknown usage stays blank and recovery does not call services while render
         modelId: "fixed-2026-01-01",
         modelName: "固定モデル",
         scope: "World",
+        worldId: "world-b",
+        worldName: "確認先の世界B",
         status: "Unknown",
         input: null,
         output: null,
@@ -115,6 +121,8 @@ test("unknown usage stays blank and recovery does not call services while render
     }),
   );
   assert.match(html, /固定した接続名/);
+  assert.match(html, /確認先の世界B/);
+  assert.match(html, /world-b/);
   assert.match(html, /未確定/);
   assert.doesNotMatch(html, /保留/);
   assert.doesNotMatch(

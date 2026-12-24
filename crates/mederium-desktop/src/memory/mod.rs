@@ -26,6 +26,7 @@ mod runner;
 pub use runner::{run_memory_job, MemoryBackend, MemoryRunOutcome, MemoryWorkError};
 pub(crate) mod snapshot;
 mod steps;
+pub(crate) mod transfer_snapshot;
 use mederium_domain::Error;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

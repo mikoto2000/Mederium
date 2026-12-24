@@ -221,6 +221,38 @@ impl Generation2Store {
         .execute(&mut **tx)
         .await
         .map_err(storage)?;
+        let scope = match &change {
+            ResourceChange::World(world) => Some((world.id.clone(), None)),
+            ResourceChange::Place(place) => Some((place.world_id.clone(), None)),
+            ResourceChange::Agent(agent) => Some((agent.world_id.clone(), None)),
+            ResourceChange::Member { agent_id, .. } => {
+                sqlx::query_as("SELECT a.world_id,NULL FROM agents a WHERE a.id=?")
+                    .bind(agent_id)
+                    .fetch_optional(&mut **tx)
+                    .await
+                    .map_err(storage)?
+            }
+            ResourceChange::Theme { .. } => {
+                sqlx::query_as("SELECT world_id,id FROM selected_observation_place")
+                    .fetch_optional(&mut **tx)
+                    .await
+                    .map_err(storage)?
+            }
+            _ => None,
+        };
+        if let Some((world, place)) = scope {
+            // A first-world command may be pending before the catalog row exists.
+            sqlx::query(
+                "INSERT INTO management_target_scopes(target,world_id,place_id)
+                 SELECT ?,id,? FROM worlds WHERE id=? ON CONFLICT(target) DO NOTHING",
+            )
+            .bind(&target)
+            .bind(place as Option<String>)
+            .bind(world)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
+        }
         let (accepted, applied, preview): (i64, i64, String) = sqlx::query_as("SELECT accepted_revision,applied_revision,preview FROM management_targets WHERE target=?")
             .bind(&target).fetch_one(&mut **tx).await.map_err(storage)?;
         let pending: i64 = sqlx::query_scalar(

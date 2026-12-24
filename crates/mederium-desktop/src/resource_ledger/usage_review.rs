@@ -128,7 +128,7 @@ impl ResourceLedger {
             "SELECT u.revision,u.evidence FROM resource_effective_usage u
              JOIN resource_executions e ON e.id=u.execution_id
              WHERE u.execution_id=? AND NOT EXISTS(
-                 SELECT 1 FROM worlds w WHERE w.id=e.world_id AND w.singleton IS NULL)",
+                 SELECT 1 FROM retired_worlds w WHERE w.id=e.world_id)",
         )
         .bind(id)
         .fetch_optional(&mut *tx)
@@ -198,7 +198,7 @@ impl ResourceLedger {
             "SELECT u.revision,u.evidence FROM resource_effective_usage u
              JOIN resource_executions e ON e.id=u.execution_id
              WHERE u.execution_id=? AND NOT EXISTS(
-                 SELECT 1 FROM worlds w WHERE w.id=e.world_id AND w.singleton IS NULL)",
+                 SELECT 1 FROM retired_worlds w WHERE w.id=e.world_id)",
         )
         .bind(&id)
         .fetch_one(&mut *tx)

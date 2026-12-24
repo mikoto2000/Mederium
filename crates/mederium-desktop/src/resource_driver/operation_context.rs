@@ -2,7 +2,7 @@
 //! This is cancellation provenance, never a source, budget or network permit.
 use super::*;
 use crate::resource_ledger::ResourceResidentView;
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OperationContext {
     session_id: String,
@@ -26,6 +26,11 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             epoch: self.epoch.load(Ordering::Acquire).to_string(),
         }
     }
+    #[cfg(feature = "app-shell")]
+    pub(crate) async fn snapshot_context(&self) -> OperationContext {
+        let _state = self.state.lock().await;
+        self.operation_context()
+    }
     pub(super) fn check_context(
         &self,
         context: &OperationContext,
@@ -40,6 +45,29 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         }
         if context.session_id != self.operation_session.to_string()
             || epoch != lease.issued
+            || !lease.is_current()
+        {
+            return Err(Error::GateClosed);
+        }
+        Ok(())
+    }
+    /// Stop fences network preparation without cancelling registration in the same scene.
+    pub(super) fn check_registration_scope(
+        &self,
+        context: &OperationContext,
+        lease: &Lease<'_>,
+        scope_epoch: u64,
+    ) -> Result<(), Error> {
+        let epoch = context
+            .epoch
+            .parse::<u64>()
+            .map_err(|_| Error::InvalidInput)?;
+        if context.epoch != epoch.to_string() {
+            return Err(Error::InvalidInput);
+        }
+        if context.session_id != self.operation_session.to_string()
+            || epoch < scope_epoch
+            || epoch > lease.issued
             || !lease.is_current()
         {
             return Err(Error::GateClosed);

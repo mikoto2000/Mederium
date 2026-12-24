@@ -38,7 +38,8 @@ impl Generation2Store {
             ),
             DefinitionTarget::Soul => (
                 Table::Agent,
-                "SELECT data FROM agents WHERE id=? AND revision=?",
+                "SELECT a.data FROM agents a JOIN worlds w ON w.id=a.world_id AND w.singleton=1
+                 WHERE a.id=? AND a.revision=? AND NOT EXISTS(SELECT 1 FROM resident_retirements x WHERE x.agent_id=a.id)",
                 format!("agent:{id}"),
             ),
         };
@@ -90,11 +91,10 @@ impl Generation2Store {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let replacement: bool =
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM worlds WHERE singleton IS NULL)")
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(storage)?;
+        let replacement: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM retired_worlds)")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(storage)?;
         let sample_id = |first: &str| {
             if replacement {
                 uuid::Uuid::new_v4().to_string()

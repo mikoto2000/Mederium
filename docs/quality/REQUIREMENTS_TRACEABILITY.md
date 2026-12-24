@@ -243,3 +243,7 @@ R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対�
 ## タスクトレイ常駐（R45 / AC132〜136 / IMP-096）
 
 [R45](../product/REQUIREMENTS.md#r45) と [AC132〜136](ACCEPTANCE_CRITERIA.md#ac132-136) の検証入口は [Windows 隔離 Fake の証拠計画](../design/WINDOWS_OBSERVATION_TRAY.md#windows-隔離-fake-の証拠計画)。AC132 は実機操作・時刻 Fake、AC133 は Native 投影と UI 照合、AC134 は競合・失敗注入と隔離DBの再起動、AC135 は R43 回帰・OS通知・情報境界、AC136 は既存回帰・ビルド・依存・文書で確認する。実行結果と未確認事項は [検証記録](../verification/observation-tray/RUN_RESULTS.md)、採否と対応状況は [IMP-096](../product/IMPROVEMENT_BACKLOG.md#imp-096) を参照。
+
+## 複数世界と場（R46 / AC137〜140 / Issue #228）
+
+[R46](../product/REQUIREMENTS.md#r46) と [AC137〜140](ACCEPTANCE_CRITERIA.md#ac137-140) は [共有設計](../design/RESIDENT_TRANSFER_IMPLEMENTATION.md) と [隔離検証](../verification/issue-228/RUN_RESULTS.md) で追跡する。R45 と AC132〜136 はタスクトレイ常駐の契約に対応する。世界の切替後も場別のトレイ投影と R44 の Unknown 復旧を確認する。

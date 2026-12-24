@@ -186,13 +186,13 @@ impl MemoryInspector {
         let owner: AgentDto = serde_json::from_str(&data).map_err(|_| Error::Storage)?;
         let (assessment_state, energy) = resources::energy_in(&mut tx, agent).await?;
         let head = snapshot::head_in(&mut tx, agent).await?;
-        let retained_turns:i64=sqlx::query_scalar("SELECT count(*) FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.number>? AND t.outcome IS NOT NULL").bind(agent).bind(head.compacted_through).fetch_one(&mut *tx).await.map_err(storage)?;
+        let retained_turns:i64=sqlx::query_scalar("SELECT count(*) FROM resident_memory_turns r WHERE r.agent_id=? AND r.position>? AND r.outcome IS NOT NULL").bind(agent).bind(head.compacted_through).fetch_one(&mut *tx).await.map_err(storage)?;
         let checkpoint: String =
             sqlx::query_scalar("SELECT lifecycle FROM checkpoint WHERE singleton=1")
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(storage)?;
-        let rows=sqlx::query("SELECT e.sequence,t.number,e.visibility,e.kind,e.payload FROM agent_experiences x JOIN simulation_events e ON e.id=x.event_id JOIN simulation_turns t ON t.id=e.turn_id WHERE x.agent_id=? AND t.number>? AND e.sequence>? AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied'))) ORDER BY e.sequence LIMIT 101")
+        let rows=sqlx::query("SELECT e.sequence,e.observation_number,e.visibility,e.kind,e.payload FROM resident_memory_events e WHERE e.agent_id=? AND e.position>? AND e.sequence>? AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied'))) ORDER BY e.sequence LIMIT 101")
             .bind(agent).bind(head.compacted_through).bind(experience_after).bind(agent).fetch_all(&mut *tx).await.map_err(storage)?;
         let more_experiences = rows.len() > 100;
         let experiences = rows

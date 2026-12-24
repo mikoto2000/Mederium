@@ -1,5 +1,5 @@
 use super::*;
-use crate::resource_driver::{ObservationStopNotice, StopNotificationSink};
+use crate::resource_driver::{ObservationStopNotice, ObservationStopTarget, StopNotificationSink};
 use tauri_plugin_notification::NotificationExt;
 
 pub(crate) fn native_sink(
@@ -12,7 +12,13 @@ pub(crate) fn native_sink(
             return;
         }
         if let Some(window) = window_owner.get_webview_window("main") {
-            observation_open.open(&window);
+            let target = action
+                .notification()
+                .and_then(|notification| notification.extra().get("observation"))
+                .and_then(|value| {
+                    serde_json::from_value::<ObservationStopTarget>(value.clone()).ok()
+                });
+            observation_open.open_to(&window, target);
         }
     });
     let app = app.clone();
@@ -26,6 +32,7 @@ pub(crate) fn native_sink(
                 .builder()
                 .title(ObservationStopNotice::TITLE)
                 .body(notice.body())
+                .extra("observation", notice.target())
                 .show();
         });
         Ok(())

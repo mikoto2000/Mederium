@@ -269,7 +269,12 @@ async fn retry_rechecks_known_unsettled_usage_and_preserves_late_accounting_by_e
         )
         .await;
     assert!(matches!(result, Err(Error::AccountingReviewRequired)));
-    let before = ledger.world(&turn.world).await.unwrap().unwrap().consumed;
+    let before = ledger
+        .world(turn.scope.world_id.as_str())
+        .await
+        .unwrap()
+        .unwrap()
+        .consumed;
     for _ in 0..2 {
         ledger.settle_world(&original).await.unwrap();
         ledger.settle_energy(&original).await.unwrap();
@@ -282,7 +287,12 @@ async fn retry_rechecks_known_unsettled_usage_and_preserves_late_accounting_by_e
         );
     }
     assert_eq!(
-        ledger.world(&turn.world).await.unwrap().unwrap().consumed,
+        ledger
+            .world(turn.scope.world_id.as_str())
+            .await
+            .unwrap()
+            .unwrap()
+            .consumed,
         before + 10
     );
     let usage = ledger.usage_history(&original).await.unwrap();
@@ -474,4 +484,325 @@ async fn successful_retry_allows_the_next_turn_and_explicit_start_after_restart(
     drop(driver);
     Arc::try_unwrap(reopened).ok().unwrap().close().await;
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn a_retry_cannot_survive_a_new_run_or_follow_the_selection_to_b() {
+    use crate::{
+        catalog::{PlaceDto, WorldDto},
+        resident_transfer::DestinationGuard,
+    };
+    let root = std::env::temp_dir().join(format!(
+        "mederium-retry-across-scopes-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let InterruptedDecision {
+        store,
+        clock,
+        mut turn,
+        draft,
+        ..
+    } = interrupted_decision_on(Generation2Store::open(&root).await.unwrap()).await;
+    let original = draft.generation_id().to_owned();
+    let world_a = turn.scope.world_id.as_str();
+    let place_a = turn.scope.place_id.as_str();
+    let retry = store
+        .register_turn_retry(&turn, draft, &clock, READING.utc_ms)
+        .await
+        .unwrap()
+        .unwrap();
+    let retry_id = retry.draft.generation_id().to_owned();
+    assert_ne!(retry_id, original);
+    let ledger = store.resources();
+    ledger
+        .record_send_intent(&retry.reservation, &clock, READING.utc_ms)
+        .await
+        .unwrap();
+    retry.draft.validate_dispatch_source(&store).await.unwrap();
+    let world_of_retry: String =
+        sqlx::query_scalar("SELECT world_id FROM resource_executions WHERE id=?")
+            .bind(&retry_id)
+            .fetch_one(&ledger.pool)
+            .await
+            .unwrap();
+    assert_eq!(world_of_retry, world_a);
+
+    sqlx::query(
+        "INSERT INTO observation_runtime_details(place_id,run_generation) VALUES(?,1)
+        ON CONFLICT(place_id) DO UPDATE SET run_generation=run_generation+1",
+    )
+    .bind(place_a)
+    .execute(&ledger.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        retry.draft.validate_dispatch_source(&store).await,
+        Err(Error::StaleBudgetSnapshot)
+    );
+    sqlx::query("UPDATE checkpoint SET lifecycle='Stopped',run_intent=0")
+        .execute(&ledger.pool)
+        .await
+        .unwrap();
+    assert!(retry.draft.validate_dispatch_source(&store).await.is_err());
+
+    let b = WorldDto {
+        id: uuid::Uuid::new_v4().to_string(),
+        revision: 0,
+        name: "世界B".into(),
+        markdown: "世界B".into(),
+        interval_seconds: 180,
+    };
+    let place_b = PlaceDto {
+        id: uuid::Uuid::new_v4().to_string(),
+        world_id: b.id.clone(),
+        revision: 0,
+        name: "場B".into(),
+        markdown: "場B".into(),
+    };
+    assert_eq!(
+        store
+            .create_observation_world(b.clone(), place_b.clone(), || Ok(()))
+            .await,
+        Err(Error::Conflict)
+    );
+    turn.machine_mut().interrupt_unpublished();
+    assert_eq!(
+        store
+            .commit_turn_checked(&mut turn, || false)
+            .await
+            .unwrap()
+            .outcome,
+        "interrupted"
+    );
+    store
+        .create_observation_world(b.clone(), place_b.clone(), || Ok(()))
+        .await
+        .unwrap();
+    store
+        .select_observation_scope(
+            &DestinationGuard {
+                world_id: b.id.clone(),
+                world_revision: 1,
+                place_id: place_b.id,
+                place_revision: 1,
+            },
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    assert!(ledger
+        .claim_dispatch_checked(
+            &retry.reservation,
+            retry.draft.identity(),
+            &clock,
+            READING.utc_ms,
+            Some((&store, &retry.draft))
+        )
+        .await
+        .is_err());
+    assert_eq!(
+        ledger.usage_history(&original).await.unwrap()[0].total,
+        None
+    );
+    assert!(ledger.usage_history(&retry_id).await.unwrap().is_empty());
+    store.close().await;
+
+    let reopened = Generation2Store::open(&root).await.unwrap();
+    assert_eq!(reopened.catalog().await.unwrap().world.unwrap().id, b.id);
+    assert_eq!(reopened.lifecycle().await.unwrap(), "Stopped");
+    assert!(retry
+        .draft
+        .validate_dispatch_source(&reopened)
+        .await
+        .is_err());
+    let ledger = reopened.resources();
+    assert_eq!(
+        ledger.usage_history(&original).await.unwrap()[0].total,
+        None
+    );
+    assert!(
+        !ledger
+            .execution(&retry_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .has_dispatch_claim
+    );
+    let b_requests: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM resource_executions WHERE world_id=?")
+            .bind(b.id)
+            .fetch_one(&ledger.pool)
+            .await
+            .unwrap();
+    assert_eq!(b_requests, 0);
+    reopened.close().await;
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn committed_purge_only_removes_the_targets_turn_retry_links() {
+    use crate::{
+        catalog::{AgentDto, PlaceDto, WorldDto},
+        resource_ledger::WorldConfiguration,
+    };
+    use mederium_domain::resources::world::{Cycle, Policy};
+    let (store, _, _) = crate::resource_binding::tests::assessed_fixture().await;
+    let a = store.catalog().await.unwrap();
+    let a_world = a.world.unwrap();
+    let a_place = a.place.unwrap();
+    let a_agent = &a.agents[0];
+    let b_world = WorldDto {
+        id: uuid::Uuid::new_v4().to_string(),
+        revision: 0,
+        name: "世界B".into(),
+        markdown: "世界B".into(),
+        interval_seconds: 180,
+    };
+    let b_place = PlaceDto {
+        id: uuid::Uuid::new_v4().to_string(),
+        world_id: b_world.id.clone(),
+        revision: 0,
+        name: "場B".into(),
+        markdown: "場B".into(),
+    };
+    let ledger = store.resources();
+    sqlx::query("UPDATE checkpoint SET lifecycle='Stopped',run_intent=0")
+        .execute(&ledger.pool)
+        .await
+        .unwrap();
+    store
+        .create_observation_world(b_world.clone(), b_place.clone(), || Ok(()))
+        .await
+        .unwrap();
+    let b_agent = AgentDto {
+        id: uuid::Uuid::new_v4().to_string(),
+        world_id: b_world.id.clone(),
+        revision: 0,
+        name: "本人B".into(),
+        markdown: "本人B".into(),
+        model_profile_id: None,
+        icon_data_url: None,
+    };
+    let mut tx = ledger.pool.begin().await.unwrap();
+    crate::catalog::write_record(&mut tx, crate::catalog::Table::Agent, &b_agent)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    ledger
+        .configure(
+            &uuid::Uuid::new_v4().to_string(),
+            &b_world.id,
+            0,
+            WorldConfiguration {
+                policy: Policy::capped(1000, Cycle::Manual).unwrap(),
+                cycle: Cycle::Manual,
+                timezone: "UTC".into(),
+                alert_enabled: false,
+                alert_threshold: 20,
+            },
+            READING.utc_ms,
+        )
+        .await
+        .unwrap();
+    let connection = &a.connections[0].id;
+    let seed = |label: &'static str, w: String, p: String, agent: String, number: i64| {
+        let pool = &ledger.pool;
+        async move {
+            let original = format!("{label}-original");
+            let retry = format!("{label}-retry");
+            let turn = format!("{label}-turn");
+            sqlx::query("INSERT INTO simulation_turns VALUES(?,?,json_object('worldId',?,'placeId',?),'[]','silent',NULL)")
+                .bind(&turn).bind(number).bind(&w).bind(&p).execute(pool).await.unwrap();
+            for id in [&original, &retry] {
+                sqlx::query("INSERT INTO resource_executions(id,cohort_id,world_id,period_id,scope,agent_id,
+                        turn_id,purpose,configuration_revision,identity,created_ms)
+                    SELECT ?,?,world_id,current_period,'World',?,?,'Decision',revision,
+                        json_object('connectionId',?),1 FROM world_token_settings WHERE world_id=?")
+                    .bind(id).bind(&turn).bind(&agent).bind(&turn).bind(connection).bind(&w).execute(pool).await.unwrap();
+                sqlx::query("INSERT INTO resource_required_accounts VALUES(?,'World')")
+                    .bind(id)
+                    .execute(pool)
+                    .await
+                    .unwrap();
+                sqlx::query("INSERT INTO resource_send_intents VALUES(?,1)")
+                    .bind(id)
+                    .execute(pool)
+                    .await
+                    .unwrap();
+                sqlx::query("INSERT INTO resource_dispatch_claims VALUES(?,1,0,1000)")
+                    .bind(id)
+                    .execute(pool)
+                    .await
+                    .unwrap();
+                sqlx::query("INSERT INTO resource_header_facts VALUES(?,200)")
+                    .bind(id)
+                    .execute(pool)
+                    .await
+                    .unwrap();
+                sqlx::query("INSERT INTO resource_communication_facts VALUES(?,'Response')")
+                    .bind(id)
+                    .execute(pool)
+                    .await
+                    .unwrap();
+                sqlx::query("INSERT INTO resource_usage_facts VALUES(?,'Known',7,'{}')")
+                    .bind(id)
+                    .execute(pool)
+                    .await
+                    .unwrap();
+                sqlx::query("INSERT INTO resource_account_receipts VALUES(?,'World',7,7,0,0)")
+                    .bind(id)
+                    .execute(pool)
+                    .await
+                    .unwrap();
+            }
+            sqlx::query("INSERT INTO generation2_turn_executions VALUES(?,?,?,'Decision')")
+                .bind(&original)
+                .bind(turn)
+                .bind(agent)
+                .execute(pool)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO resource_turn_retries VALUES(?,?,'Transport')")
+                .bind(&original)
+                .bind(&retry)
+                .execute(pool)
+                .await
+                .unwrap();
+            sqlx::query(
+                "INSERT INTO resource_connection_issues(source_id,source_kind,connection_id,reason)
+                VALUES(?,'Generation',?,'Transport')",
+            )
+            .bind(&original)
+            .bind(connection)
+            .execute(pool)
+            .await
+            .unwrap();
+            sqlx::query("INSERT INTO resource_turn_retry_releases VALUES(?,?)")
+                .bind(original)
+                .bind(retry)
+                .execute(pool)
+                .await
+                .unwrap();
+        }
+    };
+    seed("a", a_world.id.clone(), a_place.id, a_agent.id.clone(), 1).await;
+    seed("b", b_world.id.clone(), b_place.id, b_agent.id, 2).await;
+    store
+        .delete_world(&a_world.id, a_world.revision, || Ok(()))
+        .await
+        .unwrap();
+
+    let links: Vec<(String, String)> =
+        sqlx::query_as("SELECT original_execution_id,execution_id FROM resource_turn_retries")
+            .fetch_all(&ledger.pool)
+            .await
+            .unwrap();
+    assert_eq!(links, [("b-original".into(), "b-retry".into())]);
+    let preserved: (i64,i64,i64) = sqlx::query_as("SELECT
+        (SELECT count(*) FROM resource_turn_retry_releases WHERE original_execution_id IN ('a-original','b-original')),
+        (SELECT count(*) FROM resource_connection_issues WHERE source_id IN ('a-original','b-original')),
+        (SELECT sum(target) FROM resource_account_versions WHERE execution_id IN ('a-original','a-retry','b-original','b-retry'))")
+        .fetch_one(&ledger.pool).await.unwrap();
+    assert_eq!(preserved, (2, 2, 28));
+    assert_eq!(ledger.world(&b_world.id).await.unwrap().unwrap().held, 0);
 }

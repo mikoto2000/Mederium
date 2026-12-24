@@ -744,3 +744,66 @@ async fn tray_reason_tracks_only_the_current_confirmed_stop() {
     );
     assert_eq!(notices.lock().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn stopping_and_reselecting_restores_only_the_original_places_status() {
+    let (driver, notices) = recording_driver(Ok(())).await;
+    let catalog = driver.store.catalog().await.unwrap();
+    let world = catalog.world.unwrap();
+    let place = catalog.place.unwrap();
+    let second = crate::catalog::PlaceDto {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: "別の場".into(),
+        revision: 0,
+        ..place.clone()
+    };
+    driver.store.save_place(second.clone()).await.unwrap();
+    let target = |place_id, place_revision| crate::resident_transfer::DestinationGuard {
+        world_id: world.id.clone(),
+        world_revision: world.revision,
+        place_id,
+        place_revision,
+    };
+
+    let permit = network();
+    driver.start_fixture(permit.permit()).await.unwrap();
+    driver
+        .tick(&Outcome(Err(Error::ConnectionTimedOut)))
+        .await
+        .unwrap_err();
+    let scoped = {
+        let captured = notices.lock().unwrap();
+        let notice = &captured[0];
+        assert!(notice.body().contains(&place.name));
+        serde_json::to_value(notice.target()).unwrap()
+    };
+    assert_eq!(
+        scoped,
+        serde_json::json!({"worldId":world.id,"placeId":place.id,"runGeneration":"1"})
+    );
+
+    driver.control(ResourceControl::Stop, false).await.unwrap();
+    driver
+        .select_observation_scope(&target(second.id, 1), &driver.operation_context())
+        .await
+        .unwrap();
+    assert_eq!(driver.status().await.last_error, None);
+    assert_eq!(driver.status().await.observation_generation, 0);
+
+    driver
+        .select_observation_scope(
+            &target(place.id, place.revision),
+            &driver.operation_context(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        driver.status().await.last_error,
+        Some(Error::ConnectionTimedOut)
+    );
+    assert_eq!(driver.status().await.observation_generation, 1);
+    assert_eq!(notices.lock().unwrap().len(), 1);
+    driver.start_fixture(permit.permit()).await.unwrap();
+    assert_eq!(driver.status().await.observation_generation, 2);
+    assert_eq!(driver.status().await.last_error, None);
+}

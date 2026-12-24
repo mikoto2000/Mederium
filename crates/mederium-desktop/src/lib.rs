@@ -60,6 +60,7 @@ pub mod profile;
 mod profile_environment;
 #[cfg(test)]
 mod purpose_contract;
+pub mod resident_transfer;
 pub mod resource_binding;
 pub mod resource_decision_contract;
 #[cfg(all(test, feature = "diagnostic-dev"))]

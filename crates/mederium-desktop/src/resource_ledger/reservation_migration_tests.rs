@@ -154,7 +154,10 @@ async fn schema_53_preserves_existing_turn_corrections_unknown_usage_and_connect
     // A completed correction and an independent interrupted generation predate v53.
     let mut seed = old.begin().await.unwrap();
     sqlx::raw_sql(
-        "INSERT INTO worlds VALUES('fixture-world',1,1,json_object('id','fixture-world','revision',1));
+        "INSERT INTO worlds VALUES('fixture-world',1,1,json_object('id','fixture-world','revision',1,
+             'name','Fixture world','markdown','Synthetic world','intervalSeconds',180));
+         INSERT INTO places VALUES('fixture-place',1,'fixture-world',
+             json_object('id','fixture-place','revision',1,'worldId','fixture-world'));
          INSERT INTO connections VALUES('fixture-route',1,json_object('id','fixture-route','revision',1));
          INSERT INTO agents VALUES('fixture-agent',1,'fixture-world',NULL,
              json_object('id','fixture-agent','revision',1,'worldId','fixture-world'));
@@ -197,7 +200,16 @@ async fn schema_53_preserves_existing_turn_corrections_unknown_usage_and_connect
         .fetch_one(&ledger.pool)
         .await
         .unwrap();
-    assert_eq!(version, 53);
+    assert_eq!(version, SCHEMAS.len() as i64);
+    let installed: String =
+        sqlx::query_scalar("SELECT source FROM resource_schema WHERE version=53")
+            .fetch_one(&ledger.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        installed.as_bytes(),
+        include_bytes!("../../schema/resources_0053.sql")
+    );
     let correction: (String, String, String, String) = sqlx::query_as(
         "SELECT turn_id,agent_id,original_execution_id,execution_id FROM resource_decision_corrections",
     ).fetch_one(&ledger.pool).await.unwrap();

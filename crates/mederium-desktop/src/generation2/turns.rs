@@ -6,10 +6,11 @@ use super::{
     scene::{self, NativeScene, Publication},
     *,
 };
-use crate::dispatch_permit::DispatchPermit;
 use crate::resource_ledger::{
     PreparedResourceRequest, ReservedResourceRequest, ResourceClockSession, TokenPurpose,
 };
+use crate::{dispatch_permit::DispatchPermit, resource_binding::TurnDraftSource};
+use mederium_domain::configuration::ObservationScope;
 use mederium_domain::resources::{
     activity::{Activity, ActivityKind},
     energy::{estimated_speech_tokens, Energy, EnergyAdmission, StaminaLevel, DEFAULT_BALANCE},
@@ -32,6 +33,10 @@ pub struct TurnPreparation {
     contexts: Vec<Context>,
 }
 impl TurnPreparation {
+    pub fn scope(&self) -> &ObservationScope {
+        &self.state.scope
+    }
+
     pub(crate) fn readiness_fingerprint(&self) -> &str {
         &self.state.static_fingerprint
     }
@@ -65,7 +70,7 @@ pub struct ActiveTurn {
     owner: uuid::Uuid,
     id: String,
     number: i64,
-    world: String,
+    scope: ObservationScope,
     static_fingerprint: String,
     residents: Vec<FrozenResident>,
     publications: Vec<Publication>,
@@ -116,17 +121,33 @@ fn outcome_name(outcome: Outcome) -> &'static str {
         Outcome::Interrupted => "interrupted",
     }
 }
-async fn no_active(tx: &mut Transaction<'_, Sqlite>) -> Result<(), Error> {
-    let active: bool =
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM simulation_turns WHERE outcome IS NULL)")
-            .fetch_one(&mut **tx)
-            .await
-            .map_err(storage)?;
-    if active {
-        Err(Error::Conflict)
-    } else {
-        Ok(())
+async fn active_turn_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    scope: &ObservationScope,
+    excluding: Option<&str>,
+) -> Result<bool, Error> {
+    // Legacy orphaned work must be resolved before admitting any new turn.
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM simulation_turns t
+          LEFT JOIN observation_turn_origins o ON o.turn_id=t.id
+          WHERE t.outcome IS NULL AND t.id IS NOT ?1
+            AND (o.place_id=?2 OR o.turn_id IS NULL))",
+    )
+    .bind(excluding)
+    .bind(scope.place_id.as_str())
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)
+}
+
+async fn require_idle_place(
+    tx: &mut Transaction<'_, Sqlite>,
+    scope: &ObservationScope,
+) -> Result<(), Error> {
+    if active_turn_in(tx, scope, None).await? {
+        return Err(Error::Conflict);
     }
+    Ok(())
 }
 async fn append(
     tx: &mut Transaction<'_, Sqlite>,
@@ -175,6 +196,22 @@ impl Generation2Store {
     /// Native actor preparation only. It may count these immutable contexts,
     /// then must submit every resident's prepared safe bound together.
     pub async fn prepare_turn(&self, turn_id: &str) -> Result<TurnPreparation, Error> {
+        self.prepare_turn_in(turn_id, None).await
+    }
+
+    pub async fn prepare_turn_for(
+        &self,
+        turn_id: &str,
+        scope: &ObservationScope,
+    ) -> Result<TurnPreparation, Error> {
+        self.prepare_turn_in(turn_id, Some(scope)).await
+    }
+
+    async fn prepare_turn_in(
+        &self,
+        turn_id: &str,
+        scope: Option<&ObservationScope>,
+    ) -> Result<TurnPreparation, Error> {
         id(turn_id)?;
         let mut tx = self.resources.pool.begin().await.map_err(storage)?;
         #[cfg(test)]
@@ -191,7 +228,6 @@ impl Generation2Store {
                 .unwrap()
                 .push(number);
         }
-        no_active(&mut tx).await?;
         let exists: bool =
             sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM simulation_turns WHERE id=?)")
                 .bind(turn_id)
@@ -201,7 +237,11 @@ impl Generation2Store {
         if exists {
             return Err(Error::Conflict);
         }
-        let state = scene::load_in(&mut tx).await?;
+        let state = match scope {
+            Some(scope) => scene::load_scoped_in(&mut tx, scope).await?,
+            None => scene::load_in(&mut tx).await?,
+        };
+        require_idle_place(&mut tx, &state.scope).await?;
         let contexts = Turn::new(state.scene.clone())?.decision_contexts();
         if contexts.is_empty() {
             return Err(Error::GateClosed);
@@ -223,8 +263,8 @@ impl Generation2Store {
             return Err(Error::GateClosed);
         }
         let mut tx = self.resources.pool.begin().await.map_err(storage)?;
-        no_active(&mut tx).await?;
-        let current = scene::load_in(&mut tx).await?;
+        require_idle_place(&mut tx, preparation.scope()).await?;
+        let current = scene::load_scoped_in(&mut tx, preparation.scope()).await?;
         if current.fingerprint != preparation.state.fingerprint || current.mode != "Native" {
             return Err(Error::StaleBudgetSnapshot);
         }
@@ -241,8 +281,12 @@ impl Generation2Store {
                     &mut tx,
                     signal.clone(),
                     context,
-                    &preparation.id,
-                    &current.static_fingerprint,
+                    TurnDraftSource {
+                        id: preparation.id.clone(),
+                        static_fingerprint: current.static_fingerprint.clone(),
+                        scope: current.scope.clone(),
+                        retry: false,
+                    },
                     memory,
                 )
                 .await?,
@@ -263,10 +307,17 @@ impl Generation2Store {
         }
         let contexts = turn.machine.prospective_utterances()?;
         let mut tx = self.resources.pool.begin().await.map_err(storage)?;
-        self.validate_turn_draft_in(&mut tx, &turn.id, &turn.static_fingerprint, None, None)
-            .await?;
+        self.validate_turn_draft_in(
+            &mut tx,
+            &turn.id,
+            &turn.scope,
+            &turn.static_fingerprint,
+            None,
+            None,
+        )
+        .await?;
         Self::settled_turn_requests_in(&mut tx, turn).await?;
-        let current = scene::load_in(&mut tx).await?;
+        let current = scene::load_scoped_in(&mut tx, &turn.scope).await?;
         let mut drafts = Vec::new();
         for context in contexts {
             let memory = current
@@ -280,8 +331,12 @@ impl Generation2Store {
                     &mut tx,
                     signal.clone(),
                     &context,
-                    &turn.id,
-                    &turn.static_fingerprint,
+                    TurnDraftSource {
+                        id: turn.id.clone(),
+                        static_fingerprint: turn.static_fingerprint.clone(),
+                        scope: turn.scope.clone(),
+                        retry: false,
+                    },
                     memory,
                 )
                 .await?,
@@ -294,20 +349,26 @@ impl Generation2Store {
         &self,
         tx: &mut Transaction<'_, Sqlite>,
         turn: &str,
+        scope: &ObservationScope,
         fingerprint: &str,
         dispatch: Option<(&str, &str, TokenPurpose)>,
         retry: Option<&str>,
     ) -> Result<(), Error> {
-        let current = scene::load_for_turn_in(tx, retry).await?;
+        let current = scene::load_scoped_for_turn_in(tx, scope, retry).await?;
         if current.static_fingerprint != fingerprint || current.mode != "Native" {
             return Err(Error::StaleBudgetSnapshot);
         }
-        let terminal: Option<Option<String>> =
-            sqlx::query_scalar("SELECT outcome FROM simulation_turns WHERE id=?")
-                .bind(turn)
-                .fetch_optional(&mut **tx)
-                .await
-                .map_err(storage)?;
+        let terminal: Option<Option<String>> = sqlx::query_scalar(
+            "SELECT t.outcome FROM simulation_turns t
+                 JOIN observation_turn_origins o ON o.turn_id=t.id
+                 WHERE t.id=? AND o.world_id=? AND o.place_id=?",
+        )
+        .bind(turn)
+        .bind(scope.world_id.as_str())
+        .bind(scope.place_id.as_str())
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(storage)?;
         if terminal.as_ref().is_some_and(Option::is_some) {
             return Err(Error::GateClosed);
         }
@@ -325,17 +386,8 @@ impl Generation2Store {
             if !linked || terminal != Some(None) {
                 return Err(Error::GateClosed);
             }
-        } else {
-            let other: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM simulation_turns WHERE outcome IS NULL AND id<>?)",
-            )
-            .bind(turn)
-            .fetch_one(&mut **tx)
-            .await
-            .map_err(storage)?;
-            if other {
-                return Err(Error::GateClosed);
-            }
+        } else if active_turn_in(tx, scope, Some(turn)).await? {
+            return Err(Error::GateClosed);
         }
         Ok(())
     }
@@ -355,7 +407,6 @@ impl Generation2Store {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        no_active(&mut tx).await?;
         let exists: bool =
             sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM simulation_turns WHERE id=?)")
                 .bind(&preparation.id)
@@ -365,15 +416,17 @@ impl Generation2Store {
         if exists {
             return Err(Error::Conflict);
         }
-        let lifecycle: String =
-            sqlx::query_scalar("SELECT lifecycle FROM checkpoint WHERE singleton=1")
-                .fetch_one(&mut *tx)
+        require_idle_place(&mut tx, preparation.scope()).await?;
+        let lifecycle: Option<String> =
+            sqlx::query_scalar("SELECT lifecycle FROM place_checkpoints WHERE place_id=?")
+                .bind(preparation.scope().place_id.as_str())
+                .fetch_optional(&mut *tx)
                 .await
                 .map_err(storage)?;
-        if lifecycle != "Running" {
+        if lifecycle.as_deref() != Some("Running") {
             return Err(Error::GateClosed);
         }
-        let current = scene::load_in(&mut tx).await?;
+        let current = scene::load_scoped_in(&mut tx, preparation.scope()).await?;
         if current.fingerprint != preparation.state.fingerprint {
             return Err(Error::StaleBudgetSnapshot);
         }
@@ -464,7 +517,7 @@ impl Generation2Store {
                 .resources
                 .recovery_turn_in(
                     &mut tx,
-                    &state.world_id,
+                    state.scope.world_id.as_str(),
                     minimum_energy,
                     counted_only,
                     session,
@@ -472,10 +525,7 @@ impl Generation2Store {
                 )
                 .await?
             {
-                sqlx::query("UPDATE checkpoint SET lifecycle='Dormant' WHERE singleton=1")
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(storage)?;
+                super::observation_coordinator::record_dormant_in(&mut tx, &state.scope).await?;
                 tx.commit().await.map_err(storage)?;
                 return Ok(TurnStart::Dormant);
             }
@@ -489,7 +539,7 @@ impl Generation2Store {
                 .resources
                 .reserve_turn_in(
                     &mut tx,
-                    &state.world_id,
+                    state.scope.world_id.as_str(),
                     state.budget_revision,
                     eligible,
                     session,
@@ -513,10 +563,8 @@ impl Generation2Store {
                         .execute(&mut *tx)
                         .await
                         .map_err(storage)?;
-                    sqlx::query("UPDATE checkpoint SET lifecycle='Dormant' WHERE singleton=1")
-                        .execute(&mut *tx)
-                        .await
-                        .map_err(storage)?;
+                    super::observation_coordinator::record_dormant_in(&mut tx, &state.scope)
+                        .await?;
                     tx.commit().await.map_err(storage)?;
                     return Ok(TurnStart::Dormant);
                 }
@@ -530,7 +578,12 @@ impl Generation2Store {
                 .map_err(storage)?;
         let number = previous.checked_add(1).ok_or(Error::Overflow)?;
         let ids: Vec<String> = state.scene.residents.iter().map(|r| r.id.clone()).collect();
-        let archive = json!({"worldId":state.world_id,"sourceHash":state.static_fingerprint,"agents":state.scene.residents.iter().map(|r|json!({"id":r.id,"name":r.name})).collect::<Vec<_>>()});
+        let archive = json!({
+            "worldId": state.scope.world_id.as_str(),
+            "placeId": state.scope.place_id.as_str(),
+            "sourceHash": state.static_fingerprint,
+            "agents": state.scene.residents.iter().map(|r| json!({"id": r.id, "name": r.name})).collect::<Vec<_>>()
+        });
         sqlx::query(
             "INSERT INTO simulation_turns(id,number,snapshot,participant_ids) VALUES(?,?,?,?)",
         )
@@ -560,7 +613,7 @@ impl Generation2Store {
             let minimum = minimum_energy.ok_or(Error::GateClosed)?;
             sqlx::query("INSERT INTO turn_no_inference_witness VALUES(?,?,?,?,?)")
                 .bind(&preparation.id)
-                .bind(&state.world_id)
+                .bind(state.scope.world_id.as_str())
                 .bind(state.budget_revision)
                 .bind(minimum)
                 .bind(&state.fingerprint)
@@ -609,7 +662,7 @@ impl Generation2Store {
             owner: self.resources.owner_instance(),
             id: preparation.id,
             number,
-            world: state.world_id,
+            scope: state.scope,
             static_fingerprint: state.static_fingerprint,
             residents,
             publications: state.publications,
@@ -626,7 +679,7 @@ impl Generation2Store {
             self.resources.trace(|| {
                 Some(crate::diagnostic::Event::TurnStart {
                     turn_id: uuid::Uuid::parse_str(&active.id).ok()?,
-                    world_id: uuid::Uuid::parse_str(&active.world).ok()?,
+                    world_id: uuid::Uuid::parse_str(active.scope.world_id.as_str()).ok()?,
                     number: active.number,
                     vigor: active.vigor.into(),
                 })
@@ -663,11 +716,21 @@ impl Generation2Store {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let active: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM simulation_turns t JOIN checkpoint c ON c.singleton=1 WHERE t.id=? AND t.outcome IS NULL AND c.lifecycle='Running')").bind(&turn.id).fetch_one(&mut *tx).await.map_err(storage)?;
+        let active: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM simulation_turns t
+            JOIN observation_turn_origins o ON o.turn_id=t.id
+            JOIN place_checkpoints c ON c.place_id=o.place_id
+            WHERE t.id=? AND o.place_id=? AND t.outcome IS NULL AND c.lifecycle='Running')",
+        )
+        .bind(&turn.id)
+        .bind(turn.scope.place_id.as_str())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
         if !active {
             return Err(Error::GateClosed);
         }
-        let state = scene::load_in(&mut tx).await?;
+        let state = scene::load_scoped_in(&mut tx, &turn.scope).await?;
         if state.static_fingerprint != turn.static_fingerprint {
             return Err(Error::StaleBudgetSnapshot);
         }
@@ -714,7 +777,7 @@ impl Generation2Store {
             .resources
             .reserve_turn_in(
                 &mut tx,
-                &turn.world,
+                turn.scope.world_id.as_str(),
                 state.budget_revision,
                 vec![request],
                 session,
@@ -748,14 +811,24 @@ impl Generation2Store {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        self.validate_turn_draft_in(&mut tx, &turn.id, &turn.static_fingerprint, None, None)
-            .await?;
+        self.validate_turn_draft_in(
+            &mut tx,
+            &turn.id,
+            &turn.scope,
+            &turn.static_fingerprint,
+            None,
+            None,
+        )
+        .await?;
         let allowed: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM simulation_turns t JOIN checkpoint c ON c.singleton=1
-             WHERE t.id=? AND t.outcome IS NULL AND c.lifecycle='Running')
+            "SELECT EXISTS(SELECT 1 FROM simulation_turns t
+             JOIN observation_turn_origins o ON o.turn_id=t.id
+             JOIN place_checkpoints c ON c.place_id=o.place_id
+             WHERE t.id=? AND o.place_id=? AND t.outcome IS NULL AND c.lifecycle='Running')
              AND NOT EXISTS(SELECT 1 FROM resource_decision_corrections WHERE turn_id=?)",
         )
         .bind(&turn.id)
+        .bind(turn.scope.place_id.as_str())
         .bind(&turn.id)
         .fetch_one(&mut *tx)
         .await
@@ -834,12 +907,14 @@ impl Generation2Store {
             }
             links.push((original.clone(), agent, request.execution_id().to_owned()));
         }
-        let budget_revision = scene::load_in(&mut tx).await?.budget_revision;
+        let budget_revision = scene::load_scoped_in(&mut tx, &turn.scope)
+            .await?
+            .budget_revision;
         let bound = self
             .resources
             .reserve_turn_in(
                 &mut tx,
-                &turn.world,
+                turn.scope.world_id.as_str(),
                 budget_revision,
                 requests.into_iter().map(|(_, request)| request).collect(),
                 session,
@@ -993,11 +1068,15 @@ impl Generation2Store {
         turn: &ActiveTurn,
     ) -> Result<(), Error> {
         if turn.postpaid {
-            ResourceLedger::postpaid_guard_in(tx, &turn.world).await?;
+            ResourceLedger::postpaid_guard_in(tx, turn.scope.world_id.as_str()).await?;
         } else {
-            ResourceLedger::normal_commit_guard_in(tx, &turn.world).await?;
+            ResourceLedger::normal_commit_guard_in(tx, turn.scope.world_id.as_str()).await?;
         }
-        if scene::load_in(tx).await?.static_fingerprint != turn.static_fingerprint {
+        if scene::load_scoped_in(tx, &turn.scope)
+            .await?
+            .static_fingerprint
+            != turn.static_fingerprint
+        {
             return Err(Error::StaleBudgetSnapshot);
         }
         Self::settled_turn_requests_in(tx, turn).await?;

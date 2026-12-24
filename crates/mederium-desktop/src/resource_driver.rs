@@ -7,6 +7,7 @@ use crate::{
     resource_ledger::ResourceClockSession,
     resource_turn_runner::ResourceTurnOutcome,
 };
+use mederium_domain::configuration::ObservationScope;
 use mederium_domain::{
     budget::{ClockReading, ClockStatus},
     resources::world::{Policy, RunState, WorldRun},
@@ -30,6 +31,7 @@ pub(crate) use experiment_offline::OfflineModel;
 #[cfg(feature = "experiment-dev")]
 pub(crate) use experiment_offline::OfflineSettings;
 mod native;
+mod observation_runtime;
 mod operation_context;
 mod operations;
 mod scheduler;
@@ -47,6 +49,8 @@ pub use operation_context::{OperationContext, WorldWriteScope};
 pub use operations::{RegistrationReceipt, RegistrationRequest, RegistrationReview};
 #[cfg(any(test, all(feature = "app-shell", not(feature = "diagnostic-dev"))))]
 pub(crate) use stop_notification::ObservationStopNotice;
+#[cfg(all(feature = "app-shell", not(feature = "diagnostic-dev")))]
+pub(crate) use stop_notification::ObservationStopTarget;
 pub(crate) use stop_notification::StopNotificationSink;
 use stop_notification::{DeferredStop, ObservationStopCause};
 #[cfg(all(windows, feature = "app-shell", not(feature = "diagnostic-dev")))]
@@ -99,6 +103,7 @@ pub struct ResourceDriverStatus {
     pub run_intent: bool,
     pub busy: bool,
     pub last_error: Option<Error>,
+    pub observation_generation: i64,
 }
 pub struct ResourceNetworkSession {
     permit: SignalPermit,
@@ -134,8 +139,12 @@ impl ResourceNetworkSession {
 pub(crate) struct ResourceFlight {
     signal: OperationPermit,
     network: SignalPermit,
+    observation_scope: Option<ObservationScope>,
 }
 impl DispatchPermit for ResourceFlight {
+    fn observation_scope(&self) -> Option<&ObservationScope> {
+        self.observation_scope.as_ref()
+    }
     fn is_current(&self) -> bool {
         self.signal.is_current() && self.network.is_current()
     }
@@ -175,15 +184,14 @@ struct DriverState<D> {
     random: Option<D>,
     session: Option<ResourceNetworkSession>,
     observed_epoch: u64,
+    scope_epoch: u64,
     last_error: Option<Error>,
     dormant_budget: Option<String>,
     observation_stop: Option<ObservationStopCause>,
     observation_world_name: Option<String>,
-    #[cfg(any(
-        test,
-        all(windows, feature = "app-shell", not(feature = "diagnostic-dev"))
-    ))]
-    tray_world_id: Option<String>,
+    observation_place_name: Option<String>,
+    observation_scope: Option<ObservationScope>,
+    observation_generation: i64,
     #[cfg(any(
         test,
         all(windows, feature = "app-shell", not(feature = "diagnostic-dev"))
@@ -221,11 +229,8 @@ struct ObservationReadiness {
     budget_ready: bool,
     fingerprint: String,
     world_name: String,
-    #[cfg(any(
-        test,
-        all(windows, feature = "app-shell", not(feature = "diagnostic-dev"))
-    ))]
-    world_id: String,
+    place_name: String,
+    scope: ObservationScope,
 }
 
 pub struct ResourceDriver<C, D> {
@@ -309,9 +314,10 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         stop_notifications: Option<StopNotificationSink>,
     ) -> Result<Arc<Self>, Error> {
         store.apply_resource_management_boundary().await?;
-        let interval = store
-            .catalog()
-            .await?
+        let catalog = store.catalog().await?;
+        let scope = observation_runtime::catalog_scope(&catalog)?;
+        let (generation, last_error) = observation_runtime::read(&store, scope.as_ref()).await?;
+        let interval = catalog
             .world
             .map(|w| u64::from(w.interval_seconds) * 1000)
             .unwrap_or(180_000);
@@ -337,7 +343,8 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 random: Some(random),
                 session: None,
                 observed_epoch: 0,
-                last_error: None,
+                scope_epoch: 0,
+                last_error,
                 dormant_budget: None,
                 observation_stop: None,
                 observation_world_name: None,
@@ -345,12 +352,10 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                     test,
                     all(windows, feature = "app-shell", not(feature = "diagnostic-dev"))
                 ))]
-                tray_world_id: None,
-                #[cfg(any(
-                    test,
-                    all(windows, feature = "app-shell", not(feature = "diagnostic-dev"))
-                ))]
                 tray_stop: None,
+                observation_place_name: None,
+                observation_scope: scope,
+                observation_generation: generation,
                 was_guarded: false,
                 route_review: None,
                 probe_review: None,
@@ -457,15 +462,24 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         }
     }
     async fn persist(&self, state: &DriverState<D>) -> Result<(), Error> {
-        self.persist_run(&state.run).await
+        self.persist_run(
+            &state.run,
+            state.observation_scope.as_ref(),
+            state.last_error,
+            false,
+        )
+        .await
+        .map(|_| ())
     }
-    async fn persist_run(&self, run: &WorldRun) -> Result<(), Error> {
-        sqlx::query("UPDATE checkpoint SET lifecycle=?,run_intent=? WHERE singleton=1")
-            .bind(run.state().value())
-            .bind(i64::from(run.run_intent()))
-            .execute(&self.store.resources().pool)
-            .await
-            .map_err(storage)?;
+    async fn persist_run(
+        &self,
+        run: &WorldRun,
+        scope: Option<&ObservationScope>,
+        stop_reason: Option<Error>,
+        advance: bool,
+    ) -> Result<i64, Error> {
+        let generation =
+            observation_runtime::persist(&self.store, scope, run, stop_reason, advance).await?;
         #[cfg(feature = "diagnostic-dev")]
         self.store.resources().trace(|| {
             Some(crate::diagnostic::Event::Lifecycle {
@@ -473,7 +487,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 run_intent: run.run_intent(),
             })
         });
-        Ok(())
+        Ok(generation)
     }
     // Read the same turn and budget prerequisites as Start without advancing
     // the clock, acquiring a network session or starting an observation.
@@ -489,16 +503,19 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     }
 
     async fn readiness(&self) -> Result<ObservationReadiness, Error> {
+        let catalog = self.store.catalog().await?;
+        let scope = observation_runtime::catalog_scope(&catalog)?.ok_or(Error::GateClosed)?;
         let prep = self
             .store
-            .prepare_turn(&uuid::Uuid::new_v4().to_string())
+            .prepare_turn_for(&uuid::Uuid::new_v4().to_string(), &scope)
             .await?;
-        let world = self.store.catalog().await?.world.ok_or(Error::GateClosed)?;
+        let world = catalog.world.ok_or(Error::GateClosed)?;
+        let place = catalog.place.ok_or(Error::GateClosed)?;
         let mut tx = self.store.resources().pool.begin().await.map_err(storage)?;
         crate::resource_ledger::ResourceLedger::postpaid_guard_in(&mut tx, &world.id).await?;
         let memory_pending: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM memberships m
-               JOIN agents a ON a.id=m.agent_id
+               JOIN agents a ON a.id=m.agent_id JOIN selected_resident_placements p ON p.agent_id=a.id
                WHERE m.present=1 AND a.world_id=?
                AND (SELECT mode FROM inference_mode WHERE singleton=1)='Native'
                AND NOT EXISTS(SELECT 1 FROM resident_memory_traits t WHERE t.agent_id=a.id))",
@@ -526,11 +543,8 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             members: prep.contexts().len(),
             budget_ready: available,
             world_name: world.name,
-            #[cfg(any(
-                test,
-                all(windows, feature = "app-shell", not(feature = "diagnostic-dev"))
-            ))]
-            world_id: world.id,
+            place_name: place.name,
+            scope,
             fingerprint: format!(
                 "{}:{}:{}:{}:{}",
                 balance.revision,
@@ -562,6 +576,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             run_intent: state.run.run_intent(),
             busy: self.busy.load(Ordering::Acquire),
             last_error: state.last_error,
+            observation_generation: state.observation_generation,
         }
     }
     pub async fn control(
@@ -633,7 +648,6 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         ))]
         {
             state.tray_stop = None;
-            state.tray_world_id = None;
         }
     }
 
@@ -702,7 +716,11 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             started.dormant();
         }
         // Nothing can dispatch from an explicit Start whose checkpoint failed.
-        self.persist_run(&started).await?;
+        let generation = self
+            .persist_run(&started, Some(&readiness.scope), None, true)
+            .await?;
+        state.observation_scope = Some(readiness.scope.clone());
+        state.observation_generation = generation;
         let admitted = {
             let _order = self.observation_order();
             if lease.is_current() {
@@ -713,12 +731,12 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                     state.observation_stop = None;
                 }
                 state.observation_world_name = Some(readiness.world_name);
+                state.observation_place_name = Some(readiness.place_name);
                 #[cfg(any(
                     test,
                     all(windows, feature = "app-shell", not(feature = "diagnostic-dev"))
                 ))]
                 {
-                    state.tray_world_id = Some(readiness.world_id);
                     state.tray_stop = None;
                 }
                 state.last_error = None;
@@ -844,8 +862,20 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         {
             return Ok(None);
         }
-        let world = self.store.catalog().await?.world;
-        if let Some(world) = world {
+        let catalog = self.store.catalog().await?;
+        let scope = observation_runtime::catalog_scope(&catalog)?;
+        if state.run.run_intent() && state.observation_scope != scope {
+            return Err(Error::GateClosed);
+        }
+        if !state.run.run_intent() && state.observation_scope != scope {
+            let (generation, last_error) =
+                observation_runtime::read(&self.store, scope.as_ref()).await?;
+            state.observation_generation = generation;
+            state.last_error = last_error;
+            state.observation_scope = scope;
+        }
+        state.observation_place_name = catalog.place.map(|place| place.name);
+        if let Some(world) = catalog.world {
             state.observation_world_name = Some(world.name);
             let changed =
                 self.transition_observation(&mut state, &mut lease.stop_notice, |state| {
@@ -920,6 +950,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         let flight = ResourceFlight {
             signal: lease.permit(self.flight.permit()),
             network: session.permit.clone(),
+            observation_scope: state.observation_scope.clone(),
         };
         if !flight.is_current() {
             #[cfg(feature = "diagnostic-dev")]
@@ -1064,6 +1095,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
+    mod accounting_owner;
     mod budget_port_contracts;
     #[cfg(any(feature = "diagnostic-dev", feature = "experiment-dev"))]
     #[path = "../../../tests/support/resource_c5.rs"]
@@ -1234,7 +1266,7 @@ mod tests {
                 "Accepted"
             );
             assert_eq!(
-                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM publication_pending")
+                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM selected_publication_pending")
                     .fetch_one(&driver.store.resources().pool)
                     .await
                     .unwrap(),
@@ -1274,7 +1306,7 @@ mod tests {
                 "Applied"
             );
             assert_eq!(
-                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM publication_pending")
+                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM selected_publication_pending")
                     .fetch_one(&driver.store.resources().pool)
                     .await
                     .unwrap(),
