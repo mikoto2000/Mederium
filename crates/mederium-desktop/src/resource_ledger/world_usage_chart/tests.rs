@@ -288,6 +288,54 @@ async fn world_chart_long_period_measurement() {
         eprintln!(
             "world chart {count} rows, {days} days, reopen cold ms and warm ms: {chart_times:?}"
         );
+        if count == 100_000 {
+            let mut baseline = Vec::new();
+            let mut overlap = Vec::new();
+            for i in 0..20 {
+                let standalone = format!("standalone-{i:08}");
+                let concurrent = format!("concurrent-{i:08}");
+                seed_pending_settlement(&ledger, &standalone).await;
+                let started = std::time::Instant::now();
+                assert_eq!(ledger.settle_world(&standalone).await.unwrap().delta, 1);
+                baseline.push(started.elapsed());
+
+                seed_pending_settlement(&ledger, &concurrent).await;
+                let (chart, elapsed) =
+                    tokio::join!(ledger.world_usage_chart(WORLD, PERIOD), async {
+                        let started = std::time::Instant::now();
+                        assert_eq!(ledger.settle_world(&concurrent).await.unwrap().delta, 1);
+                        started.elapsed()
+                    });
+                overlap.push(elapsed);
+                let chart = chart.unwrap();
+                assert_eq!(
+                    chart.series.unwrap().points.last().unwrap().consumed,
+                    chart.consumed
+                );
+            }
+            baseline.sort_unstable();
+            overlap.sort_unstable();
+            eprintln!(
+                "world chart 100000 rows settlement p95 without/with parallel chart: {:?} / {:?}",
+                baseline[18], overlap[18]
+            );
+        }
         ledger.close().await;
     }
+}
+
+async fn seed_pending_settlement(ledger: &ResourceLedger, id: &str) {
+    let mut tx = ledger.pool.begin().await.unwrap();
+    sqlx::query("INSERT INTO resource_executions(id,cohort_id,world_id,period_id,scope,purpose,configuration_revision,identity,created_ms) VALUES (?,'fixture',?,?,'World','Decision',1,'{}',1000)")
+        .bind(id).bind(WORLD).bind(PERIOD).execute(&mut *tx).await.unwrap();
+    for statement in [
+        "INSERT INTO resource_send_intents(execution_id,recorded_ms) VALUES (?,1000)",
+        "INSERT INTO resource_dispatch_claims(execution_id,claimed_ms) VALUES (?,1000)",
+        "INSERT INTO resource_communication_facts(execution_id,status) VALUES (?,'Response')",
+        "INSERT INTO resource_usage_facts(execution_id,status,total,evidence) VALUES (?,'Known',1,'{}')",
+        "INSERT INTO resource_required_accounts(execution_id,account) VALUES (?,'World')",
+    ] {
+        sqlx::query(statement).bind(id).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
 }
