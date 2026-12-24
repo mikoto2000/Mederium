@@ -1,5 +1,7 @@
 use super::*;
 use crate::catalog::{AgentDto, PlaceDto, WorldDto};
+#[cfg(test)]
+use accounting::handoff_settled;
 use plan::FrozenModel;
 use serde::Deserialize;
 use std::{
@@ -695,9 +697,7 @@ impl SelectedEvaluation {
         let mut turns = vec![];
         let state =
             Box::pin(self.cycle(&store, &frozen, &budget, target, stop, &mut turns, true)).await;
-        let usage = settled_usage(&store, &budget).await;
-        let settled = handoff_settled(&store).await;
-        let unreported = plan::unreported_responses(&store).await;
+        let usage = accounting::usage(&store, budget.ceiling()).await;
         let events = result::write_events(&store, &child, keys, turns.len()).await;
         #[cfg(test)]
         if let Some(probe) = &self.comparison_probe {
@@ -710,8 +710,16 @@ impl SelectedEvaluation {
                 false
             }
         };
-        let (Ok((known, unknown, overran)), Ok(settled), Ok(unreported), Ok((turn_rows, events))) =
-            (usage, settled, unreported, events)
+        let (
+            Ok(accounting::Usage {
+                known,
+                unknown,
+                overran,
+                settled,
+                unreported,
+            }),
+            Ok((turn_rows, events)),
+        ) = (usage, events)
         else {
             return ("storageFailed", turns.len(), None, false);
         };
@@ -758,21 +766,6 @@ fn database_path_fits(root: &Path, id: &str) -> bool {
         .encode_wide()
         .count()
         <= 259
-}
-
-async fn handoff_settled(store: &Generation2Store) -> Result<bool, Error> {
-    sqlx::query_scalar(
-        "SELECT NOT EXISTS (
-            SELECT 1 FROM resource_executions e
-            LEFT JOIN resource_communication_facts c ON c.execution_id=e.id
-            LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
-            LEFT JOIN resource_result_facts f ON f.execution_id=e.id
-            WHERE NOT EXISTS (SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id)
-            AND (c.status IS NOT 'Response' OR u.total IS NULL OR f.status IS NULL OR EXISTS (
-                SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS (
-                    SELECT 1 FROM resource_account_versions v WHERE v.execution_id=a.execution_id
-                    AND v.account=a.account AND v.usage_revision=u.revision))))",
-    ).fetch_one(&store.resources().pool).await.map_err(storage)
 }
 
 const RESIDENTS: u32 = 3;

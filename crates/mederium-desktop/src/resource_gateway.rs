@@ -1097,6 +1097,14 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             return Err(ResourceGatewayFailure::Invalidated);
         }
         diagnosed?;
+        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        if self.selected_budget.is_some() {
+            crate::local_evaluation::selected::accounting::require_receipt(
+                self.store,
+                claim.execution_id(),
+            )
+            .await?;
+        }
         validated.map_err(ResourceGatewayFailure::Result)
     }
     pub async fn execute_stamina<F: DispatchPermit>(
@@ -1194,6 +1202,14 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             return Err(ResourceGatewayFailure::Invalidated);
         }
         diagnosed?;
+        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        if self.selected_budget.is_some() {
+            crate::local_evaluation::selected::accounting::require_receipt(
+                self.store,
+                claim.execution_id(),
+            )
+            .await?;
+        }
         parsed.result.map_err(ResourceGatewayFailure::Result)?;
         if view.state != ResidentAssessmentState::Assessed {
             return Err(ResourceGatewayFailure::Result(

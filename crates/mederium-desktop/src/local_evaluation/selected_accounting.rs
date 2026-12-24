@@ -1,0 +1,108 @@
+//! Evidence from the isolated store. Metering estimates remain in the ordinary
+//! ledger, but never prove reported usage or terminal settlement for evaluation.
+use crate::generation2::Generation2Store;
+use mederium_domain::Error;
+
+macro_rules! evidence {
+    ($tail:literal) => {
+        concat!(
+            "WITH facts AS (
+              SELECT e.id, d.execution_id IS NOT NULL AS claimed,
+                     n.execution_id IS NOT NULL AND c.execution_id IS NULL
+                       AND h.execution_id IS NULL
+                       AND (d.execution_id IS NULL OR t.evidence IS 'NotDispatched') AS unsent,
+                     c.status IS 'Response' AS responded, r.status IS NOT NULL AS has_result,
+                     raw.status IS 'Known' AND (
+                        json_type(raw.evidence,'$.reported.total') IS 'integer'
+                        OR (json_type(raw.evidence,'$.reported.input') IS 'integer'
+                        AND json_type(raw.evidence,'$.reported.output') IS 'integer')
+                     ) AS reported,
+                     u.total,
+                     NOT EXISTS (
+                        SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id
+                        AND NOT EXISTS (
+                            SELECT 1 FROM resource_account_versions v
+                            WHERE v.execution_id=a.execution_id AND v.account=a.account
+                            AND v.usage_revision=u.revision
+                        )
+                     ) AS accounts_current
+              FROM resource_executions e
+              LEFT JOIN resource_dispatch_claims d ON d.execution_id=e.id
+              LEFT JOIN resource_unsent_receipts n ON n.execution_id=e.id
+              LEFT JOIN resource_transport_failures t ON t.execution_id=e.id
+              LEFT JOIN resource_header_facts h ON h.execution_id=e.id
+              LEFT JOIN resource_communication_facts c ON c.execution_id=e.id
+              LEFT JOIN resource_result_facts r ON r.execution_id=e.id
+              LEFT JOIN resource_usage_facts raw ON raw.execution_id=e.id
+              LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
+            ), terminal AS (
+              SELECT *, unsent OR (claimed AND responded AND has_result AND reported
+                                   AND total IS NOT NULL AND accounts_current) AS resolved
+              FROM facts
+            ) ",
+            $tail
+        )
+    };
+}
+
+pub(crate) async fn require_receipt(store: &Generation2Store, id: &str) -> Result<(), Error> {
+    let resolved: bool = sqlx::query_scalar(evidence!("SELECT resolved FROM terminal WHERE id=?"))
+        .bind(id)
+        .fetch_one(&store.resources().pool)
+        .await
+        .map_err(|_| Error::Storage)?;
+    if resolved {
+        Ok(())
+    } else {
+        Err(Error::AccountingReviewRequired)
+    }
+}
+
+pub(super) async fn require_earlier_claims_resolved(store: &Generation2Store) -> Result<(), Error> {
+    let unresolved: bool = sqlx::query_scalar(evidence!(
+        "SELECT EXISTS(SELECT 1 FROM terminal WHERE claimed AND NOT resolved)"
+    ))
+    .fetch_one(&store.resources().pool)
+    .await
+    .map_err(|_| Error::Storage)?;
+    if unresolved {
+        Err(Error::AccountingReviewRequired)
+    } else {
+        Ok(())
+    }
+}
+
+pub(super) struct Usage {
+    pub known: i64,
+    pub unknown: i64,
+    pub overran: bool,
+    pub settled: bool,
+    pub unreported: i64,
+}
+
+pub(super) async fn usage(store: &Generation2Store, ceiling: i64) -> Result<Usage, Error> {
+    let (known, unknown, overran, settled, unreported) = sqlx::query_as(evidence!(
+        "SELECT COALESCE(sum(total) FILTER (WHERE responded AND reported),0),
+                count(*) FILTER (WHERE claimed AND NOT resolved),
+                COALESCE(max(total>?),0),
+                count(*) FILTER (WHERE NOT resolved)=0,
+                count(*) FILTER (WHERE responded AND NOT reported)
+         FROM terminal"
+    ))
+    .bind(ceiling)
+    .fetch_one(&store.resources().pool)
+    .await
+    .map_err(|_| Error::Storage)?;
+    Ok(Usage {
+        known,
+        unknown,
+        overran,
+        settled,
+        unreported,
+    })
+}
+
+#[cfg(test)]
+pub(super) async fn handoff_settled(store: &Generation2Store) -> Result<bool, Error> {
+    Ok(usage(store, i64::MAX).await?.settled)
+}

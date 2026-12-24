@@ -1,4 +1,6 @@
 //! The normal product's selected-definition evaluation. The fixed fixture keeps its own result format.
+#[path = "selected_accounting.rs"]
+pub(crate) mod accounting;
 #[path = "multi.rs"]
 pub(crate) mod multi;
 #[path = "selected_plan.rs"]
@@ -327,15 +329,21 @@ impl SelectedEvaluation {
                     false,
                 ))
                 .await;
-                let result = settled_usage(&store, &budget).await;
+                let result = accounting::usage(&store, budget.ceiling()).await;
                 // Keep the directory and file handles alive until SQLite closes.
                 store.resources().close().await;
                 drop(store);
                 drop(database);
                 match result {
-                    Ok((known, unknown, overran)) => {
+                    Ok(accounting::Usage {
+                        known,
+                        unknown,
+                        overran,
+                        settled,
+                        ..
+                    }) => {
                         usage = json!({"requests": budget.used(), "knownTokens": known, "unknown": unknown});
-                        if state == "completed" && unknown != 0 {
+                        if state == "completed" && !settled {
                             "interrupted"
                         } else if overran || known as u64 > budget.allowance() {
                             "budget"
@@ -584,25 +592,6 @@ async fn public_turn(
         speech,
         activity,
     })
-}
-
-async fn settled_usage(
-    store: &Generation2Store,
-    budget: &RequestBudget,
-) -> Result<(i64, i64, bool), Error> {
-    let (known, unknown, overran): (i64, i64, bool) = sqlx::query_as(
-        "SELECT COALESCE(sum(u.total),0), count(*) FILTER(
-          WHERE e.evidence IS NOT 'NotDispatched' AND (u.total IS NULL OR NOT EXISTS(
-            SELECT 1 FROM resource_communication_facts f WHERE f.execution_id=d.execution_id AND f.status='Response'))),
-          COALESCE(max(u.total>?),0)
-         FROM resource_dispatch_claims d LEFT JOIN resource_effective_usage u USING(execution_id)
-         LEFT JOIN resource_transport_failures e USING(execution_id)")
-        .bind(budget.ceiling())
-        .fetch_one(&store.resources().pool).await.map_err(|_| Error::Storage)?;
-    if unknown > i64::from(budget.used()) {
-        return Err(Error::InvariantViolation);
-    }
-    Ok((known, unknown, overran))
 }
 
 #[cfg(test)]

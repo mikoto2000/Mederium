@@ -126,6 +126,7 @@ pub(crate) struct Wire {
     pub(crate) seen: Mutex<Vec<Value>>,
     pub(crate) unknown: AtomicBool,
     invalid_decision_once: AtomicBool,
+    omit_usage: AtomicBool,
     overrun: AtomicBool,
     endpoints: Mutex<Vec<ModelEndpoint>>,
     pause: Option<SendPause>,
@@ -188,7 +189,7 @@ impl RawWire for Wire {
         } else {
             9
         };
-        let response = if endpoint == ModelEndpoint::Responses {
+        let mut response = if endpoint == ModelEndpoint::Responses {
             json!({
                 "status":"completed","output":[{"type":"message","role":"assistant","status":"completed",
                     "content":[{"type":"output_text","text":text}]}],
@@ -200,6 +201,9 @@ impl RawWire for Wire {
                 "usage":{"prompt_tokens":input_tokens,"completion_tokens":3,"total_tokens":input_tokens + 3}
             })
         };
+        if self.omit_usage.load(Ordering::Acquire) {
+            response.as_object_mut().unwrap().remove("usage");
+        }
         Ok((200, serde_json::to_vec(&response).unwrap()))
     }
 }
@@ -683,4 +687,26 @@ async fn selected_stop_at_the_wire_boundary_distinguishes_unsent_from_unknown() 
             ));
         }
     }
+}
+
+#[tokio::test]
+async fn selected_trial_stops_before_another_send_if_usage_was_only_estimated() {
+    let scratch = Scratch::new();
+    let (source, selection) = fixture().await;
+    let wire = Arc::new(Wire::default());
+    wire.omit_usage.store(true, Ordering::Release);
+    let mut service = LocalEvaluation::in_product_data(&scratch.0);
+    service.selected.wire = Some(wire.clone());
+    let plan = service.preview_selected(&source, &selection).await.unwrap();
+    service
+        .start_selected(source, selection, &plan.confirmation, true)
+        .await
+        .unwrap();
+    let view = terminal_run(&service).await;
+    assert_eq!(view.state, "interrupted");
+    assert_eq!(wire.seen.lock().unwrap().len(), 1);
+    assert_eq!(view.turns.len(), 0);
+    let result = payload(&view);
+    assert_eq!(result["result"]["usage"]["unknown"], 1);
+    assert_eq!(result["result"]["usage"]["knownTokens"], 0);
 }

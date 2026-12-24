@@ -943,9 +943,9 @@ async fn comparison_does_not_handoff_a_valid_response_without_usage() {
             .join(&view.trials[0].trial_id)
             .join("selected-result.json"),
     );
-    assert_eq!(outcome["result"]["usage"]["unknown"], 0);
+    assert_eq!(outcome["result"]["usage"]["unknown"], 1);
     assert_eq!(outcome["result"]["usage"]["unconfirmedReportedUsage"], 1);
-    assert_eq!(outcome["result"]["usage"]["settled"], true);
+    assert_eq!(outcome["result"]["usage"]["settled"], false);
     assert_eq!(wire.0.seen.lock().unwrap().len(), 1);
     assert!(view
         .trials
