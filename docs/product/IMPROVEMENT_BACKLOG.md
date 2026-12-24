@@ -940,13 +940,13 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 - 優先度: P1
 - 採否: 保留
 - 対応状況: 検証中
-- 対応フェーズ: Alpha設定改善（#163。旧計画は4.5B/5）
+- 対応フェーズ: Alpha設定改善（#163、#209。旧計画は4.5B/5）
 - 関連要求: R08/R16/R17/NFR02
 - 関連受け入れ条件: AC46/AC111/AC112
 - 関連する改善項目: [IMP-015](#imp-015)、[IMP-020](#imp-020)、[IMP-021](#imp-021)、[IMP-022](#imp-022)、[IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-028](#imp-028)
 - 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
 - 関連Issue: [#163](https://github.com/mikoto2000/Mederium/issues/163)、[#209](https://github.com/mikoto2000/Mederium/issues/209)
-- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#13](https://github.com/mikoto2000/Mederium/pull/13)、[#14](https://github.com/mikoto2000/Mederium/pull/14)、[#15](https://github.com/mikoto2000/Mederium/pull/15)、[#20](https://github.com/mikoto2000/Mederium/pull/20)
+- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#13](https://github.com/mikoto2000/Mederium/pull/13)、[#14](https://github.com/mikoto2000/Mederium/pull/14)、[#15](https://github.com/mikoto2000/Mederium/pull/15)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#201](https://github.com/mikoto2000/Mederium/pull/201)
 
 ### 背景・問題
 
@@ -968,9 +968,11 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 
 2026-12-20 の #163 実装依頼で共通の準備案内を実装・検証する。IMP-017 全体の正式採否は保留のまま。既定設定一式の受け入れ条件 AC40 は当初案の参照として扱い、#163 の判定には AC46、既存応答確認との連携には AC111/112 を使う。
 
+2026-12-24 の #209 実装依頼により、初回モデル登録の送信先承認・明示的な一覧取得・候補選択・手入力経路の変更に着手した。IMP-017 全体の採否は保留を維持する。
+
 ### 現在の実装状況
 
-#199 統合後の main から作成した専用ブランチで、箱庭・観察の共通準備案内、次の操作、対象ダイアログ、保存後の復帰、モデル単位の準備状態を実装。独立レビューと main 統合待ち。
+#163 の共通準備案内、対象ダイアログ、保存後の復帰、モデル単位の準備状態は PR #201 で main に統合済み。#209 は専用ブランチで初回の承認・一覧取得・登録を同じ接続先につなぎ、設定画面と同じセッション候補を使う。対応状況は独立レビューと統合が残るため検証中。
 
 起動後sample一括作成・不足準備一覧/対象移動・接続/予算/管理画面は利用可能。7段階tutorial、default設定と連動した初回wizardはない。
 
@@ -978,11 +980,13 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 
 [初期設定導線の実行記録](../verification/initial-preparation/RUN_RESULTS.md)。
 
+[#209 の実行記録](../verification/first-model-onboarding/RUN_RESULTS.md)。
+
 [`ui/src/App.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/App.tsx)、[`ui/src/PlaySetupPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/PlaySetupPanel.tsx)、[`ui/src/ConnectionTestPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ConnectionTestPanel.tsx)、[`crates/mederium-desktop/src/catalog.rs`](../../crates/mederium-desktop/src/catalog.rs) `load_samples`。PR13〜20の操作/不足理由/費用順序fixtureと[分離の検証](../verification/budget-separation/RUN_RESULTS.md)。
 
 ### 残作業・未検証事項
 
-独立コードレビュー、最新差分での受け入れ確認、main 統合とマージ後の回帰が残る。実機・Fake の対象と残件は[実行記録](../verification/initial-preparation/RUN_RESULTS.md)に追記する。既定設定一式と tutorial 全体は別の判断を要する。関連は [IMP-060](#imp-060)、[IMP-066](#imp-066)、[IMP-080](#imp-080)、[IMP-081](#imp-081)、[IMP-082](#imp-082)。
+#209 の独立コードレビュー、PR、main 統合、マージ後回帰が残る。各検証の範囲は [#209 の実行記録](../verification/first-model-onboarding/RUN_RESULTS.md) に記録する。既定設定一式と tutorial 全体は別の判断を要する。関連は [IMP-060](#imp-060)、[IMP-066](#imp-066)、[IMP-080](#imp-080)、[IMP-081](#imp-081)、[IMP-082](#imp-082)。
 
 ### 更新履歴
 
@@ -1000,6 +1004,8 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 - 2026-12-20: 追加の P2 に対応し、世界の登録が適用された後に既存モデルの応答確認を案内する。検証中・採否保留を維持する。[検証記録](../verification/initial-preparation/RUN_RESULTS.md)。
 
 - 2026-12-24: #209 の送信先承認・一覧取得・モデル登録について[設計案と検証計画](../design/FIRST_MODEL_ONBOARDING.md)を記録。#163 の準備案内と #154 の失敗時案内を基点にした。#209 の採用・製品実装・受け入れ検証は未決定。IMP-017 全体の採否・対応状況は維持。
+
+- 2026-12-24: #209 の限定実装依頼を受け、初回の承認・一覧取得・モデル登録の導線を専用ブランチに実装。対象は R08/R16/NFR02 と AC46、回帰対象は R17 と AC111/112。IMP-017 全体は採否保留・対応状況検証中。 [実行記録](../verification/first-model-onboarding/RUN_RESULTS.md)
 
 <a id="imp-018"></a>
 
