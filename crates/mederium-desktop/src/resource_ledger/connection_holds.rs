@@ -86,6 +86,12 @@ macro_rules! generation_issues {
         WITH observations AS (
           SELECT e.id,json_extract(e.identity,'$.connectionId') AS connection_id,
             h.http_status,
+            (e.scope='ConnectionTest' AND json_extract(e.identity,'$.formatCheckPolicy')='model-format-check-v1'
+              AND r.failure='Unsupported' AND c_facts.status='Response'
+              AND EXISTS(SELECT 1 FROM resource_usage_facts u
+                JOIN resource_account_receipts a ON a.execution_id=u.execution_id
+                WHERE u.execution_id=e.id AND u.status='Known'
+                  AND a.account='ConnectionTest' AND a.overrun=0)) AS settled_format_rejection,
             (COALESCE(t.reason IN ('PeerMismatch','InputCredentialEcho'),0)
               OR COALESCE(r.failure='CredentialEcho',0)) AS unsafe_communication,
             t.reason AS transport_reason,c_facts.status AS communication,
@@ -101,7 +107,7 @@ macro_rules! generation_issues {
           SELECT *, CASE WHEN unsafe_communication THEN 'SecurityRejected'
                       WHEN transport_reason='CredentialUnavailable' THEN 'CredentialUnavailable'
                       WHEN transport_reason NOT IN ('Cancelled','DispatchInvalidated','ProgressPersistence') THEN 'Transport'
-                      WHEN http_status NOT BETWEEN 200 AND 299 THEN 'ProviderRejected'
+                      WHEN http_status NOT BETWEEN 200 AND 299 AND NOT COALESCE(settled_format_rejection,0) THEN 'ProviderRejected'
                       WHEN communication='Interrupted' THEN 'RecoveredUnknown'
                       WHEN NOT terminal THEN 'RecoveredUnknown'
                       END AS reason

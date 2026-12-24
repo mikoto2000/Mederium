@@ -189,6 +189,9 @@ struct DriverState<D> {
     route_review: Option<(String, u64)>,
     probe_review: Option<crate::resource_probe::PreparedResourceProbe>,
     approved_probe: Option<crate::resource_probe::ApprovedResourceProbe>,
+    #[cfg(any(feature = "app-shell", test))]
+    format_review: Option<crate::resource_probe::PreparedModelFormatCheck>,
+    format_candidates: std::collections::VecDeque<crate::resource_probe::ModelFormatCandidate>,
     stamina_retry_review: Option<crate::resource_stamina_retry::PreparedStaminaRetry>,
     approved_stamina_retry: Option<crate::resource_stamina_retry::ApprovedStaminaRetry>,
     memory_recovery_review: Option<crate::memory::PreparedResourceMemoryRecovery>,
@@ -199,6 +202,10 @@ impl<D> DriverState<D> {
         self.route_review = None;
         self.probe_review = None;
         self.approved_probe = None;
+        #[cfg(any(feature = "app-shell", test))]
+        {
+            self.format_review = None;
+        }
         self.stamina_retry_review = None;
         self.approved_stamina_retry = None;
         self.memory_recovery_review = None;
@@ -344,6 +351,9 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 route_review: None,
                 probe_review: None,
                 approved_probe: None,
+                #[cfg(any(feature = "app-shell", test))]
+                format_review: None,
+                format_candidates: Default::default(),
                 stamina_retry_review: None,
                 approved_stamina_retry: None,
                 memory_recovery_review: None,

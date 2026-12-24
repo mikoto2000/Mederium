@@ -218,7 +218,11 @@ export type PurposeReasoning = {
   utterance: ReasoningMode;
   summary: ReasoningMode;
   confirmed?: {
-    source: "officialSpecification" | "userConfirmed" | "approvedObservation";
+    source:
+      | "officialSpecification"
+      | "userConfirmed"
+      | "approvedObservation"
+      | "modelFormatCheck";
     efforts: Exclude<ReasoningMode, "default">[];
   };
 };
@@ -285,6 +289,60 @@ export type FiniteReview = {
   maxMetadataRequests: number;
   maxGenerations: number;
   expiresAtMs: number;
+};
+export type ModelFormatRequest = {
+  profileId: string;
+  profileRevision: number;
+  connectionRevision: number;
+  tryNone: boolean;
+};
+export type ModelFormatReview = {
+  reviewId: string;
+  baseUrl: string;
+  connectionName: string;
+  modelId: string;
+  instructions: string;
+  input: string;
+  outputLimit: number;
+  perTrialTokens: string;
+  maxTokens: string;
+  maxGenerations: number;
+  tryNone: boolean;
+  expiresAtMs: number;
+};
+export type ModelFormatAttempt = {
+  trial: "responses" | "chatCompletions" | "responsesNone";
+  executionId: string;
+  httpStatus: number | null;
+  reason:
+    | "accepted"
+    | "formatUnsupported"
+    | "authentication"
+    | "endpointOrModelUnknown"
+    | "rateLimited"
+    | "providerUnavailable"
+    | "providerRejected"
+    | "invalidResponse"
+    | "securityRejected"
+    | "timeout"
+    | "interrupted"
+    | "conditionsChanged";
+  accepted: boolean;
+  accounting: "settled" | "unknown" | "overrun" | "unavailable";
+  total: string | null;
+  reportedInput: string | null;
+  reportedOutput: string | null;
+  reasoningTokens: string | null;
+};
+export type ModelFormatCandidate = {
+  id: string;
+  adapter: "OpenAIResponses" | "OpenAIChatCompletions";
+  summaryNonReasoning: boolean;
+};
+export type ModelFormatResult = {
+  attempts: ModelFormatAttempt[];
+  candidate: ModelFormatCandidate | null;
+  stoppedBeforeSecond: boolean;
 };
 export type ProbeReview = {
   budget: FiniteReview;
@@ -698,7 +756,10 @@ export interface ResourceApplicationService {
     value: Vigor,
   ): Promise<unknown>;
   renewWorldPeriod(worldId: string, revision: number): Promise<unknown>;
-  saveTokenModel(value: TokenModelSetting): Promise<{ revision: number }>;
+  saveTokenModel(
+    value: TokenModelSetting,
+    formatCandidateId?: string,
+  ): Promise<{ revision: number }>;
   enableNativeMode(revision: number): Promise<void>;
   setCredential(
     target: CredentialTarget,
@@ -726,6 +787,9 @@ export interface ResourceApplicationService {
   ): Promise<StaminaRetryReview>;
   approveStaminaRetry(reviewId: string): Promise<unknown>;
   executeStaminaRetry(reviewId: string): Promise<void>;
+  reviewModelFormat(request: ModelFormatRequest): Promise<ModelFormatReview>;
+  cancelModelFormatReview(reviewId: string): Promise<void>;
+  executeModelFormat(reviewId: string): Promise<ModelFormatResult>;
   reviewProbe(profileId: string, maxTokens: string): Promise<ProbeReview>;
   approveProbe(reviewId: string): Promise<unknown>;
   executeProbe(reviewId: string): Promise<void>;

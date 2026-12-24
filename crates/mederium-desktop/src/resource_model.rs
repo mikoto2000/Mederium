@@ -59,6 +59,7 @@ pub enum ReasoningEvidenceSource {
     OfficialSpecification,
     UserConfirmed,
     ApprovedObservation,
+    ModelFormatCheck,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +93,14 @@ impl PurposeReasoning {
             if self.support == ReasoningSupport::Unsupported
                 || confirmed.efforts.is_empty()
                 || confirmed.efforts.contains(&ReasoningMode::Default)
+            {
+                return Err(Error::ModelReasoningUnavailable);
+            }
+            if confirmed.source == ReasoningEvidenceSource::ModelFormatCheck
+                && (self.decision != ReasoningMode::Default
+                    || self.utterance != ReasoningMode::Default
+                    || confirmed.efforts.len() != 1
+                    || !confirmed.efforts.contains(&ReasoningMode::NonReasoning))
             {
                 return Err(Error::ModelReasoningUnavailable);
             }
@@ -368,14 +377,28 @@ impl Generation2Store {
     pub async fn save_token_model(
         &self,
         command: &str,
+        value: TokenModelSetting,
+    ) -> Result<TokenModelReceipt, Error> {
+        self.save_token_model_with_candidate(command, value, None)
+            .await
+    }
+
+    pub(crate) async fn save_token_model_with_candidate(
+        &self,
+        command: &str,
         mut value: TokenModelSetting,
+        candidate: Option<&crate::resource_probe::ModelFormatCandidate>,
     ) -> Result<TokenModelReceipt, Error> {
         let command_id = uuid::Uuid::parse_str(command).map_err(|_| Error::InvalidInput)?;
         if command_id.is_nil() || command_id.to_string() != command {
             return Err(Error::InvalidInput);
         }
         validate(&value)?;
-        let semantic = serde_json::to_string(&value).map_err(|_| Error::InvalidInput)?;
+        let semantic = match candidate {
+            Some(candidate) => serde_json::to_string(&(&value, &candidate.id)),
+            None => serde_json::to_string(&value),
+        }
+        .map_err(|_| Error::InvalidInput)?;
         let mut tx = self
             .resources()
             .pool
@@ -403,6 +426,36 @@ impl Generation2Store {
         let revision:i64=sqlx::query_scalar("SELECT COALESCE(max(revision),0) FROM resource_token_model_versions WHERE profile_id=?").bind(&value.profile_id).fetch_one(&mut *tx).await.map_err(storage)?;
         if revision != value.revision {
             return Err(Error::Conflict);
+        }
+        if let Some(candidate) = candidate {
+            candidate.validate_save(&mut tx, &value).await?;
+        } else if let Some(evidence) = value
+            .reasoning
+            .confirmed
+            .as_ref()
+            .filter(|evidence| evidence.source == ReasoningEvidenceSource::ModelFormatCheck)
+        {
+            let previous: Option<String> = sqlx::query_scalar(
+                "SELECT data FROM resource_token_model_versions WHERE profile_id=? AND revision=?",
+            )
+            .bind(&value.profile_id)
+            .bind(revision)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(storage)?;
+            let previous: Option<TokenModelSetting> = previous
+                .as_deref()
+                .map(serde_json::from_str)
+                .transpose()
+                .map_err(|_| Error::Storage)?;
+            if previous.is_none_or(|previous| {
+                previous.profile_revision != value.profile_revision
+                    || previous.connection_revision != value.connection_revision
+                    || previous.adapter != value.adapter
+                    || previous.reasoning.confirmed.as_ref() != Some(evidence)
+            }) {
+                return Err(Error::StaleBudgetSnapshot);
+            }
         }
         value.revision = revision.checked_add(1).ok_or(Error::Overflow)?;
         let data = serde_json::to_string(&value).map_err(|_| Error::Storage)?;

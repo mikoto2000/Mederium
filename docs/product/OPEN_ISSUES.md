@@ -334,6 +334,12 @@ v2 の一人・一行動・固定資源枠と、同じ3人の参加・記憶整�
 
 [#218](https://github.com/mikoto2000/Mederium/issues/218) の案Aは採用済み。実装ブランチでは初回・過去ページ各50件、閲覧窓150件、受領通知20件を選んだ。超過時は新しい端から減らし、「最新に戻る」で直近へ復帰する。新しい側へ途中区間を読み進める操作と、新着の正確な件数が必要かはレビューで判断する。 [設計](../design/OBSERVATION_LOG_PAGING.md) · [検証](../verification/observation-paging/RUN_RESULTS.md)
 
+<a id="issue-210-model-format-check"></a>
+
+## Issue #210 の実接続先における形式非対応の根拠
+
+2026-12-24。6825e09 の設計は対象形式とモデルを特定できる構造化根拠を要求する。現時点で製品用に確認できた接続先別の根拠はない。合成ワイヤで型付きエラーと精算による Chat Completions 分岐を検証した。独立レビュー後の修正で、通常版の送信承認は Responses と任意の none に限定した。判定不能の場合は手動選択を案内する。接続先ごとに文書化された根拠と誤分類の対照を確認した後で、形式判定規則の追加をレビューする。配備側だけで更新された場合は利用者が再確認する。 [#210 の検証](../verification/model-format-check/RUN_RESULTS.md)
+
 <a id="imp-096-windows-toast"></a>
 
 ## Windows トレイと停止通知クリックの範囲（IMP-096）
