@@ -1,4 +1,5 @@
 //! Application use cases and runtime independent ports.
+pub mod garden_evaluation;
 pub mod inference;
 pub mod management;
 pub mod random;

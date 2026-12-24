@@ -6,8 +6,8 @@ use mederium_domain::{
     Error,
 };
 use mederium_engine::{
+    garden_evaluation::GardenTurn,
     resource_turn::{Decision, Outcome, Resident, Scene, Turn},
-    turn::Experience,
 };
 
 #[test]
@@ -280,111 +280,33 @@ fn duplicate_or_missing_responses_and_kind_only_changes_cannot_overwrite_the_fro
 mod garden_output;
 
 #[test]
+fn garden_evaluation_advances_two_confirmed_turns_and_refuses_extra_work() {
+    let mut garden = mederium_engine::garden_evaluation::Garden::new().unwrap();
+    let first = garden.advance().unwrap().unwrap();
+    assert_eq!(first.number, 1);
+    assert_eq!(first.speech.as_deref(), Some("芽が出ました。"));
+    assert_eq!(first.activity, "花壇に水をやる");
+    let second = garden.advance().unwrap().unwrap();
+    assert_eq!(second.number, 2);
+    assert_eq!(second.speech, None);
+    assert_eq!(second.activity, "花壇のそばで休む");
+    assert!(garden.advance().unwrap().is_none());
+}
+
+#[test]
 fn fixed_synthetic_two_turns_report() {
     garden_fixture();
 }
 
-fn garden_fixture() -> (Turn, Turn) {
-    const FIRST_ACTIVITY: &str = "花壇に水をやる";
-    const SECOND_ACTIVITY: &str = "花壇のそばで休む";
-    const SPEECH: &str = "芽が出ました。";
+fn garden_fixture() -> (GardenTurn, GardenTurn) {
+    use mederium_engine::garden_evaluation::{Garden, ENGINE_VERSION, PLACE, RESIDENT, WORLD};
 
-    let mut gardener = resident("gardener", 3, 100000);
-    gardener.name = "庭番".into();
-    gardener.soul = "花壇の世話をする。".into();
-    let mut garden = Scene {
-        world: "静かな庭のある架空の世界。".into(),
-        place: "芽が出た花壇。".into(),
-        residents: vec![gardener],
-    };
-    let energy = garden.residents[0].energy;
-    let mut first = Turn::new(garden.clone()).unwrap();
-    let contexts = first.decision_contexts();
-    let [initial] = contexts.as_slice() else {
-        panic!("fixture requires one resident");
-    };
-    assert_eq!(initial.world, garden.world);
-    assert_eq!(initial.place, garden.place);
-    assert!(initial.experiences.is_empty());
-    first
-        .record_decision(
-            &initial.agent_id,
-            Ok(decision(
-                true,
-                100,
-                Some(FIRST_ACTIVITY),
-                ActivityKind::Normal,
-            )),
-            energy,
-            true,
-        )
-        .unwrap();
-    first.arbitrate(0).unwrap();
-    let speaker = first.take_utterance().unwrap().unwrap();
-    assert_eq!(speaker.agent_id, initial.agent_id);
-    assert!(first.activity_updates().is_empty());
-    first
-        .finish_utterance(Ok(format!("{}：{SPEECH}", speaker.name)))
-        .unwrap();
-    assert_eq!(first.outcome(), Some(Outcome::Spoken));
-    let (speaker_id, body) = first.utterance().unwrap();
-    assert_eq!((speaker_id, body), (initial.agent_id.as_str(), SPEECH));
-    let actions = first.activity_updates();
-    let [(id, first_activity)] = actions.as_slice() else {
-        panic!("expected one public activity on turn one");
-    };
-    assert_eq!(id, &initial.agent_id);
-    assert_eq!(first_activity.text(), FIRST_ACTIVITY);
-
-    // Carry committed facts in memory as the caller of the pure turn engine.
-    let gardener = &mut garden.residents[0];
-    gardener.activity = Some(first_activity.clone());
-    gardener.experiences = first
-        .private_experiences()
-        .into_iter()
-        .map(|record| {
-            assert_eq!(record.agent_id, speaker_id);
-            record.experience
-        })
-        .collect();
-    gardener
-        .experiences
-        .push(Experience::Public(body.to_owned()));
-
-    let mut second = Turn::new(garden).unwrap();
-    let contexts = second.decision_contexts();
-    let [following] = contexts.as_slice() else {
-        panic!("fixture requires one resident");
-    };
-    assert_eq!(
-        following.participants[0].current_activity.as_deref(),
-        Some(FIRST_ACTIVITY)
-    );
-    let reply = match following.experiences.as_slice() {
-        [Experience::OwnDecision(previous), Experience::OwnLottery { won: true }, Experience::Public(public)]
-            if previous.wants
-                && previous.current_activity.as_deref() == Some(FIRST_ACTIVITY)
-                && public == body =>
-        {
-            decision(false, 0, Some(SECOND_ACTIVITY), ActivityKind::Rest)
-        }
-        _ => panic!("turn two Fake response requires turn one's committed experiences and speech"),
-    };
-    second
-        .record_decision(&following.agent_id, Ok(reply), energy, true)
-        .unwrap();
-    second.arbitrate(0).unwrap();
-    assert_eq!(second.outcome(), Some(Outcome::Silent));
-    assert!(second.take_utterance().unwrap().is_none());
-    assert!(second.utterance().is_none());
-    assert_eq!(second.arbitrate(0), Err(Error::Conflict));
-    let actions = second.activity_updates();
-    let [(id, second_activity)] = actions.as_slice() else {
-        panic!("expected one public activity on turn two");
-    };
-    assert_eq!(id, &following.agent_id);
-    assert_eq!(second_activity.text(), SECOND_ACTIVITY);
-
+    let mut garden = Garden::new().unwrap();
+    let first = garden.advance().unwrap().unwrap();
+    let second = garden.advance().unwrap().unwrap();
+    assert!(garden.advance().unwrap().is_none());
+    assert_eq!(first.outcome, Outcome::Spoken);
+    assert_eq!(second.outcome, Outcome::Silent);
     println!(
         "固定合成テスト結果 v1\n\
          対象=mederium_engine::resource_turn::Turn {} / fixture=庭 v1 / 応答=決定的 Fake\n\
@@ -393,15 +315,15 @@ fn garden_fixture() -> (Turn, Turn) {
          ターン2={:?} / 発話なし / 公開行動={} / 前ターン経験を入力に反映\n\
          正常=2 / 発話=1 / 沈黙=1 / 終了理由=固定2ターン完了\n\
          対象範囲=エンジンの合成回帰 / 実モデル品質・Native 永続化・会計・#224 NR は対象外",
-        env!("CARGO_PKG_VERSION"),
-        initial.world,
-        initial.place,
-        first.outcome().unwrap(),
-        speaker.name,
-        body,
-        first_activity.text(),
-        second.outcome().unwrap(),
-        second_activity.text()
+        ENGINE_VERSION,
+        WORLD,
+        PLACE,
+        first.outcome,
+        RESIDENT,
+        first.speech.as_deref().unwrap(),
+        first.activity,
+        second.outcome,
+        second.activity
     );
     (first, second)
 }
@@ -415,24 +337,20 @@ fn fixed_synthetic_two_turns_save() {
 }
 
 #[cfg(windows)]
-fn garden_result_bytes(first: &Turn, second: &Turn) -> Vec<u8> {
-    let record = |number, turn: &Turn| {
-        let public = turn.activity_updates();
-        let [(_, activity)] = public.as_slice() else {
-            panic!("expected one confirmed public activity");
-        };
+fn garden_result_bytes(first: &GardenTurn, second: &GardenTurn) -> Vec<u8> {
+    let record = |turn: &GardenTurn| {
         serde_json::json!({
-            "number": number,
-            "outcome": format!("{:?}", turn.outcome().unwrap()).to_ascii_lowercase(),
-            "speech": turn.utterance().map(|(_, body)| body),
-            "activity": activity.text(),
+            "number": turn.number,
+            "outcome": format!("{:?}", turn.outcome).to_ascii_lowercase(),
+            "speech": turn.speech,
+            "activity": turn.activity,
         })
     };
     let result = serde_json::json!({
         "formatVersion": 1,
         "fixture": {"name": "庭", "version": 1},
         "producer": {"name": "mederium_engine::resource_turn::Turn", "version": env!("CARGO_PKG_VERSION")},
-        "turns": [record(1, first), record(2, second)],
+        "turns": [record(first), record(second)],
         "completion": {"state": "completed", "reason": "FixedTurnLimitReached"},
     });
     let data = serde_json::to_vec(&result).unwrap();
