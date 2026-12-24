@@ -19,7 +19,7 @@ struct InterruptedDecision {
     store: Generation2Store,
     signal: Arc<PermitSignal>,
     clock: ResourceClockSession,
-    turn: ActiveTurn,
+    turn: Box<ActiveTurn>,
     draft: NativeResourceDraft,
 }
 
