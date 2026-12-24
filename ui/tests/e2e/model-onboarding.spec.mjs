@@ -749,3 +749,52 @@ test("format check drops a candidate after route approval changes and permits a 
     .click();
   await expect(save).toBeEnabled();
 });
+
+test("format check discards a delayed Chat result when its route approval changes", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await open(page, context, baseURL, "&approved&format-check&existing-model");
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await card(page, "東")
+    .getByRole("button", { name: "API形式とモデル情報を確認" })
+    .press("Enter");
+  const dialog = formatDialog(page);
+  await page.evaluate(() => {
+    window.discovery.holdFormat = true;
+    window.discovery.formatOutcome = "chat";
+  });
+  await dialog
+    .getByLabel(
+      "Responses の形式非対応と利用量が確定した場合に Chat Completions も確認",
+    )
+    .check();
+  await dialog
+    .getByRole("button", { name: "API形式を確認", exact: true })
+    .click();
+  await expect(
+    dialog.getByRole("region", { name: "API形式の送信承認" }),
+  ).toContainText("chat/completions");
+  await dialog.getByRole("button", { name: "送信を承認して確認" }).click();
+  await page.waitForFunction(() => Boolean(window.discovery.releaseFormat));
+  await editSnapshot(page, () => {
+    window.onboardingSnapshot.connectionDiscovery[0].approvalRevision++;
+    window.discovery.releaseFormat();
+  });
+  await expect(
+    dialog.getByText(
+      "対象の設定が変わりました。現在の設定で確認してください。",
+    ),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("status", { name: "API形式の確認結果" }),
+  ).toHaveCount(0);
+  await expect(
+    dialog.getByRole("button", { name: "API形式とモデル情報を保存" }),
+  ).toBeDisabled();
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "review_model_format",
+    "execute_model_format",
+  ]);
+});

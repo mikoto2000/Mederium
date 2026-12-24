@@ -1,0 +1,48 @@
+# Issue #210 API形式確認の実装・検証
+
+2026-12-24 JST。基点は GitHub の main とローカル origin/main を照合した `e13529ba452d7abeac67cced957f15a2dba018fc`（tree `27f724ea62c11448ce8c125a2370c6a9afd8826f`）。#209 は PR #239 が同基点でマージされ、Issue はクローズ済み。#210 はオープン、取得時のコメントは0件。 [#209](https://github.com/mikoto2000/Mederium/issues/209) · [PR #239](https://github.com/mikoto2000/Mederium/pull/239) · [#210](https://github.com/mikoto2000/Mederium/issues/210)
+
+設計原本は `6825e09843c2c44ace68ee8043d65031094bec33:docs/design/responses-api-compatibility/MODEL_FORMAT_CHECK.md`。Git blob は `a0985de5bc3ed568712c2572c5e48c1fe9414d4a`、Git 格納バイトの SHA-256 は `5a008c348b5e1aeaa767220f0ae4d8258cea272eba6bd0491d3de544cbd03706`。
+
+## 実装の判断
+
+- 既存の固定 probe と ConnectionTest 勘定を使い、確認ポリシー版 `model-format-check-v1` を送信根拠に含める。実行ごとに予約、承認、ID、永続 claim を持つ。選択されなかった枝には承認を発行しない。
+- 世界が作成済みの停止／一時停止中に明示承認で実行する。各試行の予約上限はコンテキスト容量、要求する出力上限は登録済みの値。公式入力計数は呼び出さない。
+- 有効な結果を同じプロフィールの未編集欄へ提案し、保存時に経路・資格情報・設定の版を再照合する。候補はプロセス内に保持する。実行・利用量・保留は既存 DB に記録する。
+- 製品用に確認できた実接続先別の形式非対応の判定規則はない。型付き非対応から Chat Completions へ進む経路は Fake 専用の根拠で検証した。通常版は形式を確認できない場合に手動選択へ案内する。 [未決事項](../../product/OPEN_ISSUES.md#issue-210-model-format-check)
+
+## 設計受け入れ項目
+
+| 項目 | 結果 |
+| --- | --- |
+| 最大2生成・排他的分岐・別ID | 先行 Responses、Responses→Chat、Responses→Responses none を検証。合成ワイヤで各形式の上限、モデル、固定入力、推論強度の有無を確認し、DB の claim 数・ID・予約と突合した。loopback で `POST /v1/responses` と合成入力を確認した。 |
+| Unknown・送信不明・残存生成で停止 | 欠落／部分使用量、タイムアウト、超過、精算書込み失敗、初回精算後の版変更で追加 POST は0件。原始使用量と精算前の保留を維持した。新しい時計セッション、取消済み・推論無効の操作を拒否した。再起動後の復旧は通常 Native 回帰を使用した。 |
+| 明示承認・通常観察 | #209 の一覧候補と手入力の両方から登録。画面表示、一覧、登録、確認内容表示で生成 IPC は0件。送信は明示承認後の専用 IPC 1件。通常観察の失敗を注入する既存の decision_correction_only_resends_affected_residents_in_the_same_turn で、loopback の全 POST を設定済みの Responses に固定し、別形式への送信がないことを確認した。世界会計・発話・記憶も通常回帰を実行した。 |
+| 両形式・誤分類防止 | Fake の型付き対象一致、対象違い、汎用404/405、401/403、429、503、Chat 応答不適合を検証。型付き非対応でも確定精算が必要。実接続先の非対応エラーは未検証。 |
+| none と初期値 | 明示0、未報告、null、正値、不正値、拒否、打切り、Unknown を検証。適合・確定した明示0で記憶整理だけ非推論。保存後の記憶整理のペイロードで none を確認し、発話判断・会話生成は既定だった。 |
+| 対象変更・保存値・会計の分離 | 送信承認の更新による候補の失効、保存済み Responses の保持、手動選択を検証した。確認結果と試行ごとの利用量を別に表示する。通知されない配備変更の自動検出と実 WebView2 での資格情報変更の通し操作は未検証。 |
+| 既存契約・情報境界 | R08/R09/R16/R33、AC16/28/46/95/111/112 の関連範囲。専用 Tauri コマンドと既存の経路認証・固定 transport を使用。世界・場・住人・記憶は固定入力に含めない。結果 DTO は固定理由と利用量を返す。既存の秘密・TLS・会計は通常回帰を使用した。独立レビューは未実施。 |
+
+## Red → Green
+
+先行テスト `format_check_reviews_two_bounded_attempts_without_a_saved_contract` は、未実装の `prepare_model_format_check` により Rust E0599 で失敗した。Native ワイヤ回帰では新規プロンプト版が互換 probe の DB 制約に合わず、5件が送信前の予約段階で失敗した。固定入力のプロンプト版を既存の互換 probe と共有し、確認ポリシー版を送信根拠に分離した。DB マイグレーションと外部依存の追加は0件。
+
+- `format_check_reviews_two_bounded_attempts_without_a_saved_contract`
+- `format_check_posts_only_the_fixed_input_to_an_approved_loopback_responses_path`
+- `format_check_responses_first_and_chat_only_after_settled_typed_rejection`
+- `format_check_stops_on_unknown_overrun_transport_or_unproven_rejection`
+- `format_check_none_uses_only_explicit_zero_and_preserves_first_result`
+- `format_check_driver_requires_a_current_review_and_rejects_old_binding`
+- `format_check_revalidates_after_first_settlement_and_rejects_a_new_clock_session`
+- `format_check_does_not_send_again_when_known_usage_cannot_be_settled`
+
+## 実行結果
+
+- Rust のワークスペース試験は583件成功、既定の ignored 28件。既存の500ターン Chat Completions 合成試験を含む。Native の追加8件はすべて成功。通常版の `cargo check --offline --locked -p mederium-desktop --features app-shell` と診断版の `--features diagnostic-dev` の確認も成功。Windows の通常回帰は `RUST_MIN_STACK=16777216`、テストスレッド4で実行した。
+- `npm test` は57件、`npm run build` は成功。Chrome の Playwright は60件成功。追加の5件は一覧候補からの登録と形式確認（500px）、手入力からの登録と形式確認（1182px）、Unknown のときの保存値保持、取消と経路承認改訂での候補失効、送信中に経路承認が変わった場合の遅延結果の破棄。ブラウザーからの通信は専用 loopback Vite に限定し、Native IPC は Fake を使用した。
+- `python scripts/check_product.py`、`python scripts/check_docs.py`、`python scripts/test_backlog_contract.py`（12件）、`python scripts/test_tauri_startup.py`（4件）、`git diff --check` は成功。
+- 検証原本の SHA-256 は Native テスト `6ef7225a6ab4a4acd56d31d09893fa3c22e48259697e3ea0646f175032b6f7d1`、ブラウザーテスト `9b104b1384df832bede0ffdfa40d7fa7e30b379e65034070ae37e6ecf20693ad`。
+
+## 未検証事項
+
+実LLM、外部サービスへの生成、有料API、利用者DBは使用0件。実サービス互換性・課金・実モデルの推論実装・実モデル長時間運転・他OSは未検証。#210 専用の同時2クライアントと送信直後の強制再起動の通し試験は未実施。独立レビュー、push、PR、main 統合と統合後回帰は保留。
