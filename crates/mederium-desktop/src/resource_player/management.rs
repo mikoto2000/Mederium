@@ -140,7 +140,9 @@ pub(super) async fn project_in(
     catalog: &PlayerCatalog,
     memberships: &[Membership],
 ) -> Result<ManagementProjection, Error> {
-    let rows=sqlx::query("SELECT target,accepted_revision,applied_revision,preview FROM management_targets WHERE target NOT LIKE 'theme:%' ORDER BY target").fetch_all(&mut **tx).await.map_err(storage)?;
+    let rows=sqlx::query("SELECT target,accepted_revision,applied_revision,preview FROM management_targets WHERE target NOT LIKE 'theme:%'
+      AND NOT EXISTS(SELECT 1 FROM resident_retirements r WHERE target IN ('agent:'||r.agent_id,'membership:'||r.agent_id))
+      ORDER BY target").fetch_all(&mut **tx).await.map_err(storage)?;
     let mut targets = Vec::new();
     let mut editing_catalog = catalog.clone();
     let mut editing_memberships = memberships.to_vec();
@@ -148,6 +150,33 @@ pub(super) async fn project_in(
         let preview: Option<ResourceChange> = decode(row.get("preview"))?;
         let preview = preview.map(Into::<PlayerChange>::into);
         if let Some(value) = &preview {
+            let visible = match value {
+                PlayerChange::World(world) => catalog
+                    .world
+                    .as_ref()
+                    .is_none_or(|current| current.id == world.id),
+                PlayerChange::Place(place) => {
+                    editing_catalog
+                        .world
+                        .as_ref()
+                        .is_some_and(|world| world.id == place.world_id)
+                        && catalog
+                            .place
+                            .as_ref()
+                            .is_none_or(|current| current.id == place.id)
+                }
+                PlayerChange::Agent(agent) => editing_catalog
+                    .world
+                    .as_ref()
+                    .is_some_and(|world| world.id == agent.world_id),
+                PlayerChange::Member { agent_id, .. } => memberships
+                    .iter()
+                    .any(|member| member.agent_id == *agent_id),
+                _ => true,
+            };
+            if !visible {
+                continue;
+            }
             apply_preview(&mut editing_catalog, &mut editing_memberships, value);
         }
         targets.push(PlayerTarget {
@@ -160,12 +189,14 @@ pub(super) async fn project_in(
     let pending=sqlx::query("SELECT id,target,status,safe_code FROM pending_commands ORDER BY accept_sequence DESC LIMIT 100").fetch_all(&mut **tx).await.map_err(storage)?.into_iter().map(|r|PendingView{id:r.get("id"),target:r.get("target"),status:r.get("status"),safe_code:r.get("safe_code")}).collect();
     let mut theme_rows = sqlx::query(
         "SELECT id,text FROM (
-             SELECT id,json_extract(payload,'$.value.text') text,accept_sequence ordering
-             FROM pending_commands WHERE status='Accepted' AND target LIKE 'theme:%'
+             SELECT c.id,json_extract(c.payload,'$.value.text') text,c.accept_sequence ordering
+             FROM pending_commands c JOIN management_target_scopes o ON o.target=c.target
+             JOIN selected_observation_place s ON s.id=o.place_id
+             WHERE c.status='Accepted' AND c.target LIKE 'theme:%'
                AND json_extract(payload,'$.kind')='Theme'
              UNION ALL
              SELECT p.command_id,p.text,COALESCE(c.accept_sequence,p.sequence)
-             FROM publication_pending p LEFT JOIN pending_commands c ON c.id=p.command_id
+             FROM selected_publication_pending p LEFT JOIN pending_commands c ON c.id=p.command_id
              WHERE p.kind='ThemeIntroduced'
          ) ORDER BY ordering DESC, id DESC LIMIT ?",
     )

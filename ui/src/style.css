@@ -411,6 +411,11 @@ footer {
   border-bottom: 1px solid #dddcd5;
   overflow-wrap: anywhere;
 }
+.accounting-world-id {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
 .mode-settings {
   margin-bottom: 1rem;
 }
@@ -1169,6 +1174,17 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.primary-navigation .scope-controls {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+  min-width: 0;
+}
+.scope-controls select {
+  min-width: 0;
+  width: 100%;
 }
 .world-scope small,
 .scope-caption,

@@ -364,3 +364,53 @@ test("observation paging uses exact string cursors and cannot restore a pre-Stop
     ["snapshot", "observation_history", "simulation_control"],
   );
 });
+
+test("switching scope sends the confirmed place and prevents an older response from rearming the former world", async () => {
+  const a = { sessionId: "native", epoch: "5" };
+  const b = { sessionId: "native", epoch: "6" };
+  const destination = {
+    worldId: "world-b",
+    worldRevision: 2,
+    placeId: "place-b",
+    placeRevision: 3,
+  };
+  const snapshot = (context, worldId) => ({
+    catalog: { world: { id: worldId } },
+    targets: [],
+    memberships: [],
+    operationContext: context,
+  });
+  let snapshotCount = 0;
+  let releaseOld;
+  const calls = [];
+  const adapter = new TauriResourceAdapter(async (command, args) => {
+    calls.push([command, args]);
+    if (command !== "snapshot") return;
+    snapshotCount++;
+    if (snapshotCount === 1) return snapshot(a, "world-a");
+    if (snapshotCount === 2)
+      return new Promise((resolve) => {
+        releaseOld = resolve;
+      });
+    return snapshot(b, "world-b");
+  });
+  await adapter.snapshot();
+  const old = adapter.snapshot();
+  await adapter.selectObservationScope(destination);
+  releaseOld(snapshot(a, "world-a"));
+  await old;
+  await assert.rejects(
+    () => adapter.introduceTheme("次の話題"),
+    (error) => error === "GateClosed",
+  );
+  assert.deepEqual(calls[2], [
+    "select_observation_scope",
+    { destination, operationContext: a },
+  ]);
+  await adapter.snapshot();
+  await adapter.introduceTheme("次の話題");
+  assert.deepEqual(calls.at(-1)[1].worldScope, {
+    worldId: "world-b",
+    operationContext: b,
+  });
+});

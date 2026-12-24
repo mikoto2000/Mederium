@@ -253,3 +253,276 @@ async fn scoped_double_delete_and_preexisting_writes_cannot_reach_a_new_world() 
     );
     assert!(!driver.status().await.run_intent);
 }
+
+pub(super) async fn alternate_world_fixture(store: &Generation2Store) -> WorldDto {
+    let world = WorldDto {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: "合成世界B".into(),
+        markdown: "世界B固有の設定".into(),
+        revision: 1,
+        interval_seconds: 180,
+    };
+    // Emulate a future live-world row in this isolated connection. The default
+    // product schema still rejects this second legacy singleton value.
+    sqlx::query("PRAGMA ignore_check_constraints=ON")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO worlds(id,revision,singleton,data) VALUES(?,1,2,?)")
+        .bind(&world.id)
+        .bind(serde_json::to_string(&world).unwrap())
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    sqlx::query("PRAGMA ignore_check_constraints=OFF")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    world
+}
+
+#[tokio::test]
+async fn scoped_purge_reaches_invalidation_with_another_live_world_present() {
+    let store = Generation2Store::memory().await.unwrap();
+    store.register_samples(sample_draft()).await.unwrap();
+    let world_a = store.catalog().await.unwrap().world.unwrap();
+    let world_b = alternate_world_fixture(&store).await;
+    sqlx::query("UPDATE checkpoint SET lifecycle='Stopped' WHERE singleton=1")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        store
+            .delete_world(&world_a.id, world_a.revision, || Err(Error::GateClosed))
+            .await,
+        Err(Error::GateClosed)
+    );
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM worlds WHERE id IN (?,?) AND singleton IS NOT NULL",
+    )
+    .bind(&world_a.id)
+    .bind(&world_b.id)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(remaining, 2);
+}
+
+#[tokio::test]
+async fn scoped_purge_preserves_another_worlds_resident_memory_events_budget_and_checkpoint() {
+    use mederium_domain::resources::world::{Cycle, Policy};
+    let store = Generation2Store::memory().await.unwrap();
+    store.register_samples(sample_draft()).await.unwrap();
+    let world_a = store.catalog().await.unwrap().world.unwrap();
+    let world_b = WorldDto {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: "世界B".into(),
+        markdown: "世界B固有の設定".into(),
+        revision: 0,
+        interval_seconds: 180,
+    };
+    store.save_world(world_b.clone()).await.unwrap();
+    let place_b = PlaceDto {
+        id: uuid::Uuid::new_v4().to_string(),
+        world_id: world_b.id.clone(),
+        name: "場B".into(),
+        markdown: "場B固有の設定".into(),
+        revision: 0,
+    };
+    let agent_b = AgentDto {
+        icon_data_url: None,
+        id: uuid::Uuid::new_v4().to_string(),
+        world_id: world_b.id.clone(),
+        name: "住人B".into(),
+        markdown: "住人BのSOUL".into(),
+        revision: 0,
+        model_profile_id: None,
+    };
+    let mut tx = store.resources().pool.begin().await.unwrap();
+    catalog::write_record(&mut tx, Table::Place, &place_b)
+        .await
+        .unwrap();
+    catalog::write_record(&mut tx, Table::Agent, &agent_b)
+        .await
+        .unwrap();
+    management::register_agent(&mut tx, &agent_b).await.unwrap();
+    sqlx::query("INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome) VALUES('b-turn',1,?,?,'spoken')")
+        .bind(serde_json::json!({"worldId":world_b.id,"placeId":place_b.id}).to_string())
+        .bind(serde_json::json!([agent_b.id]).to_string())
+        .execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO simulation_events(id,turn_id,subject_agent_id,visibility,kind,payload) VALUES('b-event','b-turn',?,'Place','UtterancePublished','{\"text\":\"場Bの発話\"}')")
+        .bind(&agent_b.id).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO experienced_turns VALUES(?,'b-turn')")
+        .bind(&agent_b.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO agent_experiences VALUES(?,'b-event')")
+        .bind(&agent_b.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        "UPDATE checkpoint SET lifecycle='Stopped' WHERE singleton=1;
+         UPDATE place_checkpoints SET lifecycle='Paused',opened_once=1
+         WHERE place_id NOT IN (SELECT id FROM selected_observation_place);",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    store
+        .resources()
+        .configure(
+            &uuid::Uuid::new_v4().to_string(),
+            &world_b.id,
+            0,
+            crate::resource_ledger::WorldConfiguration {
+                policy: Policy::Capped {
+                    capacity: 901,
+                    cycle: Cycle::Manual,
+                },
+                cycle: Cycle::Manual,
+                timezone: "UTC".into(),
+                alert_enabled: false,
+                alert_threshold: 20,
+            },
+            1000,
+        )
+        .await
+        .unwrap();
+    sqlx::query("UPDATE world_token_periods SET consumed=11,held=9 WHERE world_id=?")
+        .bind(&world_b.id)
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    const QUERY: &str = "SELECT json_array(a.data,p.data,t.snapshot,e.payload, x.agent_id,m.turn_id,
+                    s.mode,s.capacity,s.current_period,b.consumed,b.held,c.lifecycle,c.run_intent,c.opened_once)
+                FROM agents a JOIN places p ON p.world_id=a.world_id
+                JOIN agent_experiences x ON x.agent_id=a.id JOIN simulation_events e ON e.id=x.event_id
+                JOIN simulation_turns t ON t.id=e.turn_id JOIN experienced_turns m ON m.agent_id=a.id AND m.turn_id=t.id
+                JOIN world_token_settings s ON s.world_id=a.world_id
+                JOIN world_token_periods b ON b.id=s.current_period
+                JOIN place_checkpoints c ON c.place_id=p.id WHERE a.id=?";
+    let read = |id: String| async {
+        sqlx::query_scalar::<_, String>(QUERY)
+            .bind(id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap()
+    };
+    let before = read(agent_b.id.clone()).await;
+    assert_eq!(
+        store
+            .delete_world(&world_a.id, world_a.revision, || Err(Error::GateClosed))
+            .await,
+        Err(Error::GateClosed)
+    );
+    assert_eq!(read(agent_b.id.clone()).await, before);
+    assert_eq!(store.catalog().await.unwrap().world.unwrap().id, world_a.id);
+
+    store
+        .delete_world(&world_a.id, world_a.revision, || Ok(()))
+        .await
+        .unwrap();
+    assert_eq!(read(agent_b.id).await, before);
+    let retired: String = sqlx::query_scalar("SELECT id FROM retired_worlds")
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(retired, world_a.id);
+}
+
+#[tokio::test]
+async fn deleting_a_world_with_a_theme_applied_before_the_first_place_preserves_b() {
+    use crate::resident_transfer::DestinationGuard;
+    use crate::resource_management::ResourceChange;
+    let store = Generation2Store::memory().await.unwrap();
+    let new_world = |name: &str| WorldDto {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: name.into(),
+        markdown: name.into(),
+        revision: 0,
+        interval_seconds: 180,
+    };
+    let new_place = |world: &WorldDto| PlaceDto {
+        id: uuid::Uuid::new_v4().to_string(),
+        world_id: world.id.clone(),
+        name: world.name.clone(),
+        markdown: world.name.clone(),
+        revision: 0,
+    };
+    let a = new_world("世界A");
+    let b = new_world("世界B");
+    let place_a = new_place(&a);
+    let place_b = new_place(&b);
+    store.save_world(a.clone()).await.unwrap();
+    let apply_theme = |text: &'static str| {
+        let store = &store;
+        async move {
+            let command = uuid::Uuid::new_v4().to_string();
+            store
+                .accept_resource_change(&command, ResourceChange::Theme { text: text.into() }, 0, 0)
+                .await
+                .unwrap();
+            store.apply_resource_management_boundary().await.unwrap();
+            command
+        }
+    };
+    let theme_a = apply_theme("Aの先行テーマ").await;
+    store.save_place(place_a.clone()).await.unwrap();
+    store
+        .create_observation_world(b.clone(), place_b.clone(), || Ok(()))
+        .await
+        .unwrap();
+    let target = |world: &WorldDto, place: &PlaceDto| DestinationGuard {
+        world_id: world.id.clone(),
+        world_revision: 1,
+        place_id: place.id.clone(),
+        place_revision: 1,
+    };
+    sqlx::query("UPDATE checkpoint SET lifecycle='Stopped',run_intent=0")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    store
+        .select_observation_scope(&target(&b, &place_b), || Ok(()))
+        .await
+        .unwrap();
+    let theme_b = apply_theme("Bだけのテーマ").await;
+    store
+        .select_observation_scope(&target(&a, &place_a), || Ok(()))
+        .await
+        .unwrap();
+
+    let themes = || async {
+        sqlx::query_as::<_, (String, String)>(
+            "SELECT q.command_id,p.place_id FROM publication_pending q
+            JOIN publication_places p USING(sequence) WHERE q.command_id IN (?,?) ORDER BY q.text",
+        )
+        .bind(&theme_a)
+        .bind(&theme_b)
+        .fetch_all(&store.resources().pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(
+        themes().await,
+        [
+            (theme_a.clone(), place_a.id.clone()),
+            (theme_b.clone(), place_b.id.clone())
+        ]
+    );
+    store.delete_world(&a.id, 1, || Ok(())).await.unwrap();
+    assert_eq!(themes().await, [(theme_b, place_b.id.clone())]);
+    store
+        .select_observation_scope(&target(&b, &place_b), || Ok(()))
+        .await
+        .unwrap();
+    assert_eq!(
+        store.player_snapshot().await.unwrap().themes[0].text,
+        "Bだけのテーマ"
+    );
+}

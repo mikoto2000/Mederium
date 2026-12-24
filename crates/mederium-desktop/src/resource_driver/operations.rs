@@ -24,6 +24,76 @@ fn require_stopped<D>(state: &DriverState<D>) -> Result<(), Error> {
     }
 }
 impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
+    pub async fn create_observation_world(
+        &self,
+        world: crate::catalog::WorldDto,
+        place: crate::catalog::PlaceDto,
+        context: &OperationContext,
+    ) -> Result<(), Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        require_stopped(&state)?;
+        self.check_context(context, &lease)?;
+        self.store
+            .create_observation_world(world, place, || self.check_context(context, &lease))
+            .await
+    }
+
+    pub async fn select_observation_scope(
+        &self,
+        destination: &crate::resident_transfer::DestinationGuard,
+        context: &OperationContext,
+    ) -> Result<(), Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        require_stopped(&state)?;
+        if state.run.state() != RunState::Stopped {
+            return Err(Error::GateClosed);
+        }
+        self.check_context(context, &lease)?;
+        let selected = self
+            .store
+            .select_observation_scope(destination, || {
+                self.check_context(context, &lease)?;
+                self.invalidate_operation_epoch();
+                Ok(())
+            })
+            .await?;
+        if let Some(selected) = selected {
+            let scope = ObservationScope::parse(&destination.world_id, &destination.place_id)?;
+            let (generation, last_error) =
+                observation_runtime::read(&self.store, Some(&scope)).await?;
+            state.observation_scope = Some(scope);
+            state.observation_generation = generation;
+            state.run = match selected.lifecycle.as_str() {
+                "Stopped" => WorldRun::scheduler(selected.interval_ms)?,
+                "Paused" => WorldRun::recovered_scheduler(selected.interval_ms)?,
+                _ => return Err(Error::InvariantViolation),
+            };
+            state.clear_stopped_handles();
+            state.observed_epoch = self.epoch.load(Ordering::Acquire);
+            state.scope_epoch = state.observed_epoch;
+            state.session = None;
+            state.last_error = last_error;
+            #[cfg(any(
+                test,
+                all(windows, feature = "app-shell", not(feature = "diagnostic-dev"))
+            ))]
+            {
+                state.tray_stop = None;
+            }
+            state.dormant_budget = None;
+            state.observation_stop = None;
+            state.observation_world_name = None;
+            state.observation_place_name = None;
+            state.was_guarded = false;
+            self.wake.notify_one();
+        }
+        Ok(())
+    }
+
     pub async fn correct_definition(
         &self,
         kind: crate::generation2::DefinitionTarget,
@@ -75,6 +145,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .await?;
         state.clear_stopped_handles();
         state.observed_epoch = self.epoch.load(Ordering::Acquire);
+        state.scope_epoch = state.observed_epoch;
         state.session = None;
         state.last_error = None;
         state.dormant_budget = None;
@@ -86,8 +157,10 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         ))]
         {
             state.tray_stop = None;
-            state.tray_world_id = None;
         }
+        state.observation_place_name = None;
+        state.observation_scope = None;
+        state.observation_generation = 0;
         state.was_guarded = false;
         self.wake.notify_one();
         Ok(())
@@ -124,6 +197,24 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             || !self.context_is_current(&scope.operation_context)
             || (current.is_none() && matches!(change, ResourceChange::Theme { .. }))
         {
+            return Err(Error::Conflict);
+        }
+        let scope_matches = match &change {
+            ResourceChange::Place(place) => current.as_deref() == Some(place.world_id.as_str()),
+            ResourceChange::Agent(agent) => current.as_deref() == Some(agent.world_id.as_str()),
+            ResourceChange::Member { agent_id, .. } => sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM selected_resident_placements WHERE agent_id=?)",
+            )
+            .bind(agent_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(storage)?,
+            ResourceChange::World(world) if world.revision != 0 => {
+                current.as_deref() == Some(world.id.as_str())
+            }
+            _ => true,
+        };
+        if !scope_matches {
             return Err(Error::Conflict);
         }
         Generation2Store::accept_resource_change_in(&mut tx, command, change, accepted, applied)
@@ -624,6 +715,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         let flight = ResourceFlight {
             signal: lease.permit(self.flight.permit()),
             network: session.permit.clone(),
+            observation_scope: None,
         };
         state.session = Some(session);
         self.persist(&state).await?;

@@ -242,6 +242,28 @@ fn startup_lifecycle_saved_checkpoint_remains_idle_across_reopens() {
         let fixture = StartupFixture(Uuid::new_v4());
         let store = fixture.open();
         block_on(async {
+            let world_id = Uuid::new_v4().to_string();
+            let place_id = Uuid::new_v4().to_string();
+            store
+                .save_world(crate::catalog::WorldDto {
+                    id: world_id.clone(),
+                    name: "Startup fixture world".into(),
+                    markdown: "Synthetic world".into(),
+                    revision: 0,
+                    interval_seconds: 180,
+                })
+                .await
+                .unwrap();
+            store
+                .save_place(crate::catalog::PlaceDto {
+                    id: place_id.clone(),
+                    world_id: world_id.clone(),
+                    name: "Startup fixture place".into(),
+                    markdown: "Synthetic place".into(),
+                    revision: 0,
+                })
+                .await
+                .unwrap();
             let pool = &store.resources().pool;
             sqlx::query("UPDATE checkpoint SET lifecycle=?,run_intent=?,opened_once=0")
                 .bind(saved)
@@ -250,8 +272,11 @@ fn startup_lifecycle_saved_checkpoint_remains_idle_across_reopens() {
                 .await
                 .unwrap();
             sqlx::query(
-                "INSERT INTO simulation_turns VALUES ('finished',1,'{}','[]','silent',NULL)",
+                "INSERT INTO simulation_turns VALUES
+                 ('finished',1,json_object('worldId',?,'placeId',?),'[]','silent',NULL)",
             )
+            .bind(&world_id)
+            .bind(&place_id)
             .execute(pool)
             .await
             .unwrap();
@@ -263,10 +288,15 @@ fn startup_lifecycle_saved_checkpoint_remains_idle_across_reopens() {
             .await
             .unwrap();
             if incomplete {
-                sqlx::query("INSERT INTO simulation_turns VALUES ('open',2,'{}','[]',NULL,NULL)")
-                    .execute(pool)
-                    .await
-                    .unwrap();
+                sqlx::query(
+                    "INSERT INTO simulation_turns VALUES
+                     ('open',2,json_object('worldId',?,'placeId',?),'[]',NULL,NULL)",
+                )
+                .bind(&world_id)
+                .bind(&place_id)
+                .execute(pool)
+                .await
+                .unwrap();
             }
             store.close().await;
         });

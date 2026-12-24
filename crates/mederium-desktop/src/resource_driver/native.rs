@@ -110,15 +110,26 @@ where
     C: Fn() -> Result<ClockReading, Error>,
     F: DispatchPermit + Clone + 'static,
 {
-    if sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM memory_h1_reset_required)")
-        .fetch_one(&store.resources().pool)
-        .await
-        .map_err(storage)?
+    let catalog_scope;
+    let scope = if let Some(scope) = flight.observation_scope() {
+        scope
+    } else {
+        catalog_scope = observation_runtime::catalog_scope(&store.catalog().await?)?
+            .ok_or(Error::GateClosed)?;
+        &catalog_scope
+    };
+    if sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM memory_h1_reset_required WHERE world_id=?)",
+    )
+    .bind(scope.world_id.as_str())
+    .fetch_one(&store.resources().pool)
+    .await
+    .map_err(storage)?
     {
         return Err(Error::GateClosed);
     }
     let prep = store
-        .prepare_turn(&uuid::Uuid::new_v4().to_string())
+        .prepare_turn_for(&uuid::Uuid::new_v4().to_string(), scope)
         .await?;
     let mut jobs = Vec::new();
     for context in prep.contexts() {
@@ -203,7 +214,7 @@ where
         }
     }
     let current = store
-        .prepare_turn(&uuid::Uuid::new_v4().to_string())
+        .prepare_turn_for(&uuid::Uuid::new_v4().to_string(), scope)
         .await?;
     let mut jobs = Vec::new();
     for context in current.contexts() {

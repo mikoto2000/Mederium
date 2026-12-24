@@ -38,7 +38,8 @@ impl Generation2Store {
         let prior: Option<(String, String, Option<String>)> = sqlx::query_as(
             "SELECT s.identity,s.kind,s.correction FROM resource_turn_retry_sources s
              JOIN simulation_turns t ON t.id=s.turn_id AND t.outcome IS NULL
-             JOIN checkpoint c ON c.singleton=1 AND c.lifecycle='Running'
+             JOIN observation_turn_origins o ON o.turn_id=t.id AND o.world_id=?2 AND o.place_id=?6
+             JOIN place_checkpoints c ON c.place_id=o.place_id AND c.lifecycle='Running'
              JOIN world_token_settings w ON w.world_id=?2 AND w.revision=s.configuration_revision
                 AND w.current_period=s.period_id
              WHERE s.execution_id=?1 AND s.turn_id=?3 AND s.agent_id=?4 AND s.role=?5
@@ -49,8 +50,8 @@ impl Generation2Store {
                    AND i.connection_id=json_extract(s.identity,'$.connectionId')
                    AND i.source_kind='Generation' AND i.evidence_revision=0 AND i.reason='Transport'))",
         )
-        .bind(&original).bind(&turn.world).bind(&turn.id).bind(draft.agent_id())
-        .bind(draft.payload().purpose().value())
+        .bind(&original).bind(turn.scope.world_id.as_str()).bind(&turn.id).bind(draft.agent_id())
+        .bind(draft.payload().purpose().value()).bind(turn.scope.place_id.as_str())
         .fetch_optional(&mut *tx).await.map_err(storage)?;
         let Some((identity, kind, correction)) = prior else {
             return Ok(None);
@@ -76,7 +77,7 @@ impl Generation2Store {
         }
         let budget_revision: i64 =
             sqlx::query_scalar("SELECT revision FROM world_token_settings WHERE world_id=?")
-                .bind(&turn.world)
+                .bind(turn.scope.world_id.as_str())
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(storage)?;
@@ -84,7 +85,7 @@ impl Generation2Store {
             .resources
             .reserve_turn_in(
                 &mut tx,
-                &turn.world,
+                turn.scope.world_id.as_str(),
                 budget_revision,
                 vec![draft.postpaid_turn_request()?],
                 session,
@@ -125,7 +126,7 @@ impl Generation2Store {
             .await
             .map_err(storage)?;
         draft.validate_dispatch_source_in(self, &mut tx).await?;
-        ResourceLedger::postpaid_guard_in(&mut tx, &turn.world).await?;
+        ResourceLedger::postpaid_guard_in(&mut tx, turn.scope.world_id.as_str()).await?;
         let written = sqlx::query(
             "INSERT INTO resource_turn_retry_releases
              SELECT l.original_execution_id,l.execution_id FROM resource_turn_retries l

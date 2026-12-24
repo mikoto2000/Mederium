@@ -15,6 +15,81 @@ pub struct RegistrationReceipt {
     pub memory_traits: RegistrationEvaluation,
 }
 impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
+    pub async fn transfer_local_resident(
+        &self,
+        operation_id: uuid::Uuid,
+        source: &crate::resident_transfer::SourceGuard,
+        destination: &crate::resident_transfer::DestinationGuard,
+        kind: crate::resident_transfer::LocalTransferKind,
+        context: &OperationContext,
+    ) -> Result<crate::resident_transfer::LocalTransferReceipt, Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        require_stopped(&state)?;
+        self.check_context(context, &lease)?;
+        self.store
+            .transfer_local_resident(operation_id, source, destination, kind, || {
+                self.check_context(context, &lease)
+            })
+            .await
+    }
+
+    pub async fn capture_remembered(
+        &self,
+        guard: &crate::resident_transfer::SourceGuard,
+        context: &OperationContext,
+    ) -> Result<crate::resident_transfer::CapturedRemembered, Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        require_stopped(&state)?;
+        self.check_context(context, &lease)?;
+        let captured = self.store.capture_remembered(guard).await?;
+        self.check_context(context, &lease)?;
+        Ok(captured)
+    }
+
+    /// A file import creates an independent resident using the existing stopped-write gate.
+    pub async fn accept_remembered_package(
+        &self,
+        operation_id: uuid::Uuid,
+        package: &crate::resident_transfer::RememberedPackage,
+        destination: &crate::resident_transfer::DestinationGuard,
+        copy: crate::resident_transfer::PackageCopy,
+        context: &OperationContext,
+    ) -> Result<crate::resident_transfer::AcceptanceReceipt, Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        self.store
+            .accept_remembered_package(operation_id, package, destination, copy, || {
+                require_stopped(&state)?;
+                self.check_context(context, &lease)
+            })
+            .await
+    }
+
+    /// Native file imports use local confirmation and never acquire a network session.
+    pub async fn accept_definition_package(
+        &self,
+        operation_id: uuid::Uuid,
+        package: &crate::resident_transfer::DefinitionPackage,
+        destination: &crate::resident_transfer::DestinationGuard,
+        copy: crate::resident_transfer::PackageCopy,
+        context: &OperationContext,
+    ) -> Result<crate::resident_transfer::AcceptanceReceipt, Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        self.store
+            .accept_definition_package(operation_id, package, destination, copy, || {
+                require_stopped(&state)?;
+                self.check_context(context, &lease)
+            })
+            .await
+    }
+
     /// Consent applies only to this new registration. A receipt can be replayed,
     /// but a paid Stamina capability cannot be reconstituted from the command.
     pub async fn register_resident(
@@ -34,7 +109,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             assess_when_ready,
             inference_enabled,
             backend,
-            |_| ResourceNetworkSession::native(),
+            (None, |_| ResourceNetworkSession::native()),
         )
         .await
     }
@@ -57,10 +132,10 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             assess_when_ready,
             inference_enabled,
             backend,
-            |lease| {
+            (Some(&context), |lease| {
                 self.check_context(&context, lease)?;
                 Ok(session)
-            },
+            }),
         )
         .await
     }
@@ -71,7 +146,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         assess_when_ready: bool,
         inference_enabled: bool,
         backend: B,
-        network: F,
+        (context, network): (Option<&OperationContext>, F),
     ) -> Result<RegistrationReceipt, Error>
     where
         B: ResourceStoppedBackend<Output = ResourceResidentView>,
@@ -83,6 +158,9 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         require_stopped(&state)?;
         if self.closing.load(Ordering::Acquire) || self.suspended.load(Ordering::Acquire) {
             return Err(Error::GateClosed);
+        }
+        if let Some(context) = context {
+            self.check_registration_scope(context, &lease, state.scope_epoch)?;
         }
         let id = agent.id.clone();
         let replayed = self

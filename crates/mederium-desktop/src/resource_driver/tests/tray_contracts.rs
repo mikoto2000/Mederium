@@ -1,17 +1,25 @@
 use super::{super::tray::TrayStatus, *};
+use crate::{
+    catalog::{PlaceDto, WorldDto},
+    resident_transfer::DestinationGuard,
+};
 
 #[tokio::test]
 async fn tray_uses_latest_allocated_number_for_in_progress_failed_and_silent_turns() {
     let driver = fixture().await;
     let pool = &driver.store.resources().pool;
+    let catalog = driver.store.catalog().await.unwrap();
+    let world = catalog.world.unwrap();
+    let place = catalog.place.unwrap();
     let initial = driver.tray_projection().await.unwrap();
     assert_eq!(initial.turn, None);
     assert_eq!(initial.status, TrayStatus::Paused);
     for (number, outcome) in [(1, Some("silent")), (2, Some("failed")), (3, None)] {
-        sqlx::query("INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome) VALUES (?,?,?, '[]',?)")
+        sqlx::query("INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome) VALUES (?,?,json_object('worldId',?,'placeId',?,'private','fixture'), '[]',?)")
             .bind(format!("fixture-{number}"))
             .bind(number)
-            .bind("private-marker")
+            .bind(&world.id)
+            .bind(&place.id)
             .bind(outcome)
             .execute(pool)
             .await
@@ -110,7 +118,6 @@ async fn stopped_work_busy_is_not_an_observation_turn_and_clock_review_is_read_o
 
 #[tokio::test]
 async fn retired_world_projection_is_rejected_and_same_name_world_has_no_turns() {
-    use crate::catalog::WorldDto;
     let store = Arc::new(Generation2Store::memory().await.unwrap());
     let driver = ResourceDriver::new(store.clone(), Time(AtomicU64::new(0)), Random)
         .await
@@ -128,13 +135,26 @@ async fn retired_world_projection_is_rejected_and_same_name_world_has_no_turns()
     };
     store.save_world(world.clone()).await.unwrap();
     let current = store.catalog().await.unwrap().world.unwrap();
-    sqlx::query("INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome) VALUES ('old',12,'private','[]','silent')")
-        .execute(&store.resources().pool)
-        .await
-        .unwrap();
+    let place = PlaceDto {
+        id: uuid::Uuid::new_v4().to_string(),
+        world_id: world.id.clone(),
+        name: "旧場".into(),
+        markdown: "private".into(),
+        revision: 0,
+    };
+    store.save_place(place.clone()).await.unwrap();
+    sqlx::query(
+        "INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome)
+        VALUES ('old',12,json_object('worldId',?,'placeId',?,'private','fixture'),'[]','silent')",
+    )
+    .bind(&world.id)
+    .bind(&place.id)
+    .execute(&store.resources().pool)
+    .await
+    .unwrap();
     driver.control(ResourceControl::Stop, false).await.unwrap();
     let published = driver.tray_projection().await.unwrap();
-    assert_eq!(published.turn, Some(12));
+    assert_eq!(published.turn, Some(1));
     driver
         .delete_world_scoped(
             &world.id,
@@ -390,8 +410,46 @@ async fn tray_requires_recovery_when_only_the_observation_retry_has_unknown_usag
     let catalog = driver.store.catalog().await.unwrap();
     let world = catalog.world.unwrap();
     let mut place = catalog.place.unwrap();
+    let original_scope = DestinationGuard {
+        world_id: world.id.clone(),
+        world_revision: world.revision,
+        place_id: place.id.clone(),
+        place_revision: place.revision,
+    };
+    let another = PlaceDto {
+        id: uuid::Uuid::new_v4().to_string(),
+        world_id: world.id.clone(),
+        name: "他の場".into(),
+        markdown: "他の場".into(),
+        revision: 0,
+    };
+    driver.store.save_place(another.clone()).await.unwrap();
+    driver
+        .select_observation_scope(
+            &DestinationGuard {
+                place_id: another.id,
+                place_revision: 1,
+                ..original_scope.clone()
+            },
+            &driver.operation_context(),
+        )
+        .await
+        .unwrap();
+    assert!(!driver.tray_projection_current(&tray));
+    let other = driver.tray_projection().await.unwrap();
+    assert_eq!(other.place_name.as_deref(), Some("他の場"));
+    assert_eq!((other.turn, other.status), (None, TrayStatus::Stopped));
+    driver
+        .select_observation_scope(&original_scope, &driver.operation_context())
+        .await
+        .unwrap();
+    assert_eq!(
+        driver.tray_projection().await.unwrap().status,
+        TrayStatus::Recovery
+    );
+
     place.markdown = "同じ世界の場の改訂".into();
-    driver.store.save_place(place).await.unwrap();
+    driver.store.save_place(place.clone()).await.unwrap();
     assert_eq!(
         driver.tray_projection().await.unwrap().status,
         TrayStatus::Recovery
@@ -410,8 +468,10 @@ async fn tray_requires_recovery_when_only_the_observation_retry_has_unknown_usag
 
     sqlx::query(
         "INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome)
-         VALUES ('later-fixture-turn',2,'fixture','[]','silent')",
+         VALUES ('later-fixture-turn',2,json_object('worldId',?,'placeId',?),'[]','silent')",
     )
+    .bind(&world.id)
+    .bind(&place.id)
     .execute(&driver.store.resources().pool)
     .await
     .unwrap();

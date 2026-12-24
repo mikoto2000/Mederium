@@ -62,7 +62,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-pub(crate) const SCHEMAS: [&str; 53] = [
+pub(crate) const SCHEMAS: [&str; 64] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -116,6 +116,17 @@ pub(crate) const SCHEMAS: [&str; 53] = [
     include_str!("../schema/resources_0051.sql"),
     include_str!("../schema/resources_0052.sql"),
     include_str!("../schema/resources_0053.sql"),
+    include_str!("../schema/resources_0054.sql"),
+    include_str!("../schema/resources_0055.sql"),
+    include_str!("../schema/resources_0056.sql"),
+    include_str!("../schema/resources_0057.sql"),
+    include_str!("../schema/resources_0058.sql"),
+    include_str!("../schema/resources_0059.sql"),
+    include_str!("../schema/resources_0060.sql"),
+    include_str!("../schema/resources_0061.sql"),
+    include_str!("../schema/resources_0062.sql"),
+    include_str!("../schema/resources_0063.sql"),
+    include_str!("../schema/resources_0064.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error
@@ -506,13 +517,11 @@ impl ResourceLedger {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        if sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT 1 FROM worlds WHERE id=? AND singleton IS NULL)",
-        )
-        .bind(world)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(storage)?
+        if sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM retired_worlds WHERE id=?)")
+            .bind(world)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(storage)?
         {
             return Err(Error::Conflict);
         }

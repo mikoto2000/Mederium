@@ -28,6 +28,8 @@ pub enum PlayerMemoryRecovery {
 #[serde(rename_all = "camelCase")]
 pub struct PlayerAccountingExecution {
     pub execution_id: String,
+    pub world_id: Option<String>,
+    pub world_name: Option<String>,
     pub connection_name: String,
     pub model_id: String,
     pub model_name: String,
@@ -85,7 +87,7 @@ pub(super) async fn project_in(
             metadata: crate::credential_commands::credential_state_in(tx, &connection.id).await?,
         });
     }
-    let memory_notices = memory_notice_rows_in(tx, None, 100)
+    let memory_notices = memory_notice_rows_in(tx, None, None, 100)
         .await?
         .into_iter()
         .map(|row| PlayerMemoryNotice {
@@ -110,7 +112,24 @@ pub(super) async fn project_in(
         .collect();
     // Keep exact recovery destinations in the projection even behind a full history.
     let required = serde_json::to_string(recovery_targets).map_err(|_| Error::Storage)?;
-    let rows=sqlx::query("SELECT e.id,e.identity,e.scope,u.total,u.evidence,COALESCE(u.revision,0) usage_revision,EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id) unsent,EXISTS(SELECT 1 FROM resource_dispatch_claims d WHERE d.execution_id=e.id) claimed,EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM resource_account_versions v WHERE v.execution_id=a.execution_id AND v.account=a.account AND v.usage_revision=u.revision)) unsettled FROM resource_executions e LEFT JOIN resource_effective_usage u ON u.execution_id=e.id ORDER BY CASE WHEN e.id IN (SELECT value FROM json_each(?)) THEN -1 WHEN NOT unsent AND claimed AND u.total IS NULL THEN 0 WHEN NOT unsent AND u.total IS NOT NULL AND unsettled THEN 1 ELSE 3 END,e.created_ms DESC,e.rowid DESC LIMIT ?").bind(required).bind(100 + recovery_targets.len() as i64).fetch_all(&mut **tx).await.map_err(storage)?;
+    let rows = sqlx::query(
+        "SELECT e.id,e.identity,e.scope,
+                CASE WHEN e.scope='World' THEN e.world_id END AS world_id,
+                w.data->>'name' AS world_name,u.total,u.evidence,COALESCE(u.revision,0) usage_revision,
+                EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id) unsent,
+                EXISTS(SELECT 1 FROM resource_dispatch_claims d WHERE d.execution_id=e.id) claimed,
+                EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(
+                    SELECT 1 FROM resource_account_versions v WHERE v.execution_id=a.execution_id
+                      AND v.account=a.account AND v.usage_revision=u.revision)) unsettled
+         FROM resource_executions e
+         LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
+         LEFT JOIN worlds w ON e.scope='World' AND w.id=e.world_id
+         ORDER BY CASE WHEN e.id IN (SELECT value FROM json_each(?)) THEN -1
+                       WHEN NOT unsent AND claimed AND u.total IS NULL THEN 0
+                       WHEN NOT unsent AND u.total IS NOT NULL AND unsettled THEN 1 ELSE 3 END,
+                  e.created_ms DESC,e.rowid DESC LIMIT ?",
+    ).bind(required).bind(100 + recovery_targets.len() as i64)
+     .fetch_all(&mut **tx).await.map_err(storage)?;
     let mut accounting_executions = Vec::new();
     for row in rows {
         let identity: serde_json::Value = decode(row.get("identity"))?;
@@ -133,6 +152,8 @@ pub(super) async fn project_in(
         // Missing hold state is corruption, never a fabricated zero balance.
         accounting_executions.push(PlayerAccountingExecution {
             execution_id: row.get("id"),
+            world_id: row.get("world_id"),
+            world_name: row.get("world_name"),
             connection_name: named(&identity, "connectionName")?,
             model_id: named(&identity, "modelId")?,
             model_name: named(&identity, "modelName")?,
@@ -163,6 +184,7 @@ pub(super) async fn project_in(
 async fn memory_notice_rows_in(
     tx: &mut Transaction<'_, Sqlite>,
     world: Option<&str>,
+    place: Option<&str>,
     limit: i64,
 ) -> Result<Vec<sqlx::sqlite::SqliteRow>, Error> {
     sqlx::query(
@@ -179,9 +201,11 @@ async fn memory_notice_rows_in(
              OR j.context_json->'options'->>'mode' IS NOT (
                 SELECT mode FROM inference_mode WHERE singleton=1)) AS settings_changed
           FROM memory_jobs j JOIN agents a ON a.id=j.agent_id JOIN worlds w ON w.id=a.world_id
-          LEFT JOIN places l ON l.world_id=w.id
+          LEFT JOIN resident_placements rp ON rp.agent_id=a.id
+          LEFT JOIN places l ON l.id=rp.place_id
           LEFT JOIN model_profiles p ON p.id=a.model_profile_id
-          WHERE (?3 IS NULL OR a.world_id=?3) AND j.status NOT IN ('Committed','Superseded') AND j.context_json->>'prompt_revision' IN (?1, ?2)
+          WHERE ((?3 IS NULL AND w.singleton=1) OR (a.world_id=?3 AND l.id=?4))
+            AND j.status NOT IN ('Committed','Superseded') AND j.context_json->>'prompt_revision' IN (?1, ?2)
          )
          SELECT id,agent_id,status,failure,settings_changed
          FROM notices
@@ -192,11 +216,12 @@ async fn memory_notice_rows_in(
                     SELECT 1 FROM memberships m WHERE m.agent_id=notices.agent_id AND m.present=1
                 )
            ))
-         ORDER BY seq DESC LIMIT ?4",
+         ORDER BY seq DESC LIMIT ?5",
     )
     .bind(crate::memory::RESOURCE_SUMMARY_REVISION)
     .bind(crate::memory::h1::REVISION)
     .bind(world)
+    .bind(place)
     .bind(limit)
     .fetch_all(&mut **tx)
     .await
@@ -211,7 +236,14 @@ async fn memory_notice_rows_in(
 // budget wait with unchanged settings, still belong in Management.
 pub(crate) async fn memory_review_needed_in(
     tx: &mut Transaction<'_, Sqlite>,
-    world: &str,
+    scope: &mederium_domain::configuration::ObservationScope,
 ) -> Result<bool, Error> {
-    Ok(!memory_notice_rows_in(tx, Some(world), 1).await?.is_empty())
+    Ok(!memory_notice_rows_in(
+        tx,
+        Some(scope.world_id.as_str()),
+        Some(scope.place_id.as_str()),
+        1,
+    )
+    .await?
+    .is_empty())
 }

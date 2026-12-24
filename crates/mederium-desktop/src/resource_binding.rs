@@ -13,7 +13,10 @@ use crate::{
     route_policy::{RouteApproval, RouteSnapshot},
     storage::SqliteStore,
 };
-use mederium_domain::{configuration::AgentId, Error};
+use mederium_domain::{
+    configuration::{AgentId, ObservationScope},
+    Error,
+};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{Row, Sqlite, Transaction};
@@ -28,17 +31,19 @@ fn digest(value: &impl serde::Serialize) -> Result<String, Error> {
 }
 enum DraftOwner {
     Stamina,
-    MemoryTraits {
-        revision: i64,
-    },
+    MemoryTraits { revision: i64 },
     Memory(crate::memory::resource::MemoryDraftSource),
     MemoryCount(crate::memory::resource_count::MemoryCountSource),
-    Turn {
-        id: String,
-        static_fingerprint: String,
-        retry: bool,
-    },
+    Turn(TurnDraftSource),
 }
+
+pub(crate) struct TurnDraftSource {
+    pub id: String,
+    pub static_fingerprint: String,
+    pub scope: ObservationScope,
+    pub retry: bool,
+}
+
 struct Source {
     agent: AgentDto,
     resident_revision: i64,
@@ -101,22 +106,15 @@ pub(crate) async fn recovery_model_source_in(
         model_name: source.model.model_name().into(),
     })
 }
-/// Configuration readiness only: this constructs no payload, execution, count
-/// or network permit. A safety quarantine must never become an energy skip.
-pub(crate) async fn decision_eligible_in(
+/// Configuration readiness only. It creates no payload or network permit.
+pub(crate) async fn scene_decision_eligible_in(
     tx: &mut Transaction<'_, Sqlite>,
     agent: &str,
-) -> Result<bool, Error> {
-    Ok(decision_preparation_error_in(tx, agent).await?.is_none())
-}
-
-pub(crate) async fn retry_scene_decision_eligible_in(
-    tx: &mut Transaction<'_, Sqlite>,
-    agent: &str,
-    retry: &str,
+    scope: &ObservationScope,
+    retry: Option<&str>,
 ) -> Result<bool, Error> {
     Ok(
-        decision_preparation_error_for_turn_in(tx, agent, Some(retry))
+        decision_preparation_error_for_turn_in(tx, agent, Some(scope), retry)
             .await?
             .is_none(),
     )
@@ -126,15 +124,16 @@ pub(crate) async fn decision_preparation_error_in(
     tx: &mut Transaction<'_, Sqlite>,
     agent: &str,
 ) -> Result<Option<Error>, Error> {
-    decision_preparation_error_for_turn_in(tx, agent, None).await
+    decision_preparation_error_for_turn_in(tx, agent, None, None).await
 }
 
 async fn decision_preparation_error_for_turn_in(
     tx: &mut Transaction<'_, Sqlite>,
     agent: &str,
+    scope: Option<&ObservationScope>,
     retry: Option<&str>,
 ) -> Result<Option<Error>, Error> {
-    match source_for_turn_in(tx, agent, "", SourcePurpose::Readiness, retry).await {
+    match source_for_turn_in(tx, agent, "", SourcePurpose::Readiness, scope, retry).await {
         Ok(_) => Ok(None),
         Err(
             error @ (Error::GateClosed
@@ -275,7 +274,7 @@ async fn source_in(
     generation: &str,
     purpose: SourcePurpose,
 ) -> Result<Source, Error> {
-    source_for_turn_in(tx, agent, generation, purpose, None).await
+    source_for_turn_in(tx, agent, generation, purpose, None, None).await
 }
 
 async fn source_for_turn_in(
@@ -283,17 +282,24 @@ async fn source_for_turn_in(
     agent: &str,
     generation: &str,
     purpose: SourcePurpose,
+    scope: Option<&ObservationScope>,
     retry: Option<&str>,
 ) -> Result<Source, Error> {
     let normal = purpose != SourcePurpose::Stamina;
     AgentId::parse(agent)?;
     let mode = inference_mode_in(tx).await?;
     if purpose == SourcePurpose::Normal {
-        let running: bool =
-            sqlx::query_scalar("SELECT lifecycle='Running' FROM checkpoint WHERE singleton=1")
-                .fetch_one(&mut **tx)
-                .await
-                .map_err(storage)?;
+        let running: bool = sqlx::query_scalar(
+            "SELECT CASE WHEN ?1 IS NULL THEN
+                 (SELECT lifecycle='Running' FROM checkpoint WHERE singleton=1)
+             ELSE EXISTS(SELECT 1 FROM place_checkpoints c JOIN places p ON p.id=c.place_id
+                         WHERE c.place_id=?1 AND p.world_id=?2 AND c.lifecycle='Running') END",
+        )
+        .bind(scope.map(|s| s.place_id.as_str()))
+        .bind(scope.map(|s| s.world_id.as_str()))
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)?;
         if !running {
             return Err(Error::GateClosed);
         }
@@ -303,7 +309,13 @@ async fn source_for_turn_in(
     ) {
         crate::storage::ensure_stopped_in(tx).await?;
     }
-    let row=sqlx::query("SELECT a.data,r.revision,r.state,r.active_execution,r.world_id FROM agents a JOIN resource_residents r ON r.agent_id=a.id WHERE a.id=? AND r.world_id=a.world_id").bind(agent).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
+    let row=sqlx::query("SELECT a.data,r.revision,r.state,r.active_execution,r.world_id FROM agents a JOIN resource_residents r ON r.agent_id=a.id
+        JOIN worlds w ON w.id=a.world_id
+        WHERE a.id=?1 AND r.world_id=a.world_id
+          AND ((?2 IS NULL AND w.singleton=1) OR (w.id=?2 AND EXISTS(
+            SELECT 1 FROM resident_placements l WHERE l.agent_id=a.id AND l.place_id=?3)))
+          AND NOT EXISTS(SELECT 1 FROM resident_retirements x WHERE x.agent_id=a.id)")
+        .bind(agent).bind(scope.map(|s| s.world_id.as_str())).bind(scope.map(|s| s.place_id.as_str())).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
     let agent: AgentDto =
         serde_json::from_str(&row.get::<String, _>("data")).map_err(|_| Error::Storage)?;
     let state: String = row.get("state");
@@ -516,20 +528,26 @@ impl NativeResourceDraft {
             } else {
                 SourcePurpose::Normal
             },
+            match &self.kind {
+                DraftOwner::Turn(turn) => Some(&turn.scope),
+                _ => None,
+            },
             self.turn_retry_id(),
         )
         .await?;
         if current.fingerprint != self.source.fingerprint || !self.signal.is_current() {
             return Err(Error::StaleBudgetSnapshot);
         }
-        if let DraftOwner::Turn {
-            id,
-            static_fingerprint,
-            ..
-        } = &self.kind
-        {
+        if let DraftOwner::Turn(turn) = &self.kind {
             store
-                .validate_turn_draft_in(tx, id, static_fingerprint, None, self.turn_retry_id())
+                .validate_turn_draft_in(
+                    tx,
+                    &turn.id,
+                    &turn.scope,
+                    &turn.static_fingerprint,
+                    None,
+                    self.turn_retry_id(),
+                )
                 .await?;
         }
         if let DraftOwner::Memory(source) = &self.kind {
@@ -561,17 +579,13 @@ impl NativeResourceDraft {
         if matches!(self.kind, DraftOwner::MemoryCount(_)) {
             return Err(Error::GateClosed);
         }
-        if let DraftOwner::Turn {
-            id,
-            static_fingerprint,
-            ..
-        } = &self.kind
-        {
+        if let DraftOwner::Turn(turn) = &self.kind {
             store
                 .validate_turn_draft_in(
                     tx,
-                    id,
-                    static_fingerprint,
+                    &turn.id,
+                    &turn.scope,
+                    &turn.static_fingerprint,
                     Some((
                         &self.generation,
                         &self.source.agent.id,
@@ -788,7 +802,7 @@ impl NativeResourceDraft {
         &self,
         counted: CountedResourceInput,
     ) -> Result<PreparedResourceRequest, Error> {
-        let DraftOwner::Turn { id, .. } = &self.kind else {
+        let DraftOwner::Turn(TurnDraftSource { id, .. }) = &self.kind else {
             return Err(Error::InvalidInput);
         };
         if counted.generation_id() != self.generation {
@@ -808,15 +822,25 @@ impl NativeResourceDraft {
         tx: &mut Transaction<'_, Sqlite>,
         signal: SignalPermit,
         context: &mederium_engine::resource_turn::Context,
-        turn: &str,
-        static_fingerprint: &str,
+        turn: TurnDraftSource,
         memory_revision: i64,
     ) -> Result<Self, Error> {
         if !signal.is_current() {
             return Err(Error::GateClosed);
         }
         let generation = uuid::Uuid::new_v4().to_string();
-        let source = source_in(tx, &context.agent_id, &generation, SourcePurpose::Normal).await?;
+        let source = source_for_turn_in(
+            tx,
+            &context.agent_id,
+            &generation,
+            SourcePurpose::Normal,
+            Some(&turn.scope),
+            None,
+        )
+        .await?;
+        if source.agent.world_id != turn.scope.world_id.as_str() {
+            return Err(Error::GateClosed);
+        }
         let purpose = if context.own_decision.is_some() {
             TokenPurpose::Utterance
         } else {
@@ -848,7 +872,7 @@ impl NativeResourceDraft {
             prompt_version: payload.version().into(),
             payload_sha256: payload.payload_sha256(),
             safety_sha256: digest(
-                &json!({"source":source.fingerprint,"turn":turn,"scene":static_fingerprint}),
+                &json!({"source":source.fingerprint,"turn":turn.id,"scene":turn.static_fingerprint}),
             )?,
         })?;
         Ok(Self {
@@ -860,11 +884,7 @@ impl NativeResourceDraft {
             signal,
             registration_budget_revision: None,
             recovery: None,
-            kind: DraftOwner::Turn {
-                id: turn.into(),
-                static_fingerprint: static_fingerprint.into(),
-                retry: false,
-            },
+            kind: DraftOwner::Turn(turn),
         })
     }
     pub async fn revalidate_route(
@@ -902,14 +922,18 @@ impl NativeResourceDraft {
     }
 
     pub(crate) fn turn_retry_id(&self) -> Option<&str> {
-        matches!(self.kind, DraftOwner::Turn { retry: true, .. }).then_some(&self.generation)
+        matches!(
+            self.kind,
+            DraftOwner::Turn(TurnDraftSource { retry: true, .. })
+        )
+        .then_some(&self.generation)
     }
 
     pub(crate) fn retry_turn_generation(
         mut self,
         correction: Option<crate::resource_payload::DecisionCorrection>,
     ) -> Result<Self, Error> {
-        let DraftOwner::Turn { retry: false, .. } = self.kind else {
+        let DraftOwner::Turn(TurnDraftSource { retry: false, .. }) = self.kind else {
             return Err(Error::GateClosed);
         };
         self = match correction {
@@ -919,7 +943,7 @@ impl NativeResourceDraft {
                 self
             }
         };
-        if let DraftOwner::Turn { retry, .. } = &mut self.kind {
+        if let DraftOwner::Turn(TurnDraftSource { retry, .. }) = &mut self.kind {
             *retry = true;
         }
         Ok(self)
@@ -991,7 +1015,7 @@ impl NativeResourceDraft {
     }
 
     pub(crate) fn postpaid_turn_request(&self) -> Result<PreparedResourceRequest, Error> {
-        let DraftOwner::Turn { id, .. } = &self.kind else {
+        let DraftOwner::Turn(TurnDraftSource { id, .. }) = &self.kind else {
             return Err(Error::GateClosed);
         };
         PreparedResourceRequest::postpaid(
@@ -2701,6 +2725,19 @@ pub(crate) mod tests {
             _ => panic!("expected active"),
         };
         draft.validate_dispatch_source(&store).await.unwrap();
+        let archive_scope: (String, String) = sqlx::query_as(
+            "SELECT json_extract(snapshot,'$.worldId'), json_extract(snapshot,'$.placeId')
+             FROM simulation_turns WHERE id=?",
+        )
+        .bind(turn)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+        let catalog = store.catalog().await.unwrap();
+        assert_eq!(
+            archive_scope,
+            (catalog.world.unwrap().id, catalog.place.unwrap().id)
+        );
         assert!(store
             .prepare_utterance_drafts(&active, signal.permit())
             .await

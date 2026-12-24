@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) const REVISION: &str = "resource-memory-h1-v1";
 pub(crate) const VERSION: &str = "memory-ratings-h1-v1";
 pub(crate) const SYSTEM: &str = include_str!("h1_prompt.txt");
-pub(super) const SELECTION: &str = "h1-original-selection-v1";
+pub(crate) const SELECTION: &str = "h1-original-selection-v1";
 
 // The public o200k_base vocabulary of this fixed official snapshot has at most
 // three opening braces per token. No token contains all five bytes in {}[]".
@@ -204,6 +204,41 @@ pub(super) fn read(body: &str, entries: Vec<Entry>, through: i64) -> Result<Vec<
     Ok(output)
 }
 
+/// Reuses the committed H1 byte/sidecar checks at the portable input boundary.
+pub(crate) fn validate_transfer_head(
+    body: &str,
+    blocks: &[crate::resident_transfer::RetainedBlock],
+    through: i64,
+) -> Result<(), Error> {
+    if blocks.is_empty() && body.is_empty() {
+        return Ok(());
+    }
+    let entries = blocks
+        .iter()
+        .map(|block| Entry {
+            turn: block.position,
+            start: block.byte_range.start,
+            end: block.byte_range.end,
+            checksum: block
+                .checksum
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
+            origins: block
+                .events
+                .iter()
+                .map(|event| Origin {
+                    event: event.event_id.to_string(),
+                    subject: None,
+                })
+                .collect(),
+        })
+        .collect();
+    read(body, entries, through)
+        .map(|_| ())
+        .map_err(|_| Error::InvalidInput)
+}
+
 pub(super) fn covers_all(job: &MemoryJob, ranges: &[MemoryRange]) -> bool {
     let sources = job
         .sources
@@ -266,6 +301,40 @@ pub(super) async fn result_in(
         }
         Some((revision, None, None, None, _)) if revision != REVISION => Ok(None),
         None if head.summary.is_empty() => Ok(None),
+        None => {
+            let portable = super::transfer_snapshot::remembered_in(tx, agent)
+                .await?
+                .ok_or(Error::Storage)?;
+            if portable.canonical != head.summary
+                || portable.compacted_through != head.compacted_through
+            {
+                return Err(Error::Conflict);
+            }
+            let entries = portable
+                .blocks
+                .iter()
+                .map(|block| Entry {
+                    turn: block.position,
+                    start: block.byte_range.start,
+                    end: block.byte_range.end,
+                    checksum: block
+                        .checksum
+                        .iter()
+                        .map(|byte| format!("{byte:02x}"))
+                        .collect(),
+                    origins: block
+                        .events
+                        .iter()
+                        .enumerate()
+                        .map(|(ordinal, _)| Origin {
+                            event: format!("portable:{agent}:{}:{ordinal}", block.position),
+                            subject: None,
+                        })
+                        .collect(),
+                })
+                .collect();
+            read(&head.summary, entries, head.compacted_through).map(Some)
+        }
         _ => Err(Error::Storage),
     }
 }
@@ -288,8 +357,8 @@ pub(super) async fn record_commit(
         }
     }
     let turns: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT t.id,t.number FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id
-         WHERE x.agent_id=? AND t.number>? AND t.outcome IS NOT NULL ORDER BY t.number",
+        "SELECT r.turn_id,r.position FROM resident_memory_turns r
+         WHERE r.agent_id=? AND r.position>? AND r.outcome IS NOT NULL ORDER BY r.position",
     )
     .bind(&job.agent_id)
     .bind(prior.compacted_through)

@@ -289,7 +289,7 @@ impl Generation2Store {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(storage)?;
-        let expected:Vec<String>=sqlx::query_scalar("SELECT j.id FROM memory_jobs j JOIN agents a ON a.id=j.agent_id JOIN memberships m ON m.agent_id=a.id AND m.present=1 JOIN resource_residents r ON r.agent_id=a.id AND r.state='Assessed' WHERE a.world_id=? AND json_extract(j.context_json,'$.prompt_revision') IN (?,?) AND j.status IN ('Preparing','Running','BudgetWaiting') ORDER BY j.id").bind(&world).bind(RESOURCE_SUMMARY_REVISION).bind(h1::REVISION).fetch_all(&mut *tx).await.map_err(storage)?;
+        let expected:Vec<String>=sqlx::query_scalar("SELECT j.id FROM memory_jobs j JOIN agents a ON a.id=j.agent_id JOIN memberships m ON m.agent_id=a.id AND m.present=1 JOIN selected_resident_placements p ON p.agent_id=a.id JOIN resource_residents r ON r.agent_id=a.id AND r.state='Assessed' WHERE a.world_id=? AND json_extract(j.context_json,'$.prompt_revision') IN (?,?) AND j.status IN ('Preparing','Running','BudgetWaiting') ORDER BY j.id").bind(&world).bind(RESOURCE_SUMMARY_REVISION).bind(h1::REVISION).fetch_all(&mut *tx).await.map_err(storage)?;
         // MemoryContext currently stores Rust snake_case field names. Comparing
         // every active job prevents an ID-order funded prefix.
         let expected: BTreeSet<_> = expected.into_iter().collect();

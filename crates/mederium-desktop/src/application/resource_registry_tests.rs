@@ -912,3 +912,101 @@ fn comparison_ipc_rejects_stale_contract_and_route_and_stops_at_handoff() {
         std::fs::remove_dir_all(&scratch).unwrap();
     }
 }
+
+#[test]
+fn world_place_and_local_transfer_commands_use_the_main_window_and_current_native_context() {
+    let driver = tauri::async_runtime::block_on(async {
+        let store = Generation2Store::memory().await.unwrap();
+        store
+            .register_samples(catalog::sample_draft())
+            .await
+            .unwrap();
+        ResourceDriver::new(Arc::new(store), SystemClock::default(), SystemRandom)
+            .await
+            .unwrap()
+    });
+    let app = with_commands(tauri::test::mock_builder())
+        .manage(ApplicationService {
+            driver: driver.clone(),
+            native_inference_ready: false,
+            credential_storage_ready: false,
+            browser_storage_disabled: Arc::new(AtomicBool::new(true)),
+        })
+        .build(tauri::generate_context!())
+        .unwrap();
+    let main = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    let other = tauri::WebviewWindowBuilder::new(&app, "other", Default::default())
+        .build()
+        .unwrap();
+    let call = |window: &tauri::WebviewWindow<tauri::test::MockRuntime>,
+                command: &str,
+                body: serde_json::Value| {
+        tauri::test::get_ipc_response(
+            window,
+            tauri::webview::InvokeRequest {
+                cmd: command.into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: "http://tauri.localhost".parse().unwrap(),
+                body: tauri::ipc::InvokeBody::Json(body),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.into(),
+            },
+        )
+    };
+    call(
+        &main,
+        "simulation_control",
+        serde_json::json!({"action":"Stop"}),
+    )
+    .unwrap();
+    let initial = call(&main, "snapshot", serde_json::json!({}))
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    let context = &initial["operationContext"];
+    let world_a = &initial["catalog"]["world"];
+    let place_a = &initial["catalog"]["place"];
+    let agent = &initial["catalog"]["agents"][0];
+    let world_id = uuid::Uuid::new_v4();
+    let place_id = uuid::Uuid::new_v4();
+    let create = serde_json::json!({
+        "world":{"id":world_id,"name":"世界B","markdown":"世界の定義","revision":0,"intervalSeconds":180},
+        "place":{"id":place_id,"worldId":world_id,"name":"Bの場","markdown":"場の定義","revision":0},
+        "operationContext":context
+    });
+    assert!(call(&other, "create_observation_world", create.clone()).is_err());
+    call(&main, "create_observation_world", create).unwrap();
+    let destination = serde_json::json!({"worldId":world_id,"worldRevision":1,"placeId":place_id,"placeRevision":1});
+    let select = serde_json::json!({"destination":destination,"operationContext":context});
+    assert!(call(&other, "select_observation_scope", select.clone()).is_err());
+    call(&main, "select_observation_scope", select.clone()).unwrap();
+    assert_eq!(
+        call(&main, "select_observation_scope", select).unwrap_err(),
+        serde_json::json!("GateClosed")
+    );
+    let selected = call(&main, "snapshot", serde_json::json!({}))
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(
+        selected["catalog"]["world"]["id"],
+        serde_json::json!(world_id)
+    );
+    assert!(selected["catalog"]["agents"].as_array().unwrap().is_empty());
+    assert_eq!(selected["observationWorlds"].as_array().unwrap().len(), 2);
+
+    let transfer = serde_json::json!({
+        "operationId":uuid::Uuid::new_v4(),
+        "source":{"scope":{"worldId":world_a["id"],"worldRevision":world_a["revision"],"placeId":place_a["id"],"placeRevision":place_a["revision"]},
+            "residentId":agent["id"],"residentRevision":agent["revision"]},
+        "destination":destination,"kind":"Move","operationContext":context
+    });
+    assert!(call(&other, "transfer_local_resident", transfer.clone()).is_err());
+    assert_eq!(
+        call(&main, "transfer_local_resident", transfer).unwrap_err(),
+        serde_json::json!("GateClosed")
+    );
+}

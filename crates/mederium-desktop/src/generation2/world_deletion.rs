@@ -34,33 +34,31 @@ impl Generation2Store {
             return Err(Error::GateClosed);
         }
 
-        let other_world_state: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM agents WHERE world_id<>?1)
-              OR EXISTS(SELECT 1 FROM places WHERE world_id<>?1)
-              OR EXISTS(SELECT 1 FROM resource_residents WHERE world_id<>?1)
-              OR EXISTS(SELECT 1 FROM resource_memory_recovery_reviews WHERE world_id<>?1)
-              OR EXISTS(SELECT 1 FROM resource_memory_waves WHERE world_id<>?1)
-              OR EXISTS(SELECT 1 FROM care_queue WHERE world_id<>?1)
-              OR EXISTS(SELECT 1 FROM turn_no_inference_witness WHERE world_id<>?1)
-              OR EXISTS(SELECT 1 FROM memory_h1_reset_required WHERE world_id<>?1)
-              OR EXISTS(SELECT 1 FROM world_vigor WHERE world_id<>?1)",
+        let unresolved_history: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM simulation_turns t
+             WHERE NOT EXISTS(SELECT 1 FROM observation_turn_origins o WHERE o.turn_id=t.id))",
         )
-        .bind(id)
         .fetch_one(&mut *tx)
         .await
         .map_err(storage)?;
-        if other_world_state {
+        if unresolved_history {
             return Err(Error::InvariantViolation);
         }
 
         let unfinished: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM simulation_turns WHERE outcome IS NULL)
-              OR EXISTS(SELECT 1 FROM pending_commands WHERE status='Accepted')
-              OR EXISTS(SELECT 1 FROM memory_jobs WHERE status NOT IN ('Committed','Superseded'))
-              OR EXISTS(SELECT 1 FROM resource_memory_recovery_runs WHERE state='Active')
-              OR EXISTS(SELECT 1 FROM care_queue q WHERE NOT EXISTS(
+            "SELECT EXISTS(SELECT 1 FROM simulation_turns t JOIN observation_turn_origins o ON o.turn_id=t.id
+                  WHERE o.world_id=?1 AND t.outcome IS NULL)
+              OR EXISTS(SELECT 1 FROM pending_commands p LEFT JOIN management_target_scopes s ON s.target=p.target
+                  WHERE p.status='Accepted' AND (s.world_id=?1 OR s.world_id IS NULL))
+              OR EXISTS(SELECT 1 FROM memory_jobs j JOIN agents a ON a.id=j.agent_id
+                  WHERE a.world_id=?1 AND j.status NOT IN ('Committed','Superseded'))
+              OR EXISTS(SELECT 1 FROM resource_memory_recovery_runs r
+                  JOIN resource_memory_recovery_reviews v ON v.id=r.review_id
+                  WHERE v.world_id=?1 AND r.state='Active')
+              OR EXISTS(SELECT 1 FROM care_queue q WHERE q.world_id=?1 AND NOT EXISTS(
                   SELECT 1 FROM care_completions c WHERE c.command_id=q.command_id))",
         )
+        .bind(id)
         .fetch_one(&mut *tx)
         .await
         .map_err(storage)?;
@@ -102,7 +100,7 @@ impl Generation2Store {
                             WHERE v.execution_id=e.id AND v.account=a.account
                               AND v.usage_revision=u.revision))))
               OR EXISTS(SELECT 1 FROM world_token_periods WHERE world_id=?1 AND held<>0)
-              OR EXISTS(SELECT 1 FROM resident_energy WHERE held<>0)
+              OR EXISTS(SELECT 1 FROM resident_energy e JOIN resource_residents r ON r.agent_id=e.agent_id WHERE r.world_id=?1 AND e.held<>0)
               OR EXISTS(SELECT 1 FROM resource_clock WHERE singleton=1 AND review IS NOT NULL)",
         )
         .bind(id)

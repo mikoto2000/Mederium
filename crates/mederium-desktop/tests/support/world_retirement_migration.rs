@@ -1,4 +1,4 @@
-//! Remove v52 and dependent v53 objects before replaying migrations.
+//! Remove v52 and later dependent objects before older fixtures replay migrations.
 use sqlx::SqliteConnection;
 
 pub async fn rewind_world_retirement(db: &mut SqliteConnection) {

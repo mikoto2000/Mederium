@@ -8,10 +8,23 @@ use crate::{
 };
 use mederium_domain::Error;
 use std::path::Path;
+mod local_resident_transfer;
 mod management;
+#[cfg(test)]
+mod memory_position_tests;
+pub mod observation_coordinator;
+#[cfg(test)]
+mod observation_scope_tests;
 mod recovery;
 mod registration;
+mod resident_capture;
+mod resident_remembered;
+mod resident_transfer;
+#[cfg(test)]
+mod resident_transfer_tests;
 mod scene;
+#[cfg(test)]
+mod scoped_upgrade_tests;
 mod world_deletion;
 #[cfg(test)]
 mod world_deletion_tests;
@@ -246,7 +259,7 @@ impl Generation2Store {
     /// Native actor-only snapshot of the owner's normal Memory sources. This
     /// prepares finite work; it reserves nothing and never performs HTTP.
     pub(crate) async fn has_resource_memory_source(&self, agent: &str) -> Result<bool, Error> {
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_heads h JOIN memory_sources s ON s.id=h.summary_source_id WHERE h.agent_id=? AND length(s.text)>0) OR EXISTS(SELECT 1 FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.outcome IS NOT NULL AND t.number>COALESCE((SELECT compacted_through FROM memory_heads WHERE agent_id=?),0))").bind(agent).bind(agent).bind(agent).fetch_one(&self.resources.pool).await.map_err(storage)
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_heads h LEFT JOIN memory_sources s ON s.id=h.summary_source_id LEFT JOIN resident_remembered_transfers m ON m.agent_id=h.agent_id AND h.summary_source_id IS NULL WHERE h.agent_id=? AND length(COALESCE(s.text,json_extract(m.memory_snapshot,'$.canonical')))>0) OR EXISTS(SELECT 1 FROM resident_memory_turns r WHERE r.agent_id=? AND r.outcome IS NOT NULL AND r.position>COALESCE((SELECT compacted_through FROM memory_heads WHERE agent_id=?),0))").bind(agent).bind(agent).bind(agent).fetch_one(&self.resources.pool).await.map_err(storage)
     }
     pub async fn begin_resource_memory_job(
         &self,

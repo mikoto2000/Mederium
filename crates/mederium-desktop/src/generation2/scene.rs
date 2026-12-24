@@ -1,5 +1,6 @@
 //! Native frozen scene construction. Never receives a renderer scene/energy.
 use super::*;
+use mederium_domain::configuration::ObservationScope;
 use mederium_domain::resources::{
     activity::{Activity, ActivityKind},
     energy::{Energy, StaminaLevel},
@@ -29,7 +30,7 @@ pub(super) struct Publication {
     pub subject: Option<String>,
 }
 pub(super) struct NativeScene {
-    pub world_id: String,
+    pub scope: ObservationScope,
     pub scene: Scene,
     pub fingerprint: String,
     pub static_fingerprint: String,
@@ -49,30 +50,49 @@ pub(super) fn publication_text(p: &Publication) -> Result<String, Error> {
     }
 }
 pub(super) async fn load_in(tx: &mut Transaction<'_, Sqlite>) -> Result<NativeScene, Error> {
-    load_for_turn_in(tx, None).await
+    let definitions = sqlx::query_as(
+        "SELECT w.data,p.data FROM worlds w JOIN selected_observation_place p ON p.world_id=w.id WHERE w.singleton=1",
+    )
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?
+    .ok_or(Error::GateClosed)?;
+    load_definitions_in(tx, definitions, None).await
 }
 
-pub(super) async fn load_for_turn_in(
+pub(super) async fn load_scoped_in(
     tx: &mut Transaction<'_, Sqlite>,
+    scope: &ObservationScope,
+) -> Result<NativeScene, Error> {
+    load_scoped_for_turn_in(tx, scope, None).await
+}
+
+pub(super) async fn load_scoped_for_turn_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    scope: &ObservationScope,
     retry: Option<&str>,
 ) -> Result<NativeScene, Error> {
-    let world: WorldDto = serde_json::from_str(
-        &sqlx::query_scalar::<_, String>("SELECT data FROM worlds WHERE singleton=1")
-            .fetch_optional(&mut **tx)
-            .await
-            .map_err(storage)?
-            .ok_or(Error::GateClosed)?,
+    let definitions = sqlx::query_as(
+        "SELECT w.data,p.data FROM worlds w JOIN places p ON p.world_id=w.id
+         WHERE w.id=? AND p.id=? AND NOT EXISTS(SELECT 1 FROM retired_worlds r WHERE r.id=w.id)",
     )
-    .map_err(|_| Error::Storage)?;
-    let place: PlaceDto = serde_json::from_str(
-        &sqlx::query_scalar::<_, String>("SELECT data FROM places WHERE world_id=?")
-            .bind(&world.id)
-            .fetch_optional(&mut **tx)
-            .await
-            .map_err(storage)?
-            .ok_or(Error::GateClosed)?,
-    )
-    .map_err(|_| Error::Storage)?;
+    .bind(scope.world_id.as_str())
+    .bind(scope.place_id.as_str())
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?
+    .ok_or(Error::GateClosed)?;
+    load_definitions_in(tx, definitions, retry).await
+}
+
+async fn load_definitions_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    (world, place): (String, String),
+    retry: Option<&str>,
+) -> Result<NativeScene, Error> {
+    let world: WorldDto = serde_json::from_str(&world).map_err(|_| Error::Storage)?;
+    let place: PlaceDto = serde_json::from_str(&place).map_err(|_| Error::Storage)?;
+    let scope = ObservationScope::parse(&world.id, &place.id).map_err(|_| Error::Storage)?;
     let budget=sqlx::query("SELECT s.revision,s.current_period,s.mode,s.capacity,p.consumed,p.held FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id WHERE s.world_id=?").bind(&world.id).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
     let budget_revision: i64 = budget.get("revision");
     let mode: (String, i64) =
@@ -96,8 +116,9 @@ pub(super) async fn load_for_turn_in(
         "Lively" => Vigor::Lively,
         _ => return Err(Error::Storage),
     };
-    let publications:Vec<Publication>=sqlx::query("SELECT sequence,command_id,kind,text,subject_agent_id FROM publication_pending ORDER BY sequence").fetch_all(&mut **tx).await.map_err(storage)?.into_iter().map(|r|Publication{sequence:r.get(0),command:r.get(1),kind:r.get(2),text:r.get(3),subject:r.get(4)}).collect();
-    let rows=sqlx::query("SELECT a.data,m.revision AS membership_revision,s.stamina_level,e.capacity,e.raw,e.held,e.revision AS energy_revision,COALESCE(h.revision,0) AS memory_revision,c.text,k.kind FROM agents a JOIN memberships m ON m.agent_id=a.id AND m.present=1 JOIN resource_residents r ON r.agent_id=a.id AND r.world_id=a.world_id AND r.state='Assessed' JOIN resident_assessments s ON s.agent_id=a.id JOIN resident_energy e ON e.agent_id=a.id LEFT JOIN memory_heads h ON h.agent_id=a.id LEFT JOIN current_activities c ON c.agent_id=a.id LEFT JOIN current_activity_kinds k ON k.agent_id=a.id WHERE a.world_id=? ORDER BY a.id").bind(&world.id).fetch_all(&mut **tx).await.map_err(storage)?;
+    let publications:Vec<Publication>=sqlx::query("SELECT sequence,command_id,kind,text,subject_agent_id FROM publication_pending q JOIN publication_places p USING(sequence)
+       WHERE p.place_id=? ORDER BY sequence").bind(&place.id).fetch_all(&mut **tx).await.map_err(storage)?.into_iter().map(|r|Publication{sequence:r.get(0),command:r.get(1),kind:r.get(2),text:r.get(3),subject:r.get(4)}).collect();
+    let rows=sqlx::query("SELECT a.data,m.revision AS membership_revision,s.stamina_level,e.capacity,e.raw,e.held,e.revision AS energy_revision,COALESCE(h.revision,0) AS memory_revision,c.text,k.kind FROM agents a JOIN memberships m ON m.agent_id=a.id AND m.present=1 JOIN resident_placements l ON l.agent_id=a.id JOIN resource_residents r ON r.agent_id=a.id AND r.world_id=a.world_id AND r.state='Assessed' JOIN resident_assessments s ON s.agent_id=a.id JOIN resident_energy e ON e.agent_id=a.id LEFT JOIN memory_heads h ON h.agent_id=a.id LEFT JOIN current_activities c ON c.agent_id=a.id LEFT JOIN current_activity_kinds k ON k.agent_id=a.id WHERE a.world_id=? AND l.place_id=? ORDER BY a.id").bind(&world.id).bind(&place.id).fetch_all(&mut **tx).await.map_err(storage)?;
     if rows.is_empty() {
         return Err(Error::GateClosed);
     }
@@ -142,13 +163,8 @@ pub(super) async fn load_for_turn_in(
         }
         let memory_revision: i64 = r.get("memory_revision");
         let eligible = mode.0 != "Native"
-            || match retry {
-                Some(retry) => {
-                    crate::resource_binding::retry_scene_decision_eligible_in(tx, &agent.id, retry)
-                        .await?
-                }
-                None => crate::resource_binding::decision_eligible_in(tx, &agent.id).await?,
-            };
+            || crate::resource_binding::scene_decision_eligible_in(tx, &agent.id, &scope, retry)
+                .await?;
         agents.insert(agent.id.clone(), (agent.revision, memory_revision));
         static_agents.push(json!({"id":agent.id,"revision":agent.revision,"name":agent.name,"soulHash":hash(&agent.markdown)?,"profile":agent.model_profile_id,"membership":r.get::<i64,_>("membership_revision"),"memory":memory_revision,"activity":activity.as_ref().map(|a|(a.text(),a.kind().value())),"level":level.value(),"capacity":energy.capacity(),"eligible":eligible}));
         balances.push(json!({"id":agent.id,"raw":energy.raw(),"held":energy.held(),"revision":r.get::<i64,_>("energy_revision")}));
@@ -181,13 +197,16 @@ pub(super) async fn load_for_turn_in(
     .fetch_all(&mut **tx)
     .await
     .map_err(storage)?;
-    let static_value: Value = json!({"world":world,"place":place,"agents":static_agents,"connections":connections,"profiles":profiles,"tokenContracts":token_contracts,"routes":routes,"credentials":credentials,"mode":mode,"vigor":vigor,"budgetRevision":budget_revision});
+    let generation: i64 = sqlx::query_scalar(
+        "SELECT COALESCE((SELECT run_generation FROM observation_runtime_details WHERE place_id=?),0)",
+    ).bind(&place.id).fetch_one(&mut **tx).await.map_err(storage)?;
+    let static_value: Value = json!({"runGeneration":generation,"world":world,"place":place,"agents":static_agents,"connections":connections,"profiles":profiles,"tokenContracts":token_contracts,"routes":routes,"credentials":credentials,"mode":mode,"vigor":vigor,"budgetRevision":budget_revision});
     let static_fingerprint = hash(&static_value)?;
     let fingerprint = hash(
         &json!({"static":static_fingerprint,"balances":balances,"publications":publications,"budget":{"period":budget.get::<String,_>("current_period"),"mode":budget.get::<String,_>("mode"),"capacity":budget.get::<Option<i64>,_>("capacity"),"consumed":budget.get::<i64,_>("consumed"),"held":budget.get::<i64,_>("held")}}),
     )?;
     Ok(NativeScene {
-        world_id: world.id,
+        scope,
         scene: Scene {
             world: world.markdown,
             place: place.markdown,

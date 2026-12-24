@@ -172,9 +172,12 @@ impl SqliteStore {
                     )
                     .await?
                     .pop(),
-                    place: read_rows::<PlaceDto>(&mut tx, "SELECT data FROM places")
-                        .await?
-                        .pop(),
+                    place: read_rows::<PlaceDto>(
+                        &mut tx,
+                        "SELECT data FROM selected_observation_place",
+                    )
+                    .await?
+                    .pop(),
                     agents: read_rows(&mut tx, "SELECT data FROM agents ORDER BY id").await?,
                     connections: read_rows(&mut tx, "SELECT data FROM connections ORDER BY id")
                         .await?,
@@ -479,7 +482,7 @@ pub(crate) async fn write_catalog_record(
     }
     let result=if revision==0 {
         match table {
-            Table::World=>sqlx::query("INSERT INTO worlds(id,revision,singleton,data) VALUES(?,?,1,?)").bind(&id).bind(next).bind(&data).execute(&mut **tx).await,
+            Table::World=>sqlx::query("INSERT INTO worlds(id,revision,singleton,data) VALUES(?,?,(SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM worlds WHERE singleton=1)),?)").bind(&id).bind(next).bind(&data).execute(&mut **tx).await,
             Table::Place=>sqlx::query("INSERT INTO places VALUES(?,?,?,?)").bind(&id).bind(next).bind(world).bind(&data).execute(&mut **tx).await,
             Table::Agent=>sqlx::query("INSERT INTO agents VALUES(?,?,?,?,?)").bind(&id).bind(next).bind(world).bind(profile).bind(&data).execute(&mut **tx).await,
             Table::Connection=>sqlx::query("INSERT INTO connections VALUES(?,?,?)").bind(&id).bind(next).bind(&data).execute(&mut **tx).await,

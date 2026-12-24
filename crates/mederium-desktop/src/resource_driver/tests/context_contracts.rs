@@ -239,3 +239,58 @@ async fn isolated_connection_keeps_the_preparation_and_recovery_snapshot_availab
                 && row["responseCheckProfileId"] == catalog.profiles[0].id
         }));
 }
+
+#[tokio::test]
+async fn scene_switch_fences_old_registration_but_leaves_the_new_scene_writable() {
+    let driver = fixture().await;
+    driver.control(ResourceControl::Stop, false).await.unwrap();
+    let snapshot = driver.store.catalog().await.unwrap();
+    let old = driver.operation_context();
+    let original_place = snapshot.place.unwrap();
+    let new_place = crate::catalog::PlaceDto {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: "別の場".into(),
+        revision: 0,
+        ..original_place
+    };
+    driver.store.save_place(new_place.clone()).await.unwrap();
+    let world = snapshot.world.unwrap();
+    let destination = crate::resident_transfer::DestinationGuard {
+        world_id: world.id,
+        world_revision: world.revision,
+        place_id: new_place.id,
+        place_revision: 1,
+    };
+    driver
+        .select_observation_scope(&destination, &old)
+        .await
+        .unwrap();
+    let mut agent = snapshot.agents[0].clone();
+    agent.id = uuid::Uuid::new_v4().to_string();
+    agent.revision = 0;
+    let command = uuid::Uuid::new_v4().to_string();
+    let request = |operation_context| crate::resource_driver::RegistrationRequest {
+        command_id: command.clone(),
+        value: agent.clone(),
+        assess_when_ready: false,
+        assess_memory_traits: false,
+        confirmation: None,
+        operation_context,
+    };
+    assert!(matches!(
+        driver.register_resident_scoped(request(old), false).await,
+        Err(Error::GateClosed)
+    ));
+    let current = driver.operation_context();
+    driver
+        .register_resident_scoped(request(current), false)
+        .await
+        .unwrap();
+    let placement: String =
+        sqlx::query_scalar("SELECT place_id FROM resident_placements WHERE agent_id=?")
+            .bind(&agent.id)
+            .fetch_one(&driver.store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(placement, destination.place_id);
+}

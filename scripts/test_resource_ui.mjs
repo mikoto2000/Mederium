@@ -51,6 +51,8 @@ try {
   for (const [width, height, scene] of [
     [390, 760, "navigation"],
     [1182, 832, "navigation"],
+    [1182, 832, "multi-scope"],
+    [500, 650, "multi-scope"],
     [1182, 832, "observe"],
     [500, 650, "observe"],
     [1182, 832, "dormant"],

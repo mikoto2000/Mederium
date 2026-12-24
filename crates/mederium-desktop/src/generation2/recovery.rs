@@ -11,20 +11,48 @@ impl Generation2Store {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let interrupted = sqlx::query(
+        sqlx::query(
+            "INSERT INTO observation_runtime_details(place_id,run_generation,stop_reason,recovery_turn_id)
+             SELECT o.place_id,0,'TurnInterrupted',t.id
+             FROM observation_turn_origins o JOIN simulation_turns t ON t.id=o.turn_id
+             WHERE t.outcome IS NULL AND NOT EXISTS(
+                 SELECT 1 FROM observation_turn_origins n JOIN simulation_turns u ON u.id=n.turn_id
+                 WHERE n.place_id=o.place_id AND u.outcome IS NULL AND u.number>t.number
+             )
+             ON CONFLICT(place_id) DO UPDATE SET stop_reason=excluded.stop_reason,
+                 recovery_turn_id=excluded.recovery_turn_id",
+        ).execute(&mut *tx).await.map_err(storage)?;
+        sqlx::query(
+            "UPDATE place_checkpoints SET lifecycle='Paused',run_intent=0,opened_once=1
+             WHERE run_intent=1 OR lifecycle NOT IN ('Stopped','Paused') OR EXISTS(
+                 SELECT 1 FROM simulation_turns t JOIN observation_turn_origins o ON o.turn_id=t.id
+                 WHERE t.outcome IS NULL AND o.place_id=place_checkpoints.place_id)",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(storage)?;
+        let selected_interrupted: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM simulation_turns t
+             LEFT JOIN observation_turn_origins o ON o.turn_id=t.id
+             WHERE t.outcome IS NULL AND (o.turn_id IS NULL OR
+                 o.place_id=(SELECT id FROM selected_observation_place)))",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        sqlx::query(
             "UPDATE simulation_turns SET outcome='interrupted',
              terminal_result=json_object('outcome','interrupted','reason','restart')
              WHERE outcome IS NULL",
         )
         .execute(&mut *tx)
         .await
-        .map_err(storage)?
-        .rows_affected();
+        .map_err(storage)?;
         let changed = sqlx::query(
             "UPDATE checkpoint SET lifecycle=CASE WHEN ? AND lifecycle='Stopped' AND run_intent=0
              THEN 'Stopped' ELSE 'Paused' END,run_intent=0,opened_once=1 WHERE singleton=1",
         )
-        .bind(startup == StartupLifecycle::Product && interrupted == 0)
+        .bind(startup == StartupLifecycle::Product && !selected_interrupted)
         .execute(&mut *tx)
         .await
         .map_err(storage)?

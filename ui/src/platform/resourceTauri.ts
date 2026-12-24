@@ -11,6 +11,9 @@ import type {
   ComparisonEvaluationRun,
   Snapshot,
   ObservationPage,
+  ObservationDestination,
+  LocalTransferKind,
+  LocalTransferSource,
   TargetVersion,
   ResourceChange,
   World,
@@ -119,7 +122,7 @@ export class TauriResourceAdapter implements ResourceApplicationService {
 
   onObservationOpened(open: () => void) {
     let disposed = false;
-    const subscription = listen("observation-stop-opened", () => {
+    const subscription = listen<void>("observation-stop-opened", () => {
       if (!disposed) open();
     });
     void subscription.catch(() => {});
@@ -213,6 +216,41 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       value,
       operationContext: this.context(),
     });
+  }
+  transferLocalResident(
+    operationId: string,
+    source: LocalTransferSource,
+    destination: ObservationDestination,
+    kind: LocalTransferKind,
+    operationContext: Snapshot["operationContext"],
+  ) {
+    return this.call<{ residentId: string; sourceRetired: boolean }>(
+      "transfer_local_resident",
+      {
+        operationId,
+        source,
+        destination,
+        kind,
+        operationContext,
+      },
+    );
+  }
+  createObservationWorld(world: World, place: Place) {
+    return this.call<void>("create_observation_world", {
+      world,
+      place,
+      operationContext: this.context(),
+    });
+  }
+  async selectObservationScope(destination: ObservationDestination) {
+    const operationContext = this.context();
+    this.contextVersion++;
+    await this.call<void>("select_observation_scope", {
+      destination,
+      operationContext,
+    });
+    this.operationContext = null;
+    this.currentWorldId = null;
   }
   saveWorld(value: World) {
     return this.change(

@@ -237,9 +237,11 @@ where
     if !signal.is_current() || !current(flight, &cancel) {
         return Err(Error::GateClosed);
     }
-    let prep = store
-        .prepare_turn(&uuid::Uuid::new_v4().to_string())
-        .await?;
+    let turn_id = uuid::Uuid::new_v4().to_string();
+    let prep = match flight.observation_scope() {
+        Some(scope) => store.prepare_turn_for(&turn_id, scope).await?,
+        None => store.prepare_turn(&turn_id).await?,
+    };
     let drafts = store.prepare_decision_drafts(&prep, signal.clone()).await?;
     let mut prepared = Vec::new();
     let mut decisions = Vec::new();

@@ -15,6 +15,8 @@ import { ResourceGauge } from "./ResourceObserver.js";
 import { ResourceConnections } from "./ResourceConnections.js";
 import { ResourceRecovery } from "./ResourceRecovery.js";
 import { ResourceUsage } from "./ResourceUsage.js";
+import { ObservationCreation } from "./ObservationCreation.js";
+import { ResidentTransferControl } from "./ResidentTransferControl.js";
 import {
   ResourceResidentEditor,
   ResourceSampleEditor,
@@ -187,6 +189,19 @@ export function ResourceManagement({
             </>
           )}
           {!world && preparation}
+          {world && !guideTarget && snapshot.observationWorlds && (
+            <ObservationCreation
+              world={world}
+              service={service}
+              command={command}
+              disabled={
+                busy ||
+                snapshot.busy ||
+                snapshot.runIntent ||
+                !["Stopped", "Paused"].includes(snapshot.lifecycle)
+              }
+            />
+          )}
           {snapshot.legacyDataPresent && (
             <p className="notice">
               以前の保存データはそのまま残しています。この画面では新しい保存領域の箱庭を使います。
@@ -589,9 +604,16 @@ export function ResourceManagement({
                     </dd>
                     <dt>場への参加</dt>
                     <dd>
-                      {present
-                        ? `${catalog.place?.name ?? "場"}に参加中`
-                        : "招待待ち"}
+                      {resident?.placeId &&
+                      resident.placeId !== catalog.place?.id
+                        ? (snapshot.observationWorlds
+                            ?.find((item) => item.id === agent.worldId)
+                            ?.places.find(
+                              (item) => item.id === resident.placeId,
+                            )?.name ?? "別の場")
+                        : present
+                          ? `${catalog.place?.name ?? "場"}に参加中`
+                          : "招待待ち"}
                     </dd>
                   </dl>
                   <p>{profile?.modelId ?? "モデル未選択"}</p>
@@ -618,7 +640,11 @@ export function ResourceManagement({
                     </ActionDialog>
                   ) : (
                     <button
-                      disabled={busy}
+                      disabled={
+                        busy ||
+                        (resident?.placeId != null &&
+                          resident.placeId !== catalog.place?.id)
+                      }
                       onClick={() =>
                         void command(
                           () => service.setMember(agent.id, !present),
@@ -631,6 +657,14 @@ export function ResourceManagement({
                       {present ? "場から退出" : "場に招く"}
                     </button>
                   )}
+                  <ResidentTransferControl
+                    agent={agent}
+                    resident={resident}
+                    snapshot={snapshot}
+                    service={service}
+                    busy={busy}
+                    command={command}
+                  />
                   <ActionDialog
                     title={`${agent.name}の設定`}
                     guideTarget={`resident:${agent.id}`}

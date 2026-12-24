@@ -64,13 +64,21 @@ impl TryFrom<WireAxis> for Axis {
     type Error = Error;
 
     fn try_from(axis: WireAxis) -> Result<Self, Error> {
-        if axis.basis != Basis::Supported && axis.level != 3 {
-            return Err(Error::InvalidInput);
-        }
-        Ok(Self {
+        let axis = Self {
             level: MemoryLevel::try_from(axis.level)?,
             basis: axis.basis,
-        })
+        };
+        axis.validate()?;
+        Ok(axis)
+    }
+}
+
+impl Axis {
+    pub(crate) fn validate(&self) -> Result<(), Error> {
+        if self.basis != Basis::Supported && self.level.get() != 3 {
+            return Err(Error::InvalidInput);
+        }
+        Ok(())
     }
 }
 

@@ -410,8 +410,15 @@ fn display(projection: Option<&TrayProjection>) -> Display {
     let detail = projection
         .turn
         .map_or(status.clone(), |turn| format!("{status}\nターン {turn}"));
+    let name = projection
+        .world_name
+        .as_ref()
+        .map(|world| match &projection.place_name {
+            Some(place) => format!("{world} / {place}"),
+            None => world.clone(),
+        });
     Display {
-        tooltip: tooltip(projection.world_name.as_deref(), &detail),
+        tooltip: tooltip(name.as_deref(), &detail),
         mark,
         pause_enabled: projection.pause.is_some(),
         closing: projection.status == TrayStatus::Closing,

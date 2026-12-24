@@ -283,6 +283,76 @@
           }),
         };
       }
+      const worldB = { ...world, id: "world-b", name: "世界B" };
+      const placeB = {
+        ...catalog.place,
+        id: "place-b",
+        worldId: worldB.id,
+        name: "Bの場",
+      };
+      const secondPlace = {
+        ...catalog.place,
+        id: "second-place",
+        name: "別の庭",
+      };
+      const destinations = new Map();
+      if (scene === "multi-scope") {
+        snapshot.lifecycle = "Stopped";
+        snapshot.timelineHasOlder = true;
+        snapshot.residents[0].placeId = catalog.place.id;
+        snapshot.timeline = [
+          { ...snapshot.timeline[2], text: "Aの場にだけ表示する発話" },
+        ];
+        snapshot.observationWorlds = [
+          {
+            ...world,
+            selectedPlaceId: catalog.place.id,
+            places: [catalog.place, secondPlace],
+          },
+          { ...worldB, selectedPlaceId: placeB.id, places: [placeB] },
+        ];
+        for (const [
+          activeWorld,
+          place,
+          residents,
+          members,
+          agents,
+          timeline,
+        ] of [
+          [
+            world,
+            catalog.place,
+            snapshot.residents,
+            snapshot.memberships,
+            catalog.agents,
+            snapshot.timeline,
+          ],
+          [world, secondPlace, snapshot.residents, [], catalog.agents, []],
+          [
+            worldB,
+            placeB,
+            [],
+            [],
+            [],
+            [
+              {
+                ...snapshot.timeline[0],
+                sequence: 400,
+                text: "Bの場にだけ表示する発話",
+              },
+            ],
+          ],
+        ]) {
+          destinations.set(place.id, {
+            activeWorld,
+            place,
+            residents,
+            members,
+            agents,
+            timeline,
+          });
+        }
+      }
       if (scene === "navigation") {
         catalog.connections.push({
           id: selectedProfile.connectionId,
@@ -428,6 +498,28 @@
             usageRevision: 1,
           })),
         ];
+      if (scene === "accounting-owners") {
+        catalog.world = { ...catalog.world, id: "owner-b", name: "所有世界B" };
+        catalog.place = { ...catalog.place, worldId: "owner-b" };
+        snapshot.lifecycle = "Stopped";
+        snapshot.runIntent = false;
+        snapshot.accountingExecutions = ["A", "B"].flatMap((name) =>
+          ["Unknown", "PendingSettlement"].map((status) => ({
+            executionId: `${name}-${status}`,
+            worldId: `owner-${name.toLowerCase()}`,
+            worldName: `所有世界${name}`,
+            connectionName: "共通の接続",
+            modelId: "same-model",
+            modelName: "共通のモデル",
+            scope: "World",
+            status,
+            input: status === "Unknown" ? null : "10",
+            output: status === "Unknown" ? null : "5",
+            total: status === "Unknown" ? null : "15",
+            usageRevision: 1,
+          })),
+        );
+      }
       if (scene === "dormant") {
         Object.assign(tokens, {
           limit: "1000",
@@ -701,6 +793,27 @@
           await gardenActionGates.get(command).pending;
         if (command === "observation_history") {
           observationPageRequests.push(args);
+          if (scene === "multi-scope") {
+            if (
+              args.worldId !== catalog.world.id ||
+              args.placeId !== catalog.place.id
+            )
+              throw "Conflict";
+            await new Promise((resolve) => {
+              releaseObservationPage = resolve;
+            });
+            return {
+              events: [
+                {
+                  ...destinations.get(catalog.place.id).timeline[0],
+                  sequence: 1,
+                  sequenceKey: "1",
+                  text: "Aから遅れて返った以前の発話",
+                },
+              ],
+              hasOlder: false,
+            };
+          }
           if (
             args.worldId !== catalog.world.id ||
             args.placeId !== catalog.place.id
@@ -848,6 +961,53 @@
           }
           if (command !== "simulation_control" || args.action !== "Stop")
             throw new Error("Unexpected discovery command");
+        }
+        if (scene === "multi-scope") {
+          if (args.operationContext?.epoch !== snapshot.operationContext.epoch)
+            throw "GateClosed";
+          const target = destinations.get(args.destination?.placeId);
+          if (!target || target.activeWorld.id !== args.destination.worldId)
+            throw "Conflict";
+          if (command === "select_observation_scope") {
+            snapshot.catalog = {
+              ...catalog,
+              world: target.activeWorld,
+              place: target.place,
+              agents: target.agents,
+            };
+            snapshot.editingCatalog = snapshot.catalog;
+            snapshot.residents = target.residents;
+            snapshot.memberships = target.members;
+            snapshot.editingMemberships = target.members;
+            snapshot.timeline = target.timeline;
+            snapshot.timelineHasOlder = target.place.id === catalog.place.id;
+            snapshot.operationContext.epoch = String(
+              Number(snapshot.operationContext.epoch) + 1,
+            );
+            return;
+          }
+          if (
+            command === "transfer_local_resident" &&
+            args.kind === "Copy" &&
+            args.source.residentId === agentId
+          ) {
+            const id = "copied-resident";
+            target.agents.push({
+              ...agent,
+              id,
+              worldId: target.activeWorld.id,
+              modelProfileId: null,
+            });
+            target.residents.push({
+              ...snapshot.residents[0],
+              id,
+              placeId: target.place.id,
+              activity: null,
+            });
+            target.members.push({ agentId: id, present: false, revision: 1 });
+            return { residentId: id, sourceRetired: false };
+          }
+          throw new Error("Unexpected multi-scope command");
         }
         if (scene === "selected-evaluation") {
           if (command === "selected_evaluation_status") return selectedRun;
@@ -1347,6 +1507,30 @@
           agent.revision++;
           return;
         }
+        if (scene === "accounting-owners") {
+          if (command === "review_usage") {
+            const { executionId, value } = args;
+            return {
+              reviewId: executionId,
+              executionId,
+              total: String(Number(value.input) + Number(value.output)),
+              input: value.input,
+              output: value.output,
+              inputSource: "Reported",
+              outputSource: "Reported",
+              source: "ProviderStatement",
+            };
+          }
+          if (command === "approve_usage" || command === "repair_known_usage") {
+            const execution = snapshot.accountingExecutions.find(
+              ({ executionId }) =>
+                executionId === (args.executionId ?? args.reviewId),
+            );
+            if (!execution) throw "Conflict";
+            execution.status = "Known";
+            return;
+          }
+        }
         if (command === "repair_known_usage") {
           snapshot.accountingExecutions[0].status = "Known";
           snapshot.accountingExecutions[0].held = "0";
@@ -1551,6 +1735,7 @@
         }
         throw new Error("Unexpected fixture command");
       };
+      if (scene === "accounting-owners") window.accountingOwnerCalls = calls;
       const service = new TauriResourceAdapter(nativeCall);
       let openObservationStop;
       service.onObservationOpened = (open) => {
@@ -1657,11 +1842,85 @@
             .join("|") === "観察|箱庭|住人|利用量|設定",
           "the five destinations are reachable in the agreed order",
         );
-        if (
+        if (scene === "multi-scope") {
+          const control = (label) =>
+            document.querySelector(`select[aria-label="${label}"]`);
+          const change = (select, value) => {
+            select.value = value;
+            select.dispatchEvent(new Event("change", { bubbles: true }));
+          };
+          const text = (value) =>
+            document.getElementById("root").textContent.includes(value);
+          await wait(() => text("Aの場にだけ表示する発話"));
+          button("以前の会話を表示").click();
+          await wait(() => !!releaseObservationPage);
+          check(
+            observationPageRequests.at(-1)?.placeId === catalog.place.id,
+            "the pending history request carries the source place ID",
+          );
+          change(control("場を選択"), secondPlace.id);
+          await wait(
+            () =>
+              control("場を選択").value === secondPlace.id &&
+              !text("Aの場にだけ表示する発話"),
+          );
+          await wait(() => !control("場を選択").disabled);
+          change(control("場を選択"), catalog.place.id);
+          await wait(() => text("Aの場にだけ表示する発話"));
+          await visit("住人");
+          await wait(
+            () => !!button("移動・複製") && !button("移動・複製").disabled,
+          );
+          button("移動・複製").click();
+          const transfer = document.querySelector("dialog[open] form");
+          change(transfer.querySelector("select"), "Copy");
+          await wait(() =>
+            transfer
+              .querySelectorAll("select")[1]
+              .querySelector('option[value="place-b"]'),
+          );
+          change(transfer.querySelectorAll("select")[1], placeB.id);
+          await wait(() => !button("記憶付きで複製を確定").disabled);
+          button("記憶付きで複製を確定").click();
+          await wait(() => !document.querySelector("dialog[open]"));
+          check(text("庭に参加中"), "copy retains original membership");
+          check(
+            commandCount("transfer_local_resident") === 1,
+            "only one copy request is issued",
+          );
+          check(
+            calls.find(({ command }) => command === "transfer_local_resident")
+              ?.args.destination.placeId === placeB.id,
+            "copy carries the confirmed place ID",
+          );
+          await wait(() => !control("世界を選択").disabled);
+          change(control("世界を選択"), worldB.id);
+          await wait(
+            () => control("世界を選択").value === worldB.id && text("招待待ち"),
+          );
+          await visit("観察");
+          await wait(() => text("Bの場にだけ表示する発話"));
+          releaseObservationPage();
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          check(
+            !text("Aから遅れて返った以前の発話") &&
+              text("Bの場にだけ表示する発話"),
+            "a late page for A cannot populate B's history",
+          );
+          check(
+            document.documentElement.scrollWidth <= innerWidth + 2,
+            "scope controls fit without page overflow",
+          );
+          check(
+            !text("Aの場にだけ表示する発話"),
+            "the old world's history does not follow the selection",
+          );
+        } else if (
           [
             "local-evaluation",
             "selected-evaluation",
             "observation-paging",
+            "accounting-owners",
           ].includes(scene)
         ) {
           // Playwright operates this fixture after the first render.
@@ -2093,6 +2352,29 @@
             commandCount("simulation_control") === controlsBeforeOpening,
             "opening a stop notification navigates to observation without starting",
           );
+          snapshot.observationGeneration = "2";
+          snapshot.observationOpenRequest = "3";
+          snapshot.observationOpenTarget = {
+            worldId: "another-world",
+            placeId: catalog.place.id,
+            runGeneration: "2",
+          };
+          openObservationStop();
+          await wait(
+            () => button("箱庭")?.getAttribute("aria-current") === "page",
+          );
+          check(
+            !stopCause(),
+            "a notification for another world does not open current observation",
+          );
+          snapshot.observationOpenRequest = "4";
+          snapshot.observationOpenTarget = {
+            worldId: catalog.world.id,
+            placeId: catalog.place.id,
+            runGeneration: "2",
+          };
+          openObservationStop();
+          await wait(stopCause);
           snapshot.lastError = "BudgetInsufficient";
           document.dispatchEvent(new Event("visibilitychange"));
           await wait(() =>

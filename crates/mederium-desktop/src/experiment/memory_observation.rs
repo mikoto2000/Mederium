@@ -33,8 +33,8 @@ pub(super) async fn measure(
     }
     let summary = summary.unwrap_or_default();
     let (total, retained, normal): (i64,i64,i64) = sqlx::query_as(
-        "SELECT count(*), count(CASE WHEN t.number>? THEN 1 END),count(CASE WHEN t.outcome IN ('spoken','silent') THEN 1 END) FROM experienced_turns x
-         JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.outcome IS NOT NULL"
+        "SELECT count(*), count(CASE WHEN r.position>? THEN 1 END),count(CASE WHEN r.outcome IN ('spoken','silent') THEN 1 END)
+         FROM resident_memory_turns r WHERE r.agent_id=? AND r.outcome IS NOT NULL"
     ).bind(through).bind(agent).fetch_one(&mut **tx).await.map_err(|_| Error::Storage)?;
     let (committed, interrupted): (i64,i64) = sqlx::query_as(
         "SELECT count(CASE WHEN status='Committed' THEN 1 END),
@@ -54,12 +54,11 @@ pub(super) async fn measure(
         (0_i64, None, 0_usize, 0_usize, 0_usize);
     loop {
         let rows: Vec<(i64,i64,String,String,String)> = sqlx::query_as(
-            "SELECT e.sequence,t.number,e.visibility,e.kind,e.payload FROM agent_experiences x
-             JOIN simulation_events e ON e.id=x.event_id JOIN simulation_turns t ON t.id=e.turn_id
-             JOIN experienced_turns v ON v.turn_id=t.id AND v.agent_id=x.agent_id
-             WHERE x.agent_id=? AND e.sequence>? AND t.number>? AND t.outcome IS NOT NULL
+            "SELECT e.sequence,e.position,e.visibility,e.kind,e.payload FROM resident_memory_events e
+             JOIN experienced_turns v ON v.turn_id=e.turn_id AND v.agent_id=e.agent_id
+             WHERE e.agent_id=? AND e.sequence>? AND e.position>? AND e.outcome IS NOT NULL
              AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged'))
-             OR (e.visibility='Self' AND e.subject_agent_id=x.agent_id AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied')))
+             OR (e.visibility='Self' AND e.subject_agent_id=e.agent_id AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied')))
              ORDER BY e.sequence LIMIT 128"
         ).bind(agent).bind(cursor).bind(through).fetch_all(&mut **tx).await.map_err(|_| Error::Storage)?;
         if rows.is_empty() {

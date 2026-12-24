@@ -9,6 +9,10 @@ use std::{
 };
 
 pub trait DispatchPermit: Send + Sync {
+    fn observation_scope(&self) -> Option<&mederium_domain::configuration::ObservationScope> {
+        None
+    }
+
     fn is_current(&self) -> bool;
     fn register_waker(&self, waker: &Waker);
     fn clear_waker(&self) {}

@@ -15,6 +15,12 @@ pub(crate) type StopNotificationSink =
 )]
 pub(crate) struct ObservationStopNotice {
     world_name: Option<String>,
+    place_name: Option<String>,
+    #[cfg_attr(
+        not(any(test, all(feature = "app-shell", not(feature = "diagnostic-dev")))),
+        allow(dead_code)
+    )]
+    target: Option<ObservationStopTarget>,
     reason: Option<Error>,
 }
 
@@ -25,6 +31,11 @@ pub(crate) struct ObservationStopNotice {
 impl ObservationStopNotice {
     #[cfg(all(feature = "app-shell", not(feature = "diagnostic-dev")))]
     pub(crate) const TITLE: &str = "Mederium — 観察が停止しました";
+
+    #[cfg(any(test, all(feature = "app-shell", not(feature = "diagnostic-dev"))))]
+    pub(crate) fn target(&self) -> Option<&ObservationStopTarget> {
+        self.target.as_ref()
+    }
 
     pub(crate) fn reason_label(reason: Option<Error>) -> &'static str {
         match reason {
@@ -66,8 +77,22 @@ impl ObservationStopNotice {
             .map(|name| name.chars().filter(|c| !c.is_control()).collect::<String>())
             .filter(|name| !name.trim().is_empty())
             .map_or_else(String::new, |name| format!("世界『{name}』："));
-        format!("{prefix}{reason}アプリで停止理由を確認してください。")
+        let place = self
+            .place_name
+            .as_ref()
+            .map(|name| name.chars().filter(|c| !c.is_control()).collect::<String>())
+            .filter(|name| !name.trim().is_empty())
+            .map_or_else(String::new, |name| format!("場『{name}』："));
+        format!("{prefix}{place}{reason}アプリで停止理由を確認してください。")
     }
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct ObservationStopTarget {
+    world_id: String,
+    place_id: String,
+    run_generation: String,
 }
 
 /// An owned notification is delivered only after its operation releases the
@@ -137,6 +162,14 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                     };
                     effect.notice = Some(ObservationStopNotice {
                         world_name: state.observation_world_name.clone(),
+                        place_name: state.observation_place_name.clone(),
+                        target: state.observation_scope.as_ref().map(|scope| {
+                            ObservationStopTarget {
+                                world_id: scope.world_id.as_str().into(),
+                                place_id: scope.place_id.as_str().into(),
+                                run_generation: state.observation_generation.to_string(),
+                            }
+                        }),
                         reason,
                     });
                 }

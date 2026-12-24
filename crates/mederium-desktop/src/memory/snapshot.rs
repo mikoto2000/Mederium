@@ -11,7 +11,10 @@ pub(super) async fn head_in(
     tx: &mut Transaction<'_, Sqlite>,
     agent: &str,
 ) -> Result<MemoryHead, Error> {
-    let row: Option<(i64, i64, Option<String>)> = sqlx::query_as("SELECT h.revision,h.compacted_through,s.text FROM memory_heads h LEFT JOIN memory_sources s ON s.id=h.summary_source_id WHERE h.agent_id=?")
+    let row: Option<(i64, i64, Option<String>)> = sqlx::query_as("SELECT h.revision,h.compacted_through,COALESCE(s.text,json_extract(m.memory_snapshot,'$.canonical'))
+         FROM memory_heads h LEFT JOIN memory_sources s ON s.id=h.summary_source_id
+         LEFT JOIN resident_remembered_transfers m ON m.agent_id=h.agent_id AND h.summary_source_id IS NULL
+         WHERE h.agent_id=?")
         .bind(agent).fetch_optional(&mut **tx).await.map_err(storage)?;
     Ok(match row {
         Some((revision, compacted_through, summary)) => MemoryHead {
@@ -46,7 +49,9 @@ pub(super) async fn load_job_in(
         // The immutable snapshot binds the projected H1 candidates, the exact
         // observed prefix and every original source, including provenance.
         let turns: Vec<(String, i64)> = sqlx::query_as(
-            "SELECT turn_id,turn_number FROM memory_job_turns WHERE job_id=? ORDER BY turn_number",
+            "SELECT turn_id,turn_number FROM memory_job_turns WHERE job_id=?1
+             UNION ALL SELECT turn_id,turn_number FROM memory_transferred_job_turns WHERE job_id=?1
+             ORDER BY turn_number",
         )
         .bind(id)
         .fetch_all(&mut **tx)
@@ -159,6 +164,20 @@ pub(crate) async fn measure_turn_in(
     agent: &str,
     turn: &str,
 ) -> Result<MemoryUnits, Error> {
+    if turn.starts_with("portable:") {
+        let bytes: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(sum(length(CAST(projected AS BLOB))),0)
+             FROM resident_memory_events WHERE agent_id=? AND turn_id=?",
+        )
+        .bind(agent)
+        .bind(turn)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)?;
+        return Ok(MemoryUnits::from_bytes(
+            u64::try_from(bytes).map_err(|_| Error::Storage)?,
+        ));
+    }
     let cached: Option<i64> = sqlx::query_scalar(
         "SELECT units FROM memory_turn_capacity WHERE agent_id=? AND turn_id=? AND meter=?",
     )
@@ -293,7 +312,7 @@ impl SqliteStore {
         Ok(result)
     }
     pub async fn memory_statuses(&self) -> Result<Vec<MemoryStatus>, Error> {
-        let rows = sqlx::query("SELECT a.id,COALESCE(h.revision,0),COALESCE(h.compacted_through,0),j.id,COALESCE(j.status,'Ready'),COALESCE(j.started_steps,0),j.failure,(SELECT count(*) FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=a.id AND t.number>COALESCE(h.compacted_through,0) AND t.outcome IS NOT NULL) FROM agents a LEFT JOIN memory_heads h ON h.agent_id=a.id LEFT JOIN memory_jobs j ON j.agent_id=a.id AND j.status NOT IN ('Committed','Superseded') ORDER BY a.id")
+        let rows = sqlx::query("SELECT a.id,COALESCE(h.revision,0),COALESCE(h.compacted_through,0),j.id,COALESCE(j.status,'Ready'),COALESCE(j.started_steps,0),j.failure,(SELECT count(*) FROM resident_memory_turns r WHERE r.agent_id=a.id AND r.position>COALESCE(h.compacted_through,0) AND r.outcome IS NOT NULL) FROM agents a LEFT JOIN memory_heads h ON h.agent_id=a.id LEFT JOIN memory_jobs j ON j.agent_id=a.id AND j.status NOT IN ('Committed','Superseded') ORDER BY a.id")
             .fetch_all(&self.pool).await.map_err(storage)?;
         Ok(rows
             .into_iter()
@@ -357,8 +376,8 @@ pub(super) async fn capture_job_in(
         .await
         .map_err(storage)?;
     let world: WorldDto = serde_json::from_str(&world_json).map_err(|_| Error::Storage)?;
-    let place_json: String = sqlx::query_scalar("SELECT data FROM places WHERE world_id=?")
-        .bind(&owner.world_id)
+    let place_json: String = sqlx::query_scalar("SELECT p.data FROM places p JOIN resident_placements r ON r.place_id=p.id WHERE r.agent_id=?")
+        .bind(agent)
         .fetch_one(&mut **tx)
         .await
         .map_err(storage)?;
@@ -369,9 +388,9 @@ pub(super) async fn capture_job_in(
     } else {
         Vec::new()
     };
-    let turn_count:i64=sqlx::query_scalar("SELECT count(*) FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.number>? AND t.outcome IS NOT NULL").bind(agent).bind(head.compacted_through).fetch_one(&mut **tx).await.map_err(storage)?;
+    let turn_count:i64=sqlx::query_scalar("SELECT count(*) FROM resident_memory_turns r WHERE r.agent_id=? AND r.position>? AND r.outcome IS NOT NULL").bind(agent).bind(head.compacted_through).fetch_one(&mut **tx).await.map_err(storage)?;
     check_resource_size(turn_count, 0)?;
-    let turns: Vec<(String,i64)> = sqlx::query_as("SELECT t.id,t.number FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.number>? AND t.outcome IS NOT NULL ORDER BY t.number")
+    let turns: Vec<(String,i64)> = sqlx::query_as("SELECT r.turn_id,r.position FROM resident_memory_turns r WHERE r.agent_id=? AND r.position>? AND r.outcome IS NOT NULL ORDER BY r.position")
             .bind(agent).bind(head.compacted_through).fetch_all(&mut **tx).await.map_err(storage)?;
     let capacity = resident_capacity_in(tx, agent).await?;
     let count = if let Some(through) = context_compact_through {
@@ -398,7 +417,7 @@ pub(super) async fn capture_job_in(
         .last()
         .map(|t| t.1)
         .unwrap_or(head.compacted_through);
-    let participants_json: Vec<String> = sqlx::query_scalar("SELECT a.data FROM agents a JOIN memberships m ON m.agent_id=a.id WHERE m.present=1 ORDER BY a.id").fetch_all(&mut **tx).await.map_err(storage)?;
+    let participants_json: Vec<String> = sqlx::query_scalar("SELECT a.data FROM agents a JOIN memberships m ON m.agent_id=a.id JOIN resident_placements r ON r.agent_id=a.id WHERE m.present=1 AND r.place_id=? ORDER BY a.id").bind(&place.id).fetch_all(&mut **tx).await.map_err(storage)?;
     let participants = participants_json
         .iter()
         .map(|s| {
@@ -449,10 +468,16 @@ pub(super) async fn capture_job_in(
         sources.push(("PreviousSummary".into(), None, 0, head.summary));
     }
     check_experience_size(tx, agent, head.compacted_through, through).await?;
-    let rows=sqlx::query("SELECT e.id,t.number,e.visibility,e.kind,e.payload,e.subject_agent_id FROM agent_experiences x JOIN simulation_events e ON e.id=x.event_id JOIN simulation_turns t ON t.id=e.turn_id WHERE x.agent_id=? AND t.number>? AND t.number<=? AND t.outcome IS NOT NULL AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied'))) ORDER BY e.sequence")
+    let rows=sqlx::query("SELECT e.id,e.position,e.visibility,e.kind,e.payload,e.subject_agent_id,e.projected FROM resident_memory_events e WHERE e.agent_id=? AND e.position>? AND e.position<=? AND e.outcome IS NOT NULL AND (e.projected IS NOT NULL OR (e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied'))) ORDER BY e.position,e.sequence")
             .bind(agent).bind(head.compacted_through).bind(through).bind(agent).fetch_all(&mut **tx).await.map_err(storage)?;
     let mut experiences = std::collections::BTreeMap::<i64, super::h1::Candidate>::new();
     for r in rows {
+        let archived: Option<String> = r.get(6);
+        let local_event = archived.is_none().then(|| r.get(0));
+        let text = match archived {
+            Some(value) => value,
+            None => project(r.get(2), r.get(3), r.get(4))?,
+        };
         if h1 {
             let turn = r.get(1);
             let candidate = experiences
@@ -466,26 +491,13 @@ pub(super) async fn capture_job_in(
             if !candidate.origins.is_empty() {
                 candidate.text.push('\n');
             }
-            candidate.text.push_str(&project(
-                &r.get::<String, _>(2),
-                &r.get::<String, _>(3),
-                &r.get::<String, _>(4),
-            )?);
+            candidate.text.push_str(&text);
             candidate.origins.push(super::h1::Origin {
                 event: r.get(0),
                 subject: r.get(5),
             });
         }
-        sources.push((
-            "Experience".into(),
-            Some(r.get(0)),
-            r.get(1),
-            project(
-                &r.get::<String, _>(2),
-                &r.get::<String, _>(3),
-                &r.get::<String, _>(4),
-            )?,
-        ));
+        sources.push(("Experience".into(), local_event, r.get(1), text));
     }
     h1_candidates.extend(experiences.into_values());
     context.h1_candidates = h1_candidates;
@@ -501,7 +513,12 @@ pub(super) async fn capture_job_in(
     sqlx::query("INSERT INTO memory_jobs(id,agent_id,expected_head_revision,source_turn_count,compacted_through,context_json,snapshot_hash) VALUES(?,?,?,?,?,?,?)")
             .bind(id).bind(agent).bind(head.revision).bind(count as i64).bind(through).bind(context_json).bind(snapshot_hash).execute(&mut **tx).await.map_err(storage)?;
     for (turn, number) in selected {
-        sqlx::query("INSERT INTO memory_job_turns VALUES(?,?,?)")
+        let insert = if turn.starts_with("portable:") {
+            "INSERT INTO memory_transferred_job_turns VALUES(?,?,?)"
+        } else {
+            "INSERT INTO memory_job_turns VALUES(?,?,?)"
+        };
+        sqlx::query(insert)
             .bind(id)
             .bind(turn)
             .bind(number)
@@ -518,7 +535,7 @@ pub(super) async fn capture_job_in(
 }
 
 // Operational allocation limits, never token/fee evidence. Refuse, never truncate.
-pub(super) fn check_resource_size(count: i64, bytes: i64) -> Result<(), Error> {
+pub(crate) fn check_resource_size(count: i64, bytes: i64) -> Result<(), Error> {
     if count > 65536 || bytes > 64 * 1024 * 1024 {
         Err(Error::GateClosed)
     } else {
@@ -531,7 +548,7 @@ pub(super) async fn check_experience_size(
     after: i64,
     through: i64,
 ) -> Result<(), Error> {
-    let (count,bytes):(i64,i64)=sqlx::query_as("SELECT count(*),COALESCE(sum(length(CAST(e.payload AS BLOB))),0) FROM agent_experiences x JOIN simulation_events e ON e.id=x.event_id JOIN simulation_turns t ON t.id=e.turn_id WHERE x.agent_id=? AND t.number>? AND t.number<=? AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied')))").bind(agent).bind(after).bind(through).bind(agent).fetch_one(&mut **tx).await.map_err(storage)?;
+    let (count,bytes):(i64,i64)=sqlx::query_as("SELECT count(*),COALESCE(sum(length(CAST(COALESCE(e.projected,e.payload) AS BLOB))),0) FROM resident_memory_events e WHERE e.agent_id=? AND e.position>? AND e.position<=? AND (e.projected IS NOT NULL OR (e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied')))").bind(agent).bind(after).bind(through).bind(agent).fetch_one(&mut **tx).await.map_err(storage)?;
     check_resource_size(count, bytes)
 }
 

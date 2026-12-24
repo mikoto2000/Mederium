@@ -49,8 +49,7 @@ pub struct ObservationPage {
     pub has_older: bool,
 }
 
-/// The current store has one world and one place. World deletion removes its
-/// simulation events in the same transaction as its catalog records.
+/// Both the latest page and older pages use the same selected place and visibility rules.
 async fn observation_page_in(
     tx: &mut Transaction<'_, Sqlite>,
     through_sequence: i64,
@@ -58,8 +57,10 @@ async fn observation_page_in(
     // Filter before counting the page. Keep this allowlist shared by initial
     // snapshots and older pages, including the terminal outcome for silence.
     let mut rows = sqlx::query(
-        "SELECT e.sequence,t.number,e.kind,e.payload,e.subject_agent_id
+        "SELECT e.sequence,p.position AS number,e.kind,e.payload,e.subject_agent_id
          FROM simulation_events e JOIN simulation_turns t ON t.id=e.turn_id
+         JOIN observation_turn_positions p ON p.turn_id=t.id
+         JOIN selected_observation_place s ON s.id=p.place_id
          WHERE e.sequence <= ? AND e.visibility='Place'
            AND (e.kind IN ('UtterancePublished','ThemeIntroduced','AgentJoined','AgentLeft')
                 OR (e.kind='SilenceRecorded' AND t.outcome='silent'))
@@ -164,6 +165,7 @@ pub struct PlayerCatalog {
 #[serde(rename_all = "camelCase")]
 pub struct PlayerResident {
     pub id: String,
+    pub place_id: Option<String>,
     pub gauge: EnergyGauge,
     pub assessment_state: String,
     pub activity: Option<String>,
@@ -221,6 +223,8 @@ pub struct ConnectionDiscovery {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerStoreSnapshot {
+    pub observation_worlds:
+        Vec<crate::generation2::observation_coordinator::ObservationWorldOption>,
     pub model_preparation: Vec<ModelPreparation>,
     pub connection_discovery: Vec<ConnectionDiscovery>,
     pub setup_residents: Vec<SetupResidentPreparation>,
@@ -267,8 +271,7 @@ impl Generation2Store {
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
         let same_place: bool = sqlx::query_scalar(
             "SELECT EXISTS(
-                     SELECT 1 FROM worlds w JOIN places p ON p.world_id=w.id
-                     WHERE w.singleton=1 AND w.id=? AND p.id=?
+                     SELECT 1 FROM selected_observation_place p WHERE p.world_id=? AND p.id=?
                  )",
         )
         .bind(world_id)
@@ -288,19 +291,24 @@ impl Generation2Store {
     /// recovery, credentials or HTTP are touched by snapshot polling.
     pub async fn player_snapshot(&self) -> Result<PlayerStoreSnapshot, Error> {
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
-        let world = sqlx::query_scalar::<_, String>("SELECT data FROM worlds WHERE singleton=1")
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(storage)?
-            .map(decode)
-            .transpose()?;
-        let place = sqlx::query_scalar::<_, String>("SELECT data FROM places LIMIT 1")
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(storage)?
-            .map(decode)
-            .transpose()?;
-        let agents = sqlx::query_scalar::<_, String>("SELECT data FROM agents ORDER BY id")
+        let observation_worlds =
+            crate::generation2::observation_coordinator::options_in(&mut tx).await?;
+        let world: Option<WorldDto> =
+            sqlx::query_scalar("SELECT data FROM worlds WHERE singleton=1")
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(storage)?
+                .map(decode)
+                .transpose()?;
+        let place: Option<PlaceDto> =
+            sqlx::query_scalar("SELECT data FROM selected_observation_place WHERE world_id=?")
+                .bind(world.as_ref().map(|value| value.id.as_str()))
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(storage)?
+                .map(decode)
+                .transpose()?;
+        let agents = sqlx::query_scalar::<_, String>("SELECT a.data FROM agents a JOIN worlds w ON w.id=a.world_id AND w.singleton=1 WHERE NOT EXISTS(SELECT 1 FROM resident_retirements x WHERE x.agent_id=a.id) ORDER BY a.id")
             .fetch_all(&mut *tx)
             .await
             .map_err(storage)?
@@ -323,7 +331,7 @@ impl Generation2Store {
                 .into_iter()
                 .map(|s| decode::<ProfileDto>(s).map(Into::into))
                 .collect::<Result<Vec<_>, _>>()?;
-        let rows=sqlx::query("SELECT r.agent_id,r.state,s.stamina_level,e.capacity,e.raw,e.held,c.text,(SELECT a.execution_id FROM stamina_attempts a JOIN resource_executions x ON x.id=a.execution_id WHERE a.agent_id=r.agent_id ORDER BY x.created_ms DESC,x.rowid DESC LIMIT 1) AS last_attempt FROM resource_residents r LEFT JOIN resident_assessments s ON s.agent_id=r.agent_id LEFT JOIN resident_energy e ON e.agent_id=r.agent_id LEFT JOIN current_activities c ON c.agent_id=r.agent_id ORDER BY r.agent_id").fetch_all(&mut *tx).await.map_err(storage)?;
+        let rows=sqlx::query("SELECT r.agent_id,l.place_id,r.state,s.stamina_level,e.capacity,e.raw,e.held,c.text,(SELECT a.execution_id FROM stamina_attempts a JOIN resource_executions x ON x.id=a.execution_id WHERE a.agent_id=r.agent_id ORDER BY x.created_ms DESC,x.rowid DESC LIMIT 1) AS last_attempt FROM resource_residents r LEFT JOIN resident_assessments s ON s.agent_id=r.agent_id LEFT JOIN resident_energy e ON e.agent_id=r.agent_id LEFT JOIN resident_placements l ON l.agent_id=r.agent_id LEFT JOIN current_activities c ON c.agent_id=r.agent_id AND EXISTS(SELECT 1 FROM selected_resident_placements p WHERE p.agent_id=r.agent_id) JOIN worlds w ON w.id=r.world_id AND w.singleton=1 WHERE NOT EXISTS(SELECT 1 FROM resident_retirements x WHERE x.agent_id=r.agent_id) ORDER BY r.agent_id").fetch_all(&mut *tx).await.map_err(storage)?;
         let mut residents = Vec::new();
         for row in rows {
             let state: String = row.get("state");
@@ -396,6 +404,12 @@ impl Generation2Store {
                     "SettledUnapplied"
                 }
                 Some(_) => "Failed",
+                None if memory_traits
+                    .as_ref()
+                    .is_some_and(|traits| traits.origin == "Assessed") =>
+                {
+                    "Assessed"
+                }
                 None if memory_traits.is_some() => "Provisional",
                 None => "Pending",
             };
@@ -409,6 +423,7 @@ impl Generation2Store {
                 .await?;
             residents.push(PlayerResident {
                 id: agent_id,
+                place_id: row.get("place_id"),
                 memory_traits,
                 memory_assessment_state,
                 memory_assessment_execution_id: latest_memory.map(|(_, _, _, _, id)| id),
@@ -421,18 +436,25 @@ impl Generation2Store {
                 assessment_execution_id,
             });
         }
-        let memberships: Vec<Membership> =
-            sqlx::query("SELECT agent_id,present,revision FROM memberships ORDER BY agent_id")
-                .fetch_all(&mut *tx)
-                .await
-                .map_err(storage)?
-                .into_iter()
-                .map(|r| Membership {
-                    agent_id: r.get(0),
-                    present: r.get(1),
-                    revision: r.get(2),
-                })
-                .collect();
+        let memberships: Vec<Membership> = sqlx::query(
+            "SELECT m.agent_id,m.present,m.revision FROM memberships m
+                         JOIN agents a ON a.id=m.agent_id
+                         JOIN worlds w ON w.id=a.world_id AND w.singleton=1
+                         LEFT JOIN selected_observation_place p ON p.world_id=w.id
+                         LEFT JOIN resident_placements l ON l.agent_id=m.agent_id
+                         WHERE (p.id IS NULL AND l.place_id IS NULL) OR l.place_id=p.id
+                         ORDER BY m.agent_id",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(storage)?
+        .into_iter()
+        .map(|r| Membership {
+            agent_id: r.get(0),
+            present: r.get(1),
+            revision: r.get(2),
+        })
+        .collect();
         let mut resident_preparation = Vec::new();
         let native_mode: bool =
             sqlx::query_scalar("SELECT mode='Native' FROM inference_mode WHERE singleton=1")
@@ -586,6 +608,7 @@ impl Generation2Store {
         tx.commit().await.map_err(storage)?;
         Ok(PlayerStoreSnapshot {
             connection_discovery,
+            observation_worlds,
             credential_states: administration.credential_states,
             memory_notices: administration.memory_notices,
             accounting_executions: administration.accounting_executions,
