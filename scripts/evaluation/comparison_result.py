@@ -11,7 +11,8 @@ from urllib.parse import urlsplit
 
 from scripts.evaluation import retry_contract
 from scripts.evaluation.selected_result import (
-    RESULT_LIMIT, START_LIMIT, TERMINAL, natural, read_document, read_generations, require, shape,
+    RESULT_LIMIT, START_LIMIT, TERMINAL, generation_inventory, natural, read_document,
+    read_generations, require, shape, staged,
 )
 from scripts.experiment_harness.core import HarnessError, canonical, digest, identifier, read_json
 from scripts.experiment_harness.file_pin import pin_directory, pin_file
@@ -102,9 +103,9 @@ def verify_trial(root, parent, trial, resident_keys):
     kind = "selectedFreshComparisonTrial" if v4 else "selectedFreshEvaluation"
     version = 4 if v4 else 3
     with pin_directory(directory):
-        require(not os.path.lexists(directory / "selected-started.pending"))
+        require(not staged(directory, "selected-started"))
         for name, extension in (("selected-result", "json"), ("public-events", "jsonl")):
-            require(not os.path.lexists(directory / f"{name}.pending")
+            require(not staged(directory, name)
                     or (v4 and os.path.lexists(directory / f"{name}.{extension}")))
         header = read_document(directory / "selected-started.json", START_LIMIT)
         require(shape(header, header_keys) and header["kind"] == kind
@@ -307,29 +308,21 @@ def verify_plan(plan, v4=False):
 
 
 def parent_generations(directory, header, initial):
-    names = {}
-    for entry in directory.iterdir():
-        if entry.name.startswith(("comparison-result-g", "comparison-resume-g")):
-            match = re.fullmatch(r"(comparison-result|comparison-resume)-g([0-9]{4})\.(json|(?:recovery\.)?pending)", entry.name)
-            require(match is not None and 2 <= int(match[2]) <= 64)
-            files = names.setdefault(int(match[2]), set())
-            if match[3] == "json":
-                files.add(match[1])
-    require(sorted(names) == list(range(2, len(names) + 2)))
+    names = generation_inventory(directory, "comparison-resume", "comparison-result")
     result = initial
     at = header["window"]["startedAtUtcMs"]
-    last_generation = max(names, default=1)
-    for generation, files in sorted(names.items()):
-        if "comparison-resume" not in files:
-            require(generation == last_generation and "comparison-result" not in files)
+    last_generation = names[-1][0] if names else 1
+    for generation, files in names:
+        require(not result or result["result"]["state"] != "completed")
+        if ("comparison-resume", "json") not in files:
+            require(generation == last_generation and all(stem == "comparison-resume" for stem, _ in files))
             return None
         intent = read_document(directory / f"comparison-resume-g{generation:04}.json", 4096)
         require(shape(intent, "generation previousResultSha256 atUtcMs")
                 and natural(intent["generation"], generation, generation)
                 and intent["previousResultSha256"] == (digest(result) if result else None)
-                and natural(intent["atUtcMs"], at, 2**53 - 1)
-                and (not result or result["result"]["state"] != "completed"))
-        if "comparison-result" not in files:
+                and natural(intent["atUtcMs"], at, 2**53 - 1))
+        if ("comparison-result", "json") not in files:
             require(generation == last_generation)
             return None
         next_result = read_document(directory / f"comparison-result-g{generation:04}.json", START_LIMIT)
@@ -359,7 +352,7 @@ def read_comparison_result(directory):
                 and natural(header["formatVersion"], 4 if v4 else 1, 4 if v4 else 1)
                 and identifier(header["comparisonId"]) == directory.name
                 and digest(header["plan"]) == header["planSha256"])
-        require(not os.path.lexists(directory / "comparison-started.pending"))
+        require(not staged(directory, "comparison-started"))
         if not v4:
             require(not os.path.lexists(directory / "comparison-result.pending"))
         verify_producer(header["producer"])

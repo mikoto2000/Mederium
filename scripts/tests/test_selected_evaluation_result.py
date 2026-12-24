@@ -94,6 +94,14 @@ class SelectedResultTests(unittest.TestCase):
                       "plan": plan, "planSha256": hashlib.sha256(canonical(plan)).hexdigest(),
                       "window": {"startedAtUtcMs": start, "deadlineAtUtcMs": start + seconds * 1000}}
             (root / "selected-started.json").write_bytes(canonical(header))
+            out_of_range = root / "resume-g0065.json"
+            out_of_range.write_bytes(b"{}")
+            rejected = subprocess.run([sys.executable, "-B", "-m", "scripts.evaluation.selected_result", str(root)],
+                                      capture_output=True, check=False, timeout=10)
+            self.assertEqual(rejected.returncode, 3, rejected.stderr)
+            self.assertEqual(json.loads(rejected.stdout), {"error": "SelectedEvaluationResultInvalid"})
+            self.assertEqual(out_of_range.read_bytes(), b"{}")
+            out_of_range.unlink()
             (root / "resume-g0002.json").write_bytes(canonical({
                 "number": 2, "generation": 2, "previousResultSha256": None,
                 "atUtcMs": start + 1000, "normalBefore": 0, "action": "resume",
@@ -104,6 +112,15 @@ class SelectedResultTests(unittest.TestCase):
             pending = read()
             self.assertEqual(pending.returncode, 3)
             self.assertEqual(json.loads(pending.stdout)["reason"], "ResumeResultNotPublished")
+            intent = root / "resume-g0002.json"
+            original = intent.read_bytes()
+            ambiguous = original.replace(b'"generation":2', b'"generation":2,"generation":2')
+            self.assertNotEqual(ambiguous, original)
+            intent.write_bytes(ambiguous)
+            rejected = read()
+            self.assertEqual(rejected.returncode, 3, rejected.stderr)
+            self.assertEqual(json.loads(rejected.stdout), {"error": "SelectedEvaluationResultInvalid"})
+            intent.write_bytes(original)
             for bad in ({}, {"result": None}, {"result": {"segment": []}}, []):
                 with self.subTest(bad=bad):
                     (root / "selected-result-g0002.json").write_bytes(canonical(bad))

@@ -128,30 +128,48 @@ def verify_result(payload, plan, prior_roots=frozenset()):
         retry_contract.verify_evidence(payload, plan["retryPolicy"], prior_roots=prior_roots)
 
 
+def is_publication_stage(suffix):
+    if suffix in {"pending", "recovery.pending"}:
+        return True
+    match = re.fullmatch(r"recovery-([0-9]{4})\.pending", suffix)
+    return match is not None and 2 <= int(match[1]) <= 64
+
+
+def staged(directory, stem):
+    prefix = f"{stem}."
+    return any(entry.name.startswith(prefix) and is_publication_stage(entry.name[len(prefix):])
+               for entry in directory.iterdir())
+
+
+def generation_inventory(directory, intent, result):
+    """Match the generation namespace checked by the Native resume service."""
+    files = {}
+    pattern = re.compile(rf"({intent}|{result})-g([0-9]{{4}})\.(.+)")
+    for entry in directory.iterdir():
+        if entry.name.lower().startswith((f"{intent}-g", f"{result}-g")):
+            match = pattern.fullmatch(entry.name)
+            require(match is not None and 2 <= int(match[2]) <= 64
+                    and (match[3] == "json" or is_publication_stage(match[3])))
+            files.setdefault(int(match[2]), set()).add((match[1], match[3]))
+    require(sorted(files) == list(range(2, 2 + len(files))))
+    return sorted(files.items())
+
+
 def read_generations(directory, start, primary, verify, result_digest):
     """Read the contiguous public ledger for one trial without opening SQLite."""
-    generation_files = {}
-    for entry in directory.iterdir():
-        name = entry.name
-        if name.startswith(("selected-result-g", "resume-g")):
-            match = re.fullmatch(r"(selected-result|resume)-g([0-9]{4})\.(json|(?:recovery\.)?pending)", name)
-            require(match is not None and 2 <= int(match[2]) <= 64)
-            files = generation_files.setdefault(int(match[2]), set())
-            if match[3] == "json":
-                files.add(match[1])
-    require(sorted(generation_files) == list(range(2, 2 + len(generation_files))))
+    generation_files = generation_inventory(directory, "resume", "selected-result")
     ledgers = [] if primary is None else [primary]
     pending = False
     segment_number = 1
     last_utc = start["window"]["startedAtUtcMs"]
-    for number, files in sorted(generation_files.items()):
-        require(not pending)
-        if "resume" not in files:
-            require("selected-result" not in files)
-            pending = True
-            continue
+    for number, files in generation_files:
         prior = ledgers[-1] if ledgers else None
         prior_result = prior["result"] if prior else None
+        require(not pending and (not prior_result or prior_result["completion"]["state"] != "completed"))
+        if ("resume", "json") not in files:
+            require(all(stem == "resume" for stem, _ in files))
+            pending = True
+            continue
         prior_count = len(prior_result["turns"]) if prior_result else 0
         segment = read_document(directory / f"resume-g{number:04}.json", 4096)
         require(shape(segment, "number generation previousResultSha256 atUtcMs normalBefore action")
@@ -162,9 +180,8 @@ def read_generations(directory, start, primary, verify, result_digest):
                 and segment["previousResultSha256"] == (result_digest(prior) if prior else None)
                 and natural(segment["atUtcMs"], last_utc, 2**53 - 1)
                 and natural(segment["normalBefore"], prior_count, 100)
-                and (segment["action"] != "resume" or segment["atUtcMs"] < start["window"]["deadlineAtUtcMs"])
-                and (not prior_result or prior_result["completion"]["state"] != "completed"))
-        if "selected-result" not in files:
+                and (segment["action"] != "resume" or segment["atUtcMs"] < start["window"]["deadlineAtUtcMs"]))
+        if ("selected-result", "json") not in files:
             pending = True
             continue
         payload = read_document(directory / f"selected-result-g{number:04}.json", RESULT_LIMIT)
@@ -178,8 +195,9 @@ def read_generations(directory, start, primary, verify, result_digest):
                 and (segment["action"] != "publish" or len(result["turns"]) == segment["normalBefore"]))
         if prior_result:
             older_discarded = prior_result.get("discardedNativeNumbers", [])
-            require(all(result[key][:prior_count] == prior_result[key]
-                        for key in ("turns", "normalBoundary"))
+            require(result["usage"]["requests"] >= prior_result["usage"]["requests"]
+                    and all(result[key][:prior_count] == prior_result[key]
+                            for key in ("turns", "normalBoundary"))
                     and result["discardedNativeNumbers"][:len(older_discarded)] == older_discarded)
             current = {chain["rootId"]: chain for chain in result["retryEvidence"]["chains"]}
             for root, old in prior_chains.items():
@@ -207,7 +225,9 @@ def read_selected_result(directory):
             result = read_document(directory / "selected-result.json", RESULT_LIMIT)
         except FileNotFoundError:
             result = None
-        require(not any(os.path.lexists(directory / f"selected-{name}.pending") for name in ("started", "result")))
+        require(not staged(directory, "selected-started"))
+        if started["formatVersion"] != 4:
+            require(not staged(directory, "selected-result"))
 
         def verify(value, prior_roots=frozenset()):
             keys = set(started)

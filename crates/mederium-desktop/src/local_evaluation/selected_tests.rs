@@ -1287,6 +1287,45 @@ async fn single_resume_reopens_the_same_trial_without_repeating_confirmed_work()
         Err("EvaluationConfirmationChanged")
     );
     assert_eq!(wire.seen.lock().unwrap().len(), sends);
+    let invalid_marker = json!({
+        "number": 2, "previousResultSha256": first["resultSha256"],
+        "atUtcMs": first["window"]["startedAtUtcMs"], "normalBefore": 1, "action": "resume",
+    });
+    let repeated_key = format!(
+        "{},\"generation\":2,\"generation\":2}}",
+        invalid_marker.to_string().trim_end_matches('}')
+    );
+    for (name, contents) in [
+        ("resume-g0065.json", "{}"),
+        ("resume-g0003.pending", "{}"),
+        ("Resume-g0002.json", "{}"),
+        ("selected-result-g0002.json", "{}"),
+        ("resume-g0002.json", repeated_key.as_str()),
+    ] {
+        let bad = Path::new(&original.directory).join(name);
+        std::fs::write(&bad, contents).unwrap();
+        let invalid = restarted
+            .preview_evaluation_resume(&source, serde_json::from_value(reference.clone()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(
+            invalid["decision"]["reason"], "inconsistentEvidence",
+            "{name}: {invalid}"
+        );
+        assert!(restarted
+            .confirm_evaluation_resume(
+                source.clone(),
+                serde_json::from_value(reference.clone()).unwrap(),
+                confirmation,
+                resume_service::Mode::Resume,
+                true,
+            )
+            .await
+            .is_err());
+        assert_eq!(std::fs::read(&bad).unwrap(), contents.as_bytes());
+        assert_eq!(wire.seen.lock().unwrap().len(), sends);
+        std::fs::remove_file(bad).unwrap();
+    }
     restarted
         .confirm_evaluation_resume(
             source.clone(),
@@ -1323,6 +1362,40 @@ async fn single_resume_reopens_the_same_trial_without_repeating_confirmed_work()
         .iter()
         .all(|turn| turn["outcome"] == "silent"));
     assert_eq!(payload(&stopped), first);
+    let result_path = PathBuf::from(completed.result_path.unwrap());
+    let saved = std::fs::read(&result_path).unwrap();
+    let published_copy = result_path.with_file_name("fixture-saved-resumed-result.json");
+    std::fs::rename(&result_path, &published_copy).unwrap();
+    let stage = result_path.with_extension("pending");
+    std::fs::write(&stage, b"partial result after resumed turns").unwrap();
+    let recovery = restarted
+        .preview_evaluation_resume(&source, serde_json::from_value(reference.clone()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(recovery["decision"]["kind"], "publish", "{recovery}");
+    restarted
+        .confirm_evaluation_resume(
+            source.clone(),
+            serde_json::from_value(reference.clone()).unwrap(),
+            recovery["decision"]["confirmationId"].as_str().unwrap(),
+            resume_service::Mode::Publish,
+            false,
+        )
+        .await
+        .unwrap();
+    let recovered = terminal_run(&restarted).await;
+    assert_eq!(recovered.state, "completed");
+    assert_eq!(std::fs::read(&result_path).unwrap(), saved);
+    assert_eq!(std::fs::read(&published_copy).unwrap(), saved);
+    assert_eq!(
+        std::fs::read(stage).unwrap(),
+        b"partial result after resumed turns"
+    );
+    assert_eq!(wire.seen.lock().unwrap().len(), sends + 2);
+    multi::tests::read_with_python(
+        "scripts.evaluation.selected_result",
+        Path::new(&recovered.directory),
+    );
     let preview = restarted
         .selected
         .preview_resume(&root, &source, serde_json::from_value(reference).unwrap())
@@ -1359,7 +1432,13 @@ async fn single_resume_publishes_the_native_goal_after_publication_was_interrupt
     let sends = wire.seen.lock().unwrap().len();
     drop(service);
 
-    let restarted = LocalEvaluation::in_product_data(&scratch.0);
+    let directory = Path::new(&first.directory);
+    let stage = directory.join("resume-g0002.pending");
+    let base_stage = directory.join("selected-result.pending");
+    std::fs::write(&stage, b"partial intent").unwrap();
+    std::fs::write(&base_stage, b"partial base result").unwrap();
+    let mut restarted = LocalEvaluation::in_product_data(&scratch.0);
+    restarted.selected.wire = Some(wire.clone());
     let reference =
         || serde_json::from_value(json!({"kind":"single","id":first.trial_id})).unwrap();
     let preview = restarted
@@ -1368,6 +1447,49 @@ async fn single_resume_publishes_the_native_goal_after_publication_was_interrupt
         .unwrap();
     assert_eq!(preview["decision"]["kind"], "publish", "{preview}");
     assert_eq!(preview["progress"]["normal"], 1);
+    restarted
+        .confirm_evaluation_resume(
+            source.clone(),
+            reference(),
+            preview["decision"]["confirmationId"].as_str().unwrap(),
+            resume_service::Mode::Publish,
+            false,
+        )
+        .await
+        .unwrap();
+    let restored = terminal_run(&restarted).await;
+    assert_eq!(restored.state, "completed");
+    assert_eq!(std::fs::read(&stage).unwrap(), b"partial intent");
+    assert_eq!(std::fs::read(&base_stage).unwrap(), b"partial base result");
+    let result_file = PathBuf::from(restored.result_path.unwrap());
+    let saved = std::fs::read(&result_file).unwrap();
+    std::fs::rename(&result_file, directory.join("fixture-numbered-result.json")).unwrap();
+    let stages = [
+        (
+            "selected-result-g0002.pending",
+            b"partial numbered result".as_slice(),
+        ),
+        (
+            "selected-result-g0002.recovery.pending",
+            b"interrupted first repair".as_slice(),
+        ),
+        (
+            "selected-result-g0002.recovery-0002.pending",
+            b"interrupted second repair".as_slice(),
+        ),
+    ];
+    for (name, bytes) in stages {
+        std::fs::write(directory.join(name), bytes).unwrap();
+    }
+    drop(restarted);
+
+    let mut restarted = LocalEvaluation::in_product_data(&scratch.0);
+    restarted.selected.wire = Some(wire.clone());
+    let preview = restarted
+        .preview_evaluation_resume(&source, reference())
+        .await
+        .unwrap();
+    assert_eq!(preview["decision"]["kind"], "publish", "{preview}");
     restarted
         .confirm_evaluation_resume(
             source,
@@ -1380,6 +1502,10 @@ async fn single_resume_publishes_the_native_goal_after_publication_was_interrupt
         .unwrap();
     let restored = terminal_run(&restarted).await;
     assert_eq!(restored.state, "completed");
+    assert_eq!(std::fs::read(result_file).unwrap(), saved);
+    for (name, bytes) in stages {
+        assert_eq!(std::fs::read(directory.join(name)).unwrap(), bytes);
+    }
     let result = payload(&restored);
     assert_eq!(result["result"]["turns"], original["result"]["turns"]);
     assert_eq!(result["result"]["usage"], original["result"]["usage"]);
@@ -1419,7 +1545,8 @@ impl RawWire for TimeoutNextDecision {
 }
 
 #[tokio::test]
-async fn resume_during_verified_unsent_retry_wait_starts_a_new_logical_turn() {
+async fn resume_during_verified_unsent_retry_wait_preserves_evidence_and_reports_primary_shortfall()
+{
     let scratch = Scratch::new();
     let (source, mut selection) = fixture().await;
     selection.max_turns = 3;
@@ -1500,6 +1627,24 @@ async fn resume_during_verified_unsent_retry_wait_starts_a_new_logical_turn() {
     stored.close().await;
     let persisted = snapshot_retry_checkpoint(&database_path).await;
     assert!(!persisted[0].is_empty() && !persisted[1].is_empty() && !persisted[2].is_empty());
+    let ledger = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(&database_path)
+            .read_only(true),
+    )
+    .await
+    .unwrap();
+    let mut tx = ledger.begin().await.unwrap();
+    assert!(
+        accounting::require_transport_chain_in(&mut tx, "new-execution", 1)
+            .await
+            .is_err()
+    );
+    accounting::require_transport_chain_in(&mut tx, "new-execution", 2)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    ledger.close().await;
     drop(service);
 
     let mut restarted = LocalEvaluation::in_product_data(&scratch.0);
@@ -1510,33 +1655,25 @@ async fn resume_during_verified_unsent_retry_wait_starts_a_new_logical_turn() {
         .preview_evaluation_resume(&source, reference())
         .await
         .unwrap();
-    assert_eq!(preview["decision"]["kind"], "resume", "{preview}");
-    restarted
+    assert_eq!(preview["progress"], json!({"normal":1,"remaining":2}));
+    assert_eq!(
+        preview["decision"],
+        json!({"kind":"blocked","reason":"capacityInsufficient"}),
+        "{preview}"
+    );
+    assert!(restarted
         .confirm_evaluation_resume(
             source,
             reference(),
-            preview["decision"]["confirmationId"].as_str().unwrap(),
+            "stale",
             resume_service::Mode::Resume,
-            true,
+            true
         )
         .await
-        .unwrap();
-    let after = payload(&terminal_run(&restarted).await);
-    assert_eq!(after["result"]["completion"]["normal"], 2, "{after}");
-    assert_eq!(after["result"]["normalBoundary"][1]["nativeNumber"], 3);
-    assert_eq!(wire.wire.seen.lock().unwrap().len(), 5);
-    assert!(after["result"]["retryEvidence"]["chains"]
-        .as_array()
-        .unwrap()
-        .contains(chain));
-    let replayed = snapshot_retry_checkpoint(&database_path).await;
-    assert_eq!(replayed[0], persisted[0]);
-    for index in [1, 2, 3] {
-        assert!(persisted[index]
-            .iter()
-            .all(|record| replayed[index].contains(record)));
-    }
-    assert!(replayed[3].iter().any(|record| record.ends_with("|2")));
+        .is_err());
+    assert_eq!(wire.wire.seen.lock().unwrap().len(), 4);
+    assert_eq!(payload(&stopped), before);
+    assert_eq!(snapshot_retry_checkpoint(&database_path).await, persisted);
 }
 
 async fn snapshot_retry_checkpoint(path: &Path) -> [Vec<String>; 4] {

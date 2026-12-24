@@ -21,7 +21,7 @@ pub(in crate::local_evaluation::selected) fn publish_checked(
     publish_result(store, stem, value, false)
 }
 
-pub(super) fn publish_result(
+pub(in crate::local_evaluation::selected) fn publish_result(
     store: &TrialStorage,
     stem: &str,
     value: &Value,

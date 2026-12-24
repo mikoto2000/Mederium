@@ -7,6 +7,7 @@ const entries = [
   { id: "single-unknown", kind: "single", status: "unconfirmed" },
   { id: "single-done", kind: "single", status: "completed", generation: 3 },
   { id: "single-publish", kind: "single", status: "interrupted" },
+  { id: "single-shortfall", kind: "single", status: "stopped" },
 ];
 
 const decisions = {
@@ -14,6 +15,7 @@ const decisions = {
   "single-unknown": { kind: "blocked", reason: "usageUnreported" },
   "single-done": { kind: "blocked", reason: "alreadyComplete" },
   "single-publish": { kind: "publish", confirmationId: "review-publication" },
+  "single-shortfall": { kind: "blocked", reason: "capacityInsufficient" },
 };
 
 window.resumeCalls = [];
@@ -22,7 +24,7 @@ function Fixture() {
   const [page, setPage] = useState(0);
   const [preview, setPreview] = useState(null);
   return createElement(EvaluationResumeControls, {
-    entries: entries.slice(page * 2, page * 2 + 2),
+    entries: page === 0 ? entries.slice(0, 2) : entries.slice(2),
     previousPage: page > 0,
     nextPage: page === 0,
     pending: false,

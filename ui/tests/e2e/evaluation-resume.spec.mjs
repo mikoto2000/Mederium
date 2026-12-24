@@ -83,6 +83,13 @@ test("blocking reasons stay visible and publication has a separate explicit acti
   await expect(
     page.getByRole("button", { name: "この試行を再開" }),
   ).toHaveCount(0);
+  await preview(page, "single-shortfall");
+  await expect(
+    page.getByText("続行に必要な枠が不足しています。"),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "この試行を再開" }),
+  ).toHaveCount(0);
   await preview(page, "single-publish");
   await expect(
     page.getByRole("button", { name: "この試行を再開" }),

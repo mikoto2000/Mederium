@@ -362,7 +362,9 @@ impl TrialStorage {
 
     pub(super) fn read_document(directory: &Path, name: &str, limit: u64) -> io::Result<Value> {
         Self::read_published(&directory.join(name), limit, |file| {
-            serde_json::from_reader(file).map_err(io::Error::from)
+            serde_json::from_reader::<_, UniqueDocument>(file)
+                .map(|document| document.0)
+                .map_err(io::Error::from)
         })
     }
 
@@ -378,6 +380,73 @@ impl TrialStorage {
             .open(path)?;
         check_file(&file, limit)?;
         read(&mut file)
+    }
+}
+
+// Match the independent reader: a repeated key makes the document ambiguous.
+struct UniqueDocument(Value);
+
+impl<'de> Deserialize<'de> for UniqueDocument {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::{Error, MapAccess, SeqAccess, Visitor};
+        struct DocumentVisitor;
+
+        impl<'de> Visitor<'de> for DocumentVisitor {
+            type Value = UniqueDocument;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a JSON value with unique object keys")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut source: A) -> Result<Self::Value, A::Error> {
+                let mut values = serde_json::Map::new();
+                while let Some((name, UniqueDocument(value))) =
+                    source.next_entry::<String, UniqueDocument>()?
+                {
+                    if values.insert(name, value).is_some() {
+                        return Err(A::Error::custom("duplicate object key"));
+                    }
+                }
+                Ok(UniqueDocument(Value::Object(values)))
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut source: A) -> Result<Self::Value, A::Error> {
+                let mut values = Vec::new();
+                while let Some(UniqueDocument(value)) = source.next_element()? {
+                    values.push(value);
+                }
+                Ok(UniqueDocument(Value::Array(values)))
+            }
+
+            fn visit_bool<E: Error>(self, value: bool) -> Result<Self::Value, E> {
+                Ok(UniqueDocument(Value::from(value)))
+            }
+
+            fn visit_u64<E: Error>(self, value: u64) -> Result<Self::Value, E> {
+                Ok(UniqueDocument(Value::from(value)))
+            }
+
+            fn visit_i64<E: Error>(self, value: i64) -> Result<Self::Value, E> {
+                Ok(UniqueDocument(Value::from(value)))
+            }
+
+            fn visit_f64<E: Error>(self, value: f64) -> Result<Self::Value, E> {
+                serde_json::Number::from_f64(value)
+                    .map(Value::Number)
+                    .map(UniqueDocument)
+                    .ok_or_else(|| E::custom("non-finite JSON number"))
+            }
+
+            fn visit_str<E: Error>(self, value: &str) -> Result<Self::Value, E> {
+                Ok(UniqueDocument(Value::from(value)))
+            }
+
+            fn visit_unit<E: Error>(self) -> Result<Self::Value, E> {
+                Ok(UniqueDocument(Value::Null))
+            }
+        }
+
+        deserializer.deserialize_any(DocumentVisitor)
     }
 }
 
@@ -407,6 +476,24 @@ fn file_identity(file: &File, limit: u64) -> io::Result<(u32, u32, u32)> {
     ))
 }
 
+const MAX_RECOVERY_STAGES: u32 = 64;
+
+pub(super) fn is_publication_stage(suffix: &str) -> bool {
+    if matches!(suffix, "pending" | "recovery.pending") {
+        return true;
+    }
+    suffix
+        .strip_prefix("recovery-")
+        .and_then(|value| value.strip_suffix(".pending"))
+        .is_some_and(|number| {
+            number.len() == 4
+                && number.bytes().all(|byte| byte.is_ascii_digit())
+                && number
+                    .parse::<u32>()
+                    .is_ok_and(|number| (2..=MAX_RECOVERY_STAGES).contains(&number))
+        })
+}
+
 fn publish_file(
     directory: &Path,
     stem: &str,
@@ -429,15 +516,25 @@ impl PendingFile {
     }
 
     fn recover(directory: &Path, stem: &str, extension: &str) -> io::Result<Self> {
-        match Self::new(directory, stem, extension) {
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Self::with_stage(
-                directory,
-                stem,
-                extension,
-                &format!("{stem}.recovery.pending"),
-            ),
-            result => result,
+        let initial = Self::new(directory, stem, extension);
+        if !matches!(&initial, Err(error) if error.kind() == io::ErrorKind::AlreadyExists) {
+            return initial;
         }
+        for attempt in 1..=MAX_RECOVERY_STAGES {
+            let stage = if attempt == 1 {
+                format!("{stem}.recovery.pending")
+            } else {
+                format!("{stem}.recovery-{attempt:04}.pending")
+            };
+            match Self::with_stage(directory, stem, extension, &stage) {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                result => return result,
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "publication recovery stages exhausted",
+        ))
     }
 
     fn with_stage(directory: &Path, stem: &str, extension: &str, stage: &str) -> io::Result<Self> {

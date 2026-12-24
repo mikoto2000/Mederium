@@ -53,7 +53,7 @@ use crate::local_evaluation::{
         self, GenerationWindow, NativeTurn, Preparation, ResumeBlocked, TrialAction,
         TrialCheckpoint, TurnOutcome,
     },
-    storage::{evaluation_id, RootStorage},
+    storage::{evaluation_id, is_publication_stage, RootStorage},
 };
 use std::{fs, io};
 
@@ -105,6 +105,60 @@ pub(super) fn optional(directory: &Path, name: &str, limit: u64) -> Result<Optio
     }
 }
 
+// Keep the namespace identical to scripts/evaluation/selected_result.py.
+pub(super) fn generations(directory: &Path, intent: &str, result: &str) -> Result<Vec<u32>, Error> {
+    use std::collections::BTreeSet;
+    let mut generations = BTreeSet::new();
+    let prefixes = [format!("{intent}-g"), format!("{result}-g")];
+    for entry in fs::read_dir(directory).map_err(|_| Error::Storage)? {
+        let entry = entry.map_err(|_| Error::Storage)?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let Some(prefix) = prefixes.iter().find(|prefix| {
+            name.get(..prefix.len())
+                .is_some_and(|initial| initial.eq_ignore_ascii_case(prefix))
+        }) else {
+            continue;
+        };
+        let rest = name.strip_prefix(prefix).ok_or(Error::InvariantViolation)?;
+        let (number, extension) = rest.split_once('.').ok_or(Error::InvariantViolation)?;
+        let generation = number
+            .parse::<u32>()
+            .map_err(|_| Error::InvariantViolation)?;
+        if number.len() != 4
+            || !number.bytes().all(|byte| byte.is_ascii_digit())
+            || !(2..=MAX_GENERATIONS).contains(&generation)
+            || (extension != "json" && !is_publication_stage(extension))
+        {
+            return Err(Error::InvariantViolation);
+        }
+        generations.insert(generation);
+    }
+    if !generations
+        .iter()
+        .copied()
+        .eq(2..2 + generations.len() as u32)
+    {
+        return Err(Error::InvariantViolation);
+    }
+    Ok(generations.into_iter().collect())
+}
+
+pub(super) fn staged(directory: &Path, name: &str) -> Result<bool, Error> {
+    let prefix = format!("{name}.");
+    for entry in fs::read_dir(directory).map_err(|_| Error::Storage)? {
+        let name = entry.map_err(|_| Error::Storage)?.file_name();
+        if name
+            .to_string_lossy()
+            .strip_prefix(&prefix)
+            .is_some_and(is_publication_stage)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub(super) struct Published {
     pub(super) result: Option<Value>,
     pub(super) pending: Option<Segment>,
@@ -138,8 +192,126 @@ fn verify_result(header: &Value, value: &Value) -> Result<(), Error> {
     let boundaries = body["normalBoundary"]
         .as_array()
         .ok_or(Error::InvariantViolation)?;
-    if turns.len() != boundaries.len() || body["completion"]["normal"] != turns.len() {
+    let comparison = header["kind"] == "selectedFreshComparisonTrial";
+    let initial = body["segment"]["generation"] == 1;
+    let completion = &body["completion"];
+    let state = text(completion, "state")?;
+    let missing = completion["missing"]
+        .as_u64()
+        .ok_or(Error::InvariantViolation)?;
+    let normal = turns.len() as u64;
+    let usage = &body["usage"];
+    let requests = usage["requests"]
+        .as_u64()
+        .ok_or(Error::InvariantViolation)?;
+    let unknown = usage["unknown"].as_i64().ok_or(Error::InvariantViolation)?;
+    let unreported = usage["unconfirmedReportedUsage"]
+        .as_i64()
+        .ok_or(Error::InvariantViolation)?;
+    let known = usage["knownTokens"]
+        .as_u64()
+        .ok_or(Error::InvariantViolation)?;
+    let chain = &body["retryEvidence"];
+    if body
+        .as_object()
+        .is_none_or(|fields| fields.len() != 7 + usize::from(comparison) + usize::from(!initial))
+        || completion
+            .as_object()
+            .is_none_or(|fields| fields.len() != 3 + usize::from(comparison))
+        || !matches!(
+            state,
+            "completed" | "stopped" | "budget" | "anomaly" | "interrupted" | "missing"
+        )
+        || completion["normal"] != normal
+        || missing > 100
+        || !(1..=100).contains(&(normal + missing))
+        || (comparison
+            && (!completion["databaseReleased"].is_boolean() || !body["events"].is_object()))
+        || (!comparison
+            && (header["plan"]["maxTurns"] != normal + missing
+                || header["plan"]["requestLimit"]
+                    .as_u64()
+                    .is_none_or(|limit| requests > limit)))
+        || usage.as_object().is_none_or(|fields| fields.len() != 5)
+        || !usage["settled"].is_boolean()
+        || !(0..=unknown).contains(&unreported)
+        || unknown as u64 > requests
+        || (!comparison && known >= (1_u64 << 53))
+        || (state == "completed"
+            && (missing != 0
+                || usage["settled"] != true
+                || unknown != 0
+                || (comparison && completion["databaseReleased"] != true)
+                || (!comparison
+                    && header["plan"]["tokenLimit"]
+                        .as_u64()
+                        .is_none_or(|limit| known > limit))))
+        || chain.as_object().is_none_or(|fields| fields.len() != 2)
+        || !chain["admittedByPurpose"].is_object()
+        || !chain["chains"].is_array()
+        || body["stopReason"] != evidence::stop_reason(state, unknown, chain)
+        || turns.len() != boundaries.len()
+    {
         return Err(Error::InvariantViolation);
+    }
+    let mut native = Vec::with_capacity(boundaries.len());
+    let mut seen = std::collections::BTreeSet::new();
+    for (index, (turn, boundary)) in turns.iter().zip(boundaries).enumerate() {
+        let number = (index + 1) as u64;
+        let turn_id = text(boundary, "turnId")?;
+        let ordinal = boundary["nativeNumber"]
+            .as_u64()
+            .ok_or(Error::InvariantViolation)?;
+        let outcome = text(turn, "outcome")?;
+        if boundary.as_object().is_none_or(|fields| fields.len() != 3)
+            || !evaluation_id(turn_id)
+            || !seen.insert(turn_id)
+            || ordinal <= native.last().copied().unwrap_or(0)
+            || ordinal >= (1_u64 << 53)
+            || boundary["number"] != number
+            || turn["number"] != number
+            || !matches!(outcome, "spoken" | "silent")
+            || turn
+                .as_object()
+                .is_none_or(|fields| fields.len() != if comparison { 3 } else { 4 })
+            || (comparison && turn["turnId"] != turn_id)
+            || (!comparison
+                && (turn
+                    .get("activity")
+                    .is_none_or(|value| !(value.is_null() || value.is_string()))
+                    || if outcome == "spoken" {
+                        turn["speech"].as_str().is_none_or(str::is_empty)
+                    } else {
+                        turn.get("speech") != Some(&Value::Null)
+                    }))
+        {
+            return Err(Error::InvariantViolation);
+        }
+        native.push(ordinal);
+    }
+    if !initial {
+        let skipped = body["discardedNativeNumbers"]
+            .as_array()
+            .ok_or(Error::InvariantViolation)?;
+        if skipped.len() > 10000 {
+            return Err(Error::InvariantViolation);
+        }
+        let mut all = native.clone();
+        let mut last = 0;
+        for row in skipped {
+            let number = row.as_u64().ok_or(Error::InvariantViolation)?;
+            if number <= last || number > 10000 {
+                return Err(Error::InvariantViolation);
+            }
+            last = number;
+            all.push(number);
+        }
+        all.sort_unstable();
+        if !all.iter().copied().eq(1..=all.len() as u64)
+            || (state == "completed" && all.last() != native.last())
+        {
+            return Err(Error::InvariantViolation);
+        }
     }
     Ok(())
 }
@@ -159,6 +331,15 @@ pub(super) fn verify_prefix(before: &Value, after: &Value) -> Result<(), Error> 
     };
     if requests(after)? < requests(before)? {
         return Err(Error::InvariantViolation);
+    }
+    if let Some(discarded) = before.get("discardedNativeNumbers") {
+        let discarded = discarded.as_array().ok_or(Error::InvariantViolation)?;
+        if !after["discardedNativeNumbers"]
+            .as_array()
+            .is_some_and(|new| new.starts_with(discarded))
+        {
+            return Err(Error::InvariantViolation);
+        }
     }
     let old = before["retryEvidence"]["chains"]
         .as_array()
@@ -204,6 +385,9 @@ pub(super) fn verify_prefix(before: &Value, after: &Value) -> Result<(), Error> 
 }
 
 pub(super) fn read_history(directory: &Path, header: &Value) -> Result<Published, Error> {
+    if staged(directory, "selected-started")? {
+        return Err(Error::InvariantViolation);
+    }
     let mut result = optional(directory, "selected-result", RESULT_LIMIT)?;
     if let Some(result) = &result {
         verify_result(header, result)?;
@@ -220,13 +404,22 @@ pub(super) fn read_history(directory: &Path, header: &Value) -> Result<Published
         .as_i64()
         .ok_or(Error::InvariantViolation)?;
     let mut pending = None;
-    for id in 2..=MAX_GENERATIONS {
+    let ids = generations(directory, "resume", "selected-result")?;
+    for (index, id) in ids.iter().copied().enumerate() {
         let intent = optional(directory, &stem("resume", id), 4096)?;
         let next = optional(directory, &stem("selected-result", id), RESULT_LIMIT)?;
         let Some(intent) = intent else {
-            if next.is_some() {
+            if index + 1 != ids.len()
+                || pending.is_some()
+                || next.is_some()
+                || staged(directory, &stem("selected-result", id))?
+                || result
+                    .as_ref()
+                    .is_some_and(|prior| prior["result"]["completion"]["state"] == "completed")
+            {
                 return Err(Error::InvariantViolation);
             }
+            // Only a staged intent exists. No execution can start until it is published.
             continue;
         };
         let record: Segment = serde_json::from_value(intent.clone()).map_err(|_| Error::Storage)?;
@@ -240,8 +433,8 @@ pub(super) fn read_history(directory: &Path, header: &Value) -> Result<Published
             || record.generation != id
             || record.number != segment + u32::from(record.action == Mode::Resume)
             || record.previous_result_sha256 != previous
-            || record.normal_before < prior_normal
-            || record.at_utc_ms < high_water
+            || !(prior_normal..=100).contains(&record.normal_before)
+            || !(high_water..=(1_i64 << 53) - 1).contains(&record.at_utc_ms)
             || (record.action == Mode::Resume && record.at_utc_ms >= deadline)
             || result
                 .as_ref()
@@ -252,9 +445,10 @@ pub(super) fn read_history(directory: &Path, header: &Value) -> Result<Published
         if let Some(next) = next {
             verify_result(header, &next)?;
             if next["result"]["segment"] != intent
-                || next["result"]["turns"]
-                    .as_array()
-                    .is_none_or(|rows| rows.len() < record.normal_before)
+                || next["result"]["turns"].as_array().is_none_or(|rows| {
+                    rows.len() < record.normal_before
+                        || (record.action == Mode::Publish && rows.len() != record.normal_before)
+                })
             {
                 return Err(Error::InvariantViolation);
             }
@@ -577,7 +771,20 @@ pub(super) async fn checkpoint(
             outcome,
         });
     }
+    if history.pending.as_ref().is_some_and(|record| {
+        record.normal_before > normal.len()
+            || (record.action == Mode::Publish && record.normal_before != normal.len())
+    }) {
+        return Err(Error::InvariantViolation);
+    }
     if let Some(value) = &history.result {
+        let discarded = rows
+            .iter()
+            .filter_map(|(number, _, outcome, terminal)| {
+                (*terminal && !matches!(outcome.as_deref(), Some("spoken" | "silent")))
+                    .then_some(number)
+            })
+            .collect::<Vec<_>>();
         let projected = if comparison {
             json!(normal
                 .iter()
@@ -593,7 +800,7 @@ pub(super) async fn checkpoint(
             &value["result"],
             &json!({
                 "turns": projected, "normalBoundary": boundaries, "usage": { "requests": usage.requests },
-            "retryEvidence": retry,
+                "retryEvidence": retry, "discardedNativeNumbers": discarded,
             }),
         )?;
     }
@@ -619,41 +826,62 @@ pub(super) async fn checkpoint(
         let progress =
             crate::resource_driver::selected::preparation_progress(store, &setup.residents).await?;
         let step = progress.iter().find(|done| **done != 3);
-        let (preparation, purpose) = match step {
-            Some(0) => (
-                Preparation::NextUnstarted {
-                    step_key: "stamina",
-                },
-                TokenPurpose::Stamina,
-            ),
-            Some(1) => (
-                Preparation::NextUnstarted {
-                    step_key: "memoryTraits",
-                },
-                TokenPurpose::MemoryTraits,
-            ),
-            Some(_) => (
-                Preparation::NextUnstarted {
-                    step_key: "membership",
-                },
-                TokenPurpose::Decision,
-            ),
-            None => (Preparation::Ready, TokenPurpose::Decision),
+        let preparation = match step {
+            Some(0) => Preparation::NextUnstarted {
+                step_key: "stamina",
+            },
+            Some(1) => Preparation::NextUnstarted {
+                step_key: "memoryTraits",
+            },
+            Some(_) => Preparation::NextUnstarted {
+                step_key: "membership",
+            },
+            None => Preparation::Ready,
         };
         next_preparation = preparation;
         let counters = &retry["admittedByPurpose"];
-        let primary = counters[purpose.value()]["primary"]
-            .as_u64()
-            .ok_or(Error::InvariantViolation)?;
+        // Every remaining normal turn needs a decision from each frozen participant.
+        // Utterances and summaries depend on future outcomes and have no fixed minimum.
+        let remaining_turns = usize::from(target).saturating_sub(normal.len());
+        let required = [
+            (
+                TokenPurpose::Stamina,
+                progress.iter().filter(|done| **done == 0).count(),
+            ),
+            (
+                TokenPurpose::MemoryTraits,
+                progress.iter().filter(|done| **done <= 1).count(),
+            ),
+            (
+                TokenPurpose::Decision,
+                remaining_turns * setup.residents.len(),
+            ),
+        ];
+        let mut required_total = 0;
+        let mut purpose_capacity = true;
+        for (purpose, minimum) in required {
+            let count = &counters[purpose.value()];
+            let primary = count["primary"].as_u64().ok_or(Error::InvariantViolation)?;
+            let requests = count["requests"]
+                .as_u64()
+                .ok_or(Error::InvariantViolation)?;
+            let limit = u64::from(budget.limits.primary(purpose)?);
+            let minimum = minimum as u64;
+            purpose_capacity &= limit.saturating_sub(primary) >= minimum
+                && u64::from(budget.limits.purpose_requests(purpose)?).saturating_sub(requests)
+                    >= minimum;
+            required_total += minimum;
+        }
         let primary_used: u64 = counters
             .as_object()
             .ok_or(Error::InvariantViolation)?
             .values()
-            .filter_map(|value| value["primary"].as_u64())
-            .sum();
-        let capacity_available = usage.requests < budget.limits.requests()
-            && primary_used < u64::from(budget.limits.primary_limit())
-            && primary < u64::from(budget.limits.primary(purpose)?)
+            .map(|value| value["primary"].as_u64().ok_or(Error::InvariantViolation))
+            .sum::<Result<u64, Error>>()?;
+        let capacity_available = purpose_capacity
+            && u64::from(budget.limits.requests().saturating_sub(usage.requests)) >= required_total
+            && u64::from(budget.limits.primary_limit()).saturating_sub(primary_used)
+                >= required_total
             && !usage.overran
             && usage.known >= 0
             && (usage.known as u64) < budget.allowance()
@@ -880,7 +1108,7 @@ impl SelectedEvaluation {
             verify_setup(&store, &frozen.setup).await?;
             let budget = RequestBudget::new(frozen.limits, window);
             let fixture_clock = self.uses_fixture_clock();
-            let checkpoint = checkpoint(
+            let mut checkpoint = checkpoint(
                 &store,
                 &frozen.setup,
                 &budget,
@@ -891,6 +1119,19 @@ impl SelectedEvaluation {
                 false,
             )
             .await?;
+            if history.result.is_none()
+                && history.pending.is_none()
+                && staged(&directory, "selected-result")?
+                && matches!(
+                    checkpoint.choice,
+                    Ok(_)
+                        | Err(ResumeBlocked::CapacityInsufficient
+                            | ResumeBlocked::DeadlineReached
+                            | ResumeBlocked::ClockUntrusted)
+                )
+            {
+                checkpoint.choice = Ok(Mode::Publish);
+            }
             Ok(Review {
                 reference,
                 header,
@@ -979,7 +1220,7 @@ impl SelectedEvaluation {
             let segment = review.segment(mode);
             if review.history.pending.is_none() {
                 files
-                    .publish(&stem("resume", segment.generation), &json!(segment))
+                    .publish_recovered(&stem("resume", segment.generation), &json!(segment))
                     .map_err(|_| "EvaluationStorageUnavailable")?;
             }
             let (stop, requested) = watch::channel(false);
@@ -1106,7 +1347,7 @@ impl SelectedEvaluation {
             header["result"] = result;
             header["resultSha256"] = json!(sha);
             let name = stem("selected-result", segment.generation);
-            multi::result::publish_checked(&files, &name, &header)?;
+            multi::result::publish_result(&files, &name, &header, mode == Mode::Publish)?;
             Ok((state, reason, files.directory.join(format!("{name}.json"))))
         })();
         let view = &mut run.view;

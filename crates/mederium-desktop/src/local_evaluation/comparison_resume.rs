@@ -236,6 +236,9 @@ pub(in crate::local_evaluation::selected) fn read_parent(
     directory: &Path,
     header: &Value,
 ) -> Result<(Option<Value>, u32, Option<Value>), Error> {
+    if shared::staged(directory, "comparison-started")? {
+        return Err(Error::InvariantViolation);
+    }
     let mut last = shared::optional(directory, "comparison-result", START_LIMIT)?;
     if let Some(value) = &last {
         verify_parent(header, value)?;
@@ -249,7 +252,8 @@ pub(in crate::local_evaluation::selected) fn read_parent(
         .ok_or(Error::InvariantViolation)?;
     let mut high_water = started;
     let mut pending = None;
-    for index in 2..=MAX_GENERATIONS {
+    let ids = shared::generations(directory, "comparison-resume", "comparison-result")?;
+    for (position, index) in ids.iter().copied().enumerate() {
         let intent = shared::optional(directory, &shared::stem("comparison-resume", index), 4096)?;
         let next = shared::optional(
             directory,
@@ -257,7 +261,14 @@ pub(in crate::local_evaluation::selected) fn read_parent(
             START_LIMIT,
         )?;
         let Some(intent) = intent else {
-            if next.is_some() {
+            if position + 1 != ids.len()
+                || pending.is_some()
+                || next.is_some()
+                || shared::staged(directory, &shared::stem("comparison-result", index))?
+                || last
+                    .as_ref()
+                    .is_some_and(|value| value["result"]["state"] == "completed")
+            {
                 return Err(Error::InvariantViolation);
             }
             continue;
@@ -268,7 +279,9 @@ pub(in crate::local_evaluation::selected) fn read_parent(
             || intent["generation"] != index
             || intent.as_object().is_none_or(|record| record.len() != 3)
             || intent["previousResultSha256"] != json!(previous)
-            || intent["atUtcMs"].as_i64().is_none_or(|at| at < high_water)
+            || intent["atUtcMs"]
+                .as_i64()
+                .is_none_or(|at| !(high_water..=(1_i64 << 53) - 1).contains(&at))
             || last
                 .as_ref()
                 .is_some_and(|value| value["result"]["state"] == "completed")
