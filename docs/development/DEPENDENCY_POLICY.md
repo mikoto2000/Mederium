@@ -56,6 +56,10 @@ Phase 3のカレンダー境界変換にはnativeだけで`jiff = 1.0.3`を直�
 
 registry同梱manifest/COPYING/LICENSE-MITとruntimeのjiff-core 1.0.2・jiff-tzdb/platform 1.0.0のMIT本文を照合し、Unlicense OR MITのMIT枝を選ぶ。MSRV1.85は製品toolchain1.99.1以内。既存[機械棚卸し](../verification/phase-1/licenses.json)にも各同版がある。公開名/版だけの[差分OSV照会](../verification/phase-3/calendar-advisories.json)は4packageで既知指摘0。これは全依存・全OSの安全保証ではなく、既存Linux gateと配布NOTICEの残件は維持する。一次資料は[Jiff 1.0.3](https://docs.rs/jiff/1.0.3/jiff/)、同版sourceのDate/ZonedDateTime/TimeZone API。UTC境界は保存し、timezone/DBの変更を既存periodへ遡及しない。時計異常・period一意性・設定変更の承認はcalendar adapterだけでは解決しない。
 
+## Windows 観察トレイ
+
+通常シェルのトレイ登録、アイコン、メニューと入力イベントに、固定版 Tauri 2.12.7 の `tray-icon` feature を有効化する。Windows のオフライン依存ツリーと同梱マニフェストで、`tray-icon` 0.25.1 と `muda` 0.20.0 の両方が MIT OR Apache-2.0 であることを確認した。Windows の実行時依存グラフで追加されるのは tray-icon 0.25.1 のみ。既存の `unicode-segmentation` はツールチップの文字境界に、既存の `windows-sys` は所有窓の格納案内に使用する。Cargo.lock・JS 依存・IPC 権限の変更は発生しない。診断ビルドの Rust シェルはトレイアダプターを除外し、メモリ検査版の専用 feature は `app-shell` から独立している。[検証記録](../verification/observation-tray/RUN_RESULTS.md)
+
 ## Phase 0 棚卸し
 
 実測版・feature・MSRV/推移licenseは[V07](../verification/phase-0/V07-DEPENDENCIES.md)と[結果表](../verification/phase-0/SUMMARY.md)。OSVでglib0.18.5のunsoundness、chrono/proc-macro-errorの保守停止通知を検出。Linux nativeはADR0012のgateを閉じる。脆弱性と保守停止、lock記載と実targetの到達性を区別し、機械的に全て許容しない。MPL2/Unicode等のlicense/NOTICEを製品のMIT表記から除外しない。

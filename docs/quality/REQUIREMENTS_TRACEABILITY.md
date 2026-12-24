@@ -237,4 +237,4 @@ R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対�
 
 ## タスクトレイ常駐（R44 / AC128〜132 / IMP-096）
 
-[R44](../product/REQUIREMENTS.md#r44) と [AC128〜132](ACCEPTANCE_CRITERIA.md#ac128-132) の検証入口は [Windows 隔離 Fake の証拠計画](../design/WINDOWS_OBSERVATION_TRAY.md#windows-隔離-fake-の証拠計画)。AC128 は実機操作・時刻 Fake、AC129 は Native 投影と UI 照合、AC130 は競合・失敗注入と隔離DBの再起動、AC131 は R43 回帰・OS通知・情報境界、AC132 は既存回帰・ビルド・依存・文書で確認する。現在の対応状況は [IMP-096](../product/IMPROVEMENT_BACKLOG.md#imp-096)。
+[R44](../product/REQUIREMENTS.md#r44) と [AC128〜132](ACCEPTANCE_CRITERIA.md#ac128-132) の検証入口は [Windows 隔離 Fake の証拠計画](../design/WINDOWS_OBSERVATION_TRAY.md#windows-隔離-fake-の証拠計画)。AC128 は実機操作・時刻 Fake、AC129 は Native 投影と UI 照合、AC130 は競合・失敗注入と隔離DBの再起動、AC131 は R43 回帰・OS通知・情報境界、AC132 は既存回帰・ビルド・依存・文書で確認する。実行結果と未確認事項は [検証記録](../verification/observation-tray/RUN_RESULTS.md)、採否と対応状況は [IMP-096](../product/IMPROVEMENT_BACKLOG.md#imp-096) を参照。
