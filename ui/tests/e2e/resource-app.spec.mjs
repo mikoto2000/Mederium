@@ -754,3 +754,108 @@ test("usage recovery identifies both owning worlds before confirming either kind
   expect(calls[1].args.reviewId).toBe("A-Unknown");
   expect(calls[2].args.executionId).toBe("A-PendingSettlement");
 });
+
+test("resident files copy only after explicit registration and keep the source card", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const external = [];
+  await context.route("**/*", (route) => {
+    const origin = new URL(route.request().url()).origin;
+    if (origin === baseURL) return route.continue();
+    external.push(origin);
+    return route.abort();
+  });
+  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=resident-files");
+  await page.getByRole("button", { name: "住人", exact: true }).click();
+  const residents = page.locator(".resident-card");
+  const original = await residents.count();
+  const source = await residents.first().getByRole("heading").textContent();
+  const importButton = page.getByRole("button", {
+    name: "住人をファイルから取り込む",
+  });
+  const callNames = () =>
+    page.evaluate(() => window.residentFileCalls.map((call) => call.command));
+  await page
+    .getByRole("button", { name: "ファイルに書き出す" })
+    .first()
+    .click();
+  const exportDialog = page.getByRole("dialog", { name: "ファイルに書き出す" });
+  await exportDialog.getByRole("radio", { name: "記憶付き複製" }).check();
+  expect(await callNames()).not.toContain("export_resident_file");
+  await exportDialog.getByRole("button", { name: "保存先を選ぶ" }).click();
+  await expect(exportDialog).not.toBeVisible();
+  const exportCalls = await page.evaluate(() =>
+    window.residentFileCalls.filter(
+      (call) => call.command === "export_resident_file",
+    ),
+  );
+  expect(exportCalls).toHaveLength(1);
+  expect(exportCalls[0].args.kind).toBe("copy");
+  expect(Object.keys(exportCalls[0].args).sort()).toEqual([
+    "kind",
+    "residentId",
+    "residentRevision",
+    "target",
+  ]);
+  await importButton.click();
+  const dialog = page.getByRole("dialog", {
+    name: "住人をファイルから取り込む",
+  });
+  await dialog.getByRole("button", { name: "ファイルを選ぶ" }).click();
+  await expect(dialog.getByText(/元の住人はそのまま/)).toBeVisible();
+  expect(await callNames()).not.toContain("accept_resident_file");
+  await dialog
+    .getByRole("button", { name: "住人をファイルから取り込むを閉じる" })
+    .click();
+  await expect.poll(callNames).toContain("cancel_resident_file_preview");
+
+  await importButton.click();
+  await dialog.getByRole("button", { name: "ファイルを選ぶ" }).click();
+  await dialog.getByRole("button", { name: "未参加で登録する" }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(residents).toHaveCount(original + 1);
+  await expect(residents.first().getByRole("heading")).toHaveText(source);
+  expect(
+    await page.getByRole("button", { name: /受入確認票|退役を確定/ }).count(),
+  ).toBe(0);
+  await importButton.click();
+  await dialog.getByRole("button", { name: "ファイルを選ぶ" }).click();
+  await expect(dialog.getByText("このファイルは取込済みです。")).toBeVisible();
+  await expect(dialog.getByText(/初回登録先.*初回の世界/)).toBeVisible();
+  await expect(dialog.getByText(/追加登録先.*先の世界/)).toBeVisible();
+  await dialog
+    .getByRole("button", { name: "初回の登録結果を確認する" })
+    .click();
+  await expect(dialog.getByText(/初回の住人 ID.*new-resident-1/)).toBeVisible();
+  await expect(residents).toHaveCount(original + 1);
+  await dialog.getByRole("button", { name: "ファイルを選ぶ" }).click();
+  await dialog
+    .getByRole("button", { name: "別の住人として追加登録する" })
+    .click();
+  await expect(dialog).not.toBeVisible();
+  await expect(residents).toHaveCount(original + 2);
+  await expect(residents.first().getByRole("heading")).toHaveText(source);
+  const calls = await page.evaluate(() => window.residentFileCalls);
+  expect(
+    calls.filter((call) => call.command === "accept_resident_file"),
+  ).toEqual([
+    {
+      command: "accept_resident_file",
+      args: { previewId: "preview-2", additionalCopy: false },
+    },
+    {
+      command: "accept_resident_file",
+      args: { previewId: "preview-3", additionalCopy: false },
+    },
+    {
+      command: "accept_resident_file",
+      args: { previewId: "preview-4", additionalCopy: true },
+    },
+  ]);
+  expect(calls.some(({ command }) => /retire|acceptance/.test(command))).toBe(
+    false,
+  );
+  expect(external).toEqual([]);
+});

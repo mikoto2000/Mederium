@@ -1,6 +1,6 @@
 //! Wire contract for independent memory-trait assessment. SOUL is input data.
 use mederium_domain::{memory::MemoryLevel, Error};
-use serde::{de, Deserialize};
+use serde::{de, Deserialize, Serialize};
 use serde_json::value::RawValue;
 
 /// Prompt version stamped into approvals, payloads and assessment provenance.
@@ -23,7 +23,7 @@ pub const SYSTEM: &str = concat!(
     "\nbasisの値は分類コードです。supported、insufficientEvidence、indeterminate のいずれか一つに、綴りと大文字・小文字まで完全に一致させてください。理由、引用、説明、括弧書きは含めないでください。",
 );
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum Basis {
     Supported,

@@ -6,13 +6,91 @@ use crate::resident_transfer::{
 use mederium_domain::configuration::{PlaceId, WorldId};
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use sqlx::{Sqlite, Transaction};
+use sqlx::{Row, Sqlite, Transaction};
 use uuid::Uuid;
 
 const ACCEPT_DEFINITION: &str = "AcceptResidentDefinition";
 const ACCEPT_REMEMBERED: &str = "AcceptRememberedResident";
 
 impl Generation2Store {
+    #[cfg(feature = "app-shell")]
+    pub(crate) async fn definition_file_store_id(&self) -> Result<String, Error> {
+        sqlx::query_scalar("SELECT id FROM resource_store_identity WHERE singleton=1")
+            .fetch_one(&self.resources().pool)
+            .await
+            .map_err(storage)
+    }
+
+    #[cfg(any(test, feature = "app-shell"))]
+    pub(crate) async fn known_definition_file(
+        &self,
+        package: &DefinitionPackage,
+    ) -> Result<Option<AcceptanceReceipt>, Error> {
+        self.known_file(package, None).await
+    }
+
+    #[cfg(any(test, feature = "app-shell"))]
+    pub(crate) async fn known_remembered_file(
+        &self,
+        package: &RememberedPackage,
+    ) -> Result<Option<AcceptanceReceipt>, Error> {
+        let definition = remembered_definition(package);
+        self.known_file(&definition, Some(&package.resident)).await
+    }
+
+    #[cfg(any(test, feature = "app-shell"))]
+    async fn known_file(
+        &self,
+        package: &DefinitionPackage,
+        remembered: Option<&RememberedResident>,
+    ) -> Result<Option<AcceptanceReceipt>, Error> {
+        let agent = definition_agent(package, &package.origin.world_id.to_string())?;
+        let fingerprint = package_fingerprint(package, &agent, remembered)?;
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        let Some((id, previous)) = prior_acceptance_in(
+            &mut tx,
+            &package.origin.store_id.to_string(),
+            &package.package_id.to_string(),
+        )
+        .await?
+        else {
+            return Ok(None);
+        };
+        if previous != fingerprint {
+            return Err(Error::Conflict);
+        }
+        receipt_in(&mut tx, &id).await.map(Some)
+    }
+
+    #[cfg(any(test, feature = "app-shell"))]
+    pub(crate) async fn known_file_operation(
+        &self,
+        operation_id: Uuid,
+        additional_copy: bool,
+    ) -> Result<Option<AcceptanceReceipt>, Error> {
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        let prior: Option<(String, bool)> = sqlx::query_as(
+            "SELECT a.id,a.prior_acceptance_id IS NOT NULL
+             FROM resource_commands c JOIN resident_transfer_acceptances a
+             ON a.id=json_extract(c.receipt,'$.acceptanceId')
+             WHERE c.id=? AND c.operation IN (?,?)
+               AND NOT EXISTS(SELECT 1 FROM local_resident_transfers l WHERE l.acceptance_id=a.id)",
+        )
+        .bind(operation_id.to_string())
+        .bind(ACCEPT_DEFINITION)
+        .bind(ACCEPT_REMEMBERED)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(storage)?;
+        let Some((receipt, was_additional_copy)) = prior else {
+            return Ok(None);
+        };
+        if was_additional_copy != additional_copy {
+            return Err(Error::Conflict);
+        }
+        receipt_in(&mut tx, &receipt).await.map(Some)
+    }
+
     pub(crate) async fn accept_definition_package(
         &self,
         operation_id: Uuid,
@@ -90,12 +168,7 @@ pub(super) async fn accept_remembered_in(
     copy: PackageCopy,
     authorize: impl FnOnce() -> Result<(), Error>,
 ) -> Result<AcceptanceReceipt, Error> {
-    let definition = DefinitionPackage {
-        origin: package.origin.clone(),
-        package_id: package.package_id,
-        fingerprint: package.fingerprint,
-        definition: package.resident.definition.clone(),
-    };
+    let definition = remembered_definition(package);
     accept_package_in(
         tx,
         operation_id,
@@ -127,15 +200,7 @@ async fn accept_package_in(
     }
     WorldId::parse(&destination.world_id)?;
     PlaceId::parse(&destination.place_id)?;
-    let agent = catalog::normalize_agent(AgentDto {
-        id: String::new(),
-        world_id: destination.world_id.clone(),
-        name: package.definition.name.clone(),
-        markdown: package.definition.soul.clone(),
-        icon_data_url: package.definition.icon_data_url.clone(),
-        revision: 0,
-        model_profile_id: None,
-    })?;
+    let agent = definition_agent(package, &destination.world_id)?;
     let source_store_id = package.origin.store_id.to_string();
     let package_id = package.package_id.to_string();
     let source_world_id = package.origin.world_id.to_string();
@@ -146,21 +211,7 @@ async fn accept_package_in(
     } else {
         ACCEPT_DEFINITION
     };
-    let mut fingerprint = hash(&json!([
-        package.fingerprint,
-        source_world_id,
-        source_place_id,
-        source_resident_id,
-        agent.name,
-        agent.markdown,
-        agent.icon_data_url
-    ]))?;
-    if let Some(snapshot) = remembered {
-        fingerprint = hash(&json!([
-            fingerprint,
-            super::resident_remembered::fingerprint_material(snapshot)
-        ]))?;
-    }
+    let fingerprint = package_fingerprint(package, &agent, remembered)?;
     let prior = match copy {
         PackageCopy::Existing => None,
         PackageCopy::Additional(id) => Some(id.to_string()),
@@ -184,14 +235,7 @@ async fn accept_package_in(
         return receipt_in(tx, &acceptance_id).await;
     }
 
-    let first: Option<(String, String)> = sqlx::query_as(
-            "SELECT id,payload_fingerprint FROM resident_transfer_acceptances WHERE source_store_id=? AND package_id=? AND prior_acceptance_id IS NULL",
-        )
-        .bind(&source_store_id)
-        .bind(&package_id)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(storage)?;
+    let first = prior_acceptance_in(tx, &source_store_id, &package_id).await?;
     let acceptance_id = match (first, prior.as_deref()) {
         (Some((_, expected)), _) if expected != fingerprint => return Err(Error::Conflict),
         (Some((first_id, _)), None) => Some(first_id),
@@ -260,6 +304,66 @@ async fn accept_package_in(
     receipt_in(tx, &acceptance_id).await
 }
 
+fn definition_agent(package: &DefinitionPackage, world_id: &str) -> Result<AgentDto, Error> {
+    catalog::normalize_agent(AgentDto {
+        id: String::new(),
+        world_id: world_id.to_owned(),
+        name: package.definition.name.clone(),
+        markdown: package.definition.soul.clone(),
+        icon_data_url: package.definition.icon_data_url.clone(),
+        revision: 0,
+        model_profile_id: None,
+    })
+}
+
+fn package_fingerprint(
+    package: &DefinitionPackage,
+    agent: &AgentDto,
+    remembered: Option<&RememberedResident>,
+) -> Result<String, Error> {
+    let fingerprint = hash(&json!([
+        package.fingerprint,
+        package.origin.world_id.to_string(),
+        package.origin.place_id.map(|id| id.to_string()),
+        package.origin.resident_id.to_string(),
+        agent.name,
+        agent.markdown,
+        agent.icon_data_url
+    ]))?;
+    match remembered {
+        Some(snapshot) => hash(&json!([
+            fingerprint,
+            super::resident_remembered::fingerprint_material(snapshot)
+        ])),
+        None => Ok(fingerprint),
+    }
+}
+
+fn remembered_definition(package: &RememberedPackage) -> DefinitionPackage {
+    DefinitionPackage {
+        origin: package.origin.clone(),
+        package_id: package.package_id,
+        fingerprint: package.fingerprint,
+        definition: package.resident.definition.clone(),
+    }
+}
+
+async fn prior_acceptance_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    store_id: &str,
+    package_id: &str,
+) -> Result<Option<(String, String)>, Error> {
+    sqlx::query_as(
+        "SELECT id,payload_fingerprint FROM resident_transfer_acceptances
+         WHERE source_store_id=? AND package_id=? AND prior_acceptance_id IS NULL",
+    )
+    .bind(store_id)
+    .bind(package_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)
+}
+
 fn hash(value: &serde_json::Value) -> Result<String, Error> {
     let bytes = serde_json::to_vec(value).map_err(|_| Error::Storage)?;
     Ok(format!("{:x}", Sha256::digest(bytes)))
@@ -315,23 +419,29 @@ async fn receipt_in(
     tx: &mut Transaction<'_, Sqlite>,
     id: &str,
 ) -> Result<AcceptanceReceipt, Error> {
-    let (store_id, world_id, place_id, resident_id, deleted): (String, String, String, String, bool) =
-        sqlx::query_as(
-            "SELECT s.id,a.world_id,a.place_id,a.resident_id,
-                    NOT EXISTS(SELECT 1 FROM agents r WHERE r.id=a.resident_id AND r.world_id=a.world_id)
-             FROM resident_transfer_acceptances a CROSS JOIN resource_store_identity s
-             WHERE a.id=? AND s.singleton=1",
-        )
-        .bind(id)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(storage)?;
+    let row = sqlx::query(
+        "SELECT s.id AS store_id,a.world_id,a.place_id,a.resident_id,
+                json_extract(w.data,'$.name') AS world_name,
+                json_extract(p.data,'$.name') AS place_name,
+                NOT EXISTS(SELECT 1 FROM agents r WHERE r.id=a.resident_id AND r.world_id=a.world_id) AS deleted
+         FROM resident_transfer_acceptances a CROSS JOIN resource_store_identity s
+         LEFT JOIN worlds w ON w.id=a.world_id
+         LEFT JOIN places p ON p.id=a.place_id AND p.world_id=a.world_id
+         WHERE a.id=? AND s.singleton=1",
+    )
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
     Ok(AcceptanceReceipt {
         acceptance_id: Uuid::parse_str(id).map_err(|_| Error::Storage)?,
-        store_id: Uuid::parse_str(&store_id).map_err(|_| Error::Storage)?,
-        world_id,
-        place_id,
-        resident_id,
-        deleted,
+        store_id: Uuid::parse_str(row.try_get("store_id").map_err(storage)?)
+            .map_err(|_| Error::Storage)?,
+        world_id: row.try_get("world_id").map_err(storage)?,
+        place_id: row.try_get("place_id").map_err(storage)?,
+        resident_id: row.try_get("resident_id").map_err(storage)?,
+        world_name: row.try_get("world_name").map_err(storage)?,
+        place_name: row.try_get("place_name").map_err(storage)?,
+        deleted: row.try_get("deleted").map_err(storage)?,
     })
 }

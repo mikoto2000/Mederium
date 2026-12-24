@@ -1,0 +1,231 @@
+import { useState } from "react";
+import { ActionDialog } from "./ActionDialog.js";
+import { AgentAvatar } from "./AgentAvatar.js";
+import type {
+  Agent,
+  ResidentFileKind,
+  ResidentFileRegistration,
+  ResidentFiles,
+  ResidentFileTarget,
+  ResidentImportPreview,
+} from "./resourceApplication.js";
+import type { ResourceCommand } from "./ResourceManagement.js";
+
+const labels: Record<ResidentFileKind, string> = {
+  definition: "定義のみ",
+  copy: "記憶付き複製",
+};
+
+type Props = {
+  service: ResidentFiles;
+  target: ResidentFileTarget;
+  busy: boolean;
+  stopped: boolean;
+  command: ResourceCommand;
+};
+
+export function ResidentFileExport({
+  service,
+  target,
+  busy,
+  stopped,
+  command,
+  resident,
+}: Props & {
+  resident: Pick<Agent, "id" | "name" | "revision">;
+}) {
+  const [kind, setKind] = useState<ResidentFileKind>("definition");
+  return (
+    <ActionDialog title="ファイルに書き出す" disabled={!stopped} busy={busy}>
+      <p>{resident.name}の書出し方法を選びます。</p>
+      <fieldset disabled={busy}>
+        <legend>書き出す内容</legend>
+        {Object.entries(labels)
+          .filter(
+            ([value]) => value === "definition" || service.memoryAvailable,
+          )
+          .map(([value, label]) => (
+            <label key={value}>
+              <input
+                type="radio"
+                name="resident-file-kind"
+                checked={kind === value}
+                onChange={() => setKind(value as ResidentFileKind)}
+              />
+              {label}
+            </label>
+          ))}
+      </fieldset>
+      {kind === "definition" ? (
+        <p>
+          名前、SOUL、アイコン、来歴を照合するためのIDを保存します。自由記述の共有範囲を確認してください。
+        </p>
+      ) : (
+        <p>
+          本人の記憶には、本人が見聞きした発話も含まれます。自分で管理する端末間で使用してください。
+          端末のダイアログで設定する合言葉が取込時に必要です。
+        </p>
+      )}
+      <p>書出し後も元の住人はそのままです。</p>
+      <button
+        type="button"
+        disabled={busy || !stopped}
+        onClick={() => {
+          let saved = false;
+          void command(
+            async () => {
+              saved = await service.exportResident(
+                target,
+                resident.id,
+                resident.revision,
+                kind,
+              );
+            },
+            () => (saved ? "住人ファイルを保存しました。" : ""),
+          );
+        }}
+      >
+        保存先を選ぶ
+      </button>
+    </ActionDialog>
+  );
+}
+
+function RegistrationDetails({
+  registration,
+}: {
+  registration: ResidentFileRegistration;
+}) {
+  return (
+    <>
+      <p>
+        {registration.deleted
+          ? "このファイルの取込先は削除済みです。"
+          : "このファイルは取込済みです。"}
+      </p>
+      <p>
+        初回登録先　{registration.worldName ?? registration.worldId} /{" "}
+        {registration.placeName ?? registration.placeId}
+      </p>
+      <p>初回の住人 ID　{registration.residentId}</p>
+    </>
+  );
+}
+
+export function ResidentImportDetails({
+  preview,
+}: {
+  preview: ResidentImportPreview;
+}) {
+  return (
+    <>
+      <p>
+        <AgentAvatar name={preview.name} iconDataUrl={preview.iconDataUrl} />
+        {preview.name} · {labels[preview.kind]}
+      </p>
+      <p>
+        {preview.existing ? "追加登録先" : "取込先"}　{preview.worldName} /{" "}
+        {preview.placeName}
+      </p>
+      <label>
+        SOUL
+        <textarea readOnly value={preview.soul} />
+      </label>
+      <p>
+        未参加・モデル未設定で登録します。準備・招待・観察開始は、取込後にそれぞれ操作します。
+      </p>
+      {preview.sameName && (
+        <p>同じ名前の住人がいます。追加登録すると別の住人になります。</p>
+      )}
+      <p>元の住人はそのままで、別の住人として登録します。</p>
+      {preview.existing && (
+        <RegistrationDetails registration={preview.existing} />
+      )}
+    </>
+  );
+}
+
+export function ResidentFileImport({
+  service,
+  target,
+  busy,
+  stopped,
+  command,
+}: Props) {
+  const [preview, setPreview] = useState<ResidentImportPreview | null>(null);
+
+  const [confirmed, setConfirmed] = useState<ResidentFileRegistration | null>(
+    null,
+  );
+
+  function submit(additionalCopy: boolean) {
+    if (!preview) return;
+    const viewingExisting = preview.existing !== null && !additionalCopy;
+    void command(
+      async () => {
+        const result = await service.acceptImport(preview.id, additionalCopy);
+        setPreview(null);
+        if (viewingExisting) setConfirmed(result);
+      },
+      viewingExisting ? "" : "住人を取り込みました。",
+    );
+  }
+
+  return (
+    <ActionDialog
+      title="住人をファイルから取り込む"
+      disabled={!stopped}
+      busy={busy}
+      onClosed={() => {
+        if (preview) void service.cancelImport(preview.id).catch(() => {});
+        setPreview(null);
+        setConfirmed(null);
+      }}
+    >
+      {confirmed && <RegistrationDetails registration={confirmed} />}
+      {!preview && (
+        <>
+          <p>
+            {service.memoryAvailable
+              ? "端末のダイアログで住人ファイルを選びます。記憶付きファイルには書出し時の合言葉が必要です。"
+              : "端末のダイアログで住人の定義ファイルを選びます。"}
+          </p>
+          <button
+            type="button"
+            disabled={busy || !stopped}
+            onClick={() => {
+              void command(async () => {
+                const opened = await service.previewImport(target);
+                setPreview(opened);
+                if (opened) setConfirmed(null);
+              }, "");
+            }}
+          >
+            ファイルを選ぶ
+          </button>
+        </>
+      )}
+      {preview && (
+        <>
+          <ResidentImportDetails preview={preview} />
+          <button
+            type="button"
+            disabled={busy || !stopped}
+            onClick={() => submit(false)}
+          >
+            {preview.existing ? "初回の登録結果を確認する" : "未参加で登録する"}
+          </button>
+          {preview.existing && (
+            <button
+              type="button"
+              disabled={busy || !stopped}
+              onClick={() => submit(true)}
+            >
+              別の住人として追加登録する
+            </button>
+          )}
+        </>
+      )}
+    </ActionDialog>
+  );
+}

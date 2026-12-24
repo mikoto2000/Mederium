@@ -451,6 +451,7 @@ export type ObservationDestination = {
 export type Snapshot = {
   observationOpenRequest?: string;
   observationOpenTarget?: ObservationStopTarget | null;
+  residentFileSupport?: "definition" | "memory";
   observationWorlds?: ObservationWorld[];
   observationGeneration?: string;
   observationSettlementExecutionId?: string | null;
@@ -696,8 +697,53 @@ export type PublishedEvent = {
 };
 
 export type ObservationPage = { events: PublishedEvent[]; hasOlder: boolean };
+export type ResidentFileKind = "definition" | "copy";
+export type ResidentFileTarget = {
+  worldId: string;
+  worldRevision: number;
+  placeId: string;
+  placeRevision: number;
+  operationContext: Snapshot["operationContext"];
+};
+export type ResidentFileRegistration = {
+  residentId: string;
+  worldId: string;
+  placeId: string;
+  worldName: string | null;
+  placeName: string | null;
+  deleted: boolean;
+};
+export type ResidentImportPreview = {
+  id: string;
+  kind: ResidentFileKind;
+  name: string;
+  soul: string;
+  iconDataUrl: string | null;
+  worldName: string;
+  placeName: string;
+  sameName: boolean;
+  existing: ResidentFileRegistration | null;
+};
+export interface ResidentFiles {
+  readonly memoryAvailable: boolean;
+  exportResident(
+    target: ResidentFileTarget,
+    residentId: string,
+    residentRevision: number,
+    kind: ResidentFileKind,
+  ): Promise<boolean>;
+  previewImport(
+    target: ResidentFileTarget,
+  ): Promise<ResidentImportPreview | null>;
+  cancelImport(previewId: string): Promise<void>;
+  acceptImport(
+    previewId: string,
+    additionalCopy: boolean,
+  ): Promise<ResidentFileRegistration>;
+}
 
 export interface ResourceApplicationService {
+  residentFiles?: ResidentFiles;
   previewComparisonEvaluation(
     selection: ComparisonEvaluationSelection,
   ): Promise<ComparisonEvaluationPreview>;

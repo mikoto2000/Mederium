@@ -2,6 +2,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   ResourceApplicationService,
+  ResidentFiles,
+  ResidentFileKind,
+  ResidentFileTarget,
+  ResidentFileRegistration,
+  ResidentImportPreview,
   LocalEvaluationView,
   SelectedEvaluationPreview,
   SelectedEvaluationSelection,
@@ -48,6 +53,41 @@ type Call = <T>(
   command: string,
   args?: Record<string, unknown> | Uint8Array,
 ) => Promise<T>;
+class TauriResidentFiles implements ResidentFiles {
+  constructor(
+    private readonly call: Call,
+    readonly memoryAvailable: boolean,
+  ) {}
+
+  exportResident(
+    target: ResidentFileTarget,
+    residentId: string,
+    residentRevision: number,
+    kind: ResidentFileKind,
+  ) {
+    return this.call<boolean>("export_resident_file", {
+      target,
+      residentId,
+      residentRevision,
+      kind,
+    });
+  }
+  previewImport(target: ResidentFileTarget) {
+    return this.call<ResidentImportPreview | null>("preview_resident_file", {
+      target,
+    });
+  }
+  async cancelImport(previewId: string) {
+    await this.call<void>("cancel_resident_file_preview", { previewId });
+  }
+  acceptImport(previewId: string, additionalCopy: boolean) {
+    return this.call<ResidentFileRegistration>("accept_resident_file", {
+      previewId,
+      additionalCopy,
+    });
+  }
+}
+
 /** One explicit RPC per service operation. No local rules, inference or retry. */
 export class TauriResourceAdapter implements ResourceApplicationService {
   previewSelectedEvaluation(selection: SelectedEvaluationSelection) {
@@ -143,6 +183,7 @@ export class TauriResourceAdapter implements ResourceApplicationService {
   exportUsage(query: UsageQuery) {
     return this.call<boolean>("export_usage", { ...query });
   }
+  residentFiles?: ResidentFiles;
   private targets = new Map<string, TargetVersion>();
   private members = new Map<string, number>();
   private operationContext: Snapshot["operationContext"] | null = null;
@@ -157,6 +198,11 @@ export class TauriResourceAdapter implements ResourceApplicationService {
     const value = await this.call<Snapshot>("snapshot");
     if (issued === this.contextVersion) {
       this.operationContext = value.operationContext ?? null;
+      const support = value.residentFileSupport;
+      this.residentFiles =
+        support === "definition" || support === "memory"
+          ? new TauriResidentFiles(this.call, support === "memory")
+          : undefined;
       this.currentWorldId = value.catalog?.world?.id ?? null;
       this.targets = new Map(value.targets.map((t) => [t.target, t]));
       this.members = new Map(

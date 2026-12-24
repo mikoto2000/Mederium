@@ -120,6 +120,8 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         .manage(ApplicationService {
             driver: driver.clone(),
             native_inference_ready: true,
+            resident_files_enabled: true,
+            resident_import_previews: Default::default(),
             credential_storage_ready: true,
             browser_storage_disabled: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             #[cfg(not(feature = "diagnostic-dev"))]
@@ -149,6 +151,7 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         .unwrap()
         .deserialize::<serde_json::Value>()
         .unwrap();
+    assert_eq!(value["residentFileSupport"], "memory");
     assert!(value["operationContext"]["sessionId"].is_string());
     assert_eq!(value["operationContext"]["epoch"], "0");
     assert!(value["settings"]["worldTokens"].is_null());
@@ -192,6 +195,8 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         "grant_mock",
         "dev_memory_agents",
         "get_credential",
+        "save_resident_acceptance",
+        "confirm_resident_retirement",
     ] {
         assert!(
             invoke(command, serde_json::json!({}), local).is_err(),
@@ -250,6 +255,39 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
             serde_json::json!("InvalidInput")
         );
     }
+    for command in ["preview_resident_file", "export_resident_file"] {
+        let mut request = serde_json::json!({
+            "target": {
+                "worldId": "11111111-1111-4111-8111-111111111111",
+                "worldRevision": 1,
+                "placeId": "22222222-2222-4222-8222-222222222222",
+                "placeRevision": 1,
+                "operationContext": { "sessionId": "session", "epoch": "0" }
+            }
+        });
+        if command == "export_resident_file" {
+            request["residentId"] = serde_json::json!("33333333-3333-4333-8333-333333333333");
+            request["residentRevision"] = serde_json::json!(1);
+            request["kind"] = serde_json::json!("definition");
+        }
+        assert!(invoke(command, request.clone(), "https://remote.invalid").is_err());
+        if command == "export_resident_file" {
+            let mut retired_intent = request.clone();
+            retired_intent["kind"] = serde_json::json!("relocation");
+            assert_eq!(
+                invoke(command, retired_intent, local).unwrap_err(),
+                serde_json::json!("InvalidInput")
+            );
+        }
+        for unexpected in ["path", "passphrase", "memory"] {
+            let mut injected = request.clone();
+            injected[unexpected] = serde_json::json!("private sentinel");
+            assert_eq!(
+                invoke(command, injected, local).unwrap_err(),
+                serde_json::json!("InvalidInput")
+            );
+        }
+    }
     let claims = tauri::async_runtime::block_on(async {
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_dispatch_claims")
             .fetch_one(&driver.store().resources().pool)
@@ -275,6 +313,8 @@ fn actual_registry_keeps_browser_gate_and_sanitizes_json_and_binary_input_errors
         .manage(ApplicationService {
             driver: driver.clone(),
             native_inference_ready: true,
+            resident_files_enabled: false,
+            resident_import_previews: Default::default(),
             credential_storage_ready: true,
             browser_storage_disabled: browser.clone(),
             #[cfg(not(feature = "diagnostic-dev"))]
@@ -583,6 +623,8 @@ fn selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock() {
             .manage(ApplicationService {
                 driver,
                 native_inference_ready: true,
+                resident_files_enabled: false,
+                resident_import_previews: Default::default(),
                 credential_storage_ready: true,
                 browser_storage_disabled: Arc::new(AtomicBool::new(true)),
                 #[cfg(not(feature = "diagnostic-dev"))]
@@ -753,6 +795,8 @@ fn comparison_ipc_rejects_stale_contract_and_route_and_stops_at_handoff() {
                 .manage(ApplicationService {
                     driver,
                     native_inference_ready: true,
+                    resident_files_enabled: false,
+                    resident_import_previews: Default::default(),
                     credential_storage_ready: true,
                     browser_storage_disabled: Arc::new(AtomicBool::new(true)),
                     #[cfg(not(feature = "diagnostic-dev"))]
@@ -929,8 +973,12 @@ fn world_place_and_local_transfer_commands_use_the_main_window_and_current_nativ
         .manage(ApplicationService {
             driver: driver.clone(),
             native_inference_ready: false,
+            resident_files_enabled: false,
+            resident_import_previews: Default::default(),
             credential_storage_ready: false,
             browser_storage_disabled: Arc::new(AtomicBool::new(true)),
+            #[cfg(not(feature = "diagnostic-dev"))]
+            observation_open: Default::default(),
         })
         .build(tauri::generate_context!())
         .unwrap();

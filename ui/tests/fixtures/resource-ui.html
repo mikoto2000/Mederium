@@ -759,6 +759,23 @@
             localEvaluation.run.directory + "/result.json";
         };
       }
+      let residentCopies = 0;
+      let residentPreview = 0;
+      const firstResidentRegistration = {
+        residentId: "new-resident-1",
+        worldId: "first-world",
+        placeId: "first-place",
+        worldName: "初回の世界",
+        placeName: "初回の窓辺",
+        deleted: false,
+      };
+      if (scene === "resident-files") {
+        snapshot.residentFileSupport = "memory";
+        snapshot.lifecycle = "Stopped";
+        snapshot.runIntent = false;
+        snapshot.busy = false;
+        window.residentFileCalls = calls;
+      }
       let selectedRun = null;
       let comparisonRun = null;
       if (scene === "selected-evaluation")
@@ -1135,6 +1152,45 @@
             return structuredClone(comparisonRun);
           }
           throw new Error("Unexpected selected evaluation command");
+        }
+        if (scene === "resident-files") {
+          switch (command) {
+            case "preview_resident_file":
+              residentPreview += 1;
+              return {
+                id: "preview-" + residentPreview,
+                kind: "copy",
+                name: "取込試験の住人",
+                soul: "庭で過ごす。",
+                iconDataUrl: null,
+                worldName: "先の世界",
+                placeName: "窓辺",
+                sameName: true,
+                existing: residentCopies ? firstResidentRegistration : null,
+              };
+            case "cancel_resident_file_preview":
+              return;
+            case "accept_resident_file": {
+              if (residentCopies > 0 && !args.additionalCopy)
+                return firstResidentRegistration;
+              if (args.additionalCopy && residentCopies === 0) throw "Conflict";
+              residentCopies += 1;
+              const residentId = "new-resident-" + residentCopies;
+              catalog.agents.push({
+                id: residentId,
+                worldId: catalog.world.id,
+                revision: 1,
+                name: "取込試験の住人",
+                markdown: "庭で過ごす。",
+                modelProfileId: null,
+              });
+              return { ...firstResidentRegistration, residentId };
+            }
+            case "export_resident_file":
+              return true;
+            default:
+              throw new Error("Unexpected resident file command");
+          }
         }
         if (scene === "local-evaluation") {
           if (Object.keys(args ?? {}).length !== 0) throw "InvalidInput";
@@ -1921,6 +1977,7 @@
             "selected-evaluation",
             "observation-paging",
             "accounting-owners",
+            "resident-files",
           ].includes(scene)
         ) {
           // Playwright operates this fixture after the first render.

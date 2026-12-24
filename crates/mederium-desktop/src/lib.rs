@@ -108,3 +108,5 @@ pub use application::{recording_verification_builder, recording_verification_con
 #[cfg(all(feature = "app-shell", feature = "secret-boundary-proof"))]
 pub use application::{secret_verification_builder, secret_verification_context};
 mod avatar;
+
+pub mod resident_portability;

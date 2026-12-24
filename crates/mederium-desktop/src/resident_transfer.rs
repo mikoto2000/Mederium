@@ -111,6 +111,8 @@ pub struct AcceptanceReceipt {
     pub world_id: String,
     pub place_id: String,
     pub resident_id: String,
+    pub world_name: Option<String>,
+    pub place_name: Option<String>,
     pub deleted: bool,
 }
 

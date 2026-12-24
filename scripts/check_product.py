@@ -27,6 +27,7 @@ expected = {
     "comparison-evaluation-status", "stop-comparison-evaluation",
     "snapshot", "observation-history", "sample-definitions", "load-samples", "apply-change",
     "delete-profile", "delete-world", "correct-definition", "review-resident-registration", "register-resident",
+    "export-resident-file", "preview-resident-file", "cancel-resident-file-preview", "accept-resident-file",
     "create-observation-world", "select-observation-scope", "transfer-local-resident",
     "simulation-control", "care", "save-world-tokens", "save-world-vigor", "dismiss-budget-alert", "query-usage", "export-usage", "repair-known-usage", "renew-world-period", "save-token-model", "save-generation-timeout",
     "enable-native", "review-connection-route", "approve-connection-route", "list-connection-models",
@@ -42,7 +43,7 @@ assert permissions == {
 }
 application = (root / "crates/mederium-desktop/src/application.rs").read_text(encoding="utf-8-sig")
 registry = re.search(r"tauri::generate_handler!\[([^]]+)\]", application).group(1)
-assert {name.strip().replace("_", "-") for name in registry.split(",") if name.strip()} == expected
+assert {name.strip().rsplit("::", 1)[-1].replace("_", "-") for name in registry.split(",") if name.strip()} == expected
 assert "Generation2Store::open(&dir)" in application
 assert "SqliteStore::open" not in application and "DatastoreLock::acquire" not in application
 for scoped in ("control_scoped", "assess_stamina_scoped", "assess_memory_traits_scoped", "list_connection_models_scoped", "register_resident_scoped", "delete_world_scoped"):

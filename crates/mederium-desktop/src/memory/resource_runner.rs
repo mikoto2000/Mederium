@@ -750,6 +750,7 @@ pub(crate) mod tests {
     mod h1_contracts;
     mod planner_contracts;
     mod recovery_contracts;
+    mod resident_file_lifecycle;
     pub(crate) type Fixture = (
         Arc<Generation2Store>,
         Arc<PermitSignal>,
