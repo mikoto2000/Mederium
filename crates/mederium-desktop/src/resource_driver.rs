@@ -36,6 +36,11 @@ mod scheduler;
 #[cfg(all(windows, any(feature = "app-shell", test)))]
 pub(crate) mod selected;
 mod stop_notification;
+#[cfg(any(
+    test,
+    all(windows, feature = "app-shell", not(feature = "diagnostic-dev"))
+))]
+mod tray;
 #[cfg(test)]
 pub(crate) use native::run_cycle_with_gateway;
 pub use operation_context::{OperationContext, WorldWriteScope};
@@ -44,6 +49,8 @@ pub use operations::RegistrationReceipt;
 pub(crate) use stop_notification::ObservationStopNotice;
 pub(crate) use stop_notification::StopNotificationSink;
 use stop_notification::{DeferredStop, ObservationStopCause};
+#[cfg(all(windows, feature = "app-shell", not(feature = "diagnostic-dev")))]
+pub(crate) use tray::{TrayPause, TrayProjection, TrayStatus};
 
 #[derive(Clone, Copy)]
 pub enum ResourceControl {
@@ -168,6 +175,16 @@ struct DriverState<D> {
     dormant_budget: Option<String>,
     observation_stop: Option<ObservationStopCause>,
     observation_world_name: Option<String>,
+    #[cfg(any(
+        test,
+        all(windows, feature = "app-shell", not(feature = "diagnostic-dev"))
+    ))]
+    tray_world_id: Option<String>,
+    #[cfg(any(
+        test,
+        all(windows, feature = "app-shell", not(feature = "diagnostic-dev"))
+    ))]
+    tray_stop: Option<ObservationStopCause>,
     was_guarded: bool,
     route_review: Option<(String, u64)>,
     probe_review: Option<crate::resource_probe::PreparedResourceProbe>,
@@ -193,6 +210,11 @@ struct ObservationReadiness {
     budget_ready: bool,
     fingerprint: String,
     world_name: String,
+    #[cfg(any(
+        test,
+        all(windows, feature = "app-shell", not(feature = "diagnostic-dev"))
+    ))]
+    world_id: String,
 }
 
 pub struct ResourceDriver<C, D> {
@@ -307,6 +329,16 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 dormant_budget: None,
                 observation_stop: None,
                 observation_world_name: None,
+                #[cfg(any(
+                    test,
+                    all(windows, feature = "app-shell", not(feature = "diagnostic-dev"))
+                ))]
+                tray_world_id: None,
+                #[cfg(any(
+                    test,
+                    all(windows, feature = "app-shell", not(feature = "diagnostic-dev"))
+                ))]
+                tray_stop: None,
                 was_guarded: false,
                 route_review: None,
                 probe_review: None,
@@ -478,6 +510,11 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             members: prep.contexts().len(),
             budget_ready: available,
             world_name: world.name,
+            #[cfg(any(
+                test,
+                all(windows, feature = "app-shell", not(feature = "diagnostic-dev"))
+            ))]
+            world_id: world.id,
             fingerprint: format!(
                 "{}:{}:{}:{}:{}",
                 balance.revision,
@@ -553,19 +590,40 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             });
         } else {
             let _order = self.observation_order();
-            self.admission.close();
-            if matches!(command, ResourceControl::Stop) {
-                state.run.stop();
-            } else {
-                state.run.pause();
-            }
+            self.apply_manual_control(&mut state, command);
         }
+        self.finish_control(&mut state, command).await
+    }
+
+    // Called with both the state and the observation-order fence held.
+    fn apply_manual_control(&self, state: &mut DriverState<D>, command: ResourceControl) {
+        self.admission.close();
+        if matches!(command, ResourceControl::Stop) {
+            state.run.stop();
+        } else {
+            state.run.pause();
+        }
+        #[cfg(any(
+            test,
+            all(windows, feature = "app-shell", not(feature = "diagnostic-dev"))
+        ))]
+        {
+            state.tray_stop = None;
+            state.tray_world_id = None;
+        }
+    }
+
+    async fn finish_control(
+        &self,
+        state: &mut DriverState<D>,
+        _command: ResourceControl,
+    ) -> Result<(), Error> {
         if !state.run.active() && !self.busy.load(Ordering::Acquire) {
             state.session = None;
         }
-        let result = self.persist(&state).await;
+        let result = self.persist(state).await;
         #[cfg(feature = "diagnostic-dev")]
-        if result.is_ok() && matches!(command, ResourceControl::Stop) {
+        if result.is_ok() && matches!(_command, ResourceControl::Stop) {
             self.store.resources().trace(|| {
                 Some(crate::diagnostic::Event::RunReason {
                     reason: crate::diagnostic::observations::RunReason::ExplicitStop,
@@ -631,6 +689,14 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                     state.observation_stop = None;
                 }
                 state.observation_world_name = Some(readiness.world_name);
+                #[cfg(any(
+                    test,
+                    all(windows, feature = "app-shell", not(feature = "diagnostic-dev"))
+                ))]
+                {
+                    state.tray_world_id = Some(readiness.world_id);
+                    state.tray_stop = None;
+                }
                 state.last_error = None;
                 state.dormant_budget = None;
                 state.session = Some(session);
@@ -986,6 +1052,7 @@ mod tests {
     mod route_contracts;
     mod scheduler_contracts;
     mod stop_notification;
+    mod tray_contracts;
     struct Time(AtomicU64);
     impl mederium_engine::Clock for Time {
         fn monotonic_millis(&self) -> u64 {

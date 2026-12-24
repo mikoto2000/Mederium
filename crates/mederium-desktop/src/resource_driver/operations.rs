@@ -78,6 +78,14 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         state.dormant_budget = None;
         state.observation_stop = None;
         state.observation_world_name = None;
+        #[cfg(any(
+            test,
+            all(windows, feature = "app-shell", not(feature = "diagnostic-dev"))
+        ))]
+        {
+            state.tray_stop = None;
+            state.tray_world_id = None;
+        }
         state.was_guarded = false;
         self.wake.notify_one();
         Ok(())

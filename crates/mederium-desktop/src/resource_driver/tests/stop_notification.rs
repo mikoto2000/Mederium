@@ -249,7 +249,10 @@ fn windows_toast_smoke() {
         .any_thread()
         .plugin(tauri_plugin_notification::init())
         .setup(move |app| {
-            let sink = crate::application::native_sink(app.handle());
+            let sink = crate::application::native_sink(
+                app.handle(),
+                crate::application::ObservationOpen::default(),
+            );
             let window = app.get_webview_window("main").unwrap();
             let handle = app.handle().clone();
             window.listen("observation-stop-opened", |_| {
@@ -707,4 +710,37 @@ async fn dormant_retry_can_notify_a_distinct_terminal_cause() {
     assert_eq!(notices.len(), 2);
     assert!(notices[0].body().contains("予算"));
     assert!(notices[1].body().contains("タイムアウト"));
+}
+
+#[tokio::test]
+async fn tray_reason_tracks_only_the_current_confirmed_stop() {
+    use super::super::tray::TrayStatus;
+    let (driver, notices) = recording_driver(Err(())).await;
+    let network = network();
+    driver.start_fixture(network.permit()).await.unwrap();
+    driver
+        .tick(&completed(
+            "failed",
+            Some(Failure::Transport(TransportFailure::TotalTimeout)),
+        ))
+        .await
+        .unwrap();
+    let stopped = driver.tray_projection().await.unwrap();
+    assert_eq!(
+        stopped.status,
+        TrayStatus::Halted(Some(Error::ConnectionTimedOut))
+    );
+    assert!(stopped.pause.is_none());
+    driver.control(ResourceControl::Stop, false).await.unwrap();
+    assert_eq!(
+        driver.tray_projection().await.unwrap().status,
+        TrayStatus::Stopped
+    );
+    driver.start_fixture(network.permit()).await.unwrap();
+    driver.tick(&completed("silent", None)).await.unwrap();
+    assert_eq!(
+        driver.tray_projection().await.unwrap().status,
+        TrayStatus::Waiting
+    );
+    assert_eq!(notices.lock().unwrap().len(), 1);
 }

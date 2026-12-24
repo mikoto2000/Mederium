@@ -1,6 +1,6 @@
 use super::*;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ObservationStopCause {
     BudgetDormant,
     Halted(Option<Error>),
@@ -26,8 +26,8 @@ impl ObservationStopNotice {
     #[cfg(all(feature = "app-shell", not(feature = "diagnostic-dev")))]
     pub(crate) const TITLE: &str = "Mederium — 観察が停止しました";
 
-    pub(crate) fn body(&self) -> String {
-        let reason = match self.reason {
+    pub(crate) fn reason_label(reason: Option<Error>) -> &'static str {
+        match reason {
             Some(Error::ConnectionTimedOut) => "接続先の応答がタイムアウトしました。",
             Some(
                 Error::TurnCommunicationFailed
@@ -55,7 +55,11 @@ impl ObservationStopNotice {
                 "内部エラーが発生しました。"
             }
             _ => "停止理由は詳細不明です。",
-        };
+        }
+    }
+
+    pub(crate) fn body(&self) -> String {
+        let reason = Self::reason_label(self.reason);
         let prefix = self
             .world_name
             .as_ref()
@@ -116,6 +120,13 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 }
                 _ => return result,
             };
+            #[cfg(any(
+                test,
+                all(windows, feature = "app-shell", not(feature = "diagnostic-dev"))
+            ))]
+            if matches!(cause, ObservationStopCause::Halted(_)) {
+                state.tray_stop = Some(cause);
+            }
             // A speculative budget retry does not re-arm the same cause.
             if state.observation_stop != Some(cause) {
                 state.observation_stop = Some(cause);

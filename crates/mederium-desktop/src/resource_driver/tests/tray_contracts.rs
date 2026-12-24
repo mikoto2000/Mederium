@@ -1,0 +1,193 @@
+use super::{super::tray::TrayStatus, *};
+
+#[tokio::test]
+async fn tray_uses_latest_allocated_number_for_in_progress_failed_and_silent_turns() {
+    let driver = fixture().await;
+    let pool = &driver.store.resources().pool;
+    let initial = driver.tray_projection().await.unwrap();
+    assert_eq!(initial.turn, None);
+    assert_eq!(initial.status, TrayStatus::Paused);
+    for (number, outcome) in [(1, Some("silent")), (2, Some("failed")), (3, None)] {
+        sqlx::query("INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome) VALUES (?,?,?, '[]',?)")
+            .bind(format!("fixture-{number}"))
+            .bind(number)
+            .bind("private-marker")
+            .bind(outcome)
+            .execute(pool)
+            .await
+            .unwrap();
+        let projection = driver.tray_projection().await.unwrap();
+        assert_eq!(projection.world_name, initial.world_name);
+        assert_eq!(projection.turn, Some(number));
+    }
+}
+
+#[tokio::test]
+async fn stale_tray_pause_cannot_pause_a_new_start_of_the_same_world() {
+    let driver = fixture().await;
+    let network = Arc::new(PermitSignal::new());
+    network.activate();
+    driver.start_fixture(network.permit()).await.unwrap();
+    for action in [ResourceControl::Pause, ResourceControl::Stop] {
+        let old = driver.tray_projection().await.unwrap().pause.unwrap();
+        driver.control(action, false).await.unwrap();
+        driver.start_fixture(network.permit()).await.unwrap();
+        assert_eq!(driver.pause_from_tray(&old).await, Ok(false));
+        assert!(driver.status().await.run_intent);
+    }
+    let current = driver.tray_projection().await.unwrap().pause.unwrap();
+    assert_eq!(driver.pause_from_tray(&current).await, Ok(true));
+    assert!(!driver.status().await.run_intent);
+    assert_eq!(driver.pause_from_tray(&current).await, Ok(false));
+}
+
+#[tokio::test]
+async fn processing_before_allocation_and_graceful_pause_share_the_driver() {
+    let driver = fixture().await;
+    let network = Arc::new(PermitSignal::new());
+    network.activate();
+    driver.start_fixture(network.permit()).await.unwrap();
+    assert_eq!(
+        driver.tray_projection().await.unwrap().status,
+        TrayStatus::Waiting
+    );
+    let backend = Blocking {
+        entered: Notify::new(),
+        release: Notify::new(),
+        pause_is_graceful: true,
+    };
+    let operate = async {
+        backend.entered.notified().await;
+        let processing = driver.tray_projection().await.unwrap();
+        assert_eq!(processing.status, TrayStatus::Processing);
+        assert_eq!(processing.turn, None);
+        assert!(driver.tray_projection_current(&processing));
+        assert_eq!(
+            driver.pause_from_tray(&processing.pause.unwrap()).await,
+            Ok(true)
+        );
+        assert_eq!(
+            driver.tray_projection().await.unwrap().status,
+            TrayStatus::Pausing
+        );
+        backend.release.notify_one();
+    };
+    let (outcome, ()) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::join!(driver.tick(&backend), operate)
+    })
+    .await
+    .expect("gated Fake cycle completed");
+    assert!(outcome.unwrap().is_some());
+    assert_eq!(
+        driver.tray_projection().await.unwrap().status,
+        TrayStatus::Paused
+    );
+    assert!(driver.tick(&backend).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn stopped_work_busy_is_not_an_observation_turn_and_clock_review_is_read_only() {
+    let driver = fixture().await;
+    let lease = driver.lease().unwrap();
+    assert!(driver.status().await.busy);
+    let paused = driver.tray_projection().await.unwrap();
+    assert_eq!(paused.status, TrayStatus::Paused);
+    assert!(paused.pause.is_none());
+    drop(lease);
+    sqlx::query("UPDATE resource_clock SET review='backward' WHERE singleton=1")
+        .execute(&driver.store.resources().pool)
+        .await
+        .unwrap();
+    let view = driver.tray_projection().await.unwrap();
+    assert_eq!(view.status, TrayStatus::Recovery);
+    assert!(view.pause.is_none());
+    let review: Option<String> = sqlx::query_scalar("SELECT review FROM resource_clock")
+        .fetch_one(&driver.store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(review.as_deref(), Some("backward"));
+}
+
+#[tokio::test]
+async fn retired_world_projection_is_rejected_and_same_name_world_has_no_turns() {
+    use crate::catalog::WorldDto;
+    let store = Arc::new(Generation2Store::memory().await.unwrap());
+    let driver = ResourceDriver::new(store.clone(), Time(AtomicU64::new(0)), Random)
+        .await
+        .unwrap();
+    assert_eq!(
+        driver.tray_projection().await.unwrap().status,
+        TrayStatus::NoWorld
+    );
+    let world = WorldDto {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: "同じ名前".into(),
+        markdown: "非公開マーカー".into(),
+        revision: 1,
+        interval_seconds: 180,
+    };
+    store.save_world(world.clone()).await.unwrap();
+    sqlx::query("INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome) VALUES ('old',12,'private','[]','silent')")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    driver.control(ResourceControl::Stop, false).await.unwrap();
+    let published = driver.tray_projection().await.unwrap();
+    assert_eq!(published.turn, Some(12));
+    driver
+        .delete_world_scoped(
+            &world.id,
+            world.revision,
+            &world.name,
+            &driver.operation_context(),
+        )
+        .await
+        .unwrap();
+    assert!(!driver.tray_projection_current(&published));
+    assert_eq!(
+        driver.tray_projection().await.unwrap().status,
+        TrayStatus::NoWorld
+    );
+    store
+        .save_world(WorldDto {
+            id: uuid::Uuid::new_v4().to_string(),
+            ..world
+        })
+        .await
+        .unwrap();
+    let next = driver.tray_projection().await.unwrap();
+    assert_eq!(next.world_name, published.world_name);
+    assert_eq!(next.turn, None);
+}
+
+#[tokio::test]
+async fn dormant_intent_can_be_cancelled_and_shutdown_rejects_the_tray_action() {
+    let driver = fixture().await;
+    let network = Arc::new(PermitSignal::new());
+    network.activate();
+    driver.start_fixture(network.permit()).await.unwrap();
+    {
+        let mut state = driver.state.lock().await;
+        state.run.dormant();
+    }
+    let dormant = driver.tray_projection().await.unwrap();
+    assert_eq!(dormant.status, TrayStatus::Dormant);
+    assert_eq!(
+        driver.pause_from_tray(&dormant.pause.unwrap()).await,
+        Ok(true)
+    );
+    assert!(!driver.status().await.run_intent);
+    driver.start_fixture(network.permit()).await.unwrap();
+    let current = driver.tray_projection().await.unwrap();
+    assert!(driver.request_shutdown());
+    assert!(!driver.request_shutdown());
+    assert!(driver.shutdown_started());
+    assert!(!driver.tray_projection_current(&current));
+    assert_eq!(
+        driver.pause_from_tray(&current.pause.unwrap()).await,
+        Ok(false)
+    );
+    let shutdown = driver.tray_projection().await.unwrap();
+    assert_eq!(shutdown.status, TrayStatus::Closing);
+    assert!(shutdown.world_name.is_none() && shutdown.turn.is_none() && shutdown.pause.is_none());
+}
