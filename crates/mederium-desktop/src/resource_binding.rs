@@ -36,6 +36,7 @@ enum DraftOwner {
     Turn {
         id: String,
         static_fingerprint: String,
+        retry: bool,
     },
 }
 struct Source {
@@ -109,11 +110,31 @@ pub(crate) async fn decision_eligible_in(
     Ok(decision_preparation_error_in(tx, agent).await?.is_none())
 }
 
+pub(crate) async fn retry_scene_decision_eligible_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+    retry: &str,
+) -> Result<bool, Error> {
+    Ok(
+        decision_preparation_error_for_turn_in(tx, agent, Some(retry))
+            .await?
+            .is_none(),
+    )
+}
+
 pub(crate) async fn decision_preparation_error_in(
     tx: &mut Transaction<'_, Sqlite>,
     agent: &str,
 ) -> Result<Option<Error>, Error> {
-    match source_in(tx, agent, "", SourcePurpose::Readiness).await {
+    decision_preparation_error_for_turn_in(tx, agent, None).await
+}
+
+async fn decision_preparation_error_for_turn_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+    retry: Option<&str>,
+) -> Result<Option<Error>, Error> {
+    match source_for_turn_in(tx, agent, "", SourcePurpose::Readiness, retry).await {
         Ok(_) => Ok(None),
         Err(
             error @ (Error::GateClosed
@@ -254,6 +275,16 @@ async fn source_in(
     generation: &str,
     purpose: SourcePurpose,
 ) -> Result<Source, Error> {
+    source_for_turn_in(tx, agent, generation, purpose, None).await
+}
+
+async fn source_for_turn_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+    generation: &str,
+    purpose: SourcePurpose,
+    retry: Option<&str>,
+) -> Result<Source, Error> {
     let normal = purpose != SourcePurpose::Stamina;
     AgentId::parse(agent)?;
     let mode = inference_mode_in(tx).await?;
@@ -287,7 +318,7 @@ async fn source_in(
     } {
         return Err(Error::GateClosed);
     }
-    let mut source = model_source_in(tx, agent, purpose, mode).await?;
+    let mut source = model_source_in(tx, agent, purpose, mode, retry).await?;
     let activity:Option<(String,String)>=sqlx::query_as("SELECT c.text,k.kind FROM current_activities c JOIN current_activity_kinds k USING(agent_id) WHERE c.agent_id=?").bind(&source.agent.id).fetch_optional(&mut **tx).await.map_err(storage)?;
     source.activity = activity
         .map(|(text, kind)| {
@@ -318,6 +349,7 @@ async fn model_source_in(
     agent: AgentDto,
     purpose: SourcePurpose,
     mode: (String, i64),
+    retry: Option<&str>,
 ) -> Result<Source, Error> {
     let soul_hash = format!("{:x}", Sha256::digest(agent.markdown.as_bytes()));
     let profile = agent
@@ -327,15 +359,19 @@ async fn model_source_in(
     let model = crate::resource_model::load_in(tx, profile).await?;
     let connection = model.connection();
     let connection_guard_revision =
-        crate::resource_ledger::ResourceLedger::connection_ready_in(tx, &connection.id)
-            .await
-            .map_err(|error| match (purpose, error) {
-                (SourcePurpose::MemoryRecovery, Error::GateClosed) => {
-                    Error::ConnectionResponseCheckRequired
-                }
-                (SourcePurpose::Readiness, Error::GateClosed) => Error::AccountingReviewRequired,
-                _ => error,
-            })?;
+        crate::resource_ledger::ResourceLedger::connection_ready_for_turn_in(
+            tx,
+            &connection.id,
+            retry,
+        )
+        .await
+        .map_err(|error| match (purpose, error) {
+            (SourcePurpose::MemoryRecovery, Error::GateClosed) => {
+                Error::ConnectionResponseCheckRequired
+            }
+            (SourcePurpose::Readiness, Error::GateClosed) => Error::AccountingReviewRequired,
+            _ => error,
+        })?;
     let ModelRoute {
         route,
         route_revision,
@@ -367,7 +403,7 @@ impl RegistrationTarget {
         agent: AgentDto,
     ) -> Result<Self, Error> {
         let mode = inference_mode_in(tx).await?;
-        let source = model_source_in(tx, agent, SourcePurpose::Stamina, mode).await?;
+        let source = model_source_in(tx, agent, SourcePurpose::Stamina, mode, None).await?;
         let budget_revision = sqlx::query_scalar(
             "SELECT s.revision FROM world_token_settings s JOIN worlds w ON w.id=s.world_id
              WHERE w.singleton=1 AND w.id=?",
@@ -467,7 +503,7 @@ impl NativeResourceDraft {
         if let Some(recovery) = &self.recovery {
             recovery.validate_source_in(tx).await?;
         }
-        let current = source_in(
+        let current = source_for_turn_in(
             tx,
             &self.source.agent.id,
             &self.generation,
@@ -480,6 +516,7 @@ impl NativeResourceDraft {
             } else {
                 SourcePurpose::Normal
             },
+            self.turn_retry_id(),
         )
         .await?;
         if current.fingerprint != self.source.fingerprint || !self.signal.is_current() {
@@ -492,7 +529,7 @@ impl NativeResourceDraft {
         } = &self.kind
         {
             store
-                .validate_turn_draft_in(tx, id, static_fingerprint, None)
+                .validate_turn_draft_in(tx, id, static_fingerprint, None, self.turn_retry_id())
                 .await?;
         }
         if let DraftOwner::Memory(source) = &self.kind {
@@ -510,7 +547,17 @@ impl NativeResourceDraft {
     }
     /// Generation needs the formal cohort link, beyond source/count readiness.
     pub async fn validate_dispatch_source(&self, store: &Generation2Store) -> Result<(), Error> {
-        self.validate_source(store).await?;
+        let mut tx = store.resources().pool.begin().await.map_err(storage)?;
+        self.validate_dispatch_source_in(store, &mut tx).await?;
+        tx.commit().await.map_err(storage)
+    }
+
+    pub(crate) async fn validate_dispatch_source_in(
+        &self,
+        store: &Generation2Store,
+        tx: &mut Transaction<'_, Sqlite>,
+    ) -> Result<(), Error> {
+        self.validate_source_in(store, tx).await?;
         if matches!(self.kind, DraftOwner::MemoryCount(_)) {
             return Err(Error::GateClosed);
         }
@@ -520,10 +567,9 @@ impl NativeResourceDraft {
             ..
         } = &self.kind
         {
-            let mut tx = store.resources().pool.begin().await.map_err(storage)?;
             store
                 .validate_turn_draft_in(
-                    &mut tx,
+                    tx,
                     id,
                     static_fingerprint,
                     Some((
@@ -531,14 +577,12 @@ impl NativeResourceDraft {
                         &self.source.agent.id,
                         self.payload.purpose(),
                     )),
+                    self.turn_retry_id(),
                 )
                 .await?;
-            tx.commit().await.map_err(storage)?;
         }
         if let DraftOwner::Memory(source) = &self.kind {
-            let mut tx = store.resources().pool.begin().await.map_err(storage)?;
-            source.validate_in(&mut tx, true).await?;
-            tx.commit().await.map_err(storage)?;
+            source.validate_in(tx, true).await?;
         }
         Ok(())
     }
@@ -819,6 +863,7 @@ impl NativeResourceDraft {
             kind: DraftOwner::Turn {
                 id: turn.into(),
                 static_fingerprint: static_fingerprint.into(),
+                retry: false,
             },
         })
     }
@@ -853,6 +898,30 @@ impl NativeResourceDraft {
         facts.prompt_version = self.payload.version().into();
         facts.payload_sha256 = self.payload.payload_sha256();
         self.identity = RequestIdentity::from_native_facts(facts)?;
+        Ok(self)
+    }
+
+    pub(crate) fn turn_retry_id(&self) -> Option<&str> {
+        matches!(self.kind, DraftOwner::Turn { retry: true, .. }).then_some(&self.generation)
+    }
+
+    pub(crate) fn retry_turn_generation(
+        mut self,
+        correction: Option<crate::resource_payload::DecisionCorrection>,
+    ) -> Result<Self, Error> {
+        let DraftOwner::Turn { retry: false, .. } = self.kind else {
+            return Err(Error::GateClosed);
+        };
+        self = match correction {
+            Some(correction) => self.correct_decision(correction)?,
+            None => {
+                self.generation = uuid::Uuid::new_v4().to_string();
+                self
+            }
+        };
+        if let DraftOwner::Turn { retry, .. } = &mut self.kind {
+            *retry = true;
+        }
         Ok(self)
     }
 

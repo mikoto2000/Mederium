@@ -157,13 +157,27 @@ impl ResourceCycleBackend for SelectedBackend<'_> {
         if self.wire.is_some() {
             let gateway = self.gateway(&test_port::Network, &test_port::Network, &read);
             return Box::pin(native::run_cycle_with_gateway(
-                self.store, &gateway, admission, &flight, clock, random, cancel,
+                self.store,
+                &gateway,
+                admission,
+                &flight,
+                clock,
+                random,
+                cancel,
+                crate::resource_turn_runner::TurnRetryPolicy::LimitedDecisionCorrections,
             ))
             .await;
         }
         let gateway = self.gateway(&OsAddressResolver, &NativeNetworkSource, &read);
         Box::pin(native::run_cycle_with_gateway(
-            self.store, &gateway, admission, &flight, clock, random, cancel,
+            self.store,
+            &gateway,
+            admission,
+            &flight,
+            clock,
+            random,
+            cancel,
+            crate::resource_turn_runner::TurnRetryPolicy::LimitedDecisionCorrections,
         ))
         .await
     }

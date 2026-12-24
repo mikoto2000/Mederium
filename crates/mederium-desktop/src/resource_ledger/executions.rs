@@ -265,6 +265,7 @@ pub struct ReservedResourceRequest {
     revision: i64,
     identity: RequestIdentity,
     pub(crate) postpaid: bool,
+    pub(crate) turn_retry: bool,
 }
 impl ReservedResourceRequest {
     pub(super) fn check_owner(&self, ledger: &ResourceLedger) -> Result<(), Error> {
@@ -499,6 +500,7 @@ impl ResourceLedger {
                 revision: expected_revision,
                 identity: request.identity,
                 postpaid: request.bound.is_none(),
+                turn_retry: false,
             });
         }
         // Recovery uses this revision to distinguish its own execution
@@ -553,6 +555,21 @@ impl ResourceLedger {
         session: &ResourceClockSession,
         utc_ms: i64,
     ) -> Result<ResourceDispatchClaim, Error> {
+        self.claim_dispatch_checked(reserved, current_identity, session, utc_ms, None)
+            .await
+    }
+
+    pub(crate) async fn claim_dispatch_checked(
+        &self,
+        reserved: &ReservedResourceRequest,
+        current_identity: &RequestIdentity,
+        session: &ResourceClockSession,
+        utc_ms: i64,
+        retry: Option<(
+            &crate::generation2::Generation2Store,
+            &crate::resource_binding::NativeResourceDraft,
+        )>,
+    ) -> Result<ResourceDispatchClaim, Error> {
         #[cfg(all(test, feature = "experiment-dev", windows))]
         crate::experiment::ir06::hit("g2-claim");
         session.check_owner(self)?;
@@ -575,6 +592,16 @@ impl ResourceLedger {
         check_reserved_in(&mut tx, reserved, self.instance_id, session).await?;
         if current_identity != &reserved.identity {
             return Err(Error::StaleBudgetSnapshot);
+        }
+        if reserved.turn_retry != retry.is_some() {
+            return Err(Error::GateClosed);
+        }
+        if let Some((store, draft)) = retry {
+            if draft.turn_retry_id() != Some(reserved.execution_id()) {
+                return Err(Error::GateClosed);
+            }
+            draft.validate_dispatch_source_in(store, &mut tx).await?;
+            Self::postpaid_guard_in(&mut tx, &reserved.world).await?;
         }
         let intent: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM resource_send_intents WHERE execution_id=?)",

@@ -489,6 +489,7 @@ async fn initial_summary_non_reasoning_does_not_change_turn_requests() {
         &mut clock,
         &mut Draw,
         cancel,
+        crate::resource_turn_runner::TurnRetryPolicy::LimitedDecisionCorrections,
     )
     .await
     .unwrap();
@@ -552,6 +553,7 @@ async fn non_reasoning_turn_failures_settle_once_without_publication_or_retry() 
             &mut clock,
             &mut Draw,
             cancel,
+            crate::resource_turn_runner::TurnRetryPolicy::LimitedDecisionCorrections,
         )
         .await
         .unwrap();
@@ -630,6 +632,7 @@ async fn definition_capacity_rejection_never_retries_or_fabricates_usage() {
         &mut clock,
         &mut Draw,
         cancel,
+        crate::resource_turn_runner::TurnRetryPolicy::LimitedDecisionCorrections,
     )
     .await
     .unwrap();

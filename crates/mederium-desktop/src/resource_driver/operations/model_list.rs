@@ -322,9 +322,9 @@ fn model_list_http_error(status: u16) -> Error {
 
 fn model_list_transport_error(error: TransportFailure) -> Error {
     match error {
-        TransportFailure::Connect | TransportFailure::BodyRead => {
-            Error::ModelListCommunicationFailed
-        }
+        TransportFailure::Connect
+        | TransportFailure::ConnectionInterrupted
+        | TransportFailure::BodyRead => Error::ModelListCommunicationFailed,
         TransportFailure::BodyIdleTimeout | TransportFailure::TotalTimeout => {
             Error::ConnectionTimedOut
         }

@@ -49,6 +49,13 @@ pub(super) fn publication_text(p: &Publication) -> Result<String, Error> {
     }
 }
 pub(super) async fn load_in(tx: &mut Transaction<'_, Sqlite>) -> Result<NativeScene, Error> {
+    load_for_turn_in(tx, None).await
+}
+
+pub(super) async fn load_for_turn_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    retry: Option<&str>,
+) -> Result<NativeScene, Error> {
     let world: WorldDto = serde_json::from_str(
         &sqlx::query_scalar::<_, String>("SELECT data FROM worlds WHERE singleton=1")
             .fetch_optional(&mut **tx)
@@ -135,7 +142,13 @@ pub(super) async fn load_in(tx: &mut Transaction<'_, Sqlite>) -> Result<NativeSc
         }
         let memory_revision: i64 = r.get("memory_revision");
         let eligible = mode.0 != "Native"
-            || crate::resource_binding::decision_eligible_in(tx, &agent.id).await?;
+            || match retry {
+                Some(retry) => {
+                    crate::resource_binding::retry_scene_decision_eligible_in(tx, &agent.id, retry)
+                        .await?
+                }
+                None => crate::resource_binding::decision_eligible_in(tx, &agent.id).await?,
+            };
         agents.insert(agent.id.clone(), (agent.revision, memory_revision));
         static_agents.push(json!({"id":agent.id,"revision":agent.revision,"name":agent.name,"soulHash":hash(&agent.markdown)?,"profile":agent.model_profile_id,"membership":r.get::<i64,_>("membership_revision"),"memory":memory_revision,"activity":activity.as_ref().map(|a|(a.text(),a.kind().value())),"level":level.value(),"capacity":energy.capacity(),"eligible":eligible}));
         balances.push(json!({"id":agent.id,"raw":energy.raw(),"held":energy.held(),"revision":r.get::<i64,_>("energy_revision")}));

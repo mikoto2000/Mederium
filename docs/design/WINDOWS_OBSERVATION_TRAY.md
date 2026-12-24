@@ -1,6 +1,6 @@
 # Windows のタスクトレイ常駐と観察状態（IMP-096）
 
-2026-12-24。調査基点はリモート `main` と照合した `f23b7bbf258a687ae2e2ebb99c8541b82bd963e5`。[Issue #220](https://github.com/mikoto2000/Mederium/issues/220) の本文とコメント全件（0件）を確認した。要求と検証条件は [R44](../product/REQUIREMENTS.md#r44)・[AC128〜132](../quality/ACCEPTANCE_CRITERIA.md#ac128-132) に記す。本書は設計時の記録を保持する。実装と現在の検証状況は [検証記録](../verification/observation-tray/RUN_RESULTS.md) を参照。
+2026-12-24。調査基点はリモート `main` と照合した `f23b7bbf258a687ae2e2ebb99c8541b82bd963e5`。[Issue #220](https://github.com/mikoto2000/Mederium/issues/220) の本文とコメント全件（0件）を確認した。要求と検証条件は [R45](../product/REQUIREMENTS.md#r45)・[AC132〜136](../quality/ACCEPTANCE_CRITERIA.md#ac132-136) に記す。本書は設計時の記録を保持する。実装と現在の検証状況は [検証記録](../verification/observation-tray/RUN_RESULTS.md) を参照。
 
 ## 現行の入口と変更範囲
 
@@ -53,11 +53,11 @@ Native の停止事象は現在の停止と対応する場合に使う。IMP-094
 
 | 条件 | 手順と判定 |
 | --- | --- |
-| AC128 | Windows の最小化、×、初回取消と案内、左ダブルクリックと右クリックの復帰、一時停止、終了を実操作する。同じ HWND・WebView・トレイ・PID を確認する。可視・最小化・格納の Fake run で同じ時計を進め、同じ開始／完了列、沈黙・発話と既存間隔、追加生成なしを比較する。 |
-| AC129 | 表の全行を決定的な Fake で検査する。採番前の処理、沈黙、失敗または未完了の採番、起動復旧、評価だけが busy、休眠中の意図取消、同名の世界作り直し、読取中の切替を含める。画面の state/理由と照合し、旧世界の名前や番号が戻らないことを確認する。Windows で明暗・DPI・日本語・長い名前を目視する。 |
-| AC130 | Fake の通信を送信前、送信済み・usage 不明、usage 既知・精算待ちの各ゲートで止める。格納／復帰／Pause／終了を重ね、次回 admission、execution ID・予約・原始 usage・口座別精算・公開／記憶を対照と比較する。idle 上限と保存失敗を注入して隔離DBを再度開き、保留と停止・明示復旧を確認する。トレイ初期化の各段階・格納失敗・観察移動前のイベント・反復・復帰経路喪失を試し、正常終了できる窓を確保する。 |
-| AC131 | Native 停止と手動受付の両順、格納中の予算休眠と確定済み異常、通知抑止・拒否・クリック失敗、遅延クリックと世界切替を検査する。既存の IMP-094 の該当事象1件だけを確認する。送信内容とイベントに秘密の検査用マーカーや本文が出ず、クリックと再起動後の実行数が増えないことを確認する。Windows のバナー実クリックと通知センター制約は別に記録する。 |
-| AC132 | Rust の workspace、Native IPC と scheduler/notification/recovery、通常 UI 単体と Chromium/E2E、通常フロントエンドおよび Windows 通常 Debug/Release ビルドを確認する。診断・記憶検査・実験版の境界、依存・ライセンス・CSP／権限、`python scripts/check_product.py`・`python scripts/test_tauri_startup.py`・`python scripts/check_docs.py`・バックログ検査を確認する。明示的に対象の隔離試験だけを実行し、実API用の ignored テストは含めない。 |
+| AC132 | Windows の最小化、×、初回取消と案内、左ダブルクリックと右クリックの復帰、一時停止、終了を実操作する。同じ HWND・WebView・トレイ・PID を確認する。可視・最小化・格納の Fake run で同じ時計を進め、同じ開始／完了列、沈黙・発話と既存間隔、追加生成なしを比較する。 |
+| AC133 | 表の全行を決定的な Fake で検査する。採番前の処理、沈黙、失敗または未完了の採番、起動復旧、評価だけが busy、休眠中の意図取消、同名の世界作り直し、読取中の切替を含める。画面の state/理由と照合し、旧世界の名前や番号が戻らないことを確認する。Windows で明暗・DPI・日本語・長い名前を目視する。 |
+| AC134 | Fake の通信を送信前、送信済み・usage 不明、usage 既知・精算待ちの各ゲートで止める。格納／復帰／Pause／終了を重ね、次回 admission、execution ID・予約・原始 usage・口座別精算・公開／記憶を対照と比較する。idle 上限と保存失敗を注入して隔離DBを再度開き、保留と停止・明示復旧を確認する。トレイ初期化の各段階・格納失敗・観察移動前のイベント・反復・復帰経路喪失を試し、正常終了できる窓を確保する。 |
+| AC135 | Native 停止と手動受付の両順、格納中の予算休眠と確定済み異常、通知抑止・拒否・クリック失敗、遅延クリックと世界切替を検査する。既存の IMP-094 の該当事象1件だけを確認する。送信内容とイベントに秘密の検査用マーカーや本文が出ず、クリックと再起動後の実行数が増えないことを確認する。Windows のバナー実クリックと通知センター制約は別に記録する。 |
+| AC136 | Rust の workspace、Native IPC と scheduler/notification/recovery、通常 UI 単体と Chromium/E2E、通常フロントエンドおよび Windows 通常 Debug/Release ビルドを確認する。診断・記憶検査・実験版の境界、依存・ライセンス・CSP／権限、`python scripts/check_product.py`・`python scripts/test_tauri_startup.py`・`python scripts/check_docs.py`・バックログ検査を確認する。明示的に対象の隔離試験だけを実行し、実API用の ignored テストは含めない。 |
 
 実装の順序は、狭い Native 投影と決定的な Fake、シェルの閉じる／終了／復帰、通知・Windows 隔離実機、独立レビュー。各段階で失敗するテスト、修正、小さいコミットを残す。対象 SHA ごとの結果と実機／Fake の区別、未確認事項を検証記録へ記す。
 
@@ -69,4 +69,4 @@ Native の停止事象は現在の停止と対応する場合に使う。IMP-094
 
 ## 設計時の確認
 
-`check_docs.py`、バックログ検査の回帰12件と `check_product.py` が成功した。静的な自己レビューでは、OS 効果を Native のロック・会計取引の外に置くこと、トレイへの投影を公開名と固定項目に絞ること、観察は既存の安全終了・復旧経路を通すことを確認した。製品コードの独立レビューと AC128〜132 の動作確認は未実施。
+`check_docs.py`、バックログ検査の回帰12件と `check_product.py` が成功した。静的な自己レビューでは、OS 効果を Native のロック・会計取引の外に置くこと、トレイへの投影を公開名と固定項目に絞ること、観察は既存の安全終了・復旧経路を通すことを確認した。製品コードの独立レビューと AC132〜136 の動作確認は未実施。

@@ -227,6 +227,7 @@ impl ResourceCycleBackend for Cycle {
             clock,
             random,
             cancel,
+            crate::resource_turn_runner::TurnRetryPolicy::LimitedDecisionCorrections,
         )
         .await
     }

@@ -25,6 +25,7 @@ pub enum TransportFailure {
     GateClosed,
     InvalidConfiguration,
     Connect,
+    ConnectionInterrupted,
     BodyRead,
     BodyIdleTimeout,
     TotalTimeout,
@@ -139,6 +140,39 @@ impl ModelEndpoint {
     }
 }
 pub(crate) const NATIVE_RESPONSE_BODY_LIMIT: usize = 1024 * 1024;
+
+fn classify_send_failure(error: reqwest::Error) -> TransportFailure {
+    use std::{error::Error as _, io::ErrorKind};
+
+    // Setup errors may also wrap EOF or timeouts. Only an interruption
+    // during a request on an established connection can qualify.
+    if !error.is_request() || error.is_dns() || error.is_connect() {
+        return TransportFailure::Connect;
+    }
+    if error.is_timeout() {
+        return TransportFailure::TotalTimeout;
+    }
+    let mut cause = error.source();
+    while let Some(error) = cause {
+        let incomplete_http = error
+            .downcast_ref::<hyper::Error>()
+            .is_some_and(hyper::Error::is_incomplete_message);
+        let interrupted_stream = error.downcast_ref::<std::io::Error>().is_some_and(|error| {
+            matches!(
+                error.kind(),
+                ErrorKind::ConnectionReset
+                    | ErrorKind::ConnectionAborted
+                    | ErrorKind::BrokenPipe
+                    | ErrorKind::UnexpectedEof
+            )
+        });
+        if incomplete_http || interrupted_stream {
+            return TransportFailure::ConnectionInterrupted;
+        }
+        cause = error.source();
+    }
+    TransportFailure::Connect
+}
 
 // Redirects are refused before the body is inspected or its length classified.
 pub(crate) fn check_response_headers(
@@ -601,6 +635,18 @@ impl PinnedTransport {
         permit: &P,
         observer: &H,
     ) -> Result<TransportResponse, TransportError> {
+        self.post_chat_with_start_check(body, cancel, permit, observer, &|| true)
+            .await
+    }
+
+    pub(crate) async fn post_chat_with_start_check<P: DispatchPermit, H: HeaderObserver>(
+        self,
+        body: &[u8],
+        cancel: &mut watch::Receiver<bool>,
+        permit: &P,
+        observer: &H,
+        start_allowed: &(dyn Fn() -> bool + Sync),
+    ) -> Result<TransportResponse, TransportError> {
         crate::profile::measure(
             crate::profile::Operation::LlmRequest,
             crate::profile::Ids::default(),
@@ -613,7 +659,7 @@ impl PinnedTransport {
                 let dispatch = async {
                     dispatch_permit::guard(
                         permit,
-                        self.send_inner(body, &trace, observer, &mut wait),
+                        self.send_inner(body, &trace, observer, &mut wait, start_allowed),
                     )
                     .await
                     .map_err(|_| TransportFailure::DispatchInvalidated)?
@@ -656,6 +702,7 @@ impl PinnedTransport {
         &self,
         trace: &DispatchTrace,
         wait: &mut GenerationWait,
+        start_allowed: &(dyn Fn() -> bool + Sync),
         future: impl Future<Output = Result<T, TransportFailure>>,
     ) -> Result<T, TransportFailure> {
         let mut wire = std::pin::pin!(future);
@@ -681,6 +728,9 @@ impl PinnedTransport {
             } else {
                 None
             };
+            if !start_allowed() {
+                return Poll::Ready(Err(TransportFailure::DispatchInvalidated));
+            }
             trace.may_have_sent.store(true, Ordering::Release);
             started = true;
             wire.as_mut().poll(cx)
@@ -694,6 +744,7 @@ impl PinnedTransport {
         trace: &DispatchTrace,
         observer: &H,
         wait: &mut GenerationWait,
+        start_allowed: &(dyn Fn() -> bool + Sync),
     ) -> Result<TransportResponse, TransportFailure> {
         #[cfg(all(test, feature = "experiment-dev", windows))]
         crate::experiment::ir06::hit("transport-entry");
@@ -746,7 +797,7 @@ impl PinnedTransport {
             // Replace only raw I/O, after the same route and credential
             // authorization. Native claims, header persistence and parsing stay.
             let (status, bytes) = self
-                .start_wire(trace, wait, async {
+                .start_wire(trace, wait, start_allowed, async {
                     #[cfg(all(test, feature = "experiment-dev", windows))]
                     crate::experiment::ir06::hit("fake-send");
                     wire.respond(self.model_endpoint, body)
@@ -778,8 +829,8 @@ impl PinnedTransport {
         let mut response = crate::profile::measure(
             crate::profile::Operation::HttpHeaders,
             crate::profile::Ids::default(),
-            self.start_wire(trace, wait, async {
-                request.send().await.map_err(|_| TransportFailure::Connect)
+            self.start_wire(trace, wait, start_allowed, async {
+                request.send().await.map_err(classify_send_failure)
             }),
         )
         .await?;
@@ -929,6 +980,67 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
     use zeroize::Zeroizing;
+
+    #[tokio::test]
+    async fn request_setup_failures_remain_connect_failures() {
+        struct RejectDns;
+        impl reqwest::dns::Resolve for RejectDns {
+            fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+                assert_eq!(name.as_str(), "transport-fixture.invalid");
+                Box::pin(async {
+                    Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into())
+                })
+            }
+        }
+
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .http1_only()
+            .retry(reqwest::retry::never())
+            .dns_resolver(std::sync::Arc::new(RejectDns))
+            .timeout(Duration::from_secs(3))
+            .build()
+            .unwrap();
+        let dns = client
+            .post("http://transport-fixture.invalid")
+            .send()
+            .await
+            .unwrap_err();
+        assert!(dns.is_dns());
+        assert_eq!(classify_send_failure(dns), TransportFailure::Connect);
+
+        // Keep the port bound without listening so nothing can accept the TCP request.
+        let bound = tokio::net::TcpSocket::new_v4().unwrap();
+        bound.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let refused = client
+            .post(format!("http://{}", bound.local_addr().unwrap()))
+            .send()
+            .await
+            .unwrap_err();
+        assert!(refused.is_connect());
+        assert_eq!(classify_send_failure(refused), TransportFailure::Connect);
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut peer, _) = listener.accept().await.unwrap();
+            let mut record_type = [0];
+            peer.read_exact(&mut record_type).await.unwrap();
+            assert_eq!(record_type, [22]); // TLS handshake record.
+            peer.shutdown().await.unwrap();
+        });
+        let tls = client
+            .post(format!("https://{address}"))
+            .send()
+            .await
+            .unwrap_err();
+        assert!(tls.is_connect());
+        assert_eq!(classify_send_failure(tls), TransportFailure::Connect);
+        tokio::time::timeout(Duration::from_secs(3), server)
+            .await
+            .unwrap()
+            .unwrap();
+    }
 
     struct FixtureReply {
         endpoint: ModelEndpoint,
