@@ -110,6 +110,7 @@ pub(super) struct Published {
     pub(super) pending: Option<Segment>,
     pub(super) generation: u32,
     pub(super) segment: u32,
+    pub(super) published_at_utc_ms: i64,
 }
 
 pub(super) fn result_hash(value: &Value) -> Result<String, Error> {
@@ -159,6 +160,46 @@ pub(super) fn verify_prefix(before: &Value, after: &Value) -> Result<(), Error> 
     if requests(after)? < requests(before)? {
         return Err(Error::InvariantViolation);
     }
+    let old = before["retryEvidence"]["chains"]
+        .as_array()
+        .ok_or(Error::InvariantViolation)?;
+    let new = after["retryEvidence"]["chains"]
+        .as_array()
+        .ok_or(Error::InvariantViolation)?;
+    for chain in old {
+        let id = chain["rootId"].as_u64().ok_or(Error::InvariantViolation)?;
+        let next = new
+            .binary_search_by_key(&id, |value| value["rootId"].as_u64().unwrap_or(0))
+            .ok()
+            .and_then(|index| new.get(index))
+            .ok_or(Error::InvariantViolation)?;
+        let attempts = chain["attempts"]
+            .as_array()
+            .ok_or(Error::InvariantViolation)?;
+        let following = next["attempts"]
+            .as_array()
+            .ok_or(Error::InvariantViolation)?;
+        if next["purpose"] != chain["purpose"]
+            || next["normalTurn"] != chain["normalTurn"]
+            || attempts.len() != following.len()
+            || attempts.iter().zip(following).any(|(old, new)| {
+                old["resolved"] == true && old != new
+                    || [
+                        "requestId",
+                        "ordinal",
+                        "admitted",
+                        "claimed",
+                        "primary",
+                        "waitSeconds",
+                        "elapsedMs",
+                    ]
+                    .into_iter()
+                    .any(|key| old[key] != new[key])
+            })
+        {
+            return Err(Error::InvariantViolation);
+        }
+    }
     Ok(())
 }
 
@@ -172,6 +213,12 @@ pub(super) fn read_history(directory: &Path, header: &Value) -> Result<Published
     }
     let mut generation = 1;
     let mut segment = 1;
+    let mut high_water = header["window"]["startedAtUtcMs"]
+        .as_i64()
+        .ok_or(Error::InvariantViolation)?;
+    let deadline = header["window"]["deadlineAtUtcMs"]
+        .as_i64()
+        .ok_or(Error::InvariantViolation)?;
     let mut pending = None;
     for id in 2..=MAX_GENERATIONS {
         let intent = optional(directory, &stem("resume", id), 4096)?;
@@ -194,10 +241,11 @@ pub(super) fn read_history(directory: &Path, header: &Value) -> Result<Published
             || record.number != segment + u32::from(record.action == Mode::Resume)
             || record.previous_result_sha256 != previous
             || record.normal_before < prior_normal
-            || record.at_utc_ms
-                < header["window"]["startedAtUtcMs"]
-                    .as_i64()
-                    .ok_or(Error::InvariantViolation)?
+            || record.at_utc_ms < high_water
+            || (record.action == Mode::Resume && record.at_utc_ms >= deadline)
+            || result
+                .as_ref()
+                .is_some_and(|prior| prior["result"]["completion"]["state"] == "completed")
         {
             return Err(Error::InvariantViolation);
         }
@@ -216,6 +264,7 @@ pub(super) fn read_history(directory: &Path, header: &Value) -> Result<Published
             result = Some(next);
             generation = id;
             segment = record.number;
+            high_water = record.at_utc_ms;
         } else {
             pending = Some(record);
         }
@@ -225,6 +274,7 @@ pub(super) fn read_history(directory: &Path, header: &Value) -> Result<Published
         pending,
         generation,
         segment,
+        published_at_utc_ms: high_water,
     })
 }
 
@@ -332,27 +382,44 @@ pub(crate) fn history(root: &Path, offset: usize) -> Result<Value, Error> {
                     {
                         continue;
                     }
-                    let status = if kind == Scope::Single && header["formatVersion"] == 4 {
-                        match read_history(directory, &header) {
-                            Ok(history) if history.pending.is_some() => "interrupted",
-                            Ok(history) => {
-                                history_status(history.result.as_ref().and_then(|result| {
-                                    result["result"]["completion"]["state"].as_str()
-                                }))
+                    let (status, generation) = if header["formatVersion"] == 4 {
+                        if kind == Scope::Single {
+                            match read_history(directory, &header) {
+                                Ok(history) => {
+                                    let status = if history.pending.is_some() {
+                                        "interrupted"
+                                    } else {
+                                        history_status(history.result.as_ref().and_then(|result| {
+                                            result["result"]["completion"]["state"].as_str()
+                                        }))
+                                    };
+                                    (
+                                        status,
+                                        history.result.is_some().then_some(history.generation),
+                                    )
+                                }
+                                Err(_) => ("unconfirmed", None),
                             }
-                            Err(_) => "unconfirmed",
+                        } else {
+                            multi::resumed::history_summary(root, directory, &header)
+                                .unwrap_or(("unconfirmed", None))
                         }
                     } else {
                         let result = optional(directory, &format!("{name}-result"), RESULT_LIMIT)
                             .ok()
                             .flatten();
-                        history_status(result.as_ref().and_then(|result| {
-                            result["result"]["state"]
-                                .as_str()
-                                .or(result["result"]["completion"]["state"].as_str())
-                        }))
+                        (
+                            history_status(result.as_ref().and_then(|result| {
+                                result["result"]["state"]
+                                    .as_str()
+                                    .or(result["result"]["completion"]["state"].as_str())
+                            })),
+                            None,
+                        )
                     };
-                    return Ok(json!({"kind":kind,"id":id,"status":status}));
+                    return Ok(
+                        json!({"kind":kind,"id":id,"status":status,"generation":generation}),
+                    );
                 }
                 Err(io::Error::from(io::ErrorKind::NotFound))
             })
@@ -526,6 +593,7 @@ pub(super) async fn checkpoint(
             &value["result"],
             &json!({
                 "turns": projected, "normalBoundary": boundaries, "usage": { "requests": usage.requests },
+            "retryEvidence": retry,
             }),
         )?;
     }
@@ -683,7 +751,7 @@ impl Review {
                 .as_ref()
                 .and_then(|result| result["resultSha256"].as_str())
                 .map(str::to_owned),
-            at_utc_ms: self.now.max(self.window.started_at_utc_ms),
+            at_utc_ms: self.now.max(self.history.published_at_utc_ms),
             normal_before: self.checkpoint.turns.len(),
             action: mode,
         })

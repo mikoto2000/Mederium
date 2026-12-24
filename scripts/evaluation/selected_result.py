@@ -134,16 +134,22 @@ def read_generations(directory, start, primary, verify, result_digest):
     for entry in directory.iterdir():
         name = entry.name
         if name.startswith(("selected-result-g", "resume-g")):
-            match = re.fullmatch(r"(selected-result|resume)-g([0-9]{4})\.json", name)
+            match = re.fullmatch(r"(selected-result|resume)-g([0-9]{4})\.(json|(?:recovery\.)?pending)", name)
             require(match is not None and 2 <= int(match[2]) <= 64)
-            generation_files[int(match[2])] = generation_files.get(int(match[2]), set()) | {match[1]}
+            files = generation_files.setdefault(int(match[2]), set())
+            if match[3] == "json":
+                files.add(match[1])
     require(sorted(generation_files) == list(range(2, 2 + len(generation_files))))
     ledgers = [] if primary is None else [primary]
     pending = False
     segment_number = 1
     last_utc = start["window"]["startedAtUtcMs"]
     for number, files in sorted(generation_files.items()):
-        require("resume" in files and not pending)
+        require(not pending)
+        if "resume" not in files:
+            require("selected-result" not in files)
+            pending = True
+            continue
         prior = ledgers[-1] if ledgers else None
         prior_result = prior["result"] if prior else None
         prior_count = len(prior_result["turns"]) if prior_result else 0
@@ -162,12 +168,12 @@ def read_generations(directory, start, primary, verify, result_digest):
             pending = True
             continue
         payload = read_document(directory / f"selected-result-g{number:04}.json", RESULT_LIMIT)
-        require(payload["result"]["segment"] == segment)
         prior_chains = {} if prior_result is None else {
             chain["rootId"]: chain for chain in prior_result["retryEvidence"]["chains"]
         }
         verify(payload, frozenset(prior_chains))
         result = payload["result"]
+        require(result["segment"] == segment)
         require(len(result["turns"]) >= segment["normalBefore"]
                 and (segment["action"] != "publish" or len(result["turns"]) == segment["normalBefore"]))
         if prior_result:
@@ -229,7 +235,7 @@ def main():
     parser.add_argument("directory")
     try:
         value, code = read_selected_result(parser.parse_args().directory)
-    except (OSError, ValueError, TypeError, RecursionError, HarnessError) as error:
+    except (OSError, KeyError, ValueError, TypeError, RecursionError, HarnessError) as error:
         value, code = {"error": getattr(error, "code", "SelectedEvaluationResultInvalid")}, 3
     sys.stdout.buffer.write(canonical(value) + b"\n")
     return code

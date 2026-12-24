@@ -3,6 +3,7 @@ use super::super::resume_service::{
 };
 use super::*;
 use crate::local_evaluation::storage::{evaluation_id, RootStorage, TrialDatabase};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
 const START_LIMIT: u64 = 128 * 1024;
@@ -24,6 +25,8 @@ pub(super) struct Child {
     confirmed_checkpoint: Checkpoint,
     segment: Segment,
     mode: Mode,
+    initial_publication: bool,
+    rechecked_completion: bool,
 }
 
 impl Child {
@@ -57,6 +60,7 @@ impl Child {
         files: &TrialStorage,
         store: &Generation2Store,
         setup: &TrialSetup,
+        keys: &BTreeMap<String, String>,
         budget: &RequestBudget,
         target: u16,
     ) -> Result<Vec<PublicTurn>, Error> {
@@ -76,15 +80,27 @@ impl Child {
         .await?;
         let repaired =
             self.mode == Mode::Publish && self.confirmed_checkpoint.repair && current.usage.settled;
-        if (!repaired && current.choice != Ok(self.mode))
+        let recover_initial =
+            self.initial_publication && self.mode == Mode::Publish && current.choice.is_ok();
+        if (!repaired && !recover_initial && current.choice != Ok(self.mode))
             || current.boundaries != self.confirmed_checkpoint.boundaries
             || current.usage.requests != self.confirmed_checkpoint.usage.requests
         {
             return Err(Error::Conflict);
         }
-        if self.history.pending.is_none() {
+        verify_projection(
+            store,
+            &files.directory,
+            keys,
+            current.turns.len(),
+            &self.history,
+            self.initial_publication,
+            Some(&self.event_name()),
+        )
+        .await?;
+        if self.history.pending.is_none() && !self.initial_publication {
             files
-                .publish(
+                .publish_recovered(
                     &shared::stem("resume", self.segment.generation),
                     &self.segment(),
                 )
@@ -106,15 +122,32 @@ impl Child {
             verify_files(&files.directory, previous, &self.history)?;
             shared::verify_prefix(&previous["result"], published)?;
         }
-        result::verify_event_file(
-            &files.directory,
-            &shared::stem("public-events", self.segment.generation),
-            &published["events"]["delta"],
-        )
+        let stream = if self.initial_publication {
+            &published["events"]
+        } else {
+            &published["events"]["delta"]
+        };
+        result::verify_event_file(&files.directory, &self.event_name(), stream)
+    }
+
+    fn event_name(&self) -> String {
+        if self.initial_publication {
+            "public-events".into()
+        } else {
+            shared::stem("public-events", self.segment.generation)
+        }
     }
 
     pub(super) fn result_name(&self) -> String {
-        shared::stem("selected-result", self.segment.generation)
+        if self.initial_publication {
+            "selected-result".into()
+        } else {
+            shared::stem("selected-result", self.segment.generation)
+        }
+    }
+
+    pub(super) fn is_initial_publication(&self) -> bool {
+        self.initial_publication
     }
 
     pub(super) fn publication_only(&self) -> bool {
@@ -126,7 +159,11 @@ impl Child {
     }
 
     pub(super) fn segment(&self) -> Value {
-        json!(self.segment)
+        if self.initial_publication {
+            evidence::segment()
+        } else {
+            json!(self.segment)
+        }
     }
 
     pub(super) async fn events(
@@ -136,13 +173,16 @@ impl Child {
         keys: &BTreeMap<String, String>,
         count: usize,
     ) -> Result<(Value, Value), Error> {
-        let name = shared::stem("public-events", self.segment.generation);
-        let previous = self
-            .history
-            .result
-            .as_ref()
-            .map(|result| &result["result"]["events"]);
-        result::write_event_generation(store, files, keys, count, &name, previous).await
+        result::write_event_generation(
+            store,
+            files,
+            keys,
+            count,
+            &self.event_name(),
+            self.previous_result(),
+            self.publication_only(),
+        )
+        .await
     }
 }
 
@@ -181,18 +221,18 @@ pub(super) fn record_handoff(
     });
     let child = owner.existing_trial(&trial.trial_id).map_err(storage)?;
     child
-        .publish("comparison-handoff", &proof)
+        .publish_recovered("comparison-handoff", &proof)
         .map_err(storage)?;
     if defer_parent {
         return Err(Error::Storage);
     }
     files
-        .publish(&format!("trial-{}-handoff", slot + 1), &proof)
+        .publish_recovered(&format!("trial-{}-handoff", slot + 1), &proof)
         .map_err(storage)?;
     Ok(())
 }
 
-fn read_parent(
+pub(in crate::local_evaluation::selected) fn read_parent(
     directory: &Path,
     header: &Value,
 ) -> Result<(Option<Value>, u32, Option<Value>), Error> {
@@ -204,6 +244,10 @@ fn read_parent(
         }
     }
     let mut generation = 1;
+    let started = header["window"]["startedAtUtcMs"]
+        .as_i64()
+        .ok_or(Error::InvariantViolation)?;
+    let mut high_water = started;
     let mut pending = None;
     for index in 2..=MAX_GENERATIONS {
         let intent = shared::optional(directory, &shared::stem("comparison-resume", index), 4096)?;
@@ -222,12 +266,12 @@ fn read_parent(
         if generation + 1 != index
             || pending.is_some()
             || intent["generation"] != index
+            || intent.as_object().is_none_or(|record| record.len() != 3)
             || intent["previousResultSha256"] != json!(previous)
-            || intent["atUtcMs"].as_i64().is_none_or(|at| {
-                header["window"]["startedAtUtcMs"]
-                    .as_i64()
-                    .is_none_or(|start| at < start)
-            })
+            || intent["atUtcMs"].as_i64().is_none_or(|at| at < high_water)
+            || last
+                .as_ref()
+                .is_some_and(|value| value["result"]["state"] == "completed")
         {
             return Err(Error::InvariantViolation);
         }
@@ -252,6 +296,9 @@ fn read_parent(
                 }
             }
             generation = index;
+            high_water = intent["atUtcMs"]
+                .as_i64()
+                .ok_or(Error::InvariantViolation)?;
             last = Some(next);
         } else {
             pending = Some(intent);
@@ -273,6 +320,19 @@ fn verify_parent(header: &Value, report: &Value) -> Result<(), Error> {
         .as_array()
         .ok_or(Error::InvariantViolation)?;
     if copy != *header
+        || !matches!(
+            result["state"].as_str(),
+            Some(
+                "completed"
+                    | "stopped"
+                    | "interrupted"
+                    | "budget"
+                    | "anomaly"
+                    | "missing"
+                    | "storageFailed"
+            )
+        )
+        || !result["resolved"].is_boolean()
         || actual.len() != planned.len()
         || !actual.iter().zip(planned).all(|(row, slot)| {
             ["trialId", "condition", "repetition", "maxTurns"]
@@ -306,8 +366,20 @@ fn verify_files(directory: &Path, latest: &Value, history: &Published) -> Result
     if generation == 1 {
         result::verify_event_file(directory, "public-events", &latest["result"]["events"])?;
     } else {
+        let mut combined = Sha256::new();
+        let mut bytes = 0u64;
+        let mut count = 0u64;
         if let Some(first) = shared::optional(directory, "selected-result", 2 * 1024 * 1024)? {
-            result::verify_event_file(directory, "public-events", &first["result"]["events"])?;
+            let metadata = &first["result"]["events"];
+            result::verify_event_part(directory, "public-events", metadata, |chunk| {
+                combined.update(chunk)
+            })?;
+            bytes = metadata["bytes"]
+                .as_u64()
+                .ok_or(Error::InvariantViolation)?;
+            count = metadata["count"]
+                .as_u64()
+                .ok_or(Error::InvariantViolation)?;
         }
         for index in 2..=generation {
             let payload = shared::optional(
@@ -316,11 +388,30 @@ fn verify_files(directory: &Path, latest: &Value, history: &Published) -> Result
                 2 * 1024 * 1024,
             )?
             .ok_or(Error::InvariantViolation)?;
-            result::verify_event_file(
+            let metadata = &payload["result"]["events"];
+            let delta = &metadata["delta"];
+            bytes = bytes
+                .checked_add(delta["bytes"].as_u64().ok_or(Error::InvariantViolation)?)
+                .ok_or(Error::Overflow)?;
+            count = count
+                .checked_add(delta["count"].as_u64().ok_or(Error::InvariantViolation)?)
+                .ok_or(Error::Overflow)?;
+            if bytes > 8 * 1024 * 1024
+                || count > 4096
+                || metadata["bytes"] != bytes
+                || metadata["count"] != count
+            {
+                return Err(Error::InvariantViolation);
+            }
+            result::verify_event_part(
                 directory,
                 &shared::stem("public-events", index),
-                &payload["result"]["events"]["delta"],
+                delta,
+                |chunk| combined.update(chunk),
             )?;
+            if metadata["sha256"] != format!("{:x}", combined.clone().finalize()) {
+                return Err(Error::InvariantViolation);
+            }
         }
     }
     Ok(())
@@ -585,10 +676,19 @@ impl SelectedEvaluation {
                     {
                         Ok(review) => {
                             trial.normal_turns = review.confirmed_checkpoint.turns.len();
-                            choice = review
-                                .confirmed_checkpoint
-                                .choice
-                                .map_err(shared::blocked_reason);
+                            if review.rechecked_completion {
+                                trial.state = "completed";
+                                supplement = Some(json!({
+                                    "formatVersion": 1, "trialId": id,
+                                    "resultSha256": trial.result_sha256, "atUtcMs": null,
+                                }));
+                                choice = Ok(Mode::Publish);
+                            } else {
+                                choice = review
+                                    .confirmed_checkpoint
+                                    .choice
+                                    .map_err(shared::blocked_reason);
+                            }
                             child = Some(review);
                         }
                         Err(error) => choice = Err(shared::reason(error)),
@@ -670,7 +770,17 @@ impl SelectedEvaluation {
         if history.generation >= MAX_GENERATIONS {
             return Err(Error::InvariantViolation);
         }
-        let (setup, _) = comparison.trial_setup(slot, Some(header))?;
+        let (setup, keys) = comparison.trial_setup(slot, Some(header))?;
+        let base_events = file_present(directory, "public-events.jsonl")?
+            || file_present(directory, "public-events.pending")?;
+        let initial_publication = history.result.is_none()
+            && history.pending.is_none()
+            && (base_events || file_present(directory, "selected-result.pending")?);
+        let event_name = if initial_publication {
+            "public-events".to_owned()
+        } else {
+            shared::stem("public-events", history.generation + 1)
+        };
         let database = TrialDatabase::pin_existing(directory, binding.database).map_err(storage)?;
         let store = database
             .reopen(
@@ -689,7 +799,7 @@ impl SelectedEvaluation {
             shared::verify_setup(&store, &setup).await?;
             let budget = RequestBudget::new(comparison.limits.per_trial, window);
             let fixture = self.uses_fixture_clock();
-            shared::checkpoint(
+            let checkpoint = shared::checkpoint(
                 &store,
                 &setup,
                 &budget,
@@ -699,15 +809,53 @@ impl SelectedEvaluation {
                 fixture,
                 true,
             )
-            .await
+            .await?;
+            verify_projection(
+                &store,
+                directory,
+                &keys,
+                checkpoint.turns.len(),
+                &history,
+                initial_publication,
+                Some(&event_name),
+            )
+            .await?;
+            let completed = checkpoint.choice
+                == Err(crate::local_evaluation::resume::ResumeBlocked::AlreadyComplete)
+                && read_only
+                && now < window.deadline_at_utc_ms
+                && now >= window.started_at_utc_ms;
+            if completed {
+                let report = history.result.as_ref().ok_or(Error::InvariantViolation)?;
+                verify_completed_db(
+                    &store,
+                    &budget,
+                    setup.residents.len(),
+                    &report["result"],
+                    now,
+                    fixture,
+                )
+                .await?;
+            }
+            Ok::<_, Error>((checkpoint, completed))
         }
         .await;
-        store.resources().close().await;
-        let mut checkpoint = result?;
+        let (mut checkpoint, rechecked_completion) = match result {
+            Ok((checkpoint, true)) => {
+                database.close_checked(store).await?;
+                (checkpoint, true)
+            }
+            result => {
+                store.resources().close().await;
+                result?
+            }
+        };
         if checkpoint.choice == Err(crate::local_evaluation::resume::ResumeBlocked::AlreadyComplete)
         {
             checkpoint.choice =
                 Err(crate::local_evaluation::resume::ResumeBlocked::HandoffUnconfirmed);
+        } else if initial_publication && checkpoint.choice.is_ok() {
+            checkpoint.choice = Ok(Mode::Publish);
         }
         let mode = checkpoint.choice.unwrap_or(Mode::Publish);
         let segment = match &history.pending {
@@ -720,7 +868,7 @@ impl SelectedEvaluation {
                     .as_ref()
                     .map(shared::result_hash)
                     .transpose()?,
-                at_utc_ms: now.max(window.started_at_utc_ms),
+                at_utc_ms: now.max(history.published_at_utc_ms),
                 normal_before: checkpoint.turns.len(),
                 action: mode,
             },
@@ -733,6 +881,8 @@ impl SelectedEvaluation {
             confirmed_checkpoint: checkpoint,
             segment,
             mode,
+            initial_publication,
+            rechecked_completion,
         })
     }
 
@@ -817,19 +967,42 @@ impl SelectedEvaluation {
             None => {
                 let segment = json!({"generation":generation,
                     "previousResultSha256":review.previous.as_ref().map(value_digest).transpose().map_err(shared::reason)?,
-                    "atUtcMs":review.now.max(review.window.started_at_utc_ms),
+                    "atUtcMs":review.now.max(review.previous.as_ref().and_then(|value| {
+                        value["result"]["segment"]["atUtcMs"].as_i64()
+                    }).unwrap_or(review.window.started_at_utc_ms)),
                 });
                 files
-                    .publish(&shared::stem("comparison-resume", generation), &segment)
+                    .publish_recovered(&shared::stem("comparison-resume", generation), &segment)
                     .map_err(|_| "EvaluationStorageUnavailable")?;
                 segment
             }
         };
         let supplement_only = review.supplement.is_some();
         if let Some(proof) = &review.supplement {
-            files
-                .publish(&format!("trial-{}-handoff", review.slot + 1), proof)
-                .map_err(|_| "EvaluationStorageUnavailable")?;
+            if proof["atUtcMs"].is_null() {
+                let child = review
+                    .child
+                    .as_ref()
+                    .ok_or("EvaluationConfirmationChanged")?;
+                let trial = &review.trials[review.slot];
+                record_handoff(
+                    &files,
+                    &owner,
+                    review.slot,
+                    trial,
+                    trial
+                        .result_sha256
+                        .as_deref()
+                        .ok_or("EvaluationConfirmationChanged")?,
+                    child.window,
+                    false,
+                )
+                .map_err(shared::reason)?;
+            } else {
+                files
+                    .publish_recovered(&format!("trial-{}-handoff", review.slot + 1), proof)
+                    .map_err(|_| "EvaluationStorageUnavailable")?;
+            }
         }
         let view = ComparisonRun {
             comparison_id: id.clone(),
@@ -959,4 +1132,168 @@ fn verify_comparison_selection(
         ) if actual == slot && checked.handed_off.len() == slot => Ok(()),
         _ => Err(Error::InvariantViolation),
     }
+}
+
+fn file_present(directory: &Path, name: &str) -> Result<bool, Error> {
+    match std::fs::symlink_metadata(directory.join(name)) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(storage(error)),
+    }
+}
+
+async fn verify_projection(
+    store: &Generation2Store,
+    directory: &Path,
+    keys: &BTreeMap<String, String>,
+    observed: usize,
+    history: &Published,
+    initial_publication: bool,
+    next_events: Option<&str>,
+) -> Result<(), Error> {
+    let prior = history.result.as_ref().map(|value| &value["result"]);
+    let (_, projected) = result::verify_db_events(store, keys, observed, prior).await?;
+    if let Some(name) = next_events {
+        if file_present(directory, &format!("{name}.jsonl"))? {
+            if !initial_publication && history.pending.is_none() {
+                return Err(Error::InvariantViolation);
+            }
+            let metadata = if initial_publication {
+                &projected
+            } else {
+                &projected["delta"]
+            };
+            result::verify_event_file(directory, name, metadata)?;
+        }
+    }
+    Ok(())
+}
+
+async fn verify_completed_db(
+    store: &Generation2Store,
+    budget: &RequestBudget,
+    residents: usize,
+    saved: &Value,
+    now: i64,
+    fixture_clock: bool,
+) -> Result<(), Error> {
+    let (water, clock_review, unfinished): (Option<i64>, Option<String>, bool) = sqlx::query_as(
+        "SELECT high_water_ms,review,
+         EXISTS(SELECT 1 FROM simulation_turns WHERE outcome IS NULL)
+         OR EXISTS(SELECT 1 FROM memory_jobs WHERE status NOT IN ('Committed','Superseded'))
+         FROM resource_clock WHERE singleton=1",
+    )
+    .fetch_one(&store.resources().pool)
+    .await
+    .map_err(storage)?;
+    if unfinished
+        || clock_review.is_some()
+        || (!fixture_clock && water.is_some_and(|water| water > now))
+    {
+        return Err(Error::InvariantViolation);
+    }
+    let (usage, evidence, boundaries) = evidence::report(store, budget, residents).await?;
+    if !usage.settled
+        || usage.unknown != 0
+        || usage.unreported != 0
+        || usage.overran
+        || usage.known as u64 > budget.allowance()
+        || saved["completion"]["databaseReleased"] != true
+        || saved["completion"]["missing"] != 0
+        || saved["normalBoundary"] != boundaries
+        || saved["retryEvidence"] != evidence
+        || saved["usage"]
+            != json!({
+                "requests":usage.requests,"knownTokens":usage.known,"unknown":0,
+                "unconfirmedReportedUsage":0,"settled":true,
+            })
+    {
+        return Err(Error::InvariantViolation);
+    }
+    Ok(())
+}
+
+pub(in crate::local_evaluation::selected) fn history_summary(
+    root: &Path,
+    directory: &Path,
+    header: &Value,
+) -> Result<(&'static str, Option<u32>), Error> {
+    let (last, generation, pending) = read_parent(directory, header)?;
+    let Some(last) = last else {
+        return Ok((
+            if pending.is_some() {
+                "interrupted"
+            } else {
+                "unconfirmed"
+            },
+            None,
+        ));
+    };
+    let collection = directory;
+    let tracked = shared::optional(collection, "comparison-resume-binding", 4096)?.is_some();
+    let outcome = &last["result"];
+    let state = shared::text(outcome, "state")?;
+    let trials = outcome["trials"]
+        .as_array()
+        .ok_or(Error::InvariantViolation)?;
+    if state == "completed"
+        && (outcome["resolved"] != true || trials.iter().any(|trial| trial["state"] != "completed"))
+    {
+        return Err(Error::InvariantViolation);
+    }
+    for (position, trial) in trials.iter().enumerate() {
+        let id = shared::text(trial, "trialId")?;
+        if trial["resultSha256"].is_null() {
+            if trial["state"] == "completed" {
+                return Err(Error::InvariantViolation);
+            }
+            continue;
+        }
+        let (directory, _pins) = RootStorage::pin_trial(root, id).map_err(storage)?;
+        let child = shared::optional(&directory, "selected-started", START_LIMIT)?
+            .ok_or(Error::InvariantViolation)?;
+        if child["trialId"] != id
+            || child["comparisonId"] != header["comparisonId"]
+            || child["planSha256"] != header["planSha256"]
+        {
+            return Err(Error::InvariantViolation);
+        }
+        let history = shared::read_history(&directory, &child)?;
+        let latest = history.result.as_ref().ok_or(Error::InvariantViolation)?;
+        if pending.is_none()
+            && (history.pending.is_some() || shared::result_hash(latest)? != trial["resultSha256"])
+        {
+            return Err(Error::InvariantViolation);
+        }
+        verify_files(&directory, latest, &history)?;
+        if state == "completed" && tracked {
+            let proof = shared::optional(&directory, "comparison-handoff", 4096)?
+                .ok_or(Error::InvariantViolation)?;
+            let at = proof["atUtcMs"].as_i64().ok_or(Error::InvariantViolation)?;
+            let before = child["window"]["startedAtUtcMs"]
+                .as_i64()
+                .ok_or(Error::InvariantViolation)?;
+            let deadline = child["window"]["deadlineAtUtcMs"]
+                .as_i64()
+                .ok_or(Error::InvariantViolation)?;
+            if !(before..deadline).contains(&at)
+                || proof["trialId"] != id
+                || proof["resultSha256"] != trial["resultSha256"]
+                || latest["result"]["completion"]["state"] != "completed"
+                || latest["result"]["completion"]["normal"] != trial["maxTurns"]
+                || shared::optional(collection, &format!("trial-{}-handoff", position + 1), 4096)?
+                    != Some(proof)
+            {
+                return Err(Error::InvariantViolation);
+            }
+        }
+    }
+    Ok((
+        if pending.is_some() {
+            "interrupted"
+        } else {
+            shared::history_status(Some(state))
+        },
+        Some(generation),
+    ))
 }

@@ -40,6 +40,7 @@ export type EvaluationReference = Readonly<{
 }>;
 export type EvaluationHistoryEntry = EvaluationReference & {
   status: keyof typeof statusText;
+  generation?: number | null;
 };
 export type EvaluationResumePreview = Readonly<{
   reference: EvaluationReference;
@@ -96,10 +97,13 @@ export function EvaluationResumeControls({
       <h4 id={titleId}>評価履歴</h4>
       {entries.length ? (
         <ul>
-          {entries.map(({ id, kind, status }) => (
+          {entries.map(({ id, kind, status, generation }) => (
             <li key={`${kind}:${id}`}>
               {kind === "single" ? "単一評価" : "比較評価"} <span>{id}</span> ·{" "}
-              {statusText[status]}{" "}
+              {statusText[status]}
+              {generation && generation > 1
+                ? `（結果第${generation}世代）`
+                : ""}{" "}
               <button
                 type="button"
                 aria-label={`再開条件を確認 ${id}`}

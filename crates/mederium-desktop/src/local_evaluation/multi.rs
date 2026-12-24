@@ -797,7 +797,7 @@ impl SelectedEvaluation {
                 resume.result_name.clone()
             },
         );
-        let published = result::publish_checked(&files, &name, &header);
+        let published = result::publish_result(&files, &name, &header, continuation.is_some());
         let cleared = if published.is_ok() && resolved {
             stamp.clear()
         } else {
@@ -853,7 +853,7 @@ impl SelectedEvaluation {
         let initialized = async {
             if let Some(prior) = &resumed {
                 return prior
-                    .prepare(self, &child, &store, &frozen, &budget, target)
+                    .prepare(self, &child, &store, &frozen, keys, &budget, target)
                     .await;
             }
             intake::record_window(&store, &header, budget.window).await?;
@@ -969,7 +969,10 @@ impl SelectedEvaluation {
             "usage": {"requests": requests, "knownTokens": known, "unknown": unknown,
                 "unconfirmedReportedUsage": unreported, "settled": settled},
         });
-        if resumed.is_some() {
+        if resumed
+            .as_ref()
+            .is_some_and(|prior| !prior.is_initial_publication())
+        {
             let Ok(discarded) = discarded else {
                 return ("storageFailed", turns.len(), None, false, None);
             };
@@ -978,7 +981,23 @@ impl SelectedEvaluation {
         let name = resumed
             .as_ref()
             .map_or_else(|| "selected-result".to_owned(), resumed::Child::result_name);
-        let publication = child.publish(&name, &header).map_err(storage);
+        #[cfg(test)]
+        if self
+            .comparison_probe
+            .as_ref()
+            .is_some_and(|probe| probe.defer_child_result)
+        {
+            return ("storageFailed", turns.len(), None, false, None);
+        }
+        let publication = if resumed
+            .as_ref()
+            .is_some_and(resumed::Child::publication_only)
+        {
+            child.publish_recovered(&name, &header)
+        } else {
+            child.publish(&name, &header)
+        }
+        .map_err(storage);
         #[cfg(test)]
         if let Some(probe) = &self.comparison_probe {
             probe.pause(tests::HandoffPhase::Published).await;
@@ -998,6 +1017,15 @@ impl SelectedEvaluation {
             probe.pause(tests::HandoffPhase::Verified).await;
         }
         match verified {
+            #[cfg(test)]
+            Ok(_)
+                if self
+                    .comparison_probe
+                    .as_ref()
+                    .is_some_and(|probe| probe.defer_child_handoff) =>
+            {
+                ("storageFailed", turns.len(), None, false, Some(reason))
+            }
             Ok(hash) => (state, turns.len(), Some(hash), resolved, Some(reason)),
             Err(_) => ("storageFailed", turns.len(), None, false, None),
         }

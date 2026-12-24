@@ -345,8 +345,19 @@ impl TrialStorage {
         })
     }
 
-    pub(super) fn stage_events(&self, stem: &str) -> io::Result<PendingFile> {
-        PendingFile::new(&self.directory, stem, "jsonl")
+    pub(super) fn publish_recovered(&self, stem: &str, value: &Value) -> io::Result<PathBuf> {
+        let mut stage = PendingFile::recover(&self.directory, stem, "json")?;
+        serde_json::to_writer(&mut stage.file, value)?;
+        stage.file.write_all(b"\n")?;
+        stage.publish()
+    }
+
+    pub(super) fn stage_events(&self, stem: &str, recovery: bool) -> io::Result<PendingFile> {
+        if recovery {
+            PendingFile::recover(&self.directory, stem, "jsonl")
+        } else {
+            PendingFile::new(&self.directory, stem, "jsonl")
+        }
     }
 
     pub(super) fn read_document(directory: &Path, name: &str, limit: u64) -> io::Result<Value> {
@@ -414,6 +425,22 @@ pub(super) struct PendingFile {
 
 impl PendingFile {
     fn new(directory: &Path, stem: &str, extension: &str) -> io::Result<Self> {
+        Self::with_stage(directory, stem, extension, &format!("{stem}.pending"))
+    }
+
+    fn recover(directory: &Path, stem: &str, extension: &str) -> io::Result<Self> {
+        match Self::new(directory, stem, extension) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Self::with_stage(
+                directory,
+                stem,
+                extension,
+                &format!("{stem}.recovery.pending"),
+            ),
+            result => result,
+        }
+    }
+
+    fn with_stage(directory: &Path, stem: &str, extension: &str, stage: &str) -> io::Result<Self> {
         let final_path = directory.join(format!("{stem}.{extension}"));
         let file = OpenOptions::new()
             .write(true)
@@ -421,7 +448,7 @@ impl PendingFile {
             .access_mode(GENERIC_WRITE | DELETE)
             .share_mode(0)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(directory.join(format!("{stem}.pending")))?;
+            .open(directory.join(stage))?;
         Ok(Self { file, final_path })
     }
 

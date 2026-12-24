@@ -5,7 +5,7 @@ import { EvaluationResumeControls } from "../../src/EvaluationResumeControls.tsx
 const entries = [
   { id: "comparison-1", kind: "comparison", status: "stopped" },
   { id: "single-unknown", kind: "single", status: "unconfirmed" },
-  { id: "single-done", kind: "single", status: "completed" },
+  { id: "single-done", kind: "single", status: "completed", generation: 3 },
   { id: "single-publish", kind: "single", status: "interrupted" },
 ];
 

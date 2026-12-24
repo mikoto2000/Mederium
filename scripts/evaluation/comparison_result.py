@@ -102,8 +102,10 @@ def verify_trial(root, parent, trial, resident_keys):
     kind = "selectedFreshComparisonTrial" if v4 else "selectedFreshEvaluation"
     version = 4 if v4 else 3
     with pin_directory(directory):
-        for name in ("selected-started", "selected-result", "public-events"):
-            require(not os.path.lexists(directory / f"{name}.pending"))
+        require(not os.path.lexists(directory / "selected-started.pending"))
+        for name, extension in (("selected-result", "json"), ("public-events", "jsonl")):
+            require(not os.path.lexists(directory / f"{name}.pending")
+                    or (v4 and os.path.lexists(directory / f"{name}.{extension}")))
         header = read_document(directory / "selected-started.json", START_LIMIT)
         require(shape(header, header_keys) and header["kind"] == kind
                 and natural(header["formatVersion"], version, version)
@@ -308,22 +310,27 @@ def parent_generations(directory, header, initial):
     names = {}
     for entry in directory.iterdir():
         if entry.name.startswith(("comparison-result-g", "comparison-resume-g")):
-            match = re.fullmatch(r"(comparison-result|comparison-resume)-g([0-9]{4})\.json", entry.name)
+            match = re.fullmatch(r"(comparison-result|comparison-resume)-g([0-9]{4})\.(json|(?:recovery\.)?pending)", entry.name)
             require(match is not None and 2 <= int(match[2]) <= 64)
-            names[int(match[2])] = names.get(int(match[2]), set()) | {match[1]}
+            files = names.setdefault(int(match[2]), set())
+            if match[3] == "json":
+                files.add(match[1])
     require(sorted(names) == list(range(2, len(names) + 2)))
     result = initial
     at = header["window"]["startedAtUtcMs"]
-    for generation, names in sorted(names.items()):
-        require("comparison-resume" in names)
+    last_generation = max(names, default=1)
+    for generation, files in sorted(names.items()):
+        if "comparison-resume" not in files:
+            require(generation == last_generation and "comparison-result" not in files)
+            return None
         intent = read_document(directory / f"comparison-resume-g{generation:04}.json", 4096)
         require(shape(intent, "generation previousResultSha256 atUtcMs")
                 and natural(intent["generation"], generation, generation)
                 and intent["previousResultSha256"] == (digest(result) if result else None)
                 and natural(intent["atUtcMs"], at, 2**53 - 1)
                 and (not result or result["result"]["state"] != "completed"))
-        if "comparison-result" not in names:
-            require(generation == max(int(path.stem[-4:]) for path in directory.glob("comparison-resume-g*.json")))
+        if "comparison-result" not in files:
+            require(generation == last_generation)
             return None
         next_result = read_document(directory / f"comparison-result-g{generation:04}.json", START_LIMIT)
         require(shape(next_result, " ".join(header) + " result")
@@ -352,8 +359,9 @@ def read_comparison_result(directory):
                 and natural(header["formatVersion"], 4 if v4 else 1, 4 if v4 else 1)
                 and identifier(header["comparisonId"]) == directory.name
                 and digest(header["plan"]) == header["planSha256"])
-        for name in ("comparison-started", "comparison-result"):
-            require(not os.path.lexists(directory / f"{name}.pending"))
+        require(not os.path.lexists(directory / "comparison-started.pending"))
+        if not v4:
+            require(not os.path.lexists(directory / "comparison-result.pending"))
         verify_producer(header["producer"])
         keys, order = verify_plan(header["plan"], v4)
         if v4:

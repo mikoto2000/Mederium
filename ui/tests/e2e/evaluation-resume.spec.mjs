@@ -20,6 +20,7 @@ test("history, paging, preview, and cancel never submit a resume", async ({
   expect(await calls(page)).toEqual([]);
   await page.getByRole("button", { name: "次のページ" }).click();
   await expect(page.getByText("single-done", { exact: true })).toBeVisible();
+  await expect(page.getByText(/完了（結果第3世代）/)).toBeVisible();
   await page.getByRole("button", { name: "前のページ" }).click();
   await preview(page, "comparison-1");
   await expect(page.getByText("trial-b1", { exact: true })).toBeVisible();
