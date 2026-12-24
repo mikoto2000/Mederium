@@ -8,7 +8,7 @@
 
 |選択肢|実現できること|制約と採否|
 |---|---|---|
-|追加実装なし|既存 [managed fork](../experiment-evaluation/README.md) を同じ親から別宛先に2回、子別に再承認して同条件 A/A。別案として独立 Fresh の異条件2本|前者は複数子と安全な引継ぎを追加検証するまで候補。後者は同一の蓄積状態を主張できない。いずれも比較専用の自動進行なし|
+|追加実装なし|既存 [managed fork](../experiment-evaluation/MANAGED_EVALUATION.md) を同じ親から別宛先に2回、子別に再承認して同条件 A/A。別案として独立 Fresh の異条件2本|前者は複数子と安全な引継ぎを追加検証するまで候補。後者は同一の蓄積状態を主張できない。いずれも比較専用の自動進行なし|
 |推奨する比較 MVP|UC-02 を対照に UC-03、子 A/B 各1本、同じ境界で全員の登録済みモデルを切り替える。直列の Fake Responses に限定|現行の計画全体一致では B を作れない。比較用の事前審査、子のひも付け、切替後の実効条件と差分集計を補う|
 |将来の拡張|能力確認済み推論設定、収集許諾付き分岐、長い窓、反復、別製品|実際の目的と証拠不足が明確になった順に個別判断。最初から入力注入・並列・自動再試行を追加しない|
 
@@ -20,7 +20,7 @@
 
 ## 責務と変更箇所
 
-[Phase 0 の再利用方針](../experiment-harness-phase0/REUSE_STRATEGY.md)、[4-A の責務](../experiment-harness-phase4-design/GENERALITY.md)、[評価実行と採点の分離](../experiment-evaluation/README.md) を継続する。
+[Phase 0 の再利用方針](../experiment-harness-phase0/REUSE_STRATEGY.md)、[4-A の責務](../experiment-harness-phase4-design/GENERALITY.md)、[評価実行と採点の分離](../experiment-evaluation/MANAGED_EVALUATION.md) を継続する。
 
 |境界|再利用|必要になる差分（提案）|
 |---|---|---|
@@ -53,7 +53,7 @@ P0 は専用の合成モデル名、P1 は `offline-public-fixture`、P2 は `fi
 
 ## 運転手順と判定点
 
-以下は設計上の順序。既存 CLI 名を記載した箇所でも、異条件の fork は現行では拒否される。操作例の正本は [既存手順](../experiment-evaluation/README.md) と [管理コマンド](../experiment-harness-phase2/CLI_REFERENCE.md)。
+以下は設計上の順序。既存 CLI 名を記載した箇所でも、異条件の fork は現行では拒否される。操作例の正本は [既存手順](../experiment-evaluation/MANAGED_EVALUATION.md) と [管理コマンド](../experiment-harness-phase2/CLI_REFERENCE.md)。
 
 |段階|現行機能を使う部分|比較で追加確認する条件|
 |---|---|---|

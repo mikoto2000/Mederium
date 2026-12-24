@@ -95,7 +95,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 session,
                 admission,
                 inference_enabled,
-                lease,
+                &lease,
             )
             .await?;
         if let Some(candidate) = &result.candidate {

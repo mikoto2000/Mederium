@@ -116,8 +116,9 @@ test("G2 service reads and saves without implicit assessment, inference, or lega
     alertEnabled: true,
     alertThreshold: 20,
   });
-  await adapter.registerResident(
-    {
+  const registration = {
+    commandId: "registration-command",
+    value: {
       id: "resident",
       worldId: "world",
       name: "resident",
@@ -125,14 +126,35 @@ test("G2 service reads and saves without implicit assessment, inference, or lega
       revision: 0,
       modelProfileId: null,
     },
-    true,
-  );
+    assessWhenReady: true,
+    assessMemoryTraits: true,
+  };
+  const review = await adapter.reviewResidentRegistration(registration);
+  await adapter.registerResident(registration, {
+    ...review,
+    confirmation: "review",
+  });
+  await adapter.registerResident(registration, {
+    ...review,
+    confirmation: "review",
+  });
   assert.deepEqual(
     calls.map((c) => c.command),
-    ["snapshot", "apply_change", "save_world_tokens", "register_resident"],
+    [
+      "snapshot",
+      "apply_change",
+      "save_world_tokens",
+      "review_resident_registration",
+      "register_resident",
+      "register_resident",
+    ],
   );
   assert.equal(calls[2].args.value.limit, "9007199254740993");
-  assert.equal(calls[3].args.assessWhenReady, true);
+  assert.equal(calls[4].args.assessWhenReady, true);
+  assert.equal(calls[4].args.assessMemoryTraits, true);
+  assert.equal(calls[4].args.confirmation, "review");
+  assert.equal(calls[4].args.commandId, "registration-command");
+  assert.deepEqual(calls[4].args, calls[5].args);
   for (const forbidden of [
     "grantActivityBudget",
     "saveMoneyPolicy",

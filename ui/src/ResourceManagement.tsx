@@ -517,21 +517,38 @@ export function ResourceManagement({
                 profiles={snapshot.catalog.profiles}
                 connections={snapshot.catalog.connections}
                 busy={busy}
-                save={(value, assess) => {
+                reviewRegistration={async (request) => {
+                  let review: Awaited<
+                    ReturnType<typeof service.reviewResidentRegistration>
+                  > | null = null;
+                  const completed = await command(
+                    async () => {
+                      review =
+                        await service.reviewResidentRegistration(request);
+                    },
+                    "",
+                    "登録時の評価内容を確認できませんでした。",
+                    false,
+                  );
+                  return completed ? review : null;
+                }}
+                register={(request, review) => {
                   let message = "";
                   return command(
                     async () => {
-                      const registered = await service.registerResident(
-                        value,
-                        assess,
+                      const receipt = await service.registerResident(
+                        request,
+                        review,
                       );
-                      const reason = !value.modelProfileId
-                        ? "使用するモデルを選んでください。"
-                        : registered.preparationRequired ||
-                            registered.assessmentState === "Pending"
-                          ? "住人カードから持続力の評価と接続設定を確認してください。"
-                          : "";
-                      message = `${value.name}を登録しました。${reason}`;
+                      const labels = {
+                        NotSelected: "選択なし",
+                        NotSent: "未送信。住人カードから準備を確認してください",
+                        CheckResult: "住人カードで結果を確認してください",
+                        ReviewAccounting: "利用実績と復旧を確認してください",
+                      };
+                      message = receipt.replayed
+                        ? `${request.value.name}は登録済みです。住人カードで現在の評価結果を確認してください。`
+                        : `${request.value.name}を登録しました。持続力 ${labels[receipt.stamina]}。記憶特性 ${labels[receipt.memoryTraits]}。`;
                     },
                     () => message,
                   );

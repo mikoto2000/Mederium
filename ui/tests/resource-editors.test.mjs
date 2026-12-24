@@ -60,7 +60,7 @@ test("registered resource definitions remain read-only while names and models re
     /assessWhenReady|capacity|MEMORY|Requests|課金分類/,
   );
 });
-test("new resident registration explains a single optional assessment and can remain pending", () => {
+test("new resident registration offers both initial evaluations independently and defaults to zero", () => {
   const html = render(ResourceResidentEditor, {
     worldId: "w",
     profiles: [],
@@ -69,6 +69,9 @@ test("new resident registration explains a single optional assessment and can re
   });
   assert.match(html, /name="assessWhenReady"/);
   assert.doesNotMatch(html, /name="assessWhenReady"[^>]*checked/);
+  assert.match(html, /name="assessMemoryTraits"/);
+  assert.doesNotMatch(html, /name="assessMemoryTraits"[^>]*checked/);
+  assert.match(html, /最大0回/);
   assert.match(html, /1回だけ/);
   assert.match(html, /外部送信/);
   assert.match(html, /準備待ち/);

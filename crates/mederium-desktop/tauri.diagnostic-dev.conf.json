@@ -41,6 +41,7 @@
             "allow-delete-profile",
             "allow-delete-world",
             "allow-correct-definition",
+            "allow-review-resident-registration",
             "allow-register-resident",
             "allow-simulation-control",
             "allow-care",

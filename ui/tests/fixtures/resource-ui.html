@@ -275,6 +275,14 @@
         };
       }
       if (scene === "navigation") {
+        catalog.connections.push({
+          id: selectedProfile.connectionId,
+          name: "合成接続",
+          url: "http://127.0.0.1:1/v1",
+          authMode: "none",
+          revision: 1,
+        });
+        catalog.profiles.push({ ...selectedProfile, modelId: "合成モデル" });
         for (let i = 1; i < 24; i++) {
           catalog.agents.push({
             ...agent,
@@ -613,6 +621,7 @@
       let failSnapshot = false;
       const calls = [],
         errors = [];
+      if (scene === "navigation") window.registrationCalls = [];
       let probeProfileId, probeReviewId;
       const check = (ok, message) => {
         if (!ok) errors.push(message);
@@ -977,6 +986,33 @@
             throw new Error("Unexpected local evaluation command");
           }
           return structuredClone(localEvaluation);
+        }
+        if (
+          scene === "navigation" &&
+          ["review_resident_registration", "register_resident"].includes(
+            command,
+          )
+        ) {
+          window.registrationCalls.push({
+            command,
+            args: structuredClone(args),
+          });
+          if (command === "review_resident_registration") {
+            return {
+              recipient: {
+                connection: "合成接続",
+                url: "http://127.0.0.1:1/v1",
+                model: "合成モデル",
+              },
+              confirmation: "registration-fake-approval",
+            };
+          }
+          return {
+            agentId: args.value.id,
+            replayed: false,
+            stamina: "NotSelected",
+            memoryTraits: "CheckResult",
+          };
         }
         if (
           ["onboarding", "onboarding-read-error"].includes(scene) &&
