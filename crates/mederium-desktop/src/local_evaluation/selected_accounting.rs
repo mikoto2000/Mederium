@@ -161,7 +161,15 @@ pub(crate) async fn retryable_attempt_in(
          JOIN resource_result_facts r ON r.execution_id=t.id AND r.status IN ('Invalid','Missing')
          JOIN resource_result_failures f ON f.execution_id=t.id
          WHERE t.id=?1 AND t.resolved AND t.responded
-         AND f.failure IN ('PurposeContract','Missing','Malformed','Truncated','Empty')"
+         AND f.failure IN ('PurposeContract','Missing','Malformed','Truncated','Empty')
+         UNION ALL
+         SELECT a.failure FROM terminal t
+         JOIN resource_header_facts h ON h.execution_id=t.id AND h.http_status BETWEEN 200 AND 299
+         JOIN resource_result_facts r ON r.execution_id=t.id AND r.status='Valid'
+         JOIN memory_attempts a ON a.execution_id=t.id AND a.state='Rejected'
+         JOIN memory_candidates c ON c.execution_id=a.execution_id
+         JOIN selected_evaluation_intake i ON i.execution_id=t.id AND i.purpose='Summary'
+         WHERE t.id=?1 AND t.resolved AND t.responded AND a.failure='MemoryLongCapacityExceeded'"
     ))
     .bind(id)
     .fetch_optional(&mut **tx)

@@ -112,3 +112,55 @@ class SelectedResultTests(unittest.TestCase):
             tampered["retryEvidence"]["chains"][0]["attempts"][0].update(
                 terminal="unconfirmed", usage="unknown", tokens=None, resolved=False)
             retry_contract.verify_evidence(tampered, single)
+
+    def test_v4_capacity_correction_is_summary_only_and_once_per_chain(self):
+        limits = retry_contract.policy(1)
+        attempts = [
+            {"requestId": 3 + i, "ordinal": i, "admitted": True, "primary": i == 0,
+             "claimed": True, "resolved": True, "waitSeconds": wait, "elapsedMs": wait * 1000,
+             "terminal": terminal, "usage": "reported", "tokens": 10}
+            for i, (wait, terminal) in enumerate(
+                zip(retry_contract.WAITS, ("format", "capacityExceeded", "format", "valid")))
+        ]
+        admitted = {purpose: {"requests": 0, "primary": 0}
+                    for purpose in retry_contract.PURPOSES}
+        admitted["Summary"] = {"requests": 4, "primary": 1}
+        result = {
+            "turns": [], "normalBoundary": [],
+            "completion": {"state": "anomaly", "normal": 0, "missing": 1},
+            "usage": {"requests": 4, "unknown": 0, "knownTokens": 40,
+                      "unconfirmedReportedUsage": 0, "settled": True},
+            "stopReason": "generationFailed",
+            "segment": {"number": 1, "generation": 1, "previousResultSha256": None},
+            "retryEvidence": {"admittedByPurpose": admitted, "chains": [
+                {"rootId": 3, "purpose": "Summary", "attempts": attempts}]},
+        }
+        retry_contract.verify_evidence(result, limits)
+        exhausted = deepcopy(result)
+        exhausted["retryEvidence"]["chains"][0]["attempts"][-1]["terminal"] = "capacityExceeded"
+        exhausted["stopReason"] = "retryExhausted"
+        retry_contract.verify_evidence(exhausted, limits)
+
+        for change in (
+            {"terminal": "capacityExceeded"}, {"elapsedMs": 29999},
+        ):
+            with self.subTest(change=change), self.assertRaises(HarnessError):
+                invalid = deepcopy(result)
+                invalid["retryEvidence"]["chains"][0]["attempts"][2].update(change)
+                retry_contract.verify_evidence(invalid, limits)
+
+        unresolved = deepcopy(result)
+        unresolved["retryEvidence"]["chains"][0]["attempts"][1].update(
+            resolved=False, usage="unknown", tokens=None)
+        unresolved["usage"].update(unknown=1, knownTokens=30,
+                                   unconfirmedReportedUsage=1, settled=False)
+        with self.assertRaises(HarnessError):
+            retry_contract.verify_evidence(unresolved, limits)
+
+        wrong_purpose = deepcopy(result)
+        evidence = wrong_purpose["retryEvidence"]
+        evidence["chains"][0]["purpose"] = "Decision"
+        evidence["admittedByPurpose"]["Decision"], evidence["admittedByPurpose"]["Summary"] = (
+            evidence["admittedByPurpose"]["Summary"], evidence["admittedByPurpose"]["Decision"])
+        with self.assertRaises(HarnessError):
+            retry_contract.verify_evidence(wrong_purpose, limits)

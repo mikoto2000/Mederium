@@ -39,7 +39,7 @@ const SCHEMA: &str = "
         root_execution_id TEXT NOT NULL REFERENCES resource_executions(id),
         previous_execution_id TEXT NOT NULL UNIQUE REFERENCES resource_executions(id),
         ordinal INTEGER NOT NULL CHECK(ordinal BETWEEN 1 AND 3),
-        failure TEXT NOT NULL CHECK(failure IN ('PurposeContract','Missing','Malformed','Truncated','Empty','NotDispatched')),
+        failure TEXT NOT NULL CHECK(failure IN ('PurposeContract','Missing','Malformed','Truncated','Empty','NotDispatched','MemoryLongCapacityExceeded')),
         wait_ms INTEGER NOT NULL CHECK(wait_ms=CASE ordinal WHEN 1 THEN 10000 WHEN 2 THEN 30000 ELSE 60000 END),
         elapsed_ms INTEGER NOT NULL CHECK(elapsed_ms>=wait_ms),
         UNIQUE(root_execution_id,ordinal),
@@ -113,14 +113,18 @@ pub(super) async fn write(
     if !ready {
         return Err(Error::GateClosed);
     }
-    let primary_request: bool = sqlx::query_scalar(
-        "SELECT NOT EXISTS(SELECT 1 FROM selected_evaluation_retries WHERE execution_id=?1
-         UNION ALL SELECT 1 FROM memory_capacity_retries WHERE execution_id=?1)",
+    let (retry, capacity_retry): (Option<String>, bool) = sqlx::query_as(
+        "SELECT (SELECT failure FROM selected_evaluation_retries WHERE execution_id=?1),
+         EXISTS(SELECT 1 FROM memory_capacity_retries WHERE execution_id=?1)",
     )
     .bind(id)
     .fetch_one(&mut **tx)
     .await
     .map_err(storage)?;
+    if capacity_retry != (retry.as_deref() == Some("MemoryLongCapacityExceeded")) {
+        return Err(Error::GateClosed);
+    }
+    let primary_request = retry.is_none();
     let (used, primary_used, purpose_used, purpose_primary): (i64, i64, i64, i64) = sqlx::query_as(
         "SELECT count(*), count(*) FILTER (WHERE primary_request=1),
              count(*) FILTER (WHERE purpose=?1),
@@ -162,6 +166,23 @@ pub(super) async fn used(store: &Generation2Store) -> Result<u32, Error> {
 }
 
 pub(crate) const RETRY_DELAYS: [i64; 3] = [10, 30, 60];
+
+/// A reservation may already be a continuation when a Memory worker yields it
+/// to the coordinator. Read its existing position before consuming another slot.
+pub(crate) async fn retry_position(
+    store: &Generation2Store,
+    id: &str,
+) -> Result<(String, u8), Error> {
+    sqlx::query_as(
+        "SELECT COALESCE(a.root_execution_id,e.id),COALESCE(a.ordinal,0)
+         FROM resource_executions e LEFT JOIN selected_evaluation_retries a ON a.execution_id=e.id
+         WHERE e.id=?",
+    )
+    .bind(id)
+    .fetch_one(&store.resources().pool)
+    .await
+    .map_err(storage)
+}
 
 pub(crate) struct RetryLink<'a> {
     pub root: &'a str,

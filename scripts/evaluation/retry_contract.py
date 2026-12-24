@@ -109,6 +109,7 @@ def verify_evidence(result, limits, comparison=False):
         require(natural(root, previous_root + 1, 2**53 - 1) and purpose in PURPOSES
                 and isinstance(attempts, list) and 1 <= len(attempts) <= len(WAITS))
         previous_root = root
+        capacity_retries = 0
         for ordinal, attempt in enumerate(attempts):
             require(shape(attempt, "requestId ordinal admitted claimed resolved primary waitSeconds elapsedMs terminal usage tokens"))
             request_id = attempt["requestId"]
@@ -121,15 +122,19 @@ def verify_evidence(result, limits, comparison=False):
                     and all(type(attempt[key]) is bool for key in ("admitted", "claimed", "resolved", "primary"))
                     and (not attempt["claimed"] or attempt["admitted"])
                     and (not attempt["resolved"] or attempt["usage"] in {"unsent", "reported"})
-                    and (not attempt["primary"] or (ordinal == 0 and attempt["admitted"]))
-                    and attempt["terminal"] in {"unsent", "valid", "format", "rejected", "unconfirmed"}
+                    and attempt["primary"] == (ordinal == 0 and attempt["admitted"])
+                    and attempt["terminal"] in {
+                        "unsent", "valid", "format", "capacityExceeded", "rejected", "unconfirmed"}
+                    and (attempt["terminal"] != "capacityExceeded" or purpose == "Summary")
                     and attempt["usage"] in {"unsent", "reported", "unknown"}
                     and (attempt["terminal"] == "unsent") == (attempt["usage"] == "unsent"))
             if ordinal:
                 previous = attempts[ordinal - 1]
                 require(previous["admitted"] and previous["resolved"]
                         and (previous["terminal"], previous["usage"]) in {
-                            ("format", "reported"), ("unsent", "unsent")})
+                            ("format", "reported"), ("capacityExceeded", "reported"), ("unsent", "unsent")})
+                capacity_retries += int(previous["terminal"] == "capacityExceeded")
+                require(capacity_retries <= 1)
             if attempt["usage"] == "reported":
                 require(attempt["admitted"] and natural(attempt["tokens"], 0, 2**53 - 1))
                 known += attempt["tokens"]
@@ -138,11 +143,11 @@ def verify_evidence(result, limits, comparison=False):
             unknown += int(attempt["claimed"] and not attempt["resolved"])
             unresolved += int(not attempt["resolved"])
             unreported += int(attempt["usage"] == "unknown"
-                              and attempt["terminal"] in {"valid", "format", "rejected"})
+                              and attempt["terminal"] in {"valid", "format", "capacityExceeded", "rejected"})
             requests[purpose] += int(attempt["admitted"])
             primary[purpose] += int(attempt["primary"])
             seen.add(request_id)
-        exhausted |= len(attempts) == 4 and attempts[-1]["terminal"] == "format"
+        exhausted |= len(attempts) == 4 and attempts[-1]["terminal"] in {"format", "capacityExceeded"}
     require(all(primary[purpose] == admitted[purpose]["primary"]
                 and requests[purpose] == admitted[purpose]["requests"] for purpose in PURPOSES)
             and known == usage["knownTokens"] and unknown == usage["unknown"]

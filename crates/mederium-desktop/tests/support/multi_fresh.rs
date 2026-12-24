@@ -749,10 +749,34 @@ async fn comparison_publication_failure_preserves_a_closed_trial_and_blocks_the_
     assert_eq!(reopened.trials[1].state, "unstarted");
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LegacySummary {
+    Corrected,
+    Exhausted,
+    StillTooLarge,
+    Deadline,
+    Stopped,
+    Unreported,
+}
+
+impl LegacySummary {
+    fn terminals(self) -> &'static [&'static str] {
+        match self {
+            Self::Corrected => &["format", "capacityExceeded", "format", "valid"],
+            Self::Exhausted => &["format", "format", "format", "capacityExceeded"],
+            Self::StillTooLarge => &["capacityExceeded", "capacityExceeded"],
+            Self::Deadline | Self::Stopped => &["capacityExceeded"],
+            Self::Unreported => &["valid"],
+        }
+    }
+}
+
 #[derive(Default)]
 struct MemoryWire {
     assessed: Wire,
     ratings: Mutex<Vec<Value>>,
+    summaries: Mutex<Vec<Value>>,
+    legacy: Option<LegacySummary>,
     invalid_rating_once: AtomicBool,
 }
 
@@ -767,6 +791,7 @@ impl RawWire for MemoryWire {
         let messages = &request["messages"];
         let system = messages[0]["content"].as_str().unwrap();
         let input: Value = serde_json::from_str(messages[1]["content"].as_str().unwrap()).unwrap();
+        let legacy = self.legacy.filter(|_| system == crate::memory::payload::SUMMARY_SYSTEM);
         let reply = if system == crate::memory::h1::SYSTEM {
             self.ratings.lock().unwrap().push(input.clone());
             if self.invalid_rating_once.swap(false, Ordering::AcqRel) {
@@ -775,6 +800,17 @@ impl RawWire for MemoryWire {
                 json!({"items": input.as_array().unwrap().iter()
                     .map(|row| json!({"id": row["id"], "importance": 3})).collect::<Vec<_>>()}).to_string()
             }
+        } else if system == crate::memory::payload::SUMMARY_SYSTEM {
+            let mut summaries = self.summaries.lock().unwrap();
+            summaries
+                .push(serde_json::from_str(input["ownMemorySource"].as_str().unwrap()).unwrap());
+            match self.legacy.unwrap().terminals().get(summaries.len() - 1) {
+                Some(&"format") => String::new(),
+                Some(&"capacityExceeded") => "私の長い覚え書きです。".repeat(12),
+                Some(&"valid") if legacy == Some(LegacySummary::Unreported) => "私の長い覚え書きです。".repeat(12),
+                Some(&"valid") => "OWN-0-記憶".into(),
+                _ => panic!("unexpected additional legacy summary"),
+            }
         } else if input["world"].is_string() {
             json!({"wantsToSpeak":false,"speakingDesire":0,"reason":"静かに過ごす",
                 "currentActivity":"花を見る","activityKind":"NORMAL"})
@@ -782,10 +818,12 @@ impl RawWire for MemoryWire {
         } else {
             return self.assessed.respond(endpoint, body);
         };
-        let response = json!({
+        let mut response = json!({
             "choices":[{"index":0,"message":{"role":"assistant","content":reply},"finish_reason":"stop"}],
-            "usage":{"prompt_tokens":50,"completion_tokens":10,"total_tokens":60}
         });
+        if legacy != Some(LegacySummary::Unreported) {
+            response["usage"] = json!({"prompt_tokens":50,"completion_tokens":10,"total_tokens":60});
+        }
         Ok((200, serde_json::to_vec(&response).unwrap()))
     }
 }
@@ -793,19 +831,42 @@ impl RawWire for MemoryWire {
 #[tokio::test]
 async fn comparison_native_memory_charges_normal_and_pressure_ratings_to_the_memory_allowance() {
     for pressure in [false, true] {
-        Box::pin(memory_case(pressure, false)).await;
+        Box::pin(memory_case(pressure, false, None)).await;
     }
 }
 
 #[tokio::test]
 async fn comparison_retries_the_same_memory_step_and_preserves_the_other_heads() {
     for pressure in [false, true] {
-        Box::pin(memory_case(pressure, true)).await;
+        Box::pin(memory_case(pressure, true, None)).await;
+    }
+}
+
+#[tokio::test]
+async fn selected_capacity_correction_shares_its_memory_retry_chain() {
+    Box::pin(memory_case(false, false, Some(LegacySummary::Corrected))).await;
+}
+
+#[tokio::test]
+async fn selected_capacity_correction_respects_retry_count_one_correction_and_deadline() {
+    for legacy in [
+        LegacySummary::Exhausted,
+        LegacySummary::StillTooLarge,
+        LegacySummary::Deadline,
+    ] {
+        Box::pin(memory_case(false, false, Some(legacy))).await;
+    }
+}
+
+#[tokio::test]
+async fn selected_capacity_correction_requires_reported_usage_and_active_trial() {
+    for legacy in [LegacySummary::Unreported, LegacySummary::Stopped] {
+        Box::pin(memory_case(false, false, Some(legacy))).await;
     }
 }
 
 // This fixture starts with synthetic experience to drive the two real Native jobs quickly.
-async fn memory_case(pressure: bool, retry: bool) {
+async fn memory_case(pressure: bool, retry: bool, legacy: Option<LegacySummary>) {
     let (source, previous) = fixture().await;
     let mut draft = selection(&previous.profile_id);
     if pressure {
@@ -853,12 +914,23 @@ async fn memory_case(pressure: bool, retry: bool) {
         .unwrap();
 
     super::intake::install(&isolated).await.unwrap();
-    let wire = Arc::new(MemoryWire::default());
+    let wire = Arc::new(MemoryWire {
+        legacy,
+        ..Default::default()
+    });
     wire.invalid_rating_once.store(retry, Ordering::Release);
-    let (_keep, stop) = watch::channel(false);
-    let budget = RequestBudget::new(comparison.limits.per_trial, InitialDeadline::now(Duration::from_secs(150)).unwrap())
-        .bind_comparison(source, &comparison.model, stop.clone())
-        .with_mock_retry_clock(true);
+    let (send_stop, stop) = watch::channel(false);
+    let window_seconds = if legacy == Some(LegacySummary::Deadline) {
+        10
+    } else {
+        150
+    };
+    let budget = RequestBudget::new(
+        comparison.limits.per_trial,
+        InitialDeadline::now(Duration::from_secs(window_seconds)).unwrap(),
+    )
+    .bind_comparison(source, &comparison.model, stop.clone())
+    .with_mock_retry_clock(legacy != Some(LegacySummary::Stopped));
     let backend = SelectedBackend {
         store: &isolated,
         time: &clock,
@@ -872,11 +944,12 @@ async fn memory_case(pressure: bool, retry: bool) {
     for number in 1..=2 {
         let turn = Uuid::new_v4().to_string();
         sqlx::query(
-            "INSERT INTO simulation_turns (id,number,snapshot,participant_ids,outcome)
-                     VALUES (?,?,'{}','[]','silent')",
+            "INSERT INTO simulation_turns (id,number,snapshot,participant_ids,outcome,terminal_result)
+                     VALUES (?,?,'{}','[]','silent',?)",
         )
         .bind(&turn)
         .bind(number)
+        .bind(json!({"outcome":"silent","proposalHash":"a".repeat(64)}).to_string())
         .execute(pool)
         .await
         .unwrap();
@@ -884,6 +957,8 @@ async fn memory_case(pressure: bool, retry: bool) {
             let event = Uuid::new_v4().to_string();
             let reason = if pressure && number == 2 {
                 "私は庭を静かに眺めていました。".repeat(260)
+            } else if legacy.is_some() && index == 0 {
+                "私は庭を静かに眺めていました。".repeat(4)
             } else {
                 String::new()
             };
@@ -922,6 +997,38 @@ async fn memory_case(pressure: bool, retry: bool) {
             }
         }
     }
+    if legacy.is_some() {
+        let owner = &setup.residents[0].id;
+        sqlx::query("UPDATE resident_memory_traits SET long_capacity=20 WHERE agent_id=?")
+            .bind(owner)
+            .execute(pool)
+            .await
+            .unwrap();
+        isolated
+            .begin_legacy_memory_job_fixture(&Uuid::new_v4().to_string(), owner, false)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+    let stop_after_rejection = (legacy == Some(LegacySummary::Stopped)).then(|| {
+        let pool = pool.clone();
+        let send_stop = send_stop.clone();
+        tokio::spawn(async move {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    let rejected: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM memory_attempts
+                          WHERE state='Rejected' AND failure='MemoryLongCapacityExceeded')",
+                    ).fetch_one(&pool).await.unwrap();
+                    if rejected {
+                        send_stop.send(true).unwrap();
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }).await.unwrap();
+        })
+    });
     let outcome = tokio::time::timeout(Duration::from_secs(18), async {
         loop {
             match Box::pin(driver.tick(&backend)).await {
@@ -932,6 +1039,24 @@ async fn memory_case(pressure: bool, retry: bool) {
     })
     .await
     .unwrap();
+    if let Some(wait) = stop_after_rejection {
+        wait.await.unwrap();
+    }
+    if let Some(legacy) = legacy {
+        assert_legacy_capacity(&isolated, &budget, &wire, legacy).await;
+        if legacy != LegacySummary::Corrected {
+            assert!(outcome.is_err(), "{legacy:?}: {outcome:?}");
+            let head = isolated
+                .native_catalog()
+                .memory_head(&setup.residents[0].id)
+                .await
+                .unwrap();
+            assert_eq!(head.revision, 0);
+            assert!(head.summary.is_empty());
+            driver.control(ResourceControl::Stop, false).await.unwrap();
+            return;
+        }
+    }
     assert!(
         matches!(outcome, Ok(Some(ResourceTurnOutcome::Completed { ref receipt, failure: None })) if receipt.number == 3),
         "pressure={pressure}: {outcome:?}, h1 calls: {}",
@@ -940,7 +1065,10 @@ async fn memory_case(pressure: bool, retry: bool) {
     driver.control(ResourceControl::Stop, false).await.unwrap();
     {
         let ratings = wire.ratings.lock().unwrap();
-        assert_eq!(ratings.len(), 3 + usize::from(retry));
+        assert_eq!(
+            ratings.len(),
+            3 + usize::from(retry) - usize::from(legacy.is_some())
+        );
         if retry {
             assert_eq!(ratings[0], ratings[1]);
         }
@@ -966,7 +1094,10 @@ async fn memory_case(pressure: bool, retry: bool) {
     .unwrap();
     assert_eq!(jobs, 3);
     assert!(handoff_settled(&isolated).await.unwrap());
-    assert_eq!(super::intake::used(&isolated).await.unwrap(), 12 + u32::from(retry));
+    assert_eq!(
+        super::intake::used(&isolated).await.unwrap(),
+        12 + u32::from(retry) + 3 * u32::from(legacy.is_some())
+    );
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
             .fetch_one(pool)
@@ -974,6 +1105,97 @@ async fn memory_case(pressure: bool, retry: bool) {
             .unwrap(),
         0
     );
+}
+
+async fn assert_legacy_capacity(
+    store: &Generation2Store,
+    budget: &RequestBudget,
+    wire: &MemoryWire,
+    legacy: LegacySummary,
+) {
+    let terminals = legacy.terminals();
+    let summaries = wire.summaries.lock().unwrap().clone();
+    assert_eq!(summaries.len(), terminals.len());
+    for (index, input) in summaries.iter().enumerate().skip(1) {
+        assert_eq!(input["data"], summaries[0]["data"]);
+        assert_eq!(
+            input["sizeGoal"] != summaries[index - 1]["sizeGoal"],
+            terminals[index - 1] == "capacityExceeded",
+        );
+    }
+
+    let pool = &store.resources().pool;
+    let rows: Vec<(i64, String, i64, i64)> = sqlx::query_as(
+        "SELECT ordinal,failure,wait_ms,elapsed_ms FROM selected_evaluation_retries ORDER BY ordinal",
+    ).fetch_all(pool).await.unwrap();
+    assert_eq!(rows.len(), terminals.len() - 1);
+    for (index, (ordinal, failure, wait, elapsed)) in rows.into_iter().enumerate() {
+        assert_eq!(ordinal, (index + 1) as i64);
+        assert_eq!(wait, [10000, 30000, 60000][index]);
+        assert!(elapsed >= wait);
+        assert_eq!(
+            failure,
+            if terminals[index] == "format" {
+                "Empty"
+            } else {
+                "MemoryLongCapacityExceeded"
+            }
+        );
+    }
+    let corrections: i64 = sqlx::query_scalar("SELECT count(*) FROM memory_capacity_retries")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        corrections,
+        i64::from(matches!(
+            legacy,
+            LegacySummary::Corrected | LegacySummary::StillTooLarge
+        ))
+    );
+
+    let (evidence, boundaries) = super::super::evidence::snapshot(store, budget.limits)
+        .await
+        .unwrap();
+    let mut capacity_chains = evidence["chains"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|chain| {
+            chain["purpose"] == "Summary" && chain["attempts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["terminal"] == "capacityExceeded" || row["usage"] == "unknown")
+        });
+    let chain = capacity_chains.next().unwrap();
+    assert!(capacity_chains.next().is_none());
+    assert_eq!(chain["purpose"], "Summary");
+    let attempts = chain["attempts"].as_array().unwrap();
+    assert_eq!(attempts.len(), terminals.len());
+    for (index, (attempt, terminal)) in attempts.iter().zip(terminals.iter()).enumerate() {
+        assert_eq!(attempt["terminal"], *terminal);
+        assert_eq!(attempt["primary"], index == 0);
+        let reported = legacy != LegacySummary::Unreported;
+        assert_eq!(attempt["usage"], if reported { "reported" } else { "unknown" });
+        assert_eq!(attempt["resolved"], reported);
+    }
+    if legacy == LegacySummary::Corrected {
+        assert_eq!(
+            evidence["admittedByPurpose"]["Summary"],
+            json!({"primary":3,"requests":6})
+        );
+        assert_eq!(boundaries.as_array().unwrap().len(), 3);
+    }
+    if legacy == LegacySummary::Exhausted {
+        assert_eq!(
+            super::super::evidence::stop_reason("anomaly", 0, &evidence),
+            "retryExhausted"
+        );
+    }
+    if legacy == LegacySummary::Deadline {
+        assert!(budget.denied.load(Ordering::Acquire));
+    }
 }
 
 #[derive(Default)]

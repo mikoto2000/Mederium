@@ -38,11 +38,15 @@ pub trait MemoryBackend {
             .start_memory_attempt(&uuid::Uuid::new_v4().to_string(), step, 0, execution, None)
             .await
     }
+    async fn before_capacity_retry(&mut self, _previous: &MemoryAttempt) -> Result<(), Error> {
+        Ok(())
+    }
     async fn begin_capacity_retry(
         &mut self,
         store: &SqliteStore,
         previous: &MemoryAttempt,
     ) -> Result<MemoryAttempt, Error> {
+        self.before_capacity_retry(previous).await?;
         store
             .start_memory_attempt(
                 &uuid::Uuid::new_v4().to_string(),

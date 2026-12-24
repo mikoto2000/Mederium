@@ -57,6 +57,8 @@ pub(super) async fn snapshot(
                 WHEN t.responded AND t.reported AND t.total IS NOT NULL THEN 'reported'
                 ELSE 'unknown' END AS usage,
            CASE WHEN t.unsent THEN 'unsent'
+                WHEN c.status='Response' AND r.status='Valid' AND a.state='Rejected'
+                  AND a.failure='MemoryLongCapacityExceeded' THEN 'capacityExceeded'
                 WHEN c.status='Response' AND r.status='Valid' THEN 'valid'
                 WHEN c.status='Response' AND f.failure IN ('PurposeContract','Missing','Malformed','Truncated','Empty')
                   AND h.http_status BETWEEN 200 AND 299 THEN 'format'
@@ -71,6 +73,7 @@ pub(super) async fn snapshot(
          LEFT JOIN resource_header_facts h ON h.execution_id=m.execution
          LEFT JOIN resource_result_facts r ON r.execution_id=m.execution
          LEFT JOIN resource_result_failures f ON f.execution_id=m.execution
+         LEFT JOIN memory_attempts a ON a.execution_id=m.execution
          ORDER BY root.rowid,m.ordinal LIMIT ?"
     ))
     // Up to three aborted reservations may be left outside admission for
@@ -145,7 +148,11 @@ pub(super) fn stop_reason(state: &str, unknown: i64, retry_evidence: &Value) -> 
         _ if retry_evidence["chains"].as_array().is_some_and(|chains| {
             chains.iter().any(|chain| {
                 chain["attempts"].as_array().is_some_and(|attempts| {
-                    attempts.len() == 4 && attempts[3]["terminal"] == "format"
+                    attempts.len() == 4
+                        && matches!(
+                            attempts[3]["terminal"].as_str(),
+                            Some("format" | "capacityExceeded")
+                        )
                 })
             })
         }) =>
