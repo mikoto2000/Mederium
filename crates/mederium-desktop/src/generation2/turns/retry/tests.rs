@@ -24,7 +24,11 @@ struct InterruptedDecision {
 }
 
 async fn interrupted_decision() -> InterruptedDecision {
-    let (store, signal, clock) = crate::resource_binding::tests::assessed_fixture().await;
+    interrupted_decision_on(Generation2Store::memory().await.unwrap()).await
+}
+
+async fn interrupted_decision_on(store: Generation2Store) -> InterruptedDecision {
+    let (store, signal, clock) = crate::resource_binding::tests::assessed_fixture_on(store).await;
     let ledger = store.resources();
     sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
         .execute(&ledger.pool)
@@ -126,7 +130,10 @@ async fn a_retry_link_cannot_authorize_an_unrelated_hold_and_restart_closes_its_
         retry.draft.validate_dispatch_source(&store).await,
         Err(Error::GateClosed)
     );
-    store.recover_runtime().await.unwrap();
+    store
+        .recover_runtime(StartupLifecycle::Product)
+        .await
+        .unwrap();
     let (outcome, lifecycle): (String, String) = sqlx::query_as(
         "SELECT t.outcome,c.lifecycle FROM simulation_turns t CROSS JOIN checkpoint c WHERE t.id=?",
     )
@@ -293,4 +300,178 @@ async fn retry_rechecks_known_unsettled_usage_and_preserves_late_accounting_by_e
             .unwrap()
             .has_dispatch_claim
     );
+}
+
+#[tokio::test]
+async fn successful_retry_allows_the_next_turn_and_explicit_start_after_restart() {
+    use crate::resource_driver::ResourceDriver;
+    use crate::resource_ledger::{CommunicationFact, NativeOutcome, ResourceUsage, ResultFact};
+
+    let root =
+        std::env::temp_dir().join(format!("mederium-retry-restart-{}", uuid::Uuid::new_v4()));
+    let InterruptedDecision {
+        store,
+        signal,
+        clock,
+        mut turn,
+        draft,
+    } = interrupted_decision_on(Generation2Store::open(&root).await.unwrap()).await;
+    let ledger = store.resources();
+    let original = draft.generation_id().to_owned();
+    let connection = draft.identity().facts().connection_id.clone();
+    let agent = draft.agent_id().to_owned();
+    let retry = store
+        .register_turn_retry(&turn, draft, &clock, READING.utc_ms)
+        .await
+        .unwrap()
+        .unwrap();
+    ledger
+        .record_send_intent(&retry.reservation, &clock, READING.utc_ms)
+        .await
+        .unwrap();
+    let claim = ledger
+        .claim_dispatch_checked(
+            &retry.reservation,
+            retry.draft.identity(),
+            &clock,
+            READING.utc_ms,
+            Some((&store, &retry.draft)),
+        )
+        .await
+        .unwrap();
+    ledger.record_headers(&claim, 200).await.unwrap();
+    let usage = NormalizedUsage::resolve(
+        Report::Valid(ReportedUsage::new(Some(8), Some(2), None, None, Some(10)).unwrap()),
+        None,
+        None,
+    )
+    .unwrap();
+    ledger
+        .record_outcome(
+            &claim,
+            NativeOutcome {
+                communication: CommunicationFact::Response,
+                result: ResultFact::Valid,
+                usage: ResourceUsage::Normalized(usage),
+            },
+        )
+        .await
+        .unwrap();
+    // A valid response alone gives no release before its known usage is settled.
+    assert_eq!(
+        store
+            .release_turn_retry_issue(&turn, &retry.draft, || true)
+            .await,
+        Err(Error::AccountingReviewRequired),
+    );
+    ledger
+        .settle_world(retry.draft.generation_id())
+        .await
+        .unwrap();
+    ledger
+        .settle_energy(retry.draft.generation_id())
+        .await
+        .unwrap();
+    store
+        .release_turn_retry_issue(&turn, &retry.draft, || true)
+        .await
+        .unwrap();
+
+    let decision = retry.draft.parse_decision(
+        r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"fixture","currentActivity":null,"activityKind":null}"#,
+    ).unwrap();
+    let energy = ledger
+        .resource_resident(&agent)
+        .await
+        .unwrap()
+        .unwrap()
+        .energy
+        .unwrap();
+    turn.machine_mut()
+        .record_decision(&agent, Ok(decision), energy, true)
+        .unwrap();
+    turn.machine_mut().arbitrate(0).unwrap();
+    assert_eq!(
+        store
+            .commit_turn_checked(&mut turn, || true)
+            .await
+            .unwrap()
+            .outcome,
+        "silent"
+    );
+    let next = store
+        .prepare_turn(&uuid::Uuid::new_v4().to_string())
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .prepare_decision_drafts(&next, signal.permit())
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    let claims: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_dispatch_claims")
+        .fetch_one(&ledger.pool)
+        .await
+        .unwrap();
+    store.close().await;
+
+    struct FixtureTime;
+    impl mederium_engine::Clock for FixtureTime {
+        fn monotonic_millis(&self) -> u64 {
+            READING.monotonic_ms
+        }
+        fn accounting_utc_seconds(&self) -> Result<i64, Error> {
+            Ok(READING.utc_ms / 1000)
+        }
+    }
+    struct NoDraw;
+    impl mederium_engine::RandomSource for NoDraw {
+        fn next_u64(&mut self) -> Result<u64, Error> {
+            panic!("no lottery during startup")
+        }
+    }
+
+    let reopened = Arc::new(Generation2Store::open(&root).await.unwrap());
+    let ledger = reopened.resources();
+    assert_eq!(reopened.lifecycle().await.unwrap(), "Paused");
+    assert_eq!(
+        ledger.usage_history(&original).await.unwrap()[0].total,
+        None
+    );
+    assert!(
+        !ledger
+            .resource_connection_hold(&connection)
+            .await
+            .unwrap()
+            .unwrap()
+            .active
+    );
+    let new_signal = Arc::new(PermitSignal::new());
+    new_signal.activate();
+    let driver = ResourceDriver::new(reopened.clone(), FixtureTime, NoDraw)
+        .await
+        .unwrap();
+    driver.start_fixture(new_signal.permit()).await.unwrap();
+    let subsequent = reopened
+        .prepare_turn(&uuid::Uuid::new_v4().to_string())
+        .await
+        .unwrap();
+    assert_eq!(
+        reopened
+            .prepare_decision_drafts(&subsequent, new_signal.permit())
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    let after_start: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_dispatch_claims")
+        .fetch_one(&ledger.pool)
+        .await
+        .unwrap();
+    assert_eq!(after_start, claims);
+    drop(driver);
+    Arc::try_unwrap(reopened).ok().unwrap().close().await;
+    std::fs::remove_dir_all(root).unwrap();
 }

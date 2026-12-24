@@ -1,34 +1,42 @@
 use super::*;
 
-#[tokio::test]
-async fn retirement_archives_reservations_and_preserves_confirmed_balances_and_send_evidence() {
-    let dir = std::env::temp_dir().join(format!("mederium-reservations-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir(&dir).unwrap();
-    let path = dir.join("mederium.db");
-    let mut old = SqliteConnection::connect_with(
+async fn open_fixture_schema(path: &Path, version: usize) -> SqliteConnection {
+    let mut connection = SqliteConnection::connect_with(
         &SqliteConnectOptions::new()
-            .filename(&path)
+            .filename(path)
             .create_if_missing(true)
             .foreign_keys(false),
     )
     .await
     .unwrap();
     sqlx::query("CREATE TABLE resource_schema(generation INTEGER NOT NULL CHECK(generation=2),version INTEGER PRIMARY KEY,source TEXT NOT NULL) STRICT")
-        .execute(&mut old).await.unwrap();
-    for (index, &source) in SCHEMAS[..34].iter().enumerate() {
-        sqlx::raw_sql(source).execute(&mut old).await.unwrap();
+        .execute(&mut connection).await.unwrap();
+    for (index, &source) in SCHEMAS[..version].iter().enumerate() {
+        sqlx::raw_sql(source)
+            .execute(&mut connection)
+            .await
+            .unwrap();
         sqlx::query("INSERT INTO resource_schema VALUES(2,?,?)")
             .bind(index as i64 + 1)
             .bind(source)
-            .execute(&mut old)
+            .execute(&mut connection)
             .await
             .unwrap();
     }
     sqlx::query("INSERT INTO resource_store_identity(singleton,id) VALUES(1,?)")
         .bind(uuid::Uuid::new_v4().to_string())
-        .execute(&mut old)
+        .execute(&mut connection)
         .await
         .unwrap();
+    connection
+}
+
+#[tokio::test]
+async fn retirement_archives_reservations_and_preserves_confirmed_balances_and_send_evidence() {
+    let dir = std::env::temp_dir().join(format!("mederium-reservations-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("mederium.db");
+    let mut old = open_fixture_schema(&path, 34).await;
     sqlx::raw_sql(
         "INSERT INTO world_token_settings(world_id,revision,mode,capacity,cycle,timezone,alert_enabled,alert_threshold,current_period)
          VALUES('world',1,'Capped',100,'Manual','UTC',0,20,'period');
@@ -128,5 +136,129 @@ async fn retirement_archives_reservations_and_preserves_confirmed_balances_and_s
             .unwrap();
     assert_eq!(prior_hold, 11);
     archived.close().await.unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn schema_53_preserves_existing_turn_corrections_unknown_usage_and_connection_holds() {
+    let dir =
+        std::env::temp_dir().join(format!("mederium-turn-migration-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("mederium.db");
+    let mut old = open_fixture_schema(&path, 52).await;
+    sqlx::query("PRAGMA foreign_keys=ON")
+        .execute(&mut old)
+        .await
+        .unwrap();
+
+    // A completed correction and an independent interrupted generation predate v53.
+    let mut seed = old.begin().await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO worlds VALUES('fixture-world',1,1,json_object('id','fixture-world','revision',1));
+         INSERT INTO connections VALUES('fixture-route',1,json_object('id','fixture-route','revision',1));
+         INSERT INTO agents VALUES('fixture-agent',1,'fixture-world',NULL,
+             json_object('id','fixture-agent','revision',1,'worldId','fixture-world'));
+         INSERT INTO world_token_settings(world_id,revision,mode,capacity,cycle,timezone,alert_enabled,alert_threshold,current_period)
+         VALUES('fixture-world',1,'Capped',100,'Manual','UTC',0,20,'fixture-period');
+         INSERT INTO world_token_periods VALUES('fixture-period','fixture-world',0,NULL,'Manual','UTC',100,16,0,3);
+         INSERT INTO simulation_turns VALUES
+             ('corrected-turn',1,'{}',json_array('fixture-agent'),'silent','{}'),
+             ('interrupted-turn',2,'{}',json_array('fixture-agent'),'failed','{}');
+         INSERT INTO resource_executions(id,cohort_id,world_id,period_id,scope,agent_id,turn_id,purpose,configuration_revision,identity,created_ms)
+         SELECT id,turn_id,'fixture-world','fixture-period','World','fixture-agent',turn_id,'Decision',1,
+             json_object('connectionId','fixture-route'),created_ms FROM (
+               SELECT 'original' AS id,'corrected-turn' AS turn_id,1 AS created_ms
+               UNION ALL SELECT 'correction','corrected-turn',2
+               UNION ALL SELECT 'interrupted','interrupted-turn',3
+             );
+         INSERT INTO generation2_turn_executions VALUES
+             ('original','corrected-turn','fixture-agent','Decision'),
+             ('interrupted','interrupted-turn','fixture-agent','Decision');
+         INSERT INTO resource_required_accounts VALUES('original','World'),('correction','World'),('interrupted','World');
+         INSERT INTO resource_send_intents VALUES('original',1),('correction',2),('interrupted',3);
+         INSERT INTO resource_dispatch_claims VALUES('original',1,0,100),('correction',2,6,100),('interrupted',3,16,100);
+         INSERT INTO resource_header_facts VALUES('original',200),('correction',200);
+         INSERT INTO resource_communication_facts VALUES('original','Response'),('correction','Response'),('interrupted','Interrupted');
+         INSERT INTO resource_result_facts VALUES('original','Invalid'),('correction','Valid'),('interrupted','Missing');
+         INSERT INTO resource_result_failures VALUES('original','PurposeContract');
+         INSERT INTO resource_decision_failures VALUES('original','ActivityKindOnlyChange','activityKind');
+         INSERT INTO resource_decision_corrections VALUES('corrected-turn','fixture-agent','original','correction');
+         INSERT INTO resource_transport_failures VALUES('interrupted','Unknown','TotalTimeout',NULL);
+         INSERT INTO resource_usage_facts VALUES('original','Known',6,'{}'),('correction','Known',10,'{}'),('interrupted','Unknown',NULL,'{}');
+         INSERT INTO resource_account_receipts VALUES('original','World',6,6,0,0),('correction','World',10,10,0,0);
+         INSERT INTO resource_connection_issues(source_id,source_kind,connection_id,reason)
+         VALUES('interrupted','Generation','fixture-route','Transport');",
+    ).execute(&mut *seed).await.unwrap();
+    seed.commit().await.unwrap();
+    old.close().await.unwrap();
+
+    let ledger = ResourceLedger::open(&path).await.unwrap();
+    let version: i64 = sqlx::query_scalar("SELECT max(version) FROM resource_schema")
+        .fetch_one(&ledger.pool)
+        .await
+        .unwrap();
+    assert_eq!(version, 53);
+    let correction: (String, String, String, String) = sqlx::query_as(
+        "SELECT turn_id,agent_id,original_execution_id,execution_id FROM resource_decision_corrections",
+    ).fetch_one(&ledger.pool).await.unwrap();
+    assert_eq!(
+        correction,
+        (
+            "corrected-turn".into(),
+            "fixture-agent".into(),
+            "original".into(),
+            "correction".into()
+        ),
+    );
+    let history: Vec<(String, String, Option<i64>, Option<i64>)> = sqlx::query_as(
+        "SELECT u.execution_id,u.status,u.total,a.target FROM resource_effective_usage u
+         LEFT JOIN resource_account_versions a
+           ON a.execution_id=u.execution_id AND a.usage_revision=u.revision
+         ORDER BY u.execution_id",
+    )
+    .fetch_all(&ledger.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        history,
+        [
+            ("correction".into(), "Known".into(), Some(10), Some(10)),
+            ("interrupted".into(), "Unknown".into(), None, None),
+            ("original".into(), "Known".into(), Some(6), Some(6)),
+        ]
+    );
+    let held: (i64, String, String) = sqlx::query_as(
+        "SELECT p.consumed,i.reason,t.evidence FROM world_token_periods p
+         JOIN resource_connection_issues i ON i.source_id='interrupted'
+         JOIN resource_transport_failures t ON t.execution_id=i.source_id",
+    )
+    .fetch_one(&ledger.pool)
+    .await
+    .unwrap();
+    assert_eq!(held, (16, "Transport".into(), "Unknown".into()));
+    let new_links: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM resource_turn_retries),
+                (SELECT count(*) FROM resource_turn_retry_releases)",
+    )
+    .fetch_one(&ledger.pool)
+    .await
+    .unwrap();
+    assert_eq!(new_links, (0, 0));
+    let duplicate =
+        sqlx::query("INSERT INTO resource_turn_retries VALUES('original','correction','Response')")
+            .execute(&ledger.pool)
+            .await
+            .unwrap_err();
+    assert!(duplicate
+        .as_database_error()
+        .unwrap()
+        .message()
+        .contains("ResourceTurnRetryAlreadyLinked"));
+    let violations = sqlx::query("PRAGMA foreign_key_check")
+        .fetch_all(&ledger.pool)
+        .await
+        .unwrap();
+    assert!(violations.is_empty());
+    ledger.close().await;
     std::fs::remove_dir_all(dir).unwrap();
 }
