@@ -394,10 +394,10 @@ impl Generation2Store {
                 linked
             } else {
                 sqlx::query_scalar(
-                    "SELECT EXISTS(SELECT 1 FROM selected_evaluation_turn_retries a
+                    "SELECT EXISTS(SELECT 1 FROM selected_evaluation_retries a
                        JOIN generation2_turn_executions x ON x.execution_id=a.root_execution_id
                        WHERE a.execution_id=? AND x.turn_id=? AND x.agent_id=? AND x.role=?
-                       AND NOT EXISTS(SELECT 1 FROM selected_evaluation_turn_retries n
+                       AND NOT EXISTS(SELECT 1 FROM selected_evaluation_retries n
                                       WHERE n.previous_execution_id=a.execution_id))",
                 )
                 .bind(execution).bind(turn).bind(agent).bind(purpose.value())

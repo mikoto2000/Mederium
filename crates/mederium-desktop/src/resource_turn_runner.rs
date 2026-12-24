@@ -202,10 +202,10 @@ where
     C: Fn() -> Result<ClockReading, Error>,
     F: DispatchPermit,
 {
-    use crate::{local_evaluation::selected::accounting, resource_ledger::TokenPurpose};
+    use crate::{local_evaluation::selected::{accounting, intake}, resource_ledger::TokenPurpose};
     let budget = gateway.selected_budget.ok_or(Error::GateClosed)?;
     let root = draft.generation_id().to_owned();
-    for (index, seconds) in [10, 30, 60].into_iter().enumerate() {
+    for (index, seconds) in intake::RETRY_DELAYS.into_iter().enumerate() {
         if !evaluation_format_failure(failure)
             || !accounting::has_retryable_response(store, draft.generation_id()).await?
         {

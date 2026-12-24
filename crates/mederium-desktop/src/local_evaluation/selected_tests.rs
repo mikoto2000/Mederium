@@ -128,6 +128,8 @@ async fn fixture_for(
 pub(crate) struct Wire {
     pub(crate) seen: Mutex<Vec<Value>>,
     pub(crate) unknown: AtomicBool,
+    invalid_stamina: AtomicU8,
+    invalid_traits: AtomicU8,
     invalid_decisions: AtomicU8,
     pub(crate) invalid_utterances: AtomicU8,
     omit_usage: AtomicBool,
@@ -184,9 +186,17 @@ impl RawWire for Wire {
             return Err(TransportFailure::Connect);
         }
         let text = if prompt == crate::memory_trait_contract::SYSTEM {
-            r#"{"shortTermMemory":{"level":1,"basis":"supported"},"longTermMemory":{"level":1,"basis":"supported"}}"#
+            if fail_next(&self.invalid_traits) {
+                "{}"
+            } else {
+                r#"{"shortTermMemory":{"level":1,"basis":"supported"},"longTermMemory":{"level":1,"basis":"supported"}}"#
+            }
         } else if input["name"].is_null() {
-            r#"{"staminaLevel":3,"reason":"合成応答"}"#
+            if fail_next(&self.invalid_stamina) {
+                "{}"
+            } else {
+                r#"{"staminaLevel":3,"reason":"合成応答"}"#
+            }
         } else if input["ownDecision"].is_object() {
             if fail_next(&self.invalid_utterances) {
                 ""
@@ -544,7 +554,7 @@ async fn selected_turn_retry_restores_the_same_utterance_or_exhausts_three_slots
         .unwrap();
         let attempts = sqlx::query_as::<_, (String, String, String, i64)>(
             "SELECT execution_id,root_execution_id,previous_execution_id,wait_ms
-             FROM selected_evaluation_turn_retries ORDER BY ordinal",
+             FROM selected_evaluation_retries ORDER BY ordinal",
         )
         .fetch_all(&db)
         .await;
@@ -811,4 +821,47 @@ async fn selected_trial_stops_before_another_send_if_usage_was_only_estimated() 
     let result = payload(&view);
     assert_eq!(result["result"]["usage"]["unknown"], 1);
     assert_eq!(result["result"]["usage"]["knownTokens"], 0);
+}
+
+#[tokio::test]
+async fn selected_retries_both_preparation_stages_without_replaying_a_completed_stage() {
+    let scratch = Scratch::new();
+    let (source, mut selection) = fixture().await;
+    selection.max_turns = 1;
+    let wire = Arc::new(Wire::default());
+    wire.invalid_stamina.store(3, Ordering::Release);
+    wire.invalid_traits.store(3, Ordering::Release);
+    let mut service = LocalEvaluation::in_product_data(&scratch.0);
+    service.selected.wire = Some(wire.clone());
+    service.selected.fixture_ports = true;
+    let preview = service.preview_selected(&source, &selection).await.unwrap();
+    service
+        .start_selected(source, selection, &preview.confirmation, true)
+        .await
+        .unwrap();
+    let view = terminal_run(&service).await;
+    assert_eq!(view.state, "completed");
+    assert_eq!(view.turns.len(), 1);
+    let result = payload(&view);
+    assert_eq!(result["result"]["usage"]["requests"], 10);
+    let db = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(Path::new(&view.directory).join("generation-2/mederium.db"))
+            .read_only(true),
+    )
+    .await
+    .unwrap();
+    let facts = sqlx::query_as::<_, (i64, i64, i64, i64)>(
+        "SELECT (SELECT count(*) FROM stamina_attempts),
+                (SELECT count(*) FROM resident_assessments),
+                (SELECT count(*) FROM resource_executions WHERE purpose='MemoryTraits'),
+                (SELECT count(*) FROM resident_memory_traits WHERE origin='Assessed')",
+    )
+    .fetch_one(&db)
+    .await;
+    db.close().await;
+    assert_eq!(facts.unwrap(), (4, 1, 4, 1));
+    let seen = wire.seen.lock().unwrap();
+    assert_eq!(seen.len(), 10);
+    assert_eq!(seen[..8], vec![json!({"soul": "own SOUL"}); 8]);
 }

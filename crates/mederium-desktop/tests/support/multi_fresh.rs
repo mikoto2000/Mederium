@@ -107,7 +107,7 @@ impl ComparisonProbe {
                  LEFT JOIN resource_dispatch_claims d ON d.execution_id=e.id",
             ).fetch_one(pool).await.unwrap();
         let (turn_retries, memory_revisions, kept_experiences): (i64, i64, i64) = sqlx::query_as(
-            "SELECT (SELECT count(*) FROM selected_evaluation_turn_retries),
+            "SELECT (SELECT count(*) FROM selected_evaluation_retries),
              (SELECT count(*) FROM memory_heads WHERE revision>0),
              (SELECT count(*) FROM agent_experiences)",
         )

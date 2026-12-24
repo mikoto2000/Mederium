@@ -1,8 +1,10 @@
 //! Reservation and lineage for a retry inside the same isolated active turn.
 use super::*;
 use crate::{
-    local_evaluation::selected::accounting, resource_binding::NativeResourceDraft,
-    resource_ledger::NativeRequestFacts, resource_payload::DecisionCorrection,
+    local_evaluation::selected::{accounting, intake},
+    resource_binding::NativeResourceDraft,
+    resource_ledger::NativeRequestFacts,
+    resource_payload::DecisionCorrection,
 };
 
 impl Generation2Store {
@@ -38,7 +40,7 @@ impl Generation2Store {
         };
         let source: Option<(String, i64, i64)> = sqlx::query_as(
             "SELECT p.identity, w.revision, COALESCE(
-                (SELECT a.ordinal FROM selected_evaluation_turn_retries a WHERE a.execution_id=p.id),0)
+                (SELECT a.ordinal FROM selected_evaluation_retries a WHERE a.execution_id=p.id),0)
              FROM generation2_turn_executions x
              JOIN resource_executions original ON original.id=x.execution_id
              JOIN resource_executions p ON p.id=?2 AND p.turn_id=x.turn_id
@@ -50,7 +52,7 @@ impl Generation2Store {
              JOIN observation_turn_origins o ON o.turn_id=t.id AND o.place_id=?4
              JOIN place_checkpoints c ON c.place_id=o.place_id AND c.lifecycle='Running'
              WHERE x.execution_id=?1 AND x.turn_id=?3 AND x.agent_id=?5 AND x.role=?6
-                 AND p.id=COALESCE((SELECT a.execution_id FROM selected_evaluation_turn_retries a
+                 AND p.id=COALESCE((SELECT a.execution_id FROM selected_evaluation_retries a
                                     WHERE a.root_execution_id=x.execution_id ORDER BY a.ordinal DESC LIMIT 1),x.execution_id)
                  AND NOT EXISTS(SELECT 1 FROM resource_turn_retries n WHERE n.original_execution_id=x.execution_id)
                  AND NOT EXISTS(SELECT 1 FROM resource_decision_corrections n WHERE n.original_execution_id=x.execution_id)",
@@ -83,17 +85,19 @@ impl Generation2Store {
             .await?;
         let mut reservation = reserved.pop().ok_or(Error::InvariantViolation)?;
         reservation.turn_retry = true;
-        sqlx::query("INSERT INTO selected_evaluation_turn_retries VALUES(?,?,?,?,?,?,?)")
-            .bind(reservation.execution_id())
-            .bind(root)
-            .bind(previous)
-            .bind(attempt)
-            .bind(reason)
-            .bind(wait_ms)
-            .bind(elapsed_ms)
-            .execute(&mut *tx)
-            .await
-            .map_err(storage)?;
+        intake::link_retry_in(
+            &mut tx,
+            reservation.execution_id(),
+            &intake::RetryLink {
+                root,
+                previous: &previous,
+                ordinal: attempt,
+                wait_ms,
+                elapsed_ms,
+            },
+            &reason,
+        )
+        .await?;
         draft.validate_dispatch_source_in(self, &mut tx).await?;
         tx.commit().await.map_err(storage)?;
         turn.evaluation_retries = true;
@@ -113,7 +117,7 @@ impl Generation2Store {
             "SELECT EXISTS(
                SELECT 1 FROM generation2_turn_executions x
                LEFT JOIN resource_result_facts f ON f.execution_id=COALESCE(
-                 (SELECT a.execution_id FROM selected_evaluation_turn_retries a
+                 (SELECT a.execution_id FROM selected_evaluation_retries a
                   WHERE a.root_execution_id=x.execution_id ORDER BY a.ordinal DESC LIMIT 1),x.execution_id)
                WHERE x.turn_id=? AND f.status IS NOT 'Valid'
              )",
