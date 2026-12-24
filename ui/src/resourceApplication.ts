@@ -1,4 +1,17 @@
 /** Generation-2 public protocol. Native owns every rule and quantity. */
+export type WorldUsageChartQuery = { worldId: string; periodId: string };
+export type WorldUsagePoint = { atMs: number; consumed: string };
+export type WorldUsageSeries = {
+  intervalMs: number | null;
+  points: WorldUsagePoint[];
+};
+export type WorldUsageChart = WorldUsageChartQuery & {
+  revision: number;
+  limit: string | null;
+  consumed: string;
+  pending: boolean;
+  series: WorldUsageSeries | null;
+};
 export type UsageQuery = {
   worldId: string;
   fromMs: string;
@@ -783,6 +796,7 @@ export interface ResourceApplicationService {
   startLocalEvaluation(): Promise<LocalEvaluationView>;
   stopLocalEvaluation(): Promise<LocalEvaluationView>;
   onObservationOpened?(open: () => void): () => void;
+  worldUsageChart(query: WorldUsageChartQuery): Promise<WorldUsageChart>;
   queryUsage(query: UsageQuery): Promise<UsageReport>;
   exportUsage(query: UsageQuery): Promise<boolean>;
   repairKnownUsage(executionId: string, usageRevision: number): Promise<void>;

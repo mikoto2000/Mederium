@@ -781,6 +781,31 @@
       if (scene === "selected-evaluation")
         window.selectedEvaluationCalls = calls;
       const gardenActionGates = new Map();
+      let chartHold = false;
+      let chartRelease;
+      let chartFail = scene === "usage-chart";
+      const chartCalls = [];
+      const chartStart = Date.UTC(2026, 11, 24);
+      const updateChartScope = (updates) => {
+        Object.assign(snapshot.settings.worldTokens, updates);
+        document.dispatchEvent(new Event("visibilitychange"));
+      };
+      if (scene === "usage-chart") {
+        updateChartScope({
+          limit: "1000",
+          consumed: "950",
+          consumptionBasisPoints: "9500",
+        });
+        window.worldChartFixture = {
+          calls: chartCalls,
+          hold: () => {
+            chartHold = true;
+          },
+          readyToRelease: () => !!chartRelease,
+          release: () => chartRelease?.(),
+          set: updateChartScope,
+        };
+      }
       const nativeCall = async (command, args) => {
         if (command === "snapshot") {
           if (scene === "observation-paging") observationSnapshotReads++;
@@ -1618,6 +1643,43 @@
           snapshot.accountingExecutions[0].held = "0";
           return;
         }
+        if (command === "world_usage_chart") {
+          chartCalls.push(args);
+          if (chartFail) {
+            chartFail = false;
+            throw "Storage";
+          }
+          const tokens = structuredClone(snapshot.settings.worldTokens);
+          const quantities =
+            tokens.consumed === "0"
+              ? ["0", "0"]
+              : scene === "usage-chart"
+                ? ["0", "250", "1000", "1250", tokens.consumed, tokens.consumed]
+                : ["0", tokens.consumed];
+          const chart = {
+            worldId: tokens.worldId,
+            periodId: tokens.periodId,
+            revision: tokens.revision,
+            limit: tokens.limit,
+            consumed: tokens.consumed,
+            pending: scene === "usage-chart" && tokens.consumed !== "0",
+            series: {
+              intervalMs: null,
+              points: quantities.map((consumed, index) => ({
+                consumed,
+                atMs: chartStart + index * 86_400_000,
+              })),
+            },
+          };
+          if (chartHold) {
+            chartHold = false;
+            await new Promise((resolve) => {
+              chartRelease = resolve;
+            });
+            chartRelease = undefined;
+          }
+          return chart;
+        }
         if (command === "query_usage" && args.modelId === "no-results")
           return {
             rowCount: "0",
@@ -2003,6 +2065,7 @@
             "selected-evaluation",
             "observation-paging",
             "accounting-owners",
+            "usage-chart",
             "resident-files",
           ].includes(scene)
         ) {
@@ -2165,8 +2228,8 @@
           );
           await visit("観察");
           check(
-            calls.length === 0,
-            "navigation does not issue native mutations or network requests",
+            calls.every((call) => call.command === "world_usage_chart"),
+            "navigation issues only the read-only chart lookup on the usage tab",
           );
           check(
             !button("会話履歴"),

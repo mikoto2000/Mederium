@@ -52,3 +52,74 @@ test("usage controls explain historical search separately and never send on rend
   assert.doesNotMatch(html, /料金表|円グラフ|agentId|purpose|MEMORY/);
   assert.equal(calls, 0);
 });
+
+test("the chart requests only the selected world and current period", async () => {
+  const calls = [];
+  const adapter = new TauriResourceAdapter(async (command, args) => {
+    calls.push({ command, args });
+    return { consumed: "950" };
+  });
+  const scope = { worldId: "world", periodId: "current" };
+  assert.equal((await adapter.worldUsageChart(scope)).consumed, "950");
+  assert.deepEqual(calls, [{ command: "world_usage_chart", args: scope }]);
+});
+
+test("chart scales preserve uncapped peaks, finite rates, and exact overrun", async () => {
+  const { chartScale, pointDetails } =
+    await import("../../.test-build/worldUsageChart.js");
+  const points = ["0", "250", "1000", "1250", "950"].map((consumed, atMs) => ({
+    consumed,
+    atMs,
+  }));
+  const capped = chartScale(points, "1000");
+  assert.deepEqual(capped, { limit: 1000n, maximum: 1250n });
+  assert.deepEqual(
+    points
+      .slice(0, 4)
+      .map(({ consumed }) => pointDetails(consumed, capped.limit).rate),
+    ["0.00%", "25.00%", "100.00%", "125.00%"],
+  );
+  assert.equal(pointDetails("1250", capped.limit).overrun, "250");
+  assert.equal(pointDetails("1250", 500n).rate, "250.00%");
+  assert.equal(chartScale(points, null).maximum, 1250n);
+  assert.equal(
+    chartScale([...points.slice(0, 4), { atMs: 5, consumed: "0" }], null)
+      .maximum,
+    1250n,
+  );
+  assert.equal(chartScale([{ atMs: 0, consumed: "0" }], null).maximum, 1n);
+  assert.deepEqual(chartScale(points, "0"), { limit: null, maximum: 1250n });
+  const precise = pointDetails("9007199254740994", 9007199254740993n);
+  assert.deepEqual(precise, {
+    quantity: "9,007,199,254,740,994",
+    rate: "100.00%",
+    overrun: "1",
+  });
+});
+
+test("chart requests are serialized across remounts and a failed read releases the next world", async () => {
+  let fail;
+  let started;
+  const firstStarted = new Promise((resolve) => {
+    started = resolve;
+  });
+  const calls = [];
+  const adapter = new TauriResourceAdapter(async (_command, { worldId }) => {
+    calls.push(worldId);
+    if (worldId === "one") {
+      started();
+      return new Promise((_, reject) => {
+        fail = reject;
+      });
+    }
+    return { worldId };
+  });
+  const first = adapter.worldUsageChart({ worldId: "one", periodId: "p1" });
+  const second = adapter.worldUsageChart({ worldId: "two", periodId: "p2" });
+  await firstStarted;
+  assert.deepEqual(calls, ["one"]);
+  fail(new Error("synthetic"));
+  await assert.rejects(first, /synthetic/);
+  assert.equal((await second).worldId, "two");
+  assert.deepEqual(calls, ["one", "two"]);
+});
