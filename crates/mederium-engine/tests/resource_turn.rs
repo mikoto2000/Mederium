@@ -411,6 +411,11 @@ fn garden_fixture() -> (Turn, Turn) {
 #[ignore = "writes a new temporary result directory for independent reading"]
 fn fixed_synthetic_two_turns_save() {
     let (first, second) = garden_fixture();
+    garden_output::save(&garden_result_bytes(&first, &second)).unwrap();
+}
+
+#[cfg(windows)]
+fn garden_result_bytes(first: &Turn, second: &Turn) -> Vec<u8> {
     let record = |number, turn: &Turn| {
         let public = turn.activity_updates();
         let [(_, activity)] = public.as_slice() else {
@@ -427,12 +432,12 @@ fn fixed_synthetic_two_turns_save() {
         "formatVersion": 1,
         "fixture": {"name": "庭", "version": 1},
         "producer": {"name": "mederium_engine::resource_turn::Turn", "version": env!("CARGO_PKG_VERSION")},
-        "turns": [record(1, &first), record(2, &second)],
+        "turns": [record(1, first), record(2, second)],
         "completion": {"state": "completed", "reason": "FixedTurnLimitReached"},
     });
     let data = serde_json::to_vec(&result).unwrap();
     assert!(data.len() <= 4096);
-    garden_output::save(&data).unwrap();
+    data
 }
 
 // Ported before retiring the old fixed-energy TurnMachine.

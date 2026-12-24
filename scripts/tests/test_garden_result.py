@@ -87,12 +87,28 @@ class GardenResultTests(unittest.TestCase):
             with self.assertRaises(HarnessError):
                 garden_result.read_result(str(self.root))
 
-    def test_pending_only_is_not_success(self):
-        pending = self.root / "result.pending"
-        pending.write_text(json.dumps(expected()), encoding="utf-8")
+    def test_failed_later_save_is_rejected_and_prior_success_is_preserved(self):
+        result = self.root / "result.json"
+        result.write_text(json.dumps(expected()), encoding="utf-8")
+        original = result.read_bytes()
+        counts = {"normal": 2, "spoken": 1, "silent": 1}
+        self.assertEqual(garden_result.read_result(str(self.root)), counts)
+
+        failed = self.scratch / "failed"
+        failed.mkdir()
+        pending = failed / "result.pending"
+        pending.write_bytes(b"untouched pending")
+        # Failure at the pending file's exclusive-create step.
+        with self.assertRaises(FileExistsError):
+            pending.open("xb").close()
         with self.assertRaisesRegex(HarnessError, "GardenResultUnavailable"):
-            garden_result.read_result(str(self.root))
-        self.assertTrue(pending.is_file())
+            garden_result.read_result(str(failed))
+
+        self.assertEqual(list(failed.iterdir()), [pending])
+        self.assertEqual(pending.read_bytes(), b"untouched pending")
+        self.assertEqual(garden_result.read_result(str(self.root)), counts)
+        self.assertEqual(result.read_bytes(), original)
+        self.assertEqual(list(self.root.iterdir()), [result])
 
     def test_link_and_extra_files_preserve_sentinels(self):
         result = self.root / "result.json"

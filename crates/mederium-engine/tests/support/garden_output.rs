@@ -206,19 +206,40 @@ fn publish(directory: &Path, payload: &[u8]) -> io::Result<()> {
 
 #[test]
 fn garden_publication_refuses_existing_output_and_incomplete_stage() {
-    let (parent, _pins) = temporary_parent().unwrap();
-    let scratch = tempfile::tempdir_in(parent).unwrap();
-    let root = scratch.path();
-    let final_path = root.join("result.json");
-    let pending = root.join("result.pending");
-    fs::write(&pending, b"untouched pending").unwrap();
-    assert!(publish(root, b"new").is_err());
-    assert!(!final_path.exists());
-    assert_eq!(fs::read(&pending).unwrap(), b"untouched pending");
+    let temporary: PathBuf = std::env::temp_dir().components().collect();
+    let _temporary_pins = pinned(&temporary).unwrap();
+    let scratch = tempfile::tempdir_in(temporary).unwrap();
+    let successful = scratch.path().join("successful");
+    let failed = scratch.path().join("failed");
+    let collision = scratch.path().join("collision");
+    for path in [&successful, &failed, &collision] {
+        fs::create_dir(path).unwrap();
+    }
 
-    fs::remove_file(&pending).unwrap();
-    assert!(publish(root, b"first").is_ok());
-    assert!(publish(root, b"second").is_err());
-    assert_eq!(fs::read(&final_path).unwrap(), b"first");
-    assert_eq!(fs::read(&pending).unwrap(), b"second");
+    let (first, second) = super::garden_fixture();
+    let payload = super::garden_result_bytes(&first, &second);
+    publish(&successful, &payload).unwrap();
+    let successful_result = successful.join("result.json");
+    let original = fs::read(&successful_result).unwrap();
+    assert_eq!(original, payload);
+
+    let pending = failed.join("result.pending");
+    fs::write(&pending, b"untouched pending").unwrap();
+    assert_eq!(
+        publish(&failed, &payload).unwrap_err().kind(),
+        io::ErrorKind::AlreadyExists
+    );
+    assert_eq!(
+        fs::read(failed.join("result.json")).unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
+    assert_eq!(fs::read(&pending).unwrap(), b"untouched pending");
+    assert_eq!(fs::read(&successful_result).unwrap(), original);
+    assert_eq!(successful.read_dir().unwrap().count(), 1);
+
+    let existing = collision.join("result.json");
+    fs::write(&existing, b"untouched result").unwrap();
+    assert!(publish(&collision, &payload).is_err());
+    assert_eq!(fs::read(&existing).unwrap(), b"untouched result");
+    assert_eq!(fs::read(collision.join("result.pending")).unwrap(), payload);
 }

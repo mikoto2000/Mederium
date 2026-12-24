@@ -60,7 +60,7 @@ Windows の信頼済みローカル toolchain で、保存用の固定テスト�
 cargo +1.99.1 test --offline --locked -p mederium-engine --test resource_turn fixed_synthetic_two_turns_save -- --exact --ignored --show-output
 ```
 
-テストが成功したら、端末の「固定合成結果の保存先」に出たパスを使って、別プロセスの読み取り専用検証を実行します。
+Cargo の直後に PowerShell の `$LASTEXITCODE` を確認します。今回の終了コードが `0` の場合だけ、今回の端末出力の「固定合成結果の保存先」に表示されたパスで、別プロセスの読み取り専用検証を実行します。失敗時は読み取りに進まず、保存テストを再実行してください。
 
 ```powershell
 python -B -m scripts.tests.garden_result read --storage-root 'C:\path\shown\by\test'
