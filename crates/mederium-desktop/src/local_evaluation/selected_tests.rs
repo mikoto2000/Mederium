@@ -663,8 +663,8 @@ async fn selected_preview_binds_a_finite_deadline_for_a_hundred_turns() {
     let generation_timeout = preview.plan["model"]["generationTimeoutSeconds"]
         .as_u64()
         .unwrap();
-    assert_eq!(seconds, 100 * 180 + 408 * generation_timeout + 120);
-    assert_eq!(preview.plan["requestLimit"], 408);
+    assert_eq!(seconds, 100 * 180 + 1632 * generation_timeout + 100 * 408 + 120);
+    assert_eq!(preview.plan["requestLimit"], 1632);
     let mut world = source.catalog().await.unwrap().world.unwrap();
     world.interval_seconds = 90;
     source.save_world(world).await.unwrap();
@@ -782,7 +782,11 @@ async fn selected_stop_at_the_wire_boundary_distinguishes_unsent_from_unknown() 
         )
         .fetch_all(&trial)
         .await;
+        let window = sqlx::query_as::<_, (String, i64)>(
+            "SELECT trial_id,deadline_at_utc_ms FROM selected_evaluation_initial_window",
+        ).fetch_one(&trial).await;
         trial.close().await;
+        assert_eq!(window.unwrap(), (run.trial_id.clone(), result["window"]["deadlineAtUtcMs"].as_i64().unwrap()));
         assert_eq!(
             intake.unwrap(),
             [("Stamina".into(), "Stamina".into())],

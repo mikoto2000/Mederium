@@ -1,13 +1,29 @@
 //! Durable intake in a newly allocated evaluation database.
+use super::TrialLimits;
 use crate::{generation2::Generation2Store, resource_ledger::TokenPurpose};
 use mederium_domain::Error;
 use sqlx::{Sqlite, Transaction};
 
 const SCHEMA: &str = "
+    CREATE TABLE selected_evaluation_initial_window (
+        singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+        trial_id TEXT NOT NULL,
+        plan_sha256 TEXT NOT NULL CHECK(length(plan_sha256)=64),
+        started_sha256 TEXT NOT NULL CHECK(length(started_sha256)=64),
+        started_at_utc_ms INTEGER NOT NULL CHECK(started_at_utc_ms>0),
+        deadline_at_utc_ms INTEGER NOT NULL CHECK(deadline_at_utc_ms>=started_at_utc_ms)
+    ) STRICT;
+    CREATE TRIGGER selected_evaluation_window_no_update
+        BEFORE UPDATE ON selected_evaluation_initial_window
+        BEGIN SELECT RAISE(ABORT,'EvaluationWindowImmutable'); END;
+    CREATE TRIGGER selected_evaluation_window_no_delete
+        BEFORE DELETE ON selected_evaluation_initial_window
+        BEGIN SELECT RAISE(ABORT,'EvaluationWindowImmutable'); END;
     CREATE TABLE selected_evaluation_intake (
         execution_id TEXT PRIMARY KEY REFERENCES resource_executions(id),
         purpose TEXT NOT NULL CHECK(purpose IN ('Stamina','MemoryTraits','Decision','Utterance','Summary')),
-        admitted_ms INTEGER NOT NULL CHECK(admitted_ms>=0)
+        admitted_ms INTEGER NOT NULL CHECK(admitted_ms>=0),
+        primary_request INTEGER NOT NULL CHECK(primary_request IN (0,1))
     ) STRICT;
     CREATE INDEX selected_evaluation_intake_purpose ON selected_evaluation_intake(purpose);
     CREATE TABLE selected_evaluation_retries (
@@ -57,14 +73,12 @@ pub(crate) async fn install(store: &Generation2Store) -> Result<(), Error> {
     tx.commit().await.map_err(storage)
 }
 
-pub(crate) async fn write(
+pub(super) async fn write(
     tx: &mut Transaction<'_, Sqlite>,
     id: &str,
     purpose: TokenPurpose,
     now: i64,
-    request_limit: u32,
-    group_limit: u32,
-    group: [&str; 2],
+    limits: TrialLimits,
 ) -> Result<(), Error> {
     let previously_admitted: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM selected_evaluation_intake WHERE execution_id=?)",
@@ -91,22 +105,39 @@ pub(crate) async fn write(
     if !ready {
         return Err(Error::GateClosed);
     }
-    let (used, group_used): (i64, i64) = sqlx::query_as(
-        "SELECT count(*), count(*) FILTER (WHERE purpose IN (?,?)) FROM selected_evaluation_intake",
+    let primary_request: bool = sqlx::query_scalar(
+        "SELECT NOT EXISTS(SELECT 1 FROM selected_evaluation_retries WHERE execution_id=?1
+         UNION ALL SELECT 1 FROM memory_capacity_retries WHERE execution_id=?1)",
     )
-    .bind(group[0])
-    .bind(group[1])
+    .bind(id)
     .fetch_one(&mut **tx)
     .await
     .map_err(storage)?;
-    if used >= i64::from(request_limit) || group_used >= i64::from(group_limit) {
+    let (used, primary_used, purpose_used, purpose_primary): (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE primary_request=1),
+             count(*) FILTER (WHERE purpose=?1),
+             count(*) FILTER (WHERE purpose=?1 AND primary_request=1)
+             FROM selected_evaluation_intake",
+    )
+    .bind(purpose.value())
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    let purpose_limit = i64::from(limits.primary(purpose)?);
+    if used >= i64::from(limits.requests())
+        || purpose_used >= 4 * purpose_limit
+        || (primary_request
+            && (purpose_primary >= purpose_limit
+                || primary_used >= i64::from(limits.primary_limit())))
+    {
         return Err(Error::BudgetInsufficient);
     }
 
-    sqlx::query("INSERT INTO selected_evaluation_intake VALUES(?,?,?)")
+    sqlx::query("INSERT INTO selected_evaluation_intake VALUES(?,?,?,?)")
         .bind(id)
         .bind(purpose.value())
         .bind(now)
+        .bind(primary_request)
         .execute(&mut **tx)
         .await
         .map_err(storage)?;
@@ -147,6 +178,23 @@ pub(crate) async fn link_retry_in(
         .bind(retry.wait_ms)
         .bind(retry.elapsed_ms)
         .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+    Ok(())
+}
+
+pub(super) async fn record_window(
+    store: &Generation2Store,
+    header: &serde_json::Value,
+    window: super::InitialDeadline,
+) -> Result<(), Error> {
+    sqlx::query("INSERT INTO selected_evaluation_initial_window VALUES(1,?,?,?,?,?)")
+        .bind(header["trialId"].as_str().ok_or(Error::InvariantViolation)?)
+        .bind(header["planSha256"].as_str().ok_or(Error::InvariantViolation)?)
+        .bind(super::value_digest(header)?)
+        .bind(window.started_at_utc_ms)
+        .bind(window.deadline_at_utc_ms)
+        .execute(&store.resources().pool)
         .await
         .map_err(storage)?;
     Ok(())

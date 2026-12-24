@@ -341,7 +341,7 @@ mod tests;
 #[cfg(test)]
 #[test]
 fn selected_plan_bounds_the_shared_request_allowance() {
-    use crate::local_evaluation::selected::limits;
-    assert_eq!(limits(2, 32_768).unwrap(), (16, 16 * 32_768));
-    assert!(limits(0, 32_768).is_err());
+    use crate::local_evaluation::selected::test_single_limits;
+    assert_eq!(test_single_limits(2, 32_768).unwrap(), (64, 64 * 32_768));
+    assert!(test_single_limits(0, 32_768).is_err());
 }

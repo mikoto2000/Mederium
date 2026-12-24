@@ -45,6 +45,8 @@ macro_rules! evidence {
     };
 }
 
+pub(super) use evidence;
+
 pub(crate) async fn require_receipt(store: &Generation2Store, id: &str) -> Result<(), Error> {
     let resolved: bool = sqlx::query_scalar(evidence!("SELECT resolved FROM terminal WHERE id=?"))
         .bind(id)

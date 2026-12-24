@@ -11,7 +11,7 @@ use std::{
 };
 
 #[path = "multi_result.rs"]
-mod result;
+pub(super) mod result;
 
 fn storage(_: impl std::error::Error) -> Error {
     Error::Storage
@@ -164,6 +164,7 @@ impl Comparison {
             },
             "measurementMethod": if model.local_count { Some("LocalApproximation") } else { None },
             "order": order, "costCeiling": if problem.is_none() { Some(0) } else { None },
+            "retryPolicy": limits.per_trial.policy(),
             "perTrial": {
                 "preparationRequests": limits.preparation, "turnRequests": limits.turns,
                 "memoryRequests": limits.memory, "requests": limits.requests(),
@@ -472,8 +473,10 @@ impl SelectedEvaluation {
             result_path: None,
             trials,
         };
+        let window = InitialDeadline::now(Duration::from_secs(comparison.limits.total_seconds()))
+            .map_err(|_| "EvaluationUnavailable")?;
         let header = json!({
-            "kind": "selectedFreshComparison", "formatVersion": 1, "comparisonId": id,
+            "kind": "selectedFreshComparison", "formatVersion": 4, "comparisonId": id, "window": window,
             "producer": {
                 "name": "mederium-native", "version": env!("CARGO_PKG_VERSION"),
                 "os": std::env::consts::OS, "architecture": std::env::consts::ARCH,
@@ -484,8 +487,6 @@ impl SelectedEvaluation {
                 .map_err(|_| "EvaluationStorageUnavailable")?,
             "trials": view.trials,
         });
-        let window = InitialDeadline::now(Duration::from_secs(comparison.limits.total_seconds()))
-            .map_err(|_| "EvaluationUnavailable")?;
         let manifest_sha = result::publish_checked(&files, "comparison-started", &header)
             .map_err(|_| "EvaluationStorageUnavailable")?;
         window
@@ -580,7 +581,7 @@ impl SelectedEvaluation {
                 let comparison_id = &comparison_run.comparison_id;
                 let trial = &mut comparison_run.trials[slot];
                 let child_header = json!({
-                    "kind": "selectedFreshEvaluation","formatVersion": 3, "comparisonId": comparison_id,
+                    "kind": "selectedFreshComparisonTrial","formatVersion": 4, "comparisonId": comparison_id, "window": trial_window,
                     "trialId": trial.trial_id, "condition": trial.condition, "repetition": trial.repetition,
                     "planSha256": header["planSha256"], "worldId": frozen.world.id, "placeId": frozen.place.id,
                     "residentKeys": keys,
@@ -602,22 +603,8 @@ impl SelectedEvaluation {
             };
             let outcome = match scope {
                 Ok((child, db, child_header)) => {
-                    let budget = RequestBudget::new(
-                        comparison.limits.requests(),
-                        frozen.tokens,
-                        comparison.limits.context,
-                        trial_window,
-                    )
-                    .bind_comparison(
-                        source.clone(),
-                        &comparison.model,
-                        stop.clone(),
-                        [
-                            comparison.limits.preparation,
-                            comparison.limits.turns,
-                            comparison.limits.memory,
-                        ],
-                    );
+                    let budget = RequestBudget::new(comparison.limits.per_trial, trial_window)
+                        .bind_comparison(source.clone(), &comparison.model, stop.clone());
                     #[cfg(test)]
                     let budget = budget.with_mock_retry_clock(self.fixture_ports);
                     Box::pin(self.run_comparison_trial(
@@ -706,6 +693,10 @@ impl SelectedEvaluation {
             return ("storageFailed", 0, None, false);
         };
         let store = Arc::new(store);
+        if intake::record_window(&store, &header, budget.window).await.is_err() {
+            store.resources().close().await;
+            return ("storageFailed", 0, None, false);
+        }
         #[cfg(test)]
         let _held_database = match &self.comparison_probe {
             Some(probe) => probe.before_run(&store, &child.directory).await,
@@ -715,6 +706,7 @@ impl SelectedEvaluation {
         let state =
             Box::pin(self.cycle(&store, &frozen, &budget, target, stop, &mut turns, true)).await;
         let usage = accounting::usage(&store, budget.ceiling()).await;
+        let evidence = evidence::snapshot(&store, budget.limits).await;
         let events = result::write_events(&store, &child, keys, turns.len()).await;
         #[cfg(test)]
         if let Some(probe) = &self.comparison_probe {
@@ -737,7 +729,8 @@ impl SelectedEvaluation {
                 unreported,
             }),
             Ok((turn_rows, events)),
-        ) = (usage, events)
+            Ok((retry_evidence, normal_boundary)),
+        ) = (usage, events, evidence)
         else {
             return ("storageFailed", turns.len(), None, false);
         };
@@ -755,6 +748,8 @@ impl SelectedEvaluation {
         };
         header["result"] = json!({
             "turns": turn_rows, "events": events,
+            "segment": evidence::segment(), "retryEvidence": retry_evidence, "normalBoundary": normal_boundary,
+            "stopReason": evidence::stop_reason(state, unknown, &retry_evidence),
             "completion": {"state": state, "normal": turns.len(), "missing": usize::from(target) - turns.len(), "databaseReleased": released},
             "usage": {"requests": requests, "knownTokens": known, "unknown": unknown,
                 "unconfirmedReportedUsage": unreported, "settled": settled},
@@ -786,16 +781,14 @@ fn database_path_fits(root: &Path, id: &str) -> bool {
         <= 259
 }
 
-const RESIDENTS: u32 = 3;
 const MEMORY_REQUESTS: u32 = 128;
-const LOCAL_SECONDS: u64 = 120;
 
 struct ComparisonLimits {
     preparation: u32,
     turns: u32,
     memory: u32,
     trials: u32,
-    context: u32,
+    per_trial: TrialLimits,
     seconds: u64,
 }
 
@@ -817,27 +810,23 @@ impl ComparisonLimits {
         {
             return Err(Error::InvalidInput);
         }
-        let mut limits = Self {
-            preparation: 2 * RESIDENTS,
-            turns: u32::from(turns) * (2 * RESIDENTS + 1),
-            memory: memory_requests,
+        let per_trial = TrialLimits::comparison(turns, context, memory_requests)?;
+        Ok(Self {
+            preparation: 24,
+            turns: u32::from(turns) * 16,
+            memory: memory_requests * 4,
             trials: 2 * u32::from(repetitions),
-            context,
-            seconds: 0,
-        };
-        // The validated maxima bound every product well below u64::MAX.
-        limits.seconds = u64::from(turns) * u64::from(interval)
-            + u64::from(limits.requests()) * u64::from(timeout)
-            + LOCAL_SECONDS;
-        Ok(limits)
+            per_trial,
+            seconds: per_trial.seconds(turns, interval, timeout),
+        })
     }
 
     fn requests(&self) -> u32 {
-        self.preparation + self.turns + self.memory
+        self.per_trial.requests()
     }
 
     fn tokens(&self) -> u64 {
-        u64::from(self.requests()) * u64::from(self.context)
+        self.per_trial.tokens()
     }
 
     fn total_tokens(&self) -> u64 {

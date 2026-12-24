@@ -1,5 +1,5 @@
 //! Freeze the applied definition and the selected connection configuration.
-use super::initial_deadline::InitialDeadline;
+use super::{initial_deadline::InitialDeadline, TrialLimits};
 use crate::{
     catalog::{AgentDto, ConnectionDto, PlaceDto, ProfileDto, WorldDto},
     generation2::Generation2Store,
@@ -40,7 +40,7 @@ pub(super) struct Frozen {
     pub plan: Value,
     pub confirmation: String,
     pub problem: Option<&'static str>,
-    pub requests: u32,
+    pub limits: TrialLimits,
     pub duration: Duration,
 }
 
@@ -83,25 +83,11 @@ pub(super) fn value_digest(value: &Value) -> Result<String, Error> {
     Ok(format!("{:x}", Sha256::digest(raw)))
 }
 
-pub(in crate::local_evaluation) fn limits(
-    turns: u16,
-    per_request: u32,
-) -> Result<(u32, u64), Error> {
-    if !(1..=100).contains(&turns) || per_request == 0 {
-        return Err(Error::InvalidInput);
-    }
-    // Assessment, decision correction and memory share one admission cap.
-    let requests = u32::from(turns) * 4 + 8;
-    Ok((requests, u64::from(requests) * u64::from(per_request)))
-}
-
 pub(crate) struct RequestBudget {
-    requests: u32,
-    per_request: u32,
-    window: InitialDeadline,
+    pub(super) limits: TrialLimits,
+    pub(super) window: InitialDeadline,
     stop: Option<watch::Receiver<bool>>,
     origin: Option<RequestOrigin>,
-    comparison: Option<[u32; 3]>,
     #[cfg(test)]
     mock_retry_clock: bool,
     pub(crate) denied: std::sync::atomic::AtomicBool,
@@ -113,20 +99,12 @@ enum RequestOrigin {
 }
 
 impl RequestBudget {
-    pub(super) fn new(
-        requests: u32,
-        tokens: u64,
-        per_request: u32,
-        window: InitialDeadline,
-    ) -> Self {
-        let allowed = tokens.checked_div(u64::from(per_request)).unwrap_or(0);
+    pub(super) fn new(limits: TrialLimits, window: InitialDeadline) -> Self {
         Self {
-            requests: u64::from(requests).min(allowed) as u32,
-            per_request,
+            limits,
             window,
             stop: None,
             origin: None,
-            comparison: None,
             #[cfg(test)]
             mock_retry_clock: false,
             denied: false.into(),
@@ -150,7 +128,6 @@ impl RequestBudget {
         origin: Arc<Generation2Store>,
         model: &FrozenModel,
         stop: watch::Receiver<bool>,
-        limits: [u32; 3],
     ) -> Self {
         self.origin = Some(RequestOrigin::Comparison(
             origin,
@@ -158,7 +135,6 @@ impl RequestBudget {
             model.confirmation.clone(),
         ));
         self.stop = Some(stop);
-        self.comparison = Some(limits);
         self
     }
 
@@ -170,16 +146,6 @@ impl RequestBudget {
         utc_ms: i64,
     ) -> Result<(), Error> {
         self.revalidate().await?;
-        use crate::resource_ledger::TokenPurpose::*;
-        let (group, purposes) = match purpose {
-            Stamina | MemoryTraits => (0, ["Stamina", "MemoryTraits"]),
-            Decision | Utterance => (1, ["Decision", "Utterance"]),
-            Summary => (2, ["Summary", "Summary"]),
-            ConnectionTest => return Err(Error::SendingDisabled),
-        };
-        let group_limit = self
-            .comparison
-            .map_or(self.requests, |limits| limits[group]);
         let mut tx = isolated
             .resources()
             .pool
@@ -189,7 +155,7 @@ impl RequestBudget {
         let overran: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM resource_effective_usage WHERE total>?)",
         )
-        .bind(i64::from(self.per_request))
+        .bind(i64::from(self.limits.context))
         .fetch_one(&mut *tx)
         .await
         .map_err(storage)?;
@@ -199,16 +165,7 @@ impl RequestBudget {
         }
         super::accounting::require_earlier_claims_resolved_in(&mut tx).await?;
         self.check_active()?;
-        let written = super::intake::write(
-            &mut tx,
-            id,
-            purpose,
-            utc_ms,
-            self.requests,
-            group_limit,
-            purposes,
-        )
-        .await;
+        let written = super::intake::write(&mut tx, id, purpose, utc_ms, self.limits).await;
         if written == Err(Error::BudgetInsufficient) {
             self.denied.store(true, Ordering::Release);
         }
@@ -263,11 +220,14 @@ impl RequestBudget {
         if self.mock_retry_clock {
             return Ok(seconds * 1000);
         }
-        tokio::select! {
-            biased;
-            _ = stop.changed() => return Err(Error::TurnInterrupted),
-            _ = cancel.changed() => return Err(Error::TurnInterrupted),
-            _ = tokio::time::sleep(remaining) => {}
+        let wake = confirmed + wait;
+        while tokio::time::Instant::now() < wake {
+            tokio::select! {
+                biased;
+                _ = stop.changed() => return Err(Error::TurnInterrupted),
+                _ = cancel.changed() => return Err(Error::TurnInterrupted),
+                _ = tokio::time::sleep_until(wake) => {}
+            }
         }
         self.check_active()?;
         if *cancel.borrow() || cancel.has_changed().is_err() {
@@ -319,11 +279,11 @@ impl RequestBudget {
     }
 
     pub(super) fn ceiling(&self) -> i64 {
-        i64::from(self.per_request)
+        i64::from(self.limits.context)
     }
 
     pub(super) fn allowance(&self) -> u64 {
-        u64::from(self.requests) * u64::from(self.per_request)
+        self.limits.tokens()
     }
 }
 
@@ -382,14 +342,12 @@ impl Frozen {
         }
         let model = FrozenModel::read_in(&mut tx, &selection.profile_id).await?;
         tx.commit().await.map_err(storage)?;
-        let (requests, tokens) = limits(selection.max_turns, model.profile.context_limit)?;
-        // Allow an interval even before the first tick, one timeout for every
-        // permitted request (including assessments), and two minutes of local work.
-        let duration = Duration::from_secs(
-            u64::from(selection.max_turns) * u64::from(world.interval_seconds)
-                + u64::from(requests) * u64::from(model.generation_timeout)
-                + 120,
-        );
+        let limits = TrialLimits::single(selection.max_turns, model.profile.context_limit)?;
+        let duration = Duration::from_secs(limits.seconds(
+            selection.max_turns,
+            world.interval_seconds,
+            model.generation_timeout,
+        ));
         let plan = json!({
             "definitions": {
                 "world": {"id": world.id, "revision": world.revision, "name": world.name, "markdown": world.markdown},
@@ -397,7 +355,8 @@ impl Frozen {
                 "resident": {"id": resident.id, "revision": resident.revision, "name": resident.name, "markdown": resident.markdown},
             },
             "model": model.plan,
-            "maxTurns": selection.max_turns, "requestLimit": requests, "tokenLimit": tokens,
+            "maxTurns": selection.max_turns, "requestLimit": limits.requests(), "tokenLimit": limits.tokens(),
+            "retryPolicy": limits.policy(),
             "turnIntervalSeconds": world.interval_seconds, "deadlineSeconds": duration.as_secs(),
             "costCeiling": {"currency": null, "amountMicros": if model.problem.is_none() { Some(0u32) } else { None }},
         });
@@ -416,11 +375,11 @@ impl Frozen {
                 place,
                 residents: vec![resident],
                 model,
-                tokens,
+                tokens: limits.tokens(),
             },
             plan,
             confirmation,
-            requests,
+            limits,
             duration,
         })
     }
@@ -606,4 +565,47 @@ impl FrozenModel {
         tx.commit().await.map_err(storage)?;
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[tokio::test(start_paused = true)]
+async fn retry_waits_are_cancellable_and_cannot_reach_the_deadline() {
+    let (send_stop, stop) = watch::channel(false);
+    let (_send_cancel, cancel) = watch::channel(false);
+    let mut budget = RequestBudget::new(
+        TrialLimits::single(1, 4096).unwrap(),
+        InitialDeadline::now(Duration::from_secs(200)).unwrap(),
+    );
+    budget.stop = Some(stop);
+    for seconds in super::intake::RETRY_DELAYS {
+        let elapsed = budget
+            .wait_before_retry(tokio::time::Instant::now(), seconds, &cancel)
+            .await
+            .unwrap();
+        assert_eq!(elapsed, seconds * 1000);
+    }
+    let started = tokio::time::Instant::now();
+    let waiting = budget.wait_before_retry(started, 10, &cancel);
+    tokio::pin!(waiting);
+    tokio::select! {
+        biased;
+        result = &mut waiting => panic!("retry should still be waiting: {result:?}"),
+        _ = tokio::time::advance(Duration::from_secs(9)) => {}
+    }
+    send_stop.send(true).unwrap();
+    tokio::time::advance(Duration::from_secs(1)).await;
+    assert_eq!(waiting.await, Err(Error::TurnInterrupted));
+
+    let (_keep, stop) = watch::channel(false);
+    let mut finite = RequestBudget::new(
+        TrialLimits::single(1, 4096).unwrap(),
+        InitialDeadline::now(Duration::from_secs(10)).unwrap(),
+    );
+    finite.stop = Some(stop);
+    assert_eq!(
+        finite
+            .wait_before_retry(tokio::time::Instant::now(), 10, &cancel)
+            .await,
+        Err(Error::BudgetInsufficient)
+    );
 }

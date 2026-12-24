@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { EvaluationRetryLimits } from "./EvaluationRetryLimits.js";
 import { ComparisonEvaluationControls } from "./ComparisonEvaluationControls.js";
 import type {
   Catalog,
@@ -295,6 +296,7 @@ function Controls({
               {preview.plan.maxTurns}ターン · {preview.plan.requestLimit}要求 ·{" "}
               {preview.plan.tokenLimit} tokens
             </dd>
+            <EvaluationRetryLimits policy={preview.plan.retryPolicy} />
             <dt>ターン間隔と試行期限</dt>
             <dd>
               {formatDuration(preview.plan.turnIntervalSeconds)}間隔 · 開始から

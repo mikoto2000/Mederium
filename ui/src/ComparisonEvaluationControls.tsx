@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { EvaluationRetryLimits } from "./EvaluationRetryLimits.js";
 import type {
   Catalog,
   ComparisonEvaluationPreview,
@@ -386,6 +387,7 @@ export function ComparisonEvaluationControls({
               {preview.plan.perTrial.tokens} tokens ·{" "}
               {preview.plan.perTrial.deadlineSeconds}秒
             </dd>
+            <EvaluationRetryLimits policy={preview.plan.retryPolicy} />
             <dt>比較全体の上限</dt>
             <dd>
               {preview.plan.total.requests} 要求 · {preview.plan.total.tokens}{" "}

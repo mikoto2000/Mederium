@@ -3,18 +3,18 @@ use super::*;
 #[test]
 fn comparison_limits_cover_three_residents_with_an_independent_memory_allowance() {
     let short = ComparisonLimits::new(2, 2, 4096, 1, 180, MEMORY_REQUESTS).unwrap();
-    assert_eq!(short.preparation, 6);
-    assert_eq!(short.turns, 14);
-    assert_eq!(short.memory, 128);
-    assert_eq!(short.requests(), 148);
+    assert_eq!(short.preparation, 24);
+    assert_eq!(short.turns, 32);
+    assert_eq!(short.memory, 512);
+    assert_eq!(short.requests(), 568);
     assert_eq!(short.trials, 4);
-    assert_eq!(short.total_tokens(), 4 * 148 * 4096);
-    assert_eq!(short.total_seconds(), 4 * (2 + 148 * 180 + 120));
+    assert_eq!(short.total_tokens(), 4 * 568 * 4096);
+    assert_eq!(short.total_seconds(), 4 * (2 + 568 * 180 + 14_200 + 120));
     assert!(ComparisonLimits::new(101, 2, 4096, 1, 180, MEMORY_REQUESTS).is_err());
     let maximum = ComparisonLimits::new(100, 2, 4096, 1, 180, MEMORY_REQUESTS).unwrap();
     assert_eq!(
         (maximum.requests(), maximum.trials * maximum.requests()),
-        (834, 3336)
+        (2_136, 8_544)
     );
     assert!(ComparisonLimits::new(1, 3, 4096, 1, 180, MEMORY_REQUESTS).is_err());
 }
@@ -671,8 +671,8 @@ async fn comparison_reserves_generation_by_purpose_and_cannot_spend_turn_quota_o
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    let budget = RequestBudget::new(16, 16 * 4096, 4096, InitialDeadline::now(Duration::from_secs(15)).unwrap())
-        .bind_comparison(source, &comparison.model, stop, [6, 8, 2]);
+    let budget = RequestBudget::new(TrialLimits::comparison(2, 4096, 2).unwrap(), InitialDeadline::now(Duration::from_secs(15)).unwrap())
+        .bind_comparison(source, &comparison.model, stop);
     assert_eq!(
         budget.authorize(&isolated, "summary-1", TokenPurpose::Decision, 1).await,
         Err(Error::GateClosed)
@@ -856,8 +856,8 @@ async fn memory_case(pressure: bool, retry: bool) {
     let wire = Arc::new(MemoryWire::default());
     wire.invalid_rating_once.store(retry, Ordering::Release);
     let (_keep, stop) = watch::channel(false);
-    let budget = RequestBudget::new(148, 148 * 4096, 4096, InitialDeadline::now(Duration::from_secs(150)).unwrap())
-        .bind_comparison(source, &comparison.model, stop.clone(), [6, 14, 128])
+    let budget = RequestBudget::new(comparison.limits.per_trial, InitialDeadline::now(Duration::from_secs(150)).unwrap())
+        .bind_comparison(source, &comparison.model, stop.clone())
         .with_mock_retry_clock(true);
     let backend = SelectedBackend {
         store: &isolated,
@@ -1174,8 +1174,8 @@ async fn comparison_memory_exhaustion_preserves_the_prior_turn_and_does_not_hand
         .await
         .unwrap();
     assert_eq!(plan.plan["perTrial"]["memoryRequests"], 0);
-    assert_eq!(plan.plan["perTrial"]["requests"], 20);
-    assert_eq!(plan.plan["total"]["requests"], 80);
+    assert_eq!(plan.plan["perTrial"]["requests"], 56);
+    assert_eq!(plan.plan["total"]["requests"], 224);
     service
         .start_comparison(source, draft, &plan.confirmation, true)
         .await
@@ -1235,9 +1235,9 @@ async fn comparison_decision_corrections_use_the_whole_turn_allowance_once_per_r
         .preview_comparison(&source, draft.clone())
         .await
         .unwrap();
-    assert_eq!(plan.plan["perTrial"]["turnRequests"], 7);
-    assert_eq!(plan.plan["perTrial"]["requests"], 141);
-    assert_eq!(plan.plan["total"]["requests"], 564);
+    assert_eq!(plan.plan["perTrial"]["turnRequests"], 16);
+    assert_eq!(plan.plan["perTrial"]["requests"], 552);
+    assert_eq!(plan.plan["total"]["requests"], 2208);
     service
         .start_comparison(source, draft, &plan.confirmation, true)
         .await

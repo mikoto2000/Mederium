@@ -553,6 +553,17 @@ export type SelectedEvaluationSelection = {
   maxTurns: number;
 };
 
+export type EvaluationRetryPolicy = {
+  maxRetries: number;
+  waitSeconds: number[];
+  primaryLimit: number;
+  requestLimit: number;
+  purposes: Record<
+    "Stamina" | "MemoryTraits" | "Decision" | "Utterance" | "Summary",
+    { primaryLimit: number; requestLimit: number }
+  >;
+};
+
 export type SelectedEvaluationPreview = {
   plan: {
     definitions: Record<
@@ -570,6 +581,7 @@ export type SelectedEvaluationPreview = {
     tokenLimit: number;
     turnIntervalSeconds: number;
     deadlineSeconds: number;
+    retryPolicy: EvaluationRetryPolicy;
     costCeiling: { currency: string | null; amountMicros: number | null };
   };
   confirmation: string;
@@ -641,6 +653,7 @@ export type ComparisonEvaluationPreview = Omit<
     };
     reasoning: Pick<PurposeReasoning, "decision" | "utterance" | "summary">;
     measurementMethod: "LocalApproximation" | null;
+    retryPolicy: EvaluationRetryPolicy;
     order: { condition: "A" | "B"; repetition: number }[];
     costCeiling: 0 | null;
     perTrial: ComparisonLimits & {

@@ -13,11 +13,15 @@ const MAX_EVENTS: i64 = 4096;
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const HEADER_LIMIT: u64 = 128 * 1024;
 
-pub(super) fn publish_checked(
+pub(in crate::local_evaluation::selected) fn publish_checked(
     store: &TrialStorage,
     stem: &str,
     value: &Value,
 ) -> Result<String, Error> {
+    let limit = document_limit(stem, value);
+    if serde_json::to_vec(value).map_err(storage)?.len() as u64 >= limit {
+        return Err(Error::Storage);
+    }
     store.publish(stem, value).map_err(storage)?;
     verify_publication(store, stem, value)
 }
@@ -27,12 +31,24 @@ pub(super) fn verify_publication(
     stem: &str,
     value: &Value,
 ) -> Result<String, Error> {
-    let read = TrialStorage::read_document(&store.directory, &format!("{stem}.json"), HEADER_LIMIT)
-        .map_err(storage)?;
+    let read = TrialStorage::read_document(
+        &store.directory,
+        &format!("{stem}.json"),
+        document_limit(stem, value),
+    )
+    .map_err(storage)?;
     if read != *value {
         return Err(Error::InvariantViolation);
     }
     value_digest(&read)
+}
+
+fn document_limit(stem: &str, value: &Value) -> u64 {
+    if stem == "selected-result" && value["formatVersion"] == 4 {
+        2 * 1024 * 1024
+    } else {
+        HEADER_LIMIT
+    }
 }
 
 pub(super) async fn write_events(

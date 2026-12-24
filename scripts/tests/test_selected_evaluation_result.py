@@ -1,4 +1,5 @@
 from pathlib import Path
+from copy import deepcopy
 import hashlib
 import json
 import subprocess
@@ -7,7 +8,8 @@ import tempfile
 import unittest
 import uuid
 
-from scripts.experiment_harness.core import canonical
+from scripts.evaluation import retry_contract
+from scripts.experiment_harness.core import HarnessError, canonical
 
 
 class SelectedResultTests(unittest.TestCase):
@@ -65,3 +67,48 @@ class SelectedResultTests(unittest.TestCase):
             (root / "selected-result.json").write_bytes(canonical(
                 header | {"result": payload, "resultSha256": digest(payload)}))
             self.assertEqual(read("scripts.evaluation.selected_result").returncode, 3)
+
+    def test_v4_checks_usage_material_bounds_and_normal_ordinals(self):
+        limits = retry_contract.policy(100, comparison=True)
+        self.assertEqual(limits["primaryLimit"], 534)
+        self.assertEqual(limits["requestLimit"], 2136)
+        self.assertEqual(retry_contract.deadline_seconds(limits, 100, 60, 120), 315840)
+        single = retry_contract.policy(1)
+        turn_id = str(uuid.uuid4())
+        first = {"requestId": 3, "ordinal": 0, "admitted": True, "primary": True,
+                 "claimed": True, "resolved": True, "waitSeconds": 0, "elapsedMs": 0,
+                 "terminal": "format", "usage": "reported", "tokens": 10}
+        second = dict(first, requestId=4, ordinal=1, primary=False, waitSeconds=10,
+                      elapsedMs=10000, terminal="valid", tokens=20)
+        admitted = {purpose: {"requests": 0, "primary": 0}
+                    for purpose in retry_contract.PURPOSES}
+        admitted["Decision"] = {"requests": 2, "primary": 1}
+        result = {
+            "turns": [{"number": 1, "outcome": "silent", "speech": None, "activity": None}],
+            "normalBoundary": [{"number": 1, "nativeNumber": 2, "turnId": turn_id}],
+            "completion": {"state": "completed", "normal": 1, "missing": 0},
+            "usage": {"requests": 2, "unknown": 0, "knownTokens": 30,
+                      "unconfirmedReportedUsage": 0, "settled": True},
+            "stopReason": "completed",
+            "segment": {"number": 1, "generation": 1, "previousResultSha256": None},
+            "retryEvidence": {"admittedByPurpose": admitted, "chains": [
+                {"rootId": 3, "purpose": "Decision", "attempts": [first, second]}]},
+        }
+        retry_contract.verify_evidence(result, single)
+        for bad in [
+            {"elapsedMs": 9999}, {"requestId": 3}, {"knownTokens": 100},
+            {"waitSeconds": 0}, {"payload": "PRIVATE_SENTINEL"}, {"primary": True},
+        ]:
+            with self.subTest(bad=bad), self.assertRaises(HarnessError):
+                tampered = deepcopy(result)
+                tampered["retryEvidence"]["chains"][0]["attempts"][1].update(bad)
+                retry_contract.verify_evidence(tampered, single)
+        with self.assertRaises(HarnessError):
+            tampered = deepcopy(result)
+            tampered["normalBoundary"][0]["nativeNumber"] = 0
+            retry_contract.verify_evidence(tampered, single)
+        with self.assertRaises(HarnessError):
+            tampered = deepcopy(result)
+            tampered["retryEvidence"]["chains"][0]["attempts"][0].update(
+                terminal="unconfirmed", usage="unknown", tokens=None, resolved=False)
+            retry_contract.verify_evidence(tampered, single)
