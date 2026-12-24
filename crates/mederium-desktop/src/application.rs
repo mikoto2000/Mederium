@@ -10,8 +10,8 @@ use crate::{
     generation2::Generation2Store,
     resource_driver::{OperationContext, ResourceControl, ResourceDriver, WorldWriteScope},
     resource_player::{
-        PlayerChange, PlayerSettingsSnapshot, PlayerStoreSnapshot, PlayerUsageEvidence,
-        PlayerWorldConfiguration,
+        ObservationPage, PlayerChange, PlayerSettingsSnapshot, PlayerStoreSnapshot,
+        PlayerUsageEvidence, PlayerWorldConfiguration,
     },
     runtime::{SystemClock, SystemRandom},
 };
@@ -269,6 +269,21 @@ enum PlayerControl {
     Stop,
 }
 args!(ControlArgs { action:PlayerControl,operation_context:Option<OperationContext> });
+#[tauri::command]
+async fn observation_history(
+    state: State<'_, ApplicationService>,
+    world_id: String,
+    place_id: String,
+    before_sequence: String,
+) -> Result<ObservationPage, String> {
+    state
+        .driver
+        .store()
+        .observation_history(&world_id, &place_id, &before_sequence)
+        .await
+        .map_err(safe)
+}
+
 #[tauri::command]
 async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, String> {
     crate::profile::measure(
@@ -1298,6 +1313,7 @@ fn application_context<R: tauri::Runtime>(
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
         snapshot,
+        observation_history,
         local_evaluation_status,
         start_local_evaluation,
         stop_local_evaluation,

@@ -213,3 +213,56 @@ async fn public_editing_projection_separates_accepted_values_and_strips_retired_
     assert_eq!(store.lifecycle().await.unwrap(), "Paused");
     store.close().await;
 }
+
+#[tokio::test]
+async fn observer_limits_latest_history_after_filtering_private_events() {
+    use mederium_desktop::{catalog::sample_draft, generation2::Generation2Store};
+    let dir = std::env::temp_dir().join(format!("mederium-observation-{}", uuid::Uuid::new_v4()));
+    let store = Generation2Store::open(&dir).await.unwrap();
+    store.register_samples(sample_draft()).await.unwrap();
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(dir.join("generation-2/mederium.db"))
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome)
+         VALUES('log',1,'{}','[]','silent')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<201)
+         INSERT INTO simulation_events(sequence,id,turn_id,visibility,kind,payload)
+         SELECT i*3, 'visible-'||i, 'log', 'Place', 'ThemeIntroduced',
+                json_object('text','theme-'||i,'extra','PRIVATE_FIELD')
+         FROM n",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO simulation_events(sequence,id,turn_id,visibility,kind,payload)
+         SELECT sequence+1, 'hidden-'||id, 'log', 'Self', 'ThemeIntroduced',
+                json_object('text','PRIVATE_EVENT') FROM simulation_events",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let view = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+    assert_eq!(view["timeline"].as_array().unwrap().len(), 50);
+    assert_eq!(view["timeline"][0]["text"], "theme-152");
+    assert_eq!(view["timeline"][49]["text"], "theme-201");
+    assert_eq!(view["timelineHasOlder"], true);
+    assert!(!view.to_string().contains("PRIVATE_"));
+
+    pool.close().await;
+    store.close().await;
+    std::fs::remove_dir_all(dir).unwrap();
+}

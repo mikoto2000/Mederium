@@ -77,12 +77,15 @@ pub struct PlayerTarget {
     pub applied_revision: i64,
     pub preview: Option<PlayerChange>,
 }
+const OBSERVATION_THEME_LIMIT: usize = 20;
+
 pub(super) struct ManagementProjection {
     pub editing_catalog: PlayerCatalog,
     pub editing_memberships: Vec<Membership>,
     pub targets: Vec<PlayerTarget>,
     pub pending: Vec<PendingView>,
     pub themes: Vec<ThemeNotice>,
+    pub themes_omitted: bool,
 }
 fn apply_preview(
     catalog: &mut PlayerCatalog,
@@ -155,12 +158,37 @@ pub(super) async fn project_in(
         });
     }
     let pending=sqlx::query("SELECT id,target,status,safe_code FROM pending_commands ORDER BY accept_sequence DESC LIMIT 100").fetch_all(&mut **tx).await.map_err(storage)?.into_iter().map(|r|PendingView{id:r.get("id"),target:r.get("target"),status:r.get("status"),safe_code:r.get("safe_code")}).collect();
-    let themes=sqlx::query("SELECT id,text FROM (SELECT id,json_extract(payload,'$.value.text') text,accept_sequence ordering FROM pending_commands WHERE status='Accepted' AND target LIKE 'theme:%' AND json_extract(payload,'$.kind')='Theme' UNION ALL SELECT p.command_id,p.text,COALESCE(c.accept_sequence,p.sequence) FROM publication_pending p LEFT JOIN pending_commands c ON c.id=p.command_id WHERE p.kind='ThemeIntroduced') ORDER BY ordering DESC LIMIT 1000").fetch_all(&mut **tx).await.map_err(storage)?.into_iter().rev().map(|r|ThemeNotice{id:r.get("id"),text:r.get("text")}).collect();
+    let mut theme_rows = sqlx::query(
+        "SELECT id,text FROM (
+             SELECT id,json_extract(payload,'$.value.text') text,accept_sequence ordering
+             FROM pending_commands WHERE status='Accepted' AND target LIKE 'theme:%'
+               AND json_extract(payload,'$.kind')='Theme'
+             UNION ALL
+             SELECT p.command_id,p.text,COALESCE(c.accept_sequence,p.sequence)
+             FROM publication_pending p LEFT JOIN pending_commands c ON c.id=p.command_id
+             WHERE p.kind='ThemeIntroduced'
+         ) ORDER BY ordering DESC, id DESC LIMIT ?",
+    )
+    .bind((OBSERVATION_THEME_LIMIT + 1) as i64)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(storage)?;
+    let themes_omitted = theme_rows.len() > OBSERVATION_THEME_LIMIT;
+    theme_rows.truncate(OBSERVATION_THEME_LIMIT);
+    let themes = theme_rows
+        .into_iter()
+        .rev()
+        .map(|r| ThemeNotice {
+            id: r.get("id"),
+            text: r.get("text"),
+        })
+        .collect();
     Ok(ManagementProjection {
         editing_catalog,
         editing_memberships,
         targets,
         pending,
         themes,
+        themes_omitted,
     })
 }

@@ -38,7 +38,70 @@ use crate::{
 };
 use mederium_domain::{resources::energy::StaminaLevel, Error};
 use serde::Deserialize;
-use sqlx::Row;
+use sqlx::{Row, Sqlite, Transaction};
+
+const OBSERVATION_PAGE_SIZE: usize = 50;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ObservationPage {
+    pub events: Vec<PublishedEvent>,
+    pub has_older: bool,
+}
+
+/// The current store has one world and one place. World deletion removes its
+/// simulation events in the same transaction as its catalog records.
+async fn observation_page_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    through_sequence: i64,
+) -> Result<ObservationPage, Error> {
+    // Filter before counting the page. Keep this allowlist shared by initial
+    // snapshots and older pages, including the terminal outcome for silence.
+    let mut rows = sqlx::query(
+        "SELECT e.sequence,t.number,e.kind,e.payload,e.subject_agent_id
+         FROM simulation_events e JOIN simulation_turns t ON t.id=e.turn_id
+         WHERE e.sequence <= ? AND e.visibility='Place'
+           AND (e.kind IN ('UtterancePublished','ThemeIntroduced','AgentJoined','AgentLeft')
+                OR (e.kind='SilenceRecorded' AND t.outcome='silent'))
+         ORDER BY e.sequence DESC LIMIT ?",
+    )
+    .bind(through_sequence)
+    .bind((OBSERVATION_PAGE_SIZE + 1) as i64)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(storage)?;
+
+    let has_older = rows.len() > OBSERVATION_PAGE_SIZE;
+    rows.truncate(OBSERVATION_PAGE_SIZE);
+    let events = rows
+        .into_iter()
+        .rev()
+        .map(|r| {
+            let kind: String = r.get("kind");
+            let sequence: i64 = r.get("sequence");
+            let (text, speaker, speaker_id) = if kind == "SilenceRecorded" {
+                ("場は静かだった。".into(), None, None)
+            } else {
+                let payload: serde_json::Value = decode(r.get("payload"))?;
+                (
+                    payload["text"].as_str().ok_or(Error::Storage)?.into(),
+                    payload["speaker"].as_str().map(str::to_owned),
+                    r.get("subject_agent_id"),
+                )
+            };
+            Ok(PublishedEvent {
+                sequence,
+                sequence_key: sequence.to_string(),
+                turn_number: r.get("number"),
+                kind,
+                speaker_id,
+                text,
+                speaker,
+            })
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    Ok(ObservationPage { events, has_older })
+}
 
 /// Current token capability metadata. Retired financial fields cannot cross IPC.
 #[derive(Clone, Serialize, Deserialize)]
@@ -165,10 +228,12 @@ pub struct PlayerStoreSnapshot {
     pub targets: Vec<PlayerTarget>,
     pub pending: Vec<crate::resource_management::PendingView>,
     pub themes: Vec<crate::scene_storage::ThemeNotice>,
+    pub themes_omitted: bool,
     pub residents: Vec<PlayerResident>,
     pub memberships: Vec<Membership>,
     pub resident_preparation: Vec<ResidentPreparation>,
     pub timeline: Vec<PublishedEvent>,
+    pub timeline_has_older: bool,
     pub legacy_data_present: bool,
 }
 fn storage(_: sqlx::Error) -> Error {
@@ -178,6 +243,34 @@ fn decode<T: serde::de::DeserializeOwned>(s: String) -> Result<T, Error> {
     serde_json::from_str(&s).map_err(|_| Error::Storage)
 }
 impl Generation2Store {
+    pub async fn observation_history(
+        &self,
+        world_id: &str,
+        place_id: &str,
+        before_sequence: &str,
+    ) -> Result<ObservationPage, Error> {
+        let before = before_sequence
+            .parse::<i64>()
+            .map_err(|_| Error::InvalidInput)?;
+        if before <= 0 || before.to_string() != before_sequence {
+            return Err(Error::InvalidInput);
+        }
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        let same_place: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM places WHERE world_id=? AND id=?)")
+                .bind(world_id)
+                .bind(place_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        if !same_place {
+            return Err(Error::Conflict);
+        }
+        let page = observation_page_in(&mut tx, before - 1).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(page)
+    }
+
     /// A read transaction supplies one consistent observer projection. No clock,
     /// recovery, credentials or HTTP are touched by snapshot polling.
     pub async fn player_snapshot(&self) -> Result<PlayerStoreSnapshot, Error> {
@@ -414,19 +507,7 @@ impl Generation2Store {
                 });
             }
         }
-        // Allowlisted public kinds and payload fields: private or future events
-        // cannot become visible just because their visibility was misclassified.
-        let timeline=sqlx::query("SELECT e.sequence,t.number,e.kind,e.payload,e.subject_agent_id FROM simulation_events e JOIN simulation_turns t ON t.id=e.turn_id WHERE e.visibility='Place' AND (e.kind IN ('UtterancePublished','ThemeIntroduced','AgentJoined','AgentLeft') OR (e.kind='SilenceRecorded' AND t.outcome='silent')) ORDER BY e.sequence DESC LIMIT 1000").fetch_all(&mut *tx).await.map_err(storage)?.into_iter().rev().map(|r| {
-            let kind: String = r.get("kind");
-            let quiet = kind == "SilenceRecorded";
-            let p: serde_json::Value = decode(r.get("payload"))?;
-            let (text, speaker, speaker_id) = if quiet {
-                ("場は静かだった。".into(), None, None)
-            } else {
-                (p["text"].as_str().ok_or(Error::Storage)?.into(), p["speaker"].as_str().map(str::to_owned), r.get("subject_agent_id"))
-            };
-            Ok(PublishedEvent { sequence:r.get("sequence"), turn_number:r.get("number"), kind, speaker_id, text, speaker })
-        }).collect::<Result<Vec<_>,Error>>()?;
+        let observation_page = observation_page_in(&mut tx, i64::MAX).await?;
         let generation_timeouts = sqlx::query_as::<_, (String, u16)>(
             "SELECT connection_id,seconds FROM resource_generation_timeouts",
         )
@@ -491,13 +572,15 @@ impl Generation2Store {
             targets: management.targets,
             pending: management.pending,
             themes: management.themes,
+            themes_omitted: management.themes_omitted,
             residents,
             memberships,
             resident_preparation,
             setup_residents,
             observation_settlement_execution_id,
             model_preparation,
-            timeline,
+            timeline: observation_page.events,
+            timeline_has_older: observation_page.has_older,
             legacy_data_present: self.legacy_data_present(),
         })
     }
