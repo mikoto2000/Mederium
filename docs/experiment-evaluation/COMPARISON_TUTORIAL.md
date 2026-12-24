@@ -1,6 +1,6 @@
 # 初めての2条件比較と体験評価
 
-[Issue #243](https://github.com/mikoto2000/Mederium/issues/243) の「日常ラウンジ」と「マイクラ肝試し」を題材に、通常版の独立 Fresh 比較と結果の採点をたどります。接続設定なしで合成評価を試したら、[合成の比較結果を読む](#4-合成の比較結果を読む)へ進むと、公開ファイルの読取からレポート確認まで練習できます。
+[Issue #243](https://github.com/mikoto2000/Mederium/issues/243) の「日常ラウンジ」と「マイクラ肝試し」を題材に、通常版の独立 Fresh 比較と結果の採点をたどります。接続設定なしで合成評価を試したら、[合成の比較結果を読む](#5-合成の比較結果を読む)へ進むと、公開ファイルの読取からレポート確認まで練習できます。
 
 #243 の実比較、人間校正、707e を含む実環境確認は未実施です。実際の定義の利用・保存、送信、公開範囲、試行の開始は別途承認が必要です。
 
@@ -49,35 +49,91 @@ $LASTEXITCODE
 
 WORLD・PLACE・SOUL はそれぞれ「名前」と「本文」を入力します。世界・場・住人3人が登録済みなら **現在の定義を転記** で比較フォームにコピーし、必要な欄を編集できます。WORLD と PLACE を同時に変えるため、結果は両条件の探索的な体験差として扱います。[初回比較準備案](EXPERIENCE_COMPARISON_PLAN.md)
 
+[開始前の校正手順](#243-の開始前に校正を記録する)に沿って、校正方法と採用規則の版、固定合成票での校正結果を記録します。
+
 1. **比較条件を確認** を開き、**実効の WORLD・PLACE・SOUL**、差分、実行順、モデル・接続・契約の版、用途別推論設定、ローカル概算、送信内容、公開収集範囲と保存先を確認します。100正常ターンの場合は最大834要求/試行、合計1,668要求です。トークン枠と製品期限は実効の文脈上限・タイムアウト等から計算された画面値を使います。[比較の資源上限](LOCAL_EVALUATION.md#比較の資源上限)
 2. 費用上限は **0（自己管理・非課金の場合）** を確認します。金額入力欄はありません。費用が算定不可、接続・モデルの条件が不足、または送信・収集の内容が許諾と合わない場合は確認に戻ります。運用上の停止時刻までの枠が取れない場合は、開始前に両条件の目標を同じ数へ短縮します。変更後は **比較条件を確認** を開き直します。
 3. 開始の承認を得たら **この自己管理接続と転送先で課金されないことを確認しました** を選び、**この条件で比較評価を開始** を押します。**比較試行** で A1/B1 の状態と正常ターン数を確認します。A1 の正常完了と結果の確定を確認してから B1 が始まります。
 4. 終える必要がある場合は **比較評価を停止** を押します。後続試行は未開始に留まります。期限・電源イベント・上限・異常、Unknown、使用量報告の欠測、精算・公開保存・DB 解放を確認できない場合も後続へ進みません。未解決の比較が残る場合は原本を保全し、状態を確認します。再起動での自動継続と同じ実行 ID の自動再送はありません。
 
-## 4. 合成の比較結果を読む
+## 4. #243 の実比較結果を読んで採点する
 
-実際の比較では、終了後に画面の **保存先** に出る `comparison-result.json` の親フォルダー、または未確定時に表示される集合フォルダーを `$comparison` に設定します。その親の直下に、集合フォルダーと試行フォルダーが並びます。集合の `comparison-started.json` と確定済みの `comparison-result.json`、実施した試行の `selected-started.json`、`selected-result.json`、`public-events.jsonl` を一組で扱います。公開物にも定義本文が入るため、共有前に許諾を確認します。[公開成果物の構成](LOCAL_EVALUATION.md#v3-公開結果)
+承認済みの実比較を終えたあとに、この節を使います。画面の **保存先** に出る `comparison-result.json` の親フォルダー、または未確定時に表示される集合フォルダーを `$realComparisonDir` に設定します。その親の直下に、集合フォルダーと試行フォルダーが並びます。集合の `comparison-started.json` と確定済みの `comparison-result.json`、実施した試行の `selected-started.json`、`selected-result.json`、`public-events.jsonl` を一組で扱います。公開物にも定義本文が入るため、共有前に許諾を確認します。[公開成果物の構成](LOCAL_EVALUATION.md#v3-公開結果)
+
+リポジトリ直下の PowerShell で実行します。例のパスは承認済みの集合フォルダーに差し替えます。
+
+```powershell
+$realComparisonDir = 'C:\path\to\local-evaluation\comparison-id'
+$readerJson = python -B -m scripts.evaluation.comparison_result $realComparisonDir
+$readerExit = $LASTEXITCODE
+if ($readerExit -ne 0) {
+    $readerJson
+    throw "比較結果 reader の終了コード $readerExit"
+}
+$read = $readerJson | ConvertFrom-Json
+$read.manifest.result | Format-List state, resolved
+$read.manifest.result.trials | Format-Table condition, repetition, state, normalTurns, maxTurns
+$read.public | ForEach-Object {
+    $trialReport = $_.report
+    "試行 $($trialReport.condition)$($trialReport.repetition)"
+    $trialReport.result.completion | Format-List state, normal, missing, databaseReleased
+    $trialReport.result.usage | Format-List requests, knownTokens, unknown, unconfirmedReportedUsage, settled
+}
+```
+
+`completed` と `resolved` が揃い、A1・B1 が目標正常数に達したこと、欠測0、DB 解放済み、Unknown と未確認使用量が0、精算済みを確認します。終了コード0はファイルの照合成功です。停止・異常・未確定の見分け方は[次節](#5-合成の比較結果を読む)の状態説明を参照してください。
+
+採点では、許諾された公開物に合わせて自分で作成した JSON を使います。[評価器の JSON 契約](EXPERIENCE_EVALUATOR.md#json-v1-契約)
+
+- **request.json** に集合の `comparisonId` と `planSha256`、`material: "generated"`、承認の参照 `approvalRef`、計画と同じ `publicScope`、全試行の ID と許諾された評価窓、開始前に採用した規則の ID と版を記入します。
+- **settings.json** に実効定義の出典版、設定節 ID、行範囲、対応する定義本文の SHA-256 を記入します。
+- **ballot.json** に設定索引ファイルの SHA-256、試行・規則・窓、判定、短い根拠、公開イベント ID と設定節 ID を記入します。
+
+次のパスはすべて例です。承認済みの入力に差し替え、出力は比較の評価保存ルート（集合フォルダーの親）の外にある、ローカル固定ドライブ上の既存親フォルダー内に新しい名前で指定します。
+
+```powershell
+$realRequestPath = 'C:\path\to\approved-inputs\request.json'
+$realSettingsPath = 'C:\path\to\approved-inputs\settings.json'
+$realBallotPath = 'C:\path\to\approved-inputs\ballot.json'
+$realReportDir = 'C:\path\to\separate-existing-parent\first-comparison-report'
+python -B -m scripts.evaluation.experience $realComparisonDir --request $realRequestPath --settings $realSettingsPath --ballot $realBallotPath --output $realReportDir
+if ($LASTEXITCODE -ne 0) { throw '体験評価器が入力または出力先を受理しませんでした' }
+$realReport = Get-Content -Raw -Encoding utf8 (Join-Path $realReportDir 'report.json') | ConvertFrom-Json
+$realReport | Format-List state, resolved, comparisonEligible
+Get-Content -Encoding utf8 (Join-Path $realReportDir 'report.md')
+```
+
+集計の読み方と根拠のたどり方は[合成レポートの例](#6-合成素材を採点してレポートを読む)で確認できます。
+
+## 5. 合成の比較結果を読む
 
 練習ではリポジトリ直下の PowerShell で以下を実行します。例のパスを、固定ローカルドライブ上の書き込める既存フォルダーに差し替えます。`$scratch` はまだ存在しない子フォルダーで、生成器が `source` に集合と兄弟試行、`source` と並ぶ位置に採点用の JSON を作ります。生成器は確定済みの架空の公開ファイルを組み立てます。
 
 ```powershell
 $parent = (Get-Item -LiteralPath 'C:\path\to\existing-folder').FullName
 $scratch = Join-Path $parent ('comparison-practice-' + [guid]::NewGuid().ToString('N'))
-$comparison = python -B -m scripts.tests.experience_evaluation_material $scratch
+$syntheticComparisonDir = python -B -m scripts.tests.experience_evaluation_material $scratch
 if ($LASTEXITCODE -ne 0) { throw '合成素材の作成に失敗しました' }
 ```
 
 集合フォルダーを reader に渡します。次の正常例は A1・B1 ともに12正常ターンです。
 
 ```powershell
-$readerJson = python -B -m scripts.evaluation.comparison_result $comparison
+$readerJson = python -B -m scripts.evaluation.comparison_result $syntheticComparisonDir
 $readerExit = $LASTEXITCODE
-$readerJson
-if ($readerExit -ne 0) { throw "比較結果 reader の終了コード $readerExit" }
+if ($readerExit -ne 0) {
+    $readerJson
+    throw "比較結果 reader の終了コード $readerExit"
+}
 $read = $readerJson | ConvertFrom-Json
-$read.manifest.result | Select-Object state, resolved
-$read.manifest.result.trials | Select-Object condition, repetition, state, normalTurns, maxTurns
-$read.public | ForEach-Object { $_.report.result | Select-Object completion, usage }
+$read.manifest.result | Format-List state, resolved
+$read.manifest.result.trials | Format-Table condition, repetition, state, normalTurns, maxTurns
+$read.public | ForEach-Object {
+    $trialReport = $_.report
+    "試行 $($trialReport.condition)$($trialReport.repetition)"
+    $trialReport.result.completion | Format-List state, normal, missing, databaseReleased
+    $trialReport.result.usage | Format-List requests, knownTokens, unknown, unconfirmedReportedUsage, settled
+}
 ```
 
 - **正常完了** は `manifest.result.state` が `completed`、`resolved` が `true`、全試行が目標数に到達し `completion.missing` が0、`databaseReleased` が `true` の状態です。`usage.unknown` と `unconfirmedReportedUsage` が0、`settled` が `true` であることも確認します。
@@ -86,9 +142,9 @@ $read.public | ForEach-Object { $_.report.result | Select-Object completion, usa
 
 異常系を練習する場合は毎回新しい `$scratch` を割り当て、生成コマンドに `--case stop`、`--case unknown`、`--case storage`、`--case pending` のいずれかを加えます。最後のケースは終了コード3を確認する例です。合成の詳細は[固定合成素材の仕様](EXPERIENCE_EVALUATION_FIXTURES.md)を参照してください。
 
-## 5. 評価器の入力を用意してレポートを読む
+## 6. 合成素材を採点してレポートを読む
 
-正規の比較を採点する場合は、許諾範囲内の確定済み公開物に合わせて下表を用意します。練習では前節の**正常例**の生成済み入力をそのまま使います。[評価器の JSON 契約](EXPERIENCE_EVALUATOR.md#json-v1-契約)
+前節の**正常例**で生成した入力をそのまま使い、下表の値を確認します。[評価器の JSON 契約](EXPERIENCE_EVALUATOR.md#json-v1-契約)
 
 | ファイル | 照合する値 |
 | --- | --- |
@@ -99,7 +155,7 @@ $read.public | ForEach-Object { $_.report.result | Select-Object completion, usa
 `$scratch/report` は既存の比較素材ディレクトリ `source` の外にある新規出力先です。正常例には、評定の一部を意図的に変えた校正用の合成票もあります。
 
 ```powershell
-python -B -m scripts.evaluation.experience $comparison --request "$scratch/request.json" --settings "$scratch/settings.json" --ballot "$scratch/ballot.json" --calibration-ballot "$scratch/calibration.json" --output "$scratch/report"
+python -B -m scripts.evaluation.experience $syntheticComparisonDir --request "$scratch/request.json" --settings "$scratch/settings.json" --ballot "$scratch/ballot.json" --calibration-ballot "$scratch/calibration.json" --output "$scratch/report"
 if ($LASTEXITCODE -ne 0) { throw '体験評価器が入力または出力先を受理しませんでした' }
 $report = Get-Content -Raw -Encoding utf8 "$scratch/report/report.json" | ConvertFrom-Json
 $report.comparisonEligible
@@ -115,7 +171,7 @@ Get-Content -Encoding utf8 "$scratch/report/report.md"
 $a1 = $report.trials | Where-Object { $_.condition -eq 'A' -and $_.repetition -eq 1 }
 $row = $a1.rules.'place-fit'.rows | Where-Object { $_.id -eq 'return' }
 $row | ConvertTo-Json -Depth 6
-$eventsPath = Join-Path (Split-Path -Parent $comparison) ($a1.trialId + '/public-events.jsonl')
+$eventsPath = Join-Path (Split-Path -Parent $syntheticComparisonDir) ($a1.trialId + '/public-events.jsonl')
 Get-Content -LiteralPath $eventsPath -Encoding utf8 |
     ForEach-Object { $_ | ConvertFrom-Json } |
     Where-Object { $_.eventId -in $row.evidence.eventId }
@@ -125,4 +181,8 @@ $settings.sections | Where-Object { $_.id -in $row.settings.id }
 
 票がない場合は意味判定が未評価になり、明示沈黙率は request の機械規則だけで算出できます。前節の停止・Unknown・保存異常・開始のみの合成変種は request だけを `--request` に渡し、新規 `--output` を指定します。出力が作成された場合も `comparisonEligible` は `false` です。
 
-合成の `calibration.json` は票の採否対象・ラベル・根拠の一致と相違を読む練習用です。人間校正では、承認した同じ材料と窓・規則で別の票を取り、照合結果を記録します。#243 で採る校正方法と実施結果は今後の作業です。[レポートと校正の契約](EXPERIENCE_EVALUATOR.md#出力と校正)
+### #243 の開始前に校正を記録する
+
+1. 採用する規則の ID・版、対象例と窓、評定者と校正方法を決めます。本人1名が固定合成の期待票と照合する方法、または2名が独立に評定する方法を選び、実施した範囲を記録します。
+2. この節の正常な固定合成素材と設定索引を使い、期待票を見る前に対象を評定します。2名の場合は同じ素材・窓・規則で別々に票を作ります。元票を保存し、1名の場合は固定期待票、2名の場合は独立したもう一方の票と、機会の採否・ラベル・根拠を照合します。ID が異なる機会は根拠を見て対応を記録します。
+3. 開始前の記録に、対象素材・版、規則の ID・版、評価窓、評定者数と方法、一致・不一致の件数と代表例、裁定、未評価や残った判断のばらつき、採用した基準を残します。固定の `calibration.json` による CLI の照合は機械処理の練習です。#243 の人間校正と実比較は未実施です。[レポートと校正の契約](EXPERIENCE_EVALUATOR.md#出力と校正)
