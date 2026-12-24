@@ -688,7 +688,13 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 .await?;
             #[cfg(all(windows, any(feature = "app-shell", test)))]
             if let Some(budget) = self.selected_budget {
-                Box::pin(budget.authorize(self.store, draft.payload().purpose())).await?;
+                Box::pin(budget.authorize(
+                    self.store,
+                    reserved.execution_id(),
+                    draft.payload().purpose(),
+                    utc,
+                ))
+                .await?;
             }
             let transport = self
                 .transport(draft, flight, draft.payload().endpoint(), limits)
@@ -714,6 +720,13 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 .record_send_intent(reserved, clock, utc)
                 .await?;
             let ledger = self.store.resources();
+            #[cfg(all(windows, any(feature = "app-shell", test)))]
+            if self.selected_budget.is_some() {
+                let claim = ledger
+                    .claim_evaluation_dispatch(reserved, clock, utc, self.store, draft)
+                    .await?;
+                return Ok((transport, claim, order, timeout));
+            }
             let claim = if draft.turn_retry_id().is_some() {
                 ledger
                     .claim_dispatch_checked(
@@ -773,12 +786,31 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         };
         let started = std::time::Instant::now();
         let cancel_at_wire = cancel.clone();
+        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        let selected = self.selected_budget;
+        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        let checked_start = selected.is_some() || draft.turn_retry_id().is_some();
+        #[cfg(not(all(windows, any(feature = "app-shell", test))))]
+        let checked_start = draft.turn_retry_id().is_some();
         let start_allowed = || {
-            draft.turn_retry_id().is_none()
+            !checked_start
                 || (draft.signal().is_current()
                     && flight.is_current()
                     && !*cancel_at_wire.borrow()
                     && cancel_at_wire.has_changed().is_ok())
+        };
+        let acquire_start_guard = async {
+            #[cfg(all(windows, any(feature = "app-shell", test)))]
+            if let Some(budget) = selected {
+                return budget.origin_dispatch_guard().await.map(Some).map_err(
+                    |error| match error {
+                        Error::BudgetInsufficient => TransportFailure::TotalTimeout,
+                        Error::TurnInterrupted => TransportFailure::Cancelled,
+                        _ => TransportFailure::DispatchInvalidated,
+                    },
+                );
+            }
+            Ok(None::<sqlx::Transaction<'static, sqlx::Sqlite>>)
         };
         let response = self
             .wait_http(
@@ -790,6 +822,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                         &permit,
                         &observer,
                         &start_allowed,
+                        acquire_start_guard,
                     ),
                 ),
                 clock,
@@ -813,15 +846,26 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 let fixed = self
                     .finish_resource_attempt(draft, reserved.execution_id())
                     .await;
-                let quarantine =
-                    if let Some(issue) = ResourceConnectionIssue::for_transport(error.kind) {
-                        self.store
-                            .resources()
-                            .quarantine_generation(reserved, issue)
-                            .await
-                    } else {
-                        Ok(())
-                    };
+                // A selected claim with durable no-send proof is fenced by
+                // the evaluation ledger to its own continuation. Every other
+                // transport failure still uses the product quarantine.
+                #[cfg(all(windows, any(feature = "app-shell", test)))]
+                let evaluation_unsent = facts.is_ok()
+                    && self.selected_budget.is_some()
+                    && crate::local_evaluation::selected::accounting::can_retry_unsent(&error);
+                #[cfg(not(all(windows, any(feature = "app-shell", test))))]
+                let evaluation_unsent = false;
+                let issue = (!evaluation_unsent)
+                    .then(|| ResourceConnectionIssue::for_transport(error.kind))
+                    .flatten();
+                let quarantine = if let Some(issue) = issue {
+                    self.store
+                        .resources()
+                        .quarantine_generation(reserved, issue)
+                        .await
+                } else {
+                    Ok(())
+                };
                 facts?;
                 fixed?;
                 quarantine?;
@@ -1097,6 +1141,14 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             return Err(ResourceGatewayFailure::Invalidated);
         }
         diagnosed?;
+        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        if self.selected_budget.is_some() {
+            crate::local_evaluation::selected::accounting::require_receipt(
+                self.store,
+                claim.execution_id(),
+            )
+            .await?;
+        }
         validated.map_err(ResourceGatewayFailure::Result)
     }
     pub async fn execute_stamina<F: DispatchPermit>(
@@ -1194,6 +1246,14 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             return Err(ResourceGatewayFailure::Invalidated);
         }
         diagnosed?;
+        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        if self.selected_budget.is_some() {
+            crate::local_evaluation::selected::accounting::require_receipt(
+                self.store,
+                claim.execution_id(),
+            )
+            .await?;
+        }
         parsed.result.map_err(ResourceGatewayFailure::Result)?;
         if view.state != ResidentAssessmentState::Assessed {
             return Err(ResourceGatewayFailure::Result(

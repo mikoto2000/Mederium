@@ -42,6 +42,7 @@ pub(crate) struct TurnDraftSource {
     pub static_fingerprint: String,
     pub scope: ObservationScope,
     pub retry: bool,
+    pub evaluation_retry: bool,
 }
 
 struct Source {
@@ -547,6 +548,7 @@ impl NativeResourceDraft {
                     &turn.static_fingerprint,
                     None,
                     self.turn_retry_id(),
+                    turn.evaluation_retry,
                 )
                 .await?;
         }
@@ -592,6 +594,7 @@ impl NativeResourceDraft {
                         self.payload.purpose(),
                     )),
                     self.turn_retry_id(),
+                    turn.evaluation_retry,
                 )
                 .await?;
         }
@@ -945,6 +948,37 @@ impl NativeResourceDraft {
         };
         if let DraftOwner::Turn(TurnDraftSource { retry, .. }) = &mut self.kind {
             *retry = true;
+        }
+        Ok(self)
+    }
+
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    pub(crate) fn retry_evaluation_turn_generation(
+        mut self,
+        correction: Option<crate::resource_payload::DecisionCorrection>,
+    ) -> Result<Self, Error> {
+        if !matches!(
+            self.kind,
+            DraftOwner::Turn(
+                TurnDraftSource { retry: false, .. }
+                    | TurnDraftSource {
+                        evaluation_retry: true,
+                        ..
+                    }
+            )
+        ) {
+            return Err(Error::GateClosed);
+        }
+        self = match correction {
+            Some(correction) => self.correct_decision(correction)?,
+            None => {
+                self.generation = uuid::Uuid::new_v4().to_string();
+                self
+            }
+        };
+        if let DraftOwner::Turn(source) = &mut self.kind {
+            source.evaluation_retry = true;
+            source.retry = true;
         }
         Ok(self)
     }
@@ -1354,13 +1388,7 @@ impl NativeResourceDraft {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(storage)?;
-        let request = PreparedResourceRequest::postpaid(
-            self.generation_id(),
-            self.agent_id(),
-            None,
-            TokenPurpose::MemoryTraits,
-            self.identity.clone(),
-        )?;
+        let request = self.postpaid_memory_traits_request()?;
         let mut reserved = ledger
             .reserve_turn_in(
                 &mut tx,
@@ -1374,6 +1402,108 @@ impl NativeResourceDraft {
         let reserved = reserved.pop().ok_or(Error::InvariantViolation)?;
         tx.commit().await.map_err(storage)?;
         Ok(reserved)
+    }
+
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    pub(crate) async fn reserve_evaluation_preparation_retry(
+        &self,
+        store: &Generation2Store,
+        clock: &crate::resource_ledger::ResourceClockSession,
+        utc: i64,
+        retry: &crate::local_evaluation::selected::intake::RetryLink<'_>,
+    ) -> Result<crate::resource_ledger::ReservedResourceRequest, Error> {
+        use crate::local_evaluation::selected::{accounting, intake};
+        let purpose = self.payload.purpose();
+        if !matches!(
+            self.kind,
+            DraftOwner::Stamina | DraftOwner::MemoryTraits { .. }
+        ) || !self.postpaid_context_fits()?
+        {
+            return Err(Error::GateClosed);
+        }
+        let ledger = store.resources();
+        let mut tx = ledger
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        self.validate_source_in(store, &mut tx).await?;
+        let reason = accounting::retryable_attempt_in(&mut tx, retry.previous)
+            .await?
+            .ok_or(Error::AccountingReviewRequired)?;
+        let prior: Option<(String, i64, i64)> = sqlx::query_as(
+            "SELECT p.identity,w.revision,COALESCE(
+                (SELECT a.ordinal FROM selected_evaluation_retries a WHERE a.execution_id=p.id),0)
+             FROM resource_executions original
+             JOIN resource_executions p ON p.id=?2 AND p.agent_id=original.agent_id
+                 AND p.purpose=original.purpose AND p.period_id=original.period_id
+                 AND p.configuration_revision=original.configuration_revision
+             JOIN world_token_settings w ON w.world_id=original.world_id
+                 AND w.current_period=original.period_id AND w.revision=original.configuration_revision
+             JOIN resource_residents r ON r.agent_id=original.agent_id AND r.world_id=w.world_id
+             WHERE original.id=?1 AND original.agent_id=?3 AND original.world_id=?4
+                 AND original.purpose=?5 AND original.turn_id IS NULL AND p.turn_id IS NULL
+                 AND p.id=(SELECT id FROM resource_executions
+                            WHERE agent_id=?3 AND purpose=?5 ORDER BY rowid DESC LIMIT 1)
+                 AND p.id=COALESCE((SELECT a.execution_id FROM selected_evaluation_retries a
+                                    WHERE a.root_execution_id=original.id ORDER BY a.ordinal DESC LIMIT 1),original.id)
+                 AND (
+                    (?5='Stamina' AND r.state='Pending' AND EXISTS(
+                        SELECT 1 FROM stamina_attempts a JOIN stamina_completions c USING(execution_id)
+                        WHERE a.execution_id=p.id AND c.successful=0 AND r.revision=a.resident_revision+1))
+                    OR
+                    (?5='MemoryTraits' AND r.state='Assessed' AND
+                        NOT EXISTS(SELECT 1 FROM resident_memory_traits m
+                                   WHERE m.agent_id=r.agent_id AND m.origin='Assessed'))
+                 )",
+        )
+        .bind(retry.root).bind(retry.previous).bind(self.agent_id()).bind(self.world_id())
+        .bind(purpose.value()).fetch_optional(&mut *tx).await.map_err(storage)?;
+        let Some((identity, world_revision, previous_ordinal)) = prior else {
+            return Err(Error::GateClosed);
+        };
+        let previous: NativeRequestFacts =
+            serde_json::from_str(&identity).map_err(|_| Error::Storage)?;
+        if &previous != self.identity.facts() || previous_ordinal + 1 != i64::from(retry.ordinal) {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        let reserved = if matches!(self.kind, DraftOwner::Stamina) {
+            ledger
+                .reserve_evaluation_stamina_in(
+                    &mut tx,
+                    self.postpaid_stamina_preparation(world_revision)?,
+                    clock,
+                    utc,
+                )
+                .await?
+        } else {
+            let request = self.postpaid_memory_traits_request()?;
+            ledger
+                .reserve_turn_in(
+                    &mut tx,
+                    self.world_id(),
+                    world_revision,
+                    vec![request],
+                    clock,
+                    utc,
+                )
+                .await?
+                .pop()
+                .ok_or(Error::InvariantViolation)?
+        };
+        intake::link_retry_in(&mut tx, reserved.execution_id(), retry, &reason).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(reserved)
+    }
+
+    fn postpaid_memory_traits_request(&self) -> Result<PreparedResourceRequest, Error> {
+        PreparedResourceRequest::postpaid(
+            self.generation_id(),
+            self.agent_id(),
+            None,
+            TokenPurpose::MemoryTraits,
+            self.identity.clone(),
+        )
     }
 
     pub(crate) async fn apply_memory_traits(

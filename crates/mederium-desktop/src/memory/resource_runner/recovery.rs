@@ -93,20 +93,25 @@ impl<N: MemoryNetwork, F: DispatchPermit> MemoryBackend for RecoveryBackend<'_, 
         &mut self,
         job: &MemoryJob,
         request: &Request,
-    ) -> Result<String, MemoryWorkError> {
-        self.refresh().await?;
-        let draft = self
-            .active
-            .prepare_summary_draft(self.store, &job.id, &request.execution_id)
-            .await
-            .map_err(preparation)?;
-        self.refresh().await?;
-        let attempt = self
-            .active
-            .reserve_summary(self.store, draft, self.network.clock(), self.reading()?)
-            .await
-            .map_err(preparation)?;
-        self.network.generate(&attempt).await
+        lease: MemoryAttempt,
+    ) -> (MemoryAttempt, Result<String, MemoryWorkError>) {
+        let result = async {
+            self.refresh().await?;
+            let draft = self
+                .active
+                .prepare_summary_draft(self.store, &job.id, &request.execution_id)
+                .await
+                .map_err(preparation)?;
+            self.refresh().await?;
+            let attempt = self
+                .active
+                .reserve_summary(self.store, draft, self.network.clock(), self.reading()?)
+                .await
+                .map_err(preparation)?;
+            self.network.generate(&attempt).await
+        }
+        .await;
+        (lease, result)
     }
     async fn begin_attempt(
         &mut self,

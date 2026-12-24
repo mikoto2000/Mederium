@@ -13,11 +13,15 @@ const MAX_EVENTS: i64 = 4096;
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const HEADER_LIMIT: u64 = 128 * 1024;
 
-pub(super) fn publish_checked(
+pub(in crate::local_evaluation::selected) fn publish_checked(
     store: &TrialStorage,
     stem: &str,
     value: &Value,
 ) -> Result<String, Error> {
+    let limit = document_limit(stem, value);
+    if serde_json::to_vec(value).map_err(storage)?.len() as u64 >= limit {
+        return Err(Error::Storage);
+    }
     store.publish(stem, value).map_err(storage)?;
     verify_publication(store, stem, value)
 }
@@ -27,12 +31,24 @@ pub(super) fn verify_publication(
     stem: &str,
     value: &Value,
 ) -> Result<String, Error> {
-    let read = TrialStorage::read_document(&store.directory, &format!("{stem}.json"), HEADER_LIMIT)
-        .map_err(storage)?;
+    let read = TrialStorage::read_document(
+        &store.directory,
+        &format!("{stem}.json"),
+        document_limit(stem, value),
+    )
+    .map_err(storage)?;
     if read != *value {
         return Err(Error::InvariantViolation);
     }
     value_digest(&read)
+}
+
+fn document_limit(stem: &str, value: &Value) -> u64 {
+    if stem == "selected-result" && value["formatVersion"] == 4 {
+        2 * 1024 * 1024
+    } else {
+        HEADER_LIMIT
+    }
 }
 
 pub(super) async fn write_events(
@@ -42,24 +58,17 @@ pub(super) async fn write_events(
     observed: usize,
 ) -> Result<(Value, Value), Error> {
     let mut tx = store.resources().pool.begin().await.map_err(storage)?;
-    let rows: Vec<(String, i64, String)> = sqlx::query_as(
-        "SELECT id,number,outcome FROM simulation_turns WHERE outcome IN ('spoken','silent')
-         ORDER BY number LIMIT 101",
-    )
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(storage)?;
-    if rows.len() != observed || rows.len() > 100 {
+    let rows = super::turn_boundary::read_in(&mut tx).await?;
+    if rows.len() != observed {
         return Err(Error::InvariantViolation);
     }
     let mut by_id = BTreeMap::new();
     let mut turns = Vec::with_capacity(rows.len());
-    for (index, (id, number, outcome)) in rows.into_iter().enumerate() {
-        if number != (index + 1) as i64 || !uuid(&id) {
-            return Err(Error::InvariantViolation);
-        }
-        turns.push(json!({"turnId": id, "number": number, "outcome": outcome}));
-        by_id.insert(id, (number, outcome, 0));
+    for (index, receipt) in rows.into_iter().enumerate() {
+        let number = (index + 1) as i64;
+        turns
+            .push(json!({"turnId": receipt.turn_id, "number": number, "outcome": receipt.outcome}));
+        by_id.insert(receipt.turn_id, (number, receipt.outcome, 0));
     }
     let boundary: i64 =
         sqlx::query_scalar("SELECT COALESCE(max(sequence),0) FROM simulation_events")
@@ -166,32 +175,41 @@ pub(super) async fn write_events(
     }
     tx.commit().await.map_err(storage)?;
     let expected = format!("{:x}", digest.finalize());
-    let path = stage.publish().map_err(storage)?;
-    let actual = TrialStorage::read_published(&path, MAX_BYTES, |file| {
-        let mut hash = Sha256::new();
-        let mut buffer = [0; 8192];
-        let mut total = 0;
-        loop {
-            let length = file.read(&mut buffer)?;
-            if length == 0 {
-                break;
+    stage.publish().map_err(storage)?;
+    let metadata = json!({
+        "count": count, "bytes": bytes, "sha256": expected, "sequenceBoundary": boundary,
+        "firstSequence": first, "lastSequence": first.map(|_| after),
+    });
+    verify_public_events(files, &metadata)?;
+    Ok((json!(turns), metadata))
+}
+
+pub(super) fn verify_public_events(files: &TrialStorage, metadata: &Value) -> Result<(), Error> {
+    let actual = TrialStorage::read_published(
+        &files.directory.join("public-events.jsonl"),
+        MAX_BYTES,
+        |file| {
+            let mut hash = Sha256::new();
+            let mut buffer = [0; 8192];
+            let mut total = 0;
+            loop {
+                let length = file.read(&mut buffer)?;
+                if length == 0 {
+                    break;
+                }
+                total += length as u64;
+                hash.update(&buffer[..length]);
             }
-            total += length as u64;
-            hash.update(&buffer[..length]);
-        }
-        Ok((total, format!("{:x}", hash.finalize())))
-    })
+            Ok((total, format!("{:x}", hash.finalize())))
+        },
+    )
     .map_err(storage)?;
-    if actual != (bytes, expected.clone()) {
+    if metadata["bytes"].as_u64() != Some(actual.0)
+        || metadata["sha256"].as_str() != Some(&actual.1)
+    {
         return Err(Error::InvariantViolation);
     }
-    Ok((
-        json!(turns),
-        json!({
-            "count": count, "bytes": bytes, "sha256": expected, "sequenceBoundary": boundary,
-            "firstSequence": first, "lastSequence": first.map(|_| after),
-        }),
-    ))
+    Ok(())
 }
 
 fn uuid(value: &str) -> bool {

@@ -1,4 +1,5 @@
 //! Freeze the applied definition and the selected connection configuration.
+use super::{initial_deadline::InitialDeadline, TrialLimits};
 use crate::{
     catalog::{AgentDto, ConnectionDto, PlaceDto, ProfileDto, WorldDto},
     generation2::Generation2Store,
@@ -10,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{Sqlite, Transaction};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
@@ -39,7 +40,7 @@ pub(super) struct Frozen {
     pub plan: Value,
     pub confirmation: String,
     pub problem: Option<&'static str>,
-    pub requests: u32,
+    pub limits: TrialLimits,
     pub duration: Duration,
 }
 
@@ -82,26 +83,13 @@ pub(super) fn value_digest(value: &Value) -> Result<String, Error> {
     Ok(format!("{:x}", Sha256::digest(raw)))
 }
 
-pub(in crate::local_evaluation) fn limits(
-    turns: u16,
-    per_request: u32,
-) -> Result<(u32, u64), Error> {
-    if !(1..=100).contains(&turns) || per_request == 0 {
-        return Err(Error::InvalidInput);
-    }
-    // Assessment, decision correction and memory share one admission cap.
-    let requests = u32::from(turns) * 4 + 8;
-    Ok((requests, u64::from(requests) * u64::from(per_request)))
-}
-
 pub(crate) struct RequestBudget {
-    requests: u32,
-    per_request: u32,
-    used: AtomicU32,
-    deadline: Instant,
+    pub(super) limits: TrialLimits,
+    pub(super) window: InitialDeadline,
     stop: Option<watch::Receiver<bool>>,
     origin: Option<RequestOrigin>,
-    comparison: Option<[(u32, AtomicU32); 3]>,
+    #[cfg(test)]
+    mock_retry_clock: bool,
     pub(crate) denied: std::sync::atomic::AtomicBool,
 }
 
@@ -111,21 +99,14 @@ enum RequestOrigin {
 }
 
 impl RequestBudget {
-    pub(in crate::local_evaluation) fn new(
-        requests: u32,
-        tokens: u64,
-        per_request: u32,
-        duration: Duration,
-    ) -> Self {
-        let allowed = tokens.checked_div(u64::from(per_request)).unwrap_or(0);
+    pub(super) fn new(limits: TrialLimits, window: InitialDeadline) -> Self {
         Self {
-            requests: u64::from(requests).min(allowed) as u32,
-            per_request,
-            used: AtomicU32::new(0),
-            deadline: Instant::now() + duration,
+            limits,
+            window,
             stop: None,
             origin: None,
-            comparison: None,
+            #[cfg(test)]
+            mock_retry_clock: false,
             denied: false.into(),
         }
     }
@@ -147,7 +128,6 @@ impl RequestBudget {
         origin: Arc<Generation2Store>,
         model: &FrozenModel,
         stop: watch::Receiver<bool>,
-        limits: [u32; 3],
     ) -> Self {
         self.origin = Some(RequestOrigin::Comparison(
             origin,
@@ -155,82 +135,158 @@ impl RequestBudget {
             model.confirmation.clone(),
         ));
         self.stop = Some(stop);
-        self.comparison = Some(limits.map(|limit| (limit, AtomicU32::new(0))));
         self
     }
 
     pub(crate) async fn authorize(
         &self,
         isolated: &Generation2Store,
+        id: &str,
         purpose: crate::resource_ledger::TokenPurpose,
+        utc_ms: i64,
     ) -> Result<(), Error> {
+        self.revalidate().await?;
+        let mut tx = isolated
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
         let overran: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM resource_effective_usage WHERE total>?)",
         )
-        .bind(i64::from(self.per_request))
-        .fetch_one(&isolated.resources().pool)
+        .bind(i64::from(self.limits.context))
+        .fetch_one(&mut *tx)
         .await
         .map_err(storage)?;
         if overran {
             self.denied.store(true, Ordering::Release);
             return Err(Error::BudgetInsufficient);
         }
-        match &self.origin {
-            Some(RequestOrigin::Selected(store, selection, expected)) => {
-                let current = Frozen::read(store, selection).await?;
-                if current.problem.is_some() || current.confirmation != *expected {
-                    return Err(Error::Conflict);
-                }
-            }
-            Some(RequestOrigin::Comparison(store, profile_id, expected)) => {
-                let current = FrozenModel::read(store, profile_id).await?;
-                if current.problem.is_some()
-                    || !current.local_count
-                    || current.confirmation != *expected
-                {
-                    return Err(Error::Conflict);
-                }
-            }
-            None => {}
+        super::accounting::require_earlier_claims_resolved_in(&mut tx).await?;
+        super::accounting::require_transport_chain_in(&mut tx, id).await?;
+        self.check_active()?;
+        let written = super::intake::write(&mut tx, id, purpose, utc_ms, self.limits).await;
+        if written == Err(Error::BudgetInsufficient) {
+            self.denied.store(true, Ordering::Release);
         }
-        if self.comparison.is_some() && unreported_responses(isolated).await? != 0 {
-            return Err(Error::AccountingReviewRequired);
+        written?;
+        self.check_active()?;
+        tx.commit().await.map_err(storage)
+    }
+
+    pub(crate) async fn revalidate(&self) -> Result<(), Error> {
+        self.check_active()?;
+        let mut tx = self
+            .origin_store()?
+            .resources()
+            .pool
+            .begin()
+            .await
+            .map_err(storage)?;
+        self.validate_origin_in(&mut tx).await?;
+        tx.commit().await.map_err(storage)?;
+        self.check_active()
+    }
+
+    /// Serialize the last origin read with ordinary SQLite configuration writes
+    /// until the first wire poll. The isolated trial holds its own ledger.
+    pub(crate) async fn origin_dispatch_guard(
+        &self,
+    ) -> Result<Transaction<'static, Sqlite>, Error> {
+        self.check_active()?;
+        let mut tx = self
+            .origin_store()?
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        self.validate_origin_in(&mut tx).await?;
+        self.check_active()?;
+        Ok(tx)
+    }
+
+    fn origin_store(&self) -> Result<&Generation2Store, Error> {
+        match self.origin.as_ref().ok_or(Error::GateClosed)? {
+            RequestOrigin::Selected(store, ..) | RequestOrigin::Comparison(store, ..) => Ok(store),
         }
-        use crate::resource_ledger::TokenPurpose::*;
-        let group = match purpose {
-            Stamina | MemoryTraits => 0,
-            Decision | Utterance => 1,
-            Summary => 2,
-            ConnectionTest => return Err(Error::SendingDisabled),
+    }
+
+    async fn validate_origin_in(&self, tx: &mut Transaction<'_, Sqlite>) -> Result<(), Error> {
+        let valid = match self.origin.as_ref().ok_or(Error::GateClosed)? {
+            RequestOrigin::Selected(_, selection, expected) => {
+                let current = Frozen::read_in(tx, selection).await?;
+                current.problem.is_none() && current.confirmation == *expected
+            }
+            RequestOrigin::Comparison(_, profile_id, expected) => {
+                let current = FrozenModel::read_in(tx, profile_id).await?;
+                current.problem.is_none()
+                    && current.local_count
+                    && current.confirmation == *expected
+            }
         };
-        self.reserve_group(group)
+        if valid {
+            Ok(())
+        } else {
+            Err(Error::Conflict)
+        }
+    }
+
+    pub(crate) async fn wait_before_retry(
+        &self,
+        confirmed: tokio::time::Instant,
+        seconds: i64,
+        cancel: &watch::Receiver<bool>,
+    ) -> Result<i64, Error> {
+        self.check_active()?;
+        let mut cancel = cancel.clone();
+        let mut stop = self.stop.clone().ok_or(Error::GateClosed)?;
+        if *cancel.borrow() || cancel.has_changed().is_err() {
+            return Err(Error::TurnInterrupted);
+        }
+        let wait = Duration::from_secs(u64::try_from(seconds).map_err(|_| Error::InvalidInput)?);
+        let remaining = wait.saturating_sub(confirmed.elapsed());
+        if self.remaining()? <= remaining {
+            self.denied.store(true, Ordering::Release);
+            return Err(Error::BudgetInsufficient);
+        }
+
+        #[cfg(test)]
+        if self.mock_retry_clock {
+            return Ok(seconds * 1000);
+        }
+        let wake = confirmed + wait;
+        while tokio::time::Instant::now() < wake {
+            tokio::select! {
+                biased;
+                _ = stop.changed() => return Err(Error::TurnInterrupted),
+                _ = cancel.changed() => return Err(Error::TurnInterrupted),
+                _ = tokio::time::sleep_until(wake) => {}
+            }
+        }
+        self.check_active()?;
+        if *cancel.borrow() || cancel.has_changed().is_err() {
+            return Err(Error::TurnInterrupted);
+        }
+        i64::try_from(confirmed.elapsed().as_millis()).map_err(|_| Error::Overflow)
     }
 
     #[cfg(test)]
-    pub(in crate::local_evaluation) fn reserve(&self) -> Result<(), Error> {
-        self.reserve_group(0)
+    pub(super) fn with_mock_retry_clock(mut self, mock: bool) -> Self {
+        self.mock_retry_clock = mock;
+        self
     }
 
-    fn reserve_group(&self, group: usize) -> Result<(), Error> {
-        // Hold the stop channel read guard through the reservation, so a
-        // completed Stop cannot be followed by a newly admitted request.
-        let stop = self.stop.as_ref().map(watch::Receiver::borrow);
-        if stop.as_ref().is_some_and(|requested| **requested) {
+    fn check_active(&self) -> Result<(), Error> {
+        if self
+            .stop
+            .as_ref()
+            .is_none_or(|stop| *stop.borrow() || stop.has_changed().is_err())
+        {
             return Err(Error::TurnInterrupted);
         }
-        let (limit, counter) = self
-            .comparison
-            .as_ref()
-            .map(|groups| (groups[group].0, &groups[group].1))
-            .unwrap_or((self.requests, &self.used));
-        if Instant::now() >= self.deadline
-            || self.denied.load(Ordering::Acquire)
-            || counter
-                .try_update(Ordering::AcqRel, Ordering::Acquire, |used| {
-                    (used < limit).then(|| used + 1)
-                })
-                .is_err()
-        {
+        if self.expired() || self.denied.load(Ordering::Acquire) {
             self.denied.store(true, Ordering::Release);
             return Err(Error::BudgetInsufficient);
         }
@@ -242,59 +298,29 @@ impl RequestBudget {
             .as_ref()
             .map(|stop| crate::transport::DispatchWindow {
                 stop: stop.clone(),
-                deadline: self.deadline,
+                deadline: self.window.deadline,
             })
     }
 
-    pub(super) fn used(&self) -> u32 {
-        self.comparison.as_ref().map_or_else(
-            || self.used.load(Ordering::Acquire),
-            |groups| {
-                groups
-                    .iter()
-                    .map(|(_, counter)| counter.load(Ordering::Acquire))
-                    .sum()
-            },
-        )
-    }
-
     pub(crate) fn remaining(&self) -> Result<Duration, Error> {
-        self.deadline
+        self.window
+            .deadline
             .checked_duration_since(Instant::now())
             .filter(|time| !time.is_zero())
             .ok_or(Error::BudgetInsufficient)
     }
 
-    pub(super) fn deadline(&self) -> Instant {
-        self.deadline
-    }
-
     pub(super) fn expired(&self) -> bool {
-        Instant::now() >= self.deadline
+        Instant::now() >= self.window.deadline
     }
 
     pub(super) fn ceiling(&self) -> i64 {
-        i64::from(self.per_request)
+        i64::from(self.limits.context)
     }
 
     pub(super) fn allowance(&self) -> u64 {
-        u64::from(self.requests) * u64::from(self.per_request)
+        self.limits.tokens()
     }
-}
-
-pub(super) async fn unreported_responses(store: &Generation2Store) -> Result<i64, Error> {
-    // Ordinary accounting may charge an estimate. Handoff still needs provider
-    // evidence of the total, or both reported components of it.
-    sqlx::query_scalar(
-        "SELECT count(*) FROM resource_communication_facts c
-         LEFT JOIN resource_usage_facts u ON u.execution_id=c.execution_id
-         WHERE c.status='Response' AND json_type(u.evidence,'$.reported.total') IS NOT 'integer'
-         AND (json_type(u.evidence,'$.reported.input') IS NOT 'integer'
-           OR json_type(u.evidence,'$.reported.output') IS NOT 'integer')",
-    )
-    .fetch_one(&store.resources().pool)
-    .await
-    .map_err(storage)
 }
 
 async fn definition<T: serde::de::DeserializeOwned>(
@@ -316,6 +342,16 @@ impl Frozen {
         store: &Generation2Store,
         selection: &Selection,
     ) -> Result<Self, Error> {
+        let mut tx = store.resources().pool.begin().await.map_err(storage)?;
+        let frozen = Self::read_in(&mut tx, selection).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(frozen)
+    }
+
+    async fn read_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        selection: &Selection,
+    ) -> Result<Self, Error> {
         for id in [
             &selection.world_id,
             &selection.place_id,
@@ -328,21 +364,20 @@ impl Frozen {
                 return Err(Error::InvalidInput);
             }
         }
-        let mut tx = store.resources().pool.begin().await.map_err(storage)?;
         let world: WorldDto = definition(
-            &mut tx,
+            tx,
             "SELECT data FROM worlds WHERE id=?",
             &selection.world_id,
         )
         .await?;
         let place: PlaceDto = definition(
-            &mut tx,
+            tx,
             "SELECT data FROM places WHERE id=?",
             &selection.place_id,
         )
         .await?;
         let resident: AgentDto = definition(
-            &mut tx,
+            tx,
             "SELECT data FROM agents WHERE id=?",
             &selection.resident_id,
         )
@@ -350,16 +385,13 @@ impl Frozen {
         if place.world_id != world.id || resident.world_id != world.id {
             return Err(Error::InvalidInput);
         }
-        let model = FrozenModel::read_in(&mut tx, &selection.profile_id).await?;
-        tx.commit().await.map_err(storage)?;
-        let (requests, tokens) = limits(selection.max_turns, model.profile.context_limit)?;
-        // Allow an interval even before the first tick, one timeout for every
-        // permitted request (including assessments), and two minutes of local work.
-        let duration = Duration::from_secs(
-            u64::from(selection.max_turns) * u64::from(world.interval_seconds)
-                + u64::from(requests) * u64::from(model.generation_timeout)
-                + 120,
-        );
+        let model = FrozenModel::read_in(tx, &selection.profile_id).await?;
+        let limits = TrialLimits::single(selection.max_turns, model.profile.context_limit)?;
+        let duration = Duration::from_secs(limits.seconds(
+            selection.max_turns,
+            world.interval_seconds,
+            model.generation_timeout,
+        ));
         let plan = json!({
             "definitions": {
                 "world": {"id": world.id, "revision": world.revision, "name": world.name, "markdown": world.markdown},
@@ -367,7 +399,8 @@ impl Frozen {
                 "resident": {"id": resident.id, "revision": resident.revision, "name": resident.name, "markdown": resident.markdown},
             },
             "model": model.plan,
-            "maxTurns": selection.max_turns, "requestLimit": requests, "tokenLimit": tokens,
+            "maxTurns": selection.max_turns, "requestLimit": limits.requests(), "tokenLimit": limits.tokens(),
+            "retryPolicy": limits.policy(),
             "turnIntervalSeconds": world.interval_seconds, "deadlineSeconds": duration.as_secs(),
             "costCeiling": {"currency": null, "amountMicros": if model.problem.is_none() { Some(0u32) } else { None }},
         });
@@ -386,11 +419,11 @@ impl Frozen {
                 place,
                 residents: vec![resident],
                 model,
-                tokens,
+                tokens: limits.tokens(),
             },
             plan,
             confirmation,
-            requests,
+            limits,
             duration,
         })
     }
@@ -576,4 +609,47 @@ impl FrozenModel {
         tx.commit().await.map_err(storage)?;
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[tokio::test(start_paused = true)]
+async fn retry_waits_are_cancellable_and_cannot_reach_the_deadline() {
+    let (send_stop, stop) = watch::channel(false);
+    let (_send_cancel, cancel) = watch::channel(false);
+    let mut budget = RequestBudget::new(
+        TrialLimits::single(1, 4096).unwrap(),
+        InitialDeadline::now(Duration::from_secs(200)).unwrap(),
+    );
+    budget.stop = Some(stop);
+    for seconds in super::intake::RETRY_DELAYS {
+        let elapsed = budget
+            .wait_before_retry(tokio::time::Instant::now(), seconds, &cancel)
+            .await
+            .unwrap();
+        assert_eq!(elapsed, seconds * 1000);
+    }
+    let started = tokio::time::Instant::now();
+    let waiting = budget.wait_before_retry(started, 10, &cancel);
+    tokio::pin!(waiting);
+    tokio::select! {
+        biased;
+        result = &mut waiting => panic!("retry should still be waiting: {result:?}"),
+        _ = tokio::time::advance(Duration::from_secs(9)) => {}
+    }
+    send_stop.send(true).unwrap();
+    tokio::time::advance(Duration::from_secs(1)).await;
+    assert_eq!(waiting.await, Err(Error::TurnInterrupted));
+
+    let (_keep, stop) = watch::channel(false);
+    let mut finite = RequestBudget::new(
+        TrialLimits::single(1, 4096).unwrap(),
+        InitialDeadline::now(Duration::from_secs(10)).unwrap(),
+    );
+    finite.stop = Some(stop);
+    assert_eq!(
+        finite
+            .wait_before_retry(tokio::time::Instant::now(), 10, &cancel)
+            .await,
+        Err(Error::BudgetInsufficient)
+    );
 }

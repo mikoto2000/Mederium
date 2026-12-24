@@ -1,5 +1,7 @@
 use super::*;
 use crate::catalog::{AgentDto, PlaceDto, WorldDto};
+#[cfg(test)]
+use accounting::handoff_settled;
 use plan::FrozenModel;
 use serde::Deserialize;
 use std::{
@@ -9,7 +11,7 @@ use std::{
 };
 
 #[path = "multi_result.rs"]
-mod result;
+pub(super) mod result;
 
 fn storage(_: impl std::error::Error) -> Error {
     Error::Storage
@@ -162,6 +164,7 @@ impl Comparison {
             },
             "measurementMethod": if model.local_count { Some("LocalApproximation") } else { None },
             "order": order, "costCeiling": if problem.is_none() { Some(0) } else { None },
+            "retryPolicy": limits.per_trial.policy(),
             "perTrial": {
                 "preparationRequests": limits.preparation, "turnRequests": limits.turns,
                 "memoryRequests": limits.memory, "requests": limits.requests(),
@@ -258,6 +261,8 @@ fn comparison_problem(model: &FrozenModel) -> Option<&'static str> {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ComparisonRun {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stop_reason: Option<&'static str>,
     comparison_id: String,
     pub(super) state: &'static str,
     directory: String,
@@ -384,6 +389,7 @@ impl SelectedEvaluation {
         }
         Ok(Some(ComparisonRun {
             comparison_id: id.into(),
+            stop_reason: None,
             state: "unconfirmed",
             directory: directory.display().to_string(),
             result_path: None,
@@ -465,13 +471,16 @@ impl SelectedEvaluation {
             .collect();
         let view = ComparisonRun {
             comparison_id: id.clone(),
+            stop_reason: None,
             state: "running",
             directory: files.directory.display().to_string(),
             result_path: None,
             trials,
         };
+        let window = InitialDeadline::now(Duration::from_secs(comparison.limits.total_seconds()))
+            .map_err(|_| "EvaluationUnavailable")?;
         let header = json!({
-            "kind": "selectedFreshComparison", "formatVersion": 1, "comparisonId": id,
+            "kind": "selectedFreshComparison", "formatVersion": 4, "comparisonId": id, "window": window,
             "producer": {
                 "name": "mederium-native", "version": env!("CARGO_PKG_VERSION"),
                 "os": std::env::consts::OS, "architecture": std::env::consts::ARCH,
@@ -484,6 +493,9 @@ impl SelectedEvaluation {
         });
         let manifest_sha = result::publish_checked(&files, "comparison-started", &header)
             .map_err(|_| "EvaluationStorageUnavailable")?;
+        window
+            .publish(&files, &id, &manifest_sha)
+            .map_err(|_| "EvaluationStorageUnavailable")?;
         let stamp = owner
             .mark_comparison(
                 &json!({"formatVersion": 1, "comparisonId": id, "manifestSha256": manifest_sha}),
@@ -493,6 +505,7 @@ impl SelectedEvaluation {
         lifecycle.current = Some(ActiveRun {
             view: SelectedRun {
                 trial_id: id,
+                stop_reason: None,
                 state: "running",
                 max_turns: comparison.selection.max_turns,
                 turns: vec![],
@@ -505,9 +518,9 @@ impl SelectedEvaluation {
         });
         let service = self.clone();
         tokio::spawn(async move {
-            Box::pin(
-                service.run_comparison(source, files, owner, stamp, comparison, header, requested),
-            )
+            Box::pin(service.run_comparison(
+                source, files, owner, stamp, comparison, window, header, requested,
+            ))
             .await;
         });
         Ok(view)
@@ -520,12 +533,13 @@ impl SelectedEvaluation {
         owner: Arc<super::super::storage::RootStorage>,
         stamp: super::super::storage::OpenComparison,
         comparison: Comparison,
+        window: InitialDeadline,
         mut header: Value,
         stop: watch::Receiver<bool>,
     ) {
-        let deadline = Instant::now() + Duration::from_secs(comparison.limits.total_seconds());
         let mut finish = "completed";
         let mut resolved = true;
+        let mut terminal_reason = None;
         let mut previous_deadline = None;
         for slot in 0..comparison.limits.trials as usize {
             let current = FrozenModel::read(&source, &comparison.model.profile.id).await;
@@ -536,10 +550,22 @@ impl SelectedEvaluation {
                 finish = "interrupted";
                 break;
             }
-            let trial_deadline =
-                (Instant::now() + Duration::from_secs(comparison.limits.seconds)).min(deadline);
+            let duration = Duration::from_secs(comparison.limits.seconds);
+            #[cfg(test)]
+            let duration = self.duration_override.unwrap_or(duration).min(duration);
+            let trial_window = match window.child(Instant::now(), duration) {
+                Ok(window) => window,
+                Err(Error::BudgetInsufficient) => {
+                    finish = "budget";
+                    break;
+                }
+                Err(_) => {
+                    finish = "interrupted";
+                    break;
+                }
+            };
             let (frozen, keys) = comparison.frozen_trial(slot);
-            let mut handoff_deadline = trial_deadline;
+            let trial_deadline = trial_window.deadline;
             let scope = {
                 // Stop and power notifications share this lock with child DB creation.
                 let mut lifecycle = self.lifecycle.lock().unwrap();
@@ -561,7 +587,7 @@ impl SelectedEvaluation {
                 let comparison_id = &comparison_run.comparison_id;
                 let trial = &mut comparison_run.trials[slot];
                 let child_header = json!({
-                    "kind": "selectedFreshEvaluation","formatVersion": 3, "comparisonId": comparison_id,
+                    "kind": "selectedFreshComparisonTrial","formatVersion": 4, "comparisonId": comparison_id, "window": trial_window,
                     "trialId": trial.trial_id, "condition": trial.condition, "repetition": trial.repetition,
                     "planSha256": header["planSha256"], "worldId": frozen.world.id, "placeId": frozen.place.id,
                     "residentKeys": keys,
@@ -574,33 +600,19 @@ impl SelectedEvaluation {
                 )
                 .and_then(|_| owner.trial(&trial.trial_id).map_err(storage))
                 .and_then(|child| {
-                    result::publish_checked(&child, "selected-started", &child_header)?;
+                    let started_sha =
+                        result::publish_checked(&child, "selected-started", &child_header)?;
+                    trial_window.publish(&child, &trial.trial_id, &started_sha)?;
                     let db = child.allocate_database().map_err(storage)?;
                     Ok((child, db, child_header))
                 })
             };
             let outcome = match scope {
                 Ok((child, db, child_header)) => {
-                    let duration = trial_deadline.saturating_duration_since(Instant::now());
+                    let budget = RequestBudget::new(comparison.limits.per_trial, trial_window)
+                        .bind_comparison(source.clone(), &comparison.model, stop.clone());
                     #[cfg(test)]
-                    let duration = self.duration_override.unwrap_or(duration).min(duration);
-                    let budget = RequestBudget::new(
-                        comparison.limits.requests(),
-                        frozen.tokens,
-                        comparison.limits.context,
-                        duration,
-                    )
-                    .bind_comparison(
-                        source.clone(),
-                        &comparison.model,
-                        stop.clone(),
-                        [
-                            comparison.limits.preparation,
-                            comparison.limits.turns,
-                            comparison.limits.memory,
-                        ],
-                    );
-                    handoff_deadline = budget.deadline();
+                    let budget = budget.with_mock_retry_clock(self.fixture_ports);
                     Box::pin(self.run_comparison_trial(
                         child,
                         db,
@@ -613,18 +625,17 @@ impl SelectedEvaluation {
                     ))
                     .await
                 }
-                Err(_) => ("storageFailed", 0, None, false),
+                Err(_) => ("storageFailed", 0, None, false, None),
             };
             let mut lifecycle = self.lifecycle.lock().unwrap();
             let run = lifecycle.current.as_mut().unwrap();
             let trial = &mut run.comparison.as_mut().unwrap().trials[slot];
-            (
-                trial.state,
-                trial.normal_turns,
-                trial.result_sha256,
-                resolved,
-            ) = outcome;
-            let expired = Instant::now() >= handoff_deadline;
+            let (state, normal, digest, settled, reason) = outcome;
+            trial.state = state;
+            trial.normal_turns = normal;
+            trial.result_sha256 = digest;
+            resolved = settled;
+            let expired = Instant::now() >= trial_deadline;
             if trial.state != "completed" || *stop.borrow() || !resolved || expired {
                 finish = match (trial.state, *stop.borrow(), run.interrupted) {
                     ("completed" | "stopped", true, true) => "interrupted",
@@ -632,9 +643,12 @@ impl SelectedEvaluation {
                     ("completed", false, _) if expired => "budget",
                     (state, _, _) => state,
                 };
+                if finish == state && finish != "completed" {
+                    terminal_reason = reason;
+                }
                 break;
             }
-            previous_deadline = Some(handoff_deadline);
+            previous_deadline = Some(trial_deadline);
         }
         let mut lifecycle = self.lifecycle.lock().unwrap();
         let run = lifecycle.current.as_mut().unwrap();
@@ -666,6 +680,7 @@ impl SelectedEvaluation {
             );
         }
         view.state = finish;
+        view.stop_reason = terminal_reason;
         run.view.state = finish;
         drop(files);
         drop(owner);
@@ -682,11 +697,24 @@ impl SelectedEvaluation {
         target: u16,
         keys: &BTreeMap<String, String>,
         stop: watch::Receiver<bool>,
-    ) -> (&'static str, usize, Option<String>, bool) {
+    ) -> (
+        &'static str,
+        usize,
+        Option<String>,
+        bool,
+        Option<&'static str>,
+    ) {
         let Ok(store) = db.open().await else {
-            return ("storageFailed", 0, None, false);
+            return ("storageFailed", 0, None, false, None);
         };
         let store = Arc::new(store);
+        if intake::record_window(&store, &header, budget.window)
+            .await
+            .is_err()
+        {
+            store.resources().close().await;
+            return ("storageFailed", 0, None, false, None);
+        }
         #[cfg(test)]
         let _held_database = match &self.comparison_probe {
             Some(probe) => probe.before_run(&store, &child.directory).await,
@@ -695,9 +723,7 @@ impl SelectedEvaluation {
         let mut turns = vec![];
         let state =
             Box::pin(self.cycle(&store, &frozen, &budget, target, stop, &mut turns, true)).await;
-        let usage = settled_usage(&store, &budget).await;
-        let settled = handoff_settled(&store).await;
-        let unreported = plan::unreported_responses(&store).await;
+        let report = evidence::report(&store, &budget, frozen.residents.len()).await;
         let events = result::write_events(&store, &child, keys, turns.len()).await;
         #[cfg(test)]
         if let Some(probe) = &self.comparison_probe {
@@ -710,11 +736,36 @@ impl SelectedEvaluation {
                 false
             }
         };
-        let (Ok((known, unknown, overran)), Ok(settled), Ok(unreported), Ok((turn_rows, events))) =
-            (usage, settled, unreported, events)
+        let (
+            Ok((
+                accounting::Usage {
+                    requests,
+                    known,
+                    unknown,
+                    overran,
+                    settled,
+                    unreported,
+                },
+                retry_evidence,
+                normal_boundary,
+            )),
+            Ok((turn_rows, events)),
+        ) = (report, events)
         else {
-            return ("storageFailed", turns.len(), None, false);
+            return ("storageFailed", turns.len(), None, false, None);
         };
+        if !turn_rows
+            .as_array()
+            .zip(normal_boundary.as_array())
+            .is_some_and(|(turns, normal)| {
+                turns.len() == normal.len()
+                    && turns.iter().zip(normal).all(|(turn, receipt)| {
+                        turn["turnId"] == receipt["turnId"] && turn["number"] == receipt["number"]
+                    })
+            })
+        {
+            return ("storageFailed", turns.len(), None, false, None);
+        }
         let resolved = released && settled && unknown == 0 && unreported == 0;
         let state = if !resolved && state != "stopped" {
             "interrupted"
@@ -725,12 +776,15 @@ impl SelectedEvaluation {
         {
             "budget"
         } else {
-            state
+            evidence::completion_state(state, &retry_evidence)
         };
+        let reason = evidence::stop_reason(state, unknown, &retry_evidence);
         header["result"] = json!({
             "turns": turn_rows, "events": events,
+            "segment": evidence::segment(), "retryEvidence": retry_evidence, "normalBoundary": normal_boundary,
+            "stopReason": reason,
             "completion": {"state": state, "normal": turns.len(), "missing": usize::from(target) - turns.len(), "databaseReleased": released},
-            "usage": {"requests": budget.used(), "knownTokens": known, "unknown": unknown,
+            "usage": {"requests": requests, "knownTokens": known, "unknown": unknown,
                 "unconfirmedReportedUsage": unreported, "settled": settled},
         });
         let publication = child.publish("selected-result", &header).map_err(storage);
@@ -739,14 +793,18 @@ impl SelectedEvaluation {
             probe.pause(tests::HandoffPhase::Published).await;
         }
         let verified = publication
-            .and_then(|_| result::verify_publication(&child, "selected-result", &header));
+            .and_then(|_| result::verify_publication(&child, "selected-result", &header))
+            .and_then(|hash| {
+                result::verify_public_events(&child, &header["result"]["events"])?;
+                Ok(hash)
+            });
         #[cfg(test)]
         if let Some(probe) = &self.comparison_probe {
             probe.pause(tests::HandoffPhase::Verified).await;
         }
         match verified {
-            Ok(hash) => (state, turns.len(), Some(hash), resolved),
-            Err(_) => ("storageFailed", turns.len(), None, false),
+            Ok(hash) => (state, turns.len(), Some(hash), resolved, Some(reason)),
+            Err(_) => ("storageFailed", turns.len(), None, false, None),
         }
     }
 }
@@ -760,31 +818,14 @@ fn database_path_fits(root: &Path, id: &str) -> bool {
         <= 259
 }
 
-async fn handoff_settled(store: &Generation2Store) -> Result<bool, Error> {
-    sqlx::query_scalar(
-        "SELECT NOT EXISTS (
-            SELECT 1 FROM resource_executions e
-            LEFT JOIN resource_communication_facts c ON c.execution_id=e.id
-            LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
-            LEFT JOIN resource_result_facts f ON f.execution_id=e.id
-            WHERE NOT EXISTS (SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id)
-            AND (c.status IS NOT 'Response' OR u.total IS NULL OR f.status IS NULL OR EXISTS (
-                SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS (
-                    SELECT 1 FROM resource_account_versions v WHERE v.execution_id=a.execution_id
-                    AND v.account=a.account AND v.usage_revision=u.revision))))",
-    ).fetch_one(&store.resources().pool).await.map_err(storage)
-}
-
-const RESIDENTS: u32 = 3;
 const MEMORY_REQUESTS: u32 = 128;
-const LOCAL_SECONDS: u64 = 120;
 
 struct ComparisonLimits {
     preparation: u32,
     turns: u32,
     memory: u32,
     trials: u32,
-    context: u32,
+    per_trial: TrialLimits,
     seconds: u64,
 }
 
@@ -806,27 +847,23 @@ impl ComparisonLimits {
         {
             return Err(Error::InvalidInput);
         }
-        let mut limits = Self {
-            preparation: 2 * RESIDENTS,
-            turns: u32::from(turns) * (2 * RESIDENTS + 1),
-            memory: memory_requests,
+        let per_trial = TrialLimits::comparison(turns, context, memory_requests)?;
+        Ok(Self {
+            preparation: 24,
+            turns: u32::from(turns) * 16,
+            memory: memory_requests * 4,
             trials: 2 * u32::from(repetitions),
-            context,
-            seconds: 0,
-        };
-        // The validated maxima bound every product well below u64::MAX.
-        limits.seconds = u64::from(turns) * u64::from(interval)
-            + u64::from(limits.requests()) * u64::from(timeout)
-            + LOCAL_SECONDS;
-        Ok(limits)
+            per_trial,
+            seconds: per_trial.seconds(turns, interval, timeout),
+        })
     }
 
     fn requests(&self) -> u32 {
-        self.preparation + self.turns + self.memory
+        self.per_trial.requests()
     }
 
     fn tokens(&self) -> u64 {
-        u64::from(self.requests()) * u64::from(self.context)
+        self.per_trial.tokens()
     }
 
     fn total_tokens(&self) -> u64 {

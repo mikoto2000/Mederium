@@ -7,7 +7,16 @@ pub(super) async fn is_capacity_retry_in(
     tx: &mut Transaction<'_, Sqlite>,
     execution: &str,
 ) -> Result<bool, Error> {
-    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_capacity_retries WHERE execution_id=?)")
+    sqlx::query_scalar(
+        "WITH RECURSIVE lineage(id,step,generation,depth) AS (
+            SELECT execution_id,step_id,job_generation,0 FROM memory_attempts WHERE execution_id=?
+            UNION ALL
+            SELECT p.execution_id,p.step_id,p.job_generation,l.depth+1
+            FROM lineage l JOIN memory_attempts a ON a.execution_id=l.id
+            JOIN memory_attempts p ON p.execution_id=a.replaces_execution_id
+            WHERE p.step_id=l.step AND p.job_generation=l.generation AND l.depth<3
+         ) SELECT EXISTS(SELECT 1 FROM lineage l JOIN memory_capacity_retries c ON c.execution_id=l.id)",
+    )
         .bind(execution)
         .fetch_one(&mut **tx)
         .await
@@ -244,6 +253,30 @@ impl SqliteStore {
         replaces: Option<&str>,
         workflow: Option<&super::resource_recovery::MemoryWorkflowPermit<'_>>,
     ) -> Result<MemoryAttempt, Error> {
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let result = self
+            .start_memory_attempt_in(
+                &mut tx, command, step_id, expected, execution, replaces, workflow,
+            )
+            .await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(result)
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn start_memory_attempt_in(
+        &self,
+        tx: &mut Transaction<'_, Sqlite>,
+        command: &str,
+        step_id: &str,
+        expected: i64,
+        execution: &str,
+        replaces: Option<&str>,
+        workflow: Option<&super::resource_recovery::MemoryWorkflowPermit<'_>>,
+    ) -> Result<MemoryAttempt, Error> {
         if command.is_empty()
             || execution.is_empty()
             || command.len() > 128
@@ -253,25 +286,19 @@ impl SqliteStore {
         }
         let fingerprint = serde_json::to_string(&(step_id, expected, execution, replaces))
             .map_err(|_| Error::InvalidInput)?;
-        let mut tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(storage)?;
-        let step = step_in(&mut tx, step_id).await?;
-        let job = snapshot::job_in(&mut tx, &step.job_id).await?;
+        let step = step_in(tx, step_id).await?;
+        let job = snapshot::job_in(tx, &step.job_id).await?;
         let prior: Option<String> = sqlx::query_scalar(
             "SELECT fingerprint FROM memory_attempt_commands WHERE command_id=?",
         )
         .bind(command)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(storage)?;
         if let Some(prior) = prior {
             if prior != fingerprint {
                 return Err(Error::Conflict);
             }
-            tx.commit().await.map_err(storage)?;
             return Ok(MemoryAttempt {
                 job_id: job.id,
                 step_id: step.id,
@@ -283,15 +310,15 @@ impl SqliteStore {
             });
         }
         match workflow {
-            Some(permit) => permit.validate_in(&mut tx, &job).await?,
-            None => resource::guard_in(&mut tx, &job).await?,
+            Some(permit) => permit.validate_in(tx, &job).await?,
+            None => resource::guard_in(tx, &job).await?,
         };
-        context_current(&mut tx, &job).await?;
-        frontier::validate_step_in(&mut tx, &job, &step).await?;
+        context_current(tx, &job).await?;
+        frontier::validate_step_in(tx, &job, &step).await?;
         let row: (String, i64) =
             sqlx::query_as("SELECT status,started_steps FROM memory_jobs WHERE id=?")
                 .bind(&job.id)
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut **tx)
                 .await
                 .map_err(storage)?;
         if matches!(row.0.as_str(), "Committed" | "Superseded")
@@ -304,7 +331,7 @@ impl SqliteStore {
         let selected: Option<String> =
             sqlx::query_scalar("SELECT selected_execution_id FROM memory_steps WHERE id=?")
                 .bind(step_id)
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut **tx)
                 .await
                 .map_err(storage)?;
         match (replaces, selected) {
@@ -316,7 +343,7 @@ impl SqliteStore {
                 let state: String =
                     sqlx::query_scalar("SELECT state FROM memory_attempts WHERE execution_id=?")
                         .bind(old)
-                        .fetch_one(&mut *tx)
+                        .fetch_one(&mut **tx)
                         .await
                         .map_err(storage)?;
                 if !matches!(state.as_str(), "ResultMissing" | "Rejected") {
@@ -335,9 +362,9 @@ impl SqliteStore {
         let lineage = if let Some(old) = replaces {
             Some(old.to_owned())
         } else if job.generation > 1 {
-            let started:i64=sqlx::query_scalar("SELECT count(*) FROM memory_attempts WHERE job_generation=? AND step_id IN (SELECT id FROM memory_steps WHERE job_id=?)").bind(job.generation).bind(&job.id).fetch_one(&mut *tx).await.map_err(storage)?;
+            let started:i64=sqlx::query_scalar("SELECT count(*) FROM memory_attempts WHERE job_generation=? AND step_id IN (SELECT id FROM memory_steps WHERE job_id=?)").bind(job.generation).bind(&job.id).fetch_one(&mut **tx).await.map_err(storage)?;
             if started == 0 {
-                sqlx::query_scalar("SELECT a.execution_id FROM memory_attempts a JOIN memory_steps s ON s.id=a.step_id WHERE s.job_id=? AND a.job_generation<? AND s.selected_execution_id=a.execution_id AND a.state IN ('ResultMissing','Rejected') ORDER BY a.job_generation DESC,s.ordinal DESC LIMIT 1").bind(&job.id).bind(job.generation).fetch_optional(&mut *tx).await.map_err(storage)?
+                sqlx::query_scalar("SELECT a.execution_id FROM memory_attempts a JOIN memory_steps s ON s.id=a.step_id WHERE s.job_id=? AND a.job_generation<? AND s.selected_execution_id=a.execution_id AND a.state IN ('ResultMissing','Rejected') ORDER BY a.job_generation DESC,s.ordinal DESC LIMIT 1").bind(&job.id).bind(job.generation).fetch_optional(&mut **tx).await.map_err(storage)?
             } else {
                 None
             }
@@ -348,21 +375,21 @@ impl SqliteStore {
             let failure: Option<String> =
                 sqlx::query_scalar("SELECT failure FROM memory_attempts WHERE execution_id=?")
                     .bind(replaced)
-                    .fetch_one(&mut *tx)
+                    .fetch_one(&mut **tx)
                     .await
                     .map_err(storage)?;
             if failure.as_deref() == Some(MemoryFailure::LongCapacityExceeded.code()) {
                 if job.is_h1() || workflow.is_some() {
                     return Err(Error::GateClosed);
                 }
-                resource::accounted_with_workflow_in(&mut tx, &job, replaced, None).await?;
+                resource::accounted_with_workflow_in(tx, &job, replaced, None).await?;
                 let eligible: bool = sqlx::query_scalar(
                     "SELECT EXISTS(SELECT 1 FROM resource_effective_usage WHERE execution_id=? AND total IS NOT NULL
                      AND (json_extract(evidence, '$.reported.total') IS NOT NULL OR
                           (json_extract(evidence, '$.reported.input') IS NOT NULL
                            AND json_extract(evidence, '$.reported.output') IS NOT NULL)))
                      AND NOT EXISTS(SELECT 1 FROM memory_capacity_retries WHERE job_id=?)",
-                ).bind(replaced).bind(&job.id).fetch_one(&mut *tx).await.map_err(storage)?;
+                ).bind(replaced).bind(&job.id).fetch_one(&mut **tx).await.map_err(storage)?;
                 if !eligible {
                     return Err(Error::GateClosed);
                 }
@@ -374,34 +401,33 @@ impl SqliteStore {
             None
         };
         sqlx::query("INSERT INTO memory_attempts(execution_id,step_id,generation,replaces_execution_id,state,job_generation) VALUES(?,?,?,?,'Prepared',?)")
-            .bind(execution).bind(step_id).bind(next).bind(lineage).bind(job.generation).execute(&mut *tx).await.map_err(storage)?;
+            .bind(execution).bind(step_id).bind(next).bind(lineage).bind(job.generation).execute(&mut **tx).await.map_err(storage)?;
         if let Some(replaced) = capacity_retry {
             sqlx::query("INSERT INTO memory_capacity_retries VALUES(?,?,?)")
                 .bind(&job.id)
                 .bind(replaced)
                 .bind(execution)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await
                 .map_err(storage)?;
         }
         sqlx::query("UPDATE memory_steps SET generation=?,selected_execution_id=?,status='Prepared' WHERE id=? AND generation=?")
-            .bind(next).bind(execution).bind(step_id).bind(expected).execute(&mut *tx).await.map_err(storage)?;
+            .bind(next).bind(execution).bind(step_id).bind(expected).execute(&mut **tx).await.map_err(storage)?;
         sqlx::query(
             "UPDATE memory_jobs SET started_steps=?,status='Running',failure=NULL WHERE id=?",
         )
         .bind(i64::from(limits.started_steps()))
         .bind(&job.id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(storage)?;
         sqlx::query("INSERT INTO memory_attempt_commands VALUES(?,?,?)")
             .bind(command)
             .bind(fingerprint)
             .bind(execution)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(storage)?;
-        tx.commit().await.map_err(storage)?;
         Ok(MemoryAttempt {
             job_id: job.id,
             step_id: step.id,
@@ -417,24 +443,33 @@ impl SqliteStore {
         lease: &MemoryAttempt,
         failure: MemoryFailure,
     ) -> Result<(), Error> {
-        if !lease.fresh && !lease.postprocess {
-            return Err(Error::GateClosed);
-        }
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
+        self.fail_memory_attempt_in(&mut tx, lease, failure).await?;
+        tx.commit().await.map_err(storage)
+    }
+    pub(super) async fn fail_memory_attempt_in(
+        &self,
+        tx: &mut Transaction<'_, Sqlite>,
+        lease: &MemoryAttempt,
+        failure: MemoryFailure,
+    ) -> Result<(), Error> {
+        if !lease.fresh && !lease.postprocess {
+            return Err(Error::GateClosed);
+        }
         let generation: i64 = sqlx::query_scalar("SELECT generation FROM memory_jobs WHERE id=?")
             .bind(&lease.job_id)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(storage)?;
         if generation != lease.job_generation {
             return Err(Error::Conflict);
         }
         let selected:Option<(String,i64)>=sqlx::query_as("SELECT selected_execution_id,generation FROM memory_steps WHERE id=? AND status='Prepared'")
-            .bind(&lease.step_id).fetch_optional(&mut *tx).await.map_err(storage)?;
+            .bind(&lease.step_id).fetch_optional(&mut **tx).await.map_err(storage)?;
         if selected != Some((lease.execution_id.clone(), lease.step_generation)) {
             return Err(Error::Conflict);
         }
@@ -442,7 +477,7 @@ impl SqliteStore {
             "SELECT EXISTS(SELECT 1 FROM memory_candidates WHERE execution_id=?)",
         )
         .bind(&lease.execution_id)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await
         .map_err(storage)?;
         let postprocess_wait = received
@@ -458,7 +493,7 @@ impl SqliteStore {
         // reservation exists, even an unsent terminal ID cannot be reused.
         let unused: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_executions WHERE id=?")
             .bind(&lease.execution_id)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(storage)?;
         let failure = if !received
@@ -485,7 +520,7 @@ impl SqliteStore {
             "ResultMissing"
         };
         sqlx::query("UPDATE memory_attempts SET state=?,failure=? WHERE execution_id=? AND state='Prepared'")
-            .bind(attempt_state).bind(failure.code()).bind(&lease.execution_id).execute(&mut *tx).await.map_err(storage)?;
+            .bind(attempt_state).bind(failure.code()).bind(&lease.execution_id).execute(&mut **tx).await.map_err(storage)?;
         sqlx::query("UPDATE memory_steps SET status=? WHERE id=?")
             .bind(if postprocess_wait || unsent_wait {
                 "Prepared"
@@ -493,12 +528,12 @@ impl SqliteStore {
                 failure.status()
             })
             .bind(&lease.step_id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(storage)?;
         sqlx::query("UPDATE memory_jobs SET status=?,failure=? WHERE id=? AND generation=? AND status NOT IN ('Committed','Superseded')")
-            .bind(failure.status()).bind(failure.code()).bind(&lease.job_id).bind(lease.job_generation).execute(&mut *tx).await.map_err(storage)?;
-        tx.commit().await.map_err(storage)
+            .bind(failure.status()).bind(failure.code()).bind(&lease.job_id).bind(lease.job_generation).execute(&mut **tx).await.map_err(storage)?;
+        Ok(())
     }
     /// Resume only a generation ID which has never had a reservation. A
     /// completed non-generative count can remain evidence for the first send;

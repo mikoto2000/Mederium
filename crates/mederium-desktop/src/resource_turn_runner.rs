@@ -95,12 +95,20 @@ async fn record_decision(
 }
 
 async fn cleanup(store: &Generation2Store, turn: &ActiveTurn) -> Result<(), Error> {
-    let ids: Vec<String> = sqlx::query_scalar(
+    let ids: Vec<String> = if turn.evaluation_retries {
+        sqlx::query_scalar("SELECT id FROM resource_executions WHERE turn_id=? ORDER BY id")
+            .bind(turn.turn_id())
+            .fetch_all(&store.resources().pool)
+            .await
+            .map_err(|_| Error::Storage)?
+    } else {
+        sqlx::query_scalar(
         "SELECT execution_id FROM generation2_turn_executions WHERE turn_id=?1
          UNION ALL SELECT execution_id FROM resource_decision_corrections WHERE turn_id=?1
          UNION ALL SELECT r.execution_id FROM resource_turn_retries r JOIN generation2_turn_executions x
             ON x.execution_id=r.original_execution_id WHERE x.turn_id=?1 ORDER BY execution_id")
-        .bind(turn.turn_id()).fetch_all(&store.resources().pool).await.map_err(|_| Error::Storage)?;
+        .bind(turn.turn_id()).fetch_all(&store.resources().pool).await.map_err(|_| Error::Storage)?
+    };
     for id in ids {
         // A dispatch claim keeps its facts/hold. Only durable proof of no send
         // can release it; cancelling the turn does not supply that proof.
@@ -150,6 +158,137 @@ where
         .await
         .map_err(ResourceGatewayFailure::from)?
         .ok_or_else(|| failure.into())
+}
+
+#[cfg(all(windows, any(feature = "app-shell", test)))]
+fn evaluation_format_failure(error: ResourceGatewayFailure) -> bool {
+    use crate::response_contract::ResultFailure::*;
+    matches!(
+        error,
+        ResourceGatewayFailure::Result(
+            PurposeContract
+                | DecisionContract(_)
+                | Missing
+                | Malformed
+                | Truncated
+                | Empty
+                | OutputTokenLimitReached(_)
+        )
+    )
+}
+
+#[cfg(all(windows, any(feature = "app-shell", test)))]
+fn evaluation_transport_failure(error: ResourceGatewayFailure) -> bool {
+    matches!(error, ResourceGatewayFailure::Transport(kind)
+        if crate::local_evaluation::selected::accounting::possibly_transient_transport(kind))
+}
+
+#[cfg(all(windows, any(feature = "app-shell", test)))]
+enum RetriedTurnResult {
+    Decision(String, mederium_engine::resource_turn::Decision),
+    Utterance(String),
+}
+
+#[cfg(all(windows, any(feature = "app-shell", test)))]
+#[allow(clippy::too_many_arguments)]
+async fn retry_evaluation_turn<R, N, C, F>(
+    store: &Generation2Store,
+    gateway: &ResourceGateway<'_, R, N, C>,
+    turn: &mut ActiveTurn,
+    mut draft: NativeResourceDraft,
+    mut failure: ResourceGatewayFailure,
+    mut confirmed: tokio::time::Instant,
+    flight: &F,
+    clock: &mut ResourceClockSession,
+    cancel: &watch::Receiver<bool>,
+) -> Result<RetriedTurnResult, Abort>
+where
+    R: AddressResolver,
+    N: NetworkSource,
+    C: Fn() -> Result<ClockReading, Error>,
+    F: DispatchPermit,
+{
+    use crate::{
+        local_evaluation::selected::{accounting, intake},
+        resource_ledger::TokenPurpose,
+    };
+    let budget = gateway.selected_budget.ok_or(Error::GateClosed)?;
+    let root = draft.generation_id().to_owned();
+    for (index, seconds) in intake::RETRY_DELAYS.into_iter().enumerate() {
+        if !(evaluation_format_failure(failure) || evaluation_transport_failure(failure))
+            || !accounting::has_retryable_attempt(store, draft.generation_id()).await?
+        {
+            return Err(failure.into());
+        }
+        let elapsed_ms = budget.wait_before_retry(confirmed, seconds, cancel).await?;
+        if !draft.signal().is_current() || !current(flight, cancel) {
+            return Err(Error::GateClosed.into());
+        }
+        budget.revalidate().await?;
+        gateway.refresh(clock).await?;
+        let correction = match failure {
+            ResourceGatewayFailure::Result(failure)
+                if draft.payload().version()
+                    == crate::resource_decision_contract::DECISION_VERSION =>
+            {
+                DecisionCorrection::for_failure(failure)
+            }
+            _ => None,
+        };
+        let Some(attempt) = store
+            .register_evaluation_turn_retry(
+                turn,
+                &root,
+                draft,
+                correction,
+                (index + 1) as u8,
+                seconds * 1000,
+                elapsed_ms,
+                clock,
+                utc(clock)?,
+            )
+            .await?
+        else {
+            return Err(failure.into());
+        };
+        let sent = match attempt.draft.payload().purpose() {
+            TokenPurpose::Decision => gateway
+                .execute_decision(
+                    &attempt.draft,
+                    &attempt.reservation,
+                    flight,
+                    clock,
+                    cancel.clone(),
+                )
+                .await
+                .map(|decision| {
+                    RetriedTurnResult::Decision(
+                        attempt.reservation.execution_id().to_owned(),
+                        decision,
+                    )
+                }),
+            TokenPurpose::Utterance => gateway
+                .execute_utterance(
+                    &attempt.draft,
+                    &attempt.reservation,
+                    flight,
+                    clock,
+                    cancel.clone(),
+                )
+                .await
+                .map(RetriedTurnResult::Utterance),
+            _ => return Err(Error::GateClosed.into()),
+        };
+        match sent {
+            Ok(result) => return Ok(result),
+            Err(next) => {
+                failure = next;
+                draft = attempt.draft;
+                confirmed = tokio::time::Instant::now();
+            }
+        }
+    }
+    Err(failure.into())
 }
 
 pub async fn run_resource_turn<R, N, C, F, D>(
@@ -289,6 +428,8 @@ where
     };
     let advance = async {
         let mut corrections: Vec<(NativeResourceDraft, DecisionCorrection)> = Vec::new();
+        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        let mut evaluation_failures = Vec::new();
         for (agent, draft) in decisions {
             // Energy-skipped residents have no reservation, request or draw.
             let Some(reserved) = turn
@@ -335,6 +476,33 @@ where
                     )
                     .await?;
                 }
+                #[cfg(all(windows, any(feature = "app-shell", test)))]
+                Err(error)
+                    if gateway.selected_budget.is_some() && evaluation_transport_failure(error) =>
+                {
+                    let retried = Box::pin(retry_evaluation_turn(
+                        store,
+                        gateway,
+                        &mut turn,
+                        draft,
+                        error,
+                        tokio::time::Instant::now(),
+                        flight,
+                        clock,
+                        &cancel,
+                    ))
+                    .await?;
+                    let RetriedTurnResult::Decision(execution, decision) = retried else {
+                        return Err(Error::InvariantViolation.into());
+                    };
+                    record_decision(store, &mut turn, &agent, &execution, decision).await?;
+                }
+                #[cfg(all(windows, any(feature = "app-shell", test)))]
+                Err(error)
+                    if gateway.selected_budget.is_some() && evaluation_format_failure(error) =>
+                {
+                    evaluation_failures.push((agent, draft, error, tokio::time::Instant::now()));
+                }
                 Err(ResourceGatewayFailure::Result(failure)) => {
                     let Some(correction) = DecisionCorrection::for_failure(failure) else {
                         return Err(ResourceGatewayFailure::Result(failure).into());
@@ -343,6 +511,17 @@ where
                 }
                 Err(error) => return Err(error.into()),
             }
+        }
+        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        for (agent, draft, error, confirmed) in evaluation_failures {
+            let retried = Box::pin(retry_evaluation_turn(
+                store, gateway, &mut turn, draft, error, confirmed, flight, clock, &cancel,
+            ))
+            .await?;
+            let RetriedTurnResult::Decision(execution, decision) = retried else {
+                return Err(Error::InvariantViolation.into());
+            };
+            record_decision(store, &mut turn, &agent, &execution, decision).await?;
         }
         if !corrections.is_empty() {
             if !signal.is_current() || !current(flight, &cancel) {
@@ -487,6 +666,29 @@ where
                             })
                             .await?;
                     }
+                    text
+                }
+                #[cfg(all(windows, any(feature = "app-shell", test)))]
+                Err(error)
+                    if gateway.selected_budget.is_some()
+                        && (evaluation_format_failure(error)
+                            || evaluation_transport_failure(error)) =>
+                {
+                    let retried = Box::pin(retry_evaluation_turn(
+                        store,
+                        gateway,
+                        &mut turn,
+                        draft,
+                        error,
+                        tokio::time::Instant::now(),
+                        flight,
+                        clock,
+                        &cancel,
+                    ))
+                    .await?;
+                    let RetriedTurnResult::Utterance(text) = retried else {
+                        return Err(Error::InvariantViolation.into());
+                    };
                     text
                 }
                 Err(error) => return Err(error.into()),

@@ -227,6 +227,93 @@ impl From<Error> for ResourceMemoryWaveFailure {
         Self::Native(error)
     }
 }
+#[cfg(all(windows, any(feature = "app-shell", test)))]
+pub(crate) struct EvaluationCapacityRetry {
+    pub root: String,
+    pub previous: String,
+    pub ordinal: u8,
+    pub elapsed_ms: i64,
+}
+
+#[cfg(all(windows, any(feature = "app-shell", test)))]
+impl EvaluationCapacityRetry {
+    async fn link_in(
+        &self,
+        tx: &mut Transaction<'_, Sqlite>,
+        draft: &NativeResourceDraft,
+    ) -> Result<(), Error> {
+        use crate::local_evaluation::selected::{accounting, intake};
+        let previous_identity: Option<String> = sqlx::query_scalar(
+            "SELECT previous.identity
+             FROM memory_capacity_retries c
+             JOIN memory_attempts a ON a.execution_id=c.execution_id
+             JOIN memory_attempts p ON p.execution_id=c.original_execution_id
+                 AND p.step_id=a.step_id AND p.job_generation=a.job_generation
+             JOIN memory_steps s ON s.id=a.step_id AND s.job_id=c.job_id
+                 AND s.selected_execution_id=a.execution_id
+             JOIN resource_executions new_exec ON new_exec.id=a.execution_id
+             JOIN resource_executions previous ON previous.id=p.execution_id
+                 AND previous.agent_id=new_exec.agent_id AND previous.world_id=new_exec.world_id
+                 AND previous.purpose='Summary' AND new_exec.purpose='Summary'
+                 AND previous.period_id=new_exec.period_id
+                 AND previous.configuration_revision=new_exec.configuration_revision
+             WHERE c.execution_id=?1 AND c.original_execution_id=?2
+             AND ?2=COALESCE((SELECT execution_id FROM selected_evaluation_retries
+                              WHERE root_execution_id=?3 ORDER BY ordinal DESC LIMIT 1),?3)
+             AND ?4=1+COALESCE((SELECT ordinal FROM selected_evaluation_retries
+                               WHERE execution_id=?2),0)",
+        )
+        .bind(draft.generation_id())
+        .bind(&self.previous)
+        .bind(&self.root)
+        .bind(self.ordinal)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(storage)?;
+        let previous_identity = previous_identity.ok_or(Error::GateClosed)?;
+        let mut previous: crate::resource_ledger::NativeRequestFacts =
+            serde_json::from_str(&previous_identity).map_err(|_| Error::Storage)?;
+        let current = draft.identity().facts();
+        // Native binding has rederived the same frozen step with the existing
+        // capacity adjustment. The step revision and its adjusted payload advance.
+        previous.safety_sha256 = current.safety_sha256.clone();
+        previous.payload_sha256 = current.payload_sha256.clone();
+        if &previous != current {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        if accounting::retryable_attempt_in(tx, &self.previous)
+            .await?
+            .as_deref()
+            != Some(MemoryFailure::LongCapacityExceeded.code())
+        {
+            return Err(Error::AccountingReviewRequired);
+        }
+        intake::link_retry_in(
+            tx,
+            draft.generation_id(),
+            &intake::RetryLink {
+                root: &self.root,
+                previous: &self.previous,
+                ordinal: self.ordinal,
+                wait_ms: intake::RETRY_DELAYS
+                    .get(usize::from(self.ordinal.saturating_sub(1)))
+                    .ok_or(Error::InvariantViolation)?
+                    * 1000,
+                elapsed_ms: self.elapsed_ms,
+            },
+            MemoryFailure::LongCapacityExceeded.code(),
+        )
+        .await
+    }
+}
+
+pub(super) struct PreparedMemoryWaveDraft {
+    pub draft: NativeResourceDraft,
+    pub counted: Option<crate::resource_ledger::CountedResourceInput>,
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    pub capacity_retry: Option<EvaluationCapacityRetry>,
+}
+
 impl Generation2Store {
     pub async fn reserve_resource_memory_wave(
         &self,
@@ -240,7 +327,12 @@ impl Generation2Store {
         self.reserve_prepared_memory_wave(
             drafts
                 .into_iter()
-                .map(|(draft, counted)| (draft, Some(counted)))
+                .map(|(draft, counted)| PreparedMemoryWaveDraft {
+                    draft,
+                    counted: Some(counted),
+                    #[cfg(all(windows, any(feature = "app-shell", test)))]
+                    capacity_retry: None,
+                })
                 .collect(),
             clock,
             utc,
@@ -248,12 +340,9 @@ impl Generation2Store {
         .await
     }
 
-    pub(crate) async fn reserve_prepared_memory_wave(
+    pub(super) async fn reserve_prepared_memory_wave(
         &self,
-        drafts: Vec<(
-            NativeResourceDraft,
-            Option<crate::resource_ledger::CountedResourceInput>,
-        )>,
+        drafts: Vec<PreparedMemoryWaveDraft>,
         clock: &crate::resource_ledger::ResourceClockSession,
         utc: i64,
     ) -> Result<ResourceMemoryWave, ResourceMemoryWaveFailure> {
@@ -277,8 +366,8 @@ impl Generation2Store {
         if !running {
             return Err(Error::GateClosed.into());
         }
-        let world = drafts[0].0.world_id().to_owned();
-        if drafts.iter().all(|(_, counted)| counted.is_none()) {
+        let world = drafts[0].draft.world_id().to_owned();
+        if drafts.iter().all(|proposal| proposal.counted.is_none()) {
             ResourceLedger::postpaid_guard_in(&mut tx, &world).await?;
         } else {
             ResourceLedger::normal_commit_guard_in(&mut tx, &world).await?;
@@ -299,7 +388,8 @@ impl Generation2Store {
         let mut requests = Vec::new();
         let mut skipped = Vec::new();
         let mut participants = Vec::new();
-        for (draft, counted) in drafts {
+        for proposal in drafts {
+            let draft = &proposal.draft;
             draft.validate_source_in(self, &mut tx).await?;
             let binding = draft.memory_source()?;
             if draft.world_id() != world
@@ -308,7 +398,7 @@ impl Generation2Store {
             {
                 return Err(Error::InvalidInput.into());
             }
-            let request = match counted {
+            let request = match proposal.counted {
                 Some(counted) => {
                     let request = draft.summary_request(counted)?;
                     self.resources()
@@ -339,7 +429,11 @@ impl Generation2Store {
                 EnergyAdmission::Ready => {
                     participants.push(serde_json::json!({"job":binding.job(),"step":binding.step(),"execution":draft.generation_id(),"source":binding.fingerprint()}));
                     requests.push(request);
-                    eligible.push(draft);
+                    eligible.push((
+                        proposal.draft,
+                        #[cfg(all(windows, any(feature = "app-shell", test)))]
+                        proposal.capacity_retry,
+                    ));
                 }
             }
         }
@@ -366,7 +460,8 @@ impl Generation2Store {
             .await
             .map_err(storage)?;
         let mut attempts = Vec::new();
-        for (draft, reservation) in eligible.into_iter().zip(reserved) {
+        for (proposal, reservation) in eligible.into_iter().zip(reserved) {
+            let draft = proposal.0;
             if draft.generation_id() != reservation.execution_id() {
                 return Err(Error::InvariantViolation.into());
             }
@@ -379,10 +474,130 @@ impl Generation2Store {
                 .execute(&mut *tx)
                 .await
                 .map_err(storage)?;
+            #[cfg(all(windows, any(feature = "app-shell", test)))]
+            if let Some(retry) = proposal.1 {
+                retry.link_in(&mut tx, &draft).await?;
+                draft.validate_dispatch_source_in(self, &mut tx).await?;
+            }
             attempts.push(ResourceMemoryWaveAttempt { draft, reservation });
         }
         tx.commit().await.map_err(storage)?;
         Ok(ResourceMemoryWave { attempts, skipped })
+    }
+}
+
+#[cfg(all(windows, any(feature = "app-shell", test)))]
+impl Generation2Store {
+    pub(crate) async fn reserve_evaluation_memory_retry(
+        &self,
+        previous: &ResourceMemoryWaveAttempt,
+        old: &MemoryAttempt,
+        retry: &crate::local_evaluation::selected::intake::RetryLink<'_>,
+        clock: &crate::resource_ledger::ResourceClockSession,
+        utc: i64,
+    ) -> Result<(MemoryAttempt, ResourceMemoryWaveAttempt), Error> {
+        use crate::local_evaluation::selected::{accounting, intake};
+        if old.execution_id() != retry.previous
+            || previous.reservation.execution_id() != retry.previous
+            || old.job_id != previous.draft.memory_source()?.job()
+            || old.step_id != previous.draft.memory_source()?.step()
+            || previous.draft.recovery_binding().is_some()
+        {
+            return Err(Error::GateClosed);
+        }
+        let pool = &self.resources().pool;
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.map_err(storage)?;
+        previous
+            .draft
+            .validate_dispatch_source_in(self, &mut tx)
+            .await?;
+        let reason = accounting::retryable_attempt_in(&mut tx, retry.previous)
+            .await?
+            .ok_or(Error::AccountingReviewRequired)?;
+        let budget_revision: Option<i64> = sqlx::query_scalar(
+            "SELECT w.revision FROM resource_executions e
+             JOIN world_token_settings w ON w.world_id=e.world_id
+                 AND w.current_period=e.period_id AND w.revision=e.configuration_revision
+             JOIN memory_attempts o ON o.execution_id=?1
+             JOIN memory_attempts p ON p.execution_id=e.id AND p.step_id=o.step_id
+                 AND p.job_generation=o.job_generation
+             WHERE e.id=?2 AND e.purpose='Summary'
+               AND e.id=COALESCE((SELECT a.execution_id FROM selected_evaluation_retries a
+                                  WHERE a.root_execution_id=?1 ORDER BY a.ordinal DESC LIMIT 1),?1)
+               AND ?3=1+COALESCE((SELECT a.ordinal FROM selected_evaluation_retries a WHERE a.execution_id=e.id),0)
+               AND NOT EXISTS(SELECT 1 FROM memory_candidates c WHERE c.execution_id=e.id)",
+        )
+        .bind(retry.root).bind(retry.previous).bind(retry.ordinal)
+        .fetch_optional(&mut *tx).await.map_err(storage)?;
+        let revision = budget_revision.ok_or(Error::GateClosed)?;
+        let catalog = self.native_catalog();
+        catalog
+            .fail_memory_attempt_in(&mut tx, old, MemoryFailure::SummaryValidationFailed)
+            .await?;
+        let execution_id = uuid::Uuid::new_v4().to_string();
+        let lease = catalog
+            .start_memory_attempt_in(
+                &mut tx,
+                &uuid::Uuid::new_v4().to_string(),
+                &old.step_id,
+                old.step_generation,
+                &execution_id,
+                Some(old.execution_id()),
+                None,
+            )
+            .await?;
+        let binding = binding_in(&mut tx, &old.job_id, &execution_id).await?;
+        let draft = NativeResourceDraft::for_memory_in(
+            self,
+            &mut tx,
+            previous.draft.signal().clone(),
+            binding,
+        )
+        .await?;
+        // The step generation advances under this transaction. All other
+        // bound payload, model and safety source facts must stay identical.
+        let mut prior = previous.draft.identity().facts().clone();
+        prior.safety_sha256 = draft.identity().facts().safety_sha256.clone();
+        if &prior != draft.identity().facts() {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        let reservation = self
+            .resources()
+            .reserve_turn_in(
+                &mut tx,
+                draft.world_id(),
+                revision,
+                vec![draft.postpaid_summary_request()?],
+                clock,
+                utc,
+            )
+            .await?
+            .pop()
+            .ok_or(Error::InvariantViolation)?;
+        let source = draft.memory_source()?;
+        let wave = uuid::Uuid::new_v4().to_string();
+        let participants = serde_json::json!([{
+            "job":source.job(), "step":source.step(), "execution":execution_id, "source":source.fingerprint(),
+        }]);
+        sqlx::query("INSERT INTO resource_memory_waves VALUES(?,?,?)")
+            .bind(&wave)
+            .bind(draft.world_id())
+            .bind(participants.to_string())
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        sqlx::query("INSERT INTO resource_memory_wave_executions VALUES(?,?,?,?)")
+            .bind(&execution_id)
+            .bind(&wave)
+            .bind(source.job())
+            .bind(source.step())
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        intake::link_retry_in(&mut tx, &execution_id, retry, &reason).await?;
+        draft.validate_dispatch_source_in(self, &mut tx).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok((lease, ResourceMemoryWaveAttempt { draft, reservation }))
     }
 }
 

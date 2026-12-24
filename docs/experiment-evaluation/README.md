@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 接続設定なしで試す | **合成評価** → **評価を開始**。世界の登録前から「庭 v1」を最大2正常ターン、費用0、送信先なしで試せます。**評価を停止** で受理済みターンの境界で停止します。[手順](LOCAL_EVALUATION.md) | 試行フォルダーを `scripts.evaluation.local_result` に渡します。[`started.json` と `result.json`](LOCAL_EVALUATION.md#結果ファイルを読む) |
 | 設定済みの箱庭で住人1人を評価する | **設定済みの箱庭で評価 → 評価方法 → 単一住人の評価**。住人・モデル・1〜100正常ターンを選び、**条件を確認** → **この条件で評価を開始**。現在の WORLD・PLACE と選んだ SOUL を空の試行状態で使います。停止は **選択評価を停止**。[手順](LOCAL_EVALUATION.md#設定済みの箱庭で評価する) | 試行フォルダーを `scripts.evaluation.selected_result` に渡します。[`selected-started.json` と `selected-result.json`（v1/v2）](LOCAL_EVALUATION.md#設定済みの箱庭で評価する) |
-| 同じ3人・同じモデルで A/B を比較する | **設定済みの箱庭で評価 → 評価方法 → 2条件の比較評価**。共通の SOUL・モデル、A/B の WORLD・PLACE、変更対象を指定し、**比較条件を確認** → **この条件で比較評価を開始**。各1〜2反復、各1〜100正常ターンを独立した Fresh 試行として固定順で実行します。停止は **比較評価を停止**。[手順](LOCAL_EVALUATION.md#2条件を比較する) | 集合フォルダーを `scripts.evaluation.comparison_result` に渡します。[集合 v1 と同じ親にある試行 v3](LOCAL_EVALUATION.md#v3-公開結果) |
+| 同じ3人・同じモデルで A/B を比較する | **設定済みの箱庭で評価 → 評価方法 → 2条件の比較評価**。共通の SOUL・モデル、A/B の WORLD・PLACE、変更対象を指定し、**比較条件を確認** → **この条件で比較評価を開始**。各1〜2反復、各1〜100正常ターンを独立した Fresh 試行として固定順で実行します。停止は **比較評価を停止**。[手順](LOCAL_EVALUATION.md#2条件を比較する) | 集合フォルダーを `scripts.evaluation.comparison_result` に渡します。[比較集合と子試行の v4 成果物](LOCAL_EVALUATION.md#v4-公開結果) |
 
 単一・比較の開始には通常の送信経路の承認と、自己管理の接続先・転送先で課金されないことの確認が必要です。保存先は画面の表示を確認してください。reader が終了コード0を返したら、結果内の完了状態と正常ターン数を確認します。
 

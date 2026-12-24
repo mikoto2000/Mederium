@@ -154,13 +154,18 @@ impl Generation2Store {
     }
     #[cfg(all(windows, any(feature = "app-shell", test)))]
     pub(crate) async fn open_fresh_trial(path: &Path) -> Result<Self, Error> {
-        Self::compose(
+        let store = Self::compose(
             ResourceLedger::open_fresh_trial(path).await?,
             None,
             false,
             StartupLifecycle::AlwaysPaused,
         )
-        .await
+        .await?;
+        if let Err(error) = crate::local_evaluation::selected::intake::install(&store).await {
+            store.resources.close().await;
+            return Err(error);
+        }
+        Ok(store)
     }
 
     async fn compose(
