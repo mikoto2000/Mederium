@@ -7,7 +7,12 @@ use crate::{
     resource_turn_runner::ResourceTurnOutcome,
 };
 use mederium_domain::Error;
-use std::sync::atomic::AtomicU64;
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+    sync::atomic::AtomicU64,
+    time::Instant,
+};
 use tauri::Listener;
 use tokio::sync::{watch, Notify};
 use windows_sys::{
@@ -81,11 +86,72 @@ impl ResourceCycleBackend for FakeCycle {
 #[test]
 #[ignore = "Interactive Windows shell smoke with a dedicated app ID, profile, Fake and database"]
 fn windows_owned_tray_smoke() {
-    let lose_route = std::env::var_os("MEDERIUM_IMP096_TRAY_LOSS").is_some();
+    const ROOT: &str = "MEDERIUM_IMP096_SMOKE_CHILD_ROOT";
     let temp = std::env::temp_dir().canonicalize().unwrap();
+    if let Some(root) = std::env::var_os(ROOT) {
+        let fixture_root = checked_root(&temp, &PathBuf::from(root));
+        assert!(fixture_root.read_dir().unwrap().next().is_none());
+        run_smoke_child(&fixture_root);
+        return;
+    }
+
     let fixture_root = temp.join(format!("mederium-imp096-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&fixture_root).unwrap();
     println!("isolated-root: {}", fixture_root.display());
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "application::tray::windows_test::windows_owned_tray_smoke",
+            "--ignored",
+            "--exact",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(ROOT, &fixture_root)
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break Some(status);
+        }
+        if started.elapsed() >= Duration::from_secs(42) {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    // Tauri and WebView2 can retain handles after run_return. The parent owns
+    // cleanup after the complete fixture process has exited.
+    let resolved = checked_root(&temp, &fixture_root);
+    for attempt in 0..50 {
+        match std::fs::remove_dir_all(&resolved) {
+            Ok(()) => break,
+            Err(error) if attempt == 49 => panic!("isolated fixture cleanup: {error}"),
+            Err(_) => std::thread::sleep(Duration::from_millis(100)),
+        }
+    }
+    assert!(!fixture_root.exists());
+    println!("isolated-root-removed");
+    assert!(
+        status.is_some_and(|status| status.success()),
+        "fixture status: {status:?}"
+    );
+}
+
+fn checked_root(temp: &Path, root: &Path) -> PathBuf {
+    let resolved = root.canonicalize().unwrap();
+    assert_eq!(resolved.parent(), Some(temp));
+    assert_eq!(resolved.file_name(), root.file_name());
+    let name = resolved.file_name().unwrap().to_str().unwrap();
+    assert!(name
+        .strip_prefix("mederium-imp096-")
+        .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok()));
+    resolved
+}
+
+fn run_smoke_child(fixture_root: &Path) {
+    let lose_route = std::env::var_os("MEDERIUM_IMP096_TRAY_LOSS").is_some();
     let (store, network, _) = tauri::async_runtime::block_on(async {
         crate::resource_binding::tests::assessed_fixture_on(
             Generation2Store::open(&fixture_root.join("state"))
@@ -101,6 +167,7 @@ fn windows_owned_tray_smoke() {
             .unwrap();
     let setup_driver = driver.clone();
     let mut context = tauri::generate_context!();
+    context.set_default_window_icon(Some(mark_icon(Mark::Pause)));
     let config = context.config_mut();
     config.identifier = "dev.mederium.imp096.smoke".into();
     config.app.app_directories_override = Some(tauri::utils::config::AppDirectoriesOverride::Root(
@@ -246,31 +313,19 @@ fn windows_owned_tray_smoke() {
                         "exactly-three-fake-cycles",
                     )?;
 
-                    post(tray_hwnd, TRAY_CALLBACK, 0, WM_LBUTTONDBLCLK as isize)?;
-                    wait_for(|| window.is_visible().unwrap_or(false) && open.request() == 1)
-                        .await?;
-                    require(
-                        window.hwnd().map_err(|_| "reopened-hwnd")?.0 as usize == hwnd,
-                        "same-main-hwnd",
-                    )?;
-                    require(
-                        handle
-                            .tray_by_id(TRAY_ID)
-                            .ok_or("same-tray")?
-                            .with_inner_tray_icon(|icon| icon.window_handle() as usize)
-                            .map_err(|_| "reopened-tray")?
-                            == tray_hwnd,
-                        "same-tray-hwnd",
-                    )?;
-                    wait_for(|| events.load(Ordering::Acquire) == 1).await?;
-
-                    window.close().map_err(|_| "repeat-close")?;
-                    wait_for(|| !window.is_visible().unwrap_or(true)).await?;
-                    require(owned_dialog(hwnd).is_none(), "repeat-without-prompt")?;
                     if lose_route {
-                        let removed = handle.remove_tray_by_id(TRAY_ID);
-                        require(removed.is_some(), "remove-owned-tray")?;
-                        drop(removed);
+                        let tray_app = handle.clone();
+                        let (send, removed) = tokio::sync::oneshot::channel();
+                        window
+                            .run_on_main_thread(move || {
+                                let removed = tray_app.remove_tray_by_id(TRAY_ID);
+                                let present = removed.is_some();
+                                drop(removed);
+                                let _ = send.send(present);
+                            })
+                            .map_err(|_| "schedule-tray-loss")?;
+                        require(removed.await.unwrap_or(false), "remove-owned-tray")?;
+                        println!("owned-tray-removed");
                         wait_for(|| {
                             !tray.available.load(Ordering::Acquire) && owned_dialog(hwnd).is_some()
                         })
@@ -293,6 +348,30 @@ fn windows_owned_tray_smoke() {
                         println!("visible-fallback-confirmed");
                         window.close().map_err(|_| "fallback-close")?;
                     } else {
+                        post(tray_hwnd, TRAY_CALLBACK, 0, WM_LBUTTONDBLCLK as isize)?;
+                        wait_for(|| window.is_visible().unwrap_or(false) && open.request() == 1)
+                            .await?;
+                        require(
+                            window.hwnd().map_err(|_| "reopened-hwnd")?.0 as usize == hwnd,
+                            "same-main-hwnd",
+                        )?;
+                        require(
+                            handle
+                                .tray_by_id(TRAY_ID)
+                                .ok_or("same-tray")?
+                                .with_inner_tray_icon(|icon| icon.window_handle() as usize)
+                                .map_err(|_| "reopened-tray")?
+                                == tray_hwnd,
+                            "same-tray-hwnd",
+                        )?;
+                        wait_for(|| events.load(Ordering::Acquire) == 1).await?;
+                        println!("same-window-and-tray-restored");
+
+                        window.close().map_err(|_| "repeat-close")?;
+                        wait_for(|| !window.is_visible().unwrap_or(true)).await?;
+                        require(owned_dialog(hwnd).is_none(), "repeat-without-prompt")?;
+                        println!("repeat-hide-confirmed");
+
                         menu_command(&tray, tray_hwnd, 0)?;
                         wait_for(|| window.is_visible().unwrap_or(false) && open.request() == 2)
                             .await?;
@@ -342,24 +421,6 @@ fn windows_owned_tray_smoke() {
     drop(driver);
     tauri::async_runtime::block_on(store.resources().pool.close());
     drop(store);
-    let resolved = fixture_root.canonicalize().unwrap();
-    assert_eq!(resolved.parent(), Some(temp.as_path()));
-    assert_eq!(resolved.file_name(), fixture_root.file_name());
-    assert!(fixture_root
-        .file_name()
-        .unwrap()
-        .to_string_lossy()
-        .starts_with("mederium-imp096-"));
-    // WebView2 may take a moment to release its files after the window exits.
-    for attempt in 0..30 {
-        match std::fs::remove_dir_all(&resolved) {
-            Ok(()) => break,
-            Err(error) if attempt == 29 => panic!("isolated fixture cleanup: {error}"),
-            Err(_) => std::thread::sleep(Duration::from_millis(100)),
-        }
-    }
-    assert!(!fixture_root.exists());
-    println!("isolated-root-removed");
     assert_eq!(code, 0);
     assert!(closing);
     assert_eq!(status, "Stopped");
