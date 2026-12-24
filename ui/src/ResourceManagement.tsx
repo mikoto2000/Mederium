@@ -1,3 +1,4 @@
+import { ResidentFileExport, ResidentFileImport } from "./ResidentFiles.js";
 import { useLayoutEffect, useRef, useState } from "react";
 import type {
   MemoryTraitConsent,
@@ -159,6 +160,19 @@ export function ResourceManagement({
   const [samples, setSamples] = useState<SampleDraft | null>(null);
   const catalog = snapshot.editingCatalog;
   const world = catalog.world;
+  const fileTarget =
+    world && catalog.place
+      ? {
+          worldId: world.id,
+          worldRevision: world.revision,
+          placeId: catalog.place.id,
+          placeRevision: catalog.place.revision,
+          operationContext: snapshot.operationContext,
+        }
+      : null;
+  const residentFiles = service.residentFiles;
+  const canTransfer = snapshot.lifecycle === "Stopped" && !snapshot.runIntent;
+
   const tokens = snapshot.settings.worldTokens;
   const vigor = snapshot.settings.worldVigor;
   const memberships = new Map(
@@ -522,6 +536,16 @@ export function ResourceManagement({
         <section className="settings-card">
           <div className="section-heading">
             <h3 id="world-residents">住人たち</h3>
+            {residentFiles && fileTarget && (
+              <ResidentFileImport
+                service={residentFiles}
+                target={fileTarget}
+                busy={busy}
+                stopped={canTransfer}
+                command={command}
+              />
+            )}
+
             <ActionDialog
               title="新しい住人を登録"
               guideTarget="new-resident"
@@ -617,6 +641,16 @@ export function ResourceManagement({
                     </dd>
                   </dl>
                   <p>{profile?.modelId ?? "モデル未選択"}</p>
+                  {residentFiles && fileTarget && (
+                    <ResidentFileExport
+                      service={residentFiles}
+                      target={fileTarget}
+                      busy={busy}
+                      stopped={canTransfer}
+                      command={command}
+                      resident={agent}
+                    />
+                  )}
                   {guideTarget === `invite:${agent.id}` && !present ? (
                     <ActionDialog
                       title={`${agent.name}を場に招く`}

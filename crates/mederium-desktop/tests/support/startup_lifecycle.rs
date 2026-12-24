@@ -79,6 +79,8 @@ fn start(
     let app = with_commands(tauri::test::mock_builder())
         .manage(ApplicationService {
             driver: driver.clone(),
+            resident_files_enabled: false,
+            resident_import_previews: Default::default(),
             native_inference_ready: enable_inference,
             credential_storage_ready: enable_inference,
             browser_storage_disabled: Arc::new(AtomicBool::new(enable_inference)),

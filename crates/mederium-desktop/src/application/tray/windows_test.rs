@@ -197,6 +197,8 @@ fn verify_reopened_snapshot(root: &Path) {
     let app = with_commands(tauri::test::mock_builder())
         .manage(ApplicationService {
             driver,
+            resident_files_enabled: false,
+            resident_import_previews: Default::default(),
             native_inference_ready: false,
             credential_storage_ready: false,
             browser_storage_disabled: Arc::new(AtomicBool::new(true)),

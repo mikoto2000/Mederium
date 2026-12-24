@@ -42,11 +42,14 @@ pub(crate) use observation_window::ObservationOpen;
     not(feature = "diagnostic-dev")
 ))]
 pub(crate) use stop_notification::native_sink;
+mod resident_files;
 type NativeDriver = ResourceDriver<SystemClock, SystemRandom>;
 struct ApplicationService {
     driver: Arc<NativeDriver>,
     native_inference_ready: bool,
     credential_storage_ready: bool,
+    resident_files_enabled: bool,
+    resident_import_previews: resident_files::ImportPreviews,
     browser_storage_disabled: Arc<AtomicBool>,
     #[cfg(not(feature = "diagnostic-dev"))]
     observation_open: observation_window::ObservationOpen,
@@ -68,6 +71,8 @@ struct Snapshot {
     observation_open_target: Option<crate::resource_driver::ObservationStopTarget>,
     app_version: &'static str,
     local_evaluation_available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resident_file_support: Option<&'static str>,
     browser_storage_disabled: bool,
     real_inference_enabled: bool,
     start_preparation: Vec<&'static str>,
@@ -408,6 +413,7 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
                 turn_timing: status.turn_timing,
                 app_version: env!("CARGO_PKG_VERSION"),
                 local_evaluation_available: !cfg!(feature = "diagnostic-dev"),
+                resident_file_support: state.resident_files_enabled.then_some("memory"),
                 browser_storage_disabled: state.browser_storage_disabled.load(Ordering::Acquire),
                 real_inference_enabled: state.inference_enabled(),
                 start_preparation,
@@ -1322,6 +1328,8 @@ pub fn secret_verification_builder(
         .manage(ApplicationService {
             driver,
             native_inference_ready: false,
+            resident_files_enabled: false,
+            resident_import_previews: Default::default(),
             credential_storage_ready: true,
             browser_storage_disabled,
             #[cfg(not(feature = "diagnostic-dev"))]
@@ -1342,6 +1350,8 @@ pub fn recording_verification_builder(
         .manage(ApplicationService {
             driver,
             native_inference_ready: false,
+            resident_files_enabled: false,
+            resident_import_previews: Default::default(),
             credential_storage_ready: false,
             browser_storage_disabled,
             #[cfg(not(feature = "diagnostic-dev"))]
@@ -1452,6 +1462,8 @@ pub fn run() {
             app.manage(ApplicationService {
                 driver: driver.clone(),
                 native_inference_ready: verified,
+                resident_files_enabled: verified && !cfg!(feature = "diagnostic-dev"),
+                resident_import_previews: Default::default(),
                 credential_storage_ready: verified,
                 browser_storage_disabled: browser.clone(),
                 #[cfg(not(feature = "diagnostic-dev"))]
@@ -1540,6 +1552,10 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         correct_definition,
         review_resident_registration,
         register_resident,
+        resident_files::export_resident_file,
+        resident_files::preview_resident_file,
+        resident_files::cancel_resident_file_preview,
+        resident_files::accept_resident_file,
         simulation_control,
         care,
         save_world_tokens,
