@@ -1,5 +1,23 @@
 # #228 実装と検証の記録
 
+## #250 統合と AC2 復旧一覧の所有世界 2026-12-25 JST
+
+基点は #220 PR #250 を取り込んだ `b9d254ecd5f7146c304572846fcc3bb4bb4dc87c`。#220 の R45／AC132〜136 を維持し、#228 の Issue AC1〜4 を製品の R46／AC137〜140 に対応させた。#249 の schema 53 の blob は `05fffcf4cac4f653352315131a9d04f75250be23` を維持した。
+
+| 条件 | 検証内容 |
+| --- | --- |
+| AC1／AC137 | 画面・トレイとも選択した世界と場の現在値を使う。同世界の別の場の旧ターン、再試行 Unknown と一時停止チケットを切替先に引き継がない。通知からの復帰リクエストを一度だけ消費し、宛先と現在の世界・場・世代が一致しない場合は箱庭に開く。 |
+| AC2／AC138 | 実行時に保存された世界 ID と現在読める世界名を復旧一覧、Unknown 確認、既知未精算の操作に表示する。同じ接続・モデルで各世界に両状態を作り、B 選択中に A の Unknown 13 と既知11を精算して A の消費だけが24増え、B の消費・未精算・Unknown は維持された。精算の入口は従来どおり実行 ID またはその確認票。画面から世界 ID を指定して会計先を変える経路は追加していない。対象限定の世界削除も再検証する。 |
+| AC3／AC139 | 場移動後の再招待、明示移住の一括確定、独立した複製と出典保全を維持する。#229 ファイル取込では元の住人を維持する。 |
+| AC4／AC140 | 版52／53からの合成移行、ロールバック、#216 の通常観察再試行での Unknown と Fresh の再試行区別、#220 トレイの停止・復旧との接続を確認する。 |
+
+単体 UI の Red は `.workflow-state/accounting-ui-red.log`。既知未精算と Unknown の2件で所有世界の描画を欠くことを確認した。Green は `.workflow-state/accounting-ui-green.log` の59件。Playwright の画面62件と場切替・レイアウト20画面は `.workflow-state/accounting-playwright.log` と `.workflow-state/post-250-layout.log`。#229 合成の UI 単体62件、製品ビルド、Playwright 63件は合成 worktree の `.workflow-state/post-250-ui.log` と `.workflow-state/post-250-playwright.log`。
+
+- #228 の製品・全体回帰の対象は `93946b0a1cb688729ff6524ebeb766b9849370d6`、tree `7aeb1f5346aea5ceb04cd5ded98fb6e4859d1e3e`。全 workspace 642件成功、28既定 ignored。追記 `6acdb050e220c387c684409b0d9db22e26758d22` は Windows 試験コードの復帰リクエスト連番を合わせた。証跡は `.workflow-state/post-250-workspace.log`。
+- #229 合成の最終検証対象は `c329603c1595c7f2e65af3b0023c5d14e9553db1`、tree `5d0b3a6695cc9e30e2fcec313831b14dd99ad784`。Windows app-shell の Native 重点120件成功、3既定 ignored。ファイル IPC の fixture とトレイ fixture の初期化を共存させた。Rust の証跡は合成 worktree の `.workflow-state/post-250-native-final.log`。
+- UI の世界名と世界 ID は元実行に対応する読み取り専用の投影。接続確認は世界予算外と表示する。観察の通知・トレイと会計の表示で、資格情報・非公開記憶・モデル応答を追加公開しない。製品構成・資料参照・整形が成功。利用者 DB、実 LLM、Windows 実トレイ・実通知・ファイルダイアログの操作は未検証。独立再レビューの判定と push・PR 作成・マージは後続。
+
+
 ## #249 を含む独立再レビュー指摘の修正 2026-12-25 JST
 
 基点は `65db3c315b6086524daafbc0bc800659d48858da`。#249 の schema 53 は Git blob `05fffcf4cac4f653352315131a9d04f75250be23` と一致し、#228 は版54〜64を追加する。以前の記録の版53〜62は #249 を取り込む前の試験用番号。合成した #229 ファイル固有の37ファイルの差分は製品のファイル入出力・受入照会・画面に限り、migration を追加しない。
