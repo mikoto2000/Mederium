@@ -51,6 +51,24 @@ Windows x64、Rust 1.99.1。実装基点は #212 を統合した main `f6f553492
 
 Windows Native の試験環境は `RUST_MIN_STACK=16777216`、Chrome は `MEDERIUM_PLAYWRIGHT_CHANNEL=chrome`。Cargo と npm は隔離 worktree で実行した。
 
+## 独立レビューと #218 統合後の回帰
+
+候補 `997aa3e545cdca4b7feda687468ff9e4776fceb6` の独立レビュー（`01a2a86d-3f55-7762-9cdd-d6bc00341981`）で、#211 の受け入れ条件4件が合成検証で通過した。レビュー中に #218 が PR #245 で main に統合され、競合2件が統合の保留理由になった。
+
+`0967aad73336342f6c6f68fa74c2dbb2a0bfef79`（tree `c8befffb809b2ea3c9c10e8886c726574c71862b`）を取り込んだ製品候補は `bde1beb4aa2c8d3a22766a9d1c9e7ce07c7f0ea0`（tree `2bf5002a104fdbd3468d20bae8f41e4c8d686bf1`）。`scripts/check_product.py` は履歴照会と登録時評価確認の両IPCを許可リストに残し、`ui/src/resourceApplication.ts` は両経路の型を残した。共通fixtureとアダプターは自動マージ後の回帰で確認した。IMP-017の採否は保留、対応状況は検証中。
+
+| 統合候補での検証 | 結果 |
+| --- | --- |
+| Native `startup_lifecycle`、`actual_registry`、記憶特性の承認・精算・登録境界 | 17件成功、失敗0。#211の4選択・部分確定・#212との結合7件と、#218を含むIPC登録2件を含む |
+| ヘッドレス `resource_player`、`resource_registration`、`generation2_recovery` | 公開履歴ページング4件、登録・招待2件、隔離DB起動・復旧5件が成功 |
+| 既存ループバックTLS | `local_resource_tls_registration_assesses_once_even_when_valid_usage_is_unknown_or_overrun` 1件成功 |
+| UI | TypeScript 58件、通常ビルド、Chrome全62件が成功。#218のページ取得・遅延応答・リサイズ7件、#211の500px・1182px登録を含む |
+| 登録応答の消失 | 別ポートのChrome合成1件成功。住人は1人、明示的な再試行は同じ住人IDとcommand IDで既存受領を照会 |
+| 3地点の強制終了 | 登録確定後の送信前、最初のHTTPの応答待ち、持続力精算後に強制終了。再起動後の追加予約・HTTPは各0件。1件の登録、送信済みUnknownと精算済み持続力を対応するケースで保持 |
+| 静的・構成 | `check_product.py`、`check_docs.py`、台帳12件、Tauri起動構成4件、Rust・変更UIの整形が成功 |
+
+強制終了は独立レビューの手順から復元した一時スクリプトを使用し、IPC応答の消失は独立レビューと同じ操作を隔離Chromeで再実行した。どちらも統合候補の製品コードや既存の合成fixtureへ変更を加えていない。合成SQLiteとIPv4ループバックを使用し、実推論API、実鍵、利用者DB、費用の使用は0件。
+
 ## 残作業
 
-独立レビュー前のローカル候補。PR・マージ・マージ後の回帰と worktree 削除は後続工程。実サービス、実鍵を使う認証、macOS・Linux、WebView2 実画面からの登録は未検証。今回の登録IPCで応答を失う障害と、評価の送信直前直後の強制終了は個別に注入していない。
+統合差分の独立再レビュー待ち。PR・マージ・マージ後の回帰と worktree 削除は後続工程。統合候補では全Rustワークスペースの回帰、実サービス、実鍵を使う認証、macOS・Linux、WebView2 実画面からの登録は未検証。

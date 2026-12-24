@@ -985,7 +985,7 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 
 [#209 の実行記録](../verification/first-model-onboarding/RUN_RESULTS.md)。
 
-#212 の起動直後の停止状態と既存の評価導線は[起動時ライフサイクルの実行記録](../verification/startup-lifecycle/RUN_RESULTS.md)で追跡する。#211 は専用ブランチで実装・合成検証し、独立レビューと統合は後続工程。[登録時評価の実行記録](../verification/resident-registration-evaluations/RUN_RESULTS.md)
+#212 の起動直後の停止状態と既存の評価導線は[起動時ライフサイクルの実行記録](../verification/startup-lifecycle/RUN_RESULTS.md)で追跡する。#211 は独立レビューで4条件の合成検証を通過した。#218 統合後の main を専用ブランチへ取り込んで関連回帰を再実行し、統合差分の独立再レビューを待つ。[登録時評価の実行記録](../verification/resident-registration-evaluations/RUN_RESULTS.md)
 
 [`ui/src/App.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/App.tsx)、[`ui/src/PlaySetupPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/PlaySetupPanel.tsx)、[`ui/src/ConnectionTestPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ConnectionTestPanel.tsx)、[`crates/mederium-desktop/src/catalog.rs`](../../crates/mederium-desktop/src/catalog.rs) `load_samples`。PR13〜20の操作/不足理由/費用順序fixtureと[分離の検証](../verification/budget-separation/RUN_RESULTS.md)。
 
@@ -993,7 +993,7 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 
 ### 残作業・未検証事項
 
-#209 の競合解消後の独立再確認、main 統合、マージ後回帰が残る。各検証の範囲は [#209 の実行記録](../verification/first-model-onboarding/RUN_RESULTS.md) に記録する。#211 は独立レビュー、PR、main 統合と統合後の回帰が残る。既定設定一式と tutorial 全体は別の判断を要する。関連は [IMP-060](#imp-060)、[IMP-066](#imp-066)、[IMP-080](#imp-080)、[IMP-081](#imp-081)、[IMP-082](#imp-082)。
+#209 の競合解消後の独立再確認、main 統合、マージ後回帰が残る。各検証の範囲は [#209 の実行記録](../verification/first-model-onboarding/RUN_RESULTS.md) に記録する。#211 は統合差分の独立再レビュー、PR、main 統合と統合後の回帰が残る。既定設定一式と tutorial 全体は別の判断を要する。関連は [IMP-060](#imp-060)、[IMP-066](#imp-066)、[IMP-080](#imp-080)、[IMP-081](#imp-081)、[IMP-082](#imp-082)。
 
 ### 更新履歴
 
@@ -1020,6 +1020,7 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 
 - 2026-12-24: #212 を初回評価の起動状態に関する修正として紐付けた。IMP-017 の採否は保留、対応状況は検証中。[検証記録](../verification/startup-lifecycle/RUN_RESULTS.md)
 - 2026-12-24: #211 の登録時評価を限定実装し、#212 の空DB・正常停止後の導線と合成検証。IMP-017 は採否保留・対応状況検証中。[実行記録](../verification/resident-registration-evaluations/RUN_RESULTS.md)
+- 2026-12-24: #211 は独立レビューの4条件を合成検証で通過。#218 統合後の main を取り込み、履歴照会と登録評価を合わせて回帰した。IMP-017 は採否保留・対応状況検証中。[統合候補の検証](../verification/resident-registration-evaluations/RUN_RESULTS.md#独立レビューと-218-統合後の回帰)
 
 <a id="imp-018"></a>
 
