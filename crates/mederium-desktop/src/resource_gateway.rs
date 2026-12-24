@@ -713,11 +713,22 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 .resources()
                 .record_send_intent(reserved, clock, utc)
                 .await?;
-            let claim = self
-                .store
-                .resources()
-                .claim_dispatch(reserved, draft.identity(), clock, utc)
-                .await?;
+            let ledger = self.store.resources();
+            let claim = if draft.turn_retry_id().is_some() {
+                ledger
+                    .claim_dispatch_checked(
+                        reserved,
+                        draft.identity(),
+                        clock,
+                        utc,
+                        Some((self.store, draft)),
+                    )
+                    .await?
+            } else {
+                ledger
+                    .claim_dispatch(reserved, draft.identity(), clock, utc)
+                    .await?
+            };
             Ok::<_, ResourceGatewayFailure>((transport, claim, order, timeout))
         }
         .await;
@@ -761,15 +772,24 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             transport
         };
         let started = std::time::Instant::now();
+        let cancel_at_wire = cancel.clone();
+        let start_allowed = || {
+            draft.turn_retry_id().is_none()
+                || (draft.signal().is_current()
+                    && flight.is_current()
+                    && !*cancel_at_wire.borrow()
+                    && cancel_at_wire.has_changed().is_ok())
+        };
         let response = self
             .wait_http(
                 ordered_transport_start(
                     order,
-                    transport.post_chat_observed(
+                    transport.post_chat_with_start_check(
                         draft.payload().generation_body(),
                         &mut cancel,
                         &permit,
                         &observer,
+                        &start_allowed,
                     ),
                 ),
                 clock,
@@ -2659,6 +2679,7 @@ pub(crate) mod tests {
                         clock,
                         random,
                         cancel,
+                        crate::resource_turn_runner::TurnRetryPolicy::LimitedDecisionCorrections,
                     )
                     .await
                 }

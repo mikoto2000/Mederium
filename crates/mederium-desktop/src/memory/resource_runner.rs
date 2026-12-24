@@ -1329,6 +1329,7 @@ pub(crate) mod tests {
             &mut clock,
             &mut NoDraw,
             receive,
+            crate::resource_turn_runner::TurnRetryPolicy::LimitedDecisionCorrections,
         )
         .await
         .unwrap();
@@ -1517,6 +1518,7 @@ pub(crate) mod tests {
             &mut clock,
             &mut NoDraw,
             receive,
+            crate::resource_turn_runner::TurnRetryPolicy::LimitedDecisionCorrections,
         )
         .await;
         if makes_room {

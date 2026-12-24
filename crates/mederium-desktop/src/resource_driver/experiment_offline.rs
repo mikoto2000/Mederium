@@ -100,14 +100,28 @@ impl<C: Clock + Send + Sync> ResourceCycleBackend for CycleWork<'_, C> {
         if let Some(budget) = self.budget.filter(|b| b.permits_sockets()) {
             let gateway = https_gateway(self.store, &read, budget);
             return native::run_cycle_with_gateway(
-                self.store, &gateway, admission, &flight, clock, random, cancel,
+                self.store,
+                &gateway,
+                admission,
+                &flight,
+                clock,
+                random,
+                cancel,
+                crate::resource_turn_runner::TurnRetryPolicy::LimitedDecisionCorrections,
             )
             .await;
         }
         let mut gateway = offline::gateway(self.store, &read);
         gateway.experiment_budget = self.budget.cloned();
         native::run_cycle_with_gateway(
-            self.store, &gateway, admission, &flight, clock, random, cancel,
+            self.store,
+            &gateway,
+            admission,
+            &flight,
+            clock,
+            random,
+            cancel,
+            crate::resource_turn_runner::TurnRetryPolicy::LimitedDecisionCorrections,
         )
         .await
     }

@@ -2,7 +2,7 @@
 //! atomic publication. The exclusive driver must complete Memory waves first.
 use crate::{
     dispatch_permit::{DispatchPermit, SignalPermit},
-    generation2::{ActiveTurn, Generation2Store, TurnReceipt, TurnStart},
+    generation2::{ActiveTurn, Generation2Store, TurnReceipt, TurnRetry, TurnStart},
     network_observation::{AddressResolver, NetworkSource},
     resource_binding::NativeResourceDraft,
     resource_gateway::{ResourceGateway, ResourceGatewayFailure},
@@ -95,7 +95,11 @@ async fn record_decision(
 }
 
 async fn cleanup(store: &Generation2Store, turn: &ActiveTurn) -> Result<(), Error> {
-    let ids: Vec<String> = sqlx::query_scalar("SELECT execution_id FROM generation2_turn_executions WHERE turn_id=?1 UNION ALL SELECT execution_id FROM resource_decision_corrections WHERE turn_id=?1 ORDER BY execution_id")
+    let ids: Vec<String> = sqlx::query_scalar(
+        "SELECT execution_id FROM generation2_turn_executions WHERE turn_id=?1
+         UNION ALL SELECT execution_id FROM resource_decision_corrections WHERE turn_id=?1
+         UNION ALL SELECT r.execution_id FROM resource_turn_retries r JOIN generation2_turn_executions x
+            ON x.execution_id=r.original_execution_id WHERE x.turn_id=?1 ORDER BY execution_id")
         .bind(turn.turn_id()).fetch_all(&store.resources().pool).await.map_err(|_| Error::Storage)?;
     for id in ids {
         // A dispatch claim keeps its facts/hold. Only durable proof of no send
@@ -108,7 +112,46 @@ async fn cleanup(store: &Generation2Store, turn: &ActiveTurn) -> Result<(), Erro
     Ok(())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TurnRetryPolicy {
+    LimitedDecisionCorrections,
+    Observation,
+}
+
 #[allow(clippy::too_many_arguments)]
+async fn prepare_retry<R, N, C, F>(
+    store: &Generation2Store,
+    gateway: &ResourceGateway<'_, R, N, C>,
+    turn: &ActiveTurn,
+    draft: NativeResourceDraft,
+    failure: ResourceGatewayFailure,
+    flight: &F,
+    clock: &mut ResourceClockSession,
+    cancel: &watch::Receiver<bool>,
+) -> Result<TurnRetry, Abort>
+where
+    R: AddressResolver,
+    N: NetworkSource,
+    C: Fn() -> Result<ClockReading, Error>,
+    F: DispatchPermit,
+{
+    if !matches!(
+        failure,
+        ResourceGatewayFailure::Transport(_) | ResourceGatewayFailure::Result(_)
+    ) {
+        return Err(failure.into());
+    }
+    if !draft.signal().is_current() || !current(flight, cancel) {
+        return Err(Error::GateClosed.into());
+    }
+    gateway.refresh(clock).await?;
+    store
+        .register_turn_retry(turn, draft, clock, utc(clock)?)
+        .await
+        .map_err(ResourceGatewayFailure::from)?
+        .ok_or_else(|| failure.into())
+}
+
 pub async fn run_resource_turn<R, N, C, F, D>(
     store: &Generation2Store,
     gateway: &ResourceGateway<'_, R, N, C>,
@@ -125,10 +168,50 @@ where
     F: DispatchPermit,
     D: RandomSource + ?Sized,
 {
+    run_resource_turn_with_policy(
+        store,
+        gateway,
+        signal,
+        flight,
+        clock,
+        random,
+        cancel,
+        TurnRetryPolicy::LimitedDecisionCorrections,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn run_resource_turn_with_policy<R, N, C, F, D>(
+    store: &Generation2Store,
+    gateway: &ResourceGateway<'_, R, N, C>,
+    signal: SignalPermit,
+    flight: &F,
+    clock: &mut ResourceClockSession,
+    random: &mut D,
+    cancel: watch::Receiver<bool>,
+    retry_policy: TurnRetryPolicy,
+) -> Result<ResourceTurnOutcome, Error>
+where
+    R: AddressResolver,
+    N: NetworkSource,
+    C: Fn() -> Result<ClockReading, Error>,
+    F: DispatchPermit,
+    D: RandomSource + ?Sized,
+{
     crate::profile::measure(
         crate::profile::Operation::TurnPoll,
         crate::profile::Ids::default(),
-        run_resource_turn_profiled(store, gateway, signal, flight, clock, random, cancel),
+        run_resource_turn_profiled(
+            store,
+            gateway,
+            signal,
+            flight,
+            clock,
+            random,
+            cancel,
+            retry_policy,
+        ),
     )
     .await
 }
@@ -142,6 +225,7 @@ async fn run_resource_turn_profiled<R, N, C, F, D>(
     clock: &mut ResourceClockSession,
     random: &mut D,
     cancel: watch::Receiver<bool>,
+    retry_policy: TurnRetryPolicy,
 ) -> Result<ResourceTurnOutcome, Error>
 where
     R: AddressResolver,
@@ -219,6 +303,35 @@ where
                 Ok(decision) => {
                     record_decision(store, &mut turn, &agent, draft.generation_id(), decision)
                         .await?
+                }
+                Err(error) if retry_policy == TurnRetryPolicy::Observation => {
+                    let retry =
+                        prepare_retry(store, gateway, &turn, draft, error, flight, clock, &cancel)
+                            .await?;
+                    let decision = gateway
+                        .execute_decision(
+                            &retry.draft,
+                            &retry.reservation,
+                            flight,
+                            clock,
+                            cancel.clone(),
+                        )
+                        .await?;
+                    if retry.interrupted {
+                        store
+                            .release_turn_retry_issue(&turn, &retry.draft, || {
+                                current(flight, &cancel)
+                            })
+                            .await?;
+                    }
+                    record_decision(
+                        store,
+                        &mut turn,
+                        &agent,
+                        retry.reservation.execution_id(),
+                        decision,
+                    )
+                    .await?;
                 }
                 Err(ResourceGatewayFailure::Result(failure)) => {
                     let Some(correction) = DecisionCorrection::for_failure(failure) else {
@@ -347,9 +460,35 @@ where
                 Err(error) => return Err(error.into()),
             };
             turn.machine_mut().take_utterance()?;
-            let text = gateway
+            let text = match gateway
                 .execute_utterance(&draft, &reservation, flight, clock, cancel.clone())
-                .await?;
+                .await
+            {
+                Ok(text) => text,
+                Err(error) if retry_policy == TurnRetryPolicy::Observation => {
+                    let retry =
+                        prepare_retry(store, gateway, &turn, draft, error, flight, clock, &cancel)
+                            .await?;
+                    let text = gateway
+                        .execute_utterance(
+                            &retry.draft,
+                            &retry.reservation,
+                            flight,
+                            clock,
+                            cancel.clone(),
+                        )
+                        .await?;
+                    if retry.interrupted {
+                        store
+                            .release_turn_retry_issue(&turn, &retry.draft, || {
+                                current(flight, &cancel)
+                            })
+                            .await?;
+                    }
+                    text
+                }
+                Err(error) => return Err(error.into()),
+            };
             turn.machine_mut().finish_utterance(Ok(text))?;
         }
         Ok(())

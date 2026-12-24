@@ -70,7 +70,11 @@ fn turn_stop_error(failure: Option<ResourceGatewayFailure>, outcome: &str) -> Er
             Error::ConnectionTimedOut
         }
         Some(Transport(TransportFailure::Cancelled)) => Error::TurnInterrupted,
-        Some(Transport(TransportFailure::Connect | TransportFailure::BodyRead))
+        Some(Transport(
+            TransportFailure::Connect
+            | TransportFailure::ConnectionInterrupted
+            | TransportFailure::BodyRead,
+        ))
         | Some(Result(ResultFailure::HttpStatus)) => Error::TurnCommunicationFailed,
         Some(Result(ResultFailure::ContextLengthExceeded)) => Error::ProviderContextExceeded,
         Some(Result(ResultFailure::Truncated | ResultFailure::OutputTokenLimitReached(_))) => {

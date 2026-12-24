@@ -125,6 +125,7 @@ async fn fixture_for(
 pub(crate) struct Wire {
     pub(crate) seen: Mutex<Vec<Value>>,
     pub(crate) unknown: AtomicBool,
+    invalid_decision_once: AtomicBool,
     overrun: AtomicBool,
     endpoints: Mutex<Vec<ModelEndpoint>>,
     pause: Option<SendPause>,
@@ -175,6 +176,8 @@ impl RawWire for Wire {
             r#"{"staminaLevel":3,"reason":"合成応答"}"#
         } else if input["ownDecision"].is_object() {
             "合成発話"
+        } else if self.invalid_decision_once.swap(false, Ordering::AcqRel) {
+            "{}"
         } else if !input["experiences"].to_string().contains("合成発話") {
             r#"{"wantsToSpeak":true,"speakingDesire":90,"reason":"庭にいる","currentActivity":"花を見る","activityKind":"NORMAL"}"#
         } else {
@@ -441,6 +444,34 @@ async fn selected_unknown_keeps_claim_without_retry() {
     assert_eq!(result["result"]["completion"]["missing"], 2);
     assert_ne!(run.state, "completed");
     assert_eq!(wire.seen.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn selected_fresh_does_not_retry_a_generic_invalid_decision() {
+    let scratch = Scratch::new();
+    let (source, selection) = fixture().await;
+    let wire = Arc::new(Wire::default());
+    wire.invalid_decision_once.store(true, Ordering::Release);
+    let mut service = LocalEvaluation::in_product_data(&scratch.0);
+    service.selected.wire = Some(wire.clone());
+    let preview = service.preview_selected(&source, &selection).await.unwrap();
+    service
+        .start_selected(source, selection, &preview.confirmation, true)
+        .await
+        .unwrap();
+    let run = terminal_run(&service).await;
+    assert_ne!(run.state, "completed");
+    let result = payload(&run);
+    assert_eq!(result["result"]["completion"]["normal"], 0, "{result}");
+    assert_eq!(result["result"]["usage"]["unknown"], 0, "{result}");
+    let seen = wire.seen.lock().unwrap();
+    assert_eq!(
+        seen.iter()
+            .filter(|input| input["name"].is_string())
+            .count(),
+        1,
+        "{seen:?}"
+    );
 }
 
 #[tokio::test]

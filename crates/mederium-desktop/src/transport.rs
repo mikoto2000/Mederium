@@ -25,6 +25,7 @@ pub enum TransportFailure {
     GateClosed,
     InvalidConfiguration,
     Connect,
+    ConnectionInterrupted,
     BodyRead,
     BodyIdleTimeout,
     TotalTimeout,
@@ -141,6 +142,34 @@ impl ModelEndpoint {
 pub(crate) const NATIVE_RESPONSE_BODY_LIMIT: usize = 1024 * 1024;
 
 // Redirects are refused before the body is inspected or its length classified.
+fn classify_send_failure(error: reqwest::Error) -> TransportFailure {
+    use std::{error::Error as _, io::ErrorKind};
+
+    // DNS, TCP setup and TLS failures are grouped under Connect by reqwest.
+    // Only a request-phase, typed stream interruption can be retried.
+    if error.is_request() && !error.is_connect() {
+        if error.is_timeout() {
+            return TransportFailure::TotalTimeout;
+        }
+        let mut cause = error.source();
+        while let Some(error) = cause {
+            if error.downcast_ref::<std::io::Error>().is_some_and(|error| {
+                matches!(
+                    error.kind(),
+                    ErrorKind::ConnectionReset
+                        | ErrorKind::ConnectionAborted
+                        | ErrorKind::BrokenPipe
+                        | ErrorKind::UnexpectedEof
+                )
+            }) {
+                return TransportFailure::ConnectionInterrupted;
+            }
+            cause = error.source();
+        }
+    }
+    TransportFailure::Connect
+}
+
 pub(crate) fn check_response_headers(
     status: reqwest::StatusCode,
     content_length: Option<u64>,
@@ -601,6 +630,18 @@ impl PinnedTransport {
         permit: &P,
         observer: &H,
     ) -> Result<TransportResponse, TransportError> {
+        self.post_chat_with_start_check(body, cancel, permit, observer, &|| true)
+            .await
+    }
+
+    pub(crate) async fn post_chat_with_start_check<P: DispatchPermit, H: HeaderObserver>(
+        self,
+        body: &[u8],
+        cancel: &mut watch::Receiver<bool>,
+        permit: &P,
+        observer: &H,
+        start_allowed: &(dyn Fn() -> bool + Sync),
+    ) -> Result<TransportResponse, TransportError> {
         crate::profile::measure(
             crate::profile::Operation::LlmRequest,
             crate::profile::Ids::default(),
@@ -613,7 +654,7 @@ impl PinnedTransport {
                 let dispatch = async {
                     dispatch_permit::guard(
                         permit,
-                        self.send_inner(body, &trace, observer, &mut wait),
+                        self.send_inner(body, &trace, observer, &mut wait, start_allowed),
                     )
                     .await
                     .map_err(|_| TransportFailure::DispatchInvalidated)?
@@ -656,6 +697,7 @@ impl PinnedTransport {
         &self,
         trace: &DispatchTrace,
         wait: &mut GenerationWait,
+        start_allowed: &(dyn Fn() -> bool + Sync),
         future: impl Future<Output = Result<T, TransportFailure>>,
     ) -> Result<T, TransportFailure> {
         let mut wire = std::pin::pin!(future);
@@ -681,6 +723,9 @@ impl PinnedTransport {
             } else {
                 None
             };
+            if !start_allowed() {
+                return Poll::Ready(Err(TransportFailure::DispatchInvalidated));
+            }
             trace.may_have_sent.store(true, Ordering::Release);
             started = true;
             wire.as_mut().poll(cx)
@@ -694,6 +739,7 @@ impl PinnedTransport {
         trace: &DispatchTrace,
         observer: &H,
         wait: &mut GenerationWait,
+        start_allowed: &(dyn Fn() -> bool + Sync),
     ) -> Result<TransportResponse, TransportFailure> {
         #[cfg(all(test, feature = "experiment-dev", windows))]
         crate::experiment::ir06::hit("transport-entry");
@@ -746,7 +792,7 @@ impl PinnedTransport {
             // Replace only raw I/O, after the same route and credential
             // authorization. Native claims, header persistence and parsing stay.
             let (status, bytes) = self
-                .start_wire(trace, wait, async {
+                .start_wire(trace, wait, start_allowed, async {
                     #[cfg(all(test, feature = "experiment-dev", windows))]
                     crate::experiment::ir06::hit("fake-send");
                     wire.respond(self.model_endpoint, body)
@@ -778,8 +824,8 @@ impl PinnedTransport {
         let mut response = crate::profile::measure(
             crate::profile::Operation::HttpHeaders,
             crate::profile::Ids::default(),
-            self.start_wire(trace, wait, async {
-                request.send().await.map_err(|_| TransportFailure::Connect)
+            self.start_wire(trace, wait, start_allowed, async {
+                request.send().await.map_err(classify_send_failure)
             }),
         )
         .await?;

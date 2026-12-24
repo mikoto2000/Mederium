@@ -1,4 +1,7 @@
 //! Atomic normal publication and autonomous recovery. No HTTP/renderer source.
+mod retry;
+pub(crate) use retry::TurnRetry;
+
 use super::{
     scene::{self, NativeScene, Publication},
     *,
@@ -260,7 +263,7 @@ impl Generation2Store {
         }
         let contexts = turn.machine.prospective_utterances()?;
         let mut tx = self.resources.pool.begin().await.map_err(storage)?;
-        self.validate_turn_draft_in(&mut tx, &turn.id, &turn.static_fingerprint, None)
+        self.validate_turn_draft_in(&mut tx, &turn.id, &turn.static_fingerprint, None, None)
             .await?;
         Self::settled_turn_requests_in(&mut tx, turn).await?;
         let current = scene::load_in(&mut tx).await?;
@@ -293,8 +296,9 @@ impl Generation2Store {
         turn: &str,
         fingerprint: &str,
         dispatch: Option<(&str, &str, TokenPurpose)>,
+        retry: Option<&str>,
     ) -> Result<(), Error> {
-        let current = scene::load_in(tx).await?;
+        let current = scene::load_for_turn_in(tx, retry).await?;
         if current.static_fingerprint != fingerprint || current.mode != "Native" {
             return Err(Error::StaleBudgetSnapshot);
         }
@@ -308,7 +312,16 @@ impl Generation2Store {
             return Err(Error::GateClosed);
         }
         if let Some((execution, agent, purpose)) = dispatch {
-            let linked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM generation2_turn_executions WHERE execution_id=? AND turn_id=? AND agent_id=? AND role=? UNION ALL SELECT 1 FROM resource_decision_corrections WHERE execution_id=? AND turn_id=? AND agent_id=? AND ?='Decision')").bind(execution).bind(turn).bind(agent).bind(purpose.value()).bind(execution).bind(turn).bind(agent).bind(purpose.value()).fetch_one(&mut **tx).await.map_err(storage)?;
+            let linked: bool = sqlx::query_scalar(
+                "SELECT EXISTS(
+                   SELECT 1 FROM generation2_turn_executions WHERE execution_id=?1 AND turn_id=?2 AND agent_id=?3 AND role=?4
+                   UNION ALL SELECT 1 FROM resource_decision_corrections WHERE execution_id=?1 AND turn_id=?2 AND agent_id=?3 AND ?4='Decision'
+                   UNION ALL SELECT 1 FROM resource_turn_retries r JOIN generation2_turn_executions x ON x.execution_id=r.original_execution_id
+                     WHERE r.execution_id=?1 AND x.turn_id=?2 AND x.agent_id=?3 AND x.role=?4
+                 )",
+            )
+            .bind(execution).bind(turn).bind(agent).bind(purpose.value())
+            .fetch_one(&mut **tx).await.map_err(storage)?;
             if !linked || terminal != Some(None) {
                 return Err(Error::GateClosed);
             }
@@ -735,7 +748,7 @@ impl Generation2Store {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        self.validate_turn_draft_in(&mut tx, &turn.id, &turn.static_fingerprint, None)
+        self.validate_turn_draft_in(&mut tx, &turn.id, &turn.static_fingerprint, None, None)
             .await?;
         let allowed: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM simulation_turns t JOIN checkpoint c ON c.singleton=1
@@ -855,22 +868,32 @@ impl Generation2Store {
         if decisions.into_iter().collect::<BTreeSet<_>>() != turn.selected {
             return Err(Error::InvariantViolation);
         }
-        let missing:bool=sqlx::query_scalar("WITH candidates AS (
-            SELECT x.execution_id, d.execution_id AS correction, 0 AS is_correction
-            FROM generation2_turn_executions x LEFT JOIN resource_decision_corrections d ON d.original_execution_id=x.execution_id
-            WHERE x.turn_id=?1
-            UNION ALL SELECT execution_id, NULL, 1 FROM resource_decision_corrections WHERE turn_id=?1
-        )
-        SELECT EXISTS(SELECT 1 FROM candidates x JOIN resource_executions e ON e.id=x.execution_id
-          LEFT JOIN resource_communication_facts c ON c.execution_id=x.execution_id
-          LEFT JOIN resource_result_facts f ON f.execution_id=x.execution_id
-          LEFT JOIN resource_effective_usage u ON u.execution_id=x.execution_id
-          WHERE c.status IS NULL OR c.status!='Response'
-             OR f.status IS NULL OR (f.status!='Valid' AND (f.status!='Invalid' OR x.correction IS NULL))
-             OR u.revision IS NULL
-             OR (u.total IS NULL AND (e.reservation_total IS NOT NULL OR x.correction IS NOT NULL OR x.is_correction=1))
-             OR (u.total IS NOT NULL AND EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=x.execution_id
-                 AND NOT EXISTS(SELECT 1 FROM resource_account_versions r WHERE r.execution_id=a.execution_id AND r.account=a.account AND r.usage_revision=u.revision))))").bind(&turn.id).fetch_one(&mut **tx).await.map_err(storage)?;
+        let missing: bool = sqlx::query_scalar(
+            "WITH candidates AS (
+               SELECT x.execution_id, d.execution_id IS NOT NULL AS requires_known,
+                 CASE WHEN n.kind='Transport' THEN 'Interrupted' ELSE 'Response' END AS communication,
+                 CASE WHEN n.kind='Transport' THEN 'Missing'
+                      WHEN n.execution_id IS NOT NULL OR d.execution_id IS NOT NULL THEN 'Invalid'
+                      ELSE 'Valid' END AS result
+               FROM generation2_turn_executions x
+               LEFT JOIN resource_decision_corrections d ON d.original_execution_id=x.execution_id
+               LEFT JOIN resource_turn_retries n ON n.original_execution_id=x.execution_id
+               WHERE x.turn_id=?1
+               UNION ALL SELECT execution_id, 1, 'Response', 'Valid' FROM resource_decision_corrections WHERE turn_id=?1
+               UNION ALL SELECT n.execution_id, 0, 'Response', 'Valid' FROM resource_turn_retries n
+                 JOIN generation2_turn_executions x ON x.execution_id=n.original_execution_id WHERE x.turn_id=?1
+             )
+             SELECT EXISTS(SELECT 1 FROM candidates x JOIN resource_executions e ON e.id=x.execution_id
+               LEFT JOIN resource_communication_facts c ON c.execution_id=x.execution_id
+               LEFT JOIN resource_result_facts f ON f.execution_id=x.execution_id
+               LEFT JOIN resource_effective_usage u ON u.execution_id=x.execution_id
+               WHERE c.status IS NOT x.communication OR f.status IS NOT x.result
+                 OR u.revision IS NULL
+                 OR (u.total IS NULL AND (e.reservation_total IS NOT NULL OR x.requires_known))
+                 OR (u.total IS NOT NULL AND EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=x.execution_id
+                     AND NOT EXISTS(SELECT 1 FROM resource_account_versions r WHERE r.execution_id=a.execution_id
+                       AND r.account=a.account AND r.usage_revision=u.revision))))",
+        ).bind(&turn.id).fetch_one(&mut **tx).await.map_err(storage)?;
         if missing {
             return Err(Error::AccountingReviewRequired);
         }
