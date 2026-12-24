@@ -110,7 +110,7 @@ async fn observer_snapshot_keeps_private_events_and_retired_financial_fields_out
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(lifecycle, ("Paused".into(), 0));
+    assert_eq!(lifecycle, ("Stopped".into(), 0));
     let executions: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_executions")
         .fetch_one(&pool)
         .await

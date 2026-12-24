@@ -313,6 +313,23 @@ v2 の一人・一行動・固定資源枠と、同じ3人の参加・記憶整�
 
 変更案の「観察を始める準備」「処理を中断して会話を中止」と、現行の「観察をはじめる準備」「処理を中断して会話を停止」に差がある。配置の変更と既存の停止操作の継続が主眼のため、準備・中断の順序を変更案に合わせ、今回の実装では準備案内と既存の停止操作との一貫性を優先し、表示文言に現行の共通表記を使用した。新表記への改訂は未決。[Issue #213](https://github.com/mikoto2000/Mederium/issues/213)・[設計案](../design/GARDEN_ACTIONS_ISSUE_213.md)
 
+## 2026-12-24 #222 体験比較の受入文言と実行前の確認
+
+[Issue #222](https://github.com/mikoto2000/Mederium/issues/222) の暫定受入条件に一要因比較があり、12/24の利用者決定では初回に WORLD と PLACE を同時に変更する。[初回比較準備案](../experiment-evaluation/EXPERIENCE_COMPARISON_PLAN.md)は、初回を明示的な探索例外とし、旧条件は後続の一要因比較に適用する文言を提案する。当該受入項目の確定は独立設計レビューと利用者判断に残す。
+
+全履歴要求は #221 の承認済み試行内の公開範囲で検証する。#116 の実利用系列の全履歴の所在・読み取り・評価許諾は未確認。今回の A 定義の原版と利用範囲、対象配備と非課金・計数・終了報告、試行規模・採点基準・保存範囲は、実比較の事前確認で確定する。
+
+#222 停止変種の設計には、A t5 を沈黙とする一文と、固定表の A t5 発話・沈黙率0/5の不一致があった。正常セットの末尾を切る同一 prefix とし、A t5 の発話と沈黙率0/5を採用して[合成素材仕様](../experiment-evaluation/EXPERIENCE_EVALUATION_FIXTURES.md)と実行テストを揃えた。
+
+#222 の初稿では、過剰適応の評価窓に窓外イベントも参照できるとした。独立レビューの指摘を受けて、試行全体の観測範囲と固定評価窓を区別し、各評定の根拠をその窓内に限定した。窓外混在は当該規則の失敗として扱う。[修正と合成回帰](../experiment-evaluation/EXPERIENCE_EVALUATION_RESULTS.md#独立レビュー指摘の修正)
+
+
+## Issue #212 起動時の停止と一時停止
+
+[Issue #212](https://github.com/mikoto2000/Mederium/issues/212) の起動条件を[状態遷移表](../simulation/STATE_TRANSITIONS.md)、[予算・時計設計](../design/ENERGY_WORLD_TOKENS.md)、[停止通知設計](../design/OBSERVATION_STOP_NOTIFICATION.md)に反映した。Q12の「再起動Paused」は観察中断時の復旧規則を指す。完全復元、実験worker、起動時の新規送信禁止は各契約に従う。[起動時ライフサイクル](../design/STARTUP_LIFECYCLE.md)。
+
+以前の版が一律 `Paused` とした保存行と明示Pauseは、どちらも `Paused` を保持する。遡及変換に必要な判定基準と承認は後続判断。
+
 <a id="issue-210-model-format-check"></a>
 
 ## Issue #210 の実接続先における形式非対応の根拠

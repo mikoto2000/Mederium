@@ -373,7 +373,8 @@ async fn restart_recovers_stamina_facts_without_resending_or_converting_unknown_
         }
         product.close().await;
         let reopened = Generation2Store::open(&dir).await.unwrap();
-        assert_eq!(reopened.lifecycle().await.unwrap(), "Paused");
+        // The standalone assessment was interrupted while observation was stopped.
+        assert_eq!(reopened.lifecycle().await.unwrap(), "Stopped");
         let resident = reopened
             .resources()
             .resource_resident(AGENT)
@@ -447,6 +448,7 @@ async fn restart_recovers_stamina_facts_without_resending_or_converting_unknown_
         pool.close().await;
         reopened.close().await;
         let again = Generation2Store::open(&dir).await.unwrap();
+        assert_eq!(again.lifecycle().await.unwrap(), "Stopped");
         if case.starts_with("candidate") {
             assert_eq!(
                 again

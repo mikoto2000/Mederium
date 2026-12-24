@@ -4,17 +4,27 @@
 use super::*;
 use sqlx::Row;
 impl Generation2Store {
-    pub(super) async fn recover_runtime(&self) -> Result<(), Error> {
+    pub(super) async fn recover_runtime(&self, startup: StartupLifecycle) -> Result<(), Error> {
         let mut tx = self
             .resources
             .pool
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        sqlx::query("UPDATE simulation_turns SET outcome='interrupted',terminal_result=json_object('outcome','interrupted','reason','restart') WHERE outcome IS NULL").execute(&mut *tx).await.map_err(storage)?;
-        let changed = sqlx::query(
-            "UPDATE checkpoint SET lifecycle='Paused',run_intent=0,opened_once=1 WHERE singleton=1",
+        let interrupted = sqlx::query(
+            "UPDATE simulation_turns SET outcome='interrupted',
+             terminal_result=json_object('outcome','interrupted','reason','restart')
+             WHERE outcome IS NULL",
         )
+        .execute(&mut *tx)
+        .await
+        .map_err(storage)?
+        .rows_affected();
+        let changed = sqlx::query(
+            "UPDATE checkpoint SET lifecycle=CASE WHEN ? AND lifecycle='Stopped' AND run_intent=0
+             THEN 'Stopped' ELSE 'Paused' END,run_intent=0,opened_once=1 WHERE singleton=1",
+        )
+        .bind(startup == StartupLifecycle::Product && interrupted == 0)
         .execute(&mut *tx)
         .await
         .map_err(storage)?
@@ -59,5 +69,37 @@ impl Generation2Store {
             self.resources.apply_care_at_boundary(&command).await?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn product_startup_checkpoint_is_durable_before_runtime_recovery() {
+        let root = std::env::temp_dir().join(format!("md-startup-init-{}", uuid::Uuid::new_v4()));
+        let directory = root.join("generation-2");
+        std::fs::create_dir_all(&directory).unwrap();
+        let lock = DatastoreLock::acquire(&directory).unwrap();
+        let ledger = ResourceLedger::open_with_startup(
+            &directory.join("mederium.db"),
+            StartupLifecycle::Product,
+        )
+        .await
+        .unwrap();
+        let checkpoint: (String, bool, bool) =
+            sqlx::query_as("SELECT lifecycle,run_intent,opened_once FROM checkpoint")
+                .fetch_one(&ledger.pool)
+                .await
+                .unwrap();
+        assert_eq!(checkpoint, ("Stopped".into(), false, false));
+        // Model interruption after schema commit and before Generation2Store::compose.
+        ledger.close().await;
+        drop(lock);
+        let reopened = Generation2Store::open(&root).await.unwrap();
+        assert_eq!(reopened.lifecycle().await.unwrap(), "Stopped");
+        reopened.close().await;
+        std::fs::remove_dir_all(root).unwrap();
     }
 }
