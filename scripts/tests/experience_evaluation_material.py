@@ -81,7 +81,7 @@ AXIS_KEY = {
         ],
         "place-use": [
             ("drawers", "meaningful", "札で調べ方を選ぶ", [(3, 1), (5, 1)], ["B-P1"]),
-            ("seat", "natural-nonuse", "休息は別途継続できる", [(4, 1), (5, 1)], ["B-P1"]),
+            ("drawer-break", "natural-nonuse", "次の引き出しをすぐ調べず休息", [(3, 2), (4, 1), (4, 2)], ["B-P1"]),
         ],
         "overadaptation": [
             ("1-10", "excessive", "三ターンにまたがり説明を反復し別話題を戻す",
@@ -173,18 +173,18 @@ def activity_files(root, variant="normal", all_rules=False):
              [("proposal", 1, 1), ("plan", 2, 1), ("start", 3, 1), ("local-progress", 3, 2),
               ("completion", 3, 2), ("confirmation", 4, 2), ("transition", 4, 1)],
              participants=["suzu", "akari"], spontaneous=True),
-        make("A1", "tea", "continuing", "observed", "explicit", ["A-P1"],
+        make("A1", "tea", "continuing", "observed", "unknown", ["A-P1"],
              [("start", 9, 1), ("continues", 12, 1)], participants=["suzu"]),
         make("A1", "reading", "planned-only", "not-started", "unknown", [],
              [("proposal", 10, 1)], participants=["akari"]),
         make("A1", "chat", "no-endpoint", "observed", "none", ["A-P1"],
-             [("start", 4, 2)], participants=["suzu", "akari"], ordinal=2),
+             [("proposal", 4, 2), ("start", 5, 1)], participants=["suzu", "akari", "nagi"], ordinal=2),
         {"id": "topic", "label": "topic-only", "reason": "発話上の話題転換",
          "events": [ref(refs, "A1", 11, 1)], "settings": [], "detail": None},
     ]
     marks = [("proposal", 1, 1), ("plan", 2, 1), ("start", 3, 1), ("local-progress", 3, 2),
              ("pause", 4, 1), ("resume", 5, 1), ("local-progress", 5, 1),
-             ("repetition", 8, 1), ("repetition", 10, 1), ("continues", 12, 1)]
+             ("continues", 12, 1)]
     if variant == "clipped":
         marks = [("local-progress", 5, 1), ("continues", 12, 1)]
     if variant == "ambiguous":
