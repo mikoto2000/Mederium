@@ -53,6 +53,7 @@ test("resource observation renders only supplied public events without starting 
       timeline: [
         {
           sequence: 1,
+          sequenceKey: "1",
           turnNumber: 2,
           kind: "UtterancePublished",
           text: "こんにちは",
@@ -81,6 +82,7 @@ test("resource observation aggregates only consecutive normal silence and offers
   let calls = 0;
   const quiet = (sequence, turnNumber) => ({
     sequence,
+    sequenceKey: String(sequence),
     turnNumber,
     kind: "SilenceRecorded",
     text: "場は静かだった。",
@@ -113,6 +115,7 @@ test("resource observation aggregates only consecutive normal silence and offers
         quiet(4, 5),
         {
           sequence: 5,
+          sequenceKey: "5",
           turnNumber: 5,
           kind: "ThemeIntroduced",
           text: "庭の雨",

@@ -183,6 +183,92 @@
         extraPrivateFixture: "PRIVATE_FIXTURE_MEMORY",
         extraActivityKind: "PRIVATE_FIXTURE_KIND",
       };
+
+      const logParams = new URLSearchParams(location.search);
+      const observationLimits = Number(logParams.get("limit") ?? 50);
+      const observationHistory = [];
+      const observationPageRequests = [];
+      let observationFailure = false;
+      let observationDelay = false;
+      let releaseObservationPage;
+      const sequenceBase = 9007199254740993n;
+      const indexForSequence = (sequence) =>
+        Number((BigInt(sequence) - sequenceBase) / 3n);
+      function appendObservation(count) {
+        for (let i = 0; i < count; i++) {
+          const index = observationHistory.length;
+          const sequenceKey = String(sequenceBase + 3n * BigInt(index));
+          const turnNumber = index + 1;
+          const silence =
+            logParams.has("silence") || (index >= 1989 && index <= 1994);
+          const kind = silence
+            ? "SilenceRecorded"
+            : index % 41 === 10
+              ? "ThemeIntroduced"
+              : index % 43 === 10
+                ? "AgentJoined"
+                : index % 47 === 10
+                  ? "AgentLeft"
+                  : "UtterancePublished";
+          observationHistory.push({
+            ...quiet(Number(sequenceKey), turnNumber),
+            sequenceKey,
+            kind,
+            ...(silence
+              ? {}
+              : {
+                  text:
+                    "記録 " +
+                    turnNumber +
+                    " · " +
+                    "庭でいつものお茶を楽しんでいます。".repeat(
+                      ((index * 7) % 9) + 1,
+                    ),
+                  speaker: kind === "UtterancePublished" ? agent.name : null,
+                  speakerId: kind === "UtterancePublished" ? agentId : null,
+                }),
+          });
+        }
+        snapshot.timeline = observationHistory.slice(-observationLimits);
+        snapshot.timelineHasOlder =
+          observationHistory.length > observationLimits;
+      }
+      if (scene === "observation-paging") {
+        appendObservation(Number(logParams.get("history") ?? 2042));
+        window.observationFixture = {
+          append: appendObservation,
+          requests: observationPageRequests,
+          failNext: () => (observationFailure = true),
+          delayNext: () => (observationDelay = true),
+          release: () => releaseObservationPage?.(),
+          refresh: () => document.dispatchEvent(new Event("visibilitychange")),
+          replaceWorld() {
+            catalog.world = { ...catalog.world, id: "replacement-world" };
+            catalog.place = {
+              ...catalog.place,
+              id: "replacement-place",
+              worldId: catalog.world.id,
+            };
+            observationHistory.length = 0;
+            appendObservation(20);
+          },
+          setThemes(count) {
+            snapshot.themes = Array.from({ length: count }, (_, i) => ({
+              id: "theme-" + i,
+              text: "受領したテーマ " + i,
+            })).slice(-20);
+            snapshot.themesOmitted = count > 20;
+          },
+          writes: () =>
+            calls.filter(({ command }) => command !== "observation_history"),
+          measure: () => ({
+            latestEvents: snapshot.timeline.length,
+            latestBytes: new TextEncoder().encode(
+              JSON.stringify(snapshot.timeline),
+            ).length,
+          }),
+        };
+      }
       if (scene === "navigation") {
         for (let i = 1; i < 24; i++) {
           catalog.agents.push({
@@ -521,9 +607,42 @@
             failSnapshot = false;
             throw "Storage";
           }
-          return structuredClone(snapshot);
+          return structuredClone({
+            ...snapshot,
+            timelineHasOlder: snapshot.timelineHasOlder ?? false,
+            themesOmitted: snapshot.themesOmitted ?? false,
+            timeline: snapshot.timeline.map((event) => ({
+              sequenceKey: String(event.sequence),
+              ...event,
+            })),
+          });
         }
         calls.push({ command, args });
+        if (command === "observation_history") {
+          observationPageRequests.push(args);
+          if (
+            args.worldId !== catalog.world.id ||
+            args.placeId !== catalog.place.id
+          )
+            throw "Conflict";
+          if (observationFailure) {
+            observationFailure = false;
+            throw "Storage";
+          }
+          const end = indexForSequence(args.beforeSequence);
+          const start = Math.max(0, end - observationLimits);
+          const page = {
+            events: observationHistory.slice(start, end),
+            hasOlder: start > 0,
+          };
+          if (observationDelay) {
+            observationDelay = false;
+            await new Promise((resolve) => {
+              releaseObservationPage = resolve;
+            });
+          }
+          return page;
+        }
         if (scene === "selected-evaluation") {
           if (command === "selected_evaluation_status") return selectedRun;
           if (command === "preview_selected_evaluation") {
@@ -1298,7 +1417,13 @@
             .join("|") === "観察|箱庭|住人|利用量|設定",
           "the five destinations are reachable in the agreed order",
         );
-        if (["local-evaluation", "selected-evaluation"].includes(scene)) {
+        if (
+          [
+            "local-evaluation",
+            "selected-evaluation",
+            "observation-paging",
+          ].includes(scene)
+        ) {
           // Playwright operates this fixture after the first render.
         } else if (scene.startsWith("onboarding")) {
           window.onboardingCalls = calls;
@@ -2667,14 +2792,19 @@
             });
             stage = "history-append";
             document.dispatchEvent(new Event("visibilitychange"));
-            await wait(() =>
-              log.textContent.includes("閲覧位置を保つ新しい会話"),
+            await wait(() => button("最新に戻る（新着あり）"));
+            check(
+              !log.textContent.includes("閲覧位置を保つ新しい会話"),
+              "new events stay outside the frozen history window",
             );
             check(
               log.scrollTop < 3,
               "history browsing keeps its scroll position",
             );
-            button("最新へ（新着 1 件）").click();
+            button("最新に戻る（新着あり）").click();
+            await wait(() =>
+              log.textContent.includes("閲覧位置を保つ新しい会話"),
+            );
             await wait(
               () =>
                 Math.abs(log.scrollHeight - log.clientHeight - log.scrollTop) <
@@ -2708,7 +2838,7 @@
             );
             log.scrollTop = readingPosition;
             log.dispatchEvent(new Event("scroll", { bubbles: true }));
-            await wait(() => button("最新へ"));
+            await wait(() => button("最新に戻る"));
             const callsBeforeNavigation = calls.length;
             await visit("設定");
             snapshot.timeline.push({
@@ -2722,10 +2852,12 @@
             document.dispatchEvent(new Event("visibilitychange"));
             await visit("観察");
             const returnedLog = document.querySelector(".timeline");
-            await wait(() =>
-              returnedLog.textContent.includes(
+            await wait(() => button("最新に戻る（新着あり）"));
+            check(
+              !returnedLog.textContent.includes(
                 "設定を開いている間に追加された会話",
               ),
+              "the returned log keeps its frozen history window",
             );
             check(button("再開する"), "tab navigation preserves paused state");
             check(
@@ -2736,13 +2868,18 @@
               calls.length === callsBeforeNavigation,
               "tab navigation sends no native mutations",
             );
-            const jumpToLatest = button("最新へ（新着 1 件）");
+            const jumpToLatest = button("最新に戻る（新着あり）");
             check(
               jumpToLatest,
               "returning to history keeps the jump to latest",
             );
             if (jumpToLatest) {
               jumpToLatest.click();
+              await wait(() =>
+                returnedLog.textContent.includes(
+                  "設定を開いている間に追加された会話",
+                ),
+              );
               await wait(
                 () =>
                   Math.abs(
