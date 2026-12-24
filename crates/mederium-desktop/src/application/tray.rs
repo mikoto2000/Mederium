@@ -231,6 +231,10 @@ where
 
     // tray-icon can return a handle even if Windows rejected NIM_ADD.
     // NIM_MODIFY, via set_tooltip(), positively checks that it registered.
+    #[cfg(all(test, feature = "custom-protocol"))]
+    if windows_test::fails_initial_registration() {
+        return Err(std::io::Error::other("IsolatedTrayRegistrationFailure").into());
+    }
     icon.set_tooltip(Some(INITIAL))?;
     tray.available.store(true, Ordering::Release);
     let window = window.clone();

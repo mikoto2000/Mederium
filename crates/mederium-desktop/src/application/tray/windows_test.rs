@@ -32,6 +32,15 @@ use windows_sys::{
 const TRAY_CALLBACK: u32 = 6002;
 const ROOT: &str = "MEDERIUM_IMP096_SMOKE_CHILD_ROOT";
 const REOPEN: &str = "MEDERIUM_IMP096_SMOKE_REOPEN";
+const STARTUP_FAILURE: &str = "MEDERIUM_IMP096_TRAY_STARTUP_FAILURE";
+
+pub(super) fn fails_initial_registration() -> bool {
+    std::env::var_os(ROOT).is_some() && startup_failure_requested()
+}
+
+fn startup_failure_requested() -> bool {
+    std::env::var_os(STARTUP_FAILURE).as_deref() == Some(std::ffi::OsStr::new("1"))
+}
 
 #[derive(Clone, Default)]
 struct FakeClock(Arc<AtomicU64>);
@@ -104,7 +113,8 @@ fn windows_owned_tray_smoke() {
     std::fs::create_dir(&fixture_root).unwrap();
     println!("isolated-root: {}", fixture_root.display());
     let status = run_fixture_process(&fixture_root, false);
-    let reopened = if status.is_some_and(|status| status.success()) {
+    let check_restart = !startup_failure_requested();
+    let reopened = if check_restart && status.is_some_and(|status| status.success()) {
         run_fixture_process(&fixture_root, true)
     } else {
         None
@@ -125,10 +135,12 @@ fn windows_owned_tray_smoke() {
         status.is_some_and(|status| status.success()),
         "fixture status: {status:?}"
     );
-    assert!(
-        reopened.is_some_and(|status| status.success()),
-        "reopened fixture status: {reopened:?}"
-    );
+    if check_restart {
+        assert!(
+            reopened.is_some_and(|status| status.success()),
+            "reopened fixture status: {reopened:?}"
+        );
+    }
 }
 
 fn run_fixture_process(root: &Path, reopen: bool) -> Option<std::process::ExitStatus> {
@@ -269,6 +281,32 @@ fn run_smoke_child(fixture_root: &Path) {
             );
             tauri::async_runtime::spawn(async move {
                 let test = async {
+                    if fails_initial_registration() {
+                        require(
+                            !tray.available.load(Ordering::Acquire),
+                            "failed-registration-does-not-enable-tray",
+                        )?;
+                        require(handle.tray_by_id(TRAY_ID).is_none(), "no-partial-tray")?;
+                        require(
+                            window.is_visible().unwrap_or(false),
+                            "visible-after-startup-failure",
+                        )?;
+                        require(
+                            window.title().as_deref().ok() == Some(NO_TRAY),
+                            "startup-failure-shows-exit-route",
+                        )?;
+                        setup_driver
+                            .start_fixture(network.permit())
+                            .await
+                            .map_err(|_| "fake-start-after-registration-failure")?;
+                        require(
+                            setup_driver.status().await.run_intent,
+                            "observation-usable-after-registration-failure",
+                        )?;
+                        println!("initial-registration-failure-visible-and-usable");
+                        window.close().map_err(|_| "initial-failure-close")?;
+                        return Ok(());
+                    }
                     let hwnd = window.hwnd().map_err(|_| "main-hwnd")?.0 as usize;
                     let tray_hwnd = handle
                         .tray_by_id(TRAY_ID)
