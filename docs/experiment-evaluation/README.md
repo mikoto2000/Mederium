@@ -14,6 +14,8 @@
 
 #225 の Windows オフライン Fake 評価は CLI と Native に同じ保存先を指定できます。[明示ルートの準備、保存先一覧、運用手順](STORAGE_ROOT.md)
 
+#222 の世界・場の体験比較は[オフライン評価器設計](EXPERIENCE_EVALUATION_DESIGN.md)、[固定合成素材の仕様](EXPERIENCE_EVALUATION_FIXTURES.md)、[初回比較準備案](EXPERIENCE_COMPARISON_PLAN.md)を参照します。
+
 ## Windows worker の登録と起動
 
 保守担当はレビュー済みの固定基点から次のビルドを作成します。承認済みのビルドと対応表は別々の管理元から受け取り、対応表は未検証の worker や成果物から生成しません。対応表と実行物を、他の利用者が書き込めないローカルの固定ドライブ上に保管します。表の `compatibleBuild` は下記ビルドの Cargo build-script 出力から、`binarySha256` は現物から採取します。
