@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   ResourceApplicationService,
+  LocalEvaluationView,
   Snapshot,
   TargetVersion,
   ResourceChange,
@@ -33,6 +34,16 @@ type Call = <T>(
 ) => Promise<T>;
 /** One explicit RPC per service operation. No local rules, inference or retry. */
 export class TauriResourceAdapter implements ResourceApplicationService {
+  localEvaluationStatus() {
+    return this.call<LocalEvaluationView>("local_evaluation_status", {});
+  }
+  startLocalEvaluation() {
+    return this.call<LocalEvaluationView>("start_local_evaluation", {});
+  }
+  stopLocalEvaluation() {
+    return this.call<LocalEvaluationView>("stop_local_evaluation", {});
+  }
+
   onObservationStopOpened(open: () => void) {
     let disposed = false;
     const subscription = listen("observation-stop-opened", () => {

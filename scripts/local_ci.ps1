@@ -98,6 +98,7 @@ try {
     Invoke-CiStep 'clippy' 'cargo' @('+1.99.1','clippy','--workspace','--all-targets','--features','mederium-desktop/desktop-shell,mederium-desktop/custom-protocol,mederium-desktop/secret-boundary-proof,mederium-desktop/playable-proof,tauri/test','--locked','--','-D','warnings')
     Invoke-CiStep 'product-boundaries' 'python' @('scripts/check_product.py')
     Invoke-CiStep 'evaluation-synthetic-preview' 'python' @('-B','-m','unittest','-v','scripts.tests.test_experiment_synthetic')
+    Invoke-CiStep 'evaluation-local-result' 'python' @('-B','-m','unittest','-v','scripts.tests.test_local_evaluation_result')
     Invoke-CiStep 'tauri-startup-contracts' 'python' @('scripts/test_tauri_startup.py')
     Invoke-CiStep 'local-resource-tls' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--lib','local_resource_tls','--locked','--','--ignored')
     Invoke-CiStep 'local-native-turns' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--lib','windows_native_','--locked','--','--ignored')

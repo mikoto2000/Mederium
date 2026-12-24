@@ -1424,3 +1424,7 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
 .resource-preparation li span + span {
   margin-inline-start: 0.5rem;
 }
+
+.local-evaluation code {
+  overflow-wrap: anywhere;
+}

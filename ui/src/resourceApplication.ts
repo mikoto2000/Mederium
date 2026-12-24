@@ -371,6 +371,7 @@ export type Snapshot = {
   officialResponsesConnectionIds: string[];
   operationContext: { sessionId: string; epoch: string };
   appVersion: string;
+  localEvaluationAvailable?: boolean;
   browserStorageDisabled: boolean;
   realInferenceEnabled: boolean;
   startPreparation?: string[];
@@ -426,7 +427,37 @@ export type Snapshot = {
   generationTimeouts?: Record<string, number>;
   recoveryResponseCheckConnectionIds?: string[];
 };
+export type LocalEvaluationView = {
+  fixture: string;
+  resident: string;
+  maxTurns: number;
+  cost: number;
+  destination: string | null;
+  storageRoot: string;
+  run: {
+    trialId: string;
+    state:
+      | "running"
+      | "stopping"
+      | "completed"
+      | "stopped"
+      | "interrupted"
+      | "storageFailed";
+    directory: string;
+    resultPath: string | null;
+    turns: {
+      number: number;
+      outcome: "spoken" | "silent";
+      speech: string | null;
+      activity: string;
+    }[];
+  } | null;
+};
+
 export interface ResourceApplicationService {
+  localEvaluationStatus(): Promise<LocalEvaluationView>;
+  startLocalEvaluation(): Promise<LocalEvaluationView>;
+  stopLocalEvaluation(): Promise<LocalEvaluationView>;
   onObservationStopOpened?(open: () => void): () => void;
   queryUsage(query: UsageQuery): Promise<UsageReport>;
   exportUsage(query: UsageQuery): Promise<boolean>;

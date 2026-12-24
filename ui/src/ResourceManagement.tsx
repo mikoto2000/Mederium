@@ -8,6 +8,7 @@ import type {
   Snapshot,
 } from "./resourceApplication.js";
 import { ActionDialog } from "./ActionDialog.js";
+import { LocalEvaluationPanel } from "./LocalEvaluationPanel.js";
 import { AgentAvatar } from "./AgentAvatar.js";
 import { ResourceGauge } from "./ResourceObserver.js";
 import { ResourceConnections } from "./ResourceConnections.js";
@@ -177,6 +178,9 @@ export function ResourceManagement({
       {page === "settings" && <p className="scope-caption">アプリ共通設定</p>}
       {page === "garden" && (
         <>
+          {!guideTarget && snapshot.localEvaluationAvailable !== false && (
+            <LocalEvaluationPanel service={service} />
+          )}
           {!world && preparation}
           {world && onPreparation && (
             <button type="button" onClick={onPreparation}>

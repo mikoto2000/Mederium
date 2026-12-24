@@ -1,3 +1,4 @@
+use crate::local_evaluation::{EvaluationView, LocalEvaluation};
 use crate::{
     catalog::{self, AgentDto, SampleDraft},
     generation2::Generation2Store,
@@ -38,6 +39,7 @@ impl ApplicationService {
 #[serde(rename_all = "camelCase")]
 struct Snapshot {
     app_version: &'static str,
+    local_evaluation_available: bool,
     browser_storage_disabled: bool,
     real_inference_enabled: bool,
     start_preparation: Vec<&'static str>,
@@ -323,6 +325,7 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
             Ok::<_, Error>(Snapshot {
                 turn_timing: status.turn_timing,
                 app_version: env!("CARGO_PKG_VERSION"),
+                local_evaluation_available: !cfg!(feature = "diagnostic-dev"),
                 browser_storage_disabled: state.browser_storage_disabled.load(Ordering::Acquire),
                 real_inference_enabled: state.inference_enabled(),
                 start_preparation,
@@ -919,6 +922,48 @@ async fn delete_credential(
         .await
         .map_err(safe)
 }
+fn local_evaluation_request<'a, R: tauri::Runtime>(
+    window: &tauri::WebviewWindow<R>,
+    request: &tauri::ipc::Request<'_>,
+    evaluation: &'a Option<LocalEvaluation>,
+) -> Result<&'a LocalEvaluation, &'static str> {
+    if window.label() != "main" {
+        return Err("GateClosed");
+    }
+    if !matches!(request.body(), tauri::ipc::InvokeBody::Json(value) if value.as_object().is_some_and(serde_json::Map::is_empty))
+    {
+        return Err("InvalidInput");
+    }
+    evaluation.as_ref().ok_or("EvaluationStorageUnavailable")
+}
+
+#[tauri::command]
+fn local_evaluation_status<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+    evaluation: State<'_, Option<LocalEvaluation>>,
+) -> Result<EvaluationView, &'static str> {
+    Ok(local_evaluation_request(&window, &request, evaluation.inner())?.view())
+}
+
+#[tauri::command]
+async fn start_local_evaluation<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+    evaluation: State<'_, Option<LocalEvaluation>>,
+) -> Result<EvaluationView, &'static str> {
+    local_evaluation_request(&window, &request, evaluation.inner())?.start()
+}
+
+#[tauri::command]
+fn stop_local_evaluation<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+    evaluation: State<'_, Option<LocalEvaluation>>,
+) -> Result<EvaluationView, &'static str> {
+    Ok(local_evaluation_request(&window, &request, evaluation.inner())?.stop())
+}
+
 fn navigation_guard() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::<tauri::Wry>::new("navigation-guard")
         .on_navigation(|_, url| {
@@ -989,6 +1034,12 @@ pub fn run() {
     let result = builder
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
+            let evaluation = if cfg!(feature = "diagnostic-dev") {
+                None
+            } else {
+                Some(LocalEvaluation::in_product_data(&dir))
+            };
+            app.manage(evaluation.clone());
             std::fs::create_dir_all(&dir)?;
             app.manage(crate::profile::ProfileRun::from_environment(
                 &dir.join("profiles"),
@@ -1039,6 +1090,9 @@ pub fn run() {
             window.on_window_event(move |event| {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
+                    if let Some(evaluation) = &evaluation {
+                        evaluation.stop();
+                    }
                     if closing.request_shutdown() {
                         let driver = closing.clone();
                         let handle = handle.clone();
@@ -1085,6 +1139,9 @@ fn application_context<R: tauri::Runtime>(
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
         snapshot,
+        local_evaluation_status,
+        start_local_evaluation,
+        stop_local_evaluation,
         sample_definitions,
         load_samples,
         apply_change,
