@@ -940,13 +940,13 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 - 優先度: P1
 - 採否: 保留
 - 対応状況: 検証中
-- 対応フェーズ: Alpha設定改善（#163。旧計画は4.5B/5）
+- 対応フェーズ: Alpha設定改善（#163、#209。旧計画は4.5B/5）
 - 関連要求: R08/R16/R17/NFR02
 - 関連受け入れ条件: AC46/AC111/AC112
 - 関連する改善項目: [IMP-015](#imp-015)、[IMP-020](#imp-020)、[IMP-021](#imp-021)、[IMP-022](#imp-022)、[IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-028](#imp-028)
 - 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
-- 関連Issue: [#163](https://github.com/mikoto2000/Mederium/issues/163)、[#213](https://github.com/mikoto2000/Mederium/issues/213)
-- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#13](https://github.com/mikoto2000/Mederium/pull/13)、[#14](https://github.com/mikoto2000/Mederium/pull/14)、[#15](https://github.com/mikoto2000/Mederium/pull/15)、[#20](https://github.com/mikoto2000/Mederium/pull/20)
+- 関連Issue: [#163](https://github.com/mikoto2000/Mederium/issues/163)、[#209](https://github.com/mikoto2000/Mederium/issues/209)、[#213](https://github.com/mikoto2000/Mederium/issues/213)
+- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#13](https://github.com/mikoto2000/Mederium/pull/13)、[#14](https://github.com/mikoto2000/Mederium/pull/14)、[#15](https://github.com/mikoto2000/Mederium/pull/15)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#201](https://github.com/mikoto2000/Mederium/pull/201)、[#238](https://github.com/mikoto2000/Mederium/pull/238)、[#239](https://github.com/mikoto2000/Mederium/pull/239)
 
 ### 背景・問題
 
@@ -960,15 +960,19 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 
 **モデル追加時の利用可能状態の明確化（具体化候補）**: 初回だけでなく、世界の新規作成・作り直し、通常のモデル追加・変更、住人への割り当てを対象とする。「登録済み」「利用準備完了」「対象世界・住人で観察開始可能」の違い、未完了項目・理由・次の操作を表示する。接続・認証・送信先承認・応答確認・世界予算・住人評価等の必要条件を現行Native契約から用途・対象別に整理し、既存判定を再利用する。管理画面と観察準備で状態表示を整合させ、不足解消や設定変更・承認失効を反映する。有効な確認の繰り返しを要求せず、準備完了で自動送信・自動観察開始しない。
 
+[#209 の設計案](../design/FIRST_MODEL_ONBOARDING.md)では、既存の準備画面から同じ接続先の承認・一覧取得・登録を順に案内し、登録画面からも一覧を取得できるようにする。手入力は代替として残す。
+
 ### 採否・判断根拠
 
 [設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.3/17の段階体験は候補。[活動・金銭分離依頼](../development/BUDGET_SEPARATION_TASK.md)で料金確認順序は採用されたが、tutorial全体の採否・詳細は未確定。
 
 2026-12-20 の #163 実装依頼で共通の準備案内を実装・検証する。IMP-017 全体の正式採否は保留のまま。既定設定一式の受け入れ条件 AC40 は当初案の参照として扱い、#163 の判定には AC46、既存応答確認との連携には AC111/112 を使う。
 
+2026-12-24 の #209 実装依頼により、初回モデル登録の送信先承認・明示的な一覧取得・候補選択・手入力経路の変更に着手した。IMP-017 全体の採否は保留を維持する。
+
 ### 現在の実装状況
 
-#199 統合後の main から作成した専用ブランチで、箱庭・観察の共通準備案内、次の操作、対象ダイアログ、保存後の復帰、モデル単位の準備状態を実装。独立レビューと main 統合待ち。
+#163 の共通準備案内、対象ダイアログ、保存後の復帰、モデル単位の準備状態は PR #201 で main に統合済み。#213 は PR #238 で箱庭の準備・中断ボタンの配置を統合済み。#209 は PR #239 で初回の承認・一覧取得・登録を同じ接続先につなぎ、設定画面と同じセッション候補を使う。独立レビュー済みの差分に #213 統合後の main を取り込み、競合解消の再確認と #209 の統合が残るため検証中。
 
 起動後sample一括作成・不足準備一覧/対象移動・接続/予算/管理画面は利用可能。7段階tutorial、default設定と連動した初回wizardはない。
 
@@ -976,13 +980,15 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 
 [初期設定導線の実行記録](../verification/initial-preparation/RUN_RESULTS.md)。
 
+[#209 の実行記録](../verification/first-model-onboarding/RUN_RESULTS.md)。
+
 [`ui/src/App.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/App.tsx)、[`ui/src/PlaySetupPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/PlaySetupPanel.tsx)、[`ui/src/ConnectionTestPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ConnectionTestPanel.tsx)、[`crates/mederium-desktop/src/catalog.rs`](../../crates/mederium-desktop/src/catalog.rs) `load_samples`。PR13〜20の操作/不足理由/費用順序fixtureと[分離の検証](../verification/budget-separation/RUN_RESULTS.md)。
 
 箱庭上部の準備入口を移した [#213](https://github.com/mikoto2000/Mederium/issues/213) の専用ブランチで、準備の表示・埋め込み案内・サンプル確認・保存後の復帰を合成UIで回帰確認した。準備を開くだけの場合の実行コマンドは0件。詳細は [#213 の検証記録](../verification/garden-actions/RUN_RESULTS.md)。
 
 ### 残作業・未検証事項
 
-独立コードレビュー、最新差分での受け入れ確認、main 統合とマージ後の回帰が残る。実機・Fake の対象と残件は[実行記録](../verification/initial-preparation/RUN_RESULTS.md)に追記する。既定設定一式と tutorial 全体は別の判断を要する。関連は [IMP-060](#imp-060)、[IMP-066](#imp-066)、[IMP-080](#imp-080)、[IMP-081](#imp-081)、[IMP-082](#imp-082)。
+#209 の競合解消後の独立再確認、main 統合、マージ後回帰が残る。各検証の範囲は [#209 の実行記録](../verification/first-model-onboarding/RUN_RESULTS.md) に記録する。既定設定一式と tutorial 全体は別の判断を要する。関連は [IMP-060](#imp-060)、[IMP-066](#imp-066)、[IMP-080](#imp-080)、[IMP-081](#imp-081)、[IMP-082](#imp-082)。
 
 ### 更新履歴
 
@@ -999,7 +1005,13 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 
 - 2026-12-20: 追加の P2 に対応し、世界の登録が適用された後に既存モデルの応答確認を案内する。検証中・採否保留を維持する。[検証記録](../verification/initial-preparation/RUN_RESULTS.md)。
 
+- 2026-12-24: #209 の送信先承認・一覧取得・モデル登録について[設計案と検証計画](../design/FIRST_MODEL_ONBOARDING.md)を記録。#163 の準備案内と #154 の失敗時案内を基点にした。#209 の採用・製品実装・受け入れ検証は未決定。IMP-017 全体の採否・対応状況は維持。
+
+- 2026-12-24: #209 の限定実装依頼を受け、初回の承認・一覧取得・モデル登録の導線を専用ブランチに実装。対象は R08/R16/NFR02 と AC46、回帰対象は R17 と AC111/112。IMP-017 全体は採否保留・対応状況検証中。 [実行記録](../verification/first-model-onboarding/RUN_RESULTS.md)
+- 2026-12-24: #209 の独立レビュー指摘に対応。既存モデル情報の保存も読取待機後に再照合し、手入力のモデルID・上限・出典を維持したまま失効した候補由来の値を除去する。合成試験の初期化待ちと回帰を追加。採否保留・検証中を維持し、独立再レビューを待つ。 [再検証](../verification/first-model-onboarding/RUN_RESULTS.md#独立レビュー指摘への対応)
+- 2026-12-24: #209 の再レビューで前回3件の解消を確認。受け入れ条件3の残件に対応し、取得候補の選択を専用欄へ集約した。採否保留・検証中を維持し、同レビューでの再確認を待つ。 [再確認用の記録](../verification/first-model-onboarding/RUN_RESULTS.md#再レビューの候補選択経路)
 - 2026-12-24: 箱庭の準備入口の配置を変更し、準備導線の合成回帰を確認。IMP-017 全体は保留／検証中。#213 はレビューと main 統合待ち。[#213 の検証記録](../verification/garden-actions/RUN_RESULTS.md)。
+- 2026-12-24: #213 を PR #238 で main に統合。#209 は全6受け入れ条件の独立レビューと利用者による関連ローカル検証の受け入れ後、PR #239 に #213 統合後の main を取り込んだ。IMP-017 全体は保留・検証中。 [統合候補の検証](../verification/first-model-onboarding/RUN_RESULTS.md#213-統合後の-main-との結合)
 
 <a id="imp-018"></a>
 
