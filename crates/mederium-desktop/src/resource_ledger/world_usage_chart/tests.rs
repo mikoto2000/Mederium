@@ -292,8 +292,8 @@ async fn world_chart_long_period_measurement() {
             let mut baseline = Vec::new();
             let mut overlap = Vec::new();
             for i in 0..20 {
-                let standalone = format!("standalone-{i:08}");
-                let concurrent = format!("concurrent-{i:08}");
+                let standalone = format!("99999999-9999-4999-8999-{:012}", i * 2);
+                let concurrent = format!("99999999-9999-4999-8999-{:012}", i * 2 + 1);
                 seed_pending_settlement(&ledger, &standalone).await;
                 let started = std::time::Instant::now();
                 assert_eq!(ledger.settle_world(&standalone).await.unwrap().delta, 1);
