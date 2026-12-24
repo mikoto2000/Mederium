@@ -234,3 +234,7 @@ R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対�
 ## R42 / AC123 / [IMP-059](../product/IMPROVEMENT_BACKLOG.md#imp-059)
 
 [設定本文の保存と送信境界](../design/IMMUTABLE_DEFINITIONS.md)。Chromium の setup、generation2 の long_definitions_round_trip、stamina_contract、resource_binding・transport・Fake wire の definition_capacity、記憶整理の h1_contracts、既存の停止中訂正・利用実績回帰で追跡する。
+
+## タスクトレイ常駐（R44 / AC128〜132 / IMP-096）
+
+[R44](../product/REQUIREMENTS.md#r44) と [AC128〜132](ACCEPTANCE_CRITERIA.md#ac128-132) の検証入口は [Windows 隔離 Fake の証拠計画](../design/WINDOWS_OBSERVATION_TRAY.md#windows-隔離-fake-の証拠計画)。AC128 は実機操作・時刻 Fake、AC129 は Native 投影と UI 照合、AC130 は競合・失敗注入と隔離DBの再起動、AC131 は R43 回帰・OS通知・情報境界、AC132 は既存回帰・ビルド・依存・文書で確認する。現在の対応状況は [IMP-096](../product/IMPROVEMENT_BACKLOG.md#imp-096)。

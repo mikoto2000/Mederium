@@ -333,3 +333,9 @@ v2 の一人・一行動・固定資源枠と、同じ3人の参加・記憶整�
 ## Issue #218 観察ログの未決事項
 
 [#218](https://github.com/mikoto2000/Mederium/issues/218) の案Aは採用済み。実装ブランチでは初回・過去ページ各50件、閲覧窓150件、受領通知20件を選んだ。超過時は新しい端から減らし、「最新に戻る」で直近へ復帰する。新しい側へ途中区間を読み進める操作と、新着の正確な件数が必要かはレビューで判断する。 [設計](../design/OBSERVATION_LOG_PAGING.md) · [検証](../verification/observation-paging/RUN_RESULTS.md)
+
+<a id="imp-096-windows-toast"></a>
+
+## Windows トレイと停止通知クリックの範囲（IMP-096）
+
+既存の Windows 通知経路には通知センターへ移った後のクリックがアプリへ伝わらない制約がある。IMP-096 では OS が伝えたクリックから復帰し、トレイと可視窓から観察を開ける範囲を推奨する。通知センター内のクリックからの直接復帰まで必要な場合は、通知方式の見直しを別途判断する。正式配布 ID と Windows バナーの制約は [#195](https://github.com/mikoto2000/Mederium/issues/195)、設計と実機条件は [IMP-096 の設計](../design/WINDOWS_OBSERVATION_TRAY.md) を参照。
