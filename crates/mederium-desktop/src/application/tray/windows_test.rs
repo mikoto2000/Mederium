@@ -30,6 +30,8 @@ use windows_sys::{
 // The synthetic click messages target only this test's tray HWND. This is the
 // callback message in the lockfile's tray-icon 0.25.1 Windows implementation.
 const TRAY_CALLBACK: u32 = 6002;
+const ROOT: &str = "MEDERIUM_IMP096_SMOKE_CHILD_ROOT";
+const REOPEN: &str = "MEDERIUM_IMP096_SMOKE_REOPEN";
 
 #[derive(Clone, Default)]
 struct FakeClock(Arc<AtomicU64>);
@@ -86,40 +88,26 @@ impl ResourceCycleBackend for FakeCycle {
 #[test]
 #[ignore = "Interactive Windows shell smoke with a dedicated app ID, profile, Fake and database"]
 fn windows_owned_tray_smoke() {
-    const ROOT: &str = "MEDERIUM_IMP096_SMOKE_CHILD_ROOT";
     let temp = std::env::temp_dir().canonicalize().unwrap();
     if let Some(root) = std::env::var_os(ROOT) {
         let fixture_root = checked_root(&temp, &PathBuf::from(root));
-        assert!(fixture_root.read_dir().unwrap().next().is_none());
-        run_smoke_child(&fixture_root);
+        if std::env::var_os(REOPEN).is_some() {
+            verify_reopened_snapshot(&fixture_root);
+        } else {
+            assert!(fixture_root.read_dir().unwrap().next().is_none());
+            run_smoke_child(&fixture_root);
+        }
         return;
     }
 
     let fixture_root = temp.join(format!("mederium-imp096-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&fixture_root).unwrap();
     println!("isolated-root: {}", fixture_root.display());
-    let mut child = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "application::tray::windows_test::windows_owned_tray_smoke",
-            "--ignored",
-            "--exact",
-            "--nocapture",
-            "--test-threads=1",
-        ])
-        .env(ROOT, &fixture_root)
-        .spawn()
-        .unwrap();
-    let started = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            break Some(status);
-        }
-        if started.elapsed() >= Duration::from_secs(42) {
-            child.kill().unwrap();
-            child.wait().unwrap();
-            break None;
-        }
-        std::thread::sleep(Duration::from_millis(100));
+    let status = run_fixture_process(&fixture_root, false);
+    let reopened = if status.is_some_and(|status| status.success()) {
+        run_fixture_process(&fixture_root, true)
+    } else {
+        None
     };
     // Tauri and WebView2 can retain handles after run_return. The parent owns
     // cleanup after the complete fixture process has exited.
@@ -137,6 +125,92 @@ fn windows_owned_tray_smoke() {
         status.is_some_and(|status| status.success()),
         "fixture status: {status:?}"
     );
+    assert!(
+        reopened.is_some_and(|status| status.success()),
+        "reopened fixture status: {reopened:?}"
+    );
+}
+
+fn run_fixture_process(root: &Path, reopen: bool) -> Option<std::process::ExitStatus> {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
+        .args([
+            "application::tray::windows_test::windows_owned_tray_smoke",
+            "--ignored",
+            "--exact",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(ROOT, root);
+    if reopen {
+        command.env(REOPEN, "1");
+    } else {
+        command.env_remove(REOPEN);
+    }
+    let mut child = command.spawn().unwrap();
+    let started = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return Some(status);
+        }
+        if started.elapsed() >= Duration::from_secs(42) {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn verify_reopened_snapshot(root: &Path) {
+    use super::super::{with_commands, ApplicationService};
+    use crate::runtime::{SystemClock, SystemRandom};
+
+    let state_root = root.join("state");
+    assert!(state_root.join("generation-2/mederium.db").is_file());
+    let driver = tauri::async_runtime::block_on(async {
+        let store = Arc::new(Generation2Store::open(&state_root).await.unwrap());
+        ResourceDriver::new(store, SystemClock::default(), SystemRandom)
+            .await
+            .unwrap()
+    });
+    let app = with_commands(tauri::test::mock_builder())
+        .manage(ApplicationService {
+            driver,
+            native_inference_ready: false,
+            credential_storage_ready: false,
+            browser_storage_disabled: Arc::new(AtomicBool::new(true)),
+            observation_open: ObservationOpen::default(),
+        })
+        .build(tauri::generate_context!())
+        .unwrap();
+    let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    let snapshot: serde_json::Value = tauri::test::get_ipc_response(
+        &window,
+        tauri::webview::InvokeRequest {
+            cmd: "snapshot".into(),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: "http://tauri.localhost".parse().unwrap(),
+            body: tauri::ipc::InvokeBody::Json(serde_json::json!({})),
+            headers: Default::default(),
+            invoke_key: tauri::test::INVOKE_KEY.into(),
+        },
+    )
+    .unwrap()
+    .deserialize()
+    .unwrap();
+
+    println!(
+        "restart-snapshot lifecycle={} run-intent={}",
+        snapshot["lifecycle"], snapshot["runIntent"],
+    );
+    assert_eq!(snapshot["lifecycle"], "Stopped");
+    assert_eq!(snapshot["runIntent"], false);
+    assert!(snapshot["turnTiming"].is_null());
+    assert_eq!(snapshot["observationOpenRequest"], "0");
 }
 
 fn checked_root(temp: &Path, root: &Path) -> PathBuf {
@@ -151,7 +225,8 @@ fn checked_root(temp: &Path, root: &Path) -> PathBuf {
 }
 
 fn run_smoke_child(fixture_root: &Path) {
-    let lose_route = std::env::var_os("MEDERIUM_IMP096_TRAY_LOSS").is_some();
+    let lose_route =
+        std::env::var_os("MEDERIUM_IMP096_TRAY_LOSS").as_deref() == Some(std::ffi::OsStr::new("1"));
     let (store, network, _) = tauri::async_runtime::block_on(async {
         crate::resource_binding::tests::assessed_fixture_on(
             Generation2Store::open(&fixture_root.join("state"))
