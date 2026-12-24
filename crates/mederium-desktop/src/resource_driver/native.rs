@@ -4,7 +4,7 @@ use crate::{
     memory::resource_runner::{run_resource_memory_jobs, ResourceMemoryBatchOutcome},
     network_observation::{NativeNetworkSource, OsAddressResolver},
     resource_gateway::ResourceGateway,
-    resource_turn_runner::run_resource_turn,
+    resource_turn_runner::{run_resource_turn_with_policy, TurnRetryPolicy},
     transport::TransportLimits,
 };
 use std::time::Duration;
@@ -47,7 +47,14 @@ impl<C: Clock + Send + Sync> ResourceCycleBackend for NativeCycle<'_, C> {
             limits(),
         );
         run_cycle_with_gateway(
-            self.store, &gateway, admission, &flight, clock, random, cancel,
+            self.store,
+            &gateway,
+            admission,
+            &flight,
+            clock,
+            random,
+            cancel,
+            TurnRetryPolicy::Observation,
         )
         .await
     }
@@ -61,6 +68,7 @@ pub(crate) async fn run_cycle_with_gateway<R, N, C, F>(
     clock: &mut ResourceClockSession,
     random: &mut (dyn RandomSource + Send),
     cancel: watch::Receiver<bool>,
+    retry_policy: TurnRetryPolicy,
 ) -> Result<ResourceTurnOutcome, Error>
 where
     R: crate::network_observation::AddressResolver,
@@ -71,7 +79,16 @@ where
     crate::profile::measure(
         crate::profile::Operation::Turn,
         crate::profile::Ids::default(),
-        run_cycle_profiled(store, gateway, admission, flight, clock, random, cancel),
+        run_cycle_profiled(
+            store,
+            gateway,
+            admission,
+            flight,
+            clock,
+            random,
+            cancel,
+            retry_policy,
+        ),
     )
     .await
 }
@@ -85,6 +102,7 @@ async fn run_cycle_profiled<R, N, C, F>(
     clock: &mut ResourceClockSession,
     random: &mut (dyn RandomSource + Send),
     cancel: watch::Receiver<bool>,
+    retry_policy: TurnRetryPolicy,
 ) -> Result<ResourceTurnOutcome, Error>
 where
     R: crate::network_observation::AddressResolver,
@@ -139,7 +157,7 @@ where
             ResourceMemoryBatchOutcome::Blocked(cause) => return Err(memory_block_error(cause)),
         }
     }
-    let outcome = run_resource_turn(
+    let outcome = run_resource_turn_with_policy(
         store,
         gateway,
         admission.clone(),
@@ -147,6 +165,7 @@ where
         clock,
         random,
         cancel.clone(),
+        retry_policy,
     )
     .await?;
     let pressure = match &outcome {
@@ -214,7 +233,17 @@ where
     }
     // At most one finite pressure batch in this cycle. A second failure remains
     // preparation-required; it cannot create an unbounded recovery/generation loop.
-    run_resource_turn(store, gateway, admission, flight, clock, random, cancel).await
+    run_resource_turn_with_policy(
+        store,
+        gateway,
+        admission,
+        flight,
+        clock,
+        random,
+        cancel,
+        retry_policy,
+    )
+    .await
 }
 
 pub(super) struct ProbeWork<'a, C> {

@@ -124,6 +124,39 @@ async fn unmaterialized_terminal_issue_in(
     sqlx::query_scalar(generation_issues!("SELECT EXISTS(SELECT 1 FROM pending p WHERE p.connection_id=? AND p.terminal AND p.reason IS NOT NULL AND NOT EXISTS(SELECT 1 FROM resource_connection_issues i WHERE i.source_id=p.id AND i.reason=p.reason AND i.evidence_revision=0)) OR EXISTS(SELECT 1 FROM resource_metadata_counts m JOIN resource_metadata_completions f ON f.count_id=m.id WHERE json_extract(m.identity,'$.connectionId')=? AND f.status='Failed' AND NOT EXISTS(SELECT 1 FROM resource_connection_issues i WHERE i.source_id=m.id))"))
         .bind(connection).bind(connection).fetch_one(&mut **tx).await.map_err(storage)
 }
+async fn pending_issues_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    connection: &str,
+    through: i64,
+    retry: Option<&str>,
+) -> Result<(i64, Option<String>), Error> {
+    sqlx::query_as(
+        "WITH issues AS (
+           SELECT i.sequence, i.reason,
+             i.source_kind='Generation' AND i.reason='Transport' AND i.evidence_revision=0 AND (
+               EXISTS(SELECT 1 FROM resource_turn_retry_releases f WHERE f.original_execution_id=i.source_id)
+               OR (i.sequence>?2 AND EXISTS(
+                 SELECT 1 FROM resource_turn_retries r
+                 JOIN resource_turn_retry_sources s ON s.execution_id=r.original_execution_id AND s.kind=r.kind
+                 JOIN simulation_turns t ON t.id=s.turn_id AND t.outcome IS NULL
+                 JOIN checkpoint c ON c.singleton=1 AND c.lifecycle='Running'
+                 WHERE r.execution_id=?3 AND r.original_execution_id=i.source_id AND r.kind='Transport'
+                   AND json_extract(s.identity,'$.connectionId')=i.connection_id
+               ))
+             ) AS excepted
+           FROM resource_connection_issues i WHERE i.connection_id=?1
+         )
+         SELECT (SELECT count(*) FROM issues WHERE excepted),
+                (SELECT reason FROM issues WHERE NOT excepted AND sequence>?2 ORDER BY sequence DESC LIMIT 1)",
+    )
+    .bind(connection)
+    .bind(through)
+    .bind(retry)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)
+}
+
 impl ResourceLedger {
     /// Called only after old work is stopped/joined. Missing terminal facts are
     /// quarantined conservatively, without releasing any quantity/account hold.
@@ -174,39 +207,59 @@ impl ResourceLedger {
         }
         tx.commit().await.map_err(storage)
     }
-    /// Read-only source snapshot, not a quarantine release or send permit.
+    /// A probe observes the full quarantine history, including issues
+    /// subsequently resolved by a linked turn retry.
     pub(crate) async fn connection_guard_in(
         tx: &mut Transaction<'_, Sqlite>,
         connection: &str,
     ) -> Result<(i64, bool), Error> {
-        let (revision, last, through, _) = state_in(tx, connection).await?;
-        Ok((revision, last > through))
+        let (revision, _, through, _) = state_in(tx, connection).await?;
+        let (_, active) = pending_issues_in(tx, connection, through, None).await?;
+        Ok((revision, active.is_some()))
     }
+
     pub(crate) async fn connection_ready_in(
         tx: &mut Transaction<'_, Sqlite>,
         connection: &str,
     ) -> Result<i64, Error> {
-        let (revision, last, through, _) = state_in(tx, connection).await?;
-        if last > through || unmaterialized_terminal_issue_in(tx, connection).await? {
-            Err(Error::GateClosed)
-        } else {
-            Ok(revision)
-        }
+        Self::connection_ready_for_turn_in(tx, connection, None).await
     }
+
+    pub(crate) async fn connection_ready_for_turn_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        connection: &str,
+        retry: Option<&str>,
+    ) -> Result<i64, Error> {
+        let (revision, _, through, _) = state_in(tx, connection).await?;
+        let (resolved, active) = pending_issues_in(tx, connection, through, retry).await?;
+        if active.is_some() || unmaterialized_terminal_issue_in(tx, connection).await? {
+            return Err(Error::GateClosed);
+        }
+        // A source-specific repair restores the frozen source revision.
+        // Probe releases and all unrelated issues still invalidate it.
+        revision
+            .checked_sub(resolved)
+            .ok_or(Error::InvariantViolation)
+    }
+
     pub async fn resource_connection_hold(
         &self,
         connection: &str,
     ) -> Result<Option<ResourceConnectionHold>, Error> {
         uuid(connection)?;
         let mut tx = self.pool.begin().await.map_err(storage)?;
-        let (revision, last, through, reason) = state_in(&mut tx, connection).await?;
+        let (revision, _, through, historical) = state_in(&mut tx, connection).await?;
+        let (_, active) = pending_issues_in(&mut tx, connection, through, None).await?;
         tx.commit().await.map_err(storage)?;
         Ok((revision > 0).then(|| ResourceConnectionHold {
             revision,
-            active: last > through,
-            reason: reason.unwrap_or_else(|| "VerifiedProbe".into()),
+            active: active.is_some(),
+            reason: active
+                .or(historical)
+                .unwrap_or_else(|| "VerifiedProbe".into()),
         }))
     }
+
     pub async fn quarantine_metadata(
         &self,
         reserved: &ReservedMetadataCount,

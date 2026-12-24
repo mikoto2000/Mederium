@@ -47,6 +47,7 @@ DELETE FROM resident_assessments;
 DELETE FROM resident_memory_traits;
 DELETE FROM resource_residents;
 DELETE FROM resource_decision_corrections;
+DELETE FROM resource_turn_retries;
 DELETE FROM generation2_turn_executions;
 DELETE FROM turn_no_inference_witness;
 DELETE FROM memory_turn_capacity;

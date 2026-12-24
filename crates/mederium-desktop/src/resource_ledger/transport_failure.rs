@@ -8,6 +8,7 @@ fn reason(kind: TransportFailure) -> &'static str {
         TransportFailure::GateClosed => "GateClosed",
         TransportFailure::InvalidConfiguration => "InvalidConfiguration",
         TransportFailure::Connect => "Connect",
+        TransportFailure::ConnectionInterrupted => "ConnectionInterrupted",
         TransportFailure::BodyRead => "BodyRead",
         TransportFailure::BodyIdleTimeout => "BodyIdleTimeout",
         TransportFailure::TotalTimeout => "TotalTimeout",

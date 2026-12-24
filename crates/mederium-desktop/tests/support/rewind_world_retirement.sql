@@ -1,3 +1,9 @@
+-- Remove v53 objects that depend on the v52 schema before replaying migrations.
+DROP VIEW resource_turn_retry_sources;
+DROP TRIGGER resource_decision_correction_single_slot;
+DROP TABLE resource_turn_retry_releases;
+DROP TABLE resource_turn_retries;
+
 -- Remove v52-only trigger changes before replaying older migrations.
 DROP TRIGGER resource_memory_recovery_execution_no_delete;
 CREATE TRIGGER resource_memory_recovery_execution_no_delete BEFORE DELETE ON resource_memory_recovery_executions
