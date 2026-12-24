@@ -2,7 +2,7 @@
 
 ## 依頼と設計基点
 
-2026-12-25 JST。対象は通常版「利用量」内の「世界のトークン」。長時間の観察で現在の予算に対する消費ペースを確認できるようにする。[Issue #242](https://github.com/mikoto2000/Mederium/issues/242) の本文、コメント全件（0件）、[IMP-098](../product/IMPROVEMENT_BACKLOG.md#imp-098) を照合した。採用済みの範囲は世界予算の累積確定消費量の時系列表示。2026-12-25 の利用者決定により、今後の評価は新規 DB から開始し、新規精算から確定日時を記録する。上限なしでは、下方訂正などで現在値を上回る過去ピークも表示する。時刻記録の具体方式・集約・IPC は後続実装の設計。要求・AC の正式 ID は未採番。関連する既存契約は [R32・R33・R36・R41](../product/REQUIREMENTS.md)、[AC90〜92・AC96〜100・AC114](../quality/ACCEPTANCE_CRITERIA.md)、[ADR0021](../adr/0021-postpaid-world-token-cap.md)、[利用量と復旧の画面仕様](../ui/UI_SPECIFICATION.md#利用量と復旧r36)。
+2026-12-25 JST。対象は通常版「利用量」内の「世界のトークン」。長時間の観察で現在の予算に対する消費ペースを確認できるようにする。[Issue #242](https://github.com/mikoto2000/Mederium/issues/242) の本文、コメント全件（0件）、[IMP-098](../product/IMPROVEMENT_BACKLOG.md#imp-098) を照合した。採用済みの範囲は世界予算の累積確定消費量の時系列表示。2026-12-25 の利用者決定により、今後の評価は新規 DB から開始し、新規精算から確定日時を記録する。上限なしでは、下方訂正などで現在値を上回る過去ピークも表示する。要求と受け入れ条件は [R47](../product/REQUIREMENTS.md#r47) と [AC141〜145](../quality/ACCEPTANCE_CRITERIA.md#ac141-145)。以下に設計時点の現状と比較を記録し、実装差分を末尾に示す。関連する既存契約は [R32・R33・R36・R41](../product/REQUIREMENTS.md)、[AC90〜92・AC96〜100・AC114](../quality/ACCEPTANCE_CRITERIA.md)、[ADR0021](../adr/0021-postpaid-world-token-cap.md)、[利用量と復旧の画面仕様](../ui/UI_SPECIFICATION.md#利用量と復旧r36)。
 
 GitHub の `refs/heads/main` を確認し、`21a5e2340a25aaa7f292416f4b6096ed3b239a4a`（tree `1f557a5b1bfbbaf3b596ac9bb628852e6cd147a8`）を基点とした。専用ブランチは `codex/issue-242-usage-chart-design`。公式 REST API の GET で Status `Backlog`（id 2）、リポジトリの `planning-statuses` で `In progress`（id 4）を確認した。Issue への PATCH は `status` のみを指定し、別 GET で `In progress`（id 4、category `started`）、issue state `open` を確認した。更新日時は 2026-12-25 05:59:33 JST。[GitHub REST API の仕様](https://docs.github.com/en/rest/issues/issues?apiVersion=2026-03-10#update-an-issue)
 
@@ -61,3 +61,11 @@ GitHub の `refs/heads/main` を確認し、`21a5e2340a25aaa7f292416f4b6096ed3b2
 ### 設計段階での確認結果
 
 文書検査（397 Markdown ファイル）と台帳の検査器テスト（12件）は成功。現行 schema 8 の世界口座バージョン view をメモリ内 SQLite の合成行で使用し、想定の世界・期間の差分 +250/+750/+250/−300（計 950）と、対象外・別世界・旧期間・独立口座の除外を照合した。これは集計入力の確認であり、新規 DB の精算時刻記録、異常値の扱い、グラフ取得経路の実証は後続の受け入れに残す。
+
+## 実装差分
+
+- 初回・訂正とも既存の World レシートの符号付き差分を、同じ即時トランザクションで表示用レシートに記録する。schema 65 の表示用レシートは期間・適用後 revision・実行と利用 revision の組・確定 UTC を保存する。時計エラーは日時欠測として保存する。既存の精算の再試行では同じレシートを返す。
+- 通常版の選択世界と現在期間を一つの SQLite 読取りで固定する。要約と現在期間を読む SQL を共有する。期間と適用順序で索引検索し、8,192 件ずつ走査して日時・数量を照合する。明細検索の上限、接続先、モデル、応答・証跡本文はグラフ照会に使わない。
+- 秒単位の確定 UTC をまとめ、少量なら時刻ごとの値を表示する。大量時は全域を 120 以下の区間で覆い、各区間の最初・最後・最小・最大を順に保持する。始点と読取時点を含む上限は 482 点。
+- 上限と現在値の照合を終えた応答でグラフを表示する。利用量タブ可視時に最大 10 秒に 1 回照会し、表示・選択世界・期間・設定 revision の切り替えと明示再取得はその場で照会する。［グラフを再取得］により同じ範囲の異常取得を再試行できる。
+- 実行した検査と残る検証は [R47 の検証記録](../verification/issue-242/RUN_RESULTS.md) を参照。
