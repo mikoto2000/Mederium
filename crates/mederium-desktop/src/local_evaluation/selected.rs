@@ -312,6 +312,8 @@ impl SelectedEvaluation {
                 frozen.confirmation.clone(),
                 requested.clone(),
             );
+        #[cfg(test)]
+        let budget = budget.with_mock_retry_clock(self.fixture_ports);
         let service = self.clone();
         let target = view.max_turns;
         tokio::spawn(async move {

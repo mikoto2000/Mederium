@@ -102,6 +102,8 @@ pub(crate) struct RequestBudget {
     stop: Option<watch::Receiver<bool>>,
     origin: Option<RequestOrigin>,
     comparison: Option<[u32; 3]>,
+    #[cfg(test)]
+    mock_retry_clock: bool,
     pub(crate) denied: std::sync::atomic::AtomicBool,
 }
 
@@ -125,6 +127,8 @@ impl RequestBudget {
             stop: None,
             origin: None,
             comparison: None,
+            #[cfg(test)]
+            mock_retry_clock: false,
             denied: false.into(),
         }
     }
@@ -165,25 +169,7 @@ impl RequestBudget {
         purpose: crate::resource_ledger::TokenPurpose,
         utc_ms: i64,
     ) -> Result<(), Error> {
-        self.check_active()?;
-        match &self.origin {
-            Some(RequestOrigin::Selected(store, selection, expected)) => {
-                let current = Frozen::read(store, selection).await?;
-                if current.problem.is_some() || current.confirmation != *expected {
-                    return Err(Error::Conflict);
-                }
-            }
-            Some(RequestOrigin::Comparison(store, profile_id, expected)) => {
-                let current = FrozenModel::read(store, profile_id).await?;
-                if current.problem.is_some()
-                    || !current.local_count
-                    || current.confirmation != *expected
-                {
-                    return Err(Error::Conflict);
-                }
-            }
-            None => return Err(Error::GateClosed),
-        }
+        self.revalidate().await?;
         use crate::resource_ledger::TokenPurpose::*;
         let (group, purposes) = match purpose {
             Stamina | MemoryTraits => (0, ["Stamina", "MemoryTraits"]),
@@ -229,6 +215,71 @@ impl RequestBudget {
         written?;
         self.check_active()?;
         tx.commit().await.map_err(storage)
+    }
+
+    pub(crate) async fn revalidate(&self) -> Result<(), Error> {
+        self.check_active()?;
+        match &self.origin {
+            Some(RequestOrigin::Selected(store, selection, expected)) => {
+                let current = Frozen::read(store, selection).await?;
+                if current.problem.is_some() || current.confirmation != *expected {
+                    return Err(Error::Conflict);
+                }
+            }
+            Some(RequestOrigin::Comparison(store, profile_id, expected)) => {
+                let current = FrozenModel::read(store, profile_id).await?;
+                if current.problem.is_some()
+                    || !current.local_count
+                    || current.confirmation != *expected
+                {
+                    return Err(Error::Conflict);
+                }
+            }
+            None => return Err(Error::GateClosed),
+        }
+        self.check_active()
+    }
+
+    pub(crate) async fn wait_before_retry(
+        &self,
+        confirmed: tokio::time::Instant,
+        seconds: i64,
+        cancel: &watch::Receiver<bool>,
+    ) -> Result<i64, Error> {
+        self.check_active()?;
+        let mut cancel = cancel.clone();
+        let mut stop = self.stop.clone().ok_or(Error::GateClosed)?;
+        if *cancel.borrow() || cancel.has_changed().is_err() {
+            return Err(Error::TurnInterrupted);
+        }
+        let wait = Duration::from_secs(u64::try_from(seconds).map_err(|_| Error::InvalidInput)?);
+        let remaining = wait.saturating_sub(confirmed.elapsed());
+        if self.remaining()? <= remaining {
+            self.denied.store(true, Ordering::Release);
+            return Err(Error::BudgetInsufficient);
+        }
+
+        #[cfg(test)]
+        if self.mock_retry_clock {
+            return Ok(seconds * 1000);
+        }
+        tokio::select! {
+            biased;
+            _ = stop.changed() => return Err(Error::TurnInterrupted),
+            _ = cancel.changed() => return Err(Error::TurnInterrupted),
+            _ = tokio::time::sleep(remaining) => {}
+        }
+        self.check_active()?;
+        if *cancel.borrow() || cancel.has_changed().is_err() {
+            return Err(Error::TurnInterrupted);
+        }
+        i64::try_from(confirmed.elapsed().as_millis()).map_err(|_| Error::Overflow)
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_mock_retry_clock(mut self, mock: bool) -> Self {
+        self.mock_retry_clock = mock;
+        self
     }
 
     fn check_active(&self) -> Result<(), Error> {

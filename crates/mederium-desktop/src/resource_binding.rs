@@ -42,6 +42,7 @@ pub(crate) struct TurnDraftSource {
     pub static_fingerprint: String,
     pub scope: ObservationScope,
     pub retry: bool,
+    pub evaluation_retry: bool,
 }
 
 struct Source {
@@ -547,6 +548,7 @@ impl NativeResourceDraft {
                     &turn.static_fingerprint,
                     None,
                     self.turn_retry_id(),
+                    turn.evaluation_retry,
                 )
                 .await?;
         }
@@ -592,6 +594,7 @@ impl NativeResourceDraft {
                         self.payload.purpose(),
                     )),
                     self.turn_retry_id(),
+                    turn.evaluation_retry,
                 )
                 .await?;
         }
@@ -945,6 +948,29 @@ impl NativeResourceDraft {
         };
         if let DraftOwner::Turn(TurnDraftSource { retry, .. }) = &mut self.kind {
             *retry = true;
+        }
+        Ok(self)
+    }
+
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    pub(crate) fn retry_evaluation_turn_generation(
+        mut self,
+        correction: Option<crate::resource_payload::DecisionCorrection>,
+    ) -> Result<Self, Error> {
+        if !matches!(self.kind, DraftOwner::Turn(TurnDraftSource { retry: false, .. } |
+                                               TurnDraftSource { evaluation_retry: true, .. })) {
+            return Err(Error::GateClosed);
+        }
+        self = match correction {
+            Some(correction) => self.correct_decision(correction)?,
+            None => {
+                self.generation = uuid::Uuid::new_v4().to_string();
+                self
+            }
+        };
+        if let DraftOwner::Turn(source) = &mut self.kind {
+            source.evaluation_retry = true;
+            source.retry = true;
         }
         Ok(self)
     }

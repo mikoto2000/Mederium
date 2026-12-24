@@ -7,7 +7,10 @@ use crate::{
     route_policy::{PlaintextConsent, RouteSnapshot},
     transport::{ModelEndpoint, RawWire, TransportFailure},
 };
-use std::{path::PathBuf, sync::atomic::AtomicBool};
+use std::{
+    path::PathBuf,
+    sync::atomic::{AtomicBool, AtomicU8},
+};
 
 const URL: &str = "http://192.168.55.44:18743/v1";
 
@@ -125,7 +128,8 @@ async fn fixture_for(
 pub(crate) struct Wire {
     pub(crate) seen: Mutex<Vec<Value>>,
     pub(crate) unknown: AtomicBool,
-    invalid_decision_once: AtomicBool,
+    invalid_decisions: AtomicU8,
+    pub(crate) invalid_utterances: AtomicU8,
     omit_usage: AtomicBool,
     overrun: AtomicBool,
     endpoints: Mutex<Vec<ModelEndpoint>>,
@@ -137,6 +141,14 @@ pub(crate) struct Wire {
 struct SendPause {
     entered: tokio::sync::Notify,
     release: tokio::sync::Notify,
+}
+
+fn fail_next(remaining: &AtomicU8) -> bool {
+    remaining
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |left| {
+            left.checked_sub(1)
+        })
+        .is_ok()
 }
 
 impl RawWire for Wire {
@@ -176,8 +188,12 @@ impl RawWire for Wire {
         } else if input["name"].is_null() {
             r#"{"staminaLevel":3,"reason":"合成応答"}"#
         } else if input["ownDecision"].is_object() {
-            "合成発話"
-        } else if self.invalid_decision_once.swap(false, Ordering::AcqRel) {
+            if fail_next(&self.invalid_utterances) {
+                ""
+            } else {
+                "合成発話"
+            }
+        } else if fail_next(&self.invalid_decisions) {
             "{}"
         } else if !input["experiences"].to_string().contains("合成発話") {
             r#"{"wantsToSpeak":true,"speakingDesire":90,"reason":"庭にいる","currentActivity":"花を見る","activityKind":"NORMAL"}"#
@@ -470,11 +486,11 @@ async fn selected_unknown_keeps_claim_without_retry() {
 }
 
 #[tokio::test]
-async fn selected_fresh_does_not_retry_a_generic_invalid_decision() {
+async fn selected_retries_the_failed_decision_using_the_same_material() {
     let scratch = Scratch::new();
     let (source, selection) = fixture().await;
     let wire = Arc::new(Wire::default());
-    wire.invalid_decision_once.store(true, Ordering::Release);
+    wire.invalid_decisions.store(1, Ordering::Release);
     let mut service = LocalEvaluation::in_product_data(&scratch.0);
     service.selected.wire = Some(wire.clone());
     let preview = service.preview_selected(&source, &selection).await.unwrap();
@@ -483,18 +499,73 @@ async fn selected_fresh_does_not_retry_a_generic_invalid_decision() {
         .await
         .unwrap();
     let run = terminal_run(&service).await;
-    assert_ne!(run.state, "completed");
+    assert_eq!(run.state, "completed");
     let result = payload(&run);
-    assert_eq!(result["result"]["completion"]["normal"], 0, "{result}");
+    assert_eq!(result["result"]["completion"]["normal"], 2, "{result}");
     assert_eq!(result["result"]["usage"]["unknown"], 0, "{result}");
     let seen = wire.seen.lock().unwrap();
+    assert_eq!(seen[2], seen[3]);
     assert_eq!(
         seen.iter()
             .filter(|input| input["name"].is_string())
             .count(),
-        1,
+        4,
         "{seen:?}"
     );
+}
+
+#[tokio::test]
+async fn selected_turn_retry_restores_the_same_utterance_or_exhausts_three_slots() {
+    for failures in [2, 3, 4] {
+        let scratch = Scratch::new();
+        let (source, mut selection) = fixture().await;
+        selection.max_turns = 1;
+        let wire = Arc::new(Wire::default());
+        wire.invalid_utterances.store(failures, Ordering::Release);
+        let mut service = LocalEvaluation::in_product_data(&scratch.0);
+        service.selected.wire = Some(wire.clone());
+        service.selected.fixture_ports = true;
+        let preview = service.preview_selected(&source, &selection).await.unwrap();
+        service
+            .start_selected(source, selection, &preview.confirmation, true)
+            .await
+            .unwrap();
+        let view = terminal_run(&service).await;
+        let result = payload(&view);
+        let accepted = failures < 4;
+        assert_eq!(view.state, if accepted { "completed" } else { "anomaly" });
+        assert_eq!(result["result"]["completion"]["normal"], u8::from(accepted));
+        let db = sqlx::SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(Path::new(&view.directory).join("generation-2/mederium.db"))
+                .read_only(true),
+        )
+        .await
+        .unwrap();
+        let attempts = sqlx::query_as::<_, (String, String, String, i64)>(
+            "SELECT execution_id,root_execution_id,previous_execution_id,wait_ms
+             FROM selected_evaluation_turn_retries ORDER BY ordinal",
+        )
+        .fetch_all(&db)
+        .await;
+        db.close().await;
+        let attempts = attempts.unwrap();
+        assert_eq!(attempts.len(), usize::from(failures.min(3)));
+        let mut previous = &attempts[0].1;
+        let root = previous;
+        for ((id, recorded_root, prior, wait), planned) in
+            attempts.iter().zip([10000, 30000, 60000])
+        {
+            assert_eq!(recorded_root, root);
+            assert_eq!(prior, previous);
+            assert_eq!(*wait, planned);
+            assert_ne!(id, root);
+            previous = id;
+        }
+        let seen = wire.seen.lock().unwrap();
+        assert!(seen[3..].iter().all(|request| request == &seen[3]));
+        assert_eq!(seen.len(), 4 + attempts.len());
+    }
 }
 
 #[tokio::test]

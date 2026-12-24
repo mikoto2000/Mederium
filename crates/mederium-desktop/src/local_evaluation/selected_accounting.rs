@@ -58,7 +58,7 @@ pub(crate) async fn require_receipt(store: &Generation2Store, id: &str) -> Resul
     }
 }
 
-pub(super) async fn require_earlier_claims_resolved_in(
+pub(crate) async fn require_earlier_claims_resolved_in(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
 ) -> Result<(), Error> {
     let unresolved: bool = sqlx::query_scalar(evidence!(
@@ -114,4 +114,37 @@ pub(super) async fn usage(store: &Generation2Store, ceiling: i64) -> Result<Usag
 #[cfg(test)]
 pub(super) async fn handoff_settled(store: &Generation2Store) -> Result<bool, Error> {
     Ok(usage(store, i64::MAX).await?.settled)
+}
+
+pub(crate) async fn has_retryable_response(
+    store: &Generation2Store,
+    id: &str,
+) -> Result<bool, Error> {
+    let mut tx = store
+        .resources()
+        .pool
+        .begin()
+        .await
+        .map_err(|_| Error::Storage)?;
+    let result = retryable_response_in(&mut tx, id).await?;
+    tx.commit().await.map_err(|_| Error::Storage)?;
+    Ok(result.is_some())
+}
+
+pub(crate) async fn retryable_response_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    id: &str,
+) -> Result<Option<String>, Error> {
+    sqlx::query_scalar(evidence!(
+        "SELECT f.failure FROM terminal t
+         JOIN resource_header_facts h ON h.execution_id=t.id AND h.http_status BETWEEN 200 AND 299
+         JOIN resource_result_facts r ON r.execution_id=t.id AND r.status IN ('Invalid','Missing')
+         JOIN resource_result_failures f ON f.execution_id=t.id
+         WHERE t.id=? AND t.resolved AND t.responded
+         AND f.failure IN ('PurposeContract','Missing','Malformed','Truncated','Empty')"
+    ))
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|_| Error::Storage)
 }

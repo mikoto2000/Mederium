@@ -618,6 +618,8 @@ impl SelectedEvaluation {
                             comparison.limits.memory,
                         ],
                     );
+                    #[cfg(test)]
+                    let budget = budget.with_mock_retry_clock(self.fixture_ports);
                     Box::pin(self.run_comparison_trial(
                         child,
                         db,

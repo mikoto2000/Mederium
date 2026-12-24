@@ -10,6 +10,23 @@ const SCHEMA: &str = "
         admitted_ms INTEGER NOT NULL CHECK(admitted_ms>=0)
     ) STRICT;
     CREATE INDEX selected_evaluation_intake_purpose ON selected_evaluation_intake(purpose);
+    CREATE TABLE selected_evaluation_turn_retries (
+        execution_id TEXT PRIMARY KEY REFERENCES resource_executions(id),
+        root_execution_id TEXT NOT NULL REFERENCES generation2_turn_executions(execution_id),
+        previous_execution_id TEXT NOT NULL UNIQUE REFERENCES resource_executions(id),
+        ordinal INTEGER NOT NULL CHECK(ordinal BETWEEN 1 AND 3),
+        failure TEXT NOT NULL CHECK(failure IN ('PurposeContract','Missing','Malformed','Truncated','Empty')),
+        wait_ms INTEGER NOT NULL CHECK(wait_ms=CASE ordinal WHEN 1 THEN 10000 WHEN 2 THEN 30000 ELSE 60000 END),
+        elapsed_ms INTEGER NOT NULL CHECK(elapsed_ms>=wait_ms),
+        UNIQUE(root_execution_id,ordinal),
+        CHECK(execution_id<>root_execution_id AND execution_id<>previous_execution_id)
+    ) STRICT;
+    CREATE TRIGGER selected_evaluation_turn_retries_no_update
+        BEFORE UPDATE ON selected_evaluation_turn_retries
+        BEGIN SELECT RAISE(ABORT,'EvaluationRetryImmutable'); END;
+    CREATE TRIGGER selected_evaluation_turn_retries_no_delete
+        BEFORE DELETE ON selected_evaluation_turn_retries
+        BEGIN SELECT RAISE(ABORT,'EvaluationRetryImmutable'); END;
     CREATE TRIGGER selected_evaluation_intake_required
         BEFORE INSERT ON resource_send_intents
         WHEN NOT EXISTS(SELECT 1 FROM selected_evaluation_intake WHERE execution_id=NEW.execution_id)

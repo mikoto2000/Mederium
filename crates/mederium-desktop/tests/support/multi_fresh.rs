@@ -53,7 +53,7 @@ struct TrialAudit {
     later_reservations: i64,
     dispatches: i64,
     later_dispatches: i64,
-    corrections: i64,
+    turn_retries: i64,
     memory_revisions: i64,
     kept_experiences: i64,
 }
@@ -106,8 +106,8 @@ impl ComparisonProbe {
                  FROM resource_executions e LEFT JOIN simulation_turns t ON t.id=e.turn_id
                  LEFT JOIN resource_dispatch_claims d ON d.execution_id=e.id",
             ).fetch_one(pool).await.unwrap();
-        let (corrections, memory_revisions, kept_experiences): (i64, i64, i64) = sqlx::query_as(
-            "SELECT (SELECT count(*) FROM resource_decision_corrections),
+        let (turn_retries, memory_revisions, kept_experiences): (i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM selected_evaluation_turn_retries),
              (SELECT count(*) FROM memory_heads WHERE revision>0),
              (SELECT count(*) FROM agent_experiences)",
         )
@@ -121,7 +121,7 @@ impl ComparisonProbe {
             later_reservations,
             dispatches,
             later_dispatches,
-            corrections,
+            turn_retries,
             memory_revisions,
             kept_experiences,
         });
@@ -1238,7 +1238,7 @@ async fn comparison_decision_corrections_use_the_whole_turn_allowance_once_per_r
             0
         );
         assert_eq!(
-            (audit.corrections, audit.reservations, audit.dispatches),
+            (audit.turn_retries, audit.reservations, audit.dispatches),
             (3, 13, 13)
         );
     }

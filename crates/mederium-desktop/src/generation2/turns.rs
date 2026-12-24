@@ -1,4 +1,6 @@
 //! Atomic normal publication and autonomous recovery. No HTTP/renderer source.
+#[cfg(all(windows, any(feature = "app-shell", test)))]
+mod evaluation_retry;
 mod retry;
 pub(crate) use retry::TurnRetry;
 
@@ -80,6 +82,7 @@ pub struct ActiveTurn {
     machine: Turn,
     free: bool,
     postpaid: bool,
+    pub(crate) evaluation_retries: bool,
 }
 impl ActiveTurn {
     pub fn turn_id(&self) -> &str {
@@ -286,6 +289,7 @@ impl Generation2Store {
                         static_fingerprint: current.static_fingerprint.clone(),
                         scope: current.scope.clone(),
                         retry: false,
+                        evaluation_retry: false,
                     },
                     memory,
                 )
@@ -314,6 +318,7 @@ impl Generation2Store {
             &turn.static_fingerprint,
             None,
             None,
+            false,
         )
         .await?;
         Self::settled_turn_requests_in(&mut tx, turn).await?;
@@ -336,6 +341,7 @@ impl Generation2Store {
                         static_fingerprint: turn.static_fingerprint.clone(),
                         scope: turn.scope.clone(),
                         retry: false,
+                        evaluation_retry: false,
                     },
                     memory,
                 )
@@ -353,6 +359,7 @@ impl Generation2Store {
         fingerprint: &str,
         dispatch: Option<(&str, &str, TokenPurpose)>,
         retry: Option<&str>,
+        evaluation_retry: bool,
     ) -> Result<(), Error> {
         let current = scene::load_scoped_for_turn_in(tx, scope, retry).await?;
         if current.static_fingerprint != fingerprint || current.mode != "Native" {
@@ -383,6 +390,19 @@ impl Generation2Store {
             )
             .bind(execution).bind(turn).bind(agent).bind(purpose.value())
             .fetch_one(&mut **tx).await.map_err(storage)?;
+            let linked = if linked || !evaluation_retry {
+                linked
+            } else {
+                sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM selected_evaluation_turn_retries a
+                       JOIN generation2_turn_executions x ON x.execution_id=a.root_execution_id
+                       WHERE a.execution_id=? AND x.turn_id=? AND x.agent_id=? AND x.role=?
+                       AND NOT EXISTS(SELECT 1 FROM selected_evaluation_turn_retries n
+                                      WHERE n.previous_execution_id=a.execution_id))",
+                )
+                .bind(execution).bind(turn).bind(agent).bind(purpose.value())
+                .fetch_one(&mut **tx).await.map_err(storage)?
+            };
             if !linked || terminal != Some(None) {
                 return Err(Error::GateClosed);
             }
@@ -672,6 +692,7 @@ impl Generation2Store {
             machine,
             free,
             postpaid: !counted_only,
+            evaluation_retries: false,
         };
         tx.commit().await.map_err(storage)?;
         #[cfg(feature = "diagnostic-dev")]
@@ -818,6 +839,7 @@ impl Generation2Store {
             &turn.static_fingerprint,
             None,
             None,
+            false,
         )
         .await?;
         let allowed: bool = sqlx::query_scalar(
@@ -942,6 +964,10 @@ impl Generation2Store {
         let decisions:Vec<String>=sqlx::query_scalar("SELECT agent_id FROM generation2_turn_executions WHERE turn_id=? AND role='Decision' ORDER BY agent_id").bind(&turn.id).fetch_all(&mut **tx).await.map_err(storage)?;
         if decisions.into_iter().collect::<BTreeSet<_>>() != turn.selected {
             return Err(Error::InvariantViolation);
+        }
+        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        if turn.evaluation_retries {
+            return Self::verify_evaluation_turn_leaves(tx, turn).await;
         }
         let missing: bool = sqlx::query_scalar(
             "WITH candidates AS (
