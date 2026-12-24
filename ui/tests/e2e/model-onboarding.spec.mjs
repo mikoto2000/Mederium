@@ -9,6 +9,7 @@ async function open(page, context, baseURL, query = "") {
   await page.goto(
     `/ui/tests/fixtures/resource-ui.html?scene=onboarding-discovery${query}`,
   );
+  await page.waitForFunction(() => Boolean(window.onboardingSnapshot));
   return page.getByRole("region", { name: "観察をはじめる準備" });
 }
 
@@ -100,6 +101,101 @@ async function editSnapshot(page, edit) {
     document.dispatchEvent(new Event("visibilitychange")),
   );
 }
+
+for (const editing of [false, true]) {
+  test(`stale candidate is rejected after a pending read during ${editing ? "editing" : "registration"}`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await open(
+      page,
+      context,
+      baseURL,
+      editing ? "&approved&existing-model" : "&approved",
+    );
+    await page.getByRole("button", { name: "設定", exact: true }).click();
+    const east = card(page, "東");
+    await getList(east).click();
+    const title = editing ? "モデル情報を編集" : "モデルを登録";
+    await east.getByRole("button", { name: title, exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: title });
+    await listing(dialog).selectOption("listed-model");
+    await expect(dialog.getByLabel("コンテキスト容量（トークン）")).toHaveValue(
+      "8192",
+    );
+    await editSnapshot(page, () => {
+      window.discovery.holdRead = true;
+    });
+    await page.waitForFunction(() => Boolean(window.discovery.releaseRead));
+    await dialog.getByRole("button", { name: "モデル情報を保存" }).click();
+    const stop = dialog.getByRole("button", { name: "処理の停止を要求" });
+    await expect(stop).toBeVisible();
+    await page.evaluate(() => {
+      const snapshot = window.onboardingSnapshot;
+      const [connection] = snapshot.catalog.connections;
+      connection.url = "https://review-revision.invalid/v1";
+      connection.revision++;
+      snapshot.connectionDiscovery[0].connectionRevision = connection.revision;
+      snapshot.connectionDiscovery[0].approvalRevision = null;
+      window.discovery.releaseRead();
+    });
+    await expect(stop).toHaveCount(0);
+    expect((await calls(page)).map(({ command }) => command)).toEqual([
+      "list_connection_models",
+    ]);
+    await expect(dialog.getByRole("alert")).toContainText(
+      "設定の変更がありました",
+    );
+  });
+}
+
+test("renewed approval drops a listed limit and preserves a typed model ID and overrides", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const guide = await open(page, context, baseURL, "&approved");
+  await guide.getByRole("button", { name: "モデル一覧の取得へ" }).click();
+  const dialog = registration(page);
+  await getList(dialog).click();
+  await expect(listing(dialog)).toBeVisible();
+  const id = dialog.getByLabel("モデルID", { exact: true });
+  const contextLimit = dialog.getByLabel("コンテキスト容量（トークン）");
+  const outputLimit = dialog.getByLabel("最大出力トークン数");
+  await id.fill("listed-model");
+  await expect(contextLimit).toHaveValue("8192");
+  await expect(outputLimit).toHaveValue("1024");
+  await contextLimit.fill("4096");
+  await dialog.getByLabel("出典（任意）").fill("手入力の根拠");
+  await editSnapshot(page, () => {
+    window.onboardingSnapshot.connectionDiscovery[0].approvalRevision++;
+  });
+  await expect(listing(dialog)).toHaveCount(0);
+  await expect(id).toHaveValue("listed-model");
+  await expect(contextLimit).toHaveValue("4096");
+  await expect(outputLimit).toHaveValue("");
+  await expect(dialog.getByLabel("出典（任意）")).toHaveValue("手入力の根拠");
+  await expect(
+    dialog.getByRole("button", { name: "モデル情報を保存" }),
+  ).toBeDisabled();
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "list_connection_models",
+  ]);
+  await outputLimit.fill("512");
+  await dialog.getByRole("button", { name: "モデル情報を保存" }).click();
+  await expect(guide).toContainText("listed-model");
+  const sent = await calls(page);
+  expect(sent.map(({ command }) => command)).toEqual([
+    "list_connection_models",
+    "apply_change",
+  ]);
+  expect(sent[1].args.value.value).toMatchObject({
+    modelId: "listed-model",
+    contextLimit: 4096,
+    maxOutput: 512,
+  });
+});
 
 test("Bearer discovery uses current key metadata and drops candidates when it changes", async ({
   page,

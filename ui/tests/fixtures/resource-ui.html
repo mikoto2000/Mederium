@@ -380,6 +380,8 @@
         error: null,
         empty: false,
         failRead: false,
+        holdRead: false,
+        releaseRead: null,
         hold: false,
         release: null,
       };
@@ -391,7 +393,8 @@
           url: `https://fixture-${index}.invalid/v1`,
           authMode: "none",
         }));
-        const approved = new URLSearchParams(location.search).has("approved");
+        const params = new URLSearchParams(location.search);
+        const approved = params.has("approved");
         snapshot.connectionDiscovery = catalog.connections.map(
           (connection) => ({
             connectionId: connection.id,
@@ -400,6 +403,20 @@
           }),
         );
         window.discovery = discovery;
+        if (params.has("existing-model")) {
+          catalog.profiles.push({
+            id: "fixture-existing-model",
+            revision: 1,
+            connectionId: "fixture-east",
+            modelId: "saved-model",
+            contextLimit: 2048,
+            maxOutput: 256,
+            countTowardsWorldBudget: true,
+            verification: "Manual",
+            source: "",
+            confirmedAt: "",
+          });
+        }
       }
       if (scene === "onboarding-ready") {
         const connection = {
@@ -548,6 +565,13 @@
         window.selectedEvaluationCalls = calls;
       const nativeCall = async (command, args) => {
         if (command === "snapshot") {
+          if (scene === "onboarding-discovery" && discovery.holdRead) {
+            discovery.holdRead = false;
+            await new Promise((resolve) => {
+              discovery.releaseRead = resolve;
+            });
+            discovery.releaseRead = null;
+          }
           if (failSnapshot) {
             failSnapshot = false;
             throw "Storage";

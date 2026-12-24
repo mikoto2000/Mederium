@@ -116,19 +116,22 @@ function ProfileEditor({
   const [choice, setChoice] = useState<{
     model: DiscoveredModel;
     scope: string;
+    fromPicker: boolean;
   }>();
   const [contextInput, setContextInput] = useState<string>();
   const [outputInput, setOutputInput] = useState<string>();
   const [sourceInput, setSourceInput] = useState<string>();
   if (choice && choice.scope !== candidateScope) {
     setChoice(undefined);
-    setModelId("");
+    if (choice.fromPicker) setModelId("");
   }
   const discovered = choice?.model;
-  function changeModel(id: string) {
+  function changeModel(id: string, fromPicker: boolean) {
     const model = models.find((entry) => entry.id === id.trim());
     setChoice(
-      model && candidateScope ? { model, scope: candidateScope } : undefined,
+      model && candidateScope
+        ? { model, scope: candidateScope, fromPicker }
+        : undefined,
     );
     if (id.trim() !== modelId.trim()) {
       setSourceInput(undefined);
@@ -191,11 +194,11 @@ function ProfileEditor({
           取得したモデル
           <select
             value={
-              models.some((model) => model.id === modelId) && choice
+              models.some((model) => model.id === modelId) && choice?.fromPicker
                 ? modelId
                 : ""
             }
-            onChange={(event) => changeModel(event.currentTarget.value)}
+            onChange={(event) => changeModel(event.currentTarget.value, true)}
             disabled={busy}
           >
             <option value="">候補を選ぶ</option>
@@ -223,7 +226,7 @@ function ProfileEditor({
           name="model"
           list={list}
           value={modelId}
-          onChange={(event) => changeModel(event.currentTarget.value)}
+          onChange={(event) => changeModel(event.currentTarget.value, false)}
           required
           disabled={busy}
         />
@@ -386,6 +389,17 @@ function ConnectionCard({
   const { credential, applied: connectionApplied, result } = state;
   const models = result && "models" in result ? result.models : [];
   const candidateScope = models.length ? state.key : undefined;
+  const profileBusy = busy || !connectionApplied || discovery.stale;
+  function saveProfile(
+    value: Profile,
+    scope: string | undefined,
+    notice: string,
+  ) {
+    return command(() => {
+      if (!discovery.isCurrent(connection, scope)) throw "Conflict";
+      return service.saveProfile(value);
+    }, notice);
+  }
   const metadataDisabled = busy || discovery.stale || !state.canFetch;
   const canReview =
     snapshot.realInferenceEnabled && connectionApplied && !discovery.stale;
@@ -777,13 +791,8 @@ function ConnectionCard({
           models={models}
           candidateScope={candidateScope}
           manualLink={!models.length}
-          busy={busy || !connectionApplied || discovery.stale}
-          save={(value, scope) =>
-            command(() => {
-              if (!discovery.isCurrent(connection, scope)) throw "Conflict";
-              return service.saveProfile(value);
-            }, profileSaved)
-          }
+          busy={profileBusy}
+          save={(value, scope) => saveProfile(value, scope, profileSaved)}
         />
       </ActionDialog>
       {profiles.map((profile) => {
@@ -825,10 +834,11 @@ function ConnectionCard({
                 connection={connection}
                 models={models}
                 candidateScope={candidateScope}
-                busy={busy}
-                save={(value) =>
-                  command(
-                    () => service.saveProfile(value),
+                busy={profileBusy}
+                save={(value, scope) =>
+                  saveProfile(
+                    value,
+                    scope,
                     "モデル情報の変更を受け付けました。",
                   )
                 }
