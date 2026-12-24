@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type {
+  ObservationPage,
   PublishedEvent,
   ResourceApplicationService,
   Snapshot,
@@ -27,6 +28,7 @@ type Reading = {
 export type ObservationReadingSession = {
   reading: Reading | null;
   anchor: Anchor | null;
+  pending: Promise<ObservationPage> | null;
 };
 
 function compareSequence(a: string, b: string) {
@@ -79,12 +81,13 @@ export function useObservationReading(
 ) {
   const history = useRef<HTMLDivElement>(null);
   const [session] = useState<ObservationReadingSession>(
-    () => sharedSession?.current ?? { reading: null, anchor: null },
+    () =>
+      sharedSession?.current ?? { reading: null, anchor: null, pending: null },
   );
   const [reading, setReading] = useState(() => session.reading);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(() => session.pending !== null);
   const [message, setMessage] = useState("");
-  const flight = useRef<Reading | null>(null);
+  const mounted = useRef(false);
   const adjustedTop = useRef<number | null>(null);
 
   const events = reading?.events ?? snapshot.timeline;
@@ -182,13 +185,23 @@ export function useObservationReading(
   useLayoutEffect(() => {
     const log = history.current;
     if (!log) return;
+    mounted.current = true;
     const resize = new ResizeObserver(align);
     resize.observe(log);
+    const pending = session.pending;
+    if (pending) {
+      // The previous tab instance discards its response. Keep its slot occupied
+      // until the request settles, even when the observation screen is reopened.
+      const settled = () => {
+        if (mounted.current) setLoading(session.pending !== null);
+      };
+      void pending.then(settled, settled);
+    }
     return () => {
+      mounted.current = false;
       resize.disconnect();
-      flight.current = null;
     };
-  }, [align]);
+  }, [align, session]);
 
   async function loadOlder() {
     const log = history.current;
@@ -197,7 +210,7 @@ export function useObservationReading(
       !loadHistory ||
       !worldId ||
       !placeId ||
-      flight.current ||
+      session.pending ||
       !hasOlder
     )
       return;
@@ -205,15 +218,19 @@ export function useObservationReading(
     const before = frozen.events[0]?.sequenceKey;
     if (!before) return;
 
+    const request = Promise.resolve().then(() =>
+      loadHistory(worldId, placeId, before),
+    );
     const isCurrent = () =>
-      flight.current === frozen &&
+      mounted.current &&
+      session.pending === request &&
       session.reading === frozen &&
       (!sharedSession || sharedSession.current === session);
-    flight.current = frozen;
+    session.pending = request;
     setLoading(true);
     setMessage("");
     try {
-      const page = await loadHistory(worldId, placeId, before);
+      const page = await request;
       if (!isCurrent()) return;
       const seen = new Set<string>();
       const preceding = page.events.filter(({ sequenceKey }) => {
@@ -252,9 +269,9 @@ export function useObservationReading(
           "以前の会話を読み込めませんでした。もう一度お試しください。",
         );
     } finally {
-      if (flight.current === frozen) {
-        flight.current = null;
-        setLoading(false);
+      if (session.pending === request) {
+        session.pending = null;
+        if (mounted.current) setLoading(false);
       }
     }
   }

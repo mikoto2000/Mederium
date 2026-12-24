@@ -148,6 +148,7 @@ export function ResourceApp({
   const observationReading = useRef<ObservationReadingSession>({
     reading: null,
     anchor: null,
+    pending: null,
   });
   const observationScope = useRef("");
   const loadObservationHistory = useCallback(
@@ -174,7 +175,11 @@ export function ResourceApp({
         ]);
         if (observationScope.current !== scope) {
           observationScope.current = scope;
-          observationReading.current = { reading: null, anchor: null };
+          observationReading.current = {
+            reading: null,
+            anchor: null,
+            pending: null,
+          };
         }
         snapshotReceivedAt.current = performance.now();
         setSnapshot(value);

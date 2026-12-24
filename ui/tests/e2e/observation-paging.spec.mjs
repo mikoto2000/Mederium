@@ -181,3 +181,35 @@ test("a late history page cannot overwrite latest or a replacement world", async
     log(page).getByText("記録 2042 ·", { exact: false }),
   ).toHaveCount(0);
 });
+
+test("a tab round trip waits for an abandoned flight before requesting the same page", async ({
+  page,
+}) => {
+  await open(page);
+  await top(page);
+  const earlier = log(page).getByRole("button", { name: previous });
+  await page.evaluate(() => window.observationFixture.delayNext());
+  await earlier.click();
+  await expect(log(page).getByRole("status")).toContainText("読み込み中");
+
+  await tab(page, "住人").click();
+  await tab(page, "観察").click();
+  await expect(earlier).toHaveAttribute("aria-disabled", "true");
+  await earlier.press("Enter");
+  expect(
+    await page.evaluate(() => window.observationFixture.requests.length),
+  ).toBe(1);
+  await page.evaluate(() => window.observationFixture.release());
+  await expect(earlier).toHaveAttribute("aria-disabled", "false");
+  await expect(log(page).locator("article")).toHaveCount(48);
+
+  await earlier.click();
+  await expect(
+    log(page).getByText("ターン 1990〜1995", { exact: false }),
+  ).toHaveCount(1);
+  const requests = await page.evaluate(
+    () => window.observationFixture.requests,
+  );
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toEqual(requests[0]);
+});
