@@ -123,10 +123,11 @@ async fn retired_world_projection_is_rejected_and_same_name_world_has_no_turns()
         id: uuid::Uuid::new_v4().to_string(),
         name: "同じ名前".into(),
         markdown: "非公開マーカー".into(),
-        revision: 1,
+        revision: 0,
         interval_seconds: 180,
     };
     store.save_world(world.clone()).await.unwrap();
+    let current = store.catalog().await.unwrap().world.unwrap();
     sqlx::query("INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome) VALUES ('old',12,'private','[]','silent')")
         .execute(&store.resources().pool)
         .await
@@ -137,7 +138,7 @@ async fn retired_world_projection_is_rejected_and_same_name_world_has_no_turns()
     driver
         .delete_world_scoped(
             &world.id,
-            world.revision,
+            current.revision,
             &world.name,
             &driver.operation_context(),
         )

@@ -207,7 +207,9 @@ where
                         let window = menu_window.clone();
                         let observation_open = observation_open.clone();
                         tauri::async_runtime::spawn(async move {
-                            if driver.pause_from_tray(&ticket).await.is_err() {
+                            if driver.pause_from_tray(&ticket).await.is_err()
+                                && !driver.shutdown_started()
+                            {
                                 observation_open.open(&window);
                                 let target = window.clone();
                                 let _ = window.run_on_main_thread(move || {
@@ -250,7 +252,9 @@ where
                     if available {
                         let projection =
                             projection.filter(|value| driver.tray_projection_current(value));
-                        if update(&target, &tray, &items, projection).is_err() {
+                        if update(&target, &tray, &items, projection).is_err()
+                            && !driver.shutdown_started()
+                        {
                             lose_tray(&target, &tray);
                         }
                     }
