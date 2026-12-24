@@ -64,7 +64,7 @@ impl ResourceLedger {
         let starts = row.get("starts_ms");
         let consumed: i64 = row.get("consumed");
         let series = match self.settlement_utc_ms() {
-            Some(now) if now >= starts => read_series(
+            Some(now) if (0..=now).contains(&starts) => read_series(
                 &mut tx,
                 period,
                 starts,
