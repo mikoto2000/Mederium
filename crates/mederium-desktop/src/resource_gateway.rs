@@ -722,7 +722,9 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             let ledger = self.store.resources();
             #[cfg(all(windows, any(feature = "app-shell", test)))]
             if self.selected_budget.is_some() {
-                let claim = ledger.claim_evaluation_dispatch(reserved, clock, utc, self.store, draft).await?;
+                let claim = ledger
+                    .claim_evaluation_dispatch(reserved, clock, utc, self.store, draft)
+                    .await?;
                 return Ok((transport, claim, order, timeout));
             }
             let claim = if draft.turn_retry_id().is_some() {
@@ -800,13 +802,13 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         let acquire_start_guard = async {
             #[cfg(all(windows, any(feature = "app-shell", test)))]
             if let Some(budget) = selected {
-                return budget.origin_dispatch_guard().await.map(Some).map_err(|error| {
-                    match error {
+                return budget.origin_dispatch_guard().await.map(Some).map_err(
+                    |error| match error {
                         Error::BudgetInsufficient => TransportFailure::TotalTimeout,
                         Error::TurnInterrupted => TransportFailure::Cancelled,
                         _ => TransportFailure::DispatchInvalidated,
-                    }
-                });
+                    },
+                );
             }
             Ok(None::<sqlx::Transaction<'static, sqlx::Sqlite>>)
         };
@@ -848,21 +850,22 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 // the evaluation ledger to its own continuation. Every other
                 // transport failure still uses the product quarantine.
                 #[cfg(all(windows, any(feature = "app-shell", test)))]
-                let evaluation_unsent = facts.is_ok() && self.selected_budget.is_some()
+                let evaluation_unsent = facts.is_ok()
+                    && self.selected_budget.is_some()
                     && crate::local_evaluation::selected::accounting::can_retry_unsent(&error);
                 #[cfg(not(all(windows, any(feature = "app-shell", test))))]
                 let evaluation_unsent = false;
                 let issue = (!evaluation_unsent)
-                    .then(|| ResourceConnectionIssue::for_transport(error.kind)).flatten();
-                let quarantine =
-                    if let Some(issue) = issue {
-                        self.store
-                            .resources()
-                            .quarantine_generation(reserved, issue)
-                            .await
-                    } else {
-                        Ok(())
-                    };
+                    .then(|| ResourceConnectionIssue::for_transport(error.kind))
+                    .flatten();
+                let quarantine = if let Some(issue) = issue {
+                    self.store
+                        .resources()
+                        .quarantine_generation(reserved, issue)
+                        .await
+                } else {
+                    Ok(())
+                };
                 facts?;
                 fixed?;
                 quarantine?;

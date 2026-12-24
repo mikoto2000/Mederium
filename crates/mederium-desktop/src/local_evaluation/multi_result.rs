@@ -185,20 +185,24 @@ pub(super) async fn write_events(
 }
 
 pub(super) fn verify_public_events(files: &TrialStorage, metadata: &Value) -> Result<(), Error> {
-    let actual = TrialStorage::read_published(&files.directory.join("public-events.jsonl"), MAX_BYTES, |file| {
-        let mut hash = Sha256::new();
-        let mut buffer = [0; 8192];
-        let mut total = 0;
-        loop {
-            let length = file.read(&mut buffer)?;
-            if length == 0 {
-                break;
+    let actual = TrialStorage::read_published(
+        &files.directory.join("public-events.jsonl"),
+        MAX_BYTES,
+        |file| {
+            let mut hash = Sha256::new();
+            let mut buffer = [0; 8192];
+            let mut total = 0;
+            loop {
+                let length = file.read(&mut buffer)?;
+                if length == 0 {
+                    break;
+                }
+                total += length as u64;
+                hash.update(&buffer[..length]);
             }
-            total += length as u64;
-            hash.update(&buffer[..length]);
-        }
-        Ok((total, format!("{:x}", hash.finalize())))
-    })
+            Ok((total, format!("{:x}", hash.finalize())))
+        },
+    )
     .map_err(storage)?;
     if metadata["bytes"].as_u64() != Some(actual.0)
         || metadata["sha256"].as_str() != Some(&actual.1)

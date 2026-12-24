@@ -258,9 +258,11 @@ impl SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let result = self.start_memory_attempt_in(
-            &mut tx, command, step_id, expected, execution, replaces, workflow,
-        ).await?;
+        let result = self
+            .start_memory_attempt_in(
+                &mut tx, command, step_id, expected, execution, replaces, workflow,
+            )
+            .await?;
         tx.commit().await.map_err(storage)?;
         Ok(result)
     }

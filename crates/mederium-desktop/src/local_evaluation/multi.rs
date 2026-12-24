@@ -737,24 +737,33 @@ impl SelectedEvaluation {
             }
         };
         let (
-            Ok((accounting::Usage {
-                requests,
-                known,
-                unknown,
-                overran,
-                settled,
-                unreported,
-            }, retry_evidence, normal_boundary)),
+            Ok((
+                accounting::Usage {
+                    requests,
+                    known,
+                    unknown,
+                    overran,
+                    settled,
+                    unreported,
+                },
+                retry_evidence,
+                normal_boundary,
+            )),
             Ok((turn_rows, events)),
         ) = (report, events)
         else {
             return ("storageFailed", turns.len(), None, false, None);
         };
-        if !turn_rows.as_array().zip(normal_boundary.as_array()).is_some_and(|(turns, normal)| {
-            turns.len() == normal.len() && turns.iter().zip(normal).all(|(turn, receipt)| {
-                turn["turnId"] == receipt["turnId"] && turn["number"] == receipt["number"]
+        if !turn_rows
+            .as_array()
+            .zip(normal_boundary.as_array())
+            .is_some_and(|(turns, normal)| {
+                turns.len() == normal.len()
+                    && turns.iter().zip(normal).all(|(turn, receipt)| {
+                        turn["turnId"] == receipt["turnId"] && turn["number"] == receipt["number"]
+                    })
             })
-        }) {
+        {
             return ("storageFailed", turns.len(), None, false, None);
         }
         let resolved = released && settled && unknown == 0 && unreported == 0;

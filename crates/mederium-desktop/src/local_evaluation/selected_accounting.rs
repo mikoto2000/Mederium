@@ -121,7 +121,12 @@ pub(super) async fn usage_in(
 
 #[cfg(test)]
 pub(super) async fn handoff_settled(store: &Generation2Store) -> Result<bool, Error> {
-    let mut tx = store.resources().pool.begin().await.map_err(|_| Error::Storage)?;
+    let mut tx = store
+        .resources()
+        .pool
+        .begin()
+        .await
+        .map_err(|_| Error::Storage)?;
     let settled = usage_in(&mut tx, i64::MAX).await?.settled;
     tx.commit().await.map_err(|_| Error::Storage)?;
     Ok(settled)

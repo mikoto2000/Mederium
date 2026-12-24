@@ -12,7 +12,12 @@ pub(super) async fn report(
     budget: &super::RequestBudget,
     residents: usize,
 ) -> Result<(accounting::Usage, Value, Value), Error> {
-    let mut tx = store.resources().pool.begin().await.map_err(|_| Error::Storage)?;
+    let mut tx = store
+        .resources()
+        .pool
+        .begin()
+        .await
+        .map_err(|_| Error::Storage)?;
     let normal = turn_boundary::read_in(&mut tx).await?;
     let (retry, boundaries) = snapshot_in(&mut tx, budget.limits, &normal).await?;
     let usage = accounting::usage_in(&mut tx, budget.ceiling()).await?;
@@ -26,7 +31,12 @@ pub(super) async fn snapshot(
     store: &Generation2Store,
     limits: TrialLimits,
 ) -> Result<(Value, Value), Error> {
-    let mut tx = store.resources().pool.begin().await.map_err(|_| Error::Storage)?;
+    let mut tx = store
+        .resources()
+        .pool
+        .begin()
+        .await
+        .map_err(|_| Error::Storage)?;
     let normal = turn_boundary::read_in(&mut tx).await?;
     let result = snapshot_in(&mut tx, limits, &normal).await?;
     tx.commit().await.map_err(|_| Error::Storage)?;
@@ -38,8 +48,11 @@ async fn snapshot_in(
     limits: TrialLimits,
     normal: &[crate::generation2::TurnReceipt],
 ) -> Result<(Value, Value), Error> {
-    let normal_numbers: BTreeMap<_, _> = normal.iter().enumerate()
-        .map(|(index, turn)| (turn.turn_id.as_str(), index + 1)).collect();
+    let normal_numbers: BTreeMap<_, _> = normal
+        .iter()
+        .enumerate()
+        .map(|(index, turn)| (turn.turn_id.as_str(), index + 1))
+        .collect();
     let admissions: Vec<(String, i64, i64)> = sqlx::query_as(
         "SELECT purpose,count(*),count(*) FILTER (WHERE primary_request=1)
          FROM selected_evaluation_intake GROUP BY purpose ORDER BY purpose",
@@ -120,16 +133,21 @@ async fn snapshot_in(
         let total: Option<i64> = row.get("total");
         let turn_id: Option<String> = row.get("turn_id");
         let normal_turn = if matches!(purpose.as_str(), "Decision" | "Utterance") {
-            turn_id.as_deref().and_then(|id| normal_numbers.get(id).copied())
+            turn_id
+                .as_deref()
+                .and_then(|id| normal_numbers.get(id).copied())
         } else {
             None
         };
         let (chain_purpose, _, attempts) = chains
             .entry(root)
             .or_insert_with(|| (purpose.clone(), normal_turn, Vec::new()));
-        if ordinal != attempts.len() as i64 || ordinal > 3 || *chain_purpose != purpose
+        if ordinal != attempts.len() as i64
+            || ordinal > 3
+            || *chain_purpose != purpose
             || !row.get::<bool, _>("same_owner")
-            || (normal_turn.is_some() && !row.get::<bool, _>("native_turn_owner")) {
+            || (normal_turn.is_some() && !row.get::<bool, _>("native_turn_owner"))
+        {
             return Err(Error::InvariantViolation);
         }
         attempts.push(json!({
@@ -174,20 +192,28 @@ fn validate_normal(
     evidence: &Value,
     residents: usize,
 ) -> Result<(), Error> {
-    let chains = evidence["chains"].as_array().ok_or(Error::InvariantViolation)?;
+    let chains = evidence["chains"]
+        .as_array()
+        .ok_or(Error::InvariantViolation)?;
     let mut preparation = BTreeMap::<&str, usize>::new();
     let mut turn_counts = vec![(0, 0); normal.len()];
     for chain in chains {
-        let leaf = chain["attempts"].as_array().and_then(|rows| rows.last())
+        let leaf = chain["attempts"]
+            .as_array()
+            .and_then(|rows| rows.last())
             .ok_or(Error::InvariantViolation)?;
         let purpose = chain["purpose"].as_str().ok_or(Error::InvariantViolation)?;
-        let valid = leaf["admitted"] == true && leaf["claimed"] == true
-            && leaf["resolved"] == true && leaf["terminal"] == "valid";
+        let valid = leaf["admitted"] == true
+            && leaf["claimed"] == true
+            && leaf["resolved"] == true
+            && leaf["terminal"] == "valid";
         if let Some(number) = chain["normalTurn"].as_u64() {
             if !valid {
                 return Err(Error::InvariantViolation);
             }
-            let count = turn_counts.get_mut(number as usize - 1).ok_or(Error::InvariantViolation)?;
+            let count = turn_counts
+                .get_mut(number as usize - 1)
+                .ok_or(Error::InvariantViolation)?;
             match purpose {
                 "Decision" => count.0 += 1,
                 "Utterance" => count.1 += 1,
@@ -200,9 +226,12 @@ fn validate_normal(
     if !normal.is_empty()
         && (preparation.get("Stamina") != Some(&residents)
             || preparation.get("MemoryTraits") != Some(&residents)
-            || normal.iter().zip(turn_counts).any(|(turn, (decisions, utterances))| {
-                decisions != residents || utterances != usize::from(turn.outcome == "spoken")
-            }))
+            || normal
+                .iter()
+                .zip(turn_counts)
+                .any(|(turn, (decisions, utterances))| {
+                    decisions != residents || utterances != usize::from(turn.outcome == "spoken")
+                }))
     {
         return Err(Error::InvariantViolation);
     }
@@ -242,20 +271,21 @@ pub(super) fn stop_reason(state: &str, unknown: i64, retry_evidence: &Value) -> 
         "stopped" => "stopped",
         "budget" => "limitOrDeadline",
         _ if unknown > 0 => "unconfirmedExecution",
-        "interrupted" | "anomaly" if retry_evidence["chains"].as_array().is_some_and(|chains| {
-            chains.iter().any(|chain| {
-                chain["attempts"].as_array().is_some_and(|attempts| {
-                    attempts.len() == 4
-                        && attempts[3]["admitted"] == true
-                        && attempts[3]["claimed"] == true
-                        && attempts[3]["resolved"] == true
-                        && matches!(
-                            attempts[3]["terminal"].as_str(),
-                            Some("format" | "capacityExceeded" | "retryableUnsent")
-                        )
+        "interrupted" | "anomaly"
+            if retry_evidence["chains"].as_array().is_some_and(|chains| {
+                chains.iter().any(|chain| {
+                    chain["attempts"].as_array().is_some_and(|attempts| {
+                        attempts.len() == 4
+                            && attempts[3]["admitted"] == true
+                            && attempts[3]["claimed"] == true
+                            && attempts[3]["resolved"] == true
+                            && matches!(
+                                attempts[3]["terminal"].as_str(),
+                                Some("format" | "capacityExceeded" | "retryableUnsent")
+                            )
+                    })
                 })
-            })
-        }) =>
+            }) =>
         {
             "retryExhausted"
         }

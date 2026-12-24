@@ -957,8 +957,16 @@ impl NativeResourceDraft {
         mut self,
         correction: Option<crate::resource_payload::DecisionCorrection>,
     ) -> Result<Self, Error> {
-        if !matches!(self.kind, DraftOwner::Turn(TurnDraftSource { retry: false, .. } |
-                                               TurnDraftSource { evaluation_retry: true, .. })) {
+        if !matches!(
+            self.kind,
+            DraftOwner::Turn(
+                TurnDraftSource { retry: false, .. }
+                    | TurnDraftSource {
+                        evaluation_retry: true,
+                        ..
+                    }
+            )
+        ) {
             return Err(Error::GateClosed);
         }
         self = match correction {
@@ -1406,15 +1414,22 @@ impl NativeResourceDraft {
     ) -> Result<crate::resource_ledger::ReservedResourceRequest, Error> {
         use crate::local_evaluation::selected::{accounting, intake};
         let purpose = self.payload.purpose();
-        if !matches!(self.kind, DraftOwner::Stamina | DraftOwner::MemoryTraits { .. })
-            || !self.postpaid_context_fits()?
+        if !matches!(
+            self.kind,
+            DraftOwner::Stamina | DraftOwner::MemoryTraits { .. }
+        ) || !self.postpaid_context_fits()?
         {
             return Err(Error::GateClosed);
         }
         let ledger = store.resources();
-        let mut tx = ledger.pool.begin_with("BEGIN IMMEDIATE").await.map_err(storage)?;
+        let mut tx = ledger
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
         self.validate_source_in(store, &mut tx).await?;
-        let reason = accounting::retryable_attempt_in(&mut tx, retry.previous).await?
+        let reason = accounting::retryable_attempt_in(&mut tx, retry.previous)
+            .await?
             .ok_or(Error::AccountingReviewRequired)?;
         let prior: Option<(String, i64, i64)> = sqlx::query_as(
             "SELECT p.identity,w.revision,COALESCE(
@@ -1447,18 +1462,34 @@ impl NativeResourceDraft {
         let Some((identity, world_revision, previous_ordinal)) = prior else {
             return Err(Error::GateClosed);
         };
-        let previous: NativeRequestFacts = serde_json::from_str(&identity).map_err(|_| Error::Storage)?;
+        let previous: NativeRequestFacts =
+            serde_json::from_str(&identity).map_err(|_| Error::Storage)?;
         if &previous != self.identity.facts() || previous_ordinal + 1 != i64::from(retry.ordinal) {
             return Err(Error::StaleBudgetSnapshot);
         }
         let reserved = if matches!(self.kind, DraftOwner::Stamina) {
-            ledger.reserve_evaluation_stamina_in(
-                &mut tx, self.postpaid_stamina_preparation(world_revision)?, clock, utc,
-            ).await?
+            ledger
+                .reserve_evaluation_stamina_in(
+                    &mut tx,
+                    self.postpaid_stamina_preparation(world_revision)?,
+                    clock,
+                    utc,
+                )
+                .await?
         } else {
             let request = self.postpaid_memory_traits_request()?;
-            ledger.reserve_turn_in(&mut tx, self.world_id(), world_revision, vec![request], clock, utc)
-                .await?.pop().ok_or(Error::InvariantViolation)?
+            ledger
+                .reserve_turn_in(
+                    &mut tx,
+                    self.world_id(),
+                    world_revision,
+                    vec![request],
+                    clock,
+                    utc,
+                )
+                .await?
+                .pop()
+                .ok_or(Error::InvariantViolation)?
         };
         intake::link_retry_in(&mut tx, reserved.execution_id(), retry, &reason).await?;
         tx.commit().await.map_err(storage)?;

@@ -375,7 +375,8 @@ impl SelectedEvaluation {
                             settled,
                             unreported,
                         },
-                        facts, normal,
+                        facts,
+                        normal,
                     )) if normal
                         .as_array()
                         .is_some_and(|rows| rows.len() == turns.len()) =>

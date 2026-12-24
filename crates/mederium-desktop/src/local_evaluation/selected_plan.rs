@@ -177,7 +177,13 @@ impl RequestBudget {
 
     pub(crate) async fn revalidate(&self) -> Result<(), Error> {
         self.check_active()?;
-        let mut tx = self.origin_store()?.resources().pool.begin().await.map_err(storage)?;
+        let mut tx = self
+            .origin_store()?
+            .resources()
+            .pool
+            .begin()
+            .await
+            .map_err(storage)?;
         self.validate_origin_in(&mut tx).await?;
         tx.commit().await.map_err(storage)?;
         self.check_active()
@@ -185,10 +191,17 @@ impl RequestBudget {
 
     /// Serialize the last origin read with ordinary SQLite configuration writes
     /// until the first wire poll. The isolated trial holds its own ledger.
-    pub(crate) async fn origin_dispatch_guard(&self) -> Result<Transaction<'static, Sqlite>, Error> {
+    pub(crate) async fn origin_dispatch_guard(
+        &self,
+    ) -> Result<Transaction<'static, Sqlite>, Error> {
         self.check_active()?;
-        let mut tx = self.origin_store()?.resources().pool
-            .begin_with("BEGIN IMMEDIATE").await.map_err(storage)?;
+        let mut tx = self
+            .origin_store()?
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
         self.validate_origin_in(&mut tx).await?;
         self.check_active()?;
         Ok(tx)
@@ -208,10 +221,16 @@ impl RequestBudget {
             }
             RequestOrigin::Comparison(_, profile_id, expected) => {
                 let current = FrozenModel::read_in(tx, profile_id).await?;
-                current.problem.is_none() && current.local_count && current.confirmation == *expected
+                current.problem.is_none()
+                    && current.local_count
+                    && current.confirmation == *expected
             }
         };
-        if valid { Ok(()) } else { Err(Error::Conflict) }
+        if valid {
+            Ok(())
+        } else {
+            Err(Error::Conflict)
+        }
     }
 
     pub(crate) async fn wait_before_retry(
@@ -329,7 +348,10 @@ impl Frozen {
         Ok(frozen)
     }
 
-    async fn read_in(tx: &mut Transaction<'_, Sqlite>, selection: &Selection) -> Result<Self, Error> {
+    async fn read_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        selection: &Selection,
+    ) -> Result<Self, Error> {
         for id in [
             &selection.world_id,
             &selection.place_id,

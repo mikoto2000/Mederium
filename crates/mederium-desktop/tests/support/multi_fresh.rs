@@ -451,9 +451,17 @@ async fn comparison_rechecks_origin_connection_after_claim_without_handoff() {
     let wire = Arc::new(PausedWire::default());
     let service = service(&scratch, wire.clone());
     let draft = selection(&previous.profile_id);
-    let preview = service.preview_comparison(&source, draft.clone()).await.unwrap();
-    service.start_comparison(source.clone(), draft, &preview.confirmation, true).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(5), wire.entered.notified()).await.unwrap();
+    let preview = service
+        .preview_comparison(&source, draft.clone())
+        .await
+        .unwrap();
+    service
+        .start_comparison(source.clone(), draft, &preview.confirmation, true)
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), wire.entered.notified())
+        .await
+        .unwrap();
     let mut connection = source.catalog().await.unwrap().connections.remove(0);
     connection.url = "http://127.0.0.1:18744/v1".into();
     let changed = source.save_connection(connection).await;
@@ -463,11 +471,18 @@ async fn comparison_rechecks_origin_connection_after_claim_without_handoff() {
     assert!(!wire.dispatched.load(Ordering::Acquire));
     let root = scratch.0.join("local-evaluation");
     assert_no_later_trials(&root, &view);
-    let result = read(&root.join(&view.trials[0].trial_id).join("selected-result.json"));
+    let result = read(
+        &root
+            .join(&view.trials[0].trial_id)
+            .join("selected-result.json"),
+    );
     assert_eq!(result["result"]["usage"]["requests"], 1);
     assert_eq!(result["result"]["usage"]["unknown"], 0);
     assert_eq!(result["result"]["usage"]["settled"], true);
-    assert_eq!(result["result"]["retryEvidence"]["chains"][0]["attempts"][0]["terminal"], "unsent");
+    assert_eq!(
+        result["result"]["retryEvidence"]["chains"][0]["attempts"][0]["terminal"],
+        "unsent"
+    );
 }
 
 #[tokio::test]
@@ -557,11 +572,16 @@ async fn comparison_export_captures_over_one_thousand_events_with_an_independent
         .unwrap();
 
     let mut tx = store.resources().pool.begin().await.unwrap();
-    sqlx::query("INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome,terminal_result)
-                 VALUES (?,1,'{}','[]','interrupted',NULL),(?,2,'{}','[]','silent',?)")
-        .bind(Uuid::new_v4().to_string()).bind(&turn)
-        .bind(json!({"outcome": "silent", "proposalHash": "a".repeat(64)}).to_string())
-        .execute(&mut *tx).await.unwrap();
+    sqlx::query(
+        "INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome,terminal_result)
+                 VALUES (?,1,'{}','[]','interrupted',NULL),(?,2,'{}','[]','silent',?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(&turn)
+    .bind(json!({"outcome": "silent", "proposalHash": "a".repeat(64)}).to_string())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     let mut expected = Vec::new();
     for index in 0..1201 {
         if index % 127 == 0 {
@@ -697,27 +717,48 @@ async fn comparison_reserves_generation_by_purpose_and_cannot_spend_turn_quota_o
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    let budget = RequestBudget::new(TrialLimits::comparison(2, 4096, 2).unwrap(), InitialDeadline::now(Duration::from_secs(15)).unwrap())
-        .bind_comparison(source, &comparison.model, stop);
+    let budget = RequestBudget::new(
+        TrialLimits::comparison(2, 4096, 2).unwrap(),
+        InitialDeadline::now(Duration::from_secs(15)).unwrap(),
+    )
+    .bind_comparison(source, &comparison.model, stop);
     assert_eq!(
-        budget.authorize(&isolated, "summary-1", TokenPurpose::Decision, 1).await,
+        budget
+            .authorize(&isolated, "summary-1", TokenPurpose::Decision, 1)
+            .await,
         Err(Error::GateClosed)
     );
-    assert!(sqlx::query("INSERT INTO resource_send_intents VALUES('summary-1',1)")
-        .execute(&isolated.resources().pool).await.is_err());
-    budget.authorize(&isolated, "summary-1", TokenPurpose::Summary, 1).await.unwrap();
+    assert!(
+        sqlx::query("INSERT INTO resource_send_intents VALUES('summary-1',1)")
+            .execute(&isolated.resources().pool)
+            .await
+            .is_err()
+    );
+    budget
+        .authorize(&isolated, "summary-1", TokenPurpose::Summary, 1)
+        .await
+        .unwrap();
     assert_eq!(
-        budget.authorize(&isolated, "summary-1", TokenPurpose::Summary, 1).await,
+        budget
+            .authorize(&isolated, "summary-1", TokenPurpose::Summary, 1)
+            .await,
         Err(Error::AlreadySent)
     );
-    budget.authorize(&isolated, "summary-2", TokenPurpose::Summary, 1).await.unwrap();
+    budget
+        .authorize(&isolated, "summary-2", TokenPurpose::Summary, 1)
+        .await
+        .unwrap();
     assert_eq!(
-        budget.authorize(&isolated, "summary-3", TokenPurpose::Summary, 1).await,
+        budget
+            .authorize(&isolated, "summary-3", TokenPurpose::Summary, 1)
+            .await,
         Err(Error::BudgetInsufficient)
     );
     assert_eq!(super::intake::used(&isolated).await.unwrap(), 2);
     assert_eq!(
-        budget.authorize(&isolated, "decision-1", TokenPurpose::Decision, 1).await,
+        budget
+            .authorize(&isolated, "decision-1", TokenPurpose::Decision, 1)
+            .await,
         Err(Error::BudgetInsufficient)
     );
 }
@@ -817,14 +858,17 @@ impl RawWire for MemoryWire {
         let messages = &request["messages"];
         let system = messages[0]["content"].as_str().unwrap();
         let input: Value = serde_json::from_str(messages[1]["content"].as_str().unwrap()).unwrap();
-        let legacy = self.legacy.filter(|_| system == crate::memory::payload::SUMMARY_SYSTEM);
+        let legacy = self
+            .legacy
+            .filter(|_| system == crate::memory::payload::SUMMARY_SYSTEM);
         let reply = if system == crate::memory::h1::SYSTEM {
             self.ratings.lock().unwrap().push(input.clone());
             if self.invalid_rating_once.swap(false, Ordering::AcqRel) {
                 "{}".into()
             } else {
                 json!({"items": input.as_array().unwrap().iter()
-                    .map(|row| json!({"id": row["id"], "importance": 3})).collect::<Vec<_>>()}).to_string()
+                    .map(|row| json!({"id": row["id"], "importance": 3})).collect::<Vec<_>>()})
+                .to_string()
             }
         } else if system == crate::memory::payload::SUMMARY_SYSTEM {
             let mut summaries = self.summaries.lock().unwrap();
@@ -833,7 +877,9 @@ impl RawWire for MemoryWire {
             match self.legacy.unwrap().terminals().get(summaries.len() - 1) {
                 Some(&"format") => String::new(),
                 Some(&"capacityExceeded") => "私の長い覚え書きです。".repeat(12),
-                Some(&"valid") if legacy == Some(LegacySummary::Unreported) => "私の長い覚え書きです。".repeat(12),
+                Some(&"valid") if legacy == Some(LegacySummary::Unreported) => {
+                    "私の長い覚え書きです。".repeat(12)
+                }
                 Some(&"valid") => "OWN-0-記憶".into(),
                 _ => panic!("unexpected additional legacy summary"),
             }
@@ -848,7 +894,8 @@ impl RawWire for MemoryWire {
             "choices":[{"index":0,"message":{"role":"assistant","content":reply},"finish_reason":"stop"}],
         });
         if legacy != Some(LegacySummary::Unreported) {
-            response["usage"] = json!({"prompt_tokens":50,"completion_tokens":10,"total_tokens":60});
+            response["usage"] =
+                json!({"prompt_tokens":50,"completion_tokens":10,"total_tokens":60});
         }
         Ok((200, serde_json::to_vec(&response).unwrap()))
     }
@@ -1045,14 +1092,19 @@ async fn memory_case(pressure: bool, retry: bool, legacy: Option<LegacySummary>)
                     let rejected: bool = sqlx::query_scalar(
                         "SELECT EXISTS(SELECT 1 FROM memory_attempts
                           WHERE state='Rejected' AND failure='MemoryLongCapacityExceeded')",
-                    ).fetch_one(&pool).await.unwrap();
+                    )
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
                     if rejected {
                         send_stop.send(true).unwrap();
                         break;
                     }
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
-            }).await.unwrap();
+            })
+            .await
+            .unwrap();
         })
     });
     let outcome = tokio::time::timeout(Duration::from_secs(18), async {
@@ -1183,17 +1235,17 @@ async fn assert_legacy_capacity(
     let (evidence, boundaries) = super::super::evidence::snapshot(store, budget.limits)
         .await
         .unwrap();
-    let mut capacity_chains = evidence["chains"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|chain| {
-            chain["purpose"] == "Summary" && chain["attempts"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|row| row["terminal"] == "capacityExceeded" || row["usage"] == "unknown")
-        });
+    let mut capacity_chains =
+        evidence["chains"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|chain| {
+                chain["purpose"] == "Summary"
+                    && chain["attempts"].as_array().unwrap().iter().any(|row| {
+                        row["terminal"] == "capacityExceeded" || row["usage"] == "unknown"
+                    })
+            });
     let chain = capacity_chains.next().unwrap();
     assert!(capacity_chains.next().is_none());
     assert_eq!(chain["purpose"], "Summary");
@@ -1203,7 +1255,10 @@ async fn assert_legacy_capacity(
         assert_eq!(attempt["terminal"], *terminal);
         assert_eq!(attempt["primary"], index == 0);
         let reported = legacy != LegacySummary::Unreported;
-        assert_eq!(attempt["usage"], if reported { "reported" } else { "unknown" });
+        assert_eq!(
+            attempt["usage"],
+            if reported { "reported" } else { "unknown" }
+        );
         assert_eq!(attempt["resolved"], reported);
     }
     if legacy == LegacySummary::Corrected {
@@ -1279,15 +1334,28 @@ async fn comparison_rechecks_published_events_before_creating_the_next_trial() {
     let scratch = Scratch::new();
     let (source, previous) = fixture().await;
     let mut service = service(&scratch, Arc::new(Wire::default()));
-    let probe = Arc::new(ComparisonProbe { phase: Some(HandoffPhase::Published), ..Default::default() });
+    let probe = Arc::new(ComparisonProbe {
+        phase: Some(HandoffPhase::Published),
+        ..Default::default()
+    });
     service.observe_comparison(probe.clone());
     let mut draft = selection(&previous.profile_id);
     draft.max_turns = 1;
-    let plan = service.preview_comparison(&source, draft.clone()).await.unwrap();
-    let started = service.start_comparison(source, draft, &plan.confirmation, true).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(10), probe.arrived.notified()).await.unwrap();
+    let plan = service
+        .preview_comparison(&source, draft.clone())
+        .await
+        .unwrap();
+    let started = service
+        .start_comparison(source, draft, &plan.confirmation, true)
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), probe.arrived.notified())
+        .await
+        .unwrap();
     let root = scratch.0.join("local-evaluation");
-    let events = root.join(&started.trials[0].trial_id).join("public-events.jsonl");
+    let events = root
+        .join(&started.trials[0].trial_id)
+        .join("public-events.jsonl");
     let mut bytes = fs::read(&events).unwrap();
     bytes[0] = b'[';
     fs::write(&events, bytes).unwrap();

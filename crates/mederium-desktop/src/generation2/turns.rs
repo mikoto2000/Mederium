@@ -400,8 +400,13 @@ impl Generation2Store {
                        AND NOT EXISTS(SELECT 1 FROM selected_evaluation_retries n
                                       WHERE n.previous_execution_id=a.execution_id))",
                 )
-                .bind(execution).bind(turn).bind(agent).bind(purpose.value())
-                .fetch_one(&mut **tx).await.map_err(storage)?
+                .bind(execution)
+                .bind(turn)
+                .bind(agent)
+                .bind(purpose.value())
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(storage)?
             };
             if !linked || terminal != Some(None) {
                 return Err(Error::GateClosed);

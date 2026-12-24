@@ -639,7 +639,11 @@ impl PinnedTransport {
             .await
     }
 
-    pub(crate) async fn post_chat_with_start_check<P: DispatchPermit, H: HeaderObserver, G: Send>(
+    pub(crate) async fn post_chat_with_start_check<
+        P: DispatchPermit,
+        H: HeaderObserver,
+        G: Send,
+    >(
         self,
         body: &[u8],
         cancel: &mut watch::Receiver<bool>,
@@ -660,7 +664,14 @@ impl PinnedTransport {
                 let dispatch = async {
                     dispatch_permit::guard(
                         permit,
-                        self.send_inner(body, &trace, observer, &mut wait, start_allowed, acquire_start_guard),
+                        self.send_inner(
+                            body,
+                            &trace,
+                            observer,
+                            &mut wait,
+                            start_allowed,
+                            acquire_start_guard,
+                        ),
                     )
                     .await
                     .map_err(|_| TransportFailure::DispatchInvalidated)?

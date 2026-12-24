@@ -497,7 +497,8 @@ impl Generation2Store {
         utc: i64,
     ) -> Result<(MemoryAttempt, ResourceMemoryWaveAttempt), Error> {
         use crate::local_evaluation::selected::{accounting, intake};
-        if old.execution_id() != retry.previous || previous.reservation.execution_id() != retry.previous
+        if old.execution_id() != retry.previous
+            || previous.reservation.execution_id() != retry.previous
             || old.job_id != previous.draft.memory_source()?.job()
             || old.step_id != previous.draft.memory_source()?.step()
             || previous.draft.recovery_binding().is_some()
@@ -506,8 +507,12 @@ impl Generation2Store {
         }
         let pool = &self.resources().pool;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.map_err(storage)?;
-        previous.draft.validate_dispatch_source_in(self, &mut tx).await?;
-        let reason = accounting::retryable_attempt_in(&mut tx, retry.previous).await?
+        previous
+            .draft
+            .validate_dispatch_source_in(self, &mut tx)
+            .await?;
+        let reason = accounting::retryable_attempt_in(&mut tx, retry.previous)
+            .await?
             .ok_or(Error::AccountingReviewRequired)?;
         let budget_revision: Option<i64> = sqlx::query_scalar(
             "SELECT w.revision FROM resource_executions e
@@ -526,16 +531,29 @@ impl Generation2Store {
         .fetch_optional(&mut *tx).await.map_err(storage)?;
         let revision = budget_revision.ok_or(Error::GateClosed)?;
         let catalog = self.native_catalog();
-        catalog.fail_memory_attempt_in(&mut tx, old, MemoryFailure::SummaryValidationFailed).await?;
+        catalog
+            .fail_memory_attempt_in(&mut tx, old, MemoryFailure::SummaryValidationFailed)
+            .await?;
         let execution_id = uuid::Uuid::new_v4().to_string();
-        let lease = catalog.start_memory_attempt_in(
-            &mut tx, &uuid::Uuid::new_v4().to_string(), &old.step_id, old.step_generation,
-            &execution_id, Some(old.execution_id()), None,
-        ).await?;
+        let lease = catalog
+            .start_memory_attempt_in(
+                &mut tx,
+                &uuid::Uuid::new_v4().to_string(),
+                &old.step_id,
+                old.step_generation,
+                &execution_id,
+                Some(old.execution_id()),
+                None,
+            )
+            .await?;
         let binding = binding_in(&mut tx, &old.job_id, &execution_id).await?;
         let draft = NativeResourceDraft::for_memory_in(
-            self, &mut tx, previous.draft.signal().clone(), binding,
-        ).await?;
+            self,
+            &mut tx,
+            previous.draft.signal().clone(),
+            binding,
+        )
+        .await?;
         // The step generation advances under this transaction. All other
         // bound payload, model and safety source facts must stay identical.
         let mut prior = previous.draft.identity().facts().clone();
@@ -543,20 +561,39 @@ impl Generation2Store {
         if &prior != draft.identity().facts() {
             return Err(Error::StaleBudgetSnapshot);
         }
-        let reservation = self.resources().reserve_turn_in(
-            &mut tx, draft.world_id(), revision, vec![draft.postpaid_summary_request()?], clock, utc,
-        ).await?.pop().ok_or(Error::InvariantViolation)?;
+        let reservation = self
+            .resources()
+            .reserve_turn_in(
+                &mut tx,
+                draft.world_id(),
+                revision,
+                vec![draft.postpaid_summary_request()?],
+                clock,
+                utc,
+            )
+            .await?
+            .pop()
+            .ok_or(Error::InvariantViolation)?;
         let source = draft.memory_source()?;
         let wave = uuid::Uuid::new_v4().to_string();
         let participants = serde_json::json!([{
             "job":source.job(), "step":source.step(), "execution":execution_id, "source":source.fingerprint(),
         }]);
         sqlx::query("INSERT INTO resource_memory_waves VALUES(?,?,?)")
-            .bind(&wave).bind(draft.world_id()).bind(participants.to_string())
-            .execute(&mut *tx).await.map_err(storage)?;
+            .bind(&wave)
+            .bind(draft.world_id())
+            .bind(participants.to_string())
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
         sqlx::query("INSERT INTO resource_memory_wave_executions VALUES(?,?,?,?)")
-            .bind(&execution_id).bind(&wave).bind(source.job()).bind(source.step())
-            .execute(&mut *tx).await.map_err(storage)?;
+            .bind(&execution_id)
+            .bind(&wave)
+            .bind(source.job())
+            .bind(source.step())
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
         intake::link_retry_in(&mut tx, &execution_id, retry, &reason).await?;
         draft.validate_dispatch_source_in(self, &mut tx).await?;
         tx.commit().await.map_err(storage)?;

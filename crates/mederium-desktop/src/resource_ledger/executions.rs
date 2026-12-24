@@ -570,7 +570,8 @@ impl ResourceLedger {
             &crate::resource_binding::NativeResourceDraft,
         )>,
     ) -> Result<ResourceDispatchClaim, Error> {
-        self.claim_dispatch_for_source(reserved, current_identity, session, utc_ms, retry, false).await
+        self.claim_dispatch_for_source(reserved, current_identity, session, utc_ms, retry, false)
+            .await
     }
 
     #[cfg(all(windows, any(feature = "app-shell", test)))]
@@ -582,7 +583,15 @@ impl ResourceLedger {
         store: &crate::generation2::Generation2Store,
         draft: &crate::resource_binding::NativeResourceDraft,
     ) -> Result<ResourceDispatchClaim, Error> {
-        self.claim_dispatch_for_source(reserved, draft.identity(), session, utc_ms, Some((store,draft)), true).await
+        self.claim_dispatch_for_source(
+            reserved,
+            draft.identity(),
+            session,
+            utc_ms,
+            Some((store, draft)),
+            true,
+        )
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -635,7 +644,11 @@ impl ResourceLedger {
             Self::postpaid_guard_in(&mut tx, &reserved.world).await?;
             #[cfg(all(windows, any(feature = "app-shell", test)))]
             if evaluation {
-                crate::local_evaluation::selected::intake::verify_claim_in(&mut tx, reserved.execution_id()).await?;
+                crate::local_evaluation::selected::intake::verify_claim_in(
+                    &mut tx,
+                    reserved.execution_id(),
+                )
+                .await?;
             }
         }
         let intent: bool = sqlx::query_scalar(

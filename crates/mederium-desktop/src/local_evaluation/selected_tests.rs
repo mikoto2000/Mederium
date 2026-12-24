@@ -157,7 +157,11 @@ fn fail_next(remaining: &AtomicU8) -> bool {
 impl RawWire for Wire {
     fn before_send(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
         Box::pin(async {
-            if let Some(pause) = self.pause.as_ref().filter(|pause| !pause.used.swap(true, Ordering::AcqRel)) {
+            if let Some(pause) = self
+                .pause
+                .as_ref()
+                .filter(|pause| !pause.used.swap(true, Ordering::AcqRel))
+            {
                 pause.entered.notify_one();
                 pause.release.notified().await;
             }
@@ -889,8 +893,11 @@ struct TimeoutBeforeSendWire {
 }
 impl TimeoutBeforeSendWire {
     fn new(attempts: u8) -> Self {
-        Self { wire: Wire::default(), remaining: AtomicU8::new(attempts),
-            entered: tokio::sync::Notify::new() }
+        Self {
+            wire: Wire::default(),
+            remaining: AtomicU8::new(attempts),
+            entered: tokio::sync::Notify::new(),
+        }
     }
 }
 impl RawWire for TimeoutBeforeSendWire {
@@ -960,14 +967,22 @@ async fn selected_rechecks_the_origin_after_claim_and_before_the_first_wire_poll
         let scratch = Scratch::new();
         let (source, mut selection) = fixture().await;
         selection.max_turns = 1;
-        let wire = Arc::new(Wire { pause: Some(SendPause::default()), ..Wire::default() });
+        let wire = Arc::new(Wire {
+            pause: Some(SendPause::default()),
+            ..Wire::default()
+        });
         let mut service = LocalEvaluation::in_product_data(&scratch.0);
         service.selected.wire = Some(wire.clone());
         service.selected.fixture_ports = true;
         let plan = service.preview_selected(&source, &selection).await.unwrap();
-        service.start_selected(source.clone(), selection, &plan.confirmation, true).await.unwrap();
+        service
+            .start_selected(source.clone(), selection, &plan.confirmation, true)
+            .await
+            .unwrap();
         let pause = wire.pause.as_ref().unwrap();
-        tokio::time::timeout(Duration::from_secs(5), pause.entered.notified()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), pause.entered.notified())
+            .await
+            .unwrap();
 
         let catalog = source.catalog().await.unwrap();
         let updated = if setting == "definition" {
@@ -976,8 +991,12 @@ async fn selected_rechecks_the_origin_after_claim_and_before_the_first_wire_poll
             source.save_world(world).await
         } else {
             let connection = &catalog.connections[0];
-            let current = plan.plan["model"]["generationTimeoutSeconds"].as_u64().unwrap() as u16;
-            source.resources().set_generation_timeout(&connection.id, connection.revision, current, 180)
+            let current = plan.plan["model"]["generationTimeoutSeconds"]
+                .as_u64()
+                .unwrap() as u16;
+            source
+                .resources()
+                .set_generation_timeout(&connection.id, connection.revision, current, 180)
                 .await
         };
         pause.release.notify_one();
@@ -1005,10 +1024,17 @@ async fn selected_reports_verified_unsent_retry_exhaustion() {
     service.selected.wire = Some(wire.clone());
     service.selected.fixture_ports = true;
     let preview = service.preview_selected(&source, &selection).await.unwrap();
-    let seconds = preview.plan["model"]["generationTimeoutSeconds"].as_u64().unwrap();
-    service.start_selected(source, selection, &preview.confirmation, true).await.unwrap();
+    let seconds = preview.plan["model"]["generationTimeoutSeconds"]
+        .as_u64()
+        .unwrap();
+    service
+        .start_selected(source, selection, &preview.confirmation, true)
+        .await
+        .unwrap();
     for _ in 0..4 {
-        tokio::time::timeout(Duration::from_secs(8), wire.entered.notified()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(8), wire.entered.notified())
+            .await
+            .unwrap();
         tokio::time::pause();
         tokio::time::advance(Duration::from_secs(seconds + 1)).await;
         tokio::time::resume();
@@ -1022,14 +1048,21 @@ async fn selected_reports_verified_unsent_retry_exhaustion() {
     assert_eq!(report["result"]["usage"]["settled"], true);
     assert_eq!(report["result"]["usage"]["unknown"], 0);
     assert!(wire.wire.seen.lock().unwrap().is_empty());
-    let attempts = report["result"]["retryEvidence"]["chains"][0]["attempts"].as_array().unwrap();
+    let attempts = report["result"]["retryEvidence"]["chains"][0]["attempts"]
+        .as_array()
+        .unwrap();
     assert_eq!(attempts.len(), 4);
     for (attempt, delay) in attempts.iter().zip([0, 10, 30, 60]) {
         assert_eq!(attempt["terminal"], "retryableUnsent");
         assert_eq!(attempt["waitSeconds"], delay);
     }
-    let output = multi::tests::python(&["-m", "scripts.evaluation.selected_result", &run.directory]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output =
+        multi::tests::python(&["-m", "scripts.evaluation.selected_result", &run.directory]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 #[tokio::test]

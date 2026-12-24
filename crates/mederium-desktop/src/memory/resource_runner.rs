@@ -3,9 +3,8 @@
 #[cfg(all(windows, any(feature = "app-shell", test)))]
 use super::resource::EvaluationCapacityRetry;
 use super::{
-    resource::PreparedMemoryWaveDraft,
-    MemoryAttempt, MemoryBackend, MemoryCountPreparation, MemoryFailure, MemoryJob, MemoryMeasured,
-    MemoryRunOutcome, MemoryWorkError,
+    resource::PreparedMemoryWaveDraft, MemoryAttempt, MemoryBackend, MemoryCountPreparation,
+    MemoryFailure, MemoryJob, MemoryMeasured, MemoryRunOutcome, MemoryWorkError,
 };
 use crate::{
     dispatch_permit::{DispatchPermit, SignalPermit},
@@ -237,22 +236,38 @@ impl<
         let mut current = None;
         loop {
             let attempt = current.as_ref().unwrap_or(original);
-            let generated = self.gateway.execute_summary(
-                &attempt.draft, &attempt.reservation, self.flight, self.clock, self.cancel.clone(),
-            ).await;
-            let Err(failure) = generated else { return (lease, generated.map_err(network_error)); };
+            let generated = self
+                .gateway
+                .execute_summary(
+                    &attempt.draft,
+                    &attempt.reservation,
+                    self.flight,
+                    self.clock,
+                    self.cancel.clone(),
+                )
+                .await;
+            let Err(failure) = generated else {
+                return (lease, generated.map_err(network_error));
+            };
             let confirmed = tokio::time::Instant::now();
-            let Some((index, seconds)) = slots.next() else { return (lease, Err(network_error(failure))); };
+            let Some((index, seconds)) = slots.next() else {
+                return (lease, Err(network_error(failure)));
+            };
             let retry = async {
                 let previous = attempt.reservation.execution_id();
-                if !matches!(failure, ResourceGatewayFailure::Result(_) | ResourceGatewayFailure::Transport(_))
-                    || !accounting::has_retryable_attempt(store, previous).await?
+                if !matches!(
+                    failure,
+                    ResourceGatewayFailure::Result(_) | ResourceGatewayFailure::Transport(_)
+                ) || !accounting::has_retryable_attempt(store, previous).await?
                 {
                     return Err(network_error(failure));
                 }
-                let elapsed_ms = budget.wait_before_retry(confirmed, seconds, &self.cancel).await?;
+                let elapsed_ms = budget
+                    .wait_before_retry(confirmed, seconds, &self.cancel)
+                    .await?;
                 if !attempt.draft.signal().is_current()
-                    || !self.flight.is_current() || *self.cancel.borrow()
+                    || !self.flight.is_current()
+                    || *self.cancel.borrow()
                 {
                     return Err(Error::TurnInterrupted.into());
                 }
@@ -461,9 +476,11 @@ impl<F: DispatchPermit> MemoryBackend for QueuedBackend<F> {
             if !self.is_current() {
                 return Err(Error::GateClosed.into());
             }
-            let draft = self.store.prepare_resource_summary_draft(
-                &job.id, &request.execution_id, self.signal.clone(),
-            ).await.map_err(preparation)?;
+            let draft = self
+                .store
+                .prepare_resource_summary_draft(&job.id, &request.execution_id, self.signal.clone())
+                .await
+                .map_err(preparation)?;
             if !draft.postpaid_context_fits()? {
                 return Err(MemoryWorkError::InputTooLarge);
             }
