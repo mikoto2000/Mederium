@@ -150,6 +150,40 @@ for (const editing of [false, true]) {
   });
 }
 
+test("only the dedicated picker offers candidates and renewed approval clears its selection", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const guide = await open(page, context, baseURL, "&approved");
+  await guide.getByRole("button", { name: "モデル一覧の取得へ" }).click();
+  const dialog = registration(page);
+  await getList(dialog).click();
+  const picker = listing(dialog);
+  await expect(picker).toBeVisible();
+  const id = dialog.getByLabel("モデルID", { exact: true });
+  await expect(id).not.toHaveAttribute("list");
+  await picker.selectOption("listed-model");
+  const contextLimit = dialog.getByLabel("コンテキスト容量（トークン）");
+  const outputLimit = dialog.getByLabel("最大出力トークン数");
+  await expect(id).toHaveValue("listed-model");
+  await expect(contextLimit).toHaveValue("8192");
+  await expect(outputLimit).toHaveValue("1024");
+  await editSnapshot(page, () => {
+    window.onboardingSnapshot.connectionDiscovery[0].approvalRevision++;
+  });
+  await expect(picker).toHaveCount(0);
+  await expect(id).toHaveValue("");
+  await expect(contextLimit).toHaveValue("");
+  await expect(outputLimit).toHaveValue("");
+  await expect(
+    dialog.getByRole("button", { name: "モデル情報を保存" }),
+  ).toBeDisabled();
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "list_connection_models",
+  ]);
+});
+
 test("renewed approval drops a listed limit and preserves a typed model ID and overrides", async ({
   page,
   context,

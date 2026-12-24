@@ -110,7 +110,7 @@ function ProfileEditor({
   save: (value: Profile, scope?: string) => Promise<boolean>;
 }) {
   const [id, setId] = useState(() => value?.id ?? crypto.randomUUID());
-  const list = useId();
+  const hintId = useId();
   const modelInput = useRef<HTMLInputElement>(null);
   const [modelId, setModelId] = useState(value?.modelId ?? "");
   const [choice, setChoice] = useState<{
@@ -224,25 +224,17 @@ function ProfileEditor({
         <input
           ref={modelInput}
           name="model"
-          list={list}
           value={modelId}
           onChange={(event) => changeModel(event.currentTarget.value, false)}
           required
           disabled={busy}
         />
       </label>
-      <datalist id={list}>
-        {models.map((model) => (
-          <option key={model.id} value={model.id}>
-            接続先のモデル一覧
-          </option>
-        ))}
-      </datalist>
       <label>
         コンテキスト容量（トークン）
         <input
           name="context"
-          aria-describedby={missingContext ? `${list}-context-hint` : undefined}
+          aria-describedby={missingContext ? `${hintId}-context` : undefined}
           type="number"
           value={context}
           min={1}
@@ -252,7 +244,7 @@ function ProfileEditor({
         />
       </label>
       {missingContext && (
-        <p id={`${list}-context-hint`}>
+        <p id={`${hintId}-context`}>
           コンテキスト容量を取得できませんでした。モデルの仕様またはローカル接続先の設定で、入力と出力を合わせた上限を確認してください。
         </p>
       )}
@@ -260,7 +252,7 @@ function ProfileEditor({
         最大出力トークン数
         <input
           name="output"
-          aria-describedby={missingOutput ? `${list}-output-hint` : undefined}
+          aria-describedby={missingOutput ? `${hintId}-output` : undefined}
           type="number"
           value={output}
           min={1}
@@ -270,7 +262,7 @@ function ProfileEditor({
         />
       </label>
       {missingOutput && (
-        <p id={`${list}-output-hint`}>
+        <p id={`${hintId}-output`}>
           最大出力トークン数を取得できませんでした。モデルの仕様またはローカル接続先の設定で、推論トークンを含む総出力の上限を確認してください。
         </p>
       )}
