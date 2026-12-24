@@ -61,7 +61,7 @@ async fn seed_history(ledger: &ResourceLedger, count: i64, days: i64) {
     // payloads are intentionally simple and do not contribute to the chart.
     sqlx::raw_sql(
         "INSERT INTO resource_send_intents SELECT id,created_ms FROM resource_executions;
-         INSERT INTO resource_dispatch_claims SELECT id,recorded_ms FROM resource_send_intents;
+         INSERT INTO resource_dispatch_claims SELECT execution_id,recorded_ms FROM resource_send_intents;
          INSERT INTO resource_communication_facts SELECT execution_id,'Response' FROM resource_dispatch_claims;
          INSERT INTO resource_required_accounts SELECT id,'World' FROM resource_executions;"
     ).execute(&mut *tx).await.unwrap();
@@ -143,6 +143,29 @@ async fn indexed_window_aggregation_ignores_other_periods_and_preserves_extrema(
     assert_eq!(chart.consumed, expected.to_string());
     assert!(ledger.world_usage_chart(OTHER, OTHER_PERIOD).await.is_err());
     assert!(ledger.world_usage_chart(WORLD, PREVIOUS).await.is_err());
+    let mut tx = ledger.pool.begin().await.unwrap();
+    sqlx::query("UPDATE worlds SET singleton=NULL WHERE id=?")
+        .bind(WORLD)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE worlds SET singleton=1 WHERE id=?")
+        .bind(OTHER)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE world_token_periods SET consumed=120,revision=121 WHERE id=?")
+        .bind(OTHER_PERIOD)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(ledger.world_usage_chart(WORLD, PERIOD).await.is_err());
+    let selected = ledger.world_usage_chart(OTHER, OTHER_PERIOD).await.unwrap();
+    assert_eq!(
+        selected.series.unwrap().points.last().unwrap().consumed,
+        "120"
+    );
 
     let plan = // Only the product's static SQL is prefixed; identifiers remain bound.
     sqlx::query(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {SETTLEMENT_BATCH}")))
@@ -164,6 +187,23 @@ async fn indexed_window_aggregation_ignores_other_periods_and_preserves_extrema(
     );
     assert!(
         !details.iter().any(|detail| detail.contains("TEMP B-TREE")),
+        "{details:?}"
+    );
+    let plan = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN QUERY PLAN {WORLD_USAGE_PENDING}"
+    )))
+    .bind(WORLD)
+    .bind(PERIOD)
+    .fetch_all(&ledger.pool)
+    .await
+    .unwrap();
+    let details: Vec<&str> = plan
+        .iter()
+        .map(|row| row.get::<&str, _>("detail"))
+        .collect();
+    assert!(
+        details.iter().any(|detail| detail
+            .contains("resource_executions_world_period (world_id=? AND period_id=?)")),
         "{details:?}"
     );
 }

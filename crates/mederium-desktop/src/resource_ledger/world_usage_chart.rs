@@ -95,29 +95,36 @@ async fn world_usage_pending_in(
     world: &str,
     period: &str,
 ) -> Result<bool, Error> {
-    sqlx::query_scalar(
-        "SELECT EXISTS(
-            SELECT 1 FROM resource_executions e
-            JOIN resource_dispatch_claims c ON c.execution_id=e.id
-            JOIN resource_required_accounts a ON a.execution_id=e.id AND a.account='World'
-            WHERE e.world_id=? AND e.period_id=? AND e.scope='World'
-              AND NOT EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id)
-              AND NOT EXISTS(SELECT 1 FROM resource_transport_failures f
-                             WHERE f.execution_id=e.id AND f.evidence='NotDispatched')
-              AND CASE
-                    WHEN EXISTS(SELECT 1 FROM resource_usage_revisions u WHERE u.execution_id=e.id)
-                    THEN NOT EXISTS(SELECT 1 FROM resource_account_adjustments r
-                        WHERE r.execution_id=e.id AND r.account='World'
-                          AND r.usage_revision=(SELECT max(u.revision) FROM resource_usage_revisions u
-                                              WHERE u.execution_id=e.id))
-                    ELSE NOT EXISTS(SELECT 1 FROM resource_account_receipts r
-                                    WHERE r.execution_id=e.id AND r.account='World')
-                  END
-              AND COALESCE(json_extract(e.identity,'$.countTowardsWorldBudget'),1)=1
-        )",
-    )
-    .bind(world).bind(period).fetch_one(&mut **tx).await.map_err(storage)
+    sqlx::query_scalar(WORLD_USAGE_PENDING)
+        .bind(world)
+        .bind(period)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)
 }
+
+// Check the indexed account receipts first so a settled execution needs no
+// claim, transport, or identity read. Receipt tables hold the applied revision.
+const WORLD_USAGE_PENDING: &str = "SELECT EXISTS(
+        SELECT 1 FROM resource_executions e
+        WHERE e.world_id=? AND e.period_id=? AND e.scope='World'
+          AND CASE
+                WHEN EXISTS(SELECT 1 FROM resource_usage_revisions u WHERE u.execution_id=e.id)
+                THEN NOT EXISTS(SELECT 1 FROM resource_account_adjustments r
+                    WHERE r.execution_id=e.id AND r.account='World'
+                      AND r.usage_revision=(SELECT max(u.revision) FROM resource_usage_revisions u
+                                          WHERE u.execution_id=e.id))
+                ELSE NOT EXISTS(SELECT 1 FROM resource_account_receipts r
+                                WHERE r.execution_id=e.id AND r.account='World')
+              END
+          AND EXISTS(SELECT 1 FROM resource_dispatch_claims c WHERE c.execution_id=e.id)
+          AND EXISTS(SELECT 1 FROM resource_required_accounts a
+                     WHERE a.execution_id=e.id AND a.account='World')
+          AND NOT EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id)
+          AND NOT EXISTS(SELECT 1 FROM resource_transport_failures f
+                         WHERE f.execution_id=e.id AND f.evidence='NotDispatched')
+          AND COALESCE(json_extract(e.identity,'$.countTowardsWorldBudget'),1)=1
+    )";
 
 // Keyset batches keep memory bounded. SQLite encodes only the three index
 // fields needed here, avoiding one async crossing per receipt.
