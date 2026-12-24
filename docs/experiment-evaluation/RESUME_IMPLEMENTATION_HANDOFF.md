@@ -29,3 +29,24 @@ Windows x64、Rust 1.99.1。元ログは専用 worktree の `.workflow-state/iss
 ## レビューで残す確認
 
 自己確認では、再開が通常観察の保存先へフォールバックしないこと、DB と rollback journal の照合、元ファイルの非上書き、Unknown を0扱いしないこと、公開結果と UI 返却値に資格情報・生ログ・非公開記憶を追加しないことを確認した。実利用 DB・実LLM・707e・有料API・#243 は0件。実機 WebView での手動操作、全 workspace・管理下評価の全回帰、SQLite の hot journal を含む全強制終了地点と壊れた途中ファイルからの再発行、独立セキュリティレビューと CI は未確認。破損や照合できないファイルでは原本を残して停止する。push・PR・マージは独立レビュー後の工程。
+
+
+## 独立レビュー指摘への修正
+
+指摘受領時の HEAD は `55842c5fa0ec68f6a055f166e91bfe08f81eb041`。#254 AC-1〜3 に対し、次の合成回帰を追加した。
+
+- 停止前に受付・終端・精算が確定した未送信リトライ鎖は、元の ID と精算のまま保持する。再開後はその鎖を再送せず、元の期限・残量で新しい論理推論を受け付ける。リトライ待機中に停止して DB を開き直す試験では、先行行の受付、記憶 head、経験 ID、口座別台帳が再開前後で一致し、正常ターンが1件増えた。未確定・Unknown を含む先行受付の送信拒否は合同 Native で確認した。
+- 比較の追加 JSONL まで発行した地点と、子結果だけを発行した地点をそれぞれ合成中断で再現した。公開済み JSONL と途中ファイルのバイト列を維持し、追加推論0件で子結果を補った。子結果だけの場合は完了した DB、精算、公開結果を再照合した。期限内の引渡し確認後に親参照を補い、先行 A を参照したまま別途明示承認で B に進める。期限切れの試験では B の DB 作成も送信も0件だった。
+- 比較の再開確認と実行前に、発行済み履歴の正規 JSONL を DB の確定済みイベントから再生成して照合する。承認画面表示後に DB の公開発話を変えた試験では、追加送信0件、公開ファイルの変更0件、後続 B の DB 作成0件を確認した。
+- 比較履歴 UI は最新の確認済み世代と状態を表示する。Native 試験で第3世代の完了を取得した後、破損を入れると未確認に変わった。Python reader に破損した子結果世代を渡す試験では、構造化エラーと終了コード3を確認した。
+
+Red の元ログは `review-retry-red.txt` と `review-reader-red.txt`。前者は新しい論理推論が受け付けられず正常1件のまま、後者は reader が終了コード1で終了した。以下のログは専用 worktree の `.workflow-state/issue-254-resume/` に保存した。
+
+| 検証 | コマンド・元ログ | 結果 |
+| --- | --- | --- |
+| 合同 Native | 上表の合同 Native と同じビルド・実行条件。 `review-native-build.txt`、`review-native-joint.txt` | 115件成功、失敗0件、既定の除外3件 |
+| reader・評価器 | `python -B -m unittest discover -s scripts/tests -p 'test_*evaluation*.py'`、`review-reader.txt` | 34件成功 |
+| UI | `npm test`、`npm run build`、上記の専用設定による全 Chrome 回帰。 `review-ui.txt`、`review-ui-build.txt`、`review-playwright-full.txt` | 単体64件と Chrome 76件成功、ビルド成功 |
+| Tauri・文書 | `cargo check --offline --locked -j 2 -p mederium-desktop --lib --features desktop-shell,custom-protocol,tauri/test`、`python -B scripts/check_docs.py`、`python -B scripts/check_product.py`、`git diff --check` | 成功。 `review-shell.txt`、`review-docs.txt`、`review-product.txt` |
+
+自己確認では、新規推論の前に権限・送信・先行未確定受付の既存ゲートを通ること、公開の補完が既出ファイルを置換しないこと、UI と reader に非公開データや資格情報の出力を増やさないことを確認した。依存・ライセンスの変更と、実利用 DB・実LLM・707e・有料API・#243 の実行は0件。レビュー再判定、CI、実機 WebView、全 workspace 回帰、SQLite hot journal を含む全中断地点の網羅は未確認。
