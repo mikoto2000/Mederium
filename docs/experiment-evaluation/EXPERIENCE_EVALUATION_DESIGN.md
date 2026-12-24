@@ -1,6 +1,6 @@
 # Issue #222 世界・場の体験評価器の設計案
 
-2026-12-24 JST。独立レビューと利用者承認に渡す設計。基点は main `f23b7bbf258a687ae2e2ebb99c8541b82bd963e5`。[Issue #222](https://github.com/mikoto2000/Mederium/issues/222) · [合成素材仕様](EXPERIENCE_EVALUATION_FIXTURES.md) · [初回比較準備案](EXPERIENCE_COMPARISON_PLAN.md)
+2026-12-24 JST。独立レビューに渡す設計。[CLI と版付き入出力](EXPERIENCE_EVALUATOR.md)を参照。基点は main `f23b7bbf258a687ae2e2ebb99c8541b82bd963e5`。[Issue #222](https://github.com/mikoto2000/Mederium/issues/222) · [合成素材仕様](EXPERIENCE_EVALUATION_FIXTURES.md) · [初回比較準備案](EXPERIENCE_COMPARISON_PLAN.md)
 
 ## 責務と再利用
 

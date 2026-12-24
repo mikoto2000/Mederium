@@ -15,6 +15,7 @@
 #225 の Windows オフライン Fake 評価は CLI と Native に同じ保存先を指定できます。[明示ルートの準備、保存先一覧、運用手順](STORAGE_ROOT.md)
 
 #222 の世界・場の体験比較は[オフライン評価器設計](EXPERIENCE_EVALUATION_DESIGN.md)、[固定合成素材の仕様](EXPERIENCE_EVALUATION_FIXTURES.md)、[初回比較準備案](EXPERIENCE_COMPARISON_PLAN.md)を参照します。
+- Issue #222 の[オフライン評価 CLI](EXPERIENCE_EVALUATOR.md)と[合成検証記録](EXPERIENCE_EVALUATION_RESULTS.md)。
 
 ## Windows worker の登録と起動
 
