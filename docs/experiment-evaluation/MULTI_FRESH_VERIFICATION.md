@@ -52,3 +52,42 @@
 実 WebView2 の操作、実電源断、実モデル・実API・707e・認証秘密・課金、実環境の100正常ターン、旧管理下 NR の正式試行、#222 の採点と実比較。製品の評価専用定義は承認した集合計画として保存する。編集途中のドラフトを再起動後に呼び出す機能は今回の運用に含まない。比較のロックを手動で開放する製品操作は未決。固定 Garden と既存観察および実研究のデータは、合成試験の入力に使用していない。
 
 push、PR、マージ、マージ後回帰、専用 worktree の削除は独立レビュー前の今回の工程外。
+
+## 独立レビュー後の再検証
+
+レビュー `01a2a723-635a-7e92-ba28-5ce8d496e215` は `fe5352b43961de9c0fe17816b77e38a233d079a8` を対象とする。上の初回記録はその時点の証跡。以下は同じ専用 worktree で行った修正と再検証。
+
+| AC | 再検証の観測点 |
+| --- | --- |
+| AC-01 | 送信と同じ Native プレビューから、宣言差分、判断・発話・記憶の推論設定、計数方式、文脈・出力上限、生成タイムアウトを表示。Chrome で表示を照合した。 |
+| AC-02 | 2×2の4試行で各2正常ターン。`prepare_turn` の実呼出を試行ごとに計測し、1・2ターン目は実際に呼び出され、3ターン目以降は0回。待機中の再確認による対象ターン内の呼出回数の違いは許容する。DB実行予約13件・dispatch claim 13件、RawWire実送信13件。後続ターンに紐づく予約・dispatch は0件。 |
+| AC-03 | 合成の出力上限応答による3住人の判断修正で、各試行のターン枠7件を使い切った。上限は準備6＋ターン7＋記憶128。修正は各住人1回、全試行の送信は52件。記憶枠128の境界試験に加え、合成用に承認枠を0へ縮めた比較では、実際の Native 記憶整理を枠不足で止めた。A1の確定ターンと経験を保全し、記憶ヘッドの更新と記憶送信は0件、後続は未開始。 |
+| AC-04 | A1の結果発行後・再読込前に期限を越える場合、口座別精算の SQL 失敗、別の実ファイルハンドルによる解放不能、A1再読込直後の Stop／Suspend を個別に注入。各ケースで B1以降の開始意図・試行フォルダー・DB・予約・送信は0。A1の結果原本を再起動後に照合した。未解決時は新しい比較の開始も拒否し、同一IDの再送・自動継続を観測しなかった。 |
+| AC-05 | チェックサムをすべて整合させた宣言外WORLD差分、公開範囲と余剰来歴の複合、ターン逆順を旧 reader が終了コード0で受理することを再現。修正後は終了コード3。公開範囲・producerの個別差分と余剰モデル項目も拒否。2×2 Native と、別の1,201件 exporter／独立 Python の正例は成功。 |
+| AC-06 | 単一評価／固定 Garden／既存 reader／通常画面を回帰確認。登録済み Tauri IPC でプレビュー後のモデル契約変更と経路失効を個別に拒否し、試行保存先・予約増分・RawWire送信は0。登録済み比較 Stop も、A1確認後・B1開始前に確認。 |
+| AC-07・08 | 初回と同じ実行境界を維持し、新しい引渡し証拠と再現手順を追記。 |
+
+### 再検証コマンド
+
+実装と登録 IPC の検証対象は `b1d91d307cfe15553e0663d84b3b07d6f1a366f9`。並列時の合成計測を修正した最終回帰対象は `79f908b1f2a3b945e277a47a36cc6608c45a28ae`、tree `b24928ded54184527a2f8d006ad6e7ec928d3d7a`。Cargo ビルドは `-j 2`。通常 checkout と target を共有していない。
+
+| 検証 | 結果 |
+| --- | --- |
+| `cargo test -j 2 --workspace --locked --offline -- --test-threads=2` | 最終のワークスペース回帰577成功、既定 ignored 28件。`RUST_MIN_STACK=16777216`。 |
+| `cargo test -j 2 -p mederium-desktop --lib --locked --offline local_evaluation -- --test-threads=2` | 28成功、既定 ignored 2。 |
+| `cargo test -j 2 -p mederium-desktop --lib --features app-shell,custom-protocol,tauri/test --locked --offline evaluation_ipc -- --test-threads=1` | 固定・単一から比較の既存登録テスト2成功。 |
+| 同じ feature のテスト実行体に `comparison_ipc_rejects_stale_contract_and_route_and_stops_at_handoff --test-threads=1` を指定 | 比較用の登録 IPC 1成功。モデル変更・経路削除の合成失効・A1後の Stop の3ケース。MockRuntime のアイコン取得警告を観測した。 |
+| `python -B -m unittest scripts.tests.test_comparison_evaluation_result scripts.tests.test_selected_evaluation_result scripts.tests.test_local_evaluation_result` | 5成功。比較テスト内の正例1・拒否例6、既存 reader 4件。 |
+| `npm run build`、`npm test`、`npm run format:check` | 成功。UI単体57件。 |
+| Chrome の `playwright test`、専用ポート41752 | 32成功。承認済みプレビューの表示と Stop、既存 UI シナリオ。 |
+| `cargo check -j 2 -p mederium-desktop --features app-shell,custom-protocol --locked --offline` | 通常版 feature で成功。 |
+
+4並列の初回は、ターン内の読み直し回数を固定していた合成テストが失敗。実際の準備ターン番号を保持したまま、第3ターン以降の呼出が0であることを判定する形へ修正した。4並列の再実行は Windows のテストプロセスが `0xc0000409` で異常終了した。原因は未特定。最終の関連 Native 再実行では `RUST_MIN_STACK=16777216` と `--test-threads=2` を使い、28件成功した。同じ条件でワークスペース回帰も完了した。
+
+### DBの解放確認
+
+比較は Native の停止・イベント取得後に G2 ストアの単独所有を確認する。SQLx 0.9.1 の `Pool::close()` は接続ごとの close エラーを返さないため、最大1接続・最小0接続の試行プールから接続を取り出し、`PoolConnection::close()` の結果を確認してからプールを閉じる。続いて、試行ディレクトリを保持したまま、元の DB と rollback journal を Windows の共有なしのハンドルで開き、ボリューム・ファイル ID・リンク状態を照合する。SQLite で DB を開き直す処理は行わない。両方を確認できた場合にだけ `databaseReleased: true` を記録する。
+
+この観測は Windows 上の該当2ファイルの解放を確認する。実電源断、記憶装置の故障、SQLite ワーカーの異常終了は未検証。合成の解放失敗は実ファイルハンドルを残し、Windows の排他的な再オープンに失敗させて確認した。結果を再読込した後にも試行期限を確認し、次試行の作成直前にも引渡し時点の期限を確認する。
+
+修正版の公開前 v3 は `completion.databaseReleased` を必須にした。レビュー前の合成 v3 原本は `fe5352b` の reader で参照できる。従来の単一評価 v1/v2 と固定 Garden は既存 reader で読み取る。依存・ライセンスの変更は0。再検証は同じ専用 checkout、同じ専用 target を使用した。実LLM・実API・707e、実資格情報・実データ・課金、旧管理下正式試行は今回の合成検証範囲外。
