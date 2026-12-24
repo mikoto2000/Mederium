@@ -25,10 +25,11 @@
 | `python -B -m unittest scripts.tests.test_experience_evaluation scripts.tests.test_comparison_evaluation_result scripts.tests.test_selected_evaluation_result scripts.tests.test_local_evaluation_result scripts.tests.test_garden_result` | 27件成功（評価器16件、比較 v3・単一 v1/v2・固定 Garden の回帰11件）。主要な規則実装の前に Red を確認。 |
 | `cargo test -j 4 -p mederium-desktop --lib --locked --offline comparison_export_captures_over_one_thousand_events_with_an_independent_reader -- --test-threads=1` | 1件成功。Native の合成 exporter から同一の公開バイト列を引き継いだ。 |
 | `cargo test -j 4 -p mederium-desktop --lib --locked --offline local_evaluation -- --test-threads=2` | 28件成功、既定の ignored 2件。比較・単一・固定の入口を含む。 |
+| `cargo test -j 4 --workspace --locked --offline -- --test-threads=2` | 574件成功、既定の ignored 28件。子プロセスが出した再掲4件を除外。 |
 | `python -B scripts/check_product.py` | 成功。3 crate、サービス境界、IPC/CSP を確認。 |
 | `python -B scripts/check_docs.py` | 377 Markdown のリンクと契約を確認。 |
 
-Rust は `RUST_MIN_STACK=16777216` を指定し、単独の `CARGO_TARGET_DIR` にビルドした。Windows の合成検証。WebView2 実機操作と他 OS は未検証。
+Rust は `RUST_MIN_STACK=16777216` を指定し、単独の `CARGO_TARGET_DIR` にビルドした。ワークスペース回帰の開始後に main の文書更新を取り込み、載せ替え前後の製品・評価器・テストコードのバイト一致と、載せ替え後の Python・文書・製品境界の全検査成功を確認した。Windows の合成検証。WebView2 実機操作と他 OS は未検証。
 
 ## 固定原本と SHA-256
 
