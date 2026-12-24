@@ -1,8 +1,8 @@
 # 通常版の起動時ライフサイクル（Issue #212）
 
-2026-12-24 JSTの設計。調査基点は `origin/main` の `f23b7bbf258a687ae2e2ebb99c8541b82bd963e5`。起動状態の契約は [Issue #212](https://github.com/mikoto2000/Mederium/issues/212) に従う。以下の実装方式と検証手順は提案。関連する [#116 の観察](https://github.com/mikoto2000/Mederium/issues/116) と [#211 の登録時評価](https://github.com/mikoto2000/Mederium/issues/211) は別工程。
+2026-12-24 JSTの設計。調査基点は `origin/main` の `f23b7bbf258a687ae2e2ebb99c8541b82bd963e5`。起動状態の契約は [Issue #212](https://github.com/mikoto2000/Mederium/issues/212) に従う。関連する [#116 の観察](https://github.com/mikoto2000/Mederium/issues/116) と [#211 の登録時評価](https://github.com/mikoto2000/Mederium/issues/211) は別工程。
 
-## 現行コードで確認した原因
+## 変更前の原因
 
 - [G2の版15](../../crates/mederium-desktop/schema/resources_0015.sql#L8) は `Paused,0,0` でチェックポイントを作る。[起動時復旧](../../crates/mederium-desktop/src/generation2/recovery.rs#L7) は未完ターンを終端し、保存状態にかかわらず `Paused,0,1` を書く。その後、[Driverの構築](../../crates/mederium-desktop/src/resource_driver.rs#L271) も `WorldRun::recovered_scheduler` から `Paused` を作り、DBへ保存する。
 - [登録済みのsnapshot IPC](../../crates/mederium-desktop/src/application.rs#L273) はDriverのライブ状態を返す。[住人カード](../../ui/src/ResourceManagement.tsx#L816) は評価実行ボタンに `Stopped` と実行意図なしを要求する。Nativeの[停止中操作](../../crates/mederium-desktop/src/resource_driver/operations.rs#L14) と[ストレージ側の停止境界](../../crates/mederium-desktop/src/storage/lifecycle.rs#L5) は安全な `Stopped` と `Paused` の両方を受け入れる。評価ダイアログと既存のNative判定は維持する。
@@ -47,6 +47,6 @@
 
 - #211の登録時評価が初回・正常再起動直後に既存の停止境界を使えるよう、#212を先に統合または検証する。#212の合格に#211の実装は不要。両Issueの結合確認で、登録・承認・各評価・精算の独立性と重複送信なしを追う。
 - 主な要件は R02 / AC02・AC27・AC82。安全回帰は R06、R09、R29/R33、NFR01 / AC28・AC80・AC98・AC99。新しい要件ID、依存パッケージ、認証・有料API許可の追加は不要。
-- 起動を一律 `Paused` と読める [現行の遷移表](../simulation/STATE_TRANSITIONS.md#詳細遷移表レビュー用提案)、[時計・予算設計](ENERGY_WORLD_TOKENS.md)、[停止通知設計](OBSERVATION_STOP_NOTIFICATION.md) との差は [未決事項](../product/OPEN_ISSUES.md#issue-212-起動時の停止と一時停止) に記録した。実装時に該当箇所だけを更新する。
+- [状態遷移表](../simulation/STATE_TRANSITIONS.md#詳細遷移表レビュー用提案)、[時計・予算設計](ENERGY_WORLD_TOKENS.md)、[停止通知設計](OBSERVATION_STOP_NOTIFICATION.md) を、この文書の条件に揃えた。[判断の記録](../product/OPEN_ISSUES.md#issue-212-起動時の停止と一時停止)
 - 既存版がすでに `Paused` で保存したDBを遡及的に `Stopped` にするには別の判定基準と利用者判断が必要。既存の明示Pauseと見分けられないため、現状保持を推奨する。Issue記載範囲に着手前の追加判断はない。
-- 今回はソースと設計の照合まで。Rustのテスト、Nativeウィンドウ、偽応答の通し試験、実API、利用者DBは未検証。
+- 実装後の確認結果と未検証事項は[実行記録](../verification/startup-lifecycle/RUN_RESULTS.md)に記録する。

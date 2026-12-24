@@ -108,6 +108,8 @@ AC44の全JSONL/trace・3OS・実LLM品質をこの限定実装の合格へ含�
 
 R08/R16/R17/NFR02・AC46/111/112。IMP-017 [#163](https://github.com/mikoto2000/Mederium/issues/163) の共通準備案内、モデル別の Native 準備状態、対象ダイアログと保存後の復帰を検証する。[初期設定導線の検証](../verification/initial-preparation/RUN_RESULTS.md)。
 
+R02・AC02/AC27/AC82。通常版の新規DBと正常停止後の `Stopped`、観察中断からの `Paused` を起動時の登録済み IPC で検証する。初回の明示評価と起動時の追加送信0件を照合する。[#212 の実行記録](../verification/startup-lifecycle/RUN_RESULTS.md)
+
 R08/R16/NFR02・AC46の無効開始案内: `disabled_player_control_explains_the_canonical_gate_without_dispatch` と `ui/tests/simulation.test.mjs` が同一snapshotの理由、操作領域内の案内・設定導線・待機/会計確認・準備完了時の非表示を検証する。[開始案内検証](../verification/start-guidance/RUN_RESULTS.md)。
 
 R08/R16/NFR02・AC46: native PlaySetupIssueの対象ID、SetupFocus/PlaySetupPanelのモデル別移動/強調、nativeと共有する予算scope診断。R08/AC26: budget_clockとbudget_calendar_storageの同一期間再起動・旧保留・rollback・異常保持。[項目別案内の記録](../verification/setup-destinations/RUN_RESULTS.md)。

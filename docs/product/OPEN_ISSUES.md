@@ -308,6 +308,6 @@ v2 の一人・一行動・固定資源枠と、同じ3人の参加・記憶整�
 
 ## Issue #212 起動時の停止と一時停止
 
-[Issue #212](https://github.com/mikoto2000/Mederium/issues/212) は新品DBと保存済みの正常停止を `Stopped`、既存の一時停止と観察中断からの復旧を `Paused` とする。[現行の起動遷移行](../simulation/STATE_TRANSITIONS.md)、[予算・時計設計](../design/ENERGY_WORLD_TOKENS.md)、[停止通知設計](../design/OBSERVATION_STOP_NOTIFICATION.md) には一律 `Paused` と読める記述が残る。Q12の「再起動Paused」は中断時の復旧規則として維持し、通常版の起動記述は実装時に上記の条件へ揃える。完全復元および実験workerの既存契約と、起動時の新規送信禁止を維持する。[実装・検証案](../design/STARTUP_LIFECYCLE.md)。
+[Issue #212](https://github.com/mikoto2000/Mederium/issues/212) の起動条件を[状態遷移表](../simulation/STATE_TRANSITIONS.md)、[予算・時計設計](../design/ENERGY_WORLD_TOKENS.md)、[停止通知設計](../design/OBSERVATION_STOP_NOTIFICATION.md)に反映した。Q12の「再起動Paused」は観察中断時の復旧規則を指す。完全復元、実験worker、起動時の新規送信禁止は各契約に従う。[起動時ライフサイクル](../design/STARTUP_LIFECYCLE.md)。
 
-以前の版が一律 `Paused` とした保存行は明示Pauseと区別できない。現状保持を推奨する。遡及変換に必要な判定基準と承認は後続判断。
+以前の版が一律 `Paused` とした保存行と明示Pauseは、どちらも `Paused` を保持する。遡及変換に必要な判定基準と承認は後続判断。

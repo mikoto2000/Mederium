@@ -945,7 +945,7 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 - 関連受け入れ条件: AC46/AC111/AC112
 - 関連する改善項目: [IMP-015](#imp-015)、[IMP-020](#imp-020)、[IMP-021](#imp-021)、[IMP-022](#imp-022)、[IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-028](#imp-028)
 - 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
-- 関連Issue: [#163](https://github.com/mikoto2000/Mederium/issues/163)
+- 関連Issue: [#163](https://github.com/mikoto2000/Mederium/issues/163)、[#211](https://github.com/mikoto2000/Mederium/issues/211)、[#212](https://github.com/mikoto2000/Mederium/issues/212)
 - 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#13](https://github.com/mikoto2000/Mederium/pull/13)、[#14](https://github.com/mikoto2000/Mederium/pull/14)、[#15](https://github.com/mikoto2000/Mederium/pull/15)、[#20](https://github.com/mikoto2000/Mederium/pull/20)
 
 ### 背景・問題
@@ -976,6 +976,8 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 
 [初期設定導線の実行記録](../verification/initial-preparation/RUN_RESULTS.md)。
 
+#212 の起動直後の停止状態と既存の評価導線は[起動時ライフサイクルの実行記録](../verification/startup-lifecycle/RUN_RESULTS.md)で追跡する。#211 の登録時評価との結合確認は残作業。
+
 [`ui/src/App.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/App.tsx)、[`ui/src/PlaySetupPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/PlaySetupPanel.tsx)、[`ui/src/ConnectionTestPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ConnectionTestPanel.tsx)、[`crates/mederium-desktop/src/catalog.rs`](../../crates/mederium-desktop/src/catalog.rs) `load_samples`。PR13〜20の操作/不足理由/費用順序fixtureと[分離の検証](../verification/budget-separation/RUN_RESULTS.md)。
 
 ### 残作業・未検証事項
@@ -996,6 +998,8 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 - 2026-12-20: #163 の独立レビュー指摘4件を修正し、各合成回帰と WebView2 の合成通しを追加。検証中・採否保留を維持し、独立再レビューを待つ。[検証記録](../verification/initial-preparation/RUN_RESULTS.md#独立レビューの指摘対応)。
 
 - 2026-12-20: 追加の P2 に対応し、世界の登録が適用された後に既存モデルの応答確認を案内する。検証中・採否保留を維持する。[検証記録](../verification/initial-preparation/RUN_RESULTS.md)。
+
+- 2026-12-24: #212 を初回評価の起動状態に関する修正として紐付けた。IMP-017 の採否は保留、対応状況は検証中。[検証記録](../verification/startup-lifecycle/RUN_RESULTS.md)
 
 <a id="imp-018"></a>
 

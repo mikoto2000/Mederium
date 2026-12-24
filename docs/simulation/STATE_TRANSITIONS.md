@@ -60,7 +60,8 @@ AGENT: 未参加 / 待機 / 要約中 / 判断中 / 傾聴 / 発話中 / 予算�
 | Running / Pausing / Stopping / BudgetWaiting | OS sleep | Paused | 新規送信禁止、通信中断と未解決口座だけ不明管理 |
 | 任意 | DB/整合性/安全性の重大障害 | Error | 可能な範囲でcheckpoint、送信禁止 |
 | Error | 整合性確認と手動復旧 | Paused | 自動再送しない |
-| 起動 | 前回状態復元 | Paused（初回はStopped） | 未完turnをInterrupted、送信意図あり通信をInterrupted、未確定口座をUnknown |
+| 通常版の起動 | 新規DB、または実行意図と未完ターンがない保存済みStopped | Stopped | 実行意図なし。会計の復旧は保存済みの事実に従う |
+| 通常版の起動 | 既存Paused、観察中断、その他稼働中または矛盾したチェックポイント | Paused | 実行意図なし。未完ターンをInterruptedとして終端し、未確定の通信・使用量・口座は復旧契約に従う |
 
 同じ start/pause/stop command ID は冪等。同内容でも別startをRunning中に送れば AlreadyRunning。Pausing/Stopping中resumeはBusy。管理画面への遷移は稼働に影響しない。設定/テーマ/所属変更はキューへ受理し、実行turn中は終端、turn間待機/Stopped/Paused/BudgetWaitingは管理安全境界で適用する。
 
@@ -94,13 +95,13 @@ AGENT 状態は当該turnと在席/記憶/予算から導出する。未参加�
 
 集約表示はFullySettled/PartiallyUnknown/Unresolvedで、実行の単一stateへ統合しない。crashは取得済み証拠/既精算口座を保持し、未確定分だけUnknownへ。全scopeで送信前予約する規則は維持する。
 
-保留操作はAccepted→Applied/Rejected/DependencyFailed。対象別accepted/applied revisionとFIFOをDATA_MODELに従い管理し、同じtargetの失敗依存だけ止める。停止中は安全境界で適用、再起動直後はPausedでpendingを提示し自動送信しない。
+保留操作はAccepted→Applied/Rejected/DependencyFailed。対象別accepted/applied revisionとFIFOをDATA_MODELに従い管理し、同じtargetの失敗依存だけ止める。停止中は安全境界で適用する。再起動直後の停止状態は[起動時ライフサイクル](../design/STARTUP_LIFECYCLE.md)に従い、自動送信しない。
 
 ライフサイクル独立の復元会計guard AccountingReviewRequiredがある場合は通常公開履歴/復旧metadata（記憶本文はDEV）と精算/設定を許し、start/resume/自動補充による稼働再開を拒否する。解決・再認証・必要予算の確認後にガード解除、明示再開。通常稼働のUnknown保持と、archive復元直後の開始許可は別条件。
 
 ## 実行環境との境界
 
-状態/遷移可否/再入規則はdomain、sleep/終了/時計/送信結果を観測する処理はnative driverに分離する（NFR01）。Tokio/Tauriのsignal型を遷移の公開型へ含めない。将来のtab終了/Worker破棄をnative sleepと同じ通知保証としない。Web版の追加状態・同期による自動再開は未採用であり、MVPの明示開始/Paused復元/同IDのUnknown自動再送禁止を維持する。
+状態/遷移可否/再入規則はdomain、sleep/終了/時計/送信結果を観測する処理はnative driverに分離する（NFR01）。Tokio/Tauriのsignal型を遷移の公開型へ含めない。将来のtab終了/Worker破棄をnative sleepと同じ通知保証としない。Web版の追加状態・同期による自動再開は未採用であり、MVPの明示開始・中断時のPaused復元・同IDのUnknown自動再送禁止を維持する。
 
 ## 第2回レビュー: 管理安全境界と実行許可（H-08/H-09）
 
@@ -135,7 +136,7 @@ Unconfiguredは準備不足、Uncappedの未確認/条件変更は確認待ち�
 
 ## AODの確定境界案（未実装）
 
-新行動は判断の非公開stagingに留め、正常な終端transactionで現在値・差分event・在席経験・turn結果を一緒にcommitする候補。失敗/中断/guard/CAS/保存失敗では旧確定値を保ち、技術状態から新しい動作を作らない。pause/stop/reopenでは新推論なし、再起動はPausedとlast observed。情景の公開は既存Themeと同じ開始境界を候補とし、同turnの他者未確定行動とは区別する。[詳細](../design/AMBIENT_OBSERVATION_DESIGN.md)。現行の開始/停止/スリープ安全規則は変更していない。
+新行動は判断の非公開stagingに留め、正常な終端transactionで現在値・差分event・在席経験・turn結果を一緒にcommitする候補。失敗/中断/guard/CAS/保存失敗では旧確定値を保ち、技術状態から新しい動作を作らない。pause/stop/reopenでは新推論なし。再起動時は最後の確定値を表示し、稼働状態は[起動時ライフサイクル](../design/STARTUP_LIFECYCLE.md)に従う。情景の公開は既存Themeと同じ開始境界を候補とし、同turnの他者未確定行動とは区別する。[詳細](../design/AMBIENT_OBSERVATION_DESIGN.md)
 
 
 ## 2026-12-01 公開行動の追加（R27 / IMP-032）
