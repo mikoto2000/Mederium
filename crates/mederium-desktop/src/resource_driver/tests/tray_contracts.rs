@@ -242,3 +242,242 @@ async fn tray_distinguishes_waiting_for_memory_budget_from_required_recovery() {
         TrayStatus::Recovery
     );
 }
+
+const SILENT: &str = r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"fixture","currentActivity":"sitting","activityKind":"NORMAL"}"#;
+const LEGACY_INVALID: &str = r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"fixture","currentActivity":"sitting","activityKind":"REST"}"#;
+
+struct DecisionReplies {
+    replies: &'static [Option<&'static str>],
+    calls: std::sync::atomic::AtomicUsize,
+}
+
+impl crate::transport::RawWire for DecisionReplies {
+    fn respond(
+        &self,
+        endpoint: crate::transport::ModelEndpoint,
+        _: &[u8],
+    ) -> Result<(u16, Vec<u8>), crate::transport::TransportFailure> {
+        assert_eq!(endpoint, crate::transport::ModelEndpoint::Responses);
+        let index = self.calls.fetch_add(1, Ordering::AcqRel);
+        self.replies[index]
+            .map(|text| (200, crate::resource_fake_wire_tests::response(text, 37, 3)))
+            .ok_or(crate::transport::TransportFailure::TotalTimeout)
+    }
+}
+
+struct TrayDecisionCycle<'a> {
+    store: &'a Arc<Generation2Store>,
+    wire: Arc<DecisionReplies>,
+    policy: crate::resource_turn_runner::TurnRetryPolicy,
+}
+
+impl ResourceCycleBackend for TrayDecisionCycle<'_> {
+    async fn execute(
+        &self,
+        clock: &mut ResourceClockSession,
+        random: &mut (dyn RandomSource + Send),
+        admission: SignalPermit,
+        flight: ResourceFlight,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<ResourceTurnOutcome, Error> {
+        use crate::resource_fake_wire_tests::{limits, FixedNetwork};
+        let reading = clock.observed_reading().ok_or(Error::GateClosed)?;
+        let now = || Ok(reading);
+        let mut gateway = crate::resource_gateway::ResourceGateway::new_product(
+            self.store,
+            &FixedNetwork,
+            &FixedNetwork,
+            &now,
+            limits(),
+        );
+        gateway.test_wire = Some(self.wire.clone());
+        Box::pin(run_cycle_with_gateway(
+            self.store,
+            &gateway,
+            admission,
+            &flight,
+            clock,
+            random,
+            cancel,
+            self.policy,
+        ))
+        .await
+    }
+}
+
+async fn observe_fake_decisions(
+    replies: &'static [Option<&'static str>],
+    policy: crate::resource_turn_runner::TurnRetryPolicy,
+    turns: u64,
+    last_outcome: &str,
+) -> Arc<ResourceDriver<Time, Random>> {
+    let (store, network, _) = crate::resource_binding::tests::assessed_fixture_with_interface(
+        Generation2Store::memory().await.unwrap(),
+        Some(7),
+    )
+    .await;
+    let store = Arc::new(store);
+    let world = store.catalog().await.unwrap().world.unwrap();
+    let driver = ResourceDriver::new(store.clone(), Time(AtomicU64::new(0)), Random)
+        .await
+        .unwrap();
+    let wire = Arc::new(DecisionReplies {
+        replies,
+        calls: std::sync::atomic::AtomicUsize::new(0),
+    });
+    let cycle = TrayDecisionCycle {
+        store: &store,
+        wire: wire.clone(),
+        policy,
+    };
+    driver.start_fixture(network.permit()).await.unwrap();
+    for turn in 0..turns {
+        driver.time.0.store(
+            turn * u64::from(world.interval_seconds) * 1000,
+            Ordering::Release,
+        );
+        let outcome = Box::pin(driver.tick(&cycle)).await.unwrap();
+        let expected = if turn + 1 == turns {
+            last_outcome
+        } else {
+            "silent"
+        };
+        assert!(
+            matches!(outcome, Some(ResourceTurnOutcome::Completed { ref receipt, .. }) if receipt.outcome == expected),
+            "{outcome:?}"
+        );
+    }
+    assert_eq!(wire.calls.load(Ordering::Acquire), replies.len());
+    driver.control(ResourceControl::Stop, false).await.unwrap();
+    assert!(!driver.status().await.run_intent);
+    driver
+}
+
+#[tokio::test]
+async fn tray_requires_recovery_when_only_the_observation_retry_has_unknown_usage() {
+    use crate::resource_turn_runner::TurnRetryPolicy::Observation;
+
+    let driver = observe_fake_decisions(&[Some("{}"), None], Observation, 1, "failed").await;
+    let (original, retry): (String, String) =
+        sqlx::query_as("SELECT original_execution_id,execution_id FROM resource_turn_retries")
+            .fetch_one(&driver.store.resources().pool)
+            .await
+            .unwrap();
+    let accounting = driver
+        .store
+        .player_snapshot()
+        .await
+        .unwrap()
+        .accounting_executions;
+    let original = accounting
+        .iter()
+        .find(|row| row.execution_id == original)
+        .unwrap();
+    let retry = accounting
+        .iter()
+        .find(|row| row.execution_id == retry)
+        .unwrap();
+    assert_eq!(
+        (original.status, original.total.as_deref()),
+        ("Known", Some("40"))
+    );
+    assert_eq!((retry.status, retry.total.as_deref()), ("Unknown", None));
+    let tray = driver.tray_projection().await.unwrap();
+    assert_eq!(tray.turn, Some(1));
+    assert_eq!(tray.status, TrayStatus::Recovery);
+    assert!(tray.pause.is_none());
+
+    let catalog = driver.store.catalog().await.unwrap();
+    let world = catalog.world.unwrap();
+    let mut place = catalog.place.unwrap();
+    place.markdown = "同じ世界の場の改訂".into();
+    driver.store.save_place(place).await.unwrap();
+    assert_eq!(
+        driver.tray_projection().await.unwrap().status,
+        TrayStatus::Recovery
+    );
+    assert_eq!(
+        driver
+            .delete_world_scoped(
+                &world.id,
+                world.revision,
+                &world.name,
+                &driver.operation_context()
+            )
+            .await,
+        Err(Error::AccountingReviewRequired)
+    );
+
+    sqlx::query(
+        "INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome)
+         VALUES ('later-fixture-turn',2,'fixture','[]','silent')",
+    )
+    .execute(&driver.store.resources().pool)
+    .await
+    .unwrap();
+    let latest = driver.tray_projection().await.unwrap();
+    assert_eq!((latest.turn, latest.status), (Some(2), TrayStatus::Stopped));
+    let later_accounting = driver
+        .store
+        .player_snapshot()
+        .await
+        .unwrap()
+        .accounting_executions;
+    let retry_after_reads = later_accounting
+        .iter()
+        .find(|row| row.execution_id == retry.execution_id)
+        .unwrap();
+    assert_eq!(
+        (retry_after_reads.status, retry_after_reads.usage_revision),
+        ("Unknown", retry.usage_revision)
+    );
+}
+
+#[tokio::test]
+async fn tray_preserves_recovery_for_initial_and_legacy_correction_unknown_usage() {
+    use crate::resource_turn_runner::TurnRetryPolicy::LimitedDecisionCorrections;
+
+    let initial = observe_fake_decisions(&[None], LimitedDecisionCorrections, 1, "failed").await;
+    assert_eq!(
+        initial.tray_projection().await.unwrap().status,
+        TrayStatus::Recovery
+    );
+
+    let corrected = observe_fake_decisions(
+        &[Some(SILENT), Some(LEGACY_INVALID), None],
+        LimitedDecisionCorrections,
+        2,
+        "failed",
+    )
+    .await;
+    let correction: String =
+        sqlx::query_scalar("SELECT execution_id FROM resource_decision_corrections")
+            .fetch_one(&corrected.store.resources().pool)
+            .await
+            .unwrap();
+    let accounting = corrected
+        .store
+        .player_snapshot()
+        .await
+        .unwrap()
+        .accounting_executions;
+    assert!(accounting
+        .iter()
+        .any(|row| row.execution_id == correction && row.status == "Unknown"));
+    assert_eq!(
+        corrected.tray_projection().await.unwrap().status,
+        TrayStatus::Recovery
+    );
+}
+
+#[tokio::test]
+async fn tray_stays_stopped_after_a_normal_successful_retry() {
+    use crate::resource_turn_runner::TurnRetryPolicy::Observation;
+
+    let driver =
+        observe_fake_decisions(&[Some("{}"), Some(SILENT)], Observation, 1, "silent").await;
+    assert_eq!(
+        driver.tray_projection().await.unwrap().status,
+        TrayStatus::Stopped
+    );
+}

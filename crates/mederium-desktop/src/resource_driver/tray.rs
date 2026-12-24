@@ -219,6 +219,8 @@ async fn recovery_needed_in(
            JOIN (
                SELECT turn_id,execution_id FROM generation2_turn_executions
                UNION ALL SELECT turn_id,execution_id FROM resource_decision_corrections
+               UNION ALL SELECT original.turn_id,retry.execution_id FROM resource_turn_retries retry
+                   JOIN generation2_turn_executions original ON original.execution_id=retry.original_execution_id
            ) x ON x.turn_id=t.id
            JOIN resource_executions e ON e.id=x.execution_id
            JOIN resource_dispatch_claims d ON d.execution_id=e.id
