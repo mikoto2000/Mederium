@@ -156,3 +156,208 @@ fn rejects_missing_native_rows_progress_above_goal_or_preparation_after_normal_t
         Err(ResumeBlocked::InconsistentEvidence)
     );
 }
+
+#[derive(Debug, PartialEq, Eq)]
+struct ChildResult {
+    trial_id: &'static str,
+    generation: u32,
+    digest: &'static str,
+}
+
+const A1: ChildResult = ChildResult {
+    trial_id: "a-1",
+    generation: 2,
+    digest: "fixture-a1",
+};
+const B1: ChildResult = ChildResult {
+    trial_id: "b-1",
+    generation: 3,
+    digest: "fixture-b1",
+};
+const A2: ChildResult = ChildResult {
+    trial_id: "a-2",
+    generation: 1,
+    digest: "fixture-a2",
+};
+
+#[test]
+fn selects_a_for_resume_before_fresh_b() {
+    let before_handoff: [ComparisonSlot<'_, ChildResult>; 2] = [
+        ComparisonSlot::Stopped(Ok(checkpoint())),
+        ComparisonSlot::Unstarted(Ok(())),
+    ];
+    let result = comparison_action(&before_handoff, window(), Some(NOW));
+    assert!(result.handed_off.is_empty());
+    assert!(matches!(
+        result.next,
+        Ok(ComparisonAction::ForTrial {
+            slot: 0,
+            action: TrialAction::Continue {
+                boundary: BOUNDARY,
+                ..
+            }
+        })
+    ));
+
+    let after_handoff = [
+        ComparisonSlot::HandedOff(&A1),
+        ComparisonSlot::Unstarted(Ok(())),
+    ];
+    let result = comparison_action(&after_handoff, window(), Some(NOW));
+    assert_eq!(result.handed_off, [&A1]);
+    assert_eq!(
+        result.next,
+        Ok(ComparisonAction::StartFresh {
+            slot: 1,
+            remaining_ms: NonZeroU64::new(100).unwrap()
+        })
+    );
+}
+
+#[test]
+fn selects_b_and_passes_through_the_original_a_result_reference() {
+    let a = A1;
+    let slots = [
+        ComparisonSlot::HandedOff(&a),
+        ComparisonSlot::Stopped(Ok(checkpoint())),
+    ];
+    let result = comparison_action(&slots, window(), Some(NOW));
+    assert!(std::ptr::eq(result.handed_off[0], &a));
+    assert!(matches!(
+        result.next,
+        Ok(ComparisonAction::ForTrial {
+            slot: 1,
+            action: TrialAction::Continue { .. }
+        })
+    ));
+}
+
+#[test]
+fn honors_the_frozen_two_repetition_order() {
+    let mut slots = [
+        ComparisonSlot::HandedOff(&A1),
+        ComparisonSlot::HandedOff(&B1),
+        ComparisonSlot::Stopped(Ok(checkpoint())),
+        ComparisonSlot::Unstarted(Ok(())),
+    ];
+    let result = comparison_action(&slots, window(), Some(NOW));
+    assert_eq!(result.handed_off, [&A1, &B1]);
+    assert!(matches!(
+        result.next,
+        Ok(ComparisonAction::ForTrial { slot: 2, .. })
+    ));
+    slots[2] = ComparisonSlot::HandedOff(&A2);
+    let result = comparison_action(&slots, window(), Some(NOW));
+    assert_eq!(result.handed_off, [&A1, &B1, &A2]);
+    assert!(matches!(
+        result.next,
+        Ok(ComparisonAction::StartFresh { slot: 3, .. })
+    ));
+}
+
+#[test]
+fn needs_existing_handoff_before_supplementing_a_missing_parent_reference() {
+    let slots = [
+        ComparisonSlot::ParentReferenceMissing(&A1),
+        ComparisonSlot::Unstarted(Ok(())),
+    ];
+    let result = comparison_action(&slots, window(), Some(DEADLINE));
+    assert!(result.handed_off.is_empty());
+    assert_eq!(
+        result.next,
+        Ok(ComparisonAction::PublishParentReference {
+            slot: 0,
+            child: &A1
+        })
+    );
+
+    let slots: [ComparisonSlot<'_, ChildResult>; 2] = [
+        ComparisonSlot::Stopped(Err(ResumeBlocked::HandoffUnconfirmed)),
+        ComparisonSlot::Unstarted(Ok(())),
+    ];
+    let result = comparison_action(&slots, window(), Some(NOW));
+    assert!(result.handed_off.is_empty());
+    assert_eq!(result.next, Err(ResumeBlocked::HandoffUnconfirmed));
+}
+
+#[test]
+fn blocks_a_later_child_when_the_preceding_handoff_is_inconsistent() {
+    let slots = [
+        ComparisonSlot::Stopped(Ok(checkpoint())),
+        ComparisonSlot::HandedOff(&B1),
+    ];
+    let result = comparison_action(&slots, window(), Some(NOW));
+    assert!(result.handed_off.is_empty());
+    assert_eq!(result.next, Err(ResumeBlocked::InconsistentEvidence));
+
+    let slots = [
+        ComparisonSlot::HandedOff(&A1),
+        ComparisonSlot::HandedOff(&B1),
+    ];
+    let result = comparison_action(&slots, window(), None);
+    assert_eq!(result.handed_off, [&A1, &B1]);
+    assert_eq!(result.next, Ok(ComparisonAction::Complete));
+}
+
+#[test]
+fn checks_both_deadlines_and_never_advances_past_expired_or_unfunded_candidates() {
+    let mut trial = checkpoint();
+    trial.window.deadline_utc_ms = DEADLINE + 50;
+    let slots = [
+        ComparisonSlot::HandedOff(&A1),
+        ComparisonSlot::Stopped(Ok(trial)),
+    ];
+    let result = comparison_action(&slots, window(), Some(NOW));
+    assert!(matches!(
+        result.next,
+        Ok(ComparisonAction::ForTrial { action: TrialAction::Continue { remaining_ms, .. }, .. })
+        if remaining_ms.get() == 100
+    ));
+    assert_eq!(
+        comparison_action(&slots, window(), Some(DEADLINE)).next,
+        Err(ResumeBlocked::DeadlineReached)
+    );
+    let mut parent = window();
+    parent.deadline_utc_ms = DEADLINE + 100;
+    assert_eq!(
+        comparison_action(&slots, parent, Some(DEADLINE + 50)).next,
+        Err(ResumeBlocked::DeadlineReached)
+    );
+
+    let slots = [
+        ComparisonSlot::HandedOff(&A1),
+        ComparisonSlot::Unstarted(Err(ResumeBlocked::CapacityInsufficient)),
+    ];
+    assert_eq!(
+        comparison_action(&slots, parent, Some(NOW)).next,
+        Err(ResumeBlocked::CapacityInsufficient)
+    );
+
+    let slots = [
+        ComparisonSlot::HandedOff(&A1),
+        ComparisonSlot::Unstarted(Ok(())),
+    ];
+    parent.capacity_available = false;
+    assert_eq!(
+        comparison_action(&slots, parent, Some(NOW)).next,
+        Err(ResumeBlocked::CapacityInsufficient)
+    );
+}
+
+#[test]
+fn allows_child_publication_at_goal_without_advancing_the_comparison() {
+    let mut trial = checkpoint();
+    trial.target = 2;
+    let slots: [ComparisonSlot<'_, ChildResult>; 2] = [
+        ComparisonSlot::Stopped(Ok(trial)),
+        ComparisonSlot::Unstarted(Ok(())),
+    ];
+    let result = comparison_action(&slots, window(), Some(DEADLINE));
+    assert_eq!(
+        result.next,
+        Ok(ComparisonAction::ForTrial {
+            slot: 0,
+            action: TrialAction::PublishResult(BOUNDARY)
+        })
+    );
+}

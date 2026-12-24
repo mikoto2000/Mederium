@@ -127,3 +127,97 @@ impl GenerationWindow {
 #[cfg(test)]
 #[path = "../../tests/support/selected_evaluation_resume.rs"]
 mod tests;
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ComparisonAction<'a, T> {
+    Complete,
+    StartFresh {
+        slot: usize,
+        remaining_ms: NonZeroU64,
+    },
+    ForTrial {
+        slot: usize,
+        action: TrialAction<'a>,
+    },
+    PublishParentReference {
+        slot: usize,
+        child: &'a T,
+    },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct ComparisonDecision<'a, T> {
+    pub handed_off: Vec<&'a T>,
+    pub next: Result<ComparisonAction<'a, T>, ResumeBlocked>,
+}
+
+pub(super) enum ComparisonSlot<'a, T> {
+    // The shared read has checked the child identity, the parent's reference,
+    // and the durable, timely handoff.
+    HandedOff(&'a T),
+    // The same timely handoff evidence exists in the child, but the parent
+    // has not published the corresponding reference yet.
+    ParentReferenceMissing(&'a T),
+    Stopped(Result<TrialCheckpoint<'a>, ResumeBlocked>),
+    // The shared read established that no child intent exists. The result
+    // carries the checks for an initial start, including this slot's capacity.
+    Unstarted(Result<(), ResumeBlocked>),
+}
+
+// Slots come from the frozen plan in plan order, matched to their trial IDs.
+pub(super) fn comparison_action<'a, T>(
+    slots: &[ComparisonSlot<'a, T>],
+    window: GenerationWindow,
+    trusted_now_utc_ms: Option<u64>,
+) -> ComparisonDecision<'a, T> {
+    let mut handed_off = Vec::new();
+    for (slot, state) in slots.iter().enumerate() {
+        if let ComparisonSlot::HandedOff(child) = state {
+            handed_off.push(*child);
+            continue;
+        }
+        // A later child can have no intent while this slot lacks a verified
+        // parent reference. Keep the verified prefix available on failure.
+        let later_child_started = slots[slot + 1..]
+            .iter()
+            .any(|state| !matches!(state, ComparisonSlot::Unstarted(_)));
+        let next = if later_child_started {
+            Err(ResumeBlocked::InconsistentEvidence)
+        } else {
+            next_comparison_action(slot, state, window, trusted_now_utc_ms)
+        };
+        return ComparisonDecision { handed_off, next };
+    }
+    let next = if slots.is_empty() {
+        Err(ResumeBlocked::InconsistentEvidence)
+    } else {
+        Ok(ComparisonAction::Complete)
+    };
+    ComparisonDecision { handed_off, next }
+}
+
+fn next_comparison_action<'a, T>(
+    slot: usize,
+    state: &ComparisonSlot<'a, T>,
+    window: GenerationWindow,
+    trusted_now_utc_ms: Option<u64>,
+) -> Result<ComparisonAction<'a, T>, ResumeBlocked> {
+    match *state {
+        ComparisonSlot::ParentReferenceMissing(child) => {
+            Ok(ComparisonAction::PublishParentReference { slot, child })
+        }
+        ComparisonSlot::Unstarted(readiness) => {
+            readiness?;
+            let remaining_ms = window.remaining(trusted_now_utc_ms)?;
+            Ok(ComparisonAction::StartFresh { slot, remaining_ms })
+        }
+        ComparisonSlot::Stopped(checkpoint) => {
+            let mut trial = checkpoint?;
+            trial.window.deadline_utc_ms = trial.window.deadline_utc_ms.min(window.deadline_utc_ms);
+            trial.window.capacity_available &= window.capacity_available;
+            let action = trial_action(Ok(trial), trusted_now_utc_ms)?;
+            Ok(ComparisonAction::ForTrial { slot, action })
+        }
+        ComparisonSlot::HandedOff(_) => Err(ResumeBlocked::InconsistentEvidence),
+    }
+}
