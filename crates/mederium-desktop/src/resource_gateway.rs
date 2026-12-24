@@ -180,6 +180,8 @@ pub struct ResourceGateway<'a, R, N, C> {
     now: &'a C,
     limits: TransportLimits,
     default_generation_timeout: std::time::Duration,
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    pub(crate) selected_budget: Option<&'a crate::local_evaluation::selected::RequestBudget>,
     #[cfg(feature = "experiment-dev")]
     pub(crate) experiment_budget: Option<crate::experiment::admission::DispatchBudget>,
     #[cfg(test)]
@@ -204,6 +206,8 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             now,
             limits,
             default_generation_timeout: limits.total,
+            #[cfg(all(windows, any(feature = "app-shell", test)))]
+            selected_budget: None,
             #[cfg(feature = "experiment-dev")]
             experiment_budget: None,
             #[cfg(test)]
@@ -306,6 +310,16 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 .is_none_or(|budget| !budget.permits_sockets())
         {
             return Err(ResourceGatewayFailure::Admission(Error::SendingDisabled));
+        }
+        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        if let Some(budget) = self.selected_budget {
+            if !matches!(
+                endpoint,
+                ModelEndpoint::ChatCompletions | ModelEndpoint::Responses
+            ) {
+                return Err(ResourceGatewayFailure::Admission(Error::SendingDisabled));
+            }
+            budget.authorize(self.store).await?;
         }
         draft.validate_source(self.store).await?;
         let fresh = dispatch_permit::guard(
@@ -597,6 +611,10 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                     .resources()
                     .generation_timeout(connection_id, self.default_generation_timeout)
                     .await?;
+                #[cfg(all(windows, any(feature = "app-shell", test)))]
+                if let Some(budget) = self.selected_budget {
+                    limits.total = limits.total.min(budget.remaining()?);
+                }
                 Ok((limits, Some(limits.total)))
             }
             TokenPurpose::ConnectionTest => Ok((limits, None)),
@@ -675,6 +693,10 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 reserved.execution_id(),
                 draft.payload().endpoint(),
             )?;
+            #[cfg(all(windows, any(feature = "app-shell", test)))]
+            if let Some(budget) = self.selected_budget {
+                budget.remaining()?;
+            }
             self.store
                 .resources()
                 .record_send_intent(reserved, clock, utc)

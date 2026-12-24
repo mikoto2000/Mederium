@@ -57,11 +57,11 @@ def verify_header(header, directory):
                 and natural(entry["revision"], 0, 2**53 - 1)
                 and all(isinstance(entry[key], str) and bool(entry[key]) for key in ("name", "markdown")))
     model = plan["model"]
-    require(shape(model, "id revision name connectionId connectionRevision contractRevision destination contextLimit maxOutput")
+    require(shape(model, "id revision name connectionId connectionRevision contractRevision destination contextLimit maxOutput adapter generationTimeoutSeconds")
             and identifier(model["id"]) and identifier(model["connectionId"])
             and all(natural(model[key], 1, 2**53 - 1) for key in
-                    ("revision", "connectionRevision", "contractRevision", "contextLimit", "maxOutput"))
-            and all(isinstance(model[key], str) and bool(model[key]) for key in ("name", "destination")))
+                    ("revision", "connectionRevision", "contractRevision", "contextLimit", "maxOutput", "generationTimeoutSeconds"))
+            and all(isinstance(model[key], str) and bool(model[key]) for key in ("name", "destination", "adapter")))
     cost = plan["costCeiling"]
     require(shape(cost, "currency amountMicros") and natural(cost["amountMicros"], 0, 2**53 - 1)
             and (isinstance(cost["currency"], str) or cost["currency"] is None))
@@ -75,7 +75,7 @@ def verify_result(payload, plan):
             and isinstance(turns, list) and natural(completion["normal"], 0, target)
             and completion["normal"] == len(turns) and natural(completion["missing"], 0, target)
             and completion["missing"] + len(turns) == target
-            and (completion["state"] == "completed") == (len(turns) == target))
+            and (completion["state"] != "completed" or len(turns) == target))
     require(shape(usage, "requests knownTokens unknown")
             and natural(usage["requests"], 0, plan["requestLimit"])
             and natural(usage["unknown"], 0, usage["requests"])

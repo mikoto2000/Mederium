@@ -17,6 +17,8 @@ use uuid::Uuid;
 mod storage;
 use storage::TrialStorage;
 
+pub(crate) mod selected;
+
 const FIXTURE: &str = "庭 v1";
 const FORMAT_VERSION: u8 = 1;
 const TURN_INTERVAL: Duration = Duration::from_secs(1);
@@ -24,6 +26,7 @@ const TURN_INTERVAL: Duration = Duration::from_secs(1);
 #[derive(Clone)]
 pub(super) struct LocalEvaluation {
     root: PathBuf,
+    selected: selected::SelectedEvaluation,
     current: Arc<Mutex<Option<Session>>>,
 }
 
@@ -84,11 +87,56 @@ impl LocalEvaluation {
         Self::new(app_data.join("local-evaluation"))
     }
 
+    #[cfg(all(test, feature = "app-shell"))]
+    pub(crate) fn with_selected_fixture(
+        app_data: &Path,
+        wire: Arc<dyn crate::transport::RawWire>,
+    ) -> Self {
+        let mut evaluation = Self::in_product_data(app_data);
+        evaluation.selected.wire = Some(wire);
+        evaluation
+    }
+
     fn new(root: PathBuf) -> Self {
         Self {
             root,
+            selected: selected::SelectedEvaluation::default(),
             current: Arc::new(Mutex::new(None)),
         }
+    }
+
+    pub(crate) async fn preview_selected(
+        &self,
+        store: &crate::generation2::Generation2Store,
+        selection: &selected::Selection,
+    ) -> Result<selected::Preview, mederium_domain::Error> {
+        selected::preview(store, selection, &self.root).await
+    }
+
+    pub(crate) async fn start_selected(
+        &self,
+        store: Arc<crate::generation2::Generation2Store>,
+        selection: selected::Selection,
+        confirmation: &str,
+        confirmed_unmetered: bool,
+    ) -> Result<selected::SelectedRun, &'static str> {
+        self.selected
+            .start(
+                store,
+                &self.root,
+                selection,
+                confirmation,
+                confirmed_unmetered,
+            )
+            .await
+    }
+
+    pub(crate) fn selected_status(&self) -> Option<selected::SelectedRun> {
+        self.selected.status()
+    }
+
+    pub(crate) fn stop_selected(&self) -> Option<selected::SelectedRun> {
+        self.selected.stop()
     }
 
     pub(super) fn view(&self) -> EvaluationView {
@@ -231,3 +279,19 @@ fn manifest(trial_id: &str) -> Value {
 #[cfg(test)]
 #[path = "local_evaluation_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[tokio::test]
+async fn selected_plan_reserves_a_bounded_request_before_dispatch() {
+    use crate::local_evaluation::selected::{limits, RequestBudget};
+    let (requests, tokens) = limits(2, 32_768).unwrap();
+    let budget = RequestBudget::new(requests, tokens, 32_768);
+    for _ in 0..requests {
+        budget.reserve().unwrap();
+    }
+    assert_eq!(
+        budget.reserve(),
+        Err(mederium_domain::Error::BudgetInsufficient)
+    );
+    assert!(limits(0, 32_768).is_err());
+}

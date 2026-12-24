@@ -23,7 +23,8 @@ class SelectedResultTests(unittest.TestCase):
                 "model": {"id": str(uuid.uuid4()), "revision": 1, "name": "fixture",
                           "connectionId": str(uuid.uuid4()), "connectionRevision": 1,
                           "contractRevision": 1, "destination": "http://127.0.0.1:9000/v1",
-                          "contextLimit": 32768, "maxOutput": 512},
+                          "contextLimit": 32768, "maxOutput": 512, "adapter": "OpenAIResponses",
+                          "generationTimeoutSeconds": 500},
                 "maxTurns": 1, "requestLimit": 12, "tokenLimit": 393216,
                 "costCeiling": {"currency": None, "amountMicros": 0},
             }
