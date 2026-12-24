@@ -2422,6 +2422,9 @@ name = "mederium-engine"
 version = "0.1.0"
 dependencies = [
  "mederium-domain",
+ "serde_json",
+ "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

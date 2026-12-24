@@ -275,8 +275,16 @@ fn duplicate_or_missing_responses_and_kind_only_changes_cannot_overwrite_the_fro
     assert!(Turn::new(scene(vec![a.clone(), a])).is_err());
 }
 
+#[cfg(windows)]
+#[path = "support/garden_output.rs"]
+mod garden_output;
+
 #[test]
 fn fixed_synthetic_two_turns_report() {
+    garden_fixture();
+}
+
+fn garden_fixture() -> (Turn, Turn) {
     const FIRST_ACTIVITY: &str = "花壇に水をやる";
     const SECOND_ACTIVITY: &str = "花壇のそばで休む";
     const SPEECH: &str = "芽が出ました。";
@@ -395,6 +403,41 @@ fn fixed_synthetic_two_turns_report() {
         second.outcome().unwrap(),
         second_activity.text()
     );
+    (first, second)
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "writes a new temporary result directory for independent reading"]
+fn fixed_synthetic_two_turns_save() {
+    let (first, second) = garden_fixture();
+    garden_output::save(&garden_result_bytes(&first, &second)).unwrap();
+}
+
+#[cfg(windows)]
+fn garden_result_bytes(first: &Turn, second: &Turn) -> Vec<u8> {
+    let record = |number, turn: &Turn| {
+        let public = turn.activity_updates();
+        let [(_, activity)] = public.as_slice() else {
+            panic!("expected one confirmed public activity");
+        };
+        serde_json::json!({
+            "number": number,
+            "outcome": format!("{:?}", turn.outcome().unwrap()).to_ascii_lowercase(),
+            "speech": turn.utterance().map(|(_, body)| body),
+            "activity": activity.text(),
+        })
+    };
+    let result = serde_json::json!({
+        "formatVersion": 1,
+        "fixture": {"name": "庭", "version": 1},
+        "producer": {"name": "mederium_engine::resource_turn::Turn", "version": env!("CARGO_PKG_VERSION")},
+        "turns": [record(1, first), record(2, second)],
+        "completion": {"state": "completed", "reason": "FixedTurnLimitReached"},
+    });
+    let data = serde_json::to_vec(&result).unwrap();
+    assert!(data.len() <= 4096);
+    data
 }
 
 // Ported before retiring the old fixed-energy TurnMachine.

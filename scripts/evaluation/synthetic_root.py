@@ -2,6 +2,7 @@
 import ctypes
 import stat
 import uuid
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from scripts.experiment_harness.core import HarnessError
@@ -60,7 +61,8 @@ def _check_protected(path):
         raise HarnessError("StorageProtectionUnavailable") from None
 
 
-def inspect_empty_root(raw):
+@contextmanager
+def checked_root(raw, *, empty):
     try:
         path = root_argument(raw)
     except ValueError:
@@ -68,8 +70,9 @@ def inspect_empty_root(raw):
     if str(path) != raw.replace("/", "\\") or ".." in path.parts:
         raise HarnessError("StorageRootInvalid")
     _check_protected(path)
-    try:
-        with pin_directory(path) as handle:
+    with ExitStack() as pins:
+        try:
+            handle = pins.enter_context(pin_directory(path))
             if str(path) != str(path.resolve(strict=True)):
                 raise HarnessError("StorageRootInvalid")
             for parent in path.parents:
@@ -78,8 +81,14 @@ def inspect_empty_root(raw):
                 except FileNotFoundError:
                     continue
                 raise HarnessError("StorageRootNested")
-            if next(path.iterdir(), None) is not None:
+            if empty and next(path.iterdir(), None) is not None:
                 raise HarnessError("StorageRootNotEmpty")
-            return path, directory_identity(handle)
-    except (OSError, ValueError):
-        raise HarnessError("StorageRootUnavailable") from None
+            identity = directory_identity(handle)
+        except (OSError, ValueError):
+            raise HarnessError("StorageRootUnavailable") from None
+        yield path, identity
+
+
+def inspect_empty_root(raw):
+    with checked_root(raw, empty=True) as result:
+        return result
