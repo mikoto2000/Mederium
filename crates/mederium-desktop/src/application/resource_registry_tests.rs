@@ -6,10 +6,12 @@ fn local_evaluation_ipc_is_explicit_and_available_without_an_observation_store()
     let scratch =
         std::env::temp_dir().join(format!("mederium-evaluation-ipc-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&scratch).unwrap();
-    let root = scratch.join("evaluation");
+    let root = scratch.join("local-evaluation");
+    let sentinel = scratch.join("synthetic-observation-data");
+    std::fs::write(&sentinel, b"unchanged synthetic observation").unwrap();
     {
         let app = with_commands(tauri::test::mock_builder())
-            .manage(Some(LocalEvaluation::new(root.clone())))
+            .manage(Some(LocalEvaluation::in_product_data(&scratch)))
             .build(tauri::generate_context!())
             .unwrap();
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
@@ -43,6 +45,7 @@ fn local_evaluation_ipc_is_explicit_and_available_without_an_observation_store()
                 .deserialize()
                 .unwrap();
         assert!(status["run"].is_null());
+        assert_eq!(status["storageRoot"], root.to_string_lossy().as_ref());
         assert_eq!(status["cost"], 0);
         assert!(status["destination"].is_null());
         assert!(invoke(&other, "start_local_evaluation", empty.clone(), local).is_err());
@@ -90,6 +93,10 @@ fn local_evaluation_ipc_is_explicit_and_available_without_an_observation_store()
         let result: serde_json::Value =
             serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
         assert_eq!(result["trialId"], started["run"]["trialId"]);
+        assert_eq!(
+            std::fs::read(&sentinel).unwrap(),
+            b"unchanged synthetic observation"
+        );
         assert!(matches!(
             result["completion"]["state"].as_str(),
             Some("stopped" | "completed")

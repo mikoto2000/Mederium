@@ -6,7 +6,7 @@ use mederium_engine::{
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -79,7 +79,12 @@ struct TurnView {
 }
 
 impl LocalEvaluation {
-    pub(super) fn new(root: PathBuf) -> Self {
+    pub(super) fn in_product_data(app_data: &Path) -> Self {
+        // The managed worker already excludes the product and development data trees.
+        Self::new(app_data.join("local-evaluation"))
+    }
+
+    fn new(root: PathBuf) -> Self {
         Self {
             root,
             current: Arc::new(Mutex::new(None)),

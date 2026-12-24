@@ -1037,17 +1037,7 @@ pub fn run() {
             let evaluation = if cfg!(feature = "diagnostic-dev") {
                 None
             } else {
-                app.path().local_data_dir().ok().map(|base| {
-                    let name = if cfg!(debug_assertions) {
-                        format!(
-                            "dev.mederium.local-evaluation-dev.{}",
-                            env!("MEDERIUM_WORKTREE_ID")
-                        )
-                    } else {
-                        "dev.mederium.local-evaluation".to_owned()
-                    };
-                    LocalEvaluation::new(base.join(name))
-                })
+                Some(LocalEvaluation::in_product_data(&dir))
             };
             app.manage(evaluation.clone());
             std::fs::create_dir_all(&dir)?;

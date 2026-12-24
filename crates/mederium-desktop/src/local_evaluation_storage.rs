@@ -68,15 +68,37 @@ fn pin_existing_path(path: &Path) -> io::Result<Vec<File>> {
     ancestors.into_iter().rev().map(pin_directory).collect()
 }
 
+fn reject_managed_root(path: &Path) -> io::Result<()> {
+    // This is the existing managed storage-root record. Its presence is enough
+    // to refuse the path, even if the record is malformed or is itself a link.
+    match fs::symlink_metadata(path.join(".mederium-evaluation-root.json")) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+        Ok(_) => Err(denied()),
+    }
+}
+
 impl TrialStorage {
     pub(super) fn new(root: &Path, trial_id: &str) -> io::Result<Self> {
-        let mut directories = pin_existing_path(root.parent().ok_or_else(denied)?)?;
-        match fs::create_dir(root) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error),
+        let parent = root.parent().ok_or_else(denied)?;
+        let mut directories = pin_existing_path(parent)?;
+        for ancestor in parent.ancestors() {
+            reject_managed_root(ancestor)?;
         }
-        directories.push(pin_directory(root)?);
+        let root_pin = match pin_directory(root) {
+            Ok(pin) => pin,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                match fs::create_dir(root) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                    Err(error) => return Err(error),
+                }
+                pin_directory(root)?
+            }
+            Err(error) => return Err(error),
+        };
+        reject_managed_root(root)?;
+        directories.push(root_pin);
 
         // The OS removes this newly created sentinel when the last handle
         // closes, including process interruption. Never open a previous file.

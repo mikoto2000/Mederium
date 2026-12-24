@@ -71,6 +71,64 @@ async fn wait_for_end(evaluation: &LocalEvaluation) -> RunView {
     }
 }
 
+#[tokio::test]
+async fn local_evaluation_refuses_managed_root_overlap_before_first_write() {
+    fn names(directory: &Path) -> Vec<std::ffi::OsString> {
+        let mut names: Vec<_> = fs::read_dir(directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        names
+    }
+
+    for location in ["ancestor", "product", "evaluation"] {
+        let scratch = Scratch::new();
+        let product = scratch.0.join("dev.mederium.desktop");
+        let root = product.join("local-evaluation");
+        fs::create_dir(&product).unwrap();
+        let managed = match location {
+            "ancestor" => &scratch.0,
+            "product" => &product,
+            _ => {
+                fs::create_dir(&root).unwrap();
+                &root
+            }
+        };
+        let marker = managed.join(".mederium-evaluation-root.json");
+        let sentinel = managed.join("synthetic-managed-data");
+        fs::write(&marker, b"synthetic root marker").unwrap();
+        fs::write(&sentinel, b"untouched synthetic data").unwrap();
+        let previous_names = names(managed);
+        let previous_product_names = names(&product);
+
+        let evaluation = LocalEvaluation::in_product_data(&product);
+        let start = evaluation.start();
+        if start.is_ok() {
+            evaluation.stop();
+            wait_for_end(&evaluation).await;
+        }
+        assert_eq!(
+            start.unwrap_err(),
+            "EvaluationStorageUnavailable",
+            "{location}"
+        );
+        assert!(evaluation.view().run.is_none(), "{location}");
+        assert_eq!(
+            fs::read(&marker).unwrap(),
+            b"synthetic root marker",
+            "{location}"
+        );
+        assert_eq!(
+            fs::read(&sentinel).unwrap(),
+            b"untouched synthetic data",
+            "{location}"
+        );
+        assert_eq!(names(managed), previous_names, "{location}");
+        assert_eq!(names(&product), previous_product_names, "{location}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn local_evaluation_is_inert_until_started_then_saves_confirmed_turns() {
     let scratch = Scratch::new();
