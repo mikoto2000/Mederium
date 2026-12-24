@@ -75,10 +75,6 @@ def axis(rule, trial, review):
                     or rule != "overadaptation" and needs not in settings
                     and not (rule == "place-fit" and participation)):
                 raise HarnessError("ExperienceAxisSettingRequired")
-        if rule == "overadaptation" and row["label"] == "excessive":
-            if len({event["turnNumber"] for event in row["evidence"]
-                    if event["kind"] == "UtterancePublished"}) < 3:
-                raise HarnessError("ExperienceOveradaptationEvidenceInsufficient")
     windows = overadaptation_windows(trial, rows) if rule == "overadaptation" else []
     counts = Counter(row["label"] for row in rows)
     if windows:
@@ -96,7 +92,7 @@ def axis(rule, trial, review):
         "counts": {"candidates": judged + sum(counts[label] for label in UNCERTAIN), "judged": judged,
                    **{label: counts[label] for label in UNCERTAIN}},
         "rates": {label: fraction(counts[label], judged) for label in allowed},
-        "review": {key: review[key] for key in ("reviewer", "packetId", "reason")} if review else None,
+        "review": {key: review[key] for key in ("mode", "reviewer", "packetId", "reason")} if review else None,
         "rows": rows, **({"windows": windows} if rule == "overadaptation" else {}),
     }
 

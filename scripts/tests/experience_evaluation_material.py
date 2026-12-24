@@ -139,7 +139,7 @@ def review(grant, rule, rows, status="reviewed"):
             "rule": rule, "version": 1, "status": status, "rows": rows}
 
 
-def activity_files(root, variant="normal"):
+def activity_files(root, variant="normal", all_rules=False):
     from copy import deepcopy
 
     streams = STREAMS
@@ -147,7 +147,10 @@ def activity_files(root, variant="normal"):
         streams = deepcopy(STREAMS)
         streams["B"][10] = [speech("nagi", "終わったよ")]
         streams["B"][11] = [action("suzu", "椅子で休む"), SILENT]
-    comparison, request, refs, ballot = files(root, rule_names=["activity", "silence"], streams=streams)
+    names = ["activity", "silence"]
+    if all_rules:
+        names += [*AXES, "legacy-eight"]
+    comparison, request, refs, ballot = files(root, rule_names=names, streams=streams)
     if variant == "clipped":
         request["trials"][1]["first"] = 5
         write_json(root / "request.json", request)
@@ -199,3 +202,72 @@ def activity_files(root, variant="normal"):
                               review(request["trials"][1], "activity", b)])
     write_json(root / "ballot.json", ballot)
     return comparison, request, refs, ballot
+
+
+def verify_native_export(export_path, spec, events):
+    """Exercise the evaluator CLI with the Rust exporter's exact public bytes."""
+    import json
+    import tempfile
+    from pathlib import Path
+
+    from scripts.experiment_harness.core import digest
+    from scripts.tests.test_experience_evaluation import RESIDENTS, run_cli
+
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        residents = {**RESIDENTS, "resident-1": RESIDENTS["suzu"]}
+        del residents["suzu"]
+        comparison, request, _, _ = fixture(root, residents=residents)
+        trial = comparison.parent / request["trials"][0]["trialId"]
+        raw = (export_path / "public-events.jsonl").read_bytes()
+        (trial / "public-events.jsonl").write_bytes(raw)
+        result_path = trial / "selected-result.json"
+        result = json.loads(result_path.read_bytes())
+        result["result"].update(turns=spec["turns"], events=spec["meta"])
+        write_json(result_path, result)
+        manifest_path = comparison / "comparison-result.json"
+        manifest = json.loads(manifest_path.read_bytes())
+        manifest["result"]["trials"][0]["resultSha256"] = digest(result)
+        write_json(manifest_path, manifest)
+        process = run_cli(comparison, root)
+        assert process.returncode == 0, process.stderr
+        report = json.loads((root / "report" / "report.json").read_bytes())
+        projected = report["trials"][0]["events"]
+        assert len(projected) == 1201
+        assert [{key: row[key] for key in ("eventId", "sequence", "turnId")} for row in projected] == [
+            {key: row[key] for key in ("eventId", "sequence", "turnId")} for row in events
+        ]
+        assert [row["turnNumber"] for row in projected] == [1] * 1201
+        assert (export_path / "public-events.jsonl").read_bytes() == raw
+
+
+def main():
+    import argparse
+    from copy import deepcopy
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--case", choices=("normal", "stop", "unknown", "storage", "1201", "clipped",
+                                           "ambiguous", "pending"), default="normal")
+    args = parser.parse_args()
+    root = args.destination
+    root.mkdir()
+    if args.case in ("normal", "clipped", "ambiguous"):
+        comparison, _, _, ballot = activity_files(root, args.case, all_rules=True)
+        if args.case == "normal":
+            second = deepcopy(ballot)
+            second.update(packetId="synthetic-perturbed-v1", reviewer="synthetic-rater")
+            second["reviews"][0]["rows"][0]["label"] = "unknown"
+            second["reviews"][0]["rows"].pop()
+            write_json(root / "calibration.json", second)
+    elif args.case == "1201":
+        events = [("j", "suzu", "合成参加")] * 1200 + [SILENT]
+        comparison, _, _, _ = fixture(root, {"A": [events], "B": [[SILENT]]}, variant=args.case)
+    else:
+        comparison, _, _, _ = fixture(root, STREAMS, variant=args.case)
+    print(comparison)
+
+
+if __name__ == "__main__":
+    main()

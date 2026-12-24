@@ -86,7 +86,7 @@ def ballots(value, header, index, index_sha, trials, manual_rules):
         rows = {}
         for row in review["rows"]:
             fields = "id label reason events settings"
-            if review["rule"] == "activity":
+            if review["rule"] in ("activity", "legacy-eight"):
                 fields += " detail"
             require(shape(row, fields) and token(row["id"])
                     and row["id"] not in rows and token(row["label"]) and bound_text(row["reason"]), code)
@@ -94,8 +94,19 @@ def ballots(value, header, index, index_sha, trials, manual_rules):
             rows[row["id"]] = {**{field: row[field] for field in ("id", "label", "reason")},
                                "evidence": evidence, "settings": sections}
             if "detail" in row:
-                rows[row["id"]]["detail"] = row["detail"]
-        reviews[key] = {"status": review["status"], "reviewer": value["reviewer"],
+                detail = row["detail"]
+                if review["rule"] == "legacy-eight" and shape(detail, "assessed"):
+                    require(isinstance(detail["assessed"], list) and len(detail["assessed"]) <= 100
+                            and all(token(event) and event in trial.events for event in detail["assessed"]),
+                            "ExperienceEvidenceOutOfScope")
+                if review["rule"] == "activity" and isinstance(detail, dict):
+                    marks = detail.get("marks")
+                    if isinstance(marks, list) and len(marks) <= 128:
+                        for mark in marks:
+                            if shape(mark, "kind events"):
+                                bind_evidence(mark["events"], [], trial, index)
+                rows[row["id"]]["detail"] = detail
+        reviews[key] = {"status": review["status"], "mode": "manual", "reviewer": value["reviewer"],
                         "packetId": value["packetId"], "rows": list(rows.values()),
                         "reason": "reviewer-reported-failure" if review["status"] == "failed" else None}
     return reviews

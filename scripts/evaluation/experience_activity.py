@@ -67,7 +67,7 @@ def activity_row(trial, row):
     require(set(evidence) == {event["eventId"] for refs in marks.values() for event in refs}, CODE)
     require((detail["start"] == "observed") == bool(marks["start"]), CODE)
     require((detail["start"] == "not-started") == (label == "planned-only"), CODE)
-    require((label == "no-endpoint") == (detail["goal"] == "none") or label == "planned-only", CODE)
+    require(label != "no-endpoint" or detail["goal"] == "none", CODE)
     if detail["origin"] != "unknown":
         require(marks["proposal"], CODE)
     if label == "planned-only":
@@ -125,9 +125,10 @@ def activity(trial, review):
     if not trial.turns:
         status = "no-observations"
     return {"status": status, "unit": "activity", "activities": activities, "topicChanges": topics,
-            "review": {key: review[key] for key in ("reviewer", "packetId", "reason")} if review else None,
+            "review": {key: review[key] for key in ("mode", "reviewer", "packetId", "reason")} if review else None,
             "counts": {**{key: endings[key] for key in ENDINGS}, "starts": len(starts),
                        "right-censored": endings["continuing"], "topic-only": len(topics),
+                       "without-endpoint": sum(row["goal"] == "none" for row in activities),
                        "start-unknown": sum(row["start"] == "unknown" for row in activities),
                        "origin": dict(Counter(row["origin"] for row in activities)),
                        "marks": {key: marks[key] for key in MARKS}},

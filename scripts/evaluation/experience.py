@@ -3,19 +3,21 @@
 import argparse
 import hashlib
 import os
-import shutil
 import sys
 import tempfile
-from functools import partial
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
-from scripts.evaluation import comparison_result, experience_ballot, experience_rules
-from scripts.evaluation.experience_activity import activity
+from scripts.evaluation import (
+    comparison_result, experience_activity, experience_ballot, experience_calibration, experience_legacy,
+    experience_rules, selected_result,
+)
 from scripts.evaluation.experience_ballot import require, token
 from scripts.evaluation.experience_rules import AXES, axis, checked_rule, fraction, silence
 from scripts.evaluation.selected_result import START_LIMIT, natural, read_document, shape
-from scripts.experiment_harness.core import HarnessError, canonical, read_json
+from scripts.experiment_harness import core, file_pin
+from scripts.experiment_harness.core import HarnessError, canonical, digest, read_json
 from scripts.experiment_harness.file_pin import directory_identity, pin_directory, pin_file
 
 
@@ -82,6 +84,7 @@ def normalize(slot, window, public):
     }
     source = ({"formatVersion": public["report"]["formatVersion"],
                "completion": payload["completion"], "usage": payload["usage"],
+               "selectedResultSha256": slot["resultSha256"],
                "participantKeys": sorted(public["report"]["residentKeys"].values()),
                "events": payload["events"]} if public else None)
     return Trial(slot, window, turns, events, coverage, source)
@@ -100,11 +103,12 @@ def validate_request(request, header):
     require(isinstance(request["trials"], list) and len(request["trials"]) == len(slots))
     windows = {}
     for grant in request["trials"]:
-        require(shape(grant, "trialId first last") and grant["trialId"] in slots
-                and grant["trialId"] not in windows
-                and natural(grant["first"], 1, slots[grant["trialId"]]["maxTurns"])
-                and natural(grant["last"], grant["first"], slots[grant["trialId"]]["maxTurns"]))
-        windows[grant["trialId"]] = {"first": grant["first"], "last": grant["last"]}
+        require((shape(grant, "trialId") or shape(grant, "trialId first last"))
+                and token(grant["trialId"]) and grant["trialId"] in slots and grant["trialId"] not in windows)
+        limit = slots[grant["trialId"]]["maxTurns"]
+        first, last = grant.get("first", 1), grant.get("last", limit)
+        require(natural(first, 1, limit) and natural(last, first, limit))
+        windows[grant["trialId"]] = {"first": first, "last": last}
     rules = request["rules"]
     require(isinstance(rules, list) and 0 < len(rules) <= len(RULES))
     selected = {}
@@ -116,7 +120,8 @@ def validate_request(request, header):
     return windows, selected
 
 
-RULES = {**{key: partial(axis, key) for key in AXES}, "activity": activity, "silence": silence}
+RULES = {**{key: partial(axis, key) for key in AXES}, "activity": experience_activity.activity,
+         "legacy-eight": experience_legacy.legacy, "silence": silence}
 MANUAL_RULES = set(RULES) - {"silence"}
 
 
@@ -144,7 +149,8 @@ def compare(trials, rule_ids, eligible):
                 if trial["condition"] == condition:
                     outcome = trial["rules"][rule_id]
                     rows.append({"trialId": trial["trialId"], "repetition": trial["repetition"],
-                                 "status": outcome["status"], "rates": outcome.get("rates", {})})
+                                 "status": outcome["status"], "rates": outcome.get("rates", {}),
+                                 "counts": outcome.get("counts", {}), "values": outcome.get("values", {})})
             conditions[condition] = {"trials": rows, "rates": aggregate_rates(rows) if complete else {}}
         left, right = (conditions[key]["rates"] for key in ("A", "B"))
         delta = {key: right[key]["rate"] - left[key]["rate"]
@@ -157,17 +163,21 @@ def compare(trials, rule_ids, eligible):
 
 def source_fingerprint():
     paths = [
-        Path(__file__), Path(__file__).with_name("experience_activity.py"), *(Path(module.__file__) for module in
-                          (comparison_result, experience_ballot, experience_rules)),
+        Path(__file__), *(Path(module.__file__) for module in (
+            comparison_result, core, file_pin, selected_result, experience_activity, experience_ballot,
+            experience_calibration, experience_legacy, experience_rules,
+        )),
     ]
     return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
 
 
-def evaluate(header, verified, request, request_sha, settings, ballot):
+def evaluate(header, verified, request, request_sha, settings, ballot, calibration_ballot):
     windows, selected = validate_request(request, header)
     report = {
         "formatVersion": 1, "evaluator": {"version": 1, "sourceSha256": source_fingerprint()},
         "comparisonId": header["comparisonId"], "planSha256": header["planSha256"],
+        "collectionFormatVersion": header["formatVersion"], "comparisonStartedSha256": digest(header),
+        "promptVersions": header["plan"]["promptVersions"],
         "definitionId": header["plan"]["definitionId"], "producer": header["producer"],
         "requestSha256": request_sha, "material": request["material"],
         "approvalRef": request["approvalRef"], "publicScope": request["publicScope"],
@@ -178,10 +188,20 @@ def evaluate(header, verified, request, request_sha, settings, ballot):
     ballot_value, ballot_sha = ballot
     report["settingsSha256"] = settings_sha
     report["ballotSha256"] = ballot_sha
+    alternate_value, alternate_sha = calibration_ballot
+    report["calibrationBallotSha256"] = alternate_sha
     if "manifest" not in verified:
         return report
+    report["comparisonResultSha256"] = digest(verified["manifest"])
     terminal = verified["manifest"]["result"]
     public = {trial["report"]["trialId"]: trial for trial in verified["public"]}
+    seen_turns, seen_events = set(), set()
+    for published in public.values():
+        turns = {turn["turnId"] for turn in published["report"]["result"]["turns"]}
+        events = {event["eventId"] for event in published["events"]}
+        require(seen_turns.isdisjoint(turns) and seen_events.isdisjoint(events), "ExperienceEvidenceIdReused")
+        seen_turns.update(turns)
+        seen_events.update(events)
     trials = [normalize(slot, windows[slot["trialId"]], public.get(slot["trialId"]))
               for slot in terminal["trials"]]
     eligible = (terminal["state"] == "completed" and terminal["resolved"]
@@ -191,28 +211,78 @@ def evaluate(header, verified, request, request_sha, settings, ballot):
     by_id = {trial.slot["trialId"]: trial for trial in trials}
     reviews = (experience_ballot.ballots(ballot_value, header, index, settings_sha, by_id, MANUAL_RULES)
                if ballot_value is not None else {})
-    rows = [{**trial.as_report(), "rules": {
-        key: checked_rule(key, RULES[key], trial, reviews.get((trial.slot["trialId"], key)))
-        for key in selected
-    }} for trial in trials]
+    alternate = (experience_ballot.ballots(alternate_value, header, index, settings_sha, by_id, MANUAL_RULES)
+                 if alternate_value is not None else {})
+    rows, calibration_trials = [], []
+    for trial in trials:
+        trial_id = trial.slot["trialId"]
+        outcomes = {key: checked_rule(key, RULES[key], trial, reviews.get((trial_id, key))) for key in selected}
+        rows.append({**trial.as_report(), "rules": outcomes,
+                     "reviewSamples": experience_calibration.review_samples(trial)})
+        if alternate_value is not None:
+            primary_votes, alternate_votes = {}, {}
+            for key in selected.keys() & MANUAL_RULES:
+                if outcomes[key]["status"] != "failed":
+                    primary_votes[key] = reviews.get((trial_id, key))
+                second = alternate.get((trial_id, key))
+                if second and checked_rule(key, RULES[key], trial, second)["status"] != "failed":
+                    alternate_votes[key] = second
+            calibration_trials.append((trial_id, trial, primary_votes, alternate_votes))
     return {**report, "state": terminal["state"], "resolved": terminal["resolved"],
             "comparisonEligible": eligible, "trials": rows,
-            "comparison": compare(rows, selected, eligible)}
+            "comparison": compare(rows, selected, eligible),
+            "calibration": experience_calibration.calibrate(ballot_value, alternate_value, calibration_trials,
+                                                           sorted(selected.keys() & MANUAL_RULES), request["material"])}
+
+
+def metric_text(rates):
+    return ", ".join(f"{label} {value['numerator']}/{value['denominator']}"
+                     for label, value in rates.items())
 
 
 def markdown(report):
-    lines = ["# 体験評価", "", f"集合 {report['comparisonId']}  ·  {report['state']}", "",
-             f"指定全範囲の比較成立 {'yes' if report['comparisonEligible'] else 'no'}", ""]
+    lines = ["# 体験評価", "", f"集合 {report['comparisonId']} · {report['state']}", "",
+             f"指定全範囲の比較 {'成立' if report['comparisonEligible'] else '未成立'}", ""]
     for trial in report.get("trials", []):
         coverage = trial["coverage"]
         lines.extend([f"## {trial['condition']}{trial['repetition']} · {trial['state']}", "",
-                      f"観測 {coverage['observed']}/{coverage['planned']} ターン、欠測 {coverage['missing']}", ""])
+                      f"観測 {coverage['observed']}/{coverage['planned']} ターン、欠測 {coverage['missing']}、"
+                      f"指定範囲外 {coverage['excludedByWindow']}", ""])
         for rule_id, row in trial["rules"].items():
-            metric = next(iter(row.get("rates", {}).values()), None)
-            value = (f"{metric['numerator']}/{metric['denominator']}" if metric and metric["denominator"]
-                     else "—")
-            lines.append(f"- {rule_id} · {row['status']} · {value}")
+            rate = metric_text(row.get("rates", {}))
+            suffix = f" · {rate}" if rate else ""
+            lines.append(f"- {rule_id} · {row['status']}{suffix}")
+            if "reason" in row:
+                lines.append(f"  - {row['reason']}")
+            if "counts" in row:
+                counts = ", ".join(f"{key} {value}" for key, value in row["counts"].items()
+                                   if type(value) is int)
+                lines.append(f"  - {counts}")
+            if "metrics" in row:
+                for key, metric in row["metrics"].items():
+                    value = metric["value"] if metric["value"] is not None else "—"
+                    lines.append(f"  - {key} · {metric['status']} · {value}")
+            examples = {}
+            for entry in [*row.get("rows", []), *row.get("activities", [])]:
+                if entry["evidence"]:
+                    examples.setdefault(entry["label"], entry)
+            for label, entry in examples.items():
+                refs = ", ".join(f"t{event['turnNumber']} #{event['sequence']} {event['eventId']}"
+                                 for event in entry["evidence"][:3])
+                sections = ", ".join(item["id"] for item in entry["settings"])
+                lines.append(f"  - {label} · {refs}" + (f" · {sections}" if sections else ""))
         lines.append("")
+    if "comparison" in report:
+        lines.extend(["## 条件別集計", ""])
+        for rule, row in report["comparison"].items():
+            lines.append(f"- {rule} · {row['status']}")
+            for condition, values in row["conditions"].items():
+                if values["rates"]:
+                    lines.append(f"  - {condition} · {metric_text(values['rates'])}")
+            delta = ", ".join(f"{key} {value:+.3f}" for key, value in sorted(row["differenceBMinusA"].items()))
+            if delta:
+                lines.append(f"  - B−A · {delta}")
+        lines.extend(["", f"評定票の校正 · {report['calibration']['status']}", ""])
     return "\n".join(lines)
 
 
@@ -224,18 +294,24 @@ def publish(source_root, destination, report):
         for parent in destination.parents:
             with pin_directory(parent) as handle:
                 require(directory_identity(handle) != source_identity, "ExperienceOutputOverlapsSource")
+        raw_report = canonical(report) + b"\n"
+        readable_report = markdown(report).encode("utf-8")
         staging = Path(tempfile.mkdtemp(prefix=".experience-", dir=destination.parent))
         try:
             with pin_directory(staging):
                 with (staging / "report.json").open("xb") as file:
-                    file.write(canonical(report) + b"\n")
+                    file.write(raw_report)
                 with (staging / "report.md").open("xb") as file:
-                    file.write(markdown(report).encode("utf-8"))
+                    file.write(readable_report)
             # Windows rename refuses an existing target, including a concurrent publisher.
             os.rename(staging, destination)
-        finally:
+        except OSError:
             if staging.exists():
-                shutil.rmtree(staging)
+                with pin_directory(staging):
+                    for name in ("report.json", "report.md"):
+                        (staging / name).unlink(missing_ok=True)
+                staging.rmdir()
+            raise
 
 
 def main():
@@ -245,6 +321,7 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--settings", type=Path)
     parser.add_argument("--ballot", type=Path)
+    parser.add_argument("--calibration-ballot", type=Path)
     args = parser.parse_args()
     try:
         comparison = local_path(args.comparison)
@@ -257,7 +334,9 @@ def main():
                         if args.settings else (None, None))
             ballot = (load_sidecar(args.ballot, 2 * 1024 * 1024, "ExperienceBallotInvalid")
                       if args.ballot else (None, None))
-            report = evaluate(header, verified, request, request_sha, settings, ballot)
+            calibration = (load_sidecar(args.calibration_ballot, 2 * 1024 * 1024, "ExperienceBallotInvalid")
+                           if args.calibration_ballot else (None, None))
+            report = evaluate(header, verified, request, request_sha, settings, ballot, calibration)
             publish(comparison.parent, args.output, report)
     except (OSError, KeyError, ValueError, TypeError, RecursionError, HarnessError) as error:
         print(getattr(error, "code", "ExperienceInputOrOutputInvalid"), file=sys.stderr)

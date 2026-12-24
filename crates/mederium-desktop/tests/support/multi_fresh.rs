@@ -548,6 +548,8 @@ spec = json.loads((root / 'export-fixture.json').read_text(encoding='utf-8'))
 events = verify_events(root / 'public-events.jsonl', spec['meta'], spec['turns'], {'resident-1'})
 assert all('PRIVATE-SENTINEL' not in event['text'] for event in events)
 assert events[-1]['kind'] == 'SilenceRecorded' and events[-1]['subjectResidentKey'] is None
+from scripts.tests.experience_evaluation_material import verify_native_export
+verify_native_export(root, spec, events)
 print(json.dumps([event['eventId'] for event in events]))
 "#;
     let output = python(&["-c", script, files.directory.to_str().unwrap()]);
