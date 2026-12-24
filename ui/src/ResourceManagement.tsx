@@ -126,12 +126,10 @@ export function ResourceManagement({
   onNavigate,
   guideTarget,
   preparation,
-  onPreparation,
 }: {
   openRecovery?: boolean;
   guideTarget?: string;
   preparation?: React.ReactNode;
-  onPreparation?: () => void;
   page: ManagementPage;
   onNavigate: (page: ManagementPage | "observe") => void;
   snapshot: Snapshot;
@@ -189,11 +187,6 @@ export function ResourceManagement({
             </>
           )}
           {!world && preparation}
-          {world && onPreparation && (
-            <button type="button" onClick={onPreparation}>
-              観察をはじめる準備
-            </button>
-          )}
           {snapshot.legacyDataPresent && (
             <p className="notice">
               以前の保存データはそのまま残しています。この画面では新しい保存領域の箱庭を使います。
