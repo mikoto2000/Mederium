@@ -946,7 +946,7 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 - 関連受け入れ条件: AC46/AC111/AC112
 - 関連する改善項目: [IMP-015](#imp-015)、[IMP-020](#imp-020)、[IMP-021](#imp-021)、[IMP-022](#imp-022)、[IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-028](#imp-028)
 - 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
-- 関連Issue: [#163](https://github.com/mikoto2000/Mederium/issues/163)、[#209](https://github.com/mikoto2000/Mederium/issues/209)、[#213](https://github.com/mikoto2000/Mederium/issues/213)
+- 関連Issue: [#163](https://github.com/mikoto2000/Mederium/issues/163)、[#209](https://github.com/mikoto2000/Mederium/issues/209)、[#211](https://github.com/mikoto2000/Mederium/issues/211)、[#212](https://github.com/mikoto2000/Mederium/issues/212)、[#213](https://github.com/mikoto2000/Mederium/issues/213)
 - 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#13](https://github.com/mikoto2000/Mederium/pull/13)、[#14](https://github.com/mikoto2000/Mederium/pull/14)、[#15](https://github.com/mikoto2000/Mederium/pull/15)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#201](https://github.com/mikoto2000/Mederium/pull/201)、[#238](https://github.com/mikoto2000/Mederium/pull/238)、[#239](https://github.com/mikoto2000/Mederium/pull/239)
 
 ### 背景・問題
@@ -983,6 +983,8 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 
 [#209 の実行記録](../verification/first-model-onboarding/RUN_RESULTS.md)。
 
+#212 の起動直後の停止状態と既存の評価導線は[起動時ライフサイクルの実行記録](../verification/startup-lifecycle/RUN_RESULTS.md)で追跡する。#211 の登録時評価との結合確認は残作業。
+
 [`ui/src/App.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/App.tsx)、[`ui/src/PlaySetupPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/PlaySetupPanel.tsx)、[`ui/src/ConnectionTestPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ConnectionTestPanel.tsx)、[`crates/mederium-desktop/src/catalog.rs`](../../crates/mederium-desktop/src/catalog.rs) `load_samples`。PR13〜20の操作/不足理由/費用順序fixtureと[分離の検証](../verification/budget-separation/RUN_RESULTS.md)。
 
 箱庭上部の準備入口を移した [#213](https://github.com/mikoto2000/Mederium/issues/213) の専用ブランチで、準備の表示・埋め込み案内・サンプル確認・保存後の復帰を合成UIで回帰確認した。準備を開くだけの場合の実行コマンドは0件。詳細は [#213 の検証記録](../verification/garden-actions/RUN_RESULTS.md)。
@@ -1013,6 +1015,8 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 - 2026-12-24: #209 の再レビューで前回3件の解消を確認。受け入れ条件3の残件に対応し、取得候補の選択を専用欄へ集約した。採否保留・検証中を維持し、同レビューでの再確認を待つ。 [再確認用の記録](../verification/first-model-onboarding/RUN_RESULTS.md#再レビューの候補選択経路)
 - 2026-12-24: 箱庭の準備入口の配置を変更し、準備導線の合成回帰を確認。IMP-017 全体は保留／検証中。#213 はレビューと main 統合待ち。[#213 の検証記録](../verification/garden-actions/RUN_RESULTS.md)。
 - 2026-12-24: #213 を PR #238 で main に統合。#209 は全6受け入れ条件の独立レビューと利用者による関連ローカル検証の受け入れ後、PR #239 に #213 統合後の main を取り込んだ。IMP-017 全体は保留・検証中。 [統合候補の検証](../verification/first-model-onboarding/RUN_RESULTS.md#213-統合後の-main-との結合)
+
+- 2026-12-24: #212 を初回評価の起動状態に関する修正として紐付けた。IMP-017 の採否は保留、対応状況は検証中。[検証記録](../verification/startup-lifecycle/RUN_RESULTS.md)
 
 <a id="imp-018"></a>
 

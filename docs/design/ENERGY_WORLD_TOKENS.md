@@ -48,7 +48,7 @@ request本体/設定snapshotは不変。usageの推定・報告・手動確認�
 
 同じperiod内のcap/mode変更は消費/holdを維持して残量を再計算する。Uncapped中の当期利用も有限へ戻す時に含める。旧periodに予約した実行は旧periodへ精算し、新periodを巻き戻して補充しない。旧Unknownがある世界は期間更新後もguard。モデル変更で期間/元気/持続力を初期化しない。
 
-既存ClockMonitorのUTC high-water、単調時計、60秒超の乖離/未観測期間確認を再利用する。逆行/単調逆行/不明時計では期間更新と送信を停止。同期間内で新補充を伴わない再起動anchorの回復だけは既存ルールどおり許容する。人間の時計確認はfinite previewをnativeで保持し、5分の単調期限/actor session/clock epochと設定・期間・保留snapshotに拘束する。現在一期間だけの選択・旧hold保持を伴い、任意の無限付与を許さない。手動更新は前period開始より後のUTC順序を要求し、同時刻の重複期間を作らない。アプリ再起動で高水位とguardを復元し、活動意図は復元せずPaused。
+既存ClockMonitorのUTC high-water、単調時計、60秒超の乖離/未観測期間確認を再利用する。逆行/単調逆行/不明時計では期間更新と送信を停止。同期間内で新補充を伴わない再起動anchorの回復だけは既存ルールどおり許容する。人間の時計確認はfinite previewをnativeで保持し、5分の単調期限/actor session/clock epochと設定・期間・保留snapshotに拘束する。現在一期間だけの選択・旧hold保持を伴い、任意の無限付与を許さない。手動更新は前period開始より後のUTC順序を要求し、同時刻の重複期間を作らない。再起動時は高水位とguardを復元し、実行意図を消す。正常停止を保存済みなら `Stopped`、観察中断からの復旧は `Paused` とする。[起動時ライフサイクル](STARTUP_LIFECYCLE.md)
 
 状態はStopped/Running/Pausing/Paused/Stopping/Dormant/Error。Dormantは予算不足の技術的停止で、住人が眠った物語イベントではない。ターン/活動通信/自律回復を止め、現在行動/記憶/保留テーマを保持。テーマとお手入れは受け付ける。予算更新/引上げで必要cohortが確保でき、runIntent=trueかつ全guard解消の場合だけRunningへ。明示停止/一時停止はintent=false、Stepも一回限りで自動再開意図を残さない。restartは自動再開しない。お手入れは予算不足を解除しない。
 

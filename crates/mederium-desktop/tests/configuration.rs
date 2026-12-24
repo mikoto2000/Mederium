@@ -54,7 +54,7 @@ async fn connection_profile_and_agent_binding_are_saved_without_inference() {
 async fn file_database_preserves_definitions_and_never_resumes_on_reopen() {
     let path = std::env::temp_dir().join(format!("mederium-catalog-{}", uuid::Uuid::new_v4()));
     let first = Generation2Store::open(&path).await.unwrap();
-    assert_eq!(first.lifecycle().await.unwrap(), "Paused");
+    assert_eq!(first.lifecycle().await.unwrap(), "Stopped");
     first
         .register_samples(mederium_desktop::catalog::sample_draft())
         .await
@@ -62,7 +62,7 @@ async fn file_database_preserves_definitions_and_never_resumes_on_reopen() {
     let a = serde_json::to_string(&first.catalog().await.unwrap()).unwrap();
     first.close().await;
     let second = Generation2Store::open(&path).await.unwrap();
-    assert_eq!(second.lifecycle().await.unwrap(), "Paused");
+    assert_eq!(second.lifecycle().await.unwrap(), "Stopped");
     assert_eq!(
         serde_json::to_string(&second.catalog().await.unwrap()).unwrap(),
         a

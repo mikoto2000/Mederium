@@ -164,6 +164,19 @@ async fn background_wakes_for_start_and_changed_management_without_dormant_polli
 }
 
 #[tokio::test]
+async fn shutdown_preserves_a_stop_committed_before_a_late_scheduler_tick() {
+    let driver = fixture().await;
+    assert!(driver.request_shutdown());
+    driver.control(ResourceControl::Stop, false).await.unwrap();
+    assert_eq!(driver.store().lifecycle().await.unwrap(), "Stopped");
+
+    // An iteration may already have passed the background loop's closing check.
+    assert!(driver.tick_native().await.unwrap().is_none());
+    assert_eq!(driver.store().lifecycle().await.unwrap(), "Stopped");
+    assert_eq!(driver.status().await.lifecycle, "Stopped");
+}
+
+#[tokio::test]
 async fn shutdown_waits_for_the_original_flight_to_finish() {
     let driver = fixture().await;
     let signal = Arc::new(PermitSignal::new());
@@ -189,6 +202,8 @@ async fn shutdown_waits_for_the_original_flight_to_finish() {
         tokio::spawn(async move { driver.wait_idle().await })
     };
     driver.request_shutdown();
+    driver.control(ResourceControl::Stop, false).await.unwrap();
+    assert_eq!(driver.store().lifecycle().await.unwrap(), "Stopping");
     tokio::task::yield_now().await;
     assert!(!idle.is_finished());
     backend.release.notify_one();
@@ -202,6 +217,7 @@ async fn shutdown_waits_for_the_original_flight_to_finish() {
         .unwrap()
         .unwrap();
     assert!(!driver.status().await.run_intent);
+    assert_eq!(driver.store().lifecycle().await.unwrap(), "Stopped");
     let store = driver.store.clone();
     drop(driver);
     drop(backend);

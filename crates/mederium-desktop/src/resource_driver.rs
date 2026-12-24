@@ -282,13 +282,23 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .map(|w| u64::from(w.interval_seconds) * 1000)
             .unwrap_or(180_000);
         let clock = store.resources().clock_session().await?;
+        let checkpoint: (String, bool) =
+            sqlx::query_as("SELECT lifecycle,run_intent FROM checkpoint WHERE singleton=1")
+                .fetch_one(&store.resources().pool)
+                .await
+                .map_err(storage)?;
+        let run = match (checkpoint.0.as_str(), checkpoint.1) {
+            ("Stopped", false) => WorldRun::scheduler(interval)?,
+            ("Paused", false) => WorldRun::recovered_scheduler(interval)?,
+            _ => return Err(Error::InvariantViolation),
+        };
         let driver = Arc::new(Self {
             operation_session: uuid::Uuid::new_v4(),
             store,
             time,
             route_consents: crate::route_consents::RouteConsentService::new(),
             state: Mutex::new(DriverState {
-                run: WorldRun::recovered_scheduler(interval)?,
+                run,
                 clock: Some(clock),
                 random: Some(random),
                 session: None,
@@ -387,11 +397,13 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     }
     fn observe_epoch(&self, state: &mut DriverState<D>) {
         let epoch = self.epoch.load(Ordering::Acquire);
-        if epoch != state.observed_epoch
-            || self.suspended.load(Ordering::Acquire)
-            || self.closing.load(Ordering::Acquire)
-        {
-            state.run.sleep();
+        let closing = self.closing.load(Ordering::Acquire);
+        if epoch != state.observed_epoch || self.suspended.load(Ordering::Acquire) || closing {
+            // Shutdown has already fenced dispatch. Preserve the Stop
+            // transition when a late tick or a finishing flight sees the fence.
+            if !closing || !matches!(state.run.state(), RunState::Stopping | RunState::Stopped) {
+                state.run.sleep();
+            }
             state.clear_stopped_handles();
             state.observed_epoch = epoch;
         }
@@ -1598,6 +1610,12 @@ mod tests {
         use crate::memory::MemoryRecoveryChoice;
         let (store, _, _, jobs, _, _) =
             crate::memory::resource_runner::tests::fixture_mode(20, true).await;
+        // The fixture prepared the job during an observation. The review
+        // starts after the observation has reached its paused boundary.
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
         let driver = ResourceDriver::new(store, AdvancingClock(AtomicU64::new(0)), Random)
             .await
             .unwrap();

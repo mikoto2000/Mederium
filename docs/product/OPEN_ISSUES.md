@@ -322,3 +322,10 @@ v2 の一人・一行動・固定資源枠と、同じ3人の参加・記憶整�
 #222 停止変種の設計には、A t5 を沈黙とする一文と、固定表の A t5 発話・沈黙率0/5の不一致があった。正常セットの末尾を切る同一 prefix とし、A t5 の発話と沈黙率0/5を採用して[合成素材仕様](../experiment-evaluation/EXPERIENCE_EVALUATION_FIXTURES.md)と実行テストを揃えた。
 
 #222 の初稿では、過剰適応の評価窓に窓外イベントも参照できるとした。独立レビューの指摘を受けて、試行全体の観測範囲と固定評価窓を区別し、各評定の根拠をその窓内に限定した。窓外混在は当該規則の失敗として扱う。[修正と合成回帰](../experiment-evaluation/EXPERIENCE_EVALUATION_RESULTS.md#独立レビュー指摘の修正)
+
+
+## Issue #212 起動時の停止と一時停止
+
+[Issue #212](https://github.com/mikoto2000/Mederium/issues/212) の起動条件を[状態遷移表](../simulation/STATE_TRANSITIONS.md)、[予算・時計設計](../design/ENERGY_WORLD_TOKENS.md)、[停止通知設計](../design/OBSERVATION_STOP_NOTIFICATION.md)に反映した。Q12の「再起動Paused」は観察中断時の復旧規則を指す。完全復元、実験worker、起動時の新規送信禁止は各契約に従う。[起動時ライフサイクル](../design/STARTUP_LIFECYCLE.md)。
+
+以前の版が一律 `Paused` とした保存行と明示Pauseは、どちらも `Paused` を保持する。遡及変換に必要な判定基準と承認は後続判断。
