@@ -123,6 +123,19 @@ impl ResourceLedger {
         Ok(result)
     }
 
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    pub(crate) async fn reserve_evaluation_stamina_in(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        preparation: StaminaPreparation,
+        session: &ResourceClockSession,
+        utc_ms: i64,
+    ) -> Result<ReservedResourceRequest, Error> {
+        session.check_owner(self)?;
+        super::clock::check_clock_in(tx, session, utc_ms).await?;
+        self.begin_stamina_in(tx, preparation, utc_ms).await
+    }
+
     async fn begin_stamina_in(
         &self,
         tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,

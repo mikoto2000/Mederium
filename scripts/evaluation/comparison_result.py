@@ -1,4 +1,4 @@
-"""Verify a normal-edition comparison and its v3 public files without a database."""
+"""Verify a normal-edition comparison and its public files without a database."""
 
 import argparse
 import hashlib
@@ -9,8 +9,9 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from scripts.evaluation import retry_contract
 from scripts.evaluation.selected_result import (
-    START_LIMIT, TERMINAL, natural, read_document, require, shape,
+    RESULT_LIMIT, START_LIMIT, TERMINAL, natural, read_document, require, shape,
 )
 from scripts.experiment_harness.core import HarnessError, canonical, digest, identifier, read_json
 from scripts.experiment_harness.file_pin import pin_directory, pin_file
@@ -83,12 +84,16 @@ def verify_events(path, metadata, turns, resident_keys, kinds=KINDS):
 
 def verify_trial(root, parent, trial, resident_keys):
     directory = root / identifier(trial["trialId"])
+    v4 = parent["formatVersion"] == 4
+    header_keys = TRIAL_HEADER + (" window" if v4 else "")
+    kind = "selectedFreshComparisonTrial" if v4 else "selectedFreshEvaluation"
+    version = 4 if v4 else 3
     with pin_directory(directory):
         for name in ("selected-started", "selected-result", "public-events"):
             require(not os.path.lexists(directory / f"{name}.pending"))
         header = read_document(directory / "selected-started.json", START_LIMIT)
-        require(shape(header, TRIAL_HEADER) and header["kind"] == "selectedFreshEvaluation"
-                and natural(header["formatVersion"], 3, 3)
+        require(shape(header, header_keys) and header["kind"] == kind
+                and natural(header["formatVersion"], version, version)
                 and header["comparisonId"] == parent["comparisonId"]
                 and header["planSha256"] == parent["planSha256"]
                 and all(header[key] == trial[key] for key in ("trialId", "condition"))
@@ -99,12 +104,16 @@ def verify_trial(root, parent, trial, resident_keys):
                 and all(identifier(key) for key in mapping)
                 and set(mapping.values()) == resident_keys
                 and len(set(mapping) | {header["worldId"], header["placeId"]}) == 5)
-        payload = read_document(directory / "selected-result.json", START_LIMIT)
-        require(shape(payload, TRIAL_HEADER + " result")
+        if v4:
+            retry_contract.verify_window(header["window"], parent["plan"]["perTrial"]["deadlineSeconds"],
+                                         parent["window"])
+        payload = read_document(directory / "selected-result.json", RESULT_LIMIT if v4 else START_LIMIT)
+        require(shape(payload, header_keys + " result")
                 and canonical({key: payload[key] for key in header}) == canonical(header)
                 and digest(payload) == trial["resultSha256"])
         result = payload["result"]
-        require(shape(result, "turns events completion usage"))
+        require(shape(result, "turns events completion usage" + (
+            " retryEvidence normalBoundary segment stopReason" if v4 else "")))
         turns, completion, usage = (result[key] for key in ("turns", "completion", "usage"))
         require(isinstance(turns, list) and len(turns) == trial["normalTurns"]
                 and shape(completion, "state normal missing databaseReleased")
@@ -127,6 +136,8 @@ def verify_trial(root, parent, trial, resident_keys):
             require(shape(turn, "turnId number outcome") and natural(turn["number"], number, number)
                     and turn["outcome"] in ("spoken", "silent") and identifier(turn["turnId"]) not in ids)
             ids.add(turn["turnId"])
+        if v4:
+            retry_contract.verify_evidence(result, parent["plan"]["retryPolicy"], comparison=True)
         events = verify_events(directory / "public-events.jsonl", result["events"], turns,
                                resident_keys, parent["plan"]["publicScope"])
     return payload, events
@@ -177,8 +188,9 @@ def verify_definition(definition):
     return keys
 
 
-def verify_plan(plan):
-    require(shape(plan, "definitionId definition model reasoning promptVersions measurementMethod order costCeiling perTrial total publicScope")
+def verify_plan(plan, v4=False):
+    keys = "definitionId definition model reasoning promptVersions measurementMethod order costCeiling perTrial total publicScope"
+    require(shape(plan, keys + (" retryPolicy" if v4 else ""))
             and digest(plan["definition"]) == plan["definitionId"]
             and plan["measurementMethod"] == "LocalApproximation"
             and natural(plan["costCeiling"], 0, 0))
@@ -213,16 +225,25 @@ def verify_plan(plan):
              for condition in ("A", "B")]
     require(canonical(plan["order"]) == canonical([{"condition": c, "repetition": n} for c, n in order]))
     target = definition["maxTurns"]
-    requests = 6 + target * 7 + 128
+    preparation, turn_requests, memory = 6, target * 7, 128
+    if v4:
+        limits = retry_contract.policy(target, comparison=True)
+        require(canonical(plan["retryPolicy"]) == canonical(limits))
+        preparation, turn_requests, memory = 24, 16 * target, 512
+        requests = limits["requestLimit"]
+        seconds = retry_contract.deadline_seconds(
+            limits, target, definition["turnIntervalSeconds"], model["generationTimeoutSeconds"])
+    else:
+        requests = preparation + turn_requests + memory
+        seconds = target * definition["turnIntervalSeconds"] + requests * model["generationTimeoutSeconds"] + 120
     tokens = requests * model["contextLimit"]
-    seconds = target * definition["turnIntervalSeconds"] + requests * model["generationTimeoutSeconds"] + 120
     trial = plan["perTrial"]
     total = plan["total"]
     require(shape(trial, "preparationRequests turnRequests memoryRequests requests tokens deadlineSeconds")
             and shape(total, "trials requests tokens deadlineSeconds")
-            and natural(trial["preparationRequests"], 6, 6)
-            and natural(trial["memoryRequests"], 128, 128)
-            and natural(trial["turnRequests"], target * 7, target * 7)
+            and natural(trial["preparationRequests"], preparation, preparation)
+            and natural(trial["memoryRequests"], memory, memory)
+            and natural(trial["turnRequests"], turn_requests, turn_requests)
             and natural(total["trials"], len(order), len(order)))
     for key, quantity in (("requests", requests), ("tokens", tokens), ("deadlineSeconds", seconds)):
         require(natural(trial[key], quantity, quantity)
@@ -235,15 +256,20 @@ def read_comparison_result(directory):
     require(directory.is_absolute() and ".." not in directory.parts)
     with pin_directory(directory):
         header = read_document(directory / "comparison-started.json", START_LIMIT)
-        require(shape(header, "kind formatVersion comparisonId producer plan planSha256 trials")
+        require(isinstance(header, dict))
+        v4 = header.get("formatVersion") == 4
+        header_keys = "kind formatVersion comparisonId producer plan planSha256 trials"
+        require(shape(header, header_keys + (" window" if v4 else ""))
                 and header["kind"] == "selectedFreshComparison"
-                and natural(header["formatVersion"], 1, 1)
+                and natural(header["formatVersion"], 4 if v4 else 1, 4 if v4 else 1)
                 and identifier(header["comparisonId"]) == directory.name
                 and digest(header["plan"]) == header["planSha256"])
         for name in ("comparison-started", "comparison-result"):
             require(not os.path.lexists(directory / f"{name}.pending"))
         verify_producer(header["producer"])
-        keys, order = verify_plan(header["plan"])
+        keys, order = verify_plan(header["plan"], v4)
+        if v4:
+            retry_contract.verify_window(header["window"], header["plan"]["total"]["deadlineSeconds"])
         definition = header["plan"]["definition"]
         expected = header["trials"]
         require(isinstance(expected, list) and len(expected) == len(order))

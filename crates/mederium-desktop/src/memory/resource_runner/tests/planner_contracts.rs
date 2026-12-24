@@ -18,7 +18,8 @@ impl MemoryBackend for NoModelWork {
         &mut self,
         _: &MemoryJob,
         _: &mederium_engine::inference::Request,
-    ) -> Result<String, MemoryWorkError> {
+        _: MemoryAttempt,
+    ) -> (MemoryAttempt, Result<String, MemoryWorkError>) {
         panic!("this storage contract must not count or generate");
     }
 }

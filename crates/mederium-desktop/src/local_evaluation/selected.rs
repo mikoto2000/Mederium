@@ -1,10 +1,20 @@
 //! The normal product's selected-definition evaluation. The fixed fixture keeps its own result format.
+#[path = "selected_accounting.rs"]
+pub(crate) mod accounting;
+#[path = "selected_public_evidence.rs"]
+mod evidence;
+#[path = "selected_initial_deadline.rs"]
+mod initial_deadline;
+#[path = "selected_intake.rs"]
+pub(crate) mod intake;
+#[path = "selected_limits.rs"]
+mod limits;
 #[path = "multi.rs"]
 pub(crate) mod multi;
 #[path = "selected_plan.rs"]
 mod plan;
-#[cfg(test)]
-pub(super) use plan::limits;
+#[path = "selected_turn_boundary.rs"]
+mod turn_boundary;
 pub(crate) use plan::{RequestBudget, Selection};
 
 use super::storage::TrialStorage;
@@ -16,6 +26,8 @@ use crate::{
     resource_turn_runner::ResourceTurnOutcome,
     runtime::{SystemClock, SystemRandom},
 };
+use initial_deadline::InitialDeadline;
+use limits::TrialLimits;
 use mederium_domain::Error;
 use mederium_engine::{Clock, RandomSource};
 use plan::{value_digest, Frozen, TrialSetup};
@@ -122,6 +134,8 @@ impl Lifecycle {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SelectedRun {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stop_reason: Option<&'static str>,
     trial_id: String,
     state: &'static str,
     max_turns: u16,
@@ -260,8 +274,12 @@ impl SelectedEvaluation {
                 "EvaluationStorageUnavailable"
             }
         })?;
+        let duration = frozen.duration;
+        #[cfg(test)]
+        let duration = self.duration_override.unwrap_or(duration);
+        let window = InitialDeadline::now(duration).map_err(|_| "EvaluationUnavailable")?;
         let header = json!({
-            "kind": "selectedFreshEvaluation", "formatVersion": 2, "trialId": trial,
+            "kind": "selectedFreshEvaluation", "formatVersion": 4, "trialId": trial, "window": window,
             "producer": {"name": "mederium-native", "version": env!("CARGO_PKG_VERSION")},
             "plan": frozen.plan,
             "planSha256": value_digest(&frozen.plan).map_err(|_| "EvaluationStorageUnavailable")?,
@@ -269,9 +287,17 @@ impl SelectedEvaluation {
         storage
             .publish("selected-started", &header)
             .map_err(|_| "EvaluationStorageUnavailable")?;
+        window
+            .publish(
+                &storage,
+                &trial,
+                &value_digest(&header).map_err(|_| "EvaluationStorageUnavailable")?,
+            )
+            .map_err(|_| "EvaluationStorageUnavailable")?;
         let (stop, requested) = watch::channel(false);
         let view = SelectedRun {
             trial_id: trial,
+            stop_reason: None,
             state: "running",
             max_turns: selection.max_turns,
             turns: vec![],
@@ -284,17 +310,14 @@ impl SelectedEvaluation {
             interrupted: false,
             comparison: None,
         });
-        let per_request = frozen.plan["model"]["contextLimit"].as_u64().unwrap() as u32;
-        let duration = frozen.duration;
+        let budget = RequestBudget::new(frozen.limits, window).bind(
+            source,
+            selection,
+            frozen.confirmation.clone(),
+            requested.clone(),
+        );
         #[cfg(test)]
-        let duration = self.duration_override.unwrap_or(duration);
-        let budget =
-            RequestBudget::new(frozen.requests, frozen.setup.tokens, per_request, duration).bind(
-                source,
-                selection,
-                frozen.confirmation.clone(),
-                requested.clone(),
-            );
+        let budget = budget.with_mock_retry_clock(self.fixture_ports);
         let service = self.clone();
         let target = view.max_turns;
         tokio::spawn(async move {
@@ -313,37 +336,65 @@ impl SelectedEvaluation {
         stop: watch::Receiver<bool>,
     ) {
         let mut turns = Vec::new();
-        let mut usage = json!({"requests": 0, "knownTokens": 0, "unknown": 0});
+        let mut usage = Value::Null;
+        let mut retry_evidence = Value::Null;
+        let mut boundaries = Value::Null;
+        let mut unresolved = 0;
         let state = match storage.open_database().await {
             Ok((store, database)) => {
                 let store = Arc::new(store);
-                let state = Box::pin(self.cycle(
-                    &store,
-                    &frozen.setup,
-                    &budget,
-                    target,
-                    stop,
-                    &mut turns,
-                    false,
-                ))
-                .await;
-                let result = settled_usage(&store, &budget).await;
+                let state = if intake::record_window(&store, &header, budget.window)
+                    .await
+                    .is_ok()
+                {
+                    Box::pin(self.cycle(
+                        &store,
+                        &frozen.setup,
+                        &budget,
+                        target,
+                        stop,
+                        &mut turns,
+                        false,
+                    ))
+                    .await
+                } else {
+                    "storageFailed"
+                };
+                let report = evidence::report(&store, &budget, frozen.setup.residents.len()).await;
                 // Keep the directory and file handles alive until SQLite closes.
                 store.resources().close().await;
                 drop(store);
                 drop(database);
-                match result {
-                    Ok((known, unknown, overran)) => {
-                        usage = json!({"requests": budget.used(), "knownTokens": known, "unknown": unknown});
-                        if state == "completed" && unknown != 0 {
+                match report {
+                    Ok((
+                        accounting::Usage {
+                            requests,
+                            known,
+                            unknown,
+                            overran,
+                            settled,
+                            unreported,
+                        },
+                        facts,
+                        normal,
+                    )) if normal
+                        .as_array()
+                        .is_some_and(|rows| rows.len() == turns.len()) =>
+                    {
+                        retry_evidence = facts;
+                        boundaries = normal;
+                        unresolved = unknown;
+                        usage = json!({"requests": requests, "knownTokens": known, "unknown": unknown,
+                            "unconfirmedReportedUsage": unreported, "settled": settled});
+                        if state == "completed" && !settled {
                             "interrupted"
                         } else if overran || known as u64 > budget.allowance() {
                             "budget"
                         } else {
-                            state
+                            evidence::completion_state(state, &retry_evidence)
                         }
                     }
-                    Err(_) => "storageFailed",
+                    _ => "storageFailed",
                 }
             }
             Err(_) => "storageFailed",
@@ -355,10 +406,13 @@ impl SelectedEvaluation {
         } else {
             state
         };
+        let stop_reason = evidence::stop_reason(state, unresolved, &retry_evidence);
         let result = json!({
             "turns": turns,
             "completion": {"state": state, "normal": turns.len(), "missing": usize::from(target) - turns.len()},
             "usage": usage,
+            "retryEvidence": retry_evidence, "normalBoundary": boundaries,
+            "segment": evidence::segment(), "stopReason": stop_reason,
         });
         let stored = if state == "storageFailed" {
             None
@@ -366,7 +420,8 @@ impl SelectedEvaluation {
             value_digest(&result).ok().and_then(|digest| {
                 header["result"] = result;
                 header["resultSha256"] = json!(digest);
-                storage.publish("selected-result", &header).ok()
+                multi::result::publish_checked(&storage, "selected-result", &header).ok()?;
+                Some(storage.directory.join("selected-result.json"))
             })
         };
         let view = &mut run.view;
@@ -375,6 +430,7 @@ impl SelectedEvaluation {
         } else {
             "storageFailed"
         };
+        view.stop_reason = stored.as_ref().map(|_| stop_reason);
         view.result_path = stored.map(|path| path.display().to_string());
         drop(storage);
         self.idle.notify_waiters();
@@ -540,14 +596,15 @@ async fn public_turn(
     .fetch_all(&mut *tx)
     .await
     .map_err(|_| Error::Storage)?;
-    let actual: (i64, String) =
-        sqlx::query_as("SELECT number,outcome FROM simulation_turns WHERE id=?")
-            .bind(&receipt.turn_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|_| Error::Storage)?;
+    let normal = turn_boundary::read_in(&mut tx).await?;
     tx.commit().await.map_err(|_| Error::Storage)?;
-    if actual != (expected as i64, receipt.outcome.clone()) {
+    if normal.len() != expected
+        || !normal.last().is_some_and(|record| {
+            record.turn_id == receipt.turn_id
+                && record.number == receipt.number
+                && record.outcome == receipt.outcome
+        })
+    {
         return Err(Error::InvariantViolation);
     }
     let mut speech = None;
@@ -573,38 +630,25 @@ async fn public_turn(
         }
     }
     if !matches!(
-        (actual.1.as_str(), speech.is_some(), silences),
+        (receipt.outcome.as_str(), speech.is_some(), silences),
         ("spoken", true, 0) | ("silent", false, 1)
     ) {
         return Err(Error::InvariantViolation);
     }
     Ok(PublicTurn {
-        number: actual.0,
-        outcome: actual.1,
+        number: expected as i64,
+        outcome: receipt.outcome.clone(),
         speech,
         activity,
     })
 }
 
-async fn settled_usage(
-    store: &Generation2Store,
-    budget: &RequestBudget,
-) -> Result<(i64, i64, bool), Error> {
-    let (known, unknown, overran): (i64, i64, bool) = sqlx::query_as(
-        "SELECT COALESCE(sum(u.total),0), count(*) FILTER(
-          WHERE e.evidence IS NOT 'NotDispatched' AND (u.total IS NULL OR NOT EXISTS(
-            SELECT 1 FROM resource_communication_facts f WHERE f.execution_id=d.execution_id AND f.status='Response'))),
-          COALESCE(max(u.total>?),0)
-         FROM resource_dispatch_claims d LEFT JOIN resource_effective_usage u USING(execution_id)
-         LEFT JOIN resource_transport_failures e USING(execution_id)")
-        .bind(budget.ceiling())
-        .fetch_one(&store.resources().pool).await.map_err(|_| Error::Storage)?;
-    if unknown > i64::from(budget.used()) {
-        return Err(Error::InvariantViolation);
-    }
-    Ok((known, unknown, overran))
-}
-
 #[cfg(test)]
 #[path = "selected_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+pub(super) fn test_single_limits(turns: u16, context: u32) -> Result<(u32, u64), Error> {
+    let limits = TrialLimits::single(turns, context)?;
+    Ok((limits.requests(), limits.tokens()))
+}

@@ -1,8 +1,10 @@
 //! Native Memory execution. Finite planner workers yield count requests and
 //! generation proposals; one coordinator funds a whole wave before any send.
+#[cfg(all(windows, any(feature = "app-shell", test)))]
+use super::resource::EvaluationCapacityRetry;
 use super::{
-    MemoryBackend, MemoryCountPreparation, MemoryFailure, MemoryJob, MemoryMeasured,
-    MemoryRunOutcome, MemoryWorkError,
+    resource::PreparedMemoryWaveDraft, MemoryAttempt, MemoryBackend, MemoryCountPreparation,
+    MemoryFailure, MemoryJob, MemoryMeasured, MemoryRunOutcome, MemoryWorkError,
 };
 use crate::{
     dispatch_permit::{DispatchPermit, SignalPermit},
@@ -47,6 +49,28 @@ pub(crate) trait MemoryNetwork {
         &mut self,
         attempt: &super::ResourceMemoryWaveAttempt,
     ) -> Result<String, MemoryWorkError>;
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    fn evaluation_retries(&self) -> bool {
+        false
+    }
+
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    async fn wait_for_capacity_retry(
+        &mut self,
+        _store: &Generation2Store,
+        _previous: &MemoryAttempt,
+    ) -> Result<EvaluationCapacityRetry, Error> {
+        Err(Error::GateClosed)
+    }
+
+    async fn generate_for_step(
+        &mut self,
+        _: &Generation2Store,
+        attempt: &super::ResourceMemoryWaveAttempt,
+        lease: MemoryAttempt,
+    ) -> (MemoryAttempt, Result<String, MemoryWorkError>) {
+        (lease, self.generate(attempt).await)
+    }
 }
 fn preparation(error: Error) -> MemoryWorkError {
     match error {
@@ -134,6 +158,151 @@ impl<
             .await
             .map_err(network_error)
     }
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    fn evaluation_retries(&self) -> bool {
+        self.gateway.selected_budget.is_some()
+    }
+
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    async fn wait_for_capacity_retry(
+        &mut self,
+        store: &Generation2Store,
+        previous: &MemoryAttempt,
+    ) -> Result<EvaluationCapacityRetry, Error> {
+        use crate::local_evaluation::selected::{accounting, intake};
+        let budget = self.gateway.selected_budget.ok_or(Error::GateClosed)?;
+        let mut tx = store
+            .resources()
+            .pool
+            .begin()
+            .await
+            .map_err(super::storage)?;
+        let used: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM memory_capacity_retries WHERE job_id=?)",
+        )
+        .bind(&previous.job_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(super::storage)?;
+        if used
+            || accounting::retryable_attempt_in(&mut tx, previous.execution_id())
+                .await?
+                .as_deref()
+                != Some(MemoryFailure::LongCapacityExceeded.code())
+        {
+            return Err(Error::GateClosed);
+        }
+        tx.commit().await.map_err(super::storage)?;
+
+        let (root, ordinal) = intake::retry_position(store, previous.execution_id()).await?;
+        let seconds = *intake::RETRY_DELAYS
+            .get(usize::from(ordinal))
+            .ok_or(Error::GateClosed)?;
+        let elapsed_ms = budget
+            .wait_before_retry(tokio::time::Instant::now(), seconds, &self.cancel)
+            .await?;
+        if !self.flight.is_current() {
+            return Err(Error::TurnInterrupted);
+        }
+        budget.revalidate().await?;
+        Ok(EvaluationCapacityRetry {
+            root,
+            previous: previous.execution_id().to_owned(),
+            ordinal: ordinal + 1,
+            elapsed_ms,
+        })
+    }
+
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    async fn generate_for_step(
+        &mut self,
+        store: &Generation2Store,
+        original: &super::ResourceMemoryWaveAttempt,
+        mut lease: MemoryAttempt,
+    ) -> (MemoryAttempt, Result<String, MemoryWorkError>) {
+        use crate::local_evaluation::selected::{accounting, intake};
+        let Some(budget) = self.gateway.selected_budget else {
+            return (lease, self.generate(original).await);
+        };
+        let (root, ordinal) =
+            match intake::retry_position(store, original.reservation.execution_id()).await {
+                Ok(position) => position,
+                Err(error) => return (lease, Err(error.into())),
+            };
+        let mut slots = intake::RETRY_DELAYS
+            .into_iter()
+            .enumerate()
+            .skip(usize::from(ordinal));
+        let mut current = None;
+        loop {
+            let attempt = current.as_ref().unwrap_or(original);
+            let generated = self
+                .gateway
+                .execute_summary(
+                    &attempt.draft,
+                    &attempt.reservation,
+                    self.flight,
+                    self.clock,
+                    self.cancel.clone(),
+                )
+                .await;
+            let Err(failure) = generated else {
+                return (lease, generated.map_err(network_error));
+            };
+            let confirmed = tokio::time::Instant::now();
+            let Some((index, seconds)) = slots.next() else {
+                return (lease, Err(network_error(failure)));
+            };
+            let retry = async {
+                let previous = attempt.reservation.execution_id();
+                if !matches!(
+                    failure,
+                    ResourceGatewayFailure::Result(_) | ResourceGatewayFailure::Transport(_)
+                ) || !accounting::has_retryable_attempt(store, previous).await?
+                {
+                    return Err(network_error(failure));
+                }
+                let elapsed_ms = budget
+                    .wait_before_retry(confirmed, seconds, &self.cancel)
+                    .await?;
+                if !attempt.draft.signal().is_current()
+                    || !self.flight.is_current()
+                    || *self.cancel.borrow()
+                {
+                    return Err(Error::TurnInterrupted.into());
+                }
+                budget.revalidate().await?;
+                self.gateway
+                    .refresh(self.clock)
+                    .await
+                    .map_err(network_error)?;
+                store
+                    .reserve_evaluation_memory_retry(
+                        attempt,
+                        &lease,
+                        &intake::RetryLink {
+                            root: &root,
+                            previous,
+                            ordinal: (index + 1) as u8,
+                            wait_ms: seconds * 1000,
+                            elapsed_ms,
+                        },
+                        self.clock,
+                        self.utc(),
+                    )
+                    .await
+                    .map_err(preparation)
+            }
+            .await;
+            match retry {
+                Ok((next_lease, next)) => {
+                    lease = next_lease;
+                    current = Some(next);
+                }
+                Err(error) => return (lease, Err(error)),
+            }
+        }
+    }
 }
 /// The native actor owns the one clock/network port. Workers never hold a
 /// transaction or application mutex across a count/generation HTTP wait.
@@ -168,7 +337,10 @@ pub use recovery::run_resource_memory_recovery;
 type CountReply = Result<(Box<NativeResourceDraft>, CountedResourceInput), MemoryWorkError>;
 struct Proposal {
     draft: Box<NativeResourceDraft>,
-    reply: oneshot::Sender<Result<String, MemoryWorkError>>,
+    lease: MemoryAttempt,
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    capacity_retry: Option<EvaluationCapacityRetry>,
+    reply: oneshot::Sender<(MemoryAttempt, Result<String, MemoryWorkError>)>,
 }
 enum Event {
     Count {
@@ -179,6 +351,11 @@ enum Event {
         index: usize,
         proposal: Proposal,
     },
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    CapacityRetry {
+        previous: MemoryAttempt,
+        reply: oneshot::Sender<Result<EvaluationCapacityRetry, Error>>,
+    },
 }
 struct QueuedBackend<F> {
     store: Arc<Generation2Store>,
@@ -188,6 +365,10 @@ struct QueuedBackend<F> {
     events: mpsc::Sender<Event>,
     aborted: Arc<AtomicBool>,
     index: usize,
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    evaluation_retries: bool,
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    capacity_retry: Option<EvaluationCapacityRetry>,
 }
 impl<F: DispatchPermit> QueuedBackend<F> {
     async fn counted(&self, draft: Box<NativeResourceDraft>) -> CountReply {
@@ -264,36 +445,68 @@ impl<F: DispatchPermit> MemoryBackend for QueuedBackend<F> {
         let total = u128::from(measured.tokens()) + u128::from(request.max_output);
         Ok(total <= u128::from(job.options().context_limit))
     }
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    async fn before_capacity_retry(&mut self, previous: &MemoryAttempt) -> Result<(), Error> {
+        if !self.evaluation_retries {
+            return Ok(());
+        }
+        let (reply, receive) = oneshot::channel();
+        self.events
+            .send(Event::CapacityRetry {
+                previous: previous.clone(),
+                reply,
+            })
+            .await
+            .map_err(|_| Error::GateClosed)?;
+        let ready = receive.await.map_err(|_| Error::GateClosed)??;
+        if !self.is_current() {
+            return Err(Error::TurnInterrupted);
+        }
+        self.capacity_retry = Some(ready);
+        Ok(())
+    }
+
     async fn generate(
         &mut self,
         job: &MemoryJob,
         request: &Request,
-    ) -> Result<String, MemoryWorkError> {
-        if !self.is_current() {
-            return Err(Error::GateClosed.into());
+        lease: MemoryAttempt,
+    ) -> (MemoryAttempt, Result<String, MemoryWorkError>) {
+        let generated = async {
+            if !self.is_current() {
+                return Err(Error::GateClosed.into());
+            }
+            let draft = self
+                .store
+                .prepare_resource_summary_draft(&job.id, &request.execution_id, self.signal.clone())
+                .await
+                .map_err(preparation)?;
+            if !draft.postpaid_context_fits()? {
+                return Err(MemoryWorkError::InputTooLarge);
+            }
+            let (reply, receive) = oneshot::channel();
+            self.events
+                .send(Event::Generate {
+                    index: self.index,
+                    proposal: Proposal {
+                        draft: Box::new(draft),
+                        lease: lease.clone(),
+                        #[cfg(all(windows, any(feature = "app-shell", test)))]
+                        capacity_retry: self.capacity_retry.take(),
+                        reply,
+                    },
+                })
+                .await
+                .map_err(|_| MemoryWorkError::Infrastructure(Error::GateClosed))?;
+            receive
+                .await
+                .map_err(|_| MemoryWorkError::Infrastructure(Error::GateClosed))
         }
-        let draft = self
-            .store
-            .prepare_resource_summary_draft(&job.id, &request.execution_id, self.signal.clone())
-            .await
-            .map_err(preparation)?;
-        if !draft.postpaid_context_fits()? {
-            return Err(MemoryWorkError::InputTooLarge);
+        .await;
+        match generated {
+            Ok(completed) => completed,
+            Err(error) => (lease, Err(error)),
         }
-        let (reply, receive) = oneshot::channel();
-        self.events
-            .send(Event::Generate {
-                index: self.index,
-                proposal: Proposal {
-                    draft: Box::new(draft),
-                    reply,
-                },
-            })
-            .await
-            .map_err(|_| MemoryWorkError::Infrastructure(Error::GateClosed))?;
-        receive
-            .await
-            .map_err(|_| MemoryWorkError::Infrastructure(Error::GateClosed))?
     }
 }
 type Worker =
@@ -305,6 +518,8 @@ struct WorkerInputs<F> {
     cancel: watch::Receiver<bool>,
     events: mpsc::Sender<Event>,
     aborted: Arc<AtomicBool>,
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    evaluation_retries: bool,
 }
 impl<F: DispatchPermit + Clone + 'static> WorkerInputs<F> {
     fn start(&self, index: usize, job: String) -> Worker {
@@ -316,6 +531,10 @@ impl<F: DispatchPermit + Clone + 'static> WorkerInputs<F> {
             events: self.events.clone(),
             aborted: self.aborted.clone(),
             index,
+            #[cfg(all(windows, any(feature = "app-shell", test)))]
+            evaluation_retries: self.evaluation_retries,
+            #[cfg(all(windows, any(feature = "app-shell", test)))]
+            capacity_retry: None,
         };
         let store = backend.store.clone();
         Box::pin(async move {
@@ -385,6 +604,8 @@ pub(crate) async fn run_with_network<P: MemoryNetwork, F: DispatchPermit + Clone
         cancel,
         events,
         aborted: Arc::new(AtomicBool::new(false)),
+        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        evaluation_retries: network.evaluation_retries(),
     };
     let mut workers = tokio::task::JoinSet::new();
     for (index, job) in jobs.iter().enumerate() {
@@ -410,7 +631,7 @@ pub(crate) async fn run_with_network<P: MemoryNetwork, F: DispatchPermit + Clone
         if let Some(cause) = &stop {
             inputs.aborted.store(true, Ordering::SeqCst);
             for (_, proposal) in std::mem::take(&mut waiting) {
-                let _ = proposal.reply.send(Err(cause.error()));
+                let _ = proposal.reply.send((proposal.lease, Err(cause.error())));
             }
         } else if !waiting.is_empty() && waiting.len() + done.len() == jobs.len() {
             // Rejoin energy-delayed workers at each later finite wave. They
@@ -428,9 +649,14 @@ pub(crate) async fn run_with_network<P: MemoryNetwork, F: DispatchPermit + Clone
             for (index, proposal) in proposals {
                 replies.insert(
                     proposal.draft.generation_id().to_owned(),
-                    (index, proposal.reply),
+                    (index, proposal.lease, proposal.reply),
                 );
-                drafts.push((*proposal.draft, None));
+                drafts.push(PreparedMemoryWaveDraft {
+                    draft: *proposal.draft,
+                    counted: None,
+                    #[cfg(all(windows, any(feature = "app-shell", test)))]
+                    capacity_retry: proposal.capacity_retry,
+                });
             }
             match store
                 .reserve_prepared_memory_wave(drafts, network.clock(), network.utc())
@@ -446,7 +672,7 @@ pub(crate) async fn run_with_network<P: MemoryNetwork, F: DispatchPermit + Clone
                     }
                     let mut failure = None;
                     for attempt in &wave.attempts {
-                        let (_, reply) = replies
+                        let (_, lease, reply) = replies
                             .remove(attempt.reservation.execution_id())
                             .ok_or(Error::InvariantViolation)?;
                         let result = if let Some(cause) = &failure {
@@ -454,21 +680,21 @@ pub(crate) async fn run_with_network<P: MemoryNetwork, F: DispatchPermit + Clone
                                 .resources()
                                 .cancel_unclaimed(attempt.reservation.execution_id())
                                 .await?;
-                            Err(Stop::error(cause))
+                            (lease, Err(Stop::error(cause)))
                         } else {
-                            network.generate(attempt).await
+                            Box::pin(network.generate_for_step(store, attempt, lease)).await
                         };
-                        if let Err(error) = &result {
+                        if let Err(error) = &result.1 {
                             failure = Some(stop_from_error(error));
                         }
                         let _ = reply.send(result);
                     }
-                    for (_, (index, reply)) in replies {
+                    for (_, (index, lease, reply)) in replies {
                         if !delayed.contains(&index) {
                             return Err(Error::InvariantViolation);
                         }
                         let _ =
-                            reply.send(Err(MemoryWorkError::Blocked(MemoryFailure::BudgetWaiting)));
+                            reply.send((lease, Err(MemoryWorkError::Blocked(MemoryFailure::BudgetWaiting))));
                     }
                     if failure.is_some() {
                         stop = failure;
@@ -486,8 +712,8 @@ pub(crate) async fn run_with_network<P: MemoryNetwork, F: DispatchPermit + Clone
                             agent_id,
                         } => Stop::Exceeds(agent_id),
                     };
-                    for (_, (_, reply)) in replies {
-                        let _ = reply.send(Err(cause.error()));
+                    for (_, (_, lease, reply)) in replies {
+                        let _ = reply.send((lease, Err(cause.error())));
                     }
                     stop = Some(cause);
                 }
@@ -523,10 +749,19 @@ pub(crate) async fn run_with_network<P: MemoryNetwork, F: DispatchPermit + Clone
             }
             Next::Event(Event::Generate { index, proposal }) => {
                 if let Some(cause) = &stop {
-                    let _ = proposal.reply.send(Err(cause.error()));
+                    let _ = proposal.reply.send((proposal.lease, Err(cause.error())));
                 } else if waiting.insert(index, proposal).is_some() {
                     return Err(Error::Conflict);
                 }
+            }
+            #[cfg(all(windows, any(feature = "app-shell", test)))]
+            Next::Event(Event::CapacityRetry { previous, reply }) => {
+                let result = if stop.is_some() || !inputs.signal.is_current() {
+                    Err(Error::GateClosed)
+                } else {
+                    Box::pin(network.wait_for_capacity_retry(store, &previous)).await
+                };
+                let _ = reply.send(result);
             }
             Next::Event(Event::Count { draft, reply }) => {
                 if let Some(cause) = &stop {

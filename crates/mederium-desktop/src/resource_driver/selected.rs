@@ -1,7 +1,7 @@
 //! Drive the product's normal assessments and turns on an isolated store.
 use super::*;
 use crate::{
-    local_evaluation::selected::RequestBudget,
+    local_evaluation::selected::{accounting, intake, RequestBudget},
     network_observation::{NativeNetworkSource, OsAddressResolver},
     resource_binding::MemoryTraitConsent,
     resource_gateway::{ResourceGateway, ResourceGatewayFailure},
@@ -203,29 +203,103 @@ impl AssessmentWork<'_> {
         N: crate::network_observation::NetworkSource,
         C: Fn() -> Result<ClockReading, Error>,
     {
-        if let Some(consent) = self.consent {
-            native::execute_memory_traits_with_gateway(
-                self.backend.store,
-                gateway,
-                (self.agent, &consent),
-                clock,
-                admission,
-                flight,
-                cancel,
-            )
-            .await
-        } else {
-            native::execute_stamina_with_gateway(
-                self.backend.store,
-                gateway,
-                self.agent,
-                clock,
-                admission,
-                flight,
-                cancel,
-            )
-            .await
-            .map(|_| ())
+        let store = self.backend.store;
+        let mut root = String::new();
+        let mut previous = String::new();
+        let mut next = None;
+        let mut slots = intake::RETRY_DELAYS.into_iter().enumerate();
+        loop {
+            if !admission.is_current() || !flight.is_current() || *cancel.borrow() {
+                return Err(Error::TurnInterrupted.into());
+            }
+            let draft = match (&self.consent, next) {
+                (Some(_), _) => {
+                    store
+                        .prepare_memory_trait_draft(self.agent, admission.clone())
+                        .await?
+                }
+                (None, None) => {
+                    store
+                        .prepare_initial_stamina_draft(self.agent, admission.clone())
+                        .await?
+                }
+                (None, Some(_)) => {
+                    store
+                        .prepare_stamina_draft(self.agent, admission.clone())
+                        .await?
+                }
+            };
+            gateway.refresh(clock).await?;
+            let utc = clock.observed_reading().ok_or(Error::GateClosed)?.utc_ms;
+            let reserved = if let Some((ordinal, wait_ms, elapsed_ms)) = next {
+                draft
+                    .reserve_evaluation_preparation_retry(
+                        store,
+                        clock,
+                        utc,
+                        &intake::RetryLink {
+                            root: &root,
+                            previous: &previous,
+                            ordinal,
+                            wait_ms,
+                            elapsed_ms,
+                        },
+                    )
+                    .await?
+            } else if let Some(consent) = &self.consent {
+                draft
+                    .reserve_memory_traits(store, clock, utc, consent)
+                    .await?
+            } else {
+                let world = store
+                    .resources()
+                    .world(draft.world_id())
+                    .await?
+                    .ok_or(Error::GateClosed)?;
+                draft.validate_source(store).await?;
+                store
+                    .resources()
+                    .begin_stamina(
+                        draft.postpaid_stamina_preparation(world.revision)?,
+                        clock,
+                        utc,
+                    )
+                    .await?
+            };
+            if next.is_none() {
+                root = reserved.execution_id().to_owned();
+            }
+            let outcome = if self.consent.is_some() {
+                gateway
+                    .execute_memory_traits(&draft, &reserved, &flight, clock, cancel.clone())
+                    .await
+            } else {
+                gateway
+                    .execute_stamina(draft, &reserved, &flight, clock, cancel.clone())
+                    .await
+            };
+            let Err(error) = outcome else {
+                return Ok(());
+            };
+            let confirmed = tokio::time::Instant::now();
+            let Some((index, seconds)) = slots.next() else {
+                return Err(error);
+            };
+            if !matches!(
+                error,
+                ResourceGatewayFailure::Result(_) | ResourceGatewayFailure::Transport(_)
+            ) || !accounting::has_retryable_attempt(store, reserved.execution_id()).await?
+            {
+                return Err(error);
+            }
+            let elapsed_ms = self
+                .backend
+                .budget
+                .wait_before_retry(confirmed, seconds, &cancel)
+                .await?;
+            self.backend.budget.revalidate().await?;
+            previous = reserved.execution_id().to_owned();
+            next = Some(((index + 1) as u8, seconds * 1000, elapsed_ms));
         }
     }
 }

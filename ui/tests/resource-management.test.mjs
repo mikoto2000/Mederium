@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { evaluationStopText } from "../../.test-build/EvaluationRetryLimits.js";
 import { ResourceManagement } from "../../.test-build/ResourceManagement.js";
 const empty = () => ({
   catalog: {
@@ -241,4 +242,10 @@ test("garden renders definitions as named text, including literal angle brackets
   assert.match(html, /世界の定義 — WORLD<\/h4>/);
   assert.match(html, /&lt;b&gt;ただの文字&lt;\/b&gt;/);
   assert.doesNotMatch(html, /(?:WORLD|PLACE|SOUL)\.md/);
+});
+
+test("evaluation retry exhaustion has its own stop message", () => {
+  assert.equal(evaluationStopText("retryExhausted"), "再試行の上限で停止");
+  assert.equal(evaluationStopText("limitOrDeadline"), "使用枠または期限で停止");
+  assert.equal(evaluationStopText("stopped"), undefined);
 });

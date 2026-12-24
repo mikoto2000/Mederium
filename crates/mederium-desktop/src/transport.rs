@@ -635,17 +635,22 @@ impl PinnedTransport {
         permit: &P,
         observer: &H,
     ) -> Result<TransportResponse, TransportError> {
-        self.post_chat_with_start_check(body, cancel, permit, observer, &|| true)
+        self.post_chat_with_start_check(body, cancel, permit, observer, &|| true, async { Ok(()) })
             .await
     }
 
-    pub(crate) async fn post_chat_with_start_check<P: DispatchPermit, H: HeaderObserver>(
+    pub(crate) async fn post_chat_with_start_check<
+        P: DispatchPermit,
+        H: HeaderObserver,
+        G: Send,
+    >(
         self,
         body: &[u8],
         cancel: &mut watch::Receiver<bool>,
         permit: &P,
         observer: &H,
         start_allowed: &(dyn Fn() -> bool + Sync),
+        acquire_start_guard: impl Future<Output = Result<G, TransportFailure>> + Send,
     ) -> Result<TransportResponse, TransportError> {
         crate::profile::measure(
             crate::profile::Operation::LlmRequest,
@@ -659,7 +664,14 @@ impl PinnedTransport {
                 let dispatch = async {
                     dispatch_permit::guard(
                         permit,
-                        self.send_inner(body, &trace, observer, &mut wait, start_allowed),
+                        self.send_inner(
+                            body,
+                            &trace,
+                            observer,
+                            &mut wait,
+                            start_allowed,
+                            acquire_start_guard,
+                        ),
                     )
                     .await
                     .map_err(|_| TransportFailure::DispatchInvalidated)?
@@ -698,13 +710,15 @@ impl PinnedTransport {
         )
         .await
     }
-    async fn start_wire<T>(
+    async fn start_wire<T, G: Send>(
         &self,
         trace: &DispatchTrace,
         wait: &mut GenerationWait,
         start_allowed: &(dyn Fn() -> bool + Sync),
+        acquire_start_guard: impl Future<Output = Result<G, TransportFailure>> + Send,
         future: impl Future<Output = Result<T, TransportFailure>>,
     ) -> Result<T, TransportFailure> {
+        let mut start_guard = Some(acquire_start_guard.await?);
         let mut wire = std::pin::pin!(future);
         let mut started = false;
         std::future::poll_fn(|cx| {
@@ -733,18 +747,21 @@ impl PinnedTransport {
             }
             trace.may_have_sent.store(true, Ordering::Release);
             started = true;
-            wire.as_mut().poll(cx)
+            let next = wire.as_mut().poll(cx);
+            drop(start_guard.take());
+            next
         })
         .await
     }
 
-    async fn send_inner<H: HeaderObserver>(
+    async fn send_inner<H: HeaderObserver, G: Send>(
         &self,
         body: &[u8],
         trace: &DispatchTrace,
         observer: &H,
         wait: &mut GenerationWait,
         start_allowed: &(dyn Fn() -> bool + Sync),
+        acquire_start_guard: impl Future<Output = Result<G, TransportFailure>> + Send,
     ) -> Result<TransportResponse, TransportFailure> {
         #[cfg(all(test, feature = "experiment-dev", windows))]
         crate::experiment::ir06::hit("transport-entry");
@@ -797,7 +814,7 @@ impl PinnedTransport {
             // Replace only raw I/O, after the same route and credential
             // authorization. Native claims, header persistence and parsing stay.
             let (status, bytes) = self
-                .start_wire(trace, wait, start_allowed, async {
+                .start_wire(trace, wait, start_allowed, acquire_start_guard, async {
                     #[cfg(all(test, feature = "experiment-dev", windows))]
                     crate::experiment::ir06::hit("fake-send");
                     wire.respond(self.model_endpoint, body)
@@ -829,7 +846,7 @@ impl PinnedTransport {
         let mut response = crate::profile::measure(
             crate::profile::Operation::HttpHeaders,
             crate::profile::Ids::default(),
-            self.start_wire(trace, wait, start_allowed, async {
+            self.start_wire(trace, wait, start_allowed, acquire_start_guard, async {
                 request.send().await.map_err(classify_send_failure)
             }),
         )

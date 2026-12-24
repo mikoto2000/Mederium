@@ -7,7 +7,10 @@ use crate::{
     route_policy::{PlaintextConsent, RouteSnapshot},
     transport::{ModelEndpoint, RawWire, TransportFailure},
 };
-use std::{path::PathBuf, sync::atomic::AtomicBool};
+use std::{
+    path::PathBuf,
+    sync::atomic::{AtomicBool, AtomicU8},
+};
 
 const URL: &str = "http://192.168.55.44:18743/v1";
 
@@ -125,7 +128,11 @@ async fn fixture_for(
 pub(crate) struct Wire {
     pub(crate) seen: Mutex<Vec<Value>>,
     pub(crate) unknown: AtomicBool,
-    invalid_decision_once: AtomicBool,
+    invalid_stamina: AtomicU8,
+    invalid_traits: AtomicU8,
+    invalid_decisions: AtomicU8,
+    pub(crate) invalid_utterances: AtomicU8,
+    omit_usage: AtomicBool,
     overrun: AtomicBool,
     endpoints: Mutex<Vec<ModelEndpoint>>,
     pause: Option<SendPause>,
@@ -134,14 +141,27 @@ pub(crate) struct Wire {
 
 #[derive(Default)]
 struct SendPause {
+    used: AtomicBool,
     entered: tokio::sync::Notify,
     release: tokio::sync::Notify,
+}
+
+fn fail_next(remaining: &AtomicU8) -> bool {
+    remaining
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |left| {
+            left.checked_sub(1)
+        })
+        .is_ok()
 }
 
 impl RawWire for Wire {
     fn before_send(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
         Box::pin(async {
-            if let Some(pause) = &self.pause {
+            if let Some(pause) = self
+                .pause
+                .as_ref()
+                .filter(|pause| !pause.used.swap(true, Ordering::AcqRel))
+            {
                 pause.entered.notify_one();
                 pause.release.notified().await;
             }
@@ -171,12 +191,24 @@ impl RawWire for Wire {
             return Err(TransportFailure::Connect);
         }
         let text = if prompt == crate::memory_trait_contract::SYSTEM {
-            r#"{"shortTermMemory":{"level":1,"basis":"supported"},"longTermMemory":{"level":1,"basis":"supported"}}"#
+            if fail_next(&self.invalid_traits) {
+                "{}"
+            } else {
+                r#"{"shortTermMemory":{"level":1,"basis":"supported"},"longTermMemory":{"level":1,"basis":"supported"}}"#
+            }
         } else if input["name"].is_null() {
-            r#"{"staminaLevel":3,"reason":"合成応答"}"#
+            if fail_next(&self.invalid_stamina) {
+                "{}"
+            } else {
+                r#"{"staminaLevel":3,"reason":"合成応答"}"#
+            }
         } else if input["ownDecision"].is_object() {
-            "合成発話"
-        } else if self.invalid_decision_once.swap(false, Ordering::AcqRel) {
+            if fail_next(&self.invalid_utterances) {
+                ""
+            } else {
+                "合成発話"
+            }
+        } else if fail_next(&self.invalid_decisions) {
             "{}"
         } else if !input["experiences"].to_string().contains("合成発話") {
             r#"{"wantsToSpeak":true,"speakingDesire":90,"reason":"庭にいる","currentActivity":"花を見る","activityKind":"NORMAL"}"#
@@ -188,7 +220,7 @@ impl RawWire for Wire {
         } else {
             9
         };
-        let response = if endpoint == ModelEndpoint::Responses {
+        let mut response = if endpoint == ModelEndpoint::Responses {
             json!({
                 "status":"completed","output":[{"type":"message","role":"assistant","status":"completed",
                     "content":[{"type":"output_text","text":text}]}],
@@ -200,6 +232,9 @@ impl RawWire for Wire {
                 "usage":{"prompt_tokens":input_tokens,"completion_tokens":3,"total_tokens":input_tokens + 3}
             })
         };
+        if self.omit_usage.load(Ordering::Acquire) {
+            response.as_object_mut().unwrap().remove("usage");
+        }
         Ok((200, serde_json::to_vec(&response).unwrap()))
     }
 }
@@ -276,6 +311,25 @@ async fn selected_fresh_reconfirms_and_projects_two_distinct_trials() {
     assert_eq!(first_run.state, "completed", "{first}");
     assert_eq!(first["result"]["turns"][0]["outcome"], "spoken");
     assert_eq!(first["result"]["turns"][1]["outcome"], "silent");
+    let record = TrialStorage::read_document(
+        Path::new(&first_run.directory),
+        "initial-deadline.json",
+        4096,
+    )
+    .unwrap();
+    assert_eq!(record["scopeId"], first_run.trial_id);
+    let started = TrialStorage::read_document(
+        Path::new(&first_run.directory),
+        "selected-started.json",
+        128 * 1024,
+    )
+    .unwrap();
+    assert_eq!(record["startedSha256"], value_digest(&started).unwrap());
+    let timing = &record["window"];
+    assert_eq!(
+        timing["deadlineAtUtcMs"].as_i64().unwrap() - timing["startedAtUtcMs"].as_i64().unwrap(),
+        started["plan"]["deadlineSeconds"].as_i64().unwrap() * 1000,
+    );
     let first_wire = std::mem::take(&mut *wire.seen.lock().unwrap());
 
     let catalog = source.catalog().await.unwrap();
@@ -447,11 +501,11 @@ async fn selected_unknown_keeps_claim_without_retry() {
 }
 
 #[tokio::test]
-async fn selected_fresh_does_not_retry_a_generic_invalid_decision() {
+async fn selected_retries_the_failed_decision_using_the_same_material() {
     let scratch = Scratch::new();
     let (source, selection) = fixture().await;
     let wire = Arc::new(Wire::default());
-    wire.invalid_decision_once.store(true, Ordering::Release);
+    wire.invalid_decisions.store(1, Ordering::Release);
     let mut service = LocalEvaluation::in_product_data(&scratch.0);
     service.selected.wire = Some(wire.clone());
     let preview = service.preview_selected(&source, &selection).await.unwrap();
@@ -460,18 +514,73 @@ async fn selected_fresh_does_not_retry_a_generic_invalid_decision() {
         .await
         .unwrap();
     let run = terminal_run(&service).await;
-    assert_ne!(run.state, "completed");
+    assert_eq!(run.state, "completed");
     let result = payload(&run);
-    assert_eq!(result["result"]["completion"]["normal"], 0, "{result}");
+    assert_eq!(result["result"]["completion"]["normal"], 2, "{result}");
     assert_eq!(result["result"]["usage"]["unknown"], 0, "{result}");
     let seen = wire.seen.lock().unwrap();
+    assert_eq!(seen[2], seen[3]);
     assert_eq!(
         seen.iter()
             .filter(|input| input["name"].is_string())
             .count(),
-        1,
+        4,
         "{seen:?}"
     );
+}
+
+#[tokio::test]
+async fn selected_turn_retry_restores_the_same_utterance_or_exhausts_three_slots() {
+    for failures in [2, 3, 4] {
+        let scratch = Scratch::new();
+        let (source, mut selection) = fixture().await;
+        selection.max_turns = 1;
+        let wire = Arc::new(Wire::default());
+        wire.invalid_utterances.store(failures, Ordering::Release);
+        let mut service = LocalEvaluation::in_product_data(&scratch.0);
+        service.selected.wire = Some(wire.clone());
+        service.selected.fixture_ports = true;
+        let preview = service.preview_selected(&source, &selection).await.unwrap();
+        service
+            .start_selected(source, selection, &preview.confirmation, true)
+            .await
+            .unwrap();
+        let view = terminal_run(&service).await;
+        let result = payload(&view);
+        let accepted = failures < 4;
+        assert_eq!(view.state, if accepted { "completed" } else { "anomaly" });
+        assert_eq!(result["result"]["completion"]["normal"], u8::from(accepted));
+        let db = sqlx::SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(Path::new(&view.directory).join("generation-2/mederium.db"))
+                .read_only(true),
+        )
+        .await
+        .unwrap();
+        let attempts = sqlx::query_as::<_, (String, String, String, i64)>(
+            "SELECT execution_id,root_execution_id,previous_execution_id,wait_ms
+             FROM selected_evaluation_retries ORDER BY ordinal",
+        )
+        .fetch_all(&db)
+        .await;
+        db.close().await;
+        let attempts = attempts.unwrap();
+        assert_eq!(attempts.len(), usize::from(failures.min(3)));
+        let mut previous = &attempts[0].1;
+        let root = previous;
+        for ((id, recorded_root, prior, wait), planned) in
+            attempts.iter().zip([10000, 30000, 60000])
+        {
+            assert_eq!(recorded_root, root);
+            assert_eq!(prior, previous);
+            assert_eq!(*wait, planned);
+            assert_ne!(id, root);
+            previous = id;
+        }
+        let seen = wire.seen.lock().unwrap();
+        assert!(seen[3..].iter().all(|request| request == &seen[3]));
+        assert_eq!(seen.len(), 4 + attempts.len());
+    }
 }
 
 #[tokio::test]
@@ -559,8 +668,11 @@ async fn selected_preview_binds_a_finite_deadline_for_a_hundred_turns() {
     let generation_timeout = preview.plan["model"]["generationTimeoutSeconds"]
         .as_u64()
         .unwrap();
-    assert_eq!(seconds, 100 * 180 + 408 * generation_timeout + 120);
-    assert_eq!(preview.plan["requestLimit"], 408);
+    assert_eq!(
+        seconds,
+        100 * 180 + 1632 * generation_timeout + 100 * 408 + 120
+    );
+    assert_eq!(preview.plan["requestLimit"], 1632);
     let mut world = source.catalog().await.unwrap().world.unwrap();
     world.interval_seconds = 90;
     source.save_world(world).await.unwrap();
@@ -672,7 +784,31 @@ async fn selected_stop_at_the_wire_boundary_distinguishes_unsent_from_unknown() 
             [if started { "Unknown" } else { "NotDispatched" }],
             "{event}"
         );
+        let intake = sqlx::query_as::<_, (String, String)>(
+            "SELECT i.purpose, e.purpose FROM selected_evaluation_intake i
+             JOIN resource_executions e ON e.id=i.execution_id",
+        )
+        .fetch_all(&trial)
+        .await;
+        let window = sqlx::query_as::<_, (String, i64)>(
+            "SELECT trial_id,deadline_at_utc_ms FROM selected_evaluation_initial_window",
+        )
+        .fetch_one(&trial)
+        .await;
         trial.close().await;
+        assert_eq!(
+            window.unwrap(),
+            (
+                run.trial_id.clone(),
+                result["window"]["deadlineAtUtcMs"].as_i64().unwrap()
+            )
+        );
+        assert_eq!(
+            intake.unwrap(),
+            [("Stamina".into(), "Stamina".into())],
+            "{event}"
+        );
+        assert_eq!(result["result"]["usage"]["requests"], 1, "{event}");
 
         if matches!(event, "close" | "suspend") {
             assert!(matches!(
@@ -683,4 +819,370 @@ async fn selected_stop_at_the_wire_boundary_distinguishes_unsent_from_unknown() 
             ));
         }
     }
+}
+
+#[tokio::test]
+async fn selected_trial_stops_before_another_send_if_usage_was_only_estimated() {
+    let scratch = Scratch::new();
+    let (source, selection) = fixture().await;
+    let wire = Arc::new(Wire::default());
+    wire.omit_usage.store(true, Ordering::Release);
+    let mut service = LocalEvaluation::in_product_data(&scratch.0);
+    service.selected.wire = Some(wire.clone());
+    let plan = service.preview_selected(&source, &selection).await.unwrap();
+    service
+        .start_selected(source, selection, &plan.confirmation, true)
+        .await
+        .unwrap();
+    let view = terminal_run(&service).await;
+    assert_eq!(view.state, "interrupted");
+    assert_eq!(wire.seen.lock().unwrap().len(), 1);
+    assert_eq!(view.turns.len(), 0);
+    let result = payload(&view);
+    assert_eq!(result["result"]["usage"]["unknown"], 1);
+    assert_eq!(result["result"]["usage"]["knownTokens"], 0);
+}
+
+#[tokio::test]
+async fn selected_retries_both_preparation_stages_without_replaying_a_completed_stage() {
+    let scratch = Scratch::new();
+    let (source, mut selection) = fixture().await;
+    selection.max_turns = 1;
+    let wire = Arc::new(Wire::default());
+    wire.invalid_stamina.store(3, Ordering::Release);
+    wire.invalid_traits.store(3, Ordering::Release);
+    let mut service = LocalEvaluation::in_product_data(&scratch.0);
+    service.selected.wire = Some(wire.clone());
+    service.selected.fixture_ports = true;
+    let preview = service.preview_selected(&source, &selection).await.unwrap();
+    service
+        .start_selected(source, selection, &preview.confirmation, true)
+        .await
+        .unwrap();
+    let view = terminal_run(&service).await;
+    assert_eq!(view.state, "completed");
+    assert_eq!(view.turns.len(), 1);
+    let result = payload(&view);
+    assert_eq!(result["result"]["usage"]["requests"], 10);
+    let db = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(Path::new(&view.directory).join("generation-2/mederium.db"))
+            .read_only(true),
+    )
+    .await
+    .unwrap();
+    let facts = sqlx::query_as::<_, (i64, i64, i64, i64)>(
+        "SELECT (SELECT count(*) FROM stamina_attempts),
+                (SELECT count(*) FROM resident_assessments),
+                (SELECT count(*) FROM resource_executions WHERE purpose='MemoryTraits'),
+                (SELECT count(*) FROM resident_memory_traits WHERE origin='Assessed')",
+    )
+    .fetch_one(&db)
+    .await;
+    db.close().await;
+    assert_eq!(facts.unwrap(), (4, 1, 4, 1));
+    let seen = wire.seen.lock().unwrap();
+    assert_eq!(seen.len(), 10);
+    assert_eq!(seen[..8], vec![json!({"soul": "own SOUL"}); 8]);
+}
+
+struct TimeoutBeforeSendWire {
+    wire: Wire,
+    remaining: AtomicU8,
+    entered: tokio::sync::Notify,
+}
+impl TimeoutBeforeSendWire {
+    fn new(attempts: u8) -> Self {
+        Self {
+            wire: Wire::default(),
+            remaining: AtomicU8::new(attempts),
+            entered: tokio::sync::Notify::new(),
+        }
+    }
+}
+impl RawWire for TimeoutBeforeSendWire {
+    fn before_send(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
+        Box::pin(async {
+            if fail_next(&self.remaining) {
+                self.entered.notify_one();
+                std::future::pending::<()>().await;
+            }
+        })
+    }
+    fn respond(
+        &self,
+        endpoint: ModelEndpoint,
+        body: &[u8],
+    ) -> Result<(u16, Vec<u8>), TransportFailure> {
+        self.wire.respond(endpoint, body)
+    }
+}
+
+#[tokio::test]
+async fn selected_retries_only_after_the_wire_proves_it_did_not_start() {
+    let scratch = Scratch::new();
+    let (source, mut selection) = fixture().await;
+    selection.max_turns = 1;
+    let wire = Arc::new(TimeoutBeforeSendWire::new(1));
+    let mut service = LocalEvaluation::in_product_data(&scratch.0);
+    service.selected.wire = Some(wire.clone());
+    service.selected.fixture_ports = true;
+    let preview = service.preview_selected(&source, &selection).await.unwrap();
+    let seconds = preview.plan["model"]["generationTimeoutSeconds"]
+        .as_u64()
+        .unwrap();
+    service
+        .start_selected(source, selection, &preview.confirmation, true)
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), wire.entered.notified())
+        .await
+        .unwrap();
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(seconds + 1)).await;
+    tokio::time::resume();
+
+    let view = terminal_run(&service).await;
+    let result = payload(&view);
+    assert_eq!(view.state, "completed", "{result}");
+    assert_eq!(result["result"]["usage"]["unknown"], 0);
+    assert_eq!(result["result"]["usage"]["requests"], 5);
+    assert_eq!(wire.wire.seen.lock().unwrap().len(), 4);
+    let chain = &result["result"]["retryEvidence"]["chains"][0];
+    assert_eq!(chain["attempts"][0]["terminal"], "retryableUnsent");
+    assert_eq!(chain["attempts"][0]["usage"], "unsent");
+    assert_eq!(chain["attempts"][1]["terminal"], "valid");
+    let output =
+        multi::tests::python(&["-m", "scripts.evaluation.selected_result", &view.directory]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+}
+
+#[tokio::test]
+async fn selected_rechecks_the_origin_after_claim_and_before_the_first_wire_poll() {
+    for setting in ["definition", "connection"] {
+        let scratch = Scratch::new();
+        let (source, mut selection) = fixture().await;
+        selection.max_turns = 1;
+        let wire = Arc::new(Wire {
+            pause: Some(SendPause::default()),
+            ..Wire::default()
+        });
+        let mut service = LocalEvaluation::in_product_data(&scratch.0);
+        service.selected.wire = Some(wire.clone());
+        service.selected.fixture_ports = true;
+        let plan = service.preview_selected(&source, &selection).await.unwrap();
+        service
+            .start_selected(source.clone(), selection, &plan.confirmation, true)
+            .await
+            .unwrap();
+        let pause = wire.pause.as_ref().unwrap();
+        tokio::time::timeout(Duration::from_secs(5), pause.entered.notified())
+            .await
+            .unwrap();
+
+        let catalog = source.catalog().await.unwrap();
+        let updated = if setting == "definition" {
+            let mut world = catalog.world.unwrap();
+            world.markdown.push_str(" synthetic revision");
+            source.save_world(world).await
+        } else {
+            let connection = &catalog.connections[0];
+            let current = plan.plan["model"]["generationTimeoutSeconds"]
+                .as_u64()
+                .unwrap() as u16;
+            source
+                .resources()
+                .set_generation_timeout(&connection.id, connection.revision, current, 180)
+                .await
+        };
+        pause.release.notify_one();
+        let run = terminal_run(&service).await;
+        updated.unwrap();
+        assert!(wire.seen.lock().unwrap().is_empty(), "{setting}");
+        let result = payload(&run);
+        assert_eq!(result["result"]["usage"]["requests"], 1);
+        assert_eq!(result["result"]["usage"]["unknown"], 0);
+        assert_eq!(result["result"]["usage"]["settled"], true);
+        let attempts = &result["result"]["retryEvidence"]["chains"][0]["attempts"];
+        assert_eq!(attempts.as_array().unwrap().len(), 1);
+        assert_eq!(attempts[0]["terminal"], "unsent");
+        assert!(run.turns.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn selected_reports_verified_unsent_retry_exhaustion() {
+    let scratch = Scratch::new();
+    let (source, mut selection) = fixture().await;
+    selection.max_turns = 1;
+    let wire = Arc::new(TimeoutBeforeSendWire::new(4));
+    let mut service = LocalEvaluation::in_product_data(&scratch.0);
+    service.selected.wire = Some(wire.clone());
+    service.selected.fixture_ports = true;
+    let preview = service.preview_selected(&source, &selection).await.unwrap();
+    let seconds = preview.plan["model"]["generationTimeoutSeconds"]
+        .as_u64()
+        .unwrap();
+    service
+        .start_selected(source, selection, &preview.confirmation, true)
+        .await
+        .unwrap();
+    for _ in 0..4 {
+        tokio::time::timeout(Duration::from_secs(8), wire.entered.notified())
+            .await
+            .unwrap();
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(seconds + 1)).await;
+        tokio::time::resume();
+    }
+    let run = terminal_run(&service).await;
+    let report = payload(&run);
+    assert!(matches!(run.state, "interrupted" | "anomaly"));
+    assert_eq!(run.stop_reason, Some("retryExhausted"));
+    assert_eq!(report["result"]["stopReason"], "retryExhausted");
+    assert_eq!(report["result"]["usage"]["requests"], 4);
+    assert_eq!(report["result"]["usage"]["settled"], true);
+    assert_eq!(report["result"]["usage"]["unknown"], 0);
+    assert!(wire.wire.seen.lock().unwrap().is_empty());
+    let attempts = report["result"]["retryEvidence"]["chains"][0]["attempts"]
+        .as_array()
+        .unwrap();
+    assert_eq!(attempts.len(), 4);
+    for (attempt, delay) in attempts.iter().zip([0, 10, 30, 60]) {
+        assert_eq!(attempt["terminal"], "retryableUnsent");
+        assert_eq!(attempt["waitSeconds"], delay);
+    }
+    let output =
+        multi::tests::python(&["-m", "scripts.evaluation.selected_result", &run.directory]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[tokio::test]
+async fn selected_finalizes_only_successful_chains_and_keeps_usage_separate() {
+    let store = Generation2Store::memory().await.unwrap();
+    intake::install(&store).await.unwrap();
+    let pool = &store.resources().pool;
+    let mut setup = pool.begin().await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO world_token_settings
+           (world_id,revision,mode,capacity,cycle,timezone,alert_enabled,alert_threshold,current_period)
+         VALUES ('fixture-world',1,'Capped',65536,'Manual','UTC',0,20,'period');
+         INSERT INTO world_token_periods
+           (id,world_id,starts_ms,ends_ms,cycle,timezone,capacity,consumed,held,revision)
+         VALUES ('period','fixture-world',0,NULL,'Manual','UTC',65536,0,0,1);",
+    ).execute(&mut *setup).await.unwrap();
+    setup.commit().await.unwrap();
+    for (id, status, communication, result, tokens) in [
+        ("ok", 200, "Response", "Valid", 11),
+        ("rejected", 429, "Response", "Invalid", 13),
+        ("interrupted", 200, "Interrupted", "Missing", 29),
+        ("settlement-pending", 200, "Response", "Valid", 7),
+    ] {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query(
+            "INSERT INTO resource_executions
+             (id,cohort_id,world_id,period_id,scope,purpose,configuration_revision,identity,created_ms)
+             VALUES (?,'fixture','fixture-world','period','World','Summary',1,'{}',1)",
+        ).bind(id).execute(&mut *tx).await.unwrap();
+        sqlx::query("INSERT INTO selected_evaluation_intake VALUES (?,'Summary',1,1)")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO resource_send_intents VALUES (?,1)")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO resource_dispatch_claims(execution_id,claimed_ms) VALUES (?,1)")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO resource_header_facts VALUES (?,?)")
+            .bind(id)
+            .bind(status)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO resource_communication_facts VALUES (?,?)")
+            .bind(id)
+            .bind(communication)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO resource_result_facts VALUES (?,?)")
+            .bind(id)
+            .bind(result)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO resource_usage_facts VALUES (?,'Known',?,json_object('reported',json_object('total',?)))",
+        ).bind(id).bind(tokens).bind(tokens).execute(&mut *tx).await.unwrap();
+        if id == "settlement-pending" {
+            sqlx::query("INSERT INTO resource_required_accounts VALUES (?,'World')")
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        tx.commit().await.unwrap();
+    }
+    let budget = RequestBudget::new(
+        TrialLimits::single(1, 4096).unwrap(),
+        InitialDeadline::now(Duration::from_secs(60)).unwrap(),
+    );
+    let (usage, facts, _) = evidence::report(&store, &budget, 1).await.unwrap();
+    assert_eq!(
+        (
+            usage.requests,
+            usage.known,
+            usage.unknown,
+            usage.unreported,
+            usage.settled
+        ),
+        (4, 31, 2, 0, false)
+    );
+    let chains = facts["chains"].as_array().unwrap();
+    for (chain, terminal, reported, resolved) in [
+        (&chains[0], "valid", Some(11), true),
+        (&chains[1], "rejected", Some(13), true),
+        (&chains[2], "unconfirmed", None, false),
+        (&chains[3], "valid", Some(7), false),
+    ] {
+        let attempt = &chain["attempts"][0];
+        assert_eq!(attempt["terminal"], terminal);
+        assert_eq!(
+            attempt["usage"],
+            if reported.is_some() {
+                "reported"
+            } else {
+                "unknown"
+            }
+        );
+        assert_eq!(attempt["tokens"], json!(reported));
+        assert_eq!(attempt["resolved"], resolved);
+    }
+    assert_eq!(
+        evidence::completion_state("completed", &json!({"chains": &chains[..1]})),
+        "completed"
+    );
+    assert_eq!(
+        evidence::completion_state("completed", &json!({"chains": &chains[..2]})),
+        "anomaly"
+    );
+    assert_eq!(evidence::completion_state("stopped", &facts), "stopped");
+    assert_eq!(
+        evidence::completion_state("interrupted", &facts),
+        "interrupted"
+    );
 }
