@@ -21,8 +21,6 @@ const stateText = {
 const problemText: Record<string, string> = {
   EvaluationPriceEvidenceRequired:
     "この接続には確認可能な費用上限がありません。",
-  EvaluationWorldAccountingRequired:
-    "世界の予算に計上するモデルを選んでください。",
   ApproveRoute: "接続設定で送信経路を確認してください。",
   RegisterCredential: "接続設定で認証を準備してください。",
   CheckResponse: "接続設定で応答確認を済ませてください。",

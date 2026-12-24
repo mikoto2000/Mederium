@@ -289,8 +289,6 @@ impl Frozen {
             Some(preparation)
         } else if !self_managed_route {
             Some("EvaluationPriceEvidenceRequired")
-        } else if !profile.count_towards_world_budget {
-            Some("EvaluationWorldAccountingRequired")
         } else {
             None
         };
