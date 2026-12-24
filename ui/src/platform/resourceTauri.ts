@@ -16,6 +16,9 @@ import type {
   World,
   Place,
   Agent,
+  ResidentRegistration,
+  ResidentRegistrationReview,
+  ResidentRegistrationReceipt,
   Connection,
   Profile,
   SampleDraft,
@@ -294,18 +297,21 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       value.revision,
     );
   }
-  async registerResident(value: Agent, assessWhenReady: boolean) {
+  async reviewResidentRegistration(value: ResidentRegistration) {
     const operationContext = this.context();
-    return this.call<{
-      agentId: string;
-      replayed: boolean;
-      assessmentState: string;
-      preparationRequired: boolean;
-    }>("register_resident", {
-      commandId: this.commandId(),
-      value,
-      assessWhenReady,
-      operationContext,
+    const review = await this.call<
+      Omit<ResidentRegistrationReview, "operationContext">
+    >("review_resident_registration", { ...value, operationContext });
+    return { ...review, operationContext };
+  }
+  registerResident(
+    value: ResidentRegistration,
+    review: ResidentRegistrationReview | null,
+  ) {
+    return this.call<ResidentRegistrationReceipt>("register_resident", {
+      ...value,
+      confirmation: review?.confirmation ?? null,
+      operationContext: review?.operationContext ?? this.context(),
     });
   }
   setMember(agentId: string, present: boolean) {

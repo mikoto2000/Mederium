@@ -39,18 +39,30 @@ async fn stopped_renderer_intents_cannot_start_late_network_work() {
         Some(Error::GateClosed)
     );
     agent.id = uuid::Uuid::new_v4().to_string();
-    let receipt = driver
-        .register_resident_scoped(
-            &uuid::Uuid::new_v4().to_string(),
-            agent,
-            true,
-            true,
-            &context,
-        )
+    assert_eq!(
+        driver
+            .register_resident_scoped(
+                crate::resource_driver::RegistrationRequest {
+                    command_id: uuid::Uuid::new_v4().to_string(),
+                    value: agent.clone(),
+                    assess_when_ready: true,
+                    assess_memory_traits: false,
+                    confirmation: None,
+                    operation_context: context,
+                },
+                true,
+            )
+            .await
+            .err(),
+        Some(Error::GateClosed)
+    );
+    assert!(driver
+        .store
+        .resources()
+        .resource_resident(&agent.id)
         .await
-        .unwrap();
-    assert_eq!(receipt.assessment_state, "Pending");
-    assert!(receipt.preparation_required);
+        .unwrap()
+        .is_none());
     let metadata: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_metadata_claims")
         .fetch_one(&driver.store.resources().pool)
         .await

@@ -65,6 +65,7 @@ pub struct NativeResourceDraft {
     identity: RequestIdentity,
     signal: SignalPermit,
     kind: DraftOwner,
+    registration_budget_revision: Option<i64>,
     recovery: Option<crate::memory::resource_recovery::RecoveryDraftBinding>,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -255,14 +256,7 @@ async fn source_in(
 ) -> Result<Source, Error> {
     let normal = purpose != SourcePurpose::Stamina;
     AgentId::parse(agent)?;
-    let mode: (String, i64) =
-        sqlx::query_as("SELECT mode,revision FROM inference_mode WHERE singleton=1")
-            .fetch_one(&mut **tx)
-            .await
-            .map_err(storage)?;
-    if mode.0 != "Native" {
-        return Err(Error::SendingDisabled);
-    }
+    let mode = inference_mode_in(tx).await?;
     if purpose == SourcePurpose::Normal {
         let running: bool =
             sqlx::query_scalar("SELECT lifecycle='Running' FROM checkpoint WHERE singleton=1")
@@ -281,7 +275,6 @@ async fn source_in(
     let row=sqlx::query("SELECT a.data,r.revision,r.state,r.active_execution,r.world_id FROM agents a JOIN resource_residents r ON r.agent_id=a.id WHERE a.id=? AND r.world_id=a.world_id").bind(agent).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
     let agent: AgentDto =
         serde_json::from_str(&row.get::<String, _>("data")).map_err(|_| Error::Storage)?;
-    let soul_hash = format!("{:x}", Sha256::digest(agent.markdown.as_bytes()));
     let state: String = row.get("state");
     if if purpose == SourcePurpose::MemoryTraits {
         state == "Evaluating"
@@ -294,6 +287,39 @@ async fn source_in(
     } {
         return Err(Error::GateClosed);
     }
+    let mut source = model_source_in(tx, agent, purpose, mode).await?;
+    let activity:Option<(String,String)>=sqlx::query_as("SELECT c.text,k.kind FROM current_activities c JOIN current_activity_kinds k USING(agent_id) WHERE c.agent_id=?").bind(&source.agent.id).fetch_optional(&mut **tx).await.map_err(storage)?;
+    source.activity = activity
+        .map(|(text, kind)| {
+            mederium_domain::resources::activity::Activity::new(
+                text,
+                mederium_domain::resources::activity::ActivityKind::parse(&kind)?,
+            )
+        })
+        .transpose()?;
+    source.resident_revision = row.get("revision");
+    Ok(source)
+}
+
+async fn inference_mode_in(tx: &mut Transaction<'_, Sqlite>) -> Result<(String, i64), Error> {
+    let mode: (String, i64) =
+        sqlx::query_as("SELECT mode,revision FROM inference_mode WHERE singleton=1")
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(storage)?;
+    if mode.0 != "Native" {
+        return Err(Error::SendingDisabled);
+    }
+    Ok(mode)
+}
+
+async fn model_source_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: AgentDto,
+    purpose: SourcePurpose,
+    mode: (String, i64),
+) -> Result<Source, Error> {
+    let soul_hash = format!("{:x}", Sha256::digest(agent.markdown.as_bytes()));
     let profile = agent
         .model_profile_id
         .as_deref()
@@ -318,19 +344,10 @@ async fn source_in(
     } = model_route_in(tx, connection).await?;
     let source: Value = json!({"agentId":agent.id,"worldId":agent.world_id,"agentRevision":agent.revision,"soulSha256":soul_hash,"profile":model.profile(),"contractRevision":model.contract().revision(),"modelName":model.model_name(),"connection":connection,"connectionGuardRevision":connection_guard_revision,"route":{"base":route.base_url(),"addresses":route.addresses(),"network":route.network_identity(),"interface":route.interface(),"revision":route_revision},"credential":credential,"mode":mode});
     let fingerprint = digest(&source)?;
-    let activity:Option<(String,String)>=sqlx::query_as("SELECT c.text,k.kind FROM current_activities c JOIN current_activity_kinds k USING(agent_id) WHERE c.agent_id=?").bind(&agent.id).fetch_optional(&mut **tx).await.map_err(storage)?;
-    let activity = activity
-        .map(|(text, kind)| {
-            mederium_domain::resources::activity::Activity::new(
-                text,
-                mederium_domain::resources::activity::ActivityKind::parse(&kind)?,
-            )
-        })
-        .transpose()?;
     Ok(Source {
         agent,
-        resident_revision: row.get("revision"),
-        activity,
+        resident_revision: 0,
+        activity: None,
         model,
         route,
         route_revision,
@@ -338,6 +355,35 @@ async fn source_in(
         fingerprint,
     })
 }
+
+pub(crate) struct RegistrationTarget {
+    pub fingerprint: String,
+    pub budget_revision: i64,
+}
+
+impl RegistrationTarget {
+    pub(crate) async fn load(
+        tx: &mut Transaction<'_, Sqlite>,
+        agent: AgentDto,
+    ) -> Result<Self, Error> {
+        let mode = inference_mode_in(tx).await?;
+        let source = model_source_in(tx, agent, SourcePurpose::Stamina, mode).await?;
+        let budget_revision = sqlx::query_scalar(
+            "SELECT s.revision FROM world_token_settings s JOIN worlds w ON w.id=s.world_id
+             WHERE w.singleton=1 AND w.id=?",
+        )
+        .bind(&source.agent.world_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(storage)?
+        .ok_or(Error::GateClosed)?;
+        Ok(Self {
+            fingerprint: source.fingerprint,
+            budget_revision,
+        })
+    }
+}
+
 impl NativeResourceDraft {
     pub(crate) fn parse_decision(
         &self,
@@ -401,6 +447,22 @@ impl NativeResourceDraft {
     ) -> Result<(), Error> {
         if self.owner != store.resources().owner_instance() || !self.signal.is_current() {
             return Err(Error::GateClosed);
+        }
+        if let Some(revision) = self.registration_budget_revision {
+            let valid: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM world_token_settings s JOIN worlds w ON w.id=s.world_id
+                 WHERE w.singleton=1 AND w.id=? AND s.revision=?)
+                 AND (?=0 OR EXISTS(SELECT 1 FROM checkpoint WHERE singleton=1 AND lifecycle='Stopped'))",
+            )
+            .bind(self.world_id())
+            .bind(revision)
+            .bind(matches!(self.kind, DraftOwner::MemoryTraits { .. }))
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(storage)?;
+            if !valid {
+                return Err(Error::StaleBudgetSnapshot);
+            }
         }
         if let Some(recovery) = &self.recovery {
             recovery.validate_source_in(tx).await?;
@@ -600,6 +662,7 @@ impl NativeResourceDraft {
             identity,
             signal,
             kind: DraftOwner::MemoryCount(binding),
+            registration_budget_revision: None,
             recovery,
         })
     }
@@ -673,6 +736,7 @@ impl NativeResourceDraft {
             identity,
             signal,
             kind: DraftOwner::Memory(binding),
+            registration_budget_revision: None,
             recovery,
         })
     }
@@ -750,6 +814,7 @@ impl NativeResourceDraft {
             payload,
             identity,
             signal,
+            registration_budget_revision: None,
             recovery: None,
             kind: DraftOwner::Turn {
                 id: turn.into(),
@@ -1039,6 +1104,7 @@ impl Generation2Store {
             identity,
             signal,
             kind,
+            registration_budget_revision: None,
             recovery: None,
         })
     }
@@ -1102,6 +1168,44 @@ pub(crate) async fn memory_trait_confirmation_for_player_in(
 }
 
 impl NativeResourceDraft {
+    pub(crate) fn bind_registration(mut self, target: &RegistrationTarget) -> Result<Self, Error> {
+        if self.source.fingerprint != target.fingerprint {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        self.registration_budget_revision = Some(target.budget_revision);
+        Ok(self)
+    }
+
+    pub(crate) async fn initial_memory_trait_consent(
+        &self,
+        store: &Generation2Store,
+    ) -> Result<MemoryTraitConsent, Error> {
+        if !matches!(self.kind, DraftOwner::MemoryTraits { revision: 0 })
+            || self.registration_budget_revision.is_none()
+        {
+            return Err(Error::GateClosed);
+        }
+        let mut tx = store.resources().pool.begin().await.map_err(storage)?;
+        self.validate_source_in(store, &mut tx).await?;
+        let attempted: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM resource_executions WHERE agent_id=? AND purpose='MemoryTraits')",
+        )
+        .bind(self.agent_id())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if attempted {
+            return Err(Error::GateClosed);
+        }
+        let assessment_revision =
+            memory_trait_confirmation_in(&mut tx, self.owner, &self.source, 0, None).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(MemoryTraitConsent {
+            assessment_revision,
+            prior_unknown_execution_id: None,
+        })
+    }
+
     pub async fn reserve_memory_traits(
         &self,
         store: &Generation2Store,

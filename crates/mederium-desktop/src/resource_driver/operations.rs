@@ -10,7 +10,7 @@ pub(super) mod model_list;
 mod registration;
 mod routes;
 mod settings;
-pub use registration::RegistrationReceipt;
+pub use registration::{RegistrationReceipt, RegistrationRequest, RegistrationReview};
 fn require_stopped<D>(state: &DriverState<D>) -> Result<(), Error> {
     if state.run.active()
         || state.run.run_intent()
@@ -379,7 +379,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             session,
             admission,
             inference_enabled,
-            lease,
+            &lease,
         )
         .await
     }
@@ -504,7 +504,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             session,
             admission,
             inference_enabled,
-            lease,
+            &lease,
         )
         .await
     }
@@ -546,7 +546,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             session,
             admission,
             inference_enabled,
-            lease,
+            &lease,
         )
         .await
     }
@@ -581,7 +581,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             session,
             admission,
             inference_enabled,
-            lease,
+            &lease,
         )
         .await
     }
@@ -595,7 +595,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         inference_enabled: bool,
     ) -> Result<B::Output, ResourceGatewayFailure> {
         let lease = self.lease()?;
-        self.run_stopped_leased(backend, session, admission, inference_enabled, lease)
+        self.run_stopped_leased(backend, session, admission, inference_enabled, &lease)
             .await
     }
     async fn run_stopped_leased<B: ResourceStoppedBackend>(
@@ -604,7 +604,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         session: ResourceNetworkSession,
         admission: SignalPermit,
         inference_enabled: bool,
-        lease: Lease<'_>,
+        lease: &Lease<'_>,
     ) -> Result<B::Output, ResourceGatewayFailure> {
         if !inference_enabled
             || !admission.is_current()

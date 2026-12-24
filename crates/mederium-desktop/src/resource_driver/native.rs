@@ -313,6 +313,27 @@ where
     let draft = store
         .prepare_initial_stamina_draft(agent, admission)
         .await?;
+    execute_stamina_draft(store, gateway, draft, clock, flight, cancel).await?;
+    store
+        .resources()
+        .resource_resident(agent)
+        .await?
+        .ok_or(Error::InvariantViolation.into())
+}
+
+async fn execute_stamina_draft<R, N, F>(
+    store: &Generation2Store,
+    gateway: &ResourceGateway<'_, R, N, F>,
+    draft: crate::resource_binding::NativeResourceDraft,
+    clock: &mut ResourceClockSession,
+    flight: ResourceFlight,
+    cancel: watch::Receiver<bool>,
+) -> Result<(), crate::resource_gateway::ResourceGatewayFailure>
+where
+    R: crate::network_observation::AddressResolver,
+    N: crate::network_observation::NetworkSource,
+    F: Fn() -> Result<ClockReading, Error>,
+{
     gateway.refresh(clock).await?;
     let world = store
         .resources()
@@ -320,6 +341,7 @@ where
         .await?
         .ok_or(Error::GateClosed)?;
     let utc = clock.observed_reading().ok_or(Error::GateClosed)?.utc_ms;
+    draft.validate_source(store).await?;
     let preparation = draft.postpaid_stamina_preparation(world.revision)?;
     let reserved = store
         .resources()
@@ -327,12 +349,7 @@ where
         .await?;
     gateway
         .execute_stamina(draft, &reserved, &flight, clock, cancel)
-        .await?;
-    store
-        .resources()
-        .resource_resident(agent)
-        .await?
-        .ok_or(Error::InvariantViolation.into())
+        .await
 }
 
 pub(super) struct MemoryTraitWork<'a, C> {
@@ -386,14 +403,74 @@ where
     F: Fn() -> Result<ClockReading, Error>,
 {
     let draft = store.prepare_memory_trait_draft(agent, admission).await?;
+    execute_memory_trait_draft(store, gateway, &draft, consent, clock, flight, cancel).await
+}
+
+async fn execute_memory_trait_draft<R, N, F>(
+    store: &Generation2Store,
+    gateway: &ResourceGateway<'_, R, N, F>,
+    draft: &crate::resource_binding::NativeResourceDraft,
+    consent: &crate::resource_binding::MemoryTraitConsent,
+    clock: &mut ResourceClockSession,
+    flight: ResourceFlight,
+    cancel: watch::Receiver<bool>,
+) -> Result<(), crate::resource_gateway::ResourceGatewayFailure>
+where
+    R: crate::network_observation::AddressResolver,
+    N: crate::network_observation::NetworkSource,
+    F: Fn() -> Result<ClockReading, Error>,
+{
     gateway.refresh(clock).await?;
     let utc = clock.observed_reading().ok_or(Error::GateClosed)?.utc_ms;
     let reserved = draft
         .reserve_memory_traits(store, clock, utc, consent)
         .await?;
     gateway
-        .execute_memory_traits(&draft, &reserved, &flight, clock, cancel)
+        .execute_memory_traits(draft, &reserved, &flight, clock, cancel)
         .await
+}
+
+pub(super) struct RegistrationEvaluationWork<'a, C> {
+    pub draft: crate::resource_binding::NativeResourceDraft,
+    pub memory_consent: Option<crate::resource_binding::MemoryTraitConsent>,
+    pub time: &'a C,
+}
+
+impl<C: Clock + Send + Sync> ResourceStoppedBackend for RegistrationEvaluationWork<'_, C> {
+    type Output = ();
+
+    async fn execute(
+        self,
+        store: &Arc<Generation2Store>,
+        clock: &mut ResourceClockSession,
+        _: SignalPermit,
+        flight: ResourceFlight,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<(), crate::resource_gateway::ResourceGatewayFailure> {
+        let time = || now(self.time);
+        let gateway = ResourceGateway::new_product(
+            store,
+            &OsAddressResolver,
+            &NativeNetworkSource,
+            &time,
+            limits(),
+        );
+        match self.memory_consent {
+            Some(consent) => {
+                execute_memory_trait_draft(
+                    store,
+                    &gateway,
+                    &self.draft,
+                    &consent,
+                    clock,
+                    flight,
+                    cancel,
+                )
+                .await
+            }
+            None => execute_stamina_draft(store, &gateway, self.draft, clock, flight, cancel).await,
+        }
+    }
 }
 
 pub(super) struct StaminaRetryWork<'a, C> {

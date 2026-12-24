@@ -576,6 +576,26 @@ export type ComparisonEvaluationRun = {
   }[];
 };
 
+export interface ResidentRegistration {
+  commandId: string;
+  value: Agent;
+  assessWhenReady: boolean;
+  assessMemoryTraits: boolean;
+}
+export interface ResidentRegistrationReview {
+  confirmation: string | null;
+  recipient: { connection: string; url: string; model: string } | null;
+  operationContext: Snapshot["operationContext"];
+}
+export type RegistrationEvaluation =
+  "NotSelected" | "NotSent" | "CheckResult" | "ReviewAccounting";
+export interface ResidentRegistrationReceipt {
+  agentId: string;
+  replayed: boolean;
+  stamina: RegistrationEvaluation;
+  memoryTraits: RegistrationEvaluation;
+}
+
 export type PublishedEvent = {
   sequence: number;
   sequenceKey: string;
@@ -649,15 +669,13 @@ export interface ResourceApplicationService {
     operationContext: Snapshot["operationContext"],
   ): Promise<void>;
   saveProfile(value: Profile): Promise<void>;
+  reviewResidentRegistration(
+    value: ResidentRegistration,
+  ): Promise<ResidentRegistrationReview>;
   registerResident(
-    value: Agent,
-    assessWhenReady: boolean,
-  ): Promise<{
-    agentId: string;
-    replayed: boolean;
-    assessmentState: string;
-    preparationRequired: boolean;
-  }>;
+    value: ResidentRegistration,
+    review: ResidentRegistrationReview | null,
+  ): Promise<ResidentRegistrationReceipt>;
   setMember(agentId: string, present: boolean): Promise<void>;
   introduceTheme(text: string): Promise<void>;
   control(action: "Start" | "Pause" | "Stop"): Promise<void>;

@@ -4,7 +4,7 @@
 
 ## 既存基盤と前提
 
-- 正規 checkpoint は同世代・対応ビルド、manifest、digest、DB、元試行と checkpoint receipt を照合する。停止済みの親と確定境界から新試行を Paused で作り、親の履歴は保持する。外部台帳を巻き戻さず、子の承認・資源を個別に照合する。管理 worker の対応表、管理 journal と凍結記録を確認する。[正規復元の契約](../experiment-harness-phase4-design/INITIAL_STATE_AND_BRANCHING.md) · [既存 fork 手順](../experiment-evaluation/README.md)
+- 正規 checkpoint は同世代・対応ビルド、manifest、digest、DB、元試行と checkpoint receipt を照合する。停止済みの親と確定境界から新試行を Paused で作り、親の履歴は保持する。外部台帳を巻き戻さず、子の承認・資源を個別に照合する。管理 worker の対応表、管理 journal と凍結記録を確認する。[正規復元の契約](../experiment-harness-phase4-design/INITIAL_STATE_AND_BRANCHING.md) · [既存 fork 手順](../experiment-evaluation/MANAGED_EVALUATION.md)
 - 既存の停止状態でのモデル切替、限定した managed fork、子専用の grant・必要な割当を再利用候補にする。現行の managed fork には収集なしなどの条件がある。任意の設定変更、収集付き fork、互換性の異なる製品版・記憶方式の間の復元は、既存機能の対象に該当するか個別に確認する。
 - Native Fake の600正常ターン、24観測、500／600 checkpoint、切替、最終復元は制御の回帰証拠。独立検証は167.79秒で成功した。実評価のデータ許可、モデル、評価指標と比較区間、実予算、実環境確認は別に決める。Phase 3b-2以降の HOLD、Phase 3c の NOT READY を維持する。[成果保全台帳](ARTIFACT_INDEX.md)
 - 用途別予算・最終予約、台帳、接続承認、隔離、stop-first、Unknown の保全、明示復旧、成果物の版・来歴・欠測・保管を既存要求として引き継ぐ。運転速度・比較自動化を要求する場合もこの条件を維持する。[安全と会計](../experiment-harness-phase4-design/SAFETY_AND_ACCOUNTING.md) · [成果物と評価](../experiment-harness-phase4-design/ARTIFACTS_AND_EVALUATION.md)

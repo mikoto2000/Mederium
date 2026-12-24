@@ -8,12 +8,20 @@ impl Generation2Store {
         command: &str,
         agent: AgentDto,
         assess: bool,
+        memory: bool,
     ) -> Result<bool, Error> {
         if uuid::Uuid::parse_str(command).is_err() || agent.id.is_empty() || agent.revision != 0 {
             return Err(Error::InvalidInput);
         }
         let agent = catalog::normalize_agent(agent)?;
-        let request=json!({"fingerprint":format!("{:x}",Sha256::digest(serde_json::to_vec(&(&agent,assess)).map_err(|_|Error::Storage)?))}).to_string();
+        // Keep the pre-#211 fingerprint for the requests it represented.
+        let bytes = if memory {
+            serde_json::to_vec(&(&agent, assess, memory))
+        } else {
+            serde_json::to_vec(&(&agent, assess))
+        }
+        .map_err(|_| Error::Storage)?;
+        let request = json!({"fingerprint":format!("{:x}",Sha256::digest(bytes))}).to_string();
         let mut tx = self
             .resources
             .pool
@@ -35,6 +43,15 @@ impl Generation2Store {
             };
         }
         crate::storage::ensure_stopped_in(&mut tx).await?;
+        let current_world: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM worlds WHERE singleton=1 AND id=?)")
+                .bind(&agent.world_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        if !current_world {
+            return Err(Error::Conflict);
+        }
         catalog::write_record(&mut tx, Table::Agent, &agent).await?;
         management::register_agent(&mut tx, &agent).await?;
         sqlx::query("INSERT INTO resource_commands(id,operation,request,receipt) VALUES(?,'RegisterResident',?,?)")
