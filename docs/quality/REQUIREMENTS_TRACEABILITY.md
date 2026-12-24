@@ -234,3 +234,8 @@ R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対�
 ## R42 / AC123 / [IMP-059](../product/IMPROVEMENT_BACKLOG.md#imp-059)
 
 [設定本文の保存と送信境界](../design/IMMUTABLE_DEFINITIONS.md)。Chromium の setup、generation2 の long_definitions_round_trip、stamina_contract、resource_binding・transport・Fake wire の definition_capacity、記憶整理の h1_contracts、既存の停止中訂正・利用実績回帰で追跡する。
+
+
+## R44 / AC128〜131 / [IMP-099](../product/IMPROVEMENT_BACKLOG.md#imp-099)
+
+[#216](https://github.com/mikoto2000/Mederium/issues/216) の受入条件ごとの試験、隔離と再生成の関係、設定変更・精算・停止の境界は[設計](../design/NORMAL_TURN_GENERATION_RETRY.md)に従う。進捗と未確認項目は[検証記録](../verification/normal-turn-generation-retry/RUN_RESULTS.md)で追跡する。
