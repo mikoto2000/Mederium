@@ -342,7 +342,7 @@ fn message(window: &WebviewWindow, text: &str, flags: u32) -> i32 {
 fn update(
     window: &WebviewWindow,
     tray: &TraySession,
-    [open, pause, exit]: &[MenuItem; 3],
+    [open, pause, exit]: &[MenuItem<tauri::Wry>; 3],
     projection: Option<TrayProjection>,
 ) -> tauri::Result<()> {
     let icon = window
