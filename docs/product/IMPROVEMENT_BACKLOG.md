@@ -5533,11 +5533,11 @@ Native の新規判断・判断補正・発話に v6 を実装した。旧版の
 
 ### 実装・検証の根拠
 
-対象 Native テスト21件が成功。受入条件別の結果は[検証記録](../verification/normal-turn-generation-retry/RUN_RESULTS.md)を参照。
+対象 Native テスト25件が成功し、独立再レビューで AC128〜131 を確認済み。受入条件別の結果は[検証記録](../verification/normal-turn-generation-retry/RUN_RESULTS.md)を参照。
 
 ### 残作業・未検証事項
 
-独立レビュー、PR、CI、main 統合と回帰確認。実観察の確認は今回の検証範囲外。
+今回の基点更新と本人決定反映後の再確認、PR、CI、main 統合と回帰確認。#210 との結合は同 Issue の統合後に検証する。実観察の確認は今回の検証範囲外。
 
 ### 更新履歴
 
