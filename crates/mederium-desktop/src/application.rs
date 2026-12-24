@@ -1325,7 +1325,7 @@ fn shutdown_action<C, D>(
 ) -> Arc<dyn Fn() + Send + Sync>
 where
     C: mederium_engine::Clock + Send + Sync + 'static,
-    D: mederium_engine::RandomSource + Send + 'static,
+    D: mederium_engine::RandomSource + Send + Sync + 'static,
 {
     let handle = handle.clone();
     Arc::new(move || {

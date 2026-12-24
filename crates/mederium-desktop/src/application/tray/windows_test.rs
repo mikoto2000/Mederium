@@ -131,7 +131,7 @@ fn windows_owned_tray_smoke() {
                     let tray_hwnd = handle
                         .tray_by_id(TRAY_ID)
                         .ok_or("tray-registration")?
-                        .with_inner_tray_icon(|icon| icon.hwnd() as usize)
+                        .with_inner_tray_icon(|icon| icon.window_handle() as usize)
                         .map_err(|_| "tray-hwnd")?;
                     require(tray.available.load(Ordering::Acquire), "tray-available")?;
                     setup_driver
@@ -257,7 +257,7 @@ fn windows_owned_tray_smoke() {
                         handle
                             .tray_by_id(TRAY_ID)
                             .ok_or("same-tray")?
-                            .with_inner_tray_icon(|icon| icon.hwnd() as usize)
+                            .with_inner_tray_icon(|icon| icon.window_handle() as usize)
                             .map_err(|_| "reopened-tray")?
                             == tray_hwnd,
                         "same-tray-hwnd",

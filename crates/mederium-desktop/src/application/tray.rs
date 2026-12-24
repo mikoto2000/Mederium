@@ -95,7 +95,7 @@ pub(super) fn install<C, D>(
 ) -> Arc<TraySession>
 where
     C: Clock + Send + Sync + 'static,
-    D: RandomSource + Send + 'static,
+    D: RandomSource + Send + Sync + 'static,
 {
     let tray = Arc::new(TraySession::new());
     let close_window = window.clone();
@@ -142,7 +142,7 @@ fn build<C, D>(
 ) -> tauri::Result<()>
 where
     C: Clock + Send + Sync + 'static,
-    D: RandomSource + Send + 'static,
+    D: RandomSource + Send + Sync + 'static,
 {
     let app = window.app_handle();
     let open = MenuItem::with_id(app, OPEN, "観察画面を開く", true, None::<&str>)?;
