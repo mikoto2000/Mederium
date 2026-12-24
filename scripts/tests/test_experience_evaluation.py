@@ -247,6 +247,21 @@ class AxisTests(unittest.TestCase):
             bad = run_cli(comparison, root, root / "rejected", "--settings", root / "settings.json")
             self.assertEqual((bad.returncode, bad.stderr.strip()), (3, b"ExperienceSettingMismatch"))
 
+    def test_mechanical_rule_selection_preserves_all_five_axis_results(self):
+        from scripts.tests.experience_evaluation_material import files
+
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            comparison, request, _, _ = files(root, rule_names=AXES)
+            axes_only = self.evaluate(root, comparison)
+            request["rules"].append(SILENCE)
+            write_json(root / "request.json", request)
+            combined = self.evaluate(root, comparison, name="combined")
+            for first, second in zip(axes_only["trials"], combined["trials"]):
+                self.assertEqual(first["rules"], {key: second["rules"][key] for key in AXES})
+                self.assertEqual(second["rules"]["silence"]["rates"]["silent"],
+                                 {"numerator": 2, "denominator": 12, "rate": 2 / 12})
+
     def evaluate(self, root, comparison, name="report", ballot=True):
         args = ["--settings", root / "settings.json"]
         if ballot:
@@ -298,6 +313,40 @@ class ActivityTests(unittest.TestCase):
                     self.assertFalse(report["comparisonEligible"])
                 else:
                     self.assertEqual(b["counts"]["unknown"], 1)
+
+    def test_abandonment_and_interruption_are_closed_without_counting_as_complete(self):
+        from copy import deepcopy
+
+        from scripts.tests.experience_evaluation_material import STREAMS, action, files, ref, review, speech
+
+        streams = deepcopy(STREAMS)
+        streams["A"][2] = [action("akari", "返却棚に向かって本を運ぶ"), speech("akari", "返却はまだ途中")]
+        streams["A"][3] = [speech("akari", "今日は返却をあきらめるよ")]
+        streams["B"][11] = [speech("akari", "呼ばれたので調査はここで中断する")]
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            comparison, request, refs, ballot = files(root, rule_names=["activity"], streams=streams)
+            for slot, grant, last, label, mark in zip(("A1", "B1"), request["trials"],
+                                                     (4, 12), ("abandoned", "interrupted"),
+                                                     ("abandon", "interrupt")):
+                source = [ref(refs, slot, 1, 1), ref(refs, slot, 3, 1), ref(refs, slot, last, 1)]
+                ballot["reviews"].append(review(grant, "activity", [{
+                    "id": "stopped-task", "label": label, "reason": "区別できる終了の発話",
+                    "events": source, "settings": [f"{slot[0]}-P1"],
+                    "detail": {"ordinal": 1, "start": "observed", "goal": "explicit",
+                               "origin": "unknown", "originRef": None, "participants": ["akari"],
+                               "continuity": "linked",
+                               "marks": [{"kind": kind, "events": [event]}
+                                         for kind, event in zip(("proposal", "start", mark), source)]},
+                }]))
+            write_json(root / "ballot.json", ballot)
+            report = AxisTests().evaluate(root, comparison)
+            for trial, label in zip(report["trials"], ("abandoned", "interrupted")):
+                activity = trial["rules"]["activity"]
+                self.assertEqual(activity["counts"][label], 1)
+                self.assertEqual(activity["rates"]["natural-completion"],
+                                 {"numerator": 0, "denominator": 1, "rate": 0.0})
+
 
 @unittest.skipUnless(sys.platform == "win32", "Windows file pin contract")
 class ReportingTests(unittest.TestCase):
