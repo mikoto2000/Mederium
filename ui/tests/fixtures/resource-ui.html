@@ -638,7 +638,8 @@
             const connection = catalog.connections.find(
               (c) => c.id === profile.connectionId,
             );
-            const max = args.tryChat || args.tryNone ? 2 : 1;
+            if ("tryChat" in args) throw new Error("Unexpected Chat approval");
+            const max = args.tryNone ? 2 : 1;
             return {
               reviewId: "fake-format-review",
               baseUrl: connection.url,
@@ -650,7 +651,6 @@
               perTrialTokens: String(profile.contextLimit),
               maxTokens: String(profile.contextLimit * max),
               maxGenerations: max,
-              tryChat: args.tryChat,
               tryNone: args.tryNone,
               expiresAtMs: Date.now() + 300000,
             };
@@ -663,13 +663,12 @@
               });
             }
             const unknown = discovery.formatOutcome === "unknown";
-            const chat = discovery.formatOutcome === "chat";
             const attempt = {
               trial: "responses",
               executionId: "fixture-format-first",
-              httpStatus: chat ? 404 : 200,
-              reason: chat ? "formatUnsupported" : "accepted",
-              accepted: !chat,
+              httpStatus: 200,
+              reason: "accepted",
+              accepted: true,
               accounting: unknown ? "unknown" : "settled",
               total: unknown ? null : "12",
               reportedInput: "9",
@@ -680,15 +679,15 @@
               (call) => call.command === "review_model_format",
             ).args.tryNone;
             const attempts = [attempt];
-            if (!unknown && (tryNone || chat))
+            if (!unknown && tryNone)
               attempts.push({
                 ...attempt,
-                trial: chat ? "chatCompletions" : "responsesNone",
+                trial: "responsesNone",
                 executionId: "fixture-format-second",
                 httpStatus: 200,
                 reason: "accepted",
                 accepted: true,
-                reasoningTokens: chat ? null : "0",
+                reasoningTokens: "0",
               });
             return {
               attempts,
@@ -697,8 +696,8 @@
                 ? null
                 : {
                     id: args.reviewId,
-                    adapter: chat ? "OpenAIChatCompletions" : "OpenAIResponses",
-                    summaryNonReasoning: !chat && tryNone,
+                    adapter: "OpenAIResponses",
+                    summaryNonReasoning: tryNone,
                   },
             };
           }

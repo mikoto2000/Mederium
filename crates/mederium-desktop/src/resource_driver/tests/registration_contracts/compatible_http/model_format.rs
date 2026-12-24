@@ -518,11 +518,17 @@ async fn format_check_driver_requires_a_current_review_and_rejects_old_binding()
         .await
         .is_err());
     assert!(driver
-        .review_model_format(&profile.id, 1, 1, true, true, false, &context)
+        .review_model_format(&profile.id, 1, 1, true, false, &context)
         .await
         .is_err());
+    let single = driver
+        .review_model_format(&profile.id, 1, 1, false, true, &context)
+        .await
+        .unwrap();
+    assert_eq!(single.max_generations, 1);
+    assert!(!single.try_none);
     let review = driver
-        .review_model_format(&profile.id, 1, 1, true, true, true, &context)
+        .review_model_format(&profile.id, 1, 1, true, true, &context)
         .await
         .unwrap();
     assert_eq!(review.max_generations, 2);
@@ -773,4 +779,181 @@ async fn format_check_does_not_send_again_when_known_usage_cannot_be_settled() {
             .unwrap()
             .active
     );
+}
+
+#[tokio::test]
+async fn format_check_independent_scope_is_summary_only() {
+    use crate::resource_model::{
+        ConfirmedReasoning, PurposeReasoning, ReasoningEvidenceSource, ReasoningMode,
+    };
+    let (store, signal, profile) = fixture(URL).await;
+    let mut zero = usage();
+    zero["output_tokens_details"] = json!({"reasoning_tokens":0});
+    let (result, _) = Box::pin(run_case(
+        &store,
+        &signal,
+        &profile,
+        vec![responses(usage()), responses(zero)],
+        false,
+        true,
+    ))
+    .await;
+    let candidate = result.candidate.unwrap();
+    assert!(candidate.summary_non_reasoning);
+    let mut value = TokenModelSetting {
+        profile_id: profile.id.clone(),
+        profile_revision: 1,
+        connection_revision: 1,
+        revision: 0,
+        model_name: MODEL.into(),
+        adapter: candidate.adapter.into(),
+        input_method: "Unavailable".into(),
+        total_output_confirmed: false,
+        evidence_source: String::new(),
+        reasoning: PurposeReasoning {
+            summary: ReasoningMode::NonReasoning,
+            confirmed: Some(ConfirmedReasoning {
+                source: ReasoningEvidenceSource::ModelFormatCheck,
+                efforts: [ReasoningMode::NonReasoning].into_iter().collect(),
+            }),
+            ..Default::default()
+        },
+    };
+    for (decision, utterance) in [
+        (ReasoningMode::NonReasoning, ReasoningMode::Default),
+        (ReasoningMode::Default, ReasoningMode::NonReasoning),
+    ] {
+        let mut invalid = value.clone();
+        invalid.reasoning.decision = decision;
+        invalid.reasoning.utterance = utterance;
+        let saved = store
+            .save_token_model_with_candidate(
+                &uuid::Uuid::new_v4().to_string(),
+                invalid,
+                Some(&candidate),
+            )
+            .await;
+        assert_eq!(saved, Err(Error::ModelReasoningUnavailable));
+    }
+
+    let receipt = store
+        .save_token_model_with_candidate(
+            &uuid::Uuid::new_v4().to_string(),
+            value.clone(),
+            Some(&candidate),
+        )
+        .await
+        .unwrap();
+    value.revision = receipt.revision;
+    value.reasoning.decision = ReasoningMode::NonReasoning;
+    assert_eq!(
+        store
+            .save_token_model(&uuid::Uuid::new_v4().to_string(), value)
+            .await,
+        Err(Error::ModelReasoningUnavailable),
+    );
+    store.close().await;
+}
+
+#[tokio::test]
+#[cfg(not(feature = "experiment-dev"))]
+async fn format_check_independent_abandoned_first_post_is_not_replayed() {
+    let parent = std::env::temp_dir().canonicalize().unwrap();
+    let root = parent.join(format!("mederium-format-review-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&root).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let (store, signal) = crate::resource_binding::tests::fixture_with_url(
+        Generation2Store::open(&root).await.unwrap(),
+        &url,
+    )
+    .await;
+    let mut profile = store.catalog().await.unwrap().profiles[0].clone();
+    profile.id = uuid::Uuid::new_v4().to_string();
+    profile.revision = 0;
+    store.save_profile(profile.clone()).await.unwrap();
+    sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    approve_route(&store, &profile.connection_id, &url).await;
+    assert!(matches!(
+        Generation2Store::open(&root).await,
+        Err(Error::Conflict)
+    ));
+    let mut clock = clock(&store).await;
+    let permit = signal.permit();
+    let draft = store
+        .prepare_model_format_check(
+            &profile.id,
+            1,
+            1,
+            true,
+            true,
+            permit.clone(),
+            &clock,
+            now().unwrap(),
+        )
+        .await
+        .unwrap();
+    let review_id = draft.review().review_id.clone();
+    let gateway = ResourceGateway::new(&store, &Loopback, &Loopback, &now, native::limits());
+    let (_cancel, receive) = watch::channel(false);
+    let command = uuid::Uuid::new_v4().to_string();
+    let mut operation =
+        Box::pin(gateway.execute_model_format_check(draft, &command, &permit, &mut clock, receive));
+    let received = async {
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut socket = BufReader::new(socket);
+        let mut line = String::new();
+        socket.read_line(&mut line).await.unwrap();
+        assert_eq!(line, "POST /v1/responses HTTP/1.1\r\n");
+        socket
+    };
+    let socket = tokio::select! {
+        result = &mut operation => panic!("format operation ended before interruption: {result:?}"),
+        socket = tokio::time::timeout(Duration::from_secs(4), received) => socket.unwrap(),
+    };
+    drop(operation);
+    drop(socket);
+    store.close().await;
+
+    let store = Arc::new(Generation2Store::open(&root).await.unwrap());
+    let driver = ResourceDriver::new(store.clone(), Time(AtomicU64::new(0)), Random)
+        .await
+        .unwrap();
+    assert!(driver
+        .execute_model_format(&review_id, &command, true, &driver.operation_context())
+        .await
+        .is_err());
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT u.status, h.held FROM resource_dispatch_claims c
+         JOIN resource_usage_facts u USING(execution_id)
+         JOIN resource_probe_holds h USING(execution_id)",
+    )
+    .fetch_all(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        [("Unknown".to_string(), i64::from(profile.context_limit))]
+    );
+    let approvals: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_probe_approvals")
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(approvals, 1);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), listener.accept())
+            .await
+            .is_err()
+    );
+    drop(driver);
+    let store = Arc::try_unwrap(store).ok().unwrap();
+    store.close().await;
+    assert_eq!(
+        root.canonicalize().unwrap().parent(),
+        Some(parent.as_path())
+    );
+    std::fs::remove_dir_all(root).unwrap();
 }

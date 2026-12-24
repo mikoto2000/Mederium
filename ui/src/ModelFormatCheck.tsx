@@ -49,7 +49,7 @@ export function ModelFormatCheck({
 }: {
   service: ResourceApplicationService;
   command: ResourceCommand;
-  target: Omit<ModelFormatRequest, "tryChat" | "tryNone">;
+  target: Omit<ModelFormatRequest, "tryNone">;
   binding: string;
   unavailable?: string;
   busy: boolean;
@@ -58,7 +58,6 @@ export function ModelFormatCheck({
 }) {
   const current = useRef(binding);
   current.current = binding;
-  const [tryChat, setTryChat] = useState(false);
   const [tryNone, setTryNone] = useState(false);
   const [preview, setPreview] = useState<{
     binding: string;
@@ -84,18 +83,6 @@ export function ModelFormatCheck({
       <label className="checkbox-field">
         <input
           type="checkbox"
-          checked={tryChat}
-          disabled={busy || !!unavailable}
-          onChange={(event) => {
-            setTryChat(event.currentTarget.checked);
-            setPreview(undefined);
-          }}
-        />
-        Responses の形式非対応と利用量が確定した場合に Chat Completions も確認
-      </label>
-      <label className="checkbox-field">
-        <input
-          type="checkbox"
           checked={tryNone}
           disabled={busy || !!unavailable}
           onChange={(event) => {
@@ -115,7 +102,6 @@ export function ModelFormatCheck({
               setOutcome(undefined);
               const value = await service.reviewModelFormat({
                 ...target,
-                tryChat,
                 tryNone,
               });
               if (current.current === binding) setPreview({ binding, value });
@@ -137,7 +123,6 @@ export function ModelFormatCheck({
             <dt>送信先</dt>
             <dd>
               {review.connectionName} — {review.baseUrl}/responses
-              {review.tryChat && <> または {review.baseUrl}/chat/completions</>}
             </dd>
             <dt>モデルID</dt>
             <dd>{review.modelId}</dd>
@@ -156,20 +141,11 @@ export function ModelFormatCheck({
             接続先によっては料金が発生します。初回は推論強度を指定せず Responses
             へ送ります。
           </p>
-          {review.tryChat && (
-            <p>
-              対象の形式非対応と利用量が確定した場合だけ Chat Completions
-              へ送ります。
-            </p>
-          )}
           {review.tryNone && (
             <p>
               Responses が成立し利用量が確定した場合だけ、推論強度 none
               で確認します。
             </p>
-          )}
-          {review.maxGenerations === 2 && (
-            <p>追加で送るのは条件を満たした一方の試行だけです。</p>
           )}
           <button
             type="button"

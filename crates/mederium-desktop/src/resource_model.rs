@@ -96,6 +96,14 @@ impl PurposeReasoning {
             {
                 return Err(Error::ModelReasoningUnavailable);
             }
+            if confirmed.source == ReasoningEvidenceSource::ModelFormatCheck
+                && (self.decision != ReasoningMode::Default
+                    || self.utterance != ReasoningMode::Default
+                    || confirmed.efforts.len() != 1
+                    || !confirmed.efforts.contains(&ReasoningMode::NonReasoning))
+            {
+                return Err(Error::ModelReasoningUnavailable);
+            }
         }
         let supported = |mode| {
             mode == ReasoningMode::Default

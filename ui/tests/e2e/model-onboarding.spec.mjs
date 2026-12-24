@@ -750,7 +750,7 @@ test("format check drops a candidate after route approval changes and permits a 
   await expect(save).toBeEnabled();
 });
 
-test("format check discards a delayed Chat result when its route approval changes", async ({
+test("format check discards a delayed Responses result when its route approval changes", async ({
   page,
   context,
   baseURL,
@@ -763,19 +763,16 @@ test("format check discards a delayed Chat result when its route approval change
   const dialog = formatDialog(page);
   await page.evaluate(() => {
     window.discovery.holdFormat = true;
-    window.discovery.formatOutcome = "chat";
   });
   await dialog
-    .getByLabel(
-      "Responses の形式非対応と利用量が確定した場合に Chat Completions も確認",
-    )
+    .getByLabel("Responses の確認後に、記憶整理向けの非推論も確認")
     .check();
   await dialog
     .getByRole("button", { name: "API形式を確認", exact: true })
     .click();
   await expect(
     dialog.getByRole("region", { name: "API形式の送信承認" }),
-  ).toContainText("chat/completions");
+  ).toContainText("推論強度 none");
   await dialog.getByRole("button", { name: "送信を承認して確認" }).click();
   await page.waitForFunction(() => Boolean(window.discovery.releaseFormat));
   await editSnapshot(page, () => {
@@ -797,4 +794,97 @@ test("format check discards a delayed Chat result when its route approval change
     "review_model_format",
     "execute_model_format",
   ]);
+});
+
+test("independent format evidence is offered only for memory", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await open(page, context, baseURL, "&approved&format-check&existing-model");
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await card(page, "東")
+    .getByRole("button", { name: "API形式とモデル情報を確認" })
+    .press("Enter");
+  const dialog = formatDialog(page);
+  await dialog
+    .getByLabel("Responses の確認後に、記憶整理向けの非推論も確認")
+    .check();
+  await dialog
+    .getByRole("button", { name: "API形式を確認", exact: true })
+    .click();
+  await dialog.getByRole("button", { name: "送信を承認して確認" }).click();
+  await expect(dialog.getByLabel("記憶整理", { exact: true })).toHaveValue(
+    "nonReasoning",
+  );
+  const decision = dialog.getByLabel("発話判断", { exact: true });
+  const utterance = dialog.getByLabel("会話・行動生成", { exact: true });
+
+  const option = { name: "非推論", exact: true };
+  await expect(decision.getByRole("option", option)).toHaveCount(0);
+  await expect(utterance.getByRole("option", option)).toHaveCount(0);
+  const manuallyConfirmedNone = dialog.getByRole("checkbox", {
+    name: "非推論に対応",
+    exact: true,
+  });
+  await expect(manuallyConfirmedNone).not.toBeChecked();
+  await dialog.getByRole("checkbox", { name: "高に対応", exact: true }).check();
+  await expect(manuallyConfirmedNone).not.toBeChecked();
+  await expect(decision.getByRole("option", option)).toHaveCount(0);
+  await expect(utterance.getByRole("option", option)).toHaveCount(0);
+  await manuallyConfirmedNone.check();
+  await decision.selectOption("nonReasoning");
+  await utterance.selectOption("nonReasoning");
+  await dialog
+    .getByRole("button", { name: "API形式とモデル情報を保存" })
+    .click();
+  const save = (await calls(page)).findLast(
+    ({ command }) => command === "save_token_model",
+  );
+  expect(save.args.value.reasoning).toMatchObject({
+    decision: "nonReasoning",
+    utterance: "nonReasoning",
+    summary: "nonReasoning",
+    confirmed: { source: "userConfirmed" },
+  });
+});
+
+test("production format review offers only the optional none trial", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await open(page, context, baseURL, "&approved&format-check&existing-model");
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await card(page, "東")
+    .getByRole("button", { name: "API形式とモデル情報を確認" })
+    .press("Enter");
+  const dialog = formatDialog(page);
+  await expect(
+    dialog.getByRole("checkbox", { name: /Chat Completions/ }),
+  ).toHaveCount(0);
+  const start = dialog.getByRole("button", {
+    name: "API形式を確認",
+    exact: true,
+  });
+  const approval = dialog.getByRole("region", { name: "API形式の送信承認" });
+  await start.click();
+  await expect(approval).toContainText("最大 1 回");
+  await expect(approval).not.toContainText("/chat/completions");
+  await dialog
+    .getByLabel("Responses の確認後に、記憶整理向けの非推論も確認")
+    .check();
+  await start.click();
+  await expect(approval).toContainText("最大 2 回");
+  await expect(approval).toContainText("推論強度 none");
+  expect(
+    (await calls(page))
+      .filter(({ command }) => command === "review_model_format")
+      .map(({ args }) => args.tryNone),
+  ).toEqual([false, true]);
+  expect(
+    (await calls(page)).filter(
+      ({ command }) => command === "execute_model_format",
+    ),
+  ).toHaveLength(0);
 });

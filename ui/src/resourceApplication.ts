@@ -294,7 +294,6 @@ export type ModelFormatRequest = {
   profileId: string;
   profileRevision: number;
   connectionRevision: number;
-  tryChat: boolean;
   tryNone: boolean;
 };
 export type ModelFormatReview = {
@@ -308,7 +307,6 @@ export type ModelFormatReview = {
   perTrialTokens: string;
   maxTokens: string;
   maxGenerations: number;
-  tryChat: boolean;
   tryNone: boolean;
   expiresAtMs: number;
 };

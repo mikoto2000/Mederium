@@ -246,7 +246,6 @@ args!(ModelFormatArgs {
     profile_id: String,
     profile_revision: i64,
     connection_revision: i64,
-    try_chat: bool,
     try_none: bool,
     operation_context: OperationContext
 });
@@ -796,7 +795,6 @@ async fn review_model_format(
                 &a.profile_id,
                 a.profile_revision,
                 a.connection_revision,
-                a.try_chat,
                 a.try_none,
                 state.inference_enabled(),
                 &a.operation_context,

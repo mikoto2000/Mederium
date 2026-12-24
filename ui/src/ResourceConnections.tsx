@@ -895,7 +895,14 @@ function ConnectionCard({
 }
 function reasoningEfforts(
   reasoning: PurposeReasoning,
+  purpose?: (typeof reasoningPurposes)[number][0],
 ): Exclude<ReasoningMode, "default">[] {
+  if (
+    reasoning.confirmed?.source === "modelFormatCheck" &&
+    purpose !== "summary"
+  ) {
+    return [];
+  }
   return (
     reasoning.confirmed?.efforts ??
     (reasoning.support === "responsesNone" ? ["nonReasoning"] : [])
@@ -1103,11 +1110,14 @@ function ModelTransportEditor({
   });
   const responses = adapter === "OpenAIResponses";
   const confirmedEfforts = reasoningEfforts(reasoning);
-  const supports = (mode: ReasoningMode) =>
-    mode === "default" || (responses && confirmedEfforts.includes(mode));
-  const canSelectExplicit = explicitReasoning.some(([mode]) => supports(mode));
+  const supports = (
+    key: (typeof reasoningPurposes)[number][0],
+    mode: ReasoningMode,
+  ) =>
+    mode === "default" ||
+    (responses && reasoningEfforts(reasoning, key).includes(mode));
   const invalidSelection = reasoningPurposes.some(
-    ([key]) => !supports(reasoning[key]),
+    ([key]) => !supports(key, reasoning[key]),
   );
   const sameTransport = sameBinding && setting?.adapter === adapter;
   function useCandidate(candidate: ModelFormatCandidate) {
@@ -1291,7 +1301,7 @@ function ModelTransportEditor({
                   (reasoning.confirmed.source === "approvedObservation"
                     ? "保存済みの根拠は承認済みの観測です。"
                     : reasoning.confirmed.source === "modelFormatCheck"
-                      ? "根拠はこの登録モデルのAPI形式確認です。"
+                      ? "API形式確認で得た非推論の根拠は記憶整理に適用します。"
                       : reasoning.confirmed.source === "officialSpecification"
                         ? "保存済みの根拠は公式仕様です。"
                         : "保存済みの根拠は利用者による確認です。")}
@@ -1341,7 +1351,9 @@ function ModelTransportEditor({
                 aria-label={label}
                 value={reasoning[key]}
                 disabled={
-                  busy || (!canSelectExplicit && reasoning[key] === "default")
+                  busy ||
+                  (!explicitReasoning.some(([mode]) => supports(key, mode)) &&
+                    reasoning[key] === "default")
                 }
                 onChange={(event) => {
                   const value = event.currentTarget.value as ReasoningMode;
@@ -1352,10 +1364,16 @@ function ModelTransportEditor({
               >
                 <option value="default">既定</option>
                 {explicitReasoning
-                  .filter(([mode]) => supports(mode) || reasoning[key] === mode)
+                  .filter(
+                    ([mode]) => supports(key, mode) || reasoning[key] === mode,
+                  )
                   .map(([mode, name]) => (
-                    <option key={mode} value={mode} disabled={!supports(mode)}>
-                      {supports(mode) ? name : `${name}（対応未確認）`}
+                    <option
+                      key={mode}
+                      value={mode}
+                      disabled={!supports(key, mode)}
+                    >
+                      {supports(key, mode) ? name : `${name}（対応未確認）`}
                     </option>
                   ))}
               </select>

@@ -26,7 +26,6 @@ pub(crate) struct ModelFormatReview {
     pub per_trial_tokens: String,
     pub max_tokens: String,
     pub max_generations: u8,
-    pub try_chat: bool,
     pub try_none: bool,
     pub expires_at_ms: i64,
 }
@@ -122,7 +121,7 @@ impl ModelFormatCandidate {
         tx: &mut Transaction<'_, Sqlite>,
         value: &crate::resource_model::TokenModelSetting,
     ) -> Result<(), Error> {
-        use crate::resource_model::{ReasoningEvidenceSource, ReasoningMode};
+        use crate::resource_model::ReasoningEvidenceSource;
         let observed = value
             .reasoning
             .confirmed
@@ -133,17 +132,7 @@ impl ModelFormatCandidate {
         if self.profile_id != value.profile_id || self.adapter != value.adapter {
             return Err(Error::Conflict);
         }
-        if observed
-            && (!self.summary_non_reasoning
-                || value
-                    .reasoning
-                    .confirmed
-                    .as_ref()
-                    .is_none_or(|confirmation| {
-                        confirmation.efforts.len() != 1
-                            || !confirmation.efforts.contains(&ReasoningMode::NonReasoning)
-                    }))
-        {
+        if observed && !self.summary_non_reasoning {
             return Err(Error::Conflict);
         }
         if source_in(tx, &value.profile_id, "", true, false)
@@ -187,12 +176,16 @@ impl Generation2Store {
         profile: &str,
         profile_revision: i64,
         connection_revision: i64,
-        try_chat: bool,
+        #[cfg(test)] try_chat: bool,
         try_none: bool,
         signal: SignalPermit,
         clock: &ResourceClockSession,
         reading: ClockReading,
     ) -> Result<PreparedModelFormatCheck, Error> {
+        // A Chat fallback requires a verified provider-specific rejection
+        // contract. Only the synthetic wire supplies that contract today.
+        #[cfg(not(test))]
+        let try_chat = false;
         if !signal.is_current() {
             return Err(Error::GateClosed);
         }
@@ -256,7 +249,6 @@ impl Generation2Store {
             per_trial_tokens: context.to_string(),
             max_tokens: (context * i64::from(max_generations)).to_string(),
             max_generations,
-            try_chat,
             try_none,
             expires_at_ms: 0,
         };

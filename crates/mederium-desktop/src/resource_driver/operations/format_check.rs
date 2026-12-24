@@ -12,7 +12,6 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         profile: &str,
         profile_revision: i64,
         connection_revision: i64,
-        try_chat: bool,
         try_none: bool,
         inference_enabled: bool,
         context: &OperationContext,
@@ -33,7 +32,8 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 profile,
                 profile_revision,
                 connection_revision,
-                try_chat,
+                #[cfg(test)]
+                false,
                 try_none,
                 self.admission.permit(),
                 clock,
