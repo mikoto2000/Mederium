@@ -8,7 +8,7 @@ import type {
 import { CommandFeedbackContext, GuidedDialogContext } from "./ActionDialog.js";
 import { ResourceBudgetAlerts } from "./ResourceBudgetAlerts.js";
 import { ResourceObserver } from "./ResourceObserver.js";
-import type { ObservationReadingSession } from "./ResourceObserver.js";
+import type { ObservationReadingSession } from "./useObservationReading.js";
 import { ResourceManagement } from "./ResourceManagement.js";
 import type { ResourceCommand, ManagementPage } from "./ResourceManagement.js";
 import { ModelResponseCheck } from "./ResourceRecovery.js";
@@ -163,8 +163,15 @@ export function ResourceApp({
   const snapshotReceivedAt = useRef(0);
   const observationReading = useRef<ObservationReadingSession>({
     reading: null,
-    scrollTop: 0,
+    anchor: null,
+    pending: null,
   });
+  const observationScope = useRef("");
+  const loadObservationHistory = useCallback(
+    (worldId: string, placeId: string, beforeSequence: string) =>
+      service.observationHistory(worldId, placeId, beforeSequence),
+    [service],
+  );
   const alive = useRef(false);
   const gate = useRef(new ResourceCommandGate());
   const stopFlight = useRef(false);
@@ -179,6 +186,18 @@ export function ResourceApp({
         setPage(
           (current) => current ?? (value.catalog.world ? "observe" : "garden"),
         );
+        const scope = JSON.stringify([
+          value.catalog.world?.id,
+          value.catalog.place?.id,
+        ]);
+        if (observationScope.current !== scope) {
+          observationScope.current = scope;
+          observationReading.current = {
+            reading: null,
+            anchor: null,
+            pending: null,
+          };
+        }
         snapshotReceivedAt.current = performance.now();
         latestSnapshot.current = value;
         setDiscoveryResults((previous) => {
@@ -649,7 +668,12 @@ export function ResourceApp({
             </GuidedDialogContext.Provider>
           ) : (
             <ResourceObserver
+              key={JSON.stringify([
+                snapshot.catalog.world?.id,
+                snapshot.catalog.place?.id,
+              ])}
               snapshot={snapshot}
+              loadHistory={loadObservationHistory}
               timingObservedAt={pollError ? null : snapshotReceivedAt.current}
               readingSession={observationReading}
               busy={busy || interrupting}
