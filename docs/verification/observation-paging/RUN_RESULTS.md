@@ -53,6 +53,7 @@ SQLite 3.49.1 の新規インメモリDBで各条件15回。非公開行が疎�
 | コマンド | 結果 |
 | --- | --- |
 | `cargo test --offline --locked -j 1 -p mederium-desktop --test resource_player` | 4件成功。Red では通常取得201件と上限50件の差で失敗。 |
+| 既存デスクトップ単体テスト実行ファイル | Native変更 `0218e35` 時点のビルドを再利用。Windows CIと同じ8 MiBのスタックとローカルTCPを許可した実行で321件成功、27件は既定の除外。最新の公開履歴4件は上の統合後ビルドで検証。 |
 | `npm test` / `npm run build` | 58件成功、通常フロントエンドビルド成功。 |
 | `node node_modules/@playwright/test/cli.js test --workers=1` | Chromium実時間の全36件成功。旧実装のRed、タブ往復で取得が重なるRed、修正後の回帰を保存。 |
 | `npm run test:resources-ui` | 観察・通常幅・狭幅を含む先行14–15件は成功。仮想時間の起動で一部の設定画面が結果を出力せず、20秒の一時コピーでも欠測。対応する設定画面は実時間の全36件で成功。 |
@@ -66,6 +67,7 @@ SQLite 3.49.1 の新規インメモリDBで各条件15回。非公開行が疎�
 ## 再現
 
 ```powershell
+$env:RUST_MIN_STACK = '8388608'
 cargo test --offline --locked -p mederium-desktop --test resource_player
 cargo test --offline --locked --workspace
 cargo test --offline --locked -p mederium-desktop --features app-shell,custom-protocol,tauri/test --lib actual_registry
@@ -93,5 +95,7 @@ node verification/observation-paging/measure_browser.mjs "$dest/baseline" "$dest
 ```
 
 ## 残る確認
+
+初回のRust全体回帰はサンドボックスのローカルTCP／Windows試験フォルダ制限で33件が失敗した。既存の実行ファイルを再試行した際の既定スタック不足は、CIと同じ設定にして解消した。最新版の全Rust回帰とTauri IPCモックは別のRustコンパイル／リンクが続き、同時に重いビルドを行わない条件のため待機枠内に開始できなかった。アダプターのFake試験とIPC登録・権限の静的検査は成功した。
 
 実ユーザーデータ、実LLM・有料API、配布物、実際のWindows WebView2上での手動操作、他OSは対象外。レビュー、PR、マージとマージ後回帰は今回のローカル実装とは別工程。
