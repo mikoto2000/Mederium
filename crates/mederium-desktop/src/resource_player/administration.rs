@@ -181,7 +181,7 @@ async fn memory_notice_rows_in(
           FROM memory_jobs j JOIN agents a ON a.id=j.agent_id JOIN worlds w ON w.id=a.world_id
           LEFT JOIN places l ON l.world_id=w.id
           LEFT JOIN model_profiles p ON p.id=a.model_profile_id
-          WHERE (?3 IS NULL OR a.world_id=?3) AND j.status NOT IN ('Committed','Superseded') AND j.context_json->>'prompt_revision' IN (?, ?)
+          WHERE (?3 IS NULL OR a.world_id=?3) AND j.status NOT IN ('Committed','Superseded') AND j.context_json->>'prompt_revision' IN (?1, ?2)
          )
          SELECT id,agent_id,status,failure,settings_changed
          FROM notices
