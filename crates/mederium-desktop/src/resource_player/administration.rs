@@ -186,8 +186,11 @@ async fn memory_notice_rows_in(
          SELECT id,agent_id,status,failure,settings_changed
          FROM notices
          WHERE (settings_changed OR failure IS NOT NULL OR status NOT IN ('Ready','Preparing','Running'))
-           AND (?3 IS NULL OR EXISTS(
-                SELECT 1 FROM memberships m WHERE m.agent_id=notices.agent_id AND m.present=1
+           AND (?3 IS NULL OR (
+                (settings_changed OR status IN ('ResultMissing','NoProgress','LimitReached','ConfigurationBlocked'))
+                AND EXISTS(
+                    SELECT 1 FROM memberships m WHERE m.agent_id=notices.agent_id AND m.present=1
+                )
            ))
          ORDER BY seq DESC LIMIT ?4",
     )
@@ -204,6 +207,8 @@ async fn memory_notice_rows_in(
     test,
     all(windows, feature = "app-shell", not(feature = "diagnostic-dev"))
 ))]
+// Match the observation panel's blocking notices. Other notices, such as a
+// budget wait with unchanged settings, still belong in Management.
 pub(crate) async fn memory_review_needed_in(
     tx: &mut Transaction<'_, Sqlite>,
     world: &str,

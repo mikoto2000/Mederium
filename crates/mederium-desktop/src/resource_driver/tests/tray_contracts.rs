@@ -192,3 +192,53 @@ async fn dormant_intent_can_be_cancelled_and_shutdown_rejects_the_tray_action() 
     assert_eq!(shutdown.status, TrayStatus::Closing);
     assert!(shutdown.world_name.is_none() && shutdown.turn.is_none() && shutdown.pause.is_none());
 }
+
+#[tokio::test]
+async fn tray_distinguishes_waiting_for_memory_budget_from_required_recovery() {
+    let driver = fixture().await;
+    let pool = &driver.store.resources().pool;
+    sqlx::query(
+        "INSERT INTO memory_jobs (
+             id,agent_id,expected_head_revision,source_turn_count,compacted_through,
+             context_json,snapshot_hash,status,failure
+         )
+         SELECT 'tray-memory', a.id,0,0,0,json_object(
+             'prompt_revision', ?,
+             'agent_revision', a.revision,
+             'world_revision', w.revision,
+             'place', l.data->>'markdown',
+             'profile_id', a.model_profile_id,
+             'profile_revision', p.revision,
+             'contract_revision', (
+                SELECT max(v.revision) FROM resource_token_model_versions v
+                WHERE v.profile_id=a.model_profile_id
+             ),
+             'options', json_object('mode', (SELECT mode FROM inference_mode WHERE singleton=1))
+         ), 'fixture', 'BudgetWaiting', 'MemoryBudgetWaiting'
+         FROM agents a JOIN worlds w ON w.id=a.world_id
+         JOIN places l ON l.world_id=w.id JOIN model_profiles p ON p.id=a.model_profile_id
+         JOIN memberships m ON m.agent_id=a.id AND m.present=1 LIMIT 1",
+    )
+    .bind(crate::memory::h1::REVISION)
+    .execute(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        driver.tray_projection().await.unwrap().status,
+        TrayStatus::Paused
+    );
+
+    sqlx::query("UPDATE memory_jobs SET status='ResultMissing',failure='MemoryResultMissing' WHERE id='tray-memory'")
+        .execute(pool).await.unwrap();
+    assert_eq!(
+        driver.tray_projection().await.unwrap().status,
+        TrayStatus::Recovery
+    );
+
+    sqlx::query("UPDATE memory_jobs SET status='BudgetWaiting',failure='MemoryBudgetWaiting',context_json=json_set(context_json,'$.agent_revision',-1) WHERE id='tray-memory'")
+        .execute(pool).await.unwrap();
+    assert_eq!(
+        driver.tray_projection().await.unwrap().status,
+        TrayStatus::Recovery
+    );
+}
