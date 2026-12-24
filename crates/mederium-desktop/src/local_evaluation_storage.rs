@@ -10,21 +10,32 @@ use std::{
     },
     path::{Component, Path, PathBuf, Prefix},
     ptr::null_mut,
+    sync::Arc,
 };
 use windows_sys::Win32::{
     Foundation::{GENERIC_WRITE, HANDLE},
     Storage::FileSystem::{
-        FileRenameInfo, GetDriveTypeW, SetFileInformationByHandle, DELETE,
-        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_DELETE_ON_CLOSE,
-        FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        FileDispositionInfo, FileRenameInfo, GetDriveTypeW, GetFileInformationByHandle,
+        SetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, DELETE,
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_DELETE_ON_CLOSE, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ, FILE_SHARE_WRITE,
     },
 };
 
 pub(super) struct TrialStorage {
     pub(super) directory: PathBuf,
+    _directory: File,
+    _root: Arc<RootStorage>,
+}
+
+pub(super) struct RootStorage {
+    root: PathBuf,
     _directories: Vec<File>,
     _owner: File,
 }
+
+const OPEN_COMPARISON: &str = "comparison-open.json";
 
 pub(super) struct TrialDatabase {
     path: PathBuf,
@@ -89,8 +100,8 @@ fn reject_managed_root(path: &Path) -> io::Result<()> {
     }
 }
 
-impl TrialStorage {
-    pub(super) fn new(root: &Path, trial_id: &str) -> io::Result<Self> {
+impl RootStorage {
+    pub(super) fn lock(root: &Path) -> io::Result<Arc<Self>> {
         let parent = root.parent().ok_or_else(denied)?;
         let mut directories = pin_existing_path(parent)?;
         for ancestor in parent.ancestors() {
@@ -126,14 +137,99 @@ impl TrialStorage {
                 }
                 _ => error,
             })?;
-        let directory = root.join(trial_id);
-        fs::create_dir(&directory)?;
-        directories.push(pin_directory(&directory)?);
-        Ok(Self {
-            directory,
+        Ok(Arc::new(Self {
+            root: root.to_owned(),
             _directories: directories,
             _owner: owner,
+        }))
+    }
+
+    pub(super) fn trial(self: &Arc<Self>, trial_id: &str) -> io::Result<TrialStorage> {
+        let directory = self.root.join(trial_id);
+        fs::create_dir(&directory)?;
+        Ok(TrialStorage {
+            _directory: pin_directory(&directory)?,
+            directory,
+            _root: Arc::clone(self),
         })
+    }
+
+    pub(super) fn check_comparison(&self) -> io::Result<()> {
+        for file in [OPEN_COMPARISON, "comparison-open.pending"] {
+            match fs::symlink_metadata(self.root.join(file)) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+                Ok(_) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        "unresolved comparison",
+                    ))
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn mark_comparison(&self, stamp: &Value) -> io::Result<OpenComparison> {
+        let mut pending = PendingFile::new(&self.root, "comparison-open", "json")?;
+        serde_json::to_writer(&mut pending.file, stamp)?;
+        let (file, _) = pending.publish_pinned()?;
+        Ok(OpenComparison(file))
+    }
+
+    pub(super) fn read_comparison_started(root: &Path, id: &str) -> io::Result<Value> {
+        let directory = root.join(id);
+        let _pinned = pin_existing_path(&directory)?;
+        TrialStorage::read_document(&directory, "comparison-started.json", 128 * 1024)
+    }
+
+    pub(super) fn prior_comparison(root: &Path) -> io::Result<Option<Value>> {
+        let pinned = match pin_existing_path(root) {
+            Ok(pinned) => pinned,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        reject_managed_root(root)?;
+        let stamp = match fs::symlink_metadata(root.join(OPEN_COMPARISON)) {
+            Ok(_) => Some(TrialStorage::read_document(root, OPEN_COMPARISON, 4096)?),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                match fs::symlink_metadata(root.join("comparison-open.pending")) {
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+                    Err(error) => return Err(error),
+                    Ok(_) => return Err(denied()),
+                }
+            }
+            Err(error) => return Err(error),
+        };
+        drop(pinned);
+        Ok(stamp)
+    }
+}
+
+pub(super) struct OpenComparison(File);
+
+impl OpenComparison {
+    pub(super) fn clear(self) -> io::Result<()> {
+        let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
+        // Mark the same exclusive file handle for removal after the result is checked.
+        if unsafe {
+            SetFileInformationByHandle(
+                self.0.as_raw_handle(),
+                FileDispositionInfo,
+                (&raw const disposition).cast(),
+                std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+}
+
+impl TrialStorage {
+    pub(super) fn new(root: &Path, trial_id: &str) -> io::Result<Self> {
+        RootStorage::lock(root)?.trial(trial_id)
     }
 
     pub(super) async fn open_database(
@@ -142,28 +238,101 @@ impl TrialStorage {
         let database = self
             .allocate_database()
             .map_err(|_| mederium_domain::Error::Storage)?;
-        let store = crate::generation2::Generation2Store::open_fresh_trial(&database.path).await?;
+        let store = database.open().await?;
         Ok((store, database))
     }
 
-    fn allocate_database(&self) -> io::Result<TrialDatabase> {
+    pub(super) fn allocate_database(&self) -> io::Result<TrialDatabase> {
         let directory = self.directory.join("generation-2");
         fs::create_dir(&directory)?;
         TrialDatabase::pin_fresh(&directory)
     }
 
     pub(super) fn publish(&self, stem: &str, value: &Value) -> io::Result<PathBuf> {
-        let final_path = self.directory.join(format!("{stem}.json"));
-        let mut pending = OpenOptions::new()
+        publish_file(&self.directory, stem, "json", |file| {
+            serde_json::to_writer(&mut *file, value)?;
+            file.write_all(b"\n")
+        })
+    }
+
+    pub(super) fn stage_events(&self) -> io::Result<PendingFile> {
+        PendingFile::new(&self.directory, "public-events", "jsonl")
+    }
+
+    pub(super) fn read_document(directory: &Path, name: &str, limit: u64) -> io::Result<Value> {
+        Self::read_published(&directory.join(name), limit, |file| {
+            serde_json::from_reader(file).map_err(io::Error::from)
+        })
+    }
+
+    pub(super) fn read_published<T>(
+        path: &Path,
+        limit: u64,
+        read: impl FnOnce(&mut File) -> io::Result<T>,
+    ) -> io::Result<T> {
+        let mut file = OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)?;
+        check_file(&file, limit)?;
+        read(&mut file)
+    }
+}
+
+fn check_file(file: &File, limit: u64) -> io::Result<()> {
+    let metadata = file.metadata()?;
+    let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
+    // The API writes a handle identity record only on success.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), info.as_mut_ptr()) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if !metadata.is_file()
+        || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        || metadata.len() > limit
+        || unsafe { info.assume_init() }.nNumberOfLinks != 1
+    {
+        return Err(denied());
+    }
+    Ok(())
+}
+
+fn publish_file(
+    directory: &Path,
+    stem: &str,
+    extension: &str,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<PathBuf> {
+    let mut pending = PendingFile::new(directory, stem, extension)?;
+    write(&mut pending.file)?;
+    pending.publish()
+}
+
+pub(super) struct PendingFile {
+    pub(super) file: File,
+    final_path: PathBuf,
+}
+
+impl PendingFile {
+    fn new(directory: &Path, stem: &str, extension: &str) -> io::Result<Self> {
+        let final_path = directory.join(format!("{stem}.{extension}"));
+        let file = OpenOptions::new()
             .write(true)
             .create_new(true)
             .access_mode(GENERIC_WRITE | DELETE)
             .share_mode(0)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(self.directory.join(format!("{stem}.pending")))?;
-        serde_json::to_writer(&mut pending, value)?;
-        pending.write_all(b"\n")?;
-        pending.sync_all()?;
+            .open(directory.join(format!("{stem}.pending")))?;
+        Ok(Self { file, final_path })
+    }
+
+    pub(super) fn publish(self) -> io::Result<PathBuf> {
+        self.publish_pinned().map(|(_, path)| path)
+    }
+
+    fn publish_pinned(self) -> io::Result<(File, PathBuf)> {
+        let Self { file, final_path } = self;
+        file.sync_all()?;
 
         // FILE_RENAME_INFO changes the name of the same exclusively held file.
         // ReplaceIfExists is false. A failed publication leaves its stage.
@@ -191,7 +360,7 @@ impl TrialStorage {
         // The handle and correctly aligned UTF-16 rename request stay alive for the call.
         if unsafe {
             SetFileInformationByHandle(
-                pending.as_raw_handle(),
+                file.as_raw_handle(),
                 FileRenameInfo,
                 (&raw const rename).cast(),
                 std::mem::size_of::<Rename>() as u32,
@@ -200,11 +369,17 @@ impl TrialStorage {
         {
             return Err(io::Error::last_os_error());
         }
-        Ok(final_path)
+        Ok((file, final_path))
     }
 }
 
 impl TrialDatabase {
+    pub(super) async fn open(
+        &self,
+    ) -> Result<crate::generation2::Generation2Store, mederium_domain::Error> {
+        crate::generation2::Generation2Store::open_fresh_trial(&self.path).await
+    }
+
     fn pin_fresh(directory: &Path) -> io::Result<Self> {
         let directory_handle = open_directory(directory, FILE_SHARE_READ)?;
         let path = directory.join("mederium.db");

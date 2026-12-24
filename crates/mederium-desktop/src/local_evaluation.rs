@@ -131,6 +131,42 @@ impl LocalEvaluation {
             .await
     }
 
+    pub(crate) async fn preview_comparison(
+        &self,
+        store: &crate::generation2::Generation2Store,
+        selection: selected::multi::ComparisonSelection,
+    ) -> Result<selected::Preview, mederium_domain::Error> {
+        selected::multi::preview(store, &self.root, selection).await
+    }
+
+    pub(crate) async fn start_comparison(
+        &self,
+        store: Arc<crate::generation2::Generation2Store>,
+        selection: selected::multi::ComparisonSelection,
+        confirmation: &str,
+        confirmed_unmetered: bool,
+    ) -> Result<selected::multi::ComparisonRun, &'static str> {
+        self.selected
+            .start_comparison(
+                store,
+                &self.root,
+                selection,
+                confirmation,
+                confirmed_unmetered,
+            )
+            .await
+    }
+
+    pub(crate) fn comparison_status(
+        &self,
+    ) -> Result<Option<selected::multi::ComparisonRun>, mederium_domain::Error> {
+        self.selected.comparison_status(&self.root)
+    }
+
+    pub(crate) fn stop_comparison(&self) -> Option<selected::multi::ComparisonRun> {
+        self.selected.stop_comparison()
+    }
+
     pub(crate) fn selected_status(&self) -> Option<selected::SelectedRun> {
         self.selected.status()
     }

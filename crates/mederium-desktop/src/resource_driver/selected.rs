@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 pub(crate) struct SelectedBackend<'a> {
     pub(crate) store: &'a Arc<Generation2Store>,
-    pub(crate) time: &'a crate::runtime::SystemClock,
+    pub(crate) time: &'a (dyn Clock + Sync),
     pub(crate) budget: &'a RequestBudget,
     #[cfg(test)]
     pub(crate) wire: Option<Arc<dyn crate::transport::RawWire>>,
@@ -63,14 +63,28 @@ impl SelectedBackend<'_> {
         ResourceNetworkSession::native()
     }
 
-    pub(crate) async fn start(
+    pub(crate) async fn start<C: Clock + Send + Sync, R: RandomSource + Send>(
         &self,
-        driver: &ResourceDriver<crate::runtime::SystemClock, crate::runtime::SystemRandom>,
-        agent: &str,
+        driver: &ResourceDriver<C, R>,
+        residents: &[crate::catalog::AgentDto],
         stop: &watch::Receiver<bool>,
     ) -> Result<(), Error> {
         let admission = Arc::new(crate::dispatch_permit::PermitSignal::new());
         admission.activate();
+        for resident in residents {
+            self.prepare(driver, &admission, &resident.id, stop).await?;
+        }
+        driver
+            .start_with_session(self.network(&admission)?, true)
+            .await
+    }
+    async fn prepare<C: Clock + Send + Sync, R: RandomSource + Send>(
+        &self,
+        driver: &ResourceDriver<C, R>,
+        admission: &Arc<crate::dispatch_permit::PermitSignal>,
+        agent: &str,
+        stop: &watch::Receiver<bool>,
+    ) -> Result<(), Error> {
         for purpose in [Assessment::Stamina, Assessment::MemoryTraits] {
             if *stop.borrow() {
                 return Err(Error::TurnInterrupted);
@@ -98,7 +112,7 @@ impl SelectedBackend<'_> {
                     agent,
                     consent,
                 },
-                self.network(&admission)?,
+                self.network(admission)?,
                 admission.permit(),
                 true,
             ))
@@ -120,9 +134,7 @@ impl SelectedBackend<'_> {
                 1,
             )
             .await?;
-        driver
-            .start_with_session(self.network(&admission)?, true)
-            .await
+        Ok(())
     }
 }
 
