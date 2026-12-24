@@ -105,6 +105,18 @@ async fn observer_snapshot_keeps_private_events_and_retired_financial_fields_out
     ] {
         assert!(!text.contains(forbidden), "public DTO leaked {forbidden}");
     }
+    let page = store
+        .observation_history(
+            value["catalog"]["world"]["id"].as_str().unwrap(),
+            value["catalog"]["place"]["id"].as_str().unwrap(),
+            &i64::MAX.to_string(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(page.events).unwrap(),
+        value["timeline"]
+    );
     let lifecycle: (String, i64) =
         sqlx::query_as("SELECT lifecycle,run_intent FROM checkpoint WHERE singleton=1")
             .fetch_one(&pool)
@@ -212,4 +224,179 @@ async fn public_editing_projection_separates_accepted_values_and_strips_retired_
     let _: ResourceChange = accepted.into();
     assert_eq!(store.lifecycle().await.unwrap(), "Paused");
     store.close().await;
+}
+
+#[tokio::test]
+async fn observer_limits_latest_history_after_filtering_private_events() {
+    use mederium_desktop::{catalog::sample_draft, generation2::Generation2Store};
+    let dir = std::env::temp_dir().join(format!("mederium-observation-{}", uuid::Uuid::new_v4()));
+    let store = Generation2Store::open(&dir).await.unwrap();
+    store.register_samples(sample_draft()).await.unwrap();
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(dir.join("generation-2/mederium.db"))
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+    let empty = store.player_snapshot().await.unwrap();
+    assert!(empty.timeline.is_empty());
+    assert!(!empty.timeline_has_older);
+    let world_id = &empty.catalog.world.as_ref().unwrap().id;
+    let place_id = &empty.catalog.place.as_ref().unwrap().id;
+    const BASE: i64 = 9_007_199_254_740_993;
+    let key = |i: i64| (BASE + i * 3).to_string();
+    sqlx::query(
+        "INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome)
+         VALUES('log',1,'{}','[]','silent')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<201)
+         INSERT INTO simulation_events(sequence,id,turn_id,visibility,kind,payload)
+         SELECT ?+i*3, 'visible-'||i, 'log', 'Place',
+                CASE i%3 WHEN 0 THEN 'AgentJoined'
+                         WHEN 1 THEN 'ThemeIntroduced' ELSE 'AgentLeft' END,
+                json_object('text','theme-'||i,'extra','PRIVATE_FIELD')
+         FROM n",
+    )
+    .bind(BASE)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO simulation_events(sequence,id,turn_id,visibility,kind,payload)
+         SELECT sequence+1, 'hidden-'||id, 'log',
+                CASE sequence%4 WHEN 0 THEN 'Management'
+                                WHEN 1 THEN 'Self' ELSE 'Place' END,
+                CASE sequence%4 WHEN 0 THEN 'ThemeIntroduced'
+                                WHEN 1 THEN 'ThemeIntroduced' ELSE 'FutureKind' END,
+                json_object('text','PRIVATE_EVENT') FROM simulation_events",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let view = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+    assert_eq!(view["timeline"].as_array().unwrap().len(), 50);
+    assert_eq!(view["timeline"][0]["text"], "theme-152");
+    assert_eq!(view["timeline"][49]["text"], "theme-201");
+    assert_eq!(view["timelineHasOlder"], true);
+    assert!(!view.to_string().contains("PRIVATE_"));
+
+    assert_eq!(view["timeline"][0]["sequenceKey"], key(152));
+
+    for (upper, size, has_older) in [(1, 0, false), (51, 50, false), (52, 50, true)] {
+        let page = store
+            .observation_history(world_id, place_id, &key(upper))
+            .await
+            .unwrap();
+        assert_eq!(page.events.len(), size);
+        assert_eq!(page.has_older, has_older);
+        if let Some(last) = page.events.last() {
+            assert_eq!(last.sequence_key, key(upper - 1));
+        }
+    }
+    for invalid in ["0", "-1", "01", "+1", " 1", "1.0", "9223372036854775808"] {
+        assert!(matches!(
+            store.observation_history(world_id, place_id, invalid).await,
+            Err(mederium_domain::Error::InvalidInput)
+        ));
+    }
+    for (world, place) in [
+        (world_id.as_str(), "foreign-place"),
+        ("old-world", place_id.as_str()),
+    ] {
+        assert!(matches!(
+            store.observation_history(world, place, &key(152)).await,
+            Err(mederium_domain::Error::Conflict)
+        ));
+    }
+
+    // A new event after the initial snapshot cannot enter the fixed old range.
+    sqlx::query(
+        "INSERT INTO simulation_events(sequence,id,turn_id,visibility,kind,payload)
+         VALUES(?,'appended','log','Place','UtterancePublished',json_object('text','new'))",
+    )
+    .bind(BASE + 202 * 3)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let version_before: i64 = sqlx::query_scalar("PRAGMA data_version")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let mut windows = vec![view["timeline"].as_array().unwrap().clone()];
+    let mut cursor = key(152);
+    loop {
+        let page = store
+            .observation_history(world_id, place_id, &cursor)
+            .await
+            .unwrap();
+        assert!(!serde_json::to_string(&page).unwrap().contains("PRIVATE_"));
+        cursor = page.events.first().unwrap().sequence_key.clone();
+        windows.push(
+            serde_json::to_value(&page.events)
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .clone(),
+        );
+        if !page.has_older {
+            break;
+        }
+    }
+    let actual = windows
+        .into_iter()
+        .rev()
+        .flatten()
+        .map(|row| row["sequenceKey"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(actual, (1..=201).map(key).collect::<Vec<_>>());
+
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<25)
+         INSERT INTO management_receipts(id,fingerprint) SELECT 'receipt-'||i,'test' FROM n",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO publication_pending(command_id,kind,text)
+         SELECT id,'ThemeIntroduced','notice-'||substr(id,9)
+         FROM management_receipts ORDER BY CAST(substr(id,9) AS INTEGER)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let latest = store.player_snapshot().await.unwrap();
+    assert_eq!(latest.timeline.last().unwrap().text, "new");
+    assert_eq!(latest.themes.len(), 20);
+    assert!(latest.themes_omitted);
+    assert_eq!(latest.themes.first().unwrap().text, "notice-6");
+    assert_eq!(latest.themes.last().unwrap().text, "notice-25");
+    let version_after: i64 = sqlx::query_scalar("PRAGMA data_version")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        version_after, version_before,
+        "observer reads never wrote to the store"
+    );
+    let executions: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_executions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM publication_pending")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!((executions, receipts), (0, 25));
+    pool.close().await;
+    store.close().await;
+    std::fs::remove_dir_all(dir).unwrap();
 }

@@ -77,6 +77,7 @@ test("a resident portrait appears in management, the lounge and left of their me
     timeline: [
       {
         sequence: 1,
+        sequenceKey: "1",
         turnNumber: 1,
         kind: "UtterancePublished",
         speakerId: "a",

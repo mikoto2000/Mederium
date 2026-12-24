@@ -1,6 +1,13 @@
-import { useContext, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
-import type { Gauge, Profile, Snapshot } from "./resourceApplication.js";
+import type {
+  Gauge,
+  Profile,
+  ResourceApplicationService,
+  Snapshot,
+} from "./resourceApplication.js";
+import { useObservationReading } from "./useObservationReading.js";
+import type { ObservationReadingSession } from "./useObservationReading.js";
 import { observationTimeline } from "./observationTimeline.js";
 import { ActionDialog, CommandFeedbackContext } from "./ActionDialog.js";
 import { AgentAvatar } from "./AgentAvatar.js";
@@ -54,16 +61,6 @@ const kinds: Record<string, string> = {
   AgentLeft: "退出",
   SilenceRecorded: "静かな時間",
 };
-type Reading = {
-  sequence: number;
-  themeIds: Set<string>;
-};
-
-export type ObservationReadingSession = {
-  reading: Reading | null;
-  scrollTop: number;
-};
-
 function TurnCountdown({
   remainingMs,
   observedAt,
@@ -121,7 +118,8 @@ export function observationMemoryBlockers(snapshot: Snapshot) {
 
 export function ResourceObserver({
   snapshot,
-  readingSession: sharedReadingSession,
+  readingSession,
+  loadHistory,
   timingObservedAt,
   busy,
   onControl,
@@ -139,6 +137,7 @@ export function ResourceObserver({
 }: {
   snapshot: Snapshot;
   readingSession?: RefObject<ObservationReadingSession>;
+  loadHistory?: ResourceApplicationService["observationHistory"];
   timingObservedAt?: number | null;
   busy: boolean;
   onControl: (action: "Start" | "Pause") => Promise<unknown>;
@@ -154,17 +153,8 @@ export function ResourceObserver({
   renderResponseCheck: (profile: Profile) => ReactNode;
   onBudget?: () => void;
 }) {
-  const history = useRef<HTMLDivElement>(null);
-  const localReadingSession = useRef<ObservationReadingSession>({
-    reading: null,
-    scrollTop: 0,
-  });
-  const readingSession = sharedReadingSession ?? localReadingSession;
-  const [reading, setReading] = useState(() => readingSession.current.reading);
-  function followLatest() {
-    readingSession.current.reading = null;
-    setReading(null);
-  }
+  const log = useObservationReading(snapshot, loadHistory, readingSession);
+  const rows = useMemo(() => observationTimeline(log.events), [log.events]);
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const feedback = useContext(CommandFeedbackContext);
@@ -172,16 +162,6 @@ export function ResourceObserver({
   const [themeLength, setThemeLength] = useState(0);
   const [sending, setSending] = useState(false);
   const submission = useRef(false);
-  const lastSequence = snapshot.timeline.at(-1)?.sequence;
-  useLayoutEffect(() => {
-    const saved = readingSession.current;
-    if (saved.reading && history.current)
-      history.current.scrollTop = saved.scrollTop;
-  }, [readingSession]);
-  useLayoutEffect(() => {
-    if (!reading && history.current)
-      history.current.scrollTop = history.current.scrollHeight;
-  }, [lastSequence, snapshot.themes, reading]);
   const present = new Set(
     snapshot.memberships.filter((m) => m.present).map((m) => m.agentId),
   );
@@ -267,11 +247,6 @@ export function ResourceObserver({
   if (!snapshot.realInferenceEnabled && preparation.length === 0)
     preparation.push(preparationLabels.InferenceUnavailable);
   const startUnavailable = !snapshot.runIntent && preparation.length > 0;
-  const unread = reading
-    ? snapshot.timeline.filter((event) => event.sequence > reading.sequence)
-        .length +
-      snapshot.themes.filter((theme) => !reading.themeIds.has(theme.id)).length
-    : 0;
   return (
     <section className="simulation" aria-label="箱庭の観察">
       {stopReason && (
@@ -399,32 +374,34 @@ export function ResourceObserver({
           role="log"
           aria-label="場の出来事"
           tabIndex={0}
-          ref={history}
-          onScroll={(event) => {
-            const el = event.currentTarget;
-            if (el.scrollHeight - el.scrollTop - el.clientHeight < 32) {
-              followLatest();
-            } else {
-              const saved = readingSession.current;
-              saved.scrollTop = el.scrollTop;
-              if (!saved.reading) {
-                saved.reading = {
-                  sequence: lastSequence ?? 0,
-                  themeIds: new Set(snapshot.themes.map((theme) => theme.id)),
-                };
-                setReading(saved.reading);
-              }
-            }
-          }}
+          ref={log.history}
+          aria-live={log.reading ? "off" : "polite"}
+          onScroll={(event) => log.onScroll(event.currentTarget)}
         >
-          {snapshot.timeline.length === 0 && snapshot.themes.length === 0 && (
+          {log.showOlder && (
+            <div className="timeline-history">
+              <button
+                type="button"
+                aria-disabled={!log.canLoad}
+                onClick={() => void log.loadOlder()}
+              >
+                以前の会話を表示
+              </button>
+              <span role="status" aria-live="polite">
+                {log.message}
+              </span>
+            </div>
+          )}
+          {log.events.length === 0 && log.themes.length === 0 && (
             <p className="empty">
               まだ出来事はありません。沈黙も、この場の日常のひとつです。
             </p>
           )}
-          {observationTimeline(snapshot.timeline).map((event) => (
+          {rows.map((event) => (
             <article
-              key={event.sequence}
+              key={event.sequenceKey}
+              data-sequence={event.sequenceKey}
+              data-last-sequence={event.lastSequenceKey}
               className={
                 event.kind === "UtterancePublished"
                   ? "utterance"
@@ -456,8 +433,13 @@ export function ResourceObserver({
               </div>
             </article>
           ))}
-          {snapshot.themes.map((theme) => (
-            <article key={theme.id} className="theme-message">
+          {log.themesOmitted && <p>ほかにも受領したテーマがあります</p>}
+          {log.themes.map((theme) => (
+            <article
+              key={theme.id}
+              data-theme-id={theme.id}
+              className="theme-message"
+            >
               <small>テーマを届けました</small>
               <p>{theme.text}</p>
             </article>
@@ -470,15 +452,15 @@ export function ResourceObserver({
             再開の条件 · {preparation[0]}
           </p>
         )}
-        {reading && (
+        {log.reading && (
           <button
             type="button"
             onClick={() => {
-              followLatest();
-              history.current?.focus();
+              log.followLatest();
+              log.history.current?.focus({ preventScroll: true });
             }}
           >
-            {unread ? `最新へ（新着 ${unread} 件）` : "最新へ"}
+            {log.unread ? "最新に戻る（新着あり）" : "最新に戻る"}
           </button>
         )}
         <div className="simulation-controls" aria-label="会話の操作">

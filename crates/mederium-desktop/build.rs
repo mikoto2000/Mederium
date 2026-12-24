@@ -65,6 +65,7 @@ fn main() {
         } else {
             &[
                 "snapshot",
+                "observation_history",
                 "local_evaluation_status",
                 "start_local_evaluation",
                 "stop_local_evaluation",

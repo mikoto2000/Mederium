@@ -25,7 +25,7 @@ expected = {
     "selected-evaluation-status", "stop-selected-evaluation",
     "preview-comparison-evaluation", "start-comparison-evaluation",
     "comparison-evaluation-status", "stop-comparison-evaluation",
-    "snapshot", "sample-definitions", "load-samples", "apply-change", "delete-profile", "delete-world", "correct-definition", "register-resident",
+    "snapshot", "observation-history", "sample-definitions", "load-samples", "apply-change", "delete-profile", "delete-world", "correct-definition", "register-resident",
     "simulation-control", "care", "save-world-tokens", "save-world-vigor", "dismiss-budget-alert", "query-usage", "export-usage", "repair-known-usage", "renew-world-period", "save-token-model", "save-generation-timeout",
     "enable-native", "review-connection-route", "approve-connection-route", "list-connection-models",
     "assess-stamina", "assess-memory-traits", "review-stamina-retry", "approve-stamina-retry", "execute-stamina-retry",

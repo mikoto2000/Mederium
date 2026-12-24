@@ -330,6 +330,10 @@ v2 の一人・一行動・固定資源枠と、同じ3人の参加・記憶整�
 
 以前の版が一律 `Paused` とした保存行と明示Pauseは、どちらも `Paused` を保持する。遡及変換に必要な判定基準と承認は後続判断。
 
+## Issue #218 観察ログの未決事項
+
+[#218](https://github.com/mikoto2000/Mederium/issues/218) の案Aは採用済み。実装ブランチでは初回・過去ページ各50件、閲覧窓150件、受領通知20件を選んだ。超過時は新しい端から減らし、「最新に戻る」で直近へ復帰する。新しい側へ途中区間を読み進める操作と、新着の正確な件数が必要かはレビューで判断する。 [設計](../design/OBSERVATION_LOG_PAGING.md) · [検証](../verification/observation-paging/RUN_RESULTS.md)
+
 <a id="issue-210-model-format-check"></a>
 
 ## Issue #210 の実接続先における形式非対応の根拠

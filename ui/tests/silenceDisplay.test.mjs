@@ -9,7 +9,14 @@ const event = (
   turnNumber,
   kind = "SilenceRecorded",
   text = "場は静かだった。",
-) => ({ sequence, turnNumber, kind, text, speaker: null });
+) => ({
+  sequence,
+  sequenceKey: String(sequence),
+  turnNumber,
+  kind,
+  text,
+  speaker: null,
+});
 const render = (timeline, extra = {}) =>
   renderToStaticMarkup(
     React.createElement(ResourceObserver, {
