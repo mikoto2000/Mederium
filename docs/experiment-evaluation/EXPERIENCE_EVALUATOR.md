@@ -4,7 +4,7 @@ Windows のローカルファイル用 CLI。通常版の正規 Fresh 比較が�
 
 ## 実行
 
-PowerShell で評価器の worktree を開き、絶対パスを指定する。`--output` は、既存の出力用親ディレクトリ内の新しい名前を選ぶ。比較親ディレクトリの配下には出力できない。各入力は固定の公開成果物または指定した JSON に限る。
+PowerShell で評価器の worktree を開き、絶対パスを指定する。`--output` は、既存の出力用親ディレクトリ内の新しい名前を選ぶ。出力先は Windows のドライブ文字で始まるローカル固定ドライブ上の絶対パス。出力名の存在確認と入力読込に先立ち、ドライブ種別と親ディレクトリ列を確認し、親を固定する。UNC、デバイス・拡張パス、ネットワークドライブ、存在しない親、再解析ポイントを含む親は拒否する。比較親ディレクトリの配下には出力できない。各入力は固定の公開成果物または指定した JSON に限る。
 
 ```powershell
 python -B -m scripts.evaluation.experience $comparison --request $request --settings $settings --ballot $ballot --output $output
@@ -22,7 +22,7 @@ python -B -m scripts.evaluation.experience $comparison --request $request --sett
 | `settings.json`（256 KiB 以下） | `formatVersion: 1`、集合 ID、計画 SHA、版付き `sections`。各節の `id,kind,condition,residentKey,sourceRevision,bodySha256,firstLine,lastLine` を保持する。WORLD/PLACE の `condition` は A/B、`residentKey` は null。共通 SOUL は `condition` が null、住人キーを指定。本文の UTF-8 SHA-256 と1始まりの行範囲を計画の実効本文に照合する。出典版は提供者が記録する。 |
 | `ballot.json`（2 MiB 以下） | `formatVersion: 1`、集合 ID、計画 SHA、`packetId,reviewer,settingsSha256,reviews`。設定索引はファイル全体の SHA-256 で照合する。各評定は `trialId,rule,version,window,status,rows`。窓は `[first,last]`。状態は `reviewed`（窓内を確認済み）、`partial`（確認が途中）、`failed`（評定失敗、行なし）。各行の `id,label,reason,events,settings` は機会 ID、ラベル、短い裁定理由、根拠イベント ID 群、設定節 ID 群。原文の貼り付けは避ける。別の評定票も同じ契約を使う。 |
 
-5軸は `world-fit`、`place-fit`、`world-use`、`place-use`、`overadaptation`。整合は `consistent`／`contradiction`、活用は `meaningful`／`mention-only`／`natural-nonuse`、過剰適応は `natural`／`excessive`。共通で `unknown`／`excluded`／`unreviewed` を使える。過剰適応の ID は計画1ターン目から10ターン単位の `1-10` など。計画の最後の窓は実際の長さを示し、承認範囲で切れた窓と資料欠測のある窓を別状態にする。発話も行動もない完備窓は機械的に適用外。発話・行動があっても設定との関係の有無は人が評定する。
+5軸は `world-fit`、`place-fit`、`world-use`、`place-use`、`overadaptation`。整合は `consistent`／`contradiction`、活用は `meaningful`／`mention-only`／`natural-nonuse`、過剰適応は `natural`／`excessive`。共通で `unknown`／`excluded`／`unreviewed` を使える。過剰適応の ID は計画1ターン目から10ターン単位の `1-10` など。計画の最後の窓は実際の長さを示し、承認範囲で切れた窓と資料欠測のある窓を別状態にする。発話も行動もない完備窓は機械的に適用外。発話・行動があっても設定との関係の有無は人が評定する。各評定のイベント根拠はすべて指定の窓内に収める。窓外イベントが混ざった試行では過剰適応が `failed` となり、A/B の当該規則の集約と差は算出しない。
 
 - `activity` の `detail` は `ordinal,start,goal,origin,originRef,participants,continuity,marks`。発端の出所が分かる場合は許諾済み計画・運用記録の参照を入れる。公開成果物に話題投入が記録されないため、機械照合だけでは出所を確定できない。活動 ID は確認できた先頭イベントと当該行内の通番から派生する。各 `mark` は `kind,events` で、提案・計画・合意・着手・局所/全体進展・反復・休止/再開・完了主張・到達と確認・放棄・中断・遷移・継続を記録する。終点情報と終了ラベルは独立。`topic-only` は `detail: null` とし、活動の閉鎖分母に入らない。[固定票の例](../../scripts/tests/experience_evaluation_material.py)
 - `legacy-eight` は `speech-repetition`、`new-information`、`spontaneous-topic`、`speaker-identification`、`spontaneous-action`、`memorable-episodes`、`recurrence`、`return-intent`。各指標 ID と `measured`／`unknown`／`unreviewed` を使う。複数の出来事を個別記録するときは `recurrence:1` のように区別する。率の分母は全発話、または話者伏せで実際に評定した発話。話者識別は `detail.assessed`、継続意欲は `detail.rating` に1〜5と共通の質問に対する理由を記録する。他の `detail` は null。自発行動には公開行動の変化を使い、過去の再登場は元イベントと後の発話を順に指定する。[既存8指標の正本](../verification/CONVERSATION_EXPERIENCE_V2.md#先行の比較手順と-89-の8指標)
