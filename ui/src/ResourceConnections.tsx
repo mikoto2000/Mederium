@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useContext, useId, useRef, useState } from "react";
 import type {
   Connection,
   DiscoveredModel,
@@ -15,6 +15,10 @@ import { ActionDialog } from "./ActionDialog.js";
 import { modelPreparation } from "./ResourcePreparation.js";
 import { ModelResponseCheck } from "./ResourceRecovery.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
+import {
+  discoveryState,
+  ModelDiscoveryContext,
+} from "./resourceModelDiscovery.js";
 type Props = {
   snapshot: Snapshot;
   service: ResourceApplicationService;
@@ -92,22 +96,50 @@ function ProfileEditor({
   value,
   connection,
   models,
+  candidateScope,
+  manualLink = false,
   busy,
   save,
 }: {
   value?: Profile;
   connection: Connection;
   models: DiscoveredModel[];
+  candidateScope?: string;
+  manualLink?: boolean;
   busy: boolean;
-  save: (value: Profile) => Promise<boolean>;
+  save: (value: Profile, scope?: string) => Promise<boolean>;
 }) {
   const [id, setId] = useState(() => value?.id ?? crypto.randomUUID());
-  const list = useId();
+  const hintId = useId();
+  const modelInput = useRef<HTMLInputElement>(null);
   const [modelId, setModelId] = useState(value?.modelId ?? "");
+  const [choice, setChoice] = useState<{
+    model: DiscoveredModel;
+    scope: string;
+    fromPicker: boolean;
+  }>();
   const [contextInput, setContextInput] = useState<string>();
   const [outputInput, setOutputInput] = useState<string>();
   const [sourceInput, setSourceInput] = useState<string>();
-  const discovered = models.find((model) => model.id === modelId.trim());
+  if (choice && choice.scope !== candidateScope) {
+    setChoice(undefined);
+    if (choice.fromPicker) setModelId("");
+  }
+  const discovered = choice?.model;
+  function changeModel(id: string, fromPicker: boolean) {
+    const model = models.find((entry) => entry.id === id.trim());
+    setChoice(
+      model && candidateScope
+        ? { model, scope: candidateScope, fromPicker }
+        : undefined,
+    );
+    if (id.trim() !== modelId.trim()) {
+      setSourceInput(undefined);
+      setContextInput(undefined);
+      setOutputInput(undefined);
+    }
+    setModelId(id);
+  }
   const saved = value?.modelId === modelId.trim() ? value : undefined;
   const context =
     contextInput ?? saved?.contextLimit ?? discovered?.contextLimit ?? "";
@@ -127,23 +159,28 @@ function ProfileEditor({
     <form
       onSubmit={(event) => {
         event.preventDefault();
+        if (busy || missing.length || invalidLimits) return;
         const element = event.currentTarget;
         const form = new FormData(element);
-        void save({
-          id,
-          connectionId: connection.id,
-          modelId: modelId.trim(),
-          contextLimit: Number(field(form, "context")),
-          maxOutput: Number(field(form, "output")),
-          countTowardsWorldBudget: form.has("countTowardsWorldBudget"),
-          verification: "Manual",
-          source: field(form, "source"),
-          confirmedAt: "",
-          revision: value?.revision ?? 0,
-        }).then((ok) => {
+        void save(
+          {
+            id,
+            connectionId: connection.id,
+            modelId: modelId.trim(),
+            contextLimit: Number(field(form, "context")),
+            maxOutput: Number(field(form, "output")),
+            countTowardsWorldBudget: form.has("countTowardsWorldBudget"),
+            verification: "Manual",
+            source: field(form, "source"),
+            confirmedAt: "",
+            revision: value?.revision ?? 0,
+          },
+          choice?.scope,
+        ).then((ok) => {
           if (ok && !value) {
             element.reset();
             setModelId("");
+            setChoice(undefined);
             setContextInput(undefined);
             setOutputInput(undefined);
             setSourceInput(undefined);
@@ -152,39 +189,52 @@ function ProfileEditor({
         });
       }}
     >
-      <p>
-        一覧からモデルIDを選ぶと、接続先から取得できた項目を入力します。取得できない項目は手入力してください。入力内容を確認してから保存します。
-      </p>
+      {models.length > 0 && (
+        <label>
+          取得したモデル
+          <select
+            value={
+              models.some((model) => model.id === modelId) && choice?.fromPicker
+                ? modelId
+                : ""
+            }
+            onChange={(event) => changeModel(event.currentTarget.value, true)}
+            disabled={busy}
+          >
+            <option value="">候補を選ぶ</option>
+            {models.map((model) => (
+              <option key={model.id} value={model.id}>
+                {model.id}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {manualLink && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => modelInput.current?.focus()}
+        >
+          モデルIDを手入力する
+        </button>
+      )}
       <label>
         モデルID
         <input
+          ref={modelInput}
           name="model"
-          list={list}
           value={modelId}
-          onChange={(event) => {
-            if (event.currentTarget.value.trim() !== modelId.trim()) {
-              setSourceInput(undefined);
-            }
-            setModelId(event.currentTarget.value);
-            setContextInput(undefined);
-            setOutputInput(undefined);
-          }}
+          onChange={(event) => changeModel(event.currentTarget.value, false)}
           required
           disabled={busy}
         />
       </label>
-      <datalist id={list}>
-        {models.map((model) => (
-          <option key={model.id} value={model.id}>
-            接続先のモデル一覧
-          </option>
-        ))}
-      </datalist>
       <label>
         コンテキスト容量（トークン）
         <input
           name="context"
-          aria-describedby={missingContext ? `${list}-context-hint` : undefined}
+          aria-describedby={missingContext ? `${hintId}-context` : undefined}
           type="number"
           value={context}
           min={1}
@@ -194,7 +244,7 @@ function ProfileEditor({
         />
       </label>
       {missingContext && (
-        <p id={`${list}-context-hint`}>
+        <p id={`${hintId}-context`}>
           コンテキスト容量を取得できませんでした。モデルの仕様またはローカル接続先の設定で、入力と出力を合わせた上限を確認してください。
         </p>
       )}
@@ -202,7 +252,7 @@ function ProfileEditor({
         最大出力トークン数
         <input
           name="output"
-          aria-describedby={missingOutput ? `${list}-output-hint` : undefined}
+          aria-describedby={missingOutput ? `${hintId}-output` : undefined}
           type="number"
           value={output}
           min={1}
@@ -212,7 +262,7 @@ function ProfileEditor({
         />
       </label>
       {missingOutput && (
-        <p id={`${list}-output-hint`}>
+        <p id={`${hintId}-output`}>
           最大出力トークン数を取得できませんでした。モデルの仕様またはローカル接続先の設定で、推論トークンを含む総出力の上限を確認してください。
         </p>
       )}
@@ -311,6 +361,7 @@ function connectionFailure(operation: "送信先を承認" | "モデル一覧を
 
 const routeFailure = connectionFailure("送信先を承認");
 const modelListFailure = connectionFailure("モデル一覧を取得");
+const profileSaved = "モデル情報を受け付けました。";
 
 function ConnectionCard({
   connection,
@@ -322,13 +373,179 @@ function ConnectionCard({
   const headingId = useId();
   const [route, setRoute] = useState<RouteReview | null>(null);
   const [plaintext, setPlaintext] = useState<PlaintextConsent>("Denied");
-  const [models, setModels] = useState<DiscoveredModel[]>([]);
-  const credential = snapshot.credentialStates.find(
-    (c) => c.connectionId === connection.id,
-  )?.metadata;
-  const connectionApplied = snapshot.catalog.connections.some(
-    (c) => c.id === connection.id && c.revision === connection.revision,
+  const [registrationPanel, setRegistrationPanel] = useState<
+    "route" | "credential" | "settings"
+  >();
+  const discovery = useContext(ModelDiscoveryContext);
+  const state = discoveryState(snapshot, connection, discovery.results);
+  const { credential, applied: connectionApplied, result } = state;
+  const models = result && "models" in result ? result.models : [];
+  const candidateScope = models.length ? state.key : undefined;
+  const profileBusy = busy || !connectionApplied || discovery.stale;
+  function saveProfile(
+    value: Profile,
+    scope: string | undefined,
+    notice: string,
+  ) {
+    return command(() => {
+      if (!discovery.isCurrent(connection, scope)) throw "Conflict";
+      return service.saveProfile(value);
+    }, notice);
+  }
+  const metadataDisabled = busy || discovery.stale || !state.canFetch;
+  const canReview =
+    snapshot.realInferenceEnabled && connectionApplied && !discovery.stale;
+  const canRegisterKey =
+    snapshot.credentialStorageEnabled &&
+    connectionApplied &&
+    !discovery.stale &&
+    credential;
+  function clearRoute() {
+    setRoute(null);
+    setPlaintext("Denied");
+  }
+  function fetchModels() {
+    discovery.fetchModels(connection, modelListFailure);
+  }
+  const listingSummary =
+    result && "models" in result
+      ? models.length
+        ? `モデル候補を${models.length}件取得しました。`
+        : "モデル一覧は空でした。"
+      : undefined;
+  const routeControls = (completesGuide: boolean) => (
+    <>
+      <p>
+        送信先・IPアドレス・現在のネットワークをアプリで確認します。この操作では推論しません。
+      </p>
+      <button
+        disabled={busy}
+        onClick={() =>
+          void command(
+            async () => {
+              setRoute(null);
+              setPlaintext("Denied");
+              setRoute(
+                await service.reviewRoute(
+                  connection.id,
+                  connection.revision,
+                  null,
+                ),
+              );
+            },
+            "承認前に表示された送信先を確認してください。",
+            routeFailure,
+            false,
+          )
+        }
+      >
+        現在の経路を確認
+      </button>
+      {route && (
+        <>
+          <p>送信先: {route.url}</p>
+          <ul>
+            {route.addresses.map((address) => (
+              <li key={address}>{address}</li>
+            ))}
+          </ul>
+          <p>
+            ネットワーク: {route.network} / インターフェース:{" "}
+            {route.interface ?? "確認できません"}
+          </p>
+          {route.plaintext && (
+            <>
+              <p>
+                暗号化されていない経路です。本文とキーの送信許可を区別します。
+              </p>
+              <label>
+                平文送信
+                <select
+                  value={plaintext}
+                  onChange={(event) =>
+                    setPlaintext(event.target.value as PlaintextConsent)
+                  }
+                >
+                  <option value="Denied">許可しない</option>
+                  <option value="BodyOnly">本文だけ許可</option>
+                  <option value="DedicatedKeyAndBody">
+                    この接続専用キーと本文を許可
+                  </option>
+                </select>
+              </label>
+            </>
+          )}
+          <button
+            disabled={busy}
+            onClick={() =>
+              void command(
+                () => service.approveRoute(route.reviewId, plaintext),
+                "送信先の承認を保存しました。",
+                (error) => {
+                  if (
+                    error === "RouteReviewExpired" ||
+                    error === "ConnectionRouteChanged"
+                  )
+                    clearRoute();
+                  return routeFailure(error);
+                },
+                completesGuide,
+              ).then((ok) => {
+                if (ok) clearRoute();
+              })
+            }
+          >
+            表示した送信先を承認
+          </button>
+        </>
+      )}
+    </>
   );
+  const credentialControls = (completesGuide: boolean) =>
+    credential && (
+      <>
+        <p>
+          キーはOSの保護された保存領域に保存します。この画面から読み出す機能はありません。
+        </p>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const input = event.currentTarget.elements.namedItem(
+              "key",
+            ) as HTMLInputElement;
+            const secret = input.value;
+            input.value = "";
+            void command(
+              () =>
+                service.setCredential(
+                  {
+                    connectionId: connection.id,
+                    connectionRevision: connection.revision,
+                    credentialRevision: credential.revision,
+                  },
+                  secret,
+                ),
+              "APIキーを登録しました。",
+              undefined,
+              completesGuide,
+            );
+          }}
+        >
+          <label>
+            APIキー
+            <input
+              name="key"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              required
+              disabled={busy}
+            />
+          </label>
+          <button disabled={busy}>OSの保存領域へ登録</button>
+        </form>
+      </>
+    );
   const profiles = snapshot.editingCatalog.profiles.filter(
     (p) => p.connectionId === connection.id,
   );
@@ -426,44 +643,7 @@ function ConnectionCard({
             busy={busy}
             disabled={!snapshot.credentialStorageEnabled || !connectionApplied}
           >
-            <p>
-              キーはOSの保護された保存領域に保存します。この画面から読み出す機能はありません。
-            </p>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                const input = event.currentTarget.elements.namedItem(
-                  "key",
-                ) as HTMLInputElement;
-                const secret = input.value;
-                input.value = "";
-                void command(
-                  () =>
-                    service.setCredential(
-                      {
-                        connectionId: connection.id,
-                        connectionRevision: connection.revision,
-                        credentialRevision: credential.revision,
-                      },
-                      secret,
-                    ),
-                  "APIキーを登録しました。",
-                );
-              }}
-            >
-              <label>
-                APIキー
-                <input
-                  name="key"
-                  type="password"
-                  autoComplete="off"
-                  spellCheck={false}
-                  required
-                  disabled={busy}
-                />
-              </label>
-              <button disabled={busy}>OSの保存領域へ登録</button>
-            </form>
+            {credentialControls(true)}
           </ActionDialog>
           <ActionDialog
             title="APIキーを削除"
@@ -500,122 +680,111 @@ function ConnectionCard({
         closeOnSuccess={false}
         busy={busy}
         disabled={!snapshot.realInferenceEnabled || !connectionApplied}
-        onClosed={() => {
-          setRoute(null);
-          setPlaintext("Denied");
-        }}
+        onClosed={clearRoute}
       >
-        <p>
-          送信先・IPアドレス・現在のネットワークをアプリで確認します。この操作では推論しません。
-        </p>
-        <button
-          disabled={busy}
-          onClick={() =>
-            void command(
-              async () => {
-                setRoute(null);
-                setPlaintext("Denied");
-                setRoute(
-                  await service.reviewRoute(
-                    connection.id,
-                    connection.revision,
-                    null,
-                  ),
-                );
-              },
-              "承認前に表示された送信先を確認してください。",
-              routeFailure,
-              false,
-            )
-          }
-        >
-          現在の経路を確認
-        </button>
-        {route && (
-          <>
-            <p>送信先: {route.url}</p>
-            <ul>
-              {route.addresses.map((address) => (
-                <li key={address}>{address}</li>
-              ))}
-            </ul>
-            <p>
-              ネットワーク: {route.network} / インターフェース:{" "}
-              {route.interface ?? "確認できません"}
-            </p>
-            {route.plaintext && (
-              <>
-                <p>
-                  暗号化されていない経路です。本文とキーの送信許可を区別します。
-                </p>
-                <label>
-                  平文送信
-                  <select
-                    value={plaintext}
-                    onChange={(event) =>
-                      setPlaintext(event.target.value as PlaintextConsent)
-                    }
-                  >
-                    <option value="Denied">許可しない</option>
-                    <option value="BodyOnly">本文だけ許可</option>
-                    <option value="DedicatedKeyAndBody">
-                      この接続専用キーと本文を許可
-                    </option>
-                  </select>
-                </label>
-              </>
-            )}
-            <button
-              disabled={busy}
-              onClick={() =>
-                void command(
-                  () => service.approveRoute(route.reviewId, plaintext),
-                  "送信先の承認を保存しました。",
-                  routeFailure,
-                ).then((ok) => {
-                  if (ok) setRoute(null);
-                })
-              }
-            >
-              表示した送信先を承認
-            </button>
-          </>
-        )}
+        {routeControls(true)}
       </ActionDialog>
-      <button
-        disabled={busy || !snapshot.realInferenceEnabled || !connectionApplied}
-        onClick={() =>
-          void command(
-            async () => {
-              setModels(
-                await service.listConnectionModels(
-                  connection.id,
-                  connection.revision,
-                ),
-              );
-            },
-            "モデル一覧を取得しました。安全条件は別に確認してください。",
-            modelListFailure,
-          )
-        }
-      >
+      <button disabled={metadataDisabled} onClick={fetchModels}>
         モデル一覧を取得
       </button>
+      {listingSummary && <p role="status">{listingSummary}</p>}
       <ActionDialog
         title="モデルを登録"
         guideTarget={`profile:${connection.id}`}
         busy={busy}
+        closeOnSuccess={profileSaved}
+        onClosed={() => {
+          setRegistrationPanel(undefined);
+          clearRoute();
+        }}
       >
+        <p>
+          {connection.name} · 送信先 {connection.url}
+        </p>
+        {state.reason && <p role="status">{state.reason}</p>}
+        {state.needsApproval && (
+          <>
+            <p>現在の送信先を確認して承認してください。</p>
+            <button
+              type="button"
+              disabled={busy || !canReview}
+              onClick={() => setRegistrationPanel("route")}
+            >
+              送信先を承認
+            </button>
+          </>
+        )}
+        {state.needsCredential && (
+          <>
+            <p>この接続先で使うAPIキーの登録が必要です。</p>
+            <button
+              type="button"
+              disabled={busy || !canRegisterKey}
+              onClick={() => setRegistrationPanel("credential")}
+            >
+              APIキーを登録
+            </button>
+          </>
+        )}
+        {registrationPanel === "route" &&
+          canReview &&
+          state.needsApproval &&
+          routeControls(false)}
+        {registrationPanel === "credential" &&
+          canRegisterKey &&
+          state.needsCredential &&
+          credentialControls(false)}
+        {result && "error" in result && (
+          <>
+            <p>{result.error}</p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setRegistrationPanel("settings")}
+            >
+              この接続先の設定を確認
+            </button>
+          </>
+        )}
+        {registrationPanel === "settings" && (
+          <ConnectionEditor
+            key={connection.revision}
+            value={connection}
+            busy={busy}
+            save={(value) =>
+              command(
+                () => service.saveConnection(value),
+                "接続先の変更を受け付けました。",
+                undefined,
+                false,
+              )
+            }
+          />
+        )}
+        {listingSummary && <p role="status">{listingSummary}</p>}
+        {(!result || !("models" in result) || !models.length) && (
+          <>
+            {state.canFetch && (
+              <p>
+                接続先からモデル一覧を読み取ります。接続先によっては利用料金がかかる場合があります。
+              </p>
+            )}
+            <button
+              type="button"
+              disabled={metadataDisabled}
+              onClick={fetchModels}
+            >
+              {result ? "もう一度取得" : "モデル一覧を取得"}
+            </button>
+          </>
+        )}
         <ProfileEditor
           connection={connection}
           models={models}
-          busy={busy}
-          save={(value) =>
-            command(
-              () => service.saveProfile(value),
-              "モデル情報を受け付けました。",
-            )
-          }
+          candidateScope={candidateScope}
+          manualLink={!models.length}
+          busy={profileBusy}
+          save={(value, scope) => saveProfile(value, scope, profileSaved)}
         />
       </ActionDialog>
       {profiles.map((profile) => {
@@ -656,10 +825,12 @@ function ConnectionCard({
                 value={profile}
                 connection={connection}
                 models={models}
-                busy={busy}
-                save={(value) =>
-                  command(
-                    () => service.saveProfile(value),
+                candidateScope={candidateScope}
+                busy={profileBusy}
+                save={(value, scope) =>
+                  saveProfile(
+                    value,
+                    scope,
                     "モデル情報の変更を受け付けました。",
                   )
                 }

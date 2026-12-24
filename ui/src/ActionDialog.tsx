@@ -45,7 +45,7 @@ export function ActionDialog({
   disabled?: boolean;
   onOpened?: () => void;
   onClosed?: () => void;
-  closeOnSuccess?: boolean;
+  closeOnSuccess?: boolean | string;
   allowWhileBusy?: boolean;
   guideTarget?: string;
 }) {
@@ -86,7 +86,7 @@ export function ActionDialog({
       modal.current?.open &&
       feedback.version > openedAt &&
       feedback.notice &&
-      closeOnSuccess &&
+      (closeOnSuccess === true || feedback.notice === closeOnSuccess) &&
       !locked
     )
       modal.current.close();

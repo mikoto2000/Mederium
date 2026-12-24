@@ -54,7 +54,7 @@ async fn prepare_offline_fixture() -> OfflineFixture {
     let experiment = Uuid::new_v4();
     let mut trial = Trial::create(experiment, trial_id).unwrap();
     let store = Arc::new(
-        Generation2Store::open(trial.prepare_database().unwrap())
+        Generation2Store::open_experiment(trial.prepare_database().unwrap())
             .await
             .unwrap(),
     );
@@ -368,7 +368,7 @@ async fn reaches_500_and_600_without_starting_an_extra_native_cycle() {
     let mut fork = Trial::create(experiment, Uuid::new_v4()).unwrap();
     let path = fork.prepare_database().unwrap();
     artifacts::copy_to_new(source, path).unwrap();
-    let restored = Generation2Store::open(path).await.unwrap();
+    let restored = Generation2Store::open_experiment(path).await.unwrap();
     assert_eq!(restored.lifecycle().await.unwrap(), "Paused");
     assert_eq!(count_requests(&restored).await, expected_requests);
     let capacity: (i64, i64, i64, String, String) = sqlx::query_as(

@@ -3,7 +3,7 @@
 use crate::{
     catalog::{self, AgentDto, Catalog, PlaceDto, Table, WorldDto},
     process_lock::DatastoreLock,
-    resource_ledger::ResourceLedger,
+    resource_ledger::{ResourceLedger, StartupLifecycle},
     storage::SqliteStore,
 };
 use mederium_domain::Error;
@@ -100,12 +100,27 @@ fn storage(_: sqlx::Error) -> Error {
 }
 impl Generation2Store {
     pub async fn memory() -> Result<Self, Error> {
-        Self::compose(ResourceLedger::memory().await?, None, false).await
+        Self::compose(
+            ResourceLedger::memory().await?,
+            None,
+            false,
+            StartupLifecycle::AlwaysPaused,
+        )
+        .await
     }
     /// The caller supplies the native app-data directory, never a renderer path.
     /// Only existence of the old root file is observed; its contents and keys
     /// are neither loaded nor used to initialize the new generation.
     pub async fn open(app_data: &Path) -> Result<Self, Error> {
+        Self::open_with_startup(app_data, StartupLifecycle::Product).await
+    }
+
+    #[cfg(feature = "experiment-dev")]
+    pub(crate) async fn open_experiment(app_data: &Path) -> Result<Self, Error> {
+        Self::open_with_startup(app_data, StartupLifecycle::AlwaysPaused).await
+    }
+
+    async fn open_with_startup(app_data: &Path, startup: StartupLifecycle) -> Result<Self, Error> {
         #[cfg(all(test, feature = "experiment-dev", windows))]
         crate::experiment::ir06::hit("g2-open");
         #[cfg(all(test, feature = "experiment-dev", windows))]
@@ -119,18 +134,26 @@ impl Generation2Store {
             .join("mederium.db")
             .try_exists()
             .map_err(|_| Error::Storage)?;
-        let resources = ResourceLedger::open(&directory.join("mederium.db")).await?;
-        Self::compose(resources, Some(lock), old).await
+        let resources =
+            ResourceLedger::open_with_startup(&directory.join("mederium.db"), startup).await?;
+        Self::compose(resources, Some(lock), old, startup).await
     }
     #[cfg(all(windows, any(feature = "app-shell", test)))]
     pub(crate) async fn open_fresh_trial(path: &Path) -> Result<Self, Error> {
-        Self::compose(ResourceLedger::open_fresh_trial(path).await?, None, false).await
+        Self::compose(
+            ResourceLedger::open_fresh_trial(path).await?,
+            None,
+            false,
+            StartupLifecycle::AlwaysPaused,
+        )
+        .await
     }
 
     async fn compose(
         resources: ResourceLedger,
         lock: Option<DatastoreLock>,
         old: bool,
+        startup: StartupLifecycle,
     ) -> Result<Self, Error> {
         let catalog = SqliteStore {
             pool: resources.pool.clone(),
@@ -153,7 +176,7 @@ impl Generation2Store {
             #[cfg(test)]
             trial_preparations: std::sync::Mutex::new(None),
         };
-        if let Err(error) = product.recover_runtime().await {
+        if let Err(error) = product.recover_runtime(startup).await {
             product.resources.close().await;
             return Err(error);
         }

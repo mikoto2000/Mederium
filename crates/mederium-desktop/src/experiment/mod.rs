@@ -386,7 +386,8 @@ impl Worker {
         policy: Option<Vec<baseline_capture::Policy>>,
         receipt: &InitializationReceipt,
     ) -> Result<Arc<Driver>, Error> {
-        let store = Arc::new(Generation2Store::open(self.trial.prepare_database()?).await?);
+        let store =
+            Arc::new(Generation2Store::open_experiment(self.trial.prepare_database()?).await?);
         let driver =
             ResourceDriver::new(store.clone(), SystemClock::default(), SystemRandom).await?;
         let mut tx = store
@@ -482,7 +483,7 @@ impl Worker {
             ),
             None => None,
         };
-        let store = Arc::new(Generation2Store::open(&path).await?);
+        let store = Arc::new(Generation2Store::open_experiment(&path).await?);
         if self.trial.scope.is_some() {
             require_offline_trial(&store.resources().pool).await?;
         }
@@ -1880,7 +1881,7 @@ impl Worker {
             .prepare_database()
             .map_err(|_| "ArtifactIncomplete")?;
         artifacts::copy_to_new(source, root).map_err(|_| "ArtifactIncomplete")?;
-        let store = Generation2Store::open(root)
+        let store = Generation2Store::open_experiment(root)
             .await
             .map_err(|_| "ArtifactIncomplete")?;
         let pool = &store.resources().pool;
@@ -2539,7 +2540,7 @@ async fn require_offline_trial(pool: &sqlx::SqlitePool) -> Result<(), Error> {
 #[cfg(test)]
 pub(crate) async fn fresh_test_store() -> (impl Sized, Generation2Store) {
     let mut trial = Trial::create(Uuid::new_v4(), Uuid::new_v4()).unwrap();
-    let store = Generation2Store::open(trial.prepare_database().unwrap())
+    let store = Generation2Store::open_experiment(trial.prepare_database().unwrap())
         .await
         .unwrap();
     (trial, store)

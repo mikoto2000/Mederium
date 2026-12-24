@@ -115,6 +115,11 @@
         officialResponsesConnectionIds: [],
         browserStorageDisabled: true,
         realInferenceEnabled: true,
+        connectionDiscovery: catalog.connections.map((connection) => ({
+          connectionId: connection.id,
+          connectionRevision: connection.revision,
+          approvalRevision: 1,
+        })),
         credentialStorageEnabled: true,
         automaticRunEnabled: true,
         operationContext: {
@@ -429,6 +434,7 @@
           "onboarding",
           "onboarding-read-error",
           "onboarding-ready",
+          "onboarding-discovery",
           "local-evaluation",
         ].includes(scene)
       ) {
@@ -456,6 +462,48 @@
       const probeNeedsWorld =
         scene === "onboarding-ready" &&
         new URLSearchParams(location.search).has("probe-needs-world");
+      const discovery = {
+        error: null,
+        empty: false,
+        failRead: false,
+        holdRead: false,
+        releaseRead: null,
+        hold: false,
+        release: null,
+      };
+      if (scene === "onboarding-discovery") {
+        catalog.connections = ["東", "西"].map((direction, index) => ({
+          id: index ? "fixture-west" : "fixture-east",
+          revision: 1,
+          name: `${direction}の接続先`,
+          url: `https://fixture-${index}.invalid/v1`,
+          authMode: "none",
+        }));
+        const params = new URLSearchParams(location.search);
+        const approved = params.has("approved");
+        snapshot.connectionDiscovery = catalog.connections.map(
+          (connection) => ({
+            connectionId: connection.id,
+            connectionRevision: 1,
+            approvalRevision: approved ? 1 : null,
+          }),
+        );
+        window.discovery = discovery;
+        if (params.has("existing-model")) {
+          catalog.profiles.push({
+            id: "fixture-existing-model",
+            revision: 1,
+            connectionId: "fixture-east",
+            modelId: "saved-model",
+            contextLimit: 2048,
+            maxOutput: 256,
+            countTowardsWorldBudget: true,
+            verification: "Manual",
+            source: "",
+            confirmedAt: "",
+          });
+        }
+      }
       if (scene === "onboarding-ready") {
         const connection = {
           id: "ready-connection",
@@ -604,6 +652,13 @@
       const gardenActionGates = new Map();
       const nativeCall = async (command, args) => {
         if (command === "snapshot") {
+          if (scene === "onboarding-discovery" && discovery.holdRead) {
+            discovery.holdRead = false;
+            await new Promise((resolve) => {
+              discovery.releaseRead = resolve;
+            });
+            discovery.releaseRead = null;
+          }
           if (failSnapshot) {
             failSnapshot = false;
             throw "Storage";
@@ -645,6 +700,54 @@
             });
           }
           return page;
+        }
+        if (scene === "onboarding-discovery") {
+          if (command === "review_connection_route") {
+            const connection = catalog.connections.find(
+              (item) => item.id === args.connectionId,
+            );
+            return {
+              reviewId: connection.id,
+              url: connection.url,
+              addresses: ["192.0.2.1"],
+              network: "fixture",
+              interface: null,
+              plaintext: false,
+            };
+          }
+          if (command === "approve_connection_route") {
+            if (discovery.error === "RouteReviewExpired") throw discovery.error;
+            const entry = snapshot.connectionDiscovery.find(
+              (item) => item.connectionId === args.reviewId,
+            );
+            entry.approvalRevision = (entry.approvalRevision ?? 0) + 1;
+            return;
+          }
+          if (command === "list_connection_models") {
+            if (discovery.hold)
+              await new Promise((resolve) => {
+                discovery.release = resolve;
+              });
+            if (discovery.error) throw discovery.error;
+            failSnapshot = discovery.failRead;
+            return discovery.empty
+              ? []
+              : [
+                  {
+                    id: "listed-model",
+                    contextLimit:
+                      args.connectionId === "fixture-east" ? 8192 : 16384,
+                    maxOutput: 1024,
+                  },
+                  { id: "without-limits", contextLimit: null, maxOutput: null },
+                ];
+          }
+          if (command === "apply_change" && args.value.kind === "Profile") {
+            catalog.profiles.push({ ...args.value.value, revision: 1 });
+            return;
+          }
+          if (command !== "simulation_control" || args.action !== "Stop")
+            throw new Error("Unexpected discovery command");
         }
         if (scene === "selected-evaluation") {
           if (command === "selected_evaluation_status") return selectedRun;
@@ -801,6 +904,13 @@
           if (args.value.kind === "Connection") {
             if (args.value.value.name === "Conflict") throw "Conflict";
             catalog.connections.push({ ...args.value.value, revision: 1 });
+            snapshot.connectionDiscovery = catalog.connections.map(
+              (connection) => ({
+                connectionId: connection.id,
+                connectionRevision: connection.revision,
+                approvalRevision: null,
+              }),
+            );
             failSnapshot = scene === "onboarding-read-error";
             snapshot.startPreparation = snapshot.startPreparation.filter(
               (reason) => reason !== "ConnectionMissing",

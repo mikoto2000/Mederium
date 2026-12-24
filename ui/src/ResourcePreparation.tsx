@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef } from "react";
 import { observationMemoryBlockers } from "./ResourceObserver.js";
 import type { ManagementPage } from "./ResourceManagement.js";
+import { discoveryState } from "./resourceModelDiscovery.js";
+import type { DiscoveryResults } from "./resourceModelDiscovery.js";
 import type {
   ModelPreparationStatus,
   Snapshot,
@@ -108,11 +110,13 @@ export function modelPreparation(snapshot: Snapshot, profileId: string) {
 
 export function ResourcePreparation({
   snapshot,
+  discoveryResults,
   busy,
   onAction,
   focusHeading = false,
 }: {
   snapshot: Snapshot;
+  discoveryResults: DiscoveryResults;
   busy: boolean;
   onAction: (action: PreparationAction) => void;
   focusHeading?: boolean;
@@ -172,11 +176,38 @@ export function ResourcePreparation({
     };
   } else if (!models.length) {
     const connection = editing.connections[0];
+    const discovery = discoveryState(snapshot, connection, discoveryResults);
+    const approving = discovery.needsApproval && snapshot.realInferenceEnabled;
+    const registeringKey =
+      discovery.needsCredential &&
+      snapshot.credentialStorageEnabled &&
+      discovery.credential;
+    const hasModels =
+      discovery.result &&
+      "models" in discovery.result &&
+      discovery.result.models.length > 0;
     next = {
       page: "settings",
-      target: `profile:${connection.id}`,
-      label: "モデルを登録",
+      target: approving
+        ? `ApproveRoute:${connection.id}`
+        : registeringKey
+          ? `RegisterCredential:${connection.id}`
+          : `profile:${connection.id}`,
+      label: approving
+        ? "送信先を承認"
+        : registeringKey
+          ? "APIキーを登録"
+          : hasModels
+            ? "モデルを選んで登録"
+            : discovery.canFetch
+              ? "モデル一覧の取得へ"
+              : "モデルを登録",
       subject: connection.name,
+      detail:
+        discovery.reason ??
+        (discovery.result && "error" in discovery.result
+          ? discovery.result.error
+          : undefined),
     };
   } else if (models.some((model) => model.requiresWorld)) {
     next = worldActions[0];

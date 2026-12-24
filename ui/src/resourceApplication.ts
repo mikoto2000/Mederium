@@ -366,6 +366,11 @@ export type Snapshot = {
   observationSettlementExecutionId?: string | null;
   activeProbeReviewId?: string | null;
   modelPreparation?: { profileId: string; status: ModelPreparationStatus }[];
+  connectionDiscovery?: {
+    connectionId: string;
+    connectionRevision: number;
+    approvalRevision: number | null;
+  }[];
   setupResidents?: { agentId: string; status: string }[];
   observationPreparation?: "Active" | "Incomplete" | "Ready" | "BudgetWaiting";
   officialResponsesConnectionIds: string[];

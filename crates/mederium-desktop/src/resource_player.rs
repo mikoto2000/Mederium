@@ -212,8 +212,17 @@ pub struct ModelPreparation {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ConnectionDiscovery {
+    connection_id: String,
+    connection_revision: i64,
+    approval_revision: Option<i64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PlayerStoreSnapshot {
     pub model_preparation: Vec<ModelPreparation>,
+    pub connection_discovery: Vec<ConnectionDiscovery>,
     pub setup_residents: Vec<SetupResidentPreparation>,
     pub observation_settlement_execution_id: Option<String>,
     pub credential_states: Vec<PlayerCredentialState>,
@@ -554,8 +563,29 @@ impl Generation2Store {
             .collect();
         let administration =
             administration::project_in(&mut tx, &catalog, &recovery_targets).await?;
+        let mut connection_discovery = Vec::with_capacity(catalog.connections.len());
+        for connection in &catalog.connections {
+            let approval_revision =
+                match crate::storage::SqliteStore::approved_route_with_revision_in(
+                    &mut tx,
+                    &connection.id,
+                    connection.revision,
+                )
+                .await
+                {
+                    Ok((_, revision)) => Some(revision),
+                    Err(Error::Storage) => return Err(Error::Storage),
+                    Err(_) => None,
+                };
+            connection_discovery.push(ConnectionDiscovery {
+                connection_id: connection.id.clone(),
+                connection_revision: connection.revision,
+                approval_revision,
+            });
+        }
         tx.commit().await.map_err(storage)?;
         Ok(PlayerStoreSnapshot {
+            connection_discovery,
             credential_states: administration.credential_states,
             memory_notices: administration.memory_notices,
             accounting_executions: administration.accounting_executions,

@@ -283,6 +283,29 @@ async fn model_discovery_failure_preserves_one_claim_and_never_becomes_a_free_re
             )
             .await
             .unwrap();
+        // Persisted approval can only seed a fresh route observation.
+        driver.admission.activate();
+        let changed_address = SocketAddr::from(([127, 0, 0, 2], address.port()));
+        let changed = driver
+            .run_stopped(
+                ModelsWork {
+                    request: ModelListRequest::new(&uuid::Uuid::new_v4().to_string(), &id, 1)
+                        .unwrap(),
+                    address: changed_address,
+                },
+                ResourceNetworkSession::fixture(network.permit()),
+                driver.admission.permit(),
+                true,
+            )
+            .await;
+        assert_eq!(changed.err(), Some(Admission(Error::RouteApprovalRequired)));
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_model_list_claims")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            0
+        );
         if case == 2 {
             sqlx::raw_sql("CREATE TRIGGER fail_model_outcome BEFORE INSERT ON resource_model_list_outcomes BEGIN SELECT RAISE(ABORT,'fixture'); END;").execute(&store.resources().pool).await.unwrap();
         }

@@ -395,13 +395,24 @@ impl SqliteStore {
         id: &str,
         config_revision: i64,
     ) -> Result<RouteSnapshot, Error> {
+        Self::approved_route_with_revision_in(tx, id, config_revision)
+            .await
+            .map(|(route, _)| route)
+    }
+
+    pub(crate) async fn approved_route_with_revision_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        id: &str,
+        config_revision: i64,
+    ) -> Result<(RouteSnapshot, i64), Error> {
         let row = sqlx::query("SELECT revision,route_json FROM connection_route_approvals WHERE connection_id=? ORDER BY revision DESC LIMIT 1")
             .bind(id).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
         let record: RouteRecord =
             serde_json::from_str(&row.get::<String, _>(1)).map_err(|_| Error::Storage)?;
         let route = record.snapshot()?;
-        Self::connection_route_approval_in(tx, id, config_revision, row.get(0), &route).await?;
-        Ok(route)
+        let revision = row.get(0);
+        Self::connection_route_approval_in(tx, id, config_revision, revision, &route).await?;
+        Ok((route, revision))
     }
 }
 
@@ -438,6 +449,76 @@ mod tests {
         .unwrap();
         (store, id, route, RouteConsentService::new())
     }
+    #[tokio::test]
+    async fn model_discovery_projection_tracks_current_approval_without_writes() {
+        let (store, id, route, service) = fixture().await;
+        let initial = store.player_snapshot().await.unwrap();
+        assert!(initial.catalog.profiles.is_empty());
+        assert_eq!(
+            serde_json::to_value(&initial.connection_discovery).unwrap(),
+            serde_json::json!([{
+                "connectionId": id,
+                "connectionRevision": 1,
+                "approvalRevision": null,
+            }]),
+        );
+        for approval_revision in [1, 2] {
+            let review = service
+                .review(store.native_catalog(), &id, 1, &route, 0)
+                .await
+                .unwrap();
+            service
+                .approve_generation2(
+                    &store,
+                    &uuid::Uuid::new_v4().to_string(),
+                    &review.review_id,
+                    PlaintextConsent::BodyOnly,
+                    &route,
+                    1,
+                )
+                .await
+                .unwrap();
+            let current = store.player_snapshot().await.unwrap();
+            assert_eq!(
+                serde_json::to_value(&current.connection_discovery).unwrap(),
+                serde_json::json!([{
+                    "connectionId": id,
+                    "connectionRevision": 1,
+                    "approvalRevision": approval_revision,
+                }]),
+            );
+        }
+        let mut connection = initial.catalog.connections.into_iter().next().unwrap();
+        connection.url = "http://localhost:8889/v1".into();
+        store.save_connection(connection).await.unwrap();
+        let changed = store.player_snapshot().await.unwrap();
+        assert_eq!(
+            serde_json::to_value(&changed.connection_discovery).unwrap(),
+            serde_json::json!([{
+                "connectionId": id,
+                "connectionRevision": 2,
+                "approvalRevision": null,
+            }]),
+        );
+        for query in [
+            "SELECT count(*) FROM resource_model_list_claims",
+            "SELECT count(*) FROM resource_executions",
+            "SELECT count(*) FROM resource_probe_holds",
+            "SELECT count(*) FROM resource_token_model_versions",
+        ] {
+            let count: i64 = sqlx::query_scalar(query)
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap();
+            assert_eq!(count, 0, "{query}");
+        }
+        let approved: i64 = sqlx::query_scalar("SELECT count(*) FROM connection_route_approvals")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        assert_eq!(approved, 2);
+    }
+
     #[tokio::test]
     async fn failed_receipt_rolls_back_approval_and_keeps_review_for_explicit_new_command() {
         let (store, id, route, service) = fixture().await;

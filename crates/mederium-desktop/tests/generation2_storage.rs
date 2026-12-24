@@ -31,7 +31,7 @@ async fn fresh_product_catalog_and_pending_resources_share_one_atomic_database()
     let dir = std::env::temp_dir().join(format!("mederium-g2-{}", uuid::Uuid::new_v4()));
     let product = Generation2Store::open(&dir).await.unwrap();
     assert!(!product.legacy_data_present());
-    assert_eq!(product.lifecycle().await.unwrap(), "Paused");
+    assert_eq!(product.lifecycle().await.unwrap(), "Stopped");
     product.save_world(world()).await.unwrap();
     let path = dir.join("generation-2/mederium.db");
     let pool = sqlx::sqlite::SqlitePoolOptions::new()
@@ -195,7 +195,7 @@ async fn legacy_files_are_only_noticed_and_cannot_be_opened_copied_or_used_as_fa
         );
     }
     let reopened = Generation2Store::open(&dir).await.unwrap();
-    assert_eq!(reopened.lifecycle().await.unwrap(), "Paused");
+    assert_eq!(reopened.lifecycle().await.unwrap(), "Stopped");
     reopened.close().await;
     std::fs::remove_file(dir.join("generation-2/mederium.db")).unwrap();
     std::fs::remove_file(dir.join("generation-2/mederium.lock")).unwrap();
