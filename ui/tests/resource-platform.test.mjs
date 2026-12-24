@@ -2,6 +2,19 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { TauriResourceAdapter } from "../../.test-build/platform/resourceTauri.js";
 
+test("local evaluation delegates only fixed start, status and stop operations", async () => {
+  const calls = [];
+  const adapter = new TauriResourceAdapter(async (...args) => calls.push(args));
+  await adapter.localEvaluationStatus();
+  await adapter.startLocalEvaluation();
+  await adapter.stopLocalEvaluation();
+  assert.deepEqual(calls, [
+    ["local_evaluation_status", {}],
+    ["start_local_evaluation", {}],
+    ["stop_local_evaluation", {}],
+  ]);
+});
+
 const world = {
   id: "world",
   revision: 1,
@@ -260,5 +273,30 @@ test("memory trait approval sends one dedicated request with the approved revisi
       command: "assess_memory_traits",
       args: { agentId: "resident", consent, operationContext: context },
     },
+  ]);
+});
+
+test("selected evaluation sends only configured IDs and an explicit confirmation", async () => {
+  const calls = [];
+  const adapter = new TauriResourceAdapter(async (...args) => calls.push(args));
+  const selection = {
+    worldId: "world",
+    placeId: "place",
+    residentId: "agent",
+    profileId: "profile",
+    maxTurns: 2,
+  };
+  await adapter.previewSelectedEvaluation(selection);
+  await adapter.selectedEvaluationStatus();
+  await adapter.startSelectedEvaluation(selection, "preview-digest", true);
+  await adapter.stopSelectedEvaluation();
+  assert.deepEqual(calls, [
+    ["preview_selected_evaluation", selection],
+    ["selected_evaluation_status", {}],
+    [
+      "start_selected_evaluation",
+      { selection, confirmation: "preview-digest", confirmedUnmetered: true },
+    ],
+    ["stop_selected_evaluation", {}],
   ]);
 });

@@ -371,6 +371,7 @@ export type Snapshot = {
   officialResponsesConnectionIds: string[];
   operationContext: { sessionId: string; epoch: string };
   appVersion: string;
+  localEvaluationAvailable?: boolean;
   browserStorageDisabled: boolean;
   realInferenceEnabled: boolean;
   startPreparation?: string[];
@@ -426,7 +427,178 @@ export type Snapshot = {
   generationTimeouts?: Record<string, number>;
   recoveryResponseCheckConnectionIds?: string[];
 };
+export type LocalEvaluationView = {
+  fixture: string;
+  resident: string;
+  maxTurns: number;
+  cost: number;
+  destination: string | null;
+  storageRoot: string;
+  run: {
+    trialId: string;
+    state:
+      | "running"
+      | "stopping"
+      | "completed"
+      | "stopped"
+      | "interrupted"
+      | "storageFailed";
+    directory: string;
+    resultPath: string | null;
+    turns: {
+      number: number;
+      outcome: "spoken" | "silent";
+      speech: string | null;
+      activity: string;
+    }[];
+  } | null;
+};
+
+export type SelectedEvaluationSelection = {
+  worldId: string;
+  placeId: string;
+  residentId: string;
+  profileId: string;
+  maxTurns: number;
+};
+
+export type SelectedEvaluationPreview = {
+  plan: {
+    definitions: Record<
+      "world" | "place" | "resident",
+      Pick<World, "id" | "revision" | "name" | "markdown">
+    >;
+    model: {
+      name: string;
+      destination: string;
+      adapter: string;
+      generationTimeoutSeconds: number;
+    };
+    maxTurns: number;
+    requestLimit: number;
+    tokenLimit: number;
+    turnIntervalSeconds: number;
+    deadlineSeconds: number;
+    costCeiling: { currency: string | null; amountMicros: number | null };
+  };
+  confirmation: string;
+  problem: string | null;
+  storageRoot: string;
+  dataScope: string[];
+};
+
+export type SelectedEvaluationRun = {
+  trialId: string;
+  state:
+    | "running"
+    | "stopping"
+    | "completed"
+    | "stopped"
+    | "budget"
+    | "anomaly"
+    | "interrupted"
+    | "missing"
+    | "storageFailed";
+  maxTurns: number;
+  turns: {
+    number: number;
+    outcome: "spoken" | "silent";
+    speech: string | null;
+    activity: string | null;
+  }[];
+  resultPath: string | null;
+  directory: string;
+};
+
+export type EvaluationDefinition = { name: string; markdown: string };
+export type ComparisonEvaluationSelection = {
+  formatVersion: 1;
+  conditions: [
+    { world: EvaluationDefinition; place: EvaluationDefinition },
+    { world: EvaluationDefinition; place: EvaluationDefinition },
+  ];
+  differences: ("world" | "place")[];
+  residents: [
+    { residentKey: string; soul: EvaluationDefinition },
+    { residentKey: string; soul: EvaluationDefinition },
+    { residentKey: string; soul: EvaluationDefinition },
+  ];
+  profileId: string;
+  repetitions: number;
+  maxTurns: number;
+  turnIntervalSeconds: number;
+};
+
+type ComparisonLimits = {
+  requests: number;
+  tokens: number;
+  deadlineSeconds: number;
+};
+export type ComparisonEvaluationPreview = Omit<
+  SelectedEvaluationPreview,
+  "plan"
+> & {
+  plan: {
+    definitionId: string;
+    definition: ComparisonEvaluationSelection;
+    model: SelectedEvaluationPreview["plan"]["model"] & {
+      revision: number;
+      connectionRevision: number;
+      contractRevision: number;
+      contextLimit: number;
+      maxOutput: number;
+    };
+    reasoning: Pick<PurposeReasoning, "decision" | "utterance" | "summary">;
+    measurementMethod: "LocalApproximation" | null;
+    order: { condition: "A" | "B"; repetition: number }[];
+    costCeiling: 0 | null;
+    perTrial: ComparisonLimits & {
+      preparationRequests: number;
+      turnRequests: number;
+      memoryRequests: number;
+    };
+    total: ComparisonLimits & { trials: number };
+  };
+};
+export type ComparisonEvaluationRun = {
+  comparisonId: string;
+  state: SelectedEvaluationRun["state"] | "unconfirmed";
+  directory: string;
+  resultPath: string | null;
+  trials: {
+    trialId: string;
+    condition: "A" | "B";
+    repetition: number;
+    state: SelectedEvaluationRun["state"] | "unstarted" | "unconfirmed";
+    normalTurns: number;
+    maxTurns: number;
+  }[];
+};
+
 export interface ResourceApplicationService {
+  previewComparisonEvaluation(
+    selection: ComparisonEvaluationSelection,
+  ): Promise<ComparisonEvaluationPreview>;
+  startComparisonEvaluation(
+    selection: ComparisonEvaluationSelection,
+    confirmation: string,
+    confirmedUnmetered: boolean,
+  ): Promise<ComparisonEvaluationRun>;
+  comparisonEvaluationStatus(): Promise<ComparisonEvaluationRun | null>;
+  stopComparisonEvaluation(): Promise<ComparisonEvaluationRun | null>;
+  previewSelectedEvaluation(
+    selection: SelectedEvaluationSelection,
+  ): Promise<SelectedEvaluationPreview>;
+  startSelectedEvaluation(
+    selection: SelectedEvaluationSelection,
+    confirmation: string,
+    confirmedUnmetered: boolean,
+  ): Promise<SelectedEvaluationRun>;
+  selectedEvaluationStatus(): Promise<SelectedEvaluationRun | null>;
+  stopSelectedEvaluation(): Promise<SelectedEvaluationRun | null>;
+  localEvaluationStatus(): Promise<LocalEvaluationView>;
+  startLocalEvaluation(): Promise<LocalEvaluationView>;
+  stopLocalEvaluation(): Promise<LocalEvaluationView>;
   onObservationStopOpened?(open: () => void): () => void;
   queryUsage(query: UsageQuery): Promise<UsageReport>;
   exportUsage(query: UsageQuery): Promise<boolean>;

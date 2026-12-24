@@ -2,6 +2,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   ResourceApplicationService,
+  LocalEvaluationView,
+  SelectedEvaluationPreview,
+  SelectedEvaluationSelection,
+  SelectedEvaluationRun,
+  ComparisonEvaluationSelection,
+  ComparisonEvaluationPreview,
+  ComparisonEvaluationRun,
   Snapshot,
   TargetVersion,
   ResourceChange,
@@ -33,6 +40,76 @@ type Call = <T>(
 ) => Promise<T>;
 /** One explicit RPC per service operation. No local rules, inference or retry. */
 export class TauriResourceAdapter implements ResourceApplicationService {
+  previewSelectedEvaluation(selection: SelectedEvaluationSelection) {
+    return this.call<SelectedEvaluationPreview>(
+      "preview_selected_evaluation",
+      selection,
+    );
+  }
+  startSelectedEvaluation(
+    selection: SelectedEvaluationSelection,
+    confirmation: string,
+    confirmedUnmetered: boolean,
+  ) {
+    return this.call<SelectedEvaluationRun>("start_selected_evaluation", {
+      selection,
+      confirmation,
+      confirmedUnmetered,
+    });
+  }
+  selectedEvaluationStatus() {
+    return this.call<SelectedEvaluationRun | null>(
+      "selected_evaluation_status",
+      {},
+    );
+  }
+  stopSelectedEvaluation() {
+    return this.call<SelectedEvaluationRun | null>(
+      "stop_selected_evaluation",
+      {},
+    );
+  }
+
+  previewComparisonEvaluation(selection: ComparisonEvaluationSelection) {
+    return this.call<ComparisonEvaluationPreview>(
+      "preview_comparison_evaluation",
+      selection,
+    );
+  }
+  startComparisonEvaluation(
+    selection: ComparisonEvaluationSelection,
+    confirmation: string,
+    confirmedUnmetered: boolean,
+  ) {
+    return this.call<ComparisonEvaluationRun>("start_comparison_evaluation", {
+      selection,
+      confirmation,
+      confirmedUnmetered,
+    });
+  }
+  comparisonEvaluationStatus() {
+    return this.call<ComparisonEvaluationRun | null>(
+      "comparison_evaluation_status",
+      {},
+    );
+  }
+  stopComparisonEvaluation() {
+    return this.call<ComparisonEvaluationRun | null>(
+      "stop_comparison_evaluation",
+      {},
+    );
+  }
+
+  localEvaluationStatus() {
+    return this.call<LocalEvaluationView>("local_evaluation_status", {});
+  }
+  startLocalEvaluation() {
+    return this.call<LocalEvaluationView>("start_local_evaluation", {});
+  }
+  stopLocalEvaluation() {
+    return this.call<LocalEvaluationView>("stop_local_evaluation", {});
+  }
+
   onObservationStopOpened(open: () => void) {
     let disposed = false;
     const subscription = listen("observation-stop-opened", () => {

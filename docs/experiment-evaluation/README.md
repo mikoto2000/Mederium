@@ -1,15 +1,18 @@
 # 評価基盤の利用・保守手順
 
-[#198](https://github.com/mikoto2000/Mederium/issues/198) の承認済み範囲は、同一リポジトリ内の隔離実行、成果物管理、固定合成採点、収集なしの正規チェックポイント復元です。実装基点は `d5d8dc41d2328e729e218e6a3c047b9b45bde7ac`。通常版の Tauri コマンド、Rust の実験 worker、製品 DB と公開 wire の変更はありません。B1 は `canAdvance=false`、B2 は HOLD です。[B1 の拒否契約](../experiment-harness-phase4-b1/EXECUTION_DENIAL.md)
+[#198](https://github.com/mikoto2000/Mederium/issues/198) の承認済み範囲は、同一リポジトリ内の隔離実行、成果物管理、固定合成採点、収集なしの正規チェックポイント復元です。実装基点は `d5d8dc41d2328e729e218e6a3c047b9b45bde7ac`。#198 当時は通常版の Tauri コマンド、Rust の実験 worker、製品 DB と公開 wire を変更していません。B1 は `canAdvance=false`、B2 は HOLD です。[B1 の拒否契約](../experiment-harness-phase4-b1/EXECUTION_DENIAL.md)
 
 | 入口 | 用途 |
 |---|---|
 | `python -B -m scripts.evaluation` | 管理下の評価実行とレポート |
+| `python -B -m scripts.evaluation synthetic --storage-root <絶対パス>` | [固定オフライン Fake 評価の読み取り専用プレビュー](SYNTHETIC.md) |
 | `python -B -m scripts.experiment_harness` | 既存 CLI。従来の非管理・非 fork 試行と管理下試行を扱う。管理下試行の worker 起動・fork には対応表が必要 |
 | `python -B -m scripts.evaluation.scoring [ratings.json]` | 固定素材の検証と保存済み合成評定のオフライン採点 |
 | `scripts.experiment_harness.research_worker.open_managed` | B1 の管理下 pipe。静的契約照会後に既存の8操作を使う |
 
 通常製品は従来どおりの保存先とキーストアを使います。正規実験 worker は LocalAppData known folder の `dev.mederium.experiment/experiments`、B1 は `dev.mederium.experiment/research-experiments` を使います。評価 journal、採点入力、レポートは操作者が指定した非公開フォルダに置きます。採点に worker、資格情報、ネットワークは不要です。
+
+#225 の Windows オフライン Fake 評価は CLI と Native に同じ保存先を指定できます。[明示ルートの準備、保存先一覧、運用手順](STORAGE_ROOT.md)
 
 ## Windows worker の登録と起動
 

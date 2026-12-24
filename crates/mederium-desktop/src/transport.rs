@@ -11,9 +11,11 @@ use crate::{
     route_policy::{AuthMode, RouteApproval, RouteSnapshot},
 };
 use std::{
+    future::Future,
     net::{IpAddr, SocketAddr},
     sync::atomic::{AtomicBool, AtomicU16, Ordering},
-    time::Duration,
+    task::Poll,
+    time::{Duration, Instant},
 };
 use tokio::sync::watch;
 use zeroize::Zeroize;
@@ -321,6 +323,11 @@ impl TransportResponse {
 /// retry API and is never exposed through a generic HTTP command.
 #[cfg(any(test, feature = "experiment-dev"))]
 pub(crate) trait RawWire: Send + Sync {
+    #[cfg(test)]
+    fn before_send(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
+        Box::pin(std::future::ready(()))
+    }
+
     fn response_delay(&self) -> Duration {
         Duration::ZERO
     }
@@ -331,6 +338,21 @@ pub(crate) trait RawWire: Send + Sync {
         body: &[u8],
     ) -> Result<(u16, Vec<u8>), TransportFailure>;
 }
+pub(crate) struct DispatchWindow {
+    pub(crate) stop: watch::Receiver<bool>,
+    pub(crate) deadline: Instant,
+}
+
+impl DispatchWindow {
+    async fn interruption(&mut self) -> TransportFailure {
+        tokio::select! {
+            biased;
+            _ = self.stop.wait_for(|stop| *stop) => TransportFailure::Cancelled,
+            _ = tokio::time::sleep_until(self.deadline.into()) => TransportFailure::TotalTimeout,
+        }
+    }
+}
+
 pub struct PinnedTransport {
     client: reqwest::Client,
     endpoint: url::Url,
@@ -340,12 +362,19 @@ pub struct PinnedTransport {
     consent_revision: i64,
     model_endpoint: ModelEndpoint,
     generation_profile: Option<crate::profile::Ids>,
+    dispatch_window: Option<DispatchWindow>,
     #[cfg(feature = "experiment-dev")]
     experiment_reservation: Option<crate::experiment::admission::DispatchReservation>,
     #[cfg(any(test, feature = "experiment-dev"))]
     test_wire: Option<std::sync::Arc<dyn RawWire>>,
 }
 impl PinnedTransport {
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    pub(crate) fn with_dispatch_window(mut self, window: DispatchWindow) -> Self {
+        self.dispatch_window = Some(window);
+        self
+    }
+
     pub(crate) fn with_generation_profile(mut self, execution_id: &str) -> Self {
         self.generation_profile = Some(crate::profile::Ids::execution(execution_id));
         self
@@ -489,6 +518,7 @@ impl PinnedTransport {
             consent_revision,
             model_endpoint,
             generation_profile: None,
+            dispatch_window: None,
             #[cfg(feature = "experiment-dev")]
             experiment_reservation: None,
             #[cfg(any(test, feature = "experiment-dev"))]
@@ -562,9 +592,23 @@ impl PinnedTransport {
                     .await
                     .map_err(|_| TransportFailure::DispatchInvalidated)?
                 };
+                let interruption = async {
+                    match &self.dispatch_window {
+                        Some(window) => {
+                            DispatchWindow {
+                                stop: window.stop.clone(),
+                                deadline: window.deadline,
+                            }
+                            .interruption()
+                            .await
+                        }
+                        None => std::future::pending().await,
+                    }
+                };
                 let result = tokio::select! {
                     biased;
                     _ = cancel.wait_for(|cancelled|*cancelled) => Err(TransportFailure::Cancelled),
+                    kind = interruption => Err(kind),
                     result = tokio::time::timeout(self.limits.total,dispatch) =>
                         result.unwrap_or(Err(TransportFailure::TotalTimeout)),
                 };
@@ -582,6 +626,42 @@ impl PinnedTransport {
         )
         .await
     }
+    async fn start_wire<T>(
+        &self,
+        trace: &DispatchTrace,
+        wait: &mut GenerationWait,
+        future: impl Future<Output = Result<T, TransportFailure>>,
+    ) -> Result<T, TransportFailure> {
+        let mut wire = std::pin::pin!(future);
+        let mut started = false;
+        std::future::poll_fn(|cx| {
+            if started {
+                return wire.as_mut().poll(cx);
+            }
+            if let Some(ids) = self.generation_profile {
+                wait.start(ids, self.limits.total);
+            }
+            // Hold the stop read guard through the first wire poll. Once
+            // Stop returns, a request that has not started cannot begin.
+            let _stop = if let Some(window) = &self.dispatch_window {
+                let stop = window.stop.borrow();
+                if *stop {
+                    return Poll::Ready(Err(TransportFailure::Cancelled));
+                }
+                if Instant::now() >= window.deadline {
+                    return Poll::Ready(Err(TransportFailure::TotalTimeout));
+                }
+                Some(stop)
+            } else {
+                None
+            };
+            trace.may_have_sent.store(true, Ordering::Release);
+            started = true;
+            wire.as_mut().poll(cx)
+        })
+        .await
+    }
+
     async fn send_inner<H: HeaderObserver>(
         &self,
         body: &[u8],
@@ -631,19 +711,21 @@ impl PinnedTransport {
         }
         #[cfg(all(test, feature = "experiment-dev", windows))]
         tls_contract::reserved_test_boundary();
-        // Once the send future starts, an error cannot prove that no bytes or
-        // billable work reached the peer (including TLS/connect failures).
-        trace.may_have_sent.store(true, Ordering::Release);
-        if let Some(ids) = self.generation_profile {
-            wait.start(ids, self.limits.total);
+        #[cfg(test)]
+        if let Some(wire) = &self.test_wire {
+            wire.before_send().await;
         }
         #[cfg(any(test, feature = "experiment-dev"))]
         if let Some(wire) = &self.test_wire {
             // Replace only raw I/O, after the same route and credential
             // authorization. Native claims, header persistence and parsing stay.
-            #[cfg(all(test, feature = "experiment-dev", windows))]
-            crate::experiment::ir06::hit("fake-send");
-            let (status, bytes) = wire.respond(self.model_endpoint, body)?;
+            let (status, bytes) = self
+                .start_wire(trace, wait, async {
+                    #[cfg(all(test, feature = "experiment-dev", windows))]
+                    crate::experiment::ir06::hit("fake-send");
+                    wire.respond(self.model_endpoint, body)
+                })
+                .await?;
             #[cfg(all(test, feature = "experiment-dev", windows))]
             crate::experiment::ir06::hit("fake-receive");
             let delay = wire.response_delay();
@@ -670,7 +752,9 @@ impl PinnedTransport {
         let mut response = crate::profile::measure(
             crate::profile::Operation::HttpHeaders,
             crate::profile::Ids::default(),
-            async { request.send().await.map_err(|_| TransportFailure::Connect) },
+            self.start_wire(trace, wait, async {
+                request.send().await.map_err(|_| TransportFailure::Connect)
+            }),
         )
         .await?;
         trace

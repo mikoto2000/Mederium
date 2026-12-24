@@ -5,7 +5,10 @@ use mederium_domain::{
     },
     Error,
 };
-use mederium_engine::resource_turn::{Decision, Outcome, Resident, Scene, Turn};
+use mederium_engine::{
+    garden_evaluation::GardenTurn,
+    resource_turn::{Decision, Outcome, Resident, Scene, Turn},
+};
 
 #[test]
 fn decision_contexts_keep_the_original_fatigue_after_other_responses_are_recorded() {
@@ -270,6 +273,89 @@ fn duplicate_or_missing_responses_and_kind_only_changes_cannot_overwrite_the_fro
     turn.arbitrate(0).unwrap();
     assert_eq!(turn.outcome(), Some(Outcome::Failed));
     assert!(Turn::new(scene(vec![a.clone(), a])).is_err());
+}
+
+#[cfg(windows)]
+#[path = "support/garden_output.rs"]
+mod garden_output;
+
+#[test]
+fn garden_evaluation_advances_two_confirmed_turns_and_refuses_extra_work() {
+    let mut garden = mederium_engine::garden_evaluation::Garden::new().unwrap();
+    let first = garden.advance().unwrap().unwrap();
+    assert_eq!(first.number, 1);
+    assert_eq!(first.speech.as_deref(), Some("芽が出ました。"));
+    assert_eq!(first.activity, "花壇に水をやる");
+    let second = garden.advance().unwrap().unwrap();
+    assert_eq!(second.number, 2);
+    assert_eq!(second.speech, None);
+    assert_eq!(second.activity, "花壇のそばで休む");
+    assert!(garden.advance().unwrap().is_none());
+}
+
+#[test]
+fn fixed_synthetic_two_turns_report() {
+    garden_fixture();
+}
+
+fn garden_fixture() -> (GardenTurn, GardenTurn) {
+    use mederium_engine::garden_evaluation::{Garden, ENGINE_VERSION, PLACE, RESIDENT, WORLD};
+
+    let mut garden = Garden::new().unwrap();
+    let first = garden.advance().unwrap().unwrap();
+    let second = garden.advance().unwrap().unwrap();
+    assert!(garden.advance().unwrap().is_none());
+    assert_eq!(first.outcome, Outcome::Spoken);
+    assert_eq!(second.outcome, Outcome::Silent);
+    println!(
+        "固定合成テスト結果 v1\n\
+         対象=mederium_engine::resource_turn::Turn {} / fixture=庭 v1 / 応答=決定的 Fake\n\
+         世界={} / 場所={}\n\
+         ターン1={:?} / 住人={} / 発話={} / 公開行動={}\n\
+         ターン2={:?} / 発話なし / 公開行動={} / 前ターン経験を入力に反映\n\
+         正常=2 / 発話=1 / 沈黙=1 / 終了理由=固定2ターン完了\n\
+         対象範囲=エンジンの合成回帰 / 実モデル品質・Native 永続化・会計・#224 NR は対象外",
+        ENGINE_VERSION,
+        WORLD,
+        PLACE,
+        first.outcome,
+        RESIDENT,
+        first.speech.as_deref().unwrap(),
+        first.activity,
+        second.outcome,
+        second.activity
+    );
+    (first, second)
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "writes a new temporary result directory for independent reading"]
+fn fixed_synthetic_two_turns_save() {
+    let (first, second) = garden_fixture();
+    garden_output::save(&garden_result_bytes(&first, &second)).unwrap();
+}
+
+#[cfg(windows)]
+fn garden_result_bytes(first: &GardenTurn, second: &GardenTurn) -> Vec<u8> {
+    let record = |turn: &GardenTurn| {
+        serde_json::json!({
+            "number": turn.number,
+            "outcome": format!("{:?}", turn.outcome).to_ascii_lowercase(),
+            "speech": turn.speech,
+            "activity": turn.activity,
+        })
+    };
+    let result = serde_json::json!({
+        "formatVersion": 1,
+        "fixture": {"name": "庭", "version": 1},
+        "producer": {"name": "mederium_engine::resource_turn::Turn", "version": env!("CARGO_PKG_VERSION")},
+        "turns": [record(first), record(second)],
+        "completion": {"state": "completed", "reason": "FixedTurnLimitReached"},
+    });
+    let data = serde_json::to_vec(&result).unwrap();
+    assert!(data.len() <= 4096);
+    data
 }
 
 // Ported before retiring the old fixed-energy TurnMachine.

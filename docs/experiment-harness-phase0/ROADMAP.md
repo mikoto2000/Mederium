@@ -20,3 +20,5 @@ Phase 4 は、固定初期状態と比較実験に必要な共通基盤の拡張
 初期実装から外すものは、汎用ワークフロー・会計・ポリシーの各エンジン、仮想時計による高速化、分散実験、新聞アダプター、独立ライブラリ／OSS リポジトリ。R5 は Phase 5 の拡張検討。 [レビュー対応表](REVIEW_RESPONSE.md)
 
 関連受入の再利用は R08/R09 と AC09/16/28（経路・資格情報）、R10/AC10（復旧）、R14/R15 と AC39/44（ビルド・観測分離）、R23/AC45/55（記憶）、R29〜33/R35/R36/R38 と AC77〜100（Native 経路と会計）を起点とする。実験固有の厳密上限、外部予算、占有、restore の合格はこの表で追加評価し、既存 AC の合格を代用しない。[既存受入基準](../quality/ACCEPTANCE_CRITERIA.md)
+
+2026-12-22 JST 現在、Phase 4-A・4-B1 は正式完了。4-B2 は未完了・HOLD で案Bを凍結した。正規 checkpoint 起点の案Cは次の要求整理・設計を優先する方針で、着手・実装は別途承認。Phase 4-C 以降は未承認、Phase 3b-2 以降は HOLD、Phase 3c は NOT READY。[案Bの凍結記録](../experiment-harness-phase4-b2/FREEZE_DECISION.md)

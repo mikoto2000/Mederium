@@ -92,6 +92,8 @@ pub struct Generation2Store {
     catalog: SqliteStore,
     _lock: Option<DatastoreLock>,
     legacy_data_present: bool,
+    #[cfg(test)]
+    pub(crate) trial_preparations: std::sync::Mutex<Option<Vec<i64>>>,
 }
 fn storage(_: sqlx::Error) -> Error {
     Error::Storage
@@ -120,6 +122,11 @@ impl Generation2Store {
         let resources = ResourceLedger::open(&directory.join("mederium.db")).await?;
         Self::compose(resources, Some(lock), old).await
     }
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    pub(crate) async fn open_fresh_trial(path: &Path) -> Result<Self, Error> {
+        Self::compose(ResourceLedger::open_fresh_trial(path).await?, None, false).await
+    }
+
     async fn compose(
         resources: ResourceLedger,
         lock: Option<DatastoreLock>,
@@ -143,6 +150,8 @@ impl Generation2Store {
             catalog,
             _lock: lock,
             legacy_data_present: old,
+            #[cfg(test)]
+            trial_preparations: std::sync::Mutex::new(None),
         };
         if let Err(error) = product.recover_runtime().await {
             product.resources.close().await;

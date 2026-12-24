@@ -174,6 +174,20 @@ impl Generation2Store {
     pub async fn prepare_turn(&self, turn_id: &str) -> Result<TurnPreparation, Error> {
         id(turn_id)?;
         let mut tx = self.resources.pool.begin().await.map_err(storage)?;
+        #[cfg(test)]
+        if self.trial_preparations.lock().unwrap().is_some() {
+            let number =
+                sqlx::query_scalar("SELECT COALESCE(max(number),0)+1 FROM simulation_turns")
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(storage)?;
+            self.trial_preparations
+                .lock()
+                .unwrap()
+                .as_mut()
+                .unwrap()
+                .push(number);
+        }
         no_active(&mut tx).await?;
         let exists: bool =
             sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM simulation_turns WHERE id=?)")

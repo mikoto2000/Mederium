@@ -27,6 +27,11 @@ impl<C: mederium_engine::Clock + Send + Sync, D: mederium_engine::RandomSource +
         self.notify_power(matches!(event, PowerEvent::Suspend));
     }
 }
+impl<F: Fn(PowerEvent) + Send + Sync> NativePowerSink for F {
+    fn on_power(&self, event: PowerEvent) {
+        self(event);
+    }
+}
 struct Context {
     driver: Arc<dyn NativePowerSink>,
     registration: HPOWERNOTIFY,

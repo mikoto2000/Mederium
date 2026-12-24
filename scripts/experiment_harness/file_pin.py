@@ -9,17 +9,8 @@ from pathlib import Path
 
 
 @contextmanager
-def pin_file(path, *, share_write=False):
-    """Open a plain local file and pin its Windows path against replacement."""
-    path = Path(path)
-    if not path.is_absolute() or ".." in path.parts:
-        raise OSError("Expected an absolute path")
-    if os.name != "nt":
-        with path.open("rb") as stream:
-            yield stream
-        return
-
-    import msvcrt
+def _windows_path(path, *, directory=False, share_write=False):
+    """Pin a path from the drive down without following reparse points."""
     from ctypes import wintypes
 
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -28,7 +19,6 @@ def pin_file(path, *, share_write=False):
     drive_type.restype = wintypes.UINT
     if drive_type(path.anchor) != 3:  # DRIVE_FIXED
         raise OSError("Expected a local drive")
-
     create = kernel.CreateFileW
     create.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
                        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
@@ -43,17 +33,64 @@ def pin_file(path, *, share_write=False):
             raise ctypes.WinError(ctypes.get_last_error())
         return handle
 
+    def open_directory(parent):
+        handle = open_handle(parent, 0x80, 3, 0x02000000)
+        stack.callback(close, handle)
+        info = parent.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_file_attributes & 0x400:
+            raise OSError("Expected a plain directory")
+        return handle
+
     with ExitStack() as stack:
-        # Open ancestors from the drive down, sharing everything except delete.
         for parent in reversed(path.parents):
-            stack.callback(close, open_handle(parent, 0x80, 3, 0x02000000))
-            info = parent.lstat()
-            if not stat.S_ISDIR(info.st_mode) or info.st_file_attributes & 0x400:
-                raise OSError("Expected a plain directory")
-        handle = open_handle(path, 0x80000000, 3 if share_write else 1, 0)
+            open_directory(parent)
+        if directory:
+            yield open_directory(path)
+        else:
+            yield open_handle(path, 0x80000000, 3 if share_write else 1, 0)
+
+
+@contextmanager
+def pin_directory(path):
+    if os.name != "nt":
+        raise OSError("Expected Windows")
+    with _windows_path(path, directory=True) as handle:
+        yield handle
+
+
+def directory_identity(handle):
+    from ctypes import wintypes
+
+    # BY_HANDLE_FILE_INFORMATION, with FILETIME represented as two DWORDs.
+    info = (wintypes.DWORD * 13)()
+    get_info = ctypes.WinDLL("kernel32", use_last_error=True).GetFileInformationByHandle
+    get_info.argtypes = (wintypes.HANDLE, ctypes.POINTER(type(info)))
+    get_info.restype = wintypes.BOOL
+    if not get_info(handle, ctypes.byref(info)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return f"{info[7]:08x}:{info[11]:08x}{info[12]:08x}"
+
+
+@contextmanager
+def pin_file(path, *, share_write=False):
+    """Open a plain local file and pin its Windows path against replacement."""
+    path = Path(path)
+    if not path.is_absolute() or ".." in path.parts:
+        raise OSError("Expected an absolute path")
+    if os.name != "nt":
+        with path.open("rb") as stream:
+            yield stream
+        return
+
+    import msvcrt
+    from ctypes import wintypes
+
+    with _windows_path(path, share_write=share_write) as handle:
         try:
             fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
         except OSError:
+            close = ctypes.WinDLL("kernel32").CloseHandle
+            close.argtypes = (wintypes.HANDLE,)
             close(handle)
             raise
         with os.fdopen(fd, "rb", buffering=0) as stream:

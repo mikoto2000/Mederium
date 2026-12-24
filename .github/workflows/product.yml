@@ -23,6 +23,11 @@ jobs:
         env:
           RUST_MIN_STACK: '8388608'
         run: cargo +1.99.1 test --locked -p mederium-desktop --features experiment-dev --test experiment_worker
+      - name: Explicit evaluation storage (synthetic offline Fake)
+        shell: pwsh
+        run: |
+          $env:MEDERIUM_TEST_SCOPED_WORKER = (Resolve-Path target/debug/mederium-experiment-dev.exe -ErrorAction Stop).Path
+          python -B -m unittest -v scripts.tests.test_experiment_storage_root
       - name: Product definitions and saved observations across Python and Rust
         shell: pwsh
         run: |
