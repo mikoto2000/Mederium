@@ -148,3 +148,39 @@ $filters = @(
 2026-12-24 23:16:44 JST、本人は「成功後は次のターンも通常継続（おすすめ）」を選択した。後続の有効応答と必要な既知精算を保存し、同一ターンが進行中で設定・許可・停止条件を再検証できた時点で、元実行の一過性 `Transport` 一件の解消を記録する。次のターンと、再起動後に明示開始したターンは通常の許可・認証・予算・停止条件に従う。元実行の Unknown と別実行の隔離を保持し、Unknown を 0 に確定しない。再起動は自動送信の契機にならない。仕様の適用範囲は [R44](../../product/REQUIREMENTS.md#r44) と[設計](../../design/NORMAL_TURN_GENERATION_RETRY.md)に反映した。
 
 現行の明示応答確認は Chat Completions と Responses の両方を合成検証する。#210 の専用形式確認の結合は基点に未実装のため未確認。同 Issue の統合後、形式確認の利用量が Unknown の場合に停止することと、通常観察の一回再生成で既存の応答形式から切り替わらないことを追加で結合検証する。
+
+## 本人決定の反映後に行った合成回帰
+
+検証基点は #212・#218・#244・#211 を含む main `dd19a5081eb5f734605c798c167b779d788e67b6`。最終の実行時 HEAD は `16d22f283513afeb73a8a530f833ac3c1456414e`、tree は `9483469661bc038a36dd2b0ef5811af52dc638df`。Windows 上で差し替えた通信・時計・乱数と一時 SQLite を使用した。実 LLM、実観察、利用者の DB は使用していない。
+
+| 対象 | 結果 |
+| --- | --- |
+| AC128〜131 と関連 Native | 独立再レビューと同じ25件が成功。通常観察の形式違反・本文中断・ヘッダー前の切断・タイムアウト、R39/R40 の一枠、既知精算・Unknown、再送拒否条件、Fresh と現行の両形式の応答確認を含む。 |
+| 次ターンと再起動 | `successful_retry_allows_the_next_turn_and_explicit_start_after_restart` が成功。既知精算前には元の隔離を解消できず、精算後は元の一過性の隔離を解消できる。次ターンの準備、再オープン時の `Paused` と元 Unknown、明示開始後のターン準備、起動・準備時の追加送信 claim なしを確認した。 |
+| 履歴付き v52→v53 | `schema_53_preserves_existing_turn_corrections_unknown_usage_and_connection_holds` が成功。R39 型の旧補正リンク、既知の世界・元気精算、別実行の Unknown と隔離を保持し、旧補正済み実行の新しい再生成枠の重複を拒否する。SQLite 外部キーの整合性を確認した。 |
+| Rust 全 workspace | 590件成功、失敗0件、既定除外28件、終了コード0。対象 Native 25件と履歴・再起動の試験を含む。 |
+| 診断 DEV | 17件成功、失敗0件、補助入口1件は既定除外、終了コード0。診断の有効・無効・書き込み失敗、予算・明示停止、通常観察の一回再生成、移行と再起動を含む。 |
+| 起動・登録評価 DEV | 7件成功、失敗0件、終了コード0。#212 の起動、#211 の登録評価の組合せ・利用量 Unknown と未精算での停止を合成確認した。 |
+| UI と静的検査 | `npm run build` と `npm test` 成功（58件、失敗0件）。文書・製品境界・Rust 整形・差分検査も成功。 |
+
+先行の全 workspace 実行では `sqlite_body_updates_survive_reopening` と `obsolete_approvals_are_archived_outside_active_storage` が `Storage` で失敗した。既存の旧スキーマ再現 fixture が v53 のオブジェクトを残していたため、v52 の巻き戻しより先に v53 の view・trigger・table を外すよう修正した。最終の全 workspace 再実行では両件とも成功した。
+
+
+#211 統合前の基点 `1fd78d56550e3dee5a256184400114d081297d05` では全 workspace 590件、診断 DEV 17件が成功した。#211 を取り込んだ直後は、分割されたモデル送信準備に再生成の元実行コンテキストが渡らず `E0425` でコンパイルが停止した。`16d22f2` で通常観察の文脈を明示的に渡し、登録評価の準備には通常の接続ゲートを適用した。
+
+```powershell
+$env:RUST_MIN_STACK='33554432'
+cargo test --workspace --locked --offline --no-fail-fast -- --test-threads=1
+cargo test -p mederium-desktop --lib --features diagnostic-dev,custom-protocol,tauri/test --locked --offline -- startup_lifecycle_ --test-threads=1
+$filters = @(
+  'current_native_trace_on_off_and_actual_writer_failure_preserve_results_accounts_rng_and_clock',
+  'current_native_model_revision_budget_dormant_renewal_and_explicit_stop_keep_distinct_state',
+  'resource_diagnostic_tests::', 'normal_observation_',
+  'successful_retry_allows_the_next_turn_and_explicit_start_after_restart', 'schema_53'
+)
+& target/debug/deps/mederium_desktop-a5f1a0694c967bfc.exe @filters --test-threads=1
+npm run build
+npm test
+```
+
+#210 の形式確認はこの基点に含まれない。統合後に合成応答で Unknown 時の停止と通常観察の再生成時に形式を切り替えないことを検証する。今回の差分の独立再確認、PR・CI、main 統合と統合後回帰は残作業。
