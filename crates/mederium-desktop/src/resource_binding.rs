@@ -318,7 +318,7 @@ async fn source_for_turn_in(
     } {
         return Err(Error::GateClosed);
     }
-    let mut source = model_source_in(tx, agent, purpose, mode).await?;
+    let mut source = model_source_in(tx, agent, purpose, mode, retry).await?;
     let activity:Option<(String,String)>=sqlx::query_as("SELECT c.text,k.kind FROM current_activities c JOIN current_activity_kinds k USING(agent_id) WHERE c.agent_id=?").bind(&source.agent.id).fetch_optional(&mut **tx).await.map_err(storage)?;
     source.activity = activity
         .map(|(text, kind)| {
@@ -349,6 +349,7 @@ async fn model_source_in(
     agent: AgentDto,
     purpose: SourcePurpose,
     mode: (String, i64),
+    retry: Option<&str>,
 ) -> Result<Source, Error> {
     let soul_hash = format!("{:x}", Sha256::digest(agent.markdown.as_bytes()));
     let profile = agent
@@ -402,7 +403,7 @@ impl RegistrationTarget {
         agent: AgentDto,
     ) -> Result<Self, Error> {
         let mode = inference_mode_in(tx).await?;
-        let source = model_source_in(tx, agent, SourcePurpose::Stamina, mode).await?;
+        let source = model_source_in(tx, agent, SourcePurpose::Stamina, mode, None).await?;
         let budget_revision = sqlx::query_scalar(
             "SELECT s.revision FROM world_token_settings s JOIN worlds w ON w.id=s.world_id
              WHERE w.singleton=1 AND w.id=?",
