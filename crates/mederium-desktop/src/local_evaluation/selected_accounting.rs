@@ -1,6 +1,9 @@
 //! Evidence from the isolated store. Metering estimates remain in the ordinary
 //! ledger, but never prove reported usage or terminal settlement for evaluation.
-use crate::generation2::Generation2Store;
+use crate::{
+    generation2::Generation2Store,
+    transport::{RequestEvidence, TransportError, TransportFailure},
+};
 use mederium_domain::Error;
 
 macro_rules! evidence {
@@ -118,7 +121,20 @@ pub(super) async fn handoff_settled(store: &Generation2Store) -> Result<bool, Er
     Ok(usage(store, i64::MAX).await?.settled)
 }
 
-pub(crate) async fn has_retryable_response(
+pub(crate) fn possibly_transient_transport(kind: TransportFailure) -> bool {
+    matches!(
+        kind,
+        TransportFailure::Connect
+            | TransportFailure::ConnectionInterrupted
+            | TransportFailure::TotalTimeout
+    )
+}
+
+pub(crate) fn can_retry_unsent(failure: &TransportError) -> bool {
+    failure.evidence == RequestEvidence::NotDispatched && possibly_transient_transport(failure.kind)
+}
+
+pub(crate) async fn has_retryable_attempt(
     store: &Generation2Store,
     id: &str,
 ) -> Result<bool, Error> {
@@ -128,25 +144,62 @@ pub(crate) async fn has_retryable_response(
         .begin()
         .await
         .map_err(|_| Error::Storage)?;
-    let result = retryable_response_in(&mut tx, id).await?;
+    let result = retryable_attempt_in(&mut tx, id).await?;
     tx.commit().await.map_err(|_| Error::Storage)?;
     Ok(result.is_some())
 }
 
-pub(crate) async fn retryable_response_in(
+pub(crate) async fn retryable_attempt_in(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     id: &str,
 ) -> Result<Option<String>, Error> {
     sqlx::query_scalar(evidence!(
-        "SELECT f.failure FROM terminal t
+        "SELECT reason FROM selected_evaluation_retryable_unsent WHERE execution_id=?1
+         UNION ALL
+         SELECT f.failure FROM terminal t
          JOIN resource_header_facts h ON h.execution_id=t.id AND h.http_status BETWEEN 200 AND 299
          JOIN resource_result_facts r ON r.execution_id=t.id AND r.status IN ('Invalid','Missing')
          JOIN resource_result_failures f ON f.execution_id=t.id
-         WHERE t.id=? AND t.resolved AND t.responded
+         WHERE t.id=?1 AND t.resolved AND t.responded
          AND f.failure IN ('PurposeContract','Missing','Malformed','Truncated','Empty')"
     ))
     .bind(id)
     .fetch_optional(&mut **tx)
     .await
     .map_err(|_| Error::Storage)
+}
+
+/// Until a settled valid response arrives, a proven unsent transport failure
+/// can only be followed by the pending chain's own newly reserved execution.
+pub(super) async fn require_transport_chain_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    id: &str,
+) -> Result<(), Error> {
+    let blocked: bool = sqlx::query_scalar(evidence!(
+        ", pending AS (
+           SELECT COALESCE(a.root_execution_id,u.execution_id) AS root
+           FROM selected_evaluation_retryable_unsent u
+           LEFT JOIN selected_evaluation_retries a USING(execution_id)
+         )
+         SELECT EXISTS(
+           SELECT 1 FROM pending p
+           WHERE NOT EXISTS (
+             SELECT 1 FROM selected_evaluation_retries a
+             JOIN terminal t ON t.id=a.execution_id AND t.resolved AND t.responded
+             JOIN resource_result_facts r ON r.execution_id=a.execution_id AND r.status='Valid'
+             WHERE a.root_execution_id=p.root
+           ) AND NOT EXISTS (
+             SELECT 1 FROM selected_evaluation_retries a WHERE a.execution_id=? AND a.root_execution_id=p.root
+           )
+         )"
+    ))
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| Error::Storage)?;
+    if blocked {
+        Err(Error::GateClosed)
+    } else {
+        Ok(())
+    }
 }

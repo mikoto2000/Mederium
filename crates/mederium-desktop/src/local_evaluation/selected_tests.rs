@@ -663,7 +663,10 @@ async fn selected_preview_binds_a_finite_deadline_for_a_hundred_turns() {
     let generation_timeout = preview.plan["model"]["generationTimeoutSeconds"]
         .as_u64()
         .unwrap();
-    assert_eq!(seconds, 100 * 180 + 1632 * generation_timeout + 100 * 408 + 120);
+    assert_eq!(
+        seconds,
+        100 * 180 + 1632 * generation_timeout + 100 * 408 + 120
+    );
     assert_eq!(preview.plan["requestLimit"], 1632);
     let mut world = source.catalog().await.unwrap().world.unwrap();
     world.interval_seconds = 90;
@@ -784,9 +787,17 @@ async fn selected_stop_at_the_wire_boundary_distinguishes_unsent_from_unknown() 
         .await;
         let window = sqlx::query_as::<_, (String, i64)>(
             "SELECT trial_id,deadline_at_utc_ms FROM selected_evaluation_initial_window",
-        ).fetch_one(&trial).await;
+        )
+        .fetch_one(&trial)
+        .await;
         trial.close().await;
-        assert_eq!(window.unwrap(), (run.trial_id.clone(), result["window"]["deadlineAtUtcMs"].as_i64().unwrap()));
+        assert_eq!(
+            window.unwrap(),
+            (
+                run.trial_id.clone(),
+                result["window"]["deadlineAtUtcMs"].as_i64().unwrap()
+            )
+        );
         assert_eq!(
             intake.unwrap(),
             [("Stamina".into(), "Stamina".into())],
@@ -868,4 +879,71 @@ async fn selected_retries_both_preparation_stages_without_replaying_a_completed_
     let seen = wire.seen.lock().unwrap();
     assert_eq!(seen.len(), 10);
     assert_eq!(seen[..8], vec![json!({"soul": "own SOUL"}); 8]);
+}
+
+#[derive(Default)]
+struct TimeoutBeforeFirstWire {
+    wire: Wire,
+    first: AtomicBool,
+    entered: tokio::sync::Notify,
+}
+impl RawWire for TimeoutBeforeFirstWire {
+    fn before_send(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
+        Box::pin(async {
+            if !self.first.swap(true, Ordering::AcqRel) {
+                self.entered.notify_one();
+                std::future::pending::<()>().await;
+            }
+        })
+    }
+    fn respond(
+        &self,
+        endpoint: ModelEndpoint,
+        body: &[u8],
+    ) -> Result<(u16, Vec<u8>), TransportFailure> {
+        self.wire.respond(endpoint, body)
+    }
+}
+
+#[tokio::test]
+async fn selected_retries_only_after_the_wire_proves_it_did_not_start() {
+    let scratch = Scratch::new();
+    let (source, mut selection) = fixture().await;
+    selection.max_turns = 1;
+    let wire = Arc::new(TimeoutBeforeFirstWire::default());
+    let mut service = LocalEvaluation::in_product_data(&scratch.0);
+    service.selected.wire = Some(wire.clone());
+    service.selected.fixture_ports = true;
+    let preview = service.preview_selected(&source, &selection).await.unwrap();
+    let seconds = preview.plan["model"]["generationTimeoutSeconds"]
+        .as_u64()
+        .unwrap();
+    service
+        .start_selected(source, selection, &preview.confirmation, true)
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), wire.entered.notified())
+        .await
+        .unwrap();
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(seconds + 1)).await;
+    tokio::time::resume();
+
+    let view = terminal_run(&service).await;
+    let result = payload(&view);
+    assert_eq!(view.state, "completed", "{result}");
+    assert_eq!(result["result"]["usage"]["unknown"], 0);
+    assert_eq!(result["result"]["usage"]["requests"], 5);
+    assert_eq!(wire.wire.seen.lock().unwrap().len(), 4);
+    let chain = &result["result"]["retryEvidence"]["chains"][0];
+    assert_eq!(chain["attempts"][0]["terminal"], "unsent");
+    assert_eq!(chain["attempts"][0]["usage"], "unsent");
+    assert_eq!(chain["attempts"][1]["terminal"], "valid");
+    let output =
+        multi::tests::python(&["-m", "scripts.evaluation.selected_result", &view.directory]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
 }

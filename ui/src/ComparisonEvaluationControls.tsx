@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
-import { EvaluationRetryLimits } from "./EvaluationRetryLimits.js";
+import {
+  EvaluationRetryLimits,
+  evaluationStopText,
+} from "./EvaluationRetryLimits.js";
 import type {
   Catalog,
   ComparisonEvaluationPreview,
@@ -462,7 +465,9 @@ export function ComparisonEvaluationControls({
       )}
       {run && (
         <div>
-          <p role="status">{status[run.state]}</p>
+          <p role="status">
+            {evaluationStopText(run.stopReason) ?? status[run.state]}
+          </p>
           {run.trials.length > 0 && (
             <ol aria-label="比較試行">
               {run.trials.map((trial) => (

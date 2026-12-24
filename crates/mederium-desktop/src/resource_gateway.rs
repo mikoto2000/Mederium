@@ -720,6 +720,11 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 .record_send_intent(reserved, clock, utc)
                 .await?;
             let ledger = self.store.resources();
+            #[cfg(all(windows, any(feature = "app-shell", test)))]
+            if self.selected_budget.is_some() {
+                let claim = ledger.claim_evaluation_dispatch(reserved, clock, utc, self.store, draft).await?;
+                return Ok((transport, claim, order, timeout));
+            }
             let claim = if draft.turn_retry_id().is_some() {
                 ledger
                     .claim_dispatch_checked(
@@ -819,8 +824,18 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 let fixed = self
                     .finish_resource_attempt(draft, reserved.execution_id())
                     .await;
+                // A selected claim with durable no-send proof is fenced by
+                // the evaluation ledger to its own continuation. Every other
+                // transport failure still uses the product quarantine.
+                #[cfg(all(windows, any(feature = "app-shell", test)))]
+                let evaluation_unsent = facts.is_ok() && self.selected_budget.is_some()
+                    && crate::local_evaluation::selected::accounting::can_retry_unsent(&error);
+                #[cfg(not(all(windows, any(feature = "app-shell", test))))]
+                let evaluation_unsent = false;
+                let issue = (!evaluation_unsent)
+                    .then(|| ResourceConnectionIssue::for_transport(error.kind)).flatten();
                 let quarantine =
-                    if let Some(issue) = ResourceConnectionIssue::for_transport(error.kind) {
+                    if let Some(issue) = issue {
                         self.store
                             .resources()
                             .quarantine_generation(reserved, issue)

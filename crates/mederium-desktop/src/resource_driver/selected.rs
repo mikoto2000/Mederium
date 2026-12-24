@@ -285,8 +285,10 @@ impl AssessmentWork<'_> {
             let Some((index, seconds)) = slots.next() else {
                 return Err(error);
             };
-            if !matches!(error, ResourceGatewayFailure::Result(_))
-                || !accounting::has_retryable_response(store, reserved.execution_id()).await?
+            if !matches!(
+                error,
+                ResourceGatewayFailure::Result(_) | ResourceGatewayFailure::Transport(_)
+            ) || !accounting::has_retryable_attempt(store, reserved.execution_id()).await?
             {
                 return Err(error);
             }

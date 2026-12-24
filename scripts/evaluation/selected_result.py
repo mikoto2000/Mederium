@@ -4,6 +4,7 @@ import argparse
 import os
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from scripts.evaluation import retry_contract
 from scripts.evaluation.retry_contract import natural, require, shape
@@ -67,8 +68,14 @@ def verify_header(header, directory):
                 and plan["deadlineSeconds"] == plan["maxTurns"] * plan["turnIntervalSeconds"]
                 + plan["requestLimit"] * model["generationTimeoutSeconds"] + 120)
     if version == 4:
+        destination = urlsplit(model["destination"])
         require(natural(plan["turnIntervalSeconds"], 1, 86400)
-                and natural(model["generationTimeoutSeconds"], 120, 600))
+                and natural(model["generationTimeoutSeconds"], 120, 600)
+                and natural(model["contextLimit"], 1, 2**32 - 1)
+                and natural(model["maxOutput"], 1, model["contextLimit"] - 1)
+                and destination.scheme in ("http", "https") and destination.hostname
+                and not destination.query and not destination.fragment
+                and destination.username is None and destination.password is None)
         limits = retry_contract.policy(plan["maxTurns"])
         seconds = retry_contract.deadline_seconds(
             limits, plan["maxTurns"], plan["turnIntervalSeconds"], model["generationTimeoutSeconds"])
@@ -80,6 +87,8 @@ def verify_header(header, directory):
     cost = plan["costCeiling"]
     require(shape(cost, "currency amountMicros") and natural(cost["amountMicros"], 0, 2**53 - 1)
             and (isinstance(cost["currency"], str) or cost["currency"] is None))
+    if version == 4:
+        require(cost["currency"] is None and natural(cost["amountMicros"], 0, 0))
 
 
 def verify_result(payload, plan):

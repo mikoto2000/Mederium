@@ -35,7 +35,7 @@ impl Generation2Store {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let Some(reason) = accounting::retryable_response_in(&mut tx, &previous).await? else {
+        let Some(reason) = accounting::retryable_attempt_in(&mut tx, &previous).await? else {
             return Ok(None);
         };
         let source: Option<(String, i64, i64)> = sqlx::query_as(

@@ -26,12 +26,20 @@ const SCHEMA: &str = "
         primary_request INTEGER NOT NULL CHECK(primary_request IN (0,1))
     ) STRICT;
     CREATE INDEX selected_evaluation_intake_purpose ON selected_evaluation_intake(purpose);
+    CREATE VIEW selected_evaluation_retryable_unsent AS
+        SELECT f.execution_id,'NotDispatched' AS reason
+        FROM resource_transport_failures f
+        JOIN resource_unsent_receipts n USING(execution_id)
+        JOIN selected_evaluation_intake i USING(execution_id)
+        WHERE f.evidence='NotDispatched' AND f.reason IN ('Connect','ConnectionInterrupted','TotalTimeout')
+          AND NOT EXISTS(SELECT 1 FROM resource_header_facts h WHERE h.execution_id=f.execution_id)
+          AND NOT EXISTS(SELECT 1 FROM resource_communication_facts c WHERE c.execution_id=f.execution_id);
     CREATE TABLE selected_evaluation_retries (
         execution_id TEXT PRIMARY KEY REFERENCES resource_executions(id),
         root_execution_id TEXT NOT NULL REFERENCES resource_executions(id),
         previous_execution_id TEXT NOT NULL UNIQUE REFERENCES resource_executions(id),
         ordinal INTEGER NOT NULL CHECK(ordinal BETWEEN 1 AND 3),
-        failure TEXT NOT NULL CHECK(failure IN ('PurposeContract','Missing','Malformed','Truncated','Empty')),
+        failure TEXT NOT NULL CHECK(failure IN ('PurposeContract','Missing','Malformed','Truncated','Empty','NotDispatched')),
         wait_ms INTEGER NOT NULL CHECK(wait_ms=CASE ordinal WHEN 1 THEN 10000 WHEN 2 THEN 30000 ELSE 60000 END),
         elapsed_ms INTEGER NOT NULL CHECK(elapsed_ms>=wait_ms),
         UNIQUE(root_execution_id,ordinal),
@@ -189,8 +197,16 @@ pub(super) async fn record_window(
     window: super::InitialDeadline,
 ) -> Result<(), Error> {
     sqlx::query("INSERT INTO selected_evaluation_initial_window VALUES(1,?,?,?,?,?)")
-        .bind(header["trialId"].as_str().ok_or(Error::InvariantViolation)?)
-        .bind(header["planSha256"].as_str().ok_or(Error::InvariantViolation)?)
+        .bind(
+            header["trialId"]
+                .as_str()
+                .ok_or(Error::InvariantViolation)?,
+        )
+        .bind(
+            header["planSha256"]
+                .as_str()
+                .ok_or(Error::InvariantViolation)?,
+        )
         .bind(super::value_digest(header)?)
         .bind(window.started_at_utc_ms)
         .bind(window.deadline_at_utc_ms)
@@ -198,4 +214,39 @@ pub(super) async fn record_window(
         .await
         .map_err(storage)?;
     Ok(())
+}
+
+pub(crate) async fn verify_claim_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    id: &str,
+) -> Result<(), Error> {
+    let admitted: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM selected_evaluation_intake i
+         JOIN resource_executions e ON e.id=i.execution_id AND e.purpose=i.purpose WHERE e.id=?)",
+    )
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if !admitted {
+        return Err(Error::GateClosed);
+    }
+    let link: Option<(String, String)> = sqlx::query_as(
+        "SELECT previous_execution_id,failure FROM selected_evaluation_retries WHERE execution_id=?",
+    )
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if let Some((previous, reason)) = link {
+        if super::accounting::retryable_attempt_in(tx, &previous)
+            .await?
+            .as_deref()
+            != Some(&reason)
+        {
+            return Err(Error::GateClosed);
+        }
+    }
+    super::accounting::require_earlier_claims_resolved_in(tx).await?;
+    super::accounting::require_transport_chain_in(tx, id).await
 }

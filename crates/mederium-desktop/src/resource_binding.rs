@@ -1414,7 +1414,7 @@ impl NativeResourceDraft {
         let ledger = store.resources();
         let mut tx = ledger.pool.begin_with("BEGIN IMMEDIATE").await.map_err(storage)?;
         self.validate_source_in(store, &mut tx).await?;
-        let reason = accounting::retryable_response_in(&mut tx, retry.previous).await?
+        let reason = accounting::retryable_attempt_in(&mut tx, retry.previous).await?
             .ok_or(Error::AccountingReviewRequired)?;
         let prior: Option<(String, i64, i64)> = sqlx::query_as(
             "SELECT p.identity,w.revision,COALESCE(

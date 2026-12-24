@@ -407,7 +407,7 @@ impl Generation2Store {
         let pool = &self.resources().pool;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.map_err(storage)?;
         previous.draft.validate_dispatch_source_in(self, &mut tx).await?;
-        let reason = accounting::retryable_response_in(&mut tx, retry.previous).await?
+        let reason = accounting::retryable_attempt_in(&mut tx, retry.previous).await?
             .ok_or(Error::AccountingReviewRequired)?;
         let budget_revision: Option<i64> = sqlx::query_scalar(
             "SELECT w.revision FROM resource_executions e

@@ -56,8 +56,8 @@ def verify_window(value, seconds, parent=None):
     if parent is None:
         require(end - start == seconds * 1000)
     else:
-        require(parent["startedAtUtcMs"] <= start < end <= parent["deadlineAtUtcMs"]
-                and end - start <= seconds * 1000)
+        require(parent["startedAtUtcMs"] <= start < end
+                and end == min(start + seconds * 1000, parent["deadlineAtUtcMs"]))
 
 
 def verify_boundaries(rows, turns, comparison):
@@ -127,7 +127,9 @@ def verify_evidence(result, limits, comparison=False):
                     and (attempt["terminal"] == "unsent") == (attempt["usage"] == "unsent"))
             if ordinal:
                 previous = attempts[ordinal - 1]
-                require(previous["admitted"] and previous["resolved"] and previous["terminal"] == "format" and previous["usage"] == "reported")
+                require(previous["admitted"] and previous["resolved"]
+                        and (previous["terminal"], previous["usage"]) in {
+                            ("format", "reported"), ("unsent", "unsent")})
             if attempt["usage"] == "reported":
                 require(attempt["admitted"] and natural(attempt["tokens"], 0, 2**53 - 1))
                 known += attempt["tokens"]

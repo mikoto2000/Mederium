@@ -602,6 +602,7 @@ export type SelectedEvaluationRun = {
     | "interrupted"
     | "missing"
     | "storageFailed";
+  stopReason?: string;
   maxTurns: number;
   turns: {
     number: number;
@@ -667,6 +668,7 @@ export type ComparisonEvaluationPreview = Omit<
 export type ComparisonEvaluationRun = {
   comparisonId: string;
   state: SelectedEvaluationRun["state"] | "unconfirmed";
+  stopReason?: string;
   directory: string;
   resultPath: string | null;
   trials: {

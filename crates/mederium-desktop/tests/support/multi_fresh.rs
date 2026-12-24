@@ -488,7 +488,7 @@ async fn comparison_stop_and_suspend_before_dispatch_create_no_next_trial() {
     }
 }
 
-fn python(args: &[&str]) -> std::process::Output {
+pub(in crate::local_evaluation::selected) fn python(args: &[&str]) -> std::process::Output {
     let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     std::process::Command::new("python")
         .arg("-B")

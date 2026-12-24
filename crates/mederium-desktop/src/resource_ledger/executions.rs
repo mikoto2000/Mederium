@@ -570,6 +570,34 @@ impl ResourceLedger {
             &crate::resource_binding::NativeResourceDraft,
         )>,
     ) -> Result<ResourceDispatchClaim, Error> {
+        self.claim_dispatch_for_source(reserved, current_identity, session, utc_ms, retry, false).await
+    }
+
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    pub(crate) async fn claim_evaluation_dispatch(
+        &self,
+        reserved: &ReservedResourceRequest,
+        session: &ResourceClockSession,
+        utc_ms: i64,
+        store: &crate::generation2::Generation2Store,
+        draft: &crate::resource_binding::NativeResourceDraft,
+    ) -> Result<ResourceDispatchClaim, Error> {
+        self.claim_dispatch_for_source(reserved, draft.identity(), session, utc_ms, Some((store,draft)), true).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn claim_dispatch_for_source(
+        &self,
+        reserved: &ReservedResourceRequest,
+        current_identity: &RequestIdentity,
+        session: &ResourceClockSession,
+        utc_ms: i64,
+        source: Option<(
+            &crate::generation2::Generation2Store,
+            &crate::resource_binding::NativeResourceDraft,
+        )>,
+        evaluation: bool,
+    ) -> Result<ResourceDispatchClaim, Error> {
         #[cfg(all(test, feature = "experiment-dev", windows))]
         crate::experiment::ir06::hit("g2-claim");
         session.check_owner(self)?;
@@ -593,15 +621,22 @@ impl ResourceLedger {
         if current_identity != &reserved.identity {
             return Err(Error::StaleBudgetSnapshot);
         }
-        if reserved.turn_retry != retry.is_some() {
+        let retry_id = source.and_then(|(_, draft)| draft.turn_retry_id());
+        if reserved.turn_retry != (retry_id == Some(reserved.execution_id()))
+            || (!evaluation && reserved.turn_retry != source.is_some())
+        {
             return Err(Error::GateClosed);
         }
-        if let Some((store, draft)) = retry {
-            if draft.turn_retry_id() != Some(reserved.execution_id()) {
+        if let Some((store, draft)) = source {
+            if draft.generation_id() != reserved.execution_id() {
                 return Err(Error::GateClosed);
             }
             draft.validate_dispatch_source_in(store, &mut tx).await?;
             Self::postpaid_guard_in(&mut tx, &reserved.world).await?;
+            #[cfg(all(windows, any(feature = "app-shell", test)))]
+            if evaluation {
+                crate::local_evaluation::selected::intake::verify_claim_in(&mut tx, reserved.execution_id()).await?;
+            }
         }
         let intent: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM resource_send_intents WHERE execution_id=?)",

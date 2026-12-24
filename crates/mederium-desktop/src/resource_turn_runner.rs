@@ -178,6 +178,12 @@ fn evaluation_format_failure(error: ResourceGatewayFailure) -> bool {
 }
 
 #[cfg(all(windows, any(feature = "app-shell", test)))]
+fn evaluation_transport_failure(error: ResourceGatewayFailure) -> bool {
+    matches!(error, ResourceGatewayFailure::Transport(kind)
+        if crate::local_evaluation::selected::accounting::possibly_transient_transport(kind))
+}
+
+#[cfg(all(windows, any(feature = "app-shell", test)))]
 enum RetriedTurnResult {
     Decision(String, mederium_engine::resource_turn::Decision),
     Utterance(String),
@@ -202,12 +208,15 @@ where
     C: Fn() -> Result<ClockReading, Error>,
     F: DispatchPermit,
 {
-    use crate::{local_evaluation::selected::{accounting, intake}, resource_ledger::TokenPurpose};
+    use crate::{
+        local_evaluation::selected::{accounting, intake},
+        resource_ledger::TokenPurpose,
+    };
     let budget = gateway.selected_budget.ok_or(Error::GateClosed)?;
     let root = draft.generation_id().to_owned();
     for (index, seconds) in intake::RETRY_DELAYS.into_iter().enumerate() {
-        if !evaluation_format_failure(failure)
-            || !accounting::has_retryable_response(store, draft.generation_id()).await?
+        if !(evaluation_format_failure(failure) || evaluation_transport_failure(failure))
+            || !accounting::has_retryable_attempt(store, draft.generation_id()).await?
         {
             return Err(failure.into());
         }
@@ -469,6 +478,27 @@ where
                 }
                 #[cfg(all(windows, any(feature = "app-shell", test)))]
                 Err(error)
+                    if gateway.selected_budget.is_some() && evaluation_transport_failure(error) =>
+                {
+                    let retried = Box::pin(retry_evaluation_turn(
+                        store,
+                        gateway,
+                        &mut turn,
+                        draft,
+                        error,
+                        tokio::time::Instant::now(),
+                        flight,
+                        clock,
+                        &cancel,
+                    ))
+                    .await?;
+                    let RetriedTurnResult::Decision(execution, decision) = retried else {
+                        return Err(Error::InvariantViolation.into());
+                    };
+                    record_decision(store, &mut turn, &agent, &execution, decision).await?;
+                }
+                #[cfg(all(windows, any(feature = "app-shell", test)))]
+                Err(error)
                     if gateway.selected_budget.is_some() && evaluation_format_failure(error) =>
                 {
                     evaluation_failures.push((agent, draft, error, tokio::time::Instant::now()));
@@ -640,7 +670,9 @@ where
                 }
                 #[cfg(all(windows, any(feature = "app-shell", test)))]
                 Err(error)
-                    if gateway.selected_budget.is_some() && evaluation_format_failure(error) =>
+                    if gateway.selected_budget.is_some()
+                        && (evaluation_format_failure(error)
+                            || evaluation_transport_failure(error)) =>
                 {
                     let retried = Box::pin(retry_evaluation_turn(
                         store,

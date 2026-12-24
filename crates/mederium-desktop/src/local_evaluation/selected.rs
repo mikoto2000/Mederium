@@ -134,6 +134,8 @@ impl Lifecycle {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SelectedRun {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stop_reason: Option<&'static str>,
     trial_id: String,
     state: &'static str,
     max_turns: u16,
@@ -295,6 +297,7 @@ impl SelectedEvaluation {
         let (stop, requested) = watch::channel(false);
         let view = SelectedRun {
             trial_id: trial,
+            stop_reason: None,
             state: "running",
             max_turns: selection.max_turns,
             turns: vec![],
@@ -340,8 +343,20 @@ impl SelectedEvaluation {
         let state = match storage.open_database().await {
             Ok((store, database)) => {
                 let store = Arc::new(store);
-                let state = if intake::record_window(&store, &header, budget.window).await.is_ok() {
-                    Box::pin(self.cycle(&store, &frozen.setup, &budget, target, stop, &mut turns, false)).await
+                let state = if intake::record_window(&store, &header, budget.window)
+                    .await
+                    .is_ok()
+                {
+                    Box::pin(self.cycle(
+                        &store,
+                        &frozen.setup,
+                        &budget,
+                        target,
+                        stop,
+                        &mut turns,
+                        false,
+                    ))
+                    .await
                 } else {
                     "storageFailed"
                 };
@@ -391,12 +406,13 @@ impl SelectedEvaluation {
         } else {
             state
         };
+        let stop_reason = evidence::stop_reason(state, unresolved, &retry_evidence);
         let result = json!({
             "turns": turns,
             "completion": {"state": state, "normal": turns.len(), "missing": usize::from(target) - turns.len()},
             "usage": usage,
             "retryEvidence": retry_evidence, "normalBoundary": boundaries,
-            "segment": evidence::segment(), "stopReason": evidence::stop_reason(state, unresolved, &retry_evidence),
+            "segment": evidence::segment(), "stopReason": stop_reason,
         });
         let stored = if state == "storageFailed" {
             None
@@ -414,6 +430,7 @@ impl SelectedEvaluation {
         } else {
             "storageFailed"
         };
+        view.stop_reason = stored.as_ref().map(|_| stop_reason);
         view.result_path = stored.map(|path| path.display().to_string());
         drop(storage);
         self.idle.notify_waiters();

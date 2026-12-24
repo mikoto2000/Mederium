@@ -261,6 +261,8 @@ fn comparison_problem(model: &FrozenModel) -> Option<&'static str> {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ComparisonRun {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stop_reason: Option<&'static str>,
     comparison_id: String,
     pub(super) state: &'static str,
     directory: String,
@@ -387,6 +389,7 @@ impl SelectedEvaluation {
         }
         Ok(Some(ComparisonRun {
             comparison_id: id.into(),
+            stop_reason: None,
             state: "unconfirmed",
             directory: directory.display().to_string(),
             result_path: None,
@@ -468,6 +471,7 @@ impl SelectedEvaluation {
             .collect();
         let view = ComparisonRun {
             comparison_id: id.clone(),
+            stop_reason: None,
             state: "running",
             directory: files.directory.display().to_string(),
             result_path: None,
@@ -501,6 +505,7 @@ impl SelectedEvaluation {
         lifecycle.current = Some(ActiveRun {
             view: SelectedRun {
                 trial_id: id,
+                stop_reason: None,
                 state: "running",
                 max_turns: comparison.selection.max_turns,
                 turns: vec![],
@@ -534,6 +539,7 @@ impl SelectedEvaluation {
     ) {
         let mut finish = "completed";
         let mut resolved = true;
+        let mut terminal_reason = None;
         let mut previous_deadline = None;
         for slot in 0..comparison.limits.trials as usize {
             let current = FrozenModel::read(&source, &comparison.model.profile.id).await;
@@ -619,17 +625,16 @@ impl SelectedEvaluation {
                     ))
                     .await
                 }
-                Err(_) => ("storageFailed", 0, None, false),
+                Err(_) => ("storageFailed", 0, None, false, None),
             };
             let mut lifecycle = self.lifecycle.lock().unwrap();
             let run = lifecycle.current.as_mut().unwrap();
             let trial = &mut run.comparison.as_mut().unwrap().trials[slot];
-            (
-                trial.state,
-                trial.normal_turns,
-                trial.result_sha256,
-                resolved,
-            ) = outcome;
+            let (state, normal, digest, settled, reason) = outcome;
+            trial.state = state;
+            trial.normal_turns = normal;
+            trial.result_sha256 = digest;
+            resolved = settled;
             let expired = Instant::now() >= trial_deadline;
             if trial.state != "completed" || *stop.borrow() || !resolved || expired {
                 finish = match (trial.state, *stop.borrow(), run.interrupted) {
@@ -638,6 +643,9 @@ impl SelectedEvaluation {
                     ("completed", false, _) if expired => "budget",
                     (state, _, _) => state,
                 };
+                if finish == state && finish != "completed" {
+                    terminal_reason = reason;
+                }
                 break;
             }
             previous_deadline = Some(trial_deadline);
@@ -672,6 +680,7 @@ impl SelectedEvaluation {
             );
         }
         view.state = finish;
+        view.stop_reason = terminal_reason;
         run.view.state = finish;
         drop(files);
         drop(owner);
@@ -688,14 +697,23 @@ impl SelectedEvaluation {
         target: u16,
         keys: &BTreeMap<String, String>,
         stop: watch::Receiver<bool>,
-    ) -> (&'static str, usize, Option<String>, bool) {
+    ) -> (
+        &'static str,
+        usize,
+        Option<String>,
+        bool,
+        Option<&'static str>,
+    ) {
         let Ok(store) = db.open().await else {
-            return ("storageFailed", 0, None, false);
+            return ("storageFailed", 0, None, false, None);
         };
         let store = Arc::new(store);
-        if intake::record_window(&store, &header, budget.window).await.is_err() {
+        if intake::record_window(&store, &header, budget.window)
+            .await
+            .is_err()
+        {
             store.resources().close().await;
-            return ("storageFailed", 0, None, false);
+            return ("storageFailed", 0, None, false, None);
         }
         #[cfg(test)]
         let _held_database = match &self.comparison_probe {
@@ -732,7 +750,7 @@ impl SelectedEvaluation {
             Ok((retry_evidence, normal_boundary)),
         ) = (usage, events, evidence)
         else {
-            return ("storageFailed", turns.len(), None, false);
+            return ("storageFailed", turns.len(), None, false, None);
         };
         let resolved = released && settled && unknown == 0 && unreported == 0;
         let state = if !resolved && state != "stopped" {
@@ -746,10 +764,11 @@ impl SelectedEvaluation {
         } else {
             state
         };
+        let reason = evidence::stop_reason(state, unknown, &retry_evidence);
         header["result"] = json!({
             "turns": turn_rows, "events": events,
             "segment": evidence::segment(), "retryEvidence": retry_evidence, "normalBoundary": normal_boundary,
-            "stopReason": evidence::stop_reason(state, unknown, &retry_evidence),
+            "stopReason": reason,
             "completion": {"state": state, "normal": turns.len(), "missing": usize::from(target) - turns.len(), "databaseReleased": released},
             "usage": {"requests": requests, "knownTokens": known, "unknown": unknown,
                 "unconfirmedReportedUsage": unreported, "settled": settled},
@@ -766,8 +785,8 @@ impl SelectedEvaluation {
             probe.pause(tests::HandoffPhase::Verified).await;
         }
         match verified {
-            Ok(hash) => (state, turns.len(), Some(hash), resolved),
-            Err(_) => ("storageFailed", turns.len(), None, false),
+            Ok(hash) => (state, turns.len(), Some(hash), resolved, Some(reason)),
+            Err(_) => ("storageFailed", turns.len(), None, false, None),
         }
     }
 }

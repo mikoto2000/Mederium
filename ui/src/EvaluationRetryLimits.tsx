@@ -32,3 +32,16 @@ export function EvaluationRetryLimits({
     </>
   );
 }
+
+export function evaluationStopText(reason: string | undefined) {
+  switch (reason) {
+    case "retryExhausted":
+      return "再試行の上限で停止";
+    case "unconfirmedExecution":
+      return "要求の終端・使用量・精算を確認できないため停止";
+    case "limitOrDeadline":
+      return "使用枠または期限で停止";
+    default:
+      return undefined;
+  }
+}

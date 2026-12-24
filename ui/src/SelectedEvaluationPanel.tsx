@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
-import { EvaluationRetryLimits } from "./EvaluationRetryLimits.js";
+import {
+  EvaluationRetryLimits,
+  evaluationStopText,
+} from "./EvaluationRetryLimits.js";
 import { ComparisonEvaluationControls } from "./ComparisonEvaluationControls.js";
 import type {
   Catalog,
@@ -357,7 +360,8 @@ function Controls({
       {run && (
         <>
           <p role="status">
-            {stateText[run.state]} · 確定 {run.turns.length}/{run.maxTurns}
+            {evaluationStopText(run.stopReason) ?? stateText[run.state]} · 確定{" "}
+            {run.turns.length}/{run.maxTurns}
             ターン
           </p>
           {run.turns.length > 0 && (

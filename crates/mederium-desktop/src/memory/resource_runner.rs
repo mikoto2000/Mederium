@@ -166,8 +166,8 @@ impl<
             let Some((index, seconds)) = slots.next() else { return (lease, Err(network_error(failure))); };
             let retry = async {
                 let previous = attempt.reservation.execution_id();
-                if !matches!(failure, ResourceGatewayFailure::Result(_))
-                    || !accounting::has_retryable_response(store, previous).await?
+                if !matches!(failure, ResourceGatewayFailure::Result(_) | ResourceGatewayFailure::Transport(_))
+                    || !accounting::has_retryable_attempt(store, previous).await?
                 {
                     return Err(network_error(failure));
                 }
