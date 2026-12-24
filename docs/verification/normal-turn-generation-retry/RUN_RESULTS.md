@@ -184,3 +184,17 @@ npm test
 ```
 
 #210 の形式確認はこの基点に含まれない。統合後に合成応答で Unknown 時の停止と通常観察の再生成時に形式を切り替えないことを検証する。今回の差分の独立再確認、PR・CI、main 統合と統合後回帰は残作業。
+
+## #210 統合後の結合検証
+
+主ブランチ `dd19a5081eb5f734605c798c167b779d788e67b6` を共通基点として、独立再レビュー済みの #216 `53d478a33f5b61ffdbbdbeab13d308b3f3c98982` と #210 `9cf69804cec5a17683b67c87de89af7bb8a0f86d` を一時作業ツリーで結合した。`OPEN_ISSUES` の両節を保持した。実行時 HEAD は `7cbef653c2ccf758c3465f57109c2a8e859b3a47`、tree は `e19a0384d703358bed72b943233ceaab3c63be9c`。
+
+| 結合確認 | 合成回帰の結果 |
+| --- | --- |
+| #210 の形式確認 | `format_check_stops_on_unknown_overrun_transport_or_unproven_rejection` など9件。Responses が受理された場合と、型付き非対応を返した場合の両方で、利用量が Unknown なら初回送信で停止する。Chat Completions へ切り替えず、候補を作らず、ConnectionTest の留保を維持する。 |
+| #216 の通常観察 | `normal_observation_retries_invalid_decision_on_a_new_execution`、`normal_observation_retries_transient_failures_with_unknown_usage`、`normal_observation_retries_when_peer_closes_before_response_headers` など。Chat Completions と Responses の双方で失敗元と同じ形式のエンドポイントを使用し、新 ID と凍結入力を照合した。429/503 の送信拒否、Fresh の停止条件、既存の明示応答確認も通過した。 |
+| 登録評価・会計・再起動 | 診断 DEV の起動・登録評価と IPC 境界、通常観察成功後の次ターンと明示開始、既存履歴付き v52→v53 を確認した。統合テストは `generation2_recovery` 5件、`resource_execution_storage` 41件、`resource_registration` 2件が成功した。 |
+
+`cargo test --lib` の `diagnostic-dev,custom-protocol,tauri/test` 付き関連フィルターは45件、同じ feature の3統合テストは48件、`npm test` は58件成功した。失敗0件。`npm run build`、文書・製品境界・整形・差分検査も通過した。
+
+[PR #248](https://github.com/mikoto2000/Mederium/pull/248) で #210 が統合された main `469bd3e54e16d4189e0e9072773431a725723ba9` の tree は検証した #210 候補と同一だった。#216 は統合確定後にこの main へ載せ直した。記録追記前の PR 候補 `d800621a2d2814db049f6c327b49ba3b951029fa` と一時候補のファイル差分は `OPEN_ISSUES` の節順と空行に限られる。実 LLM、実観察、利用者 DB、結合後の全 workspace 回帰、ブラウザー E2E、リモート CI は今回の確認に含まれない。
