@@ -70,3 +70,26 @@
 - Tauri 通常版と診断版のオフライン型・コンパイル検査、製品境界、文書、改善台帳（12件）、Rust と対象 UI ファイルの整形、差分の空白検査が成功。
 
 実サービス、外部 LLM、有料API、利用者DBの使用は0件。実接続先の型付き非対応根拠、実 WebView2、他OS、実モデルでの使用量・応答品質、独立再レビューと統合後回帰は未確認。
+
+
+## #218 統合後の再検証
+
+独立再レビューでは `f597fb25f1cf34365d7b31224bfbd8c4106a535e` の P1・P2 の解消が確認された。委譲元の報告は Native 72件、UI単体57件、Chrome 23件の成功。仮統合で UI単体58件、Chrome 30件、UIビルド、文書・台帳検査も成功した。この記録の以下の結果は実際の専用ブランチで再実行した。
+
+最新 main は `0967aad73336342f6c6f68fa74c2dbb2a0bfef79`（tree `c8befffb809b2ea3c9c10e8886c726574c71862b`）。#218 の PR #245 と #212 の PR #241 を含む。統合・検証対象は `9ccaf4dcb6c7d8e7bd19f50c2a28af1cc860a6df`（tree `d252773e8eb8eb30f0860cf9033d82825be2ef26`）。唯一の競合は OPEN_ISSUES で、#218 の履歴窓と #210 の形式非対応判断の記録を両方残した。改善台帳は両方の記録を取り込んだ。 [#218 の検証](../observation-paging/RUN_RESULTS.md) · [#212 の検証](../startup-lifecycle/RUN_RESULTS.md)
+
+非共有の変更ファイルは #210 側20件、main 側23件が統合前と同一。`git diff -w -U0 | git patch-id --stable` による #210 の全差分は取り込み前後とも `56da45c36e0726a000f70e4d63079f995984e5cc`。main 側の `crates ui scripts verification` の差分も取り込み前後とも `4d27400f167efd299638004f9d2f8843e17e1ac1`。#218 の公開履歴照会と #210 の形式確認の許可リストは通常版・診断版に両方ある。
+
+| 対象 | 統合候補での結果 |
+| --- | --- |
+| UI と #209・#210 | UI単体58件、通常ビルド、Chrome 69件が成功。登録・形式確認の23件で、候補・手入力、停止後の遅延応答、明示承認、保存値、P1・P2 を確認した。 |
+| #218 | Chrome のページ送り・再試行・読取中の新着・幅と高さの変更・最新への復帰7件。公開履歴に関する Native と Tauri の結果は下記。 |
+| 製品構造・文書 | 製品境界、Markdown 386件、改善台帳12件、Rust整形、差分の空白検査が成功。 |
+
+- Rust は `cargo test --offline --locked --workspace -- --test-threads=4` で46スイート588件成功、失敗0、既定の除外28件。#210 の形式確認10件、停止後の claim 再送0件と Unknown 保留、単回応答確認と口座別精算、通常観察の500ターン合成試験を含む。#218 は `resource_player` 4件のうち `observer_limits_latest_history_after_filtering_private_events` で非公開行の除外、直近窓、カーソルによる過去取得を確認した。
+- Tauri は `cargo test --offline --locked -p mederium-desktop --features app-shell,custom-protocol,tauri/test --lib application:: -- --test-threads=2` で11件成功。`actual_registry` 2件は実際の登録済みコマンドを MockRuntime で検査し、公開履歴の読み取り、入力拒否、ブラウザー条件と操作版を確認した。#212 の `startup_lifecycle` 4件は停止・一時停止の再起動後の復元と、明示した記憶特性評価の単回送信・精算を確認した。診断版は `cargo check --offline --locked -p mederium-desktop --features diagnostic-dev` でコンパイル検査が成功した。
+- `npm run format:check` も成功。Rust、Tauri、Playwright のローカル実行ログの SHA-256 は順に `414719c9d42399d6b83fb432d9ffb81bc933108700e9fac502aaf9b4cdf1554b`、`f60f8755ad5b7ac6741ab4ecb1848030dd5588918b96e070be5bd47e545b3dcc`、`1aec207656e20f260c84b1e13d4d47007b2603c471015c7aecd4fae80ad0f4f9`。
+
+独立レビュー原本の SHA-256 は `79204179a3317fe64ed3659a92c9009ddc364a0d99935371eb7817f28445fd24`。統合時の合成ワイヤテストは `4b833d97dfca352dca43d7a7b4845b630e436e97c8d112f50a987eb8551c2776`、登録・形式確認の Chrome 原本は `2f95d68ec17ee2c276427cf51f86975642898513d70ad68e36d9c10ad40cd55c`、両 Issue の共通合成 fixture は `24d3d00853b753db17a4903cb3a899bb416cdbbfaaa403aa2e05975dd6a08b50`。
+
+実 API、外部 LLM、有料API、利用者 DB の使用は0件。実接続先の非対応判定、実 WebView2 上での手動操作、実モデルの課金・長時間評価、他OSは未確認。統合した候補の独立再レビュー、PR、統合後の main 回帰は後続工程。
