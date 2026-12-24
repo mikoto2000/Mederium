@@ -374,6 +374,7 @@ impl ResourceLedger {
         };
         Ok(Self {
             pool,
+            settlement_clock: Box::new(crate::runtime::SystemClock::default()),
             instance_id: uuid::Uuid::new_v4(),
             store_id,
             dispatch_order: tokio::sync::Mutex::new(()),
