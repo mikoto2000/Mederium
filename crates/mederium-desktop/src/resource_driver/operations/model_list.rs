@@ -110,7 +110,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 session,
                 admission,
                 native_enabled,
-                lease,
+                &lease,
             )
             .await
             .map_err(|e| match e {

@@ -6,7 +6,7 @@ use crate::local_evaluation::{
     EvaluationView, LocalEvaluation,
 };
 use crate::{
-    catalog::{self, AgentDto, SampleDraft},
+    catalog::{self, SampleDraft},
     generation2::Generation2Store,
     resource_driver::{OperationContext, ResourceControl, ResourceDriver, WorldWriteScope},
     resource_player::{
@@ -164,12 +164,6 @@ args!(CorrectDefinitionArgs {
     id: String,
     revision: i64,
     markdown: String,
-    operation_context: OperationContext
-});
-args!(RegisterArgs {
-    command_id: String,
-    value: AgentDto,
-    assess_when_ready: bool,
     operation_context: OperationContext
 });
 args!(SamplesArgs {
@@ -453,21 +447,28 @@ async fn correct_definition(
     )
 }
 #[tauri::command]
+async fn review_resident_registration(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let args: crate::resource_driver::RegistrationRequest = arguments(&request)?;
+    output(
+        state
+            .driver
+            .review_resident_registration(&args, state.inference_enabled())
+            .await,
+    )
+}
+#[tauri::command]
 async fn register_resident(
     state: State<'_, ApplicationService>,
     request: tauri::ipc::Request<'_>,
 ) -> Result<serde_json::Value, String> {
-    let a: RegisterArgs = arguments(&request)?;
+    let args: crate::resource_driver::RegistrationRequest = arguments(&request)?;
     output(
         state
             .driver
-            .register_resident_scoped(
-                &a.command_id,
-                a.value,
-                a.assess_when_ready,
-                state.inference_enabled(),
-                &a.operation_context,
-            )
+            .register_resident_scoped(args, state.inference_enabled())
             .await,
     )
 }
@@ -1335,6 +1336,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         delete_profile,
         delete_world,
         correct_definition,
+        review_resident_registration,
         register_resident,
         simulation_control,
         care,
