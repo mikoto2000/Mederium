@@ -30,6 +30,9 @@ import type {
   PlaintextConsent,
   DiscoveredModel,
   ProbeReview,
+  ModelFormatRequest,
+  ModelFormatReview,
+  ModelFormatResult,
   StaminaRetryReview,
   MemoryReview,
   ClockReview,
@@ -384,10 +387,11 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       revision,
     });
   }
-  saveTokenModel(value: TokenModelSetting) {
+  saveTokenModel(value: TokenModelSetting, formatCandidateId?: string) {
     return this.call<{ revision: number }>("save_token_model", {
       commandId: this.commandId(),
       value,
+      formatCandidateId,
     });
   }
   enableNativeMode(revision: number) {
@@ -477,6 +481,22 @@ export class TauriResourceAdapter implements ResourceApplicationService {
   }
   executeStaminaRetry(reviewId: string) {
     return this.call<void>("execute_stamina_retry", { reviewId });
+  }
+  reviewModelFormat(request: ModelFormatRequest) {
+    return this.call<ModelFormatReview>("review_model_format", {
+      ...request,
+      operationContext: this.context(),
+    });
+  }
+  cancelModelFormatReview(reviewId: string) {
+    return this.call<void>("cancel_model_format_review", { reviewId });
+  }
+  executeModelFormat(reviewId: string) {
+    return this.call<ModelFormatResult>("execute_model_format", {
+      commandId: this.commandId(),
+      operationContext: this.context(),
+      reviewId,
+    });
   }
   reviewProbe(profileId: string, maxTokens: string) {
     return this.call<ProbeReview>("review_connection_probe", {

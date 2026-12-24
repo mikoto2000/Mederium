@@ -204,7 +204,8 @@ args!(CareArgs {
 });
 args!(TokenModelArgs {
     command_id: String,
-    value: crate::resource_model::TokenModelSetting
+    value: crate::resource_model::TokenModelSetting,
+    format_candidate_id: Option<String>
 });
 args!(ModeArgs {
     command_id: String,
@@ -234,6 +235,18 @@ args!(AssessmentArgs {
 args!(RetryArgs {
     agent_id: String,
     old_execution_id: String
+});
+args!(ModelFormatArgs {
+    profile_id: String,
+    profile_revision: i64,
+    connection_revision: i64,
+    try_none: bool,
+    operation_context: OperationContext
+});
+args!(FormatApprovalArgs {
+    command_id: String,
+    review_id: String,
+    operation_context: OperationContext
 });
 args!(ProbeArgs {
     profile_id: String,
@@ -636,7 +649,16 @@ async fn save_token_model(
     request: tauri::ipc::Request<'_>,
 ) -> Result<serde_json::Value, String> {
     let a: TokenModelArgs = arguments(&request)?;
-    output(state.driver.save_token_model(&a.command_id, a.value).await)
+    output(
+        state
+            .driver
+            .save_token_model_with_candidate(
+                &a.command_id,
+                a.value,
+                a.format_candidate_id.as_deref(),
+            )
+            .await,
+    )
 }
 #[tauri::command]
 async fn enable_native(
@@ -780,6 +802,59 @@ async fn execute_stamina_retry(
         .await
         .map_err(gateway_safe)
 }
+#[tauri::command]
+async fn review_model_format(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let a: ModelFormatArgs = arguments(&request)?;
+    output(
+        state
+            .driver
+            .review_model_format(
+                &a.profile_id,
+                a.profile_revision,
+                a.connection_revision,
+                a.try_none,
+                state.inference_enabled(),
+                &a.operation_context,
+            )
+            .await,
+    )
+}
+
+#[tauri::command]
+async fn cancel_model_format_review(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    let a: ExecuteArgs = arguments(&request)?;
+    state
+        .driver
+        .cancel_model_format_review(&a.review_id)
+        .await
+        .map_err(safe)
+}
+
+#[tauri::command]
+async fn execute_model_format(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let a: FormatApprovalArgs = arguments(&request)?;
+    let result = state
+        .driver
+        .execute_model_format(
+            &a.review_id,
+            &a.command_id,
+            state.inference_enabled(),
+            &a.operation_context,
+        )
+        .await
+        .map_err(gateway_safe)?;
+    output(Ok(result))
+}
+
 #[tauri::command]
 async fn review_connection_probe(
     state: State<'_, ApplicationService>,
@@ -1358,6 +1433,9 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         review_stamina_retry,
         approve_stamina_retry,
         execute_stamina_retry,
+        review_model_format,
+        cancel_model_format_review,
+        execute_model_format,
         review_connection_probe,
         approve_connection_probe,
         execute_connection_probe,

@@ -1,6 +1,7 @@
 //! Fixed public probe source. It accepts no resident/Memory/user prompt and
 //! constructs no HTTP authority until a finite explicit scope is approved.
 use crate::{
+    catalog::{ConnectionDto, ProfileDto},
     dispatch_permit::{DispatchPermit, SignalPermit},
     generation2::Generation2Store,
     resource_ledger::{
@@ -16,12 +17,22 @@ use mederium_domain::{budget::ClockReading, Error};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::{Sqlite, Transaction};
+mod format_check;
+pub(crate) use format_check::*;
+pub(crate) const PROBE_SYSTEM: &str =
+    "接続確認です。次の架空の挨拶へ短く返答してください。外部操作やツールは使用しません。";
+pub(crate) const PROBE_INPUT: &str = "こんにちは。";
+
 fn storage(_: sqlx::Error) -> Error {
     Error::Storage
 }
 struct Source {
     generation: String,
-    model: LoadedTokenModel,
+    model: Option<LoadedTokenModel>,
+    profile: ProfileDto,
+    connection: ConnectionDto,
+    model_name: String,
+    binding: String,
     route: RouteSnapshot,
     route_revision: i64,
     credential_revision: Option<i64>,
@@ -33,6 +44,8 @@ async fn source_in(
     tx: &mut Transaction<'_, Sqlite>,
     profile: &str,
     generation: &str,
+    format: bool,
+    for_dispatch: bool,
 ) -> Result<Source, Error> {
     crate::storage::ensure_stopped_in(tx).await?;
     let mode: (String, i64) =
@@ -43,9 +56,49 @@ async fn source_in(
     if mode.0 != "Native" {
         return Err(Error::GateClosed);
     }
-    let model = crate::resource_model::load_in(tx, profile).await?;
-    let connection = model.connection();
-    let (guard_revision, _) = ResourceLedger::connection_guard_in(tx, &connection.id).await?;
+    let model = if format {
+        None
+    } else {
+        Some(crate::resource_model::load_in(tx, profile).await?)
+    };
+    let (profile, connection, model_name, contract_revision) = if let Some(model) = &model {
+        (
+            model.profile().clone(),
+            model.connection().clone(),
+            model.model_name().to_owned(),
+            Some(model.contract().revision()),
+        )
+    } else {
+        let profile = crate::catalog::profile_in(tx, profile).await?;
+        let data: String = sqlx::query_scalar("SELECT data FROM connections WHERE id=?")
+            .bind(&profile.connection_id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(storage)?;
+        let connection: ConnectionDto = serde_json::from_str(&data).map_err(|_| Error::Storage)?;
+        let editing: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pending_commands WHERE status='Accepted' AND target IN (?,?))")
+            .bind(format!("profile:{}", profile.id)).bind(format!("connection:{}", connection.id))
+            .fetch_one(&mut **tx).await.map_err(storage)?;
+        if editing {
+            return Err(Error::Conflict);
+        }
+        let revision: Option<i64> = sqlx::query_scalar(
+            "SELECT max(revision) FROM resource_token_model_versions WHERE profile_id=?",
+        )
+        .bind(&profile.id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)?;
+        let name = profile.model_id.clone();
+        (profile, connection, name, revision)
+    };
+    let guard_revision = if format && for_dispatch {
+        ResourceLedger::connection_ready_in(tx, &connection.id).await?
+    } else {
+        ResourceLedger::connection_guard_in(tx, &connection.id)
+            .await?
+            .0
+    };
     let route = SqliteStore::approved_route_in(tx, &connection.id, connection.revision)
         .await
         .map_err(|error| match error {
@@ -72,15 +125,45 @@ async fn source_in(
         },
         _ => return Err(Error::GateClosed),
     };
-    let retained_probe:i64=sqlx::query_scalar("SELECT COALESCE(sum(h.held),0) FROM resource_probe_holds h JOIN resource_executions e ON e.id=h.execution_id WHERE json_extract(e.identity,'$.profileId')=? AND e.id!=?").bind(profile).bind(generation).fetch_one(&mut **tx).await.map_err(storage)?;
-    let value = serde_json::json!({"profile":model.profile(),"modelName":model.model_name(),"contractRevision":model.contract().revision(),"connection":connection,"guardRevision":guard_revision,"route":{"base":route.base_url(),"addresses":route.addresses(),"network":route.network_identity(),"interface":route.interface(),"revision":route_revision},"credential":credential,"mode":mode,"retainedProbe":retained_probe,"generation":generation});
-    let fingerprint = format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(&value).map_err(|_| Error::Storage)?)
-    );
+    let retained_probe: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(sum(h.held),0) FROM resource_probe_holds h
+         JOIN resource_executions e ON e.id=h.execution_id
+         WHERE ((? AND json_extract(e.identity,'$.connectionId')=?)
+             OR (NOT ? AND json_extract(e.identity,'$.profileId')=?)) AND e.id!=?",
+    )
+    .bind(format)
+    .bind(&connection.id)
+    .bind(format)
+    .bind(&profile.id)
+    .bind(generation)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if format && for_dispatch && retained_probe != 0 {
+        return Err(Error::AccountingReviewRequired);
+    }
+    let digest = |value: serde_json::Value| format!("{:x}", Sha256::digest(value.to_string()));
+    let binding = digest(serde_json::json!({
+        "profile": profile, "contractRevision": contract_revision, "connection": connection,
+        "route": {"base":route.base_url(),"addresses":route.addresses(),"network":route.network_identity(),
+                  "interface":route.interface(),"revision":route_revision},
+        "credential": credential, "policy": format.then_some(FORMAT_CHECK_VERSION),
+    }));
+    let world: Option<String> = sqlx::query_scalar("SELECT id FROM worlds WHERE singleton=1")
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(storage)?;
+    let fingerprint = digest(serde_json::json!({
+        "binding": binding, "guardRevision": guard_revision, "mode": mode,
+        "retainedProbe": retained_probe, "generation": generation, "world": world,
+    }));
     Ok(Source {
         generation: generation.into(),
         model,
+        profile,
+        connection,
+        model_name,
+        binding,
         route,
         route_revision,
         credential_revision,
@@ -88,6 +171,36 @@ async fn source_in(
         fingerprint,
         retained_probe,
     })
+}
+impl Source {
+    fn identity(&self, payload: &FrozenResourcePayload) -> Result<RequestIdentity, Error> {
+        let facts = NativeRequestFacts {
+            connection_id: self.connection.id.clone(),
+            connection_name: self.connection.name.clone(),
+            profile_id: self.profile.id.clone(),
+            model_id: self.profile.model_id.clone(),
+            model_name: self.model_name.clone(),
+            connection_revision: self.connection.revision,
+            profile_revision: self.profile.revision,
+            count_towards_world_budget: true,
+            contract_revision: self
+                .model
+                .as_ref()
+                .map_or(0, |model| model.contract().revision()),
+            route_revision: self.route_revision,
+            credential_revision: self.credential_revision,
+            agent_revision: None,
+            memory_revision: None,
+            prompt_version: payload.version().into(),
+            payload_sha256: payload.payload_sha256(),
+            safety_sha256: self.fingerprint.clone(),
+        };
+        if self.model.is_some() {
+            RequestIdentity::from_native_facts(facts)
+        } else {
+            RequestIdentity::for_format_check(facts)
+        }
+    }
 }
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -127,7 +240,14 @@ async fn validate(
         return Err(Error::GateClosed);
     }
     let mut tx = store.resources().pool.begin().await.map_err(storage)?;
-    let current = source_in(&mut tx, &source.model.profile().id, &source.generation).await?;
+    let current = source_in(
+        &mut tx,
+        &source.profile.id,
+        &source.generation,
+        source.model.is_none(),
+        true,
+    )
+    .await?;
     if current.fingerprint != source.fingerprint || !signal.is_current() {
         return Err(Error::StaleBudgetSnapshot);
     }
@@ -218,7 +338,14 @@ impl ApprovedResourceProbe {
         &self.signal
     }
     pub fn token_contract(&self) -> &mederium_domain::resources::model::ModelTokenContract {
-        self.source.model.contract()
+        self.source
+            .model
+            .as_ref()
+            .expect("counted probe requires a saved contract")
+            .contract()
+    }
+    pub(crate) fn context_limit(&self) -> i64 {
+        i64::from(self.source.profile.context_limit)
     }
     pub fn connection_guard_revision(&self) -> i64 {
         self.source.guard_revision
@@ -256,16 +383,17 @@ impl Generation2Store {
         self.resources().recover_connection_issues().await?;
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
         let generation = uuid::Uuid::new_v4().to_string();
-        let source = source_in(&mut tx, profile, &generation).await?;
+        let source = source_in(&mut tx, profile, &generation, false, true).await?;
         let world: String = sqlx::query_scalar("SELECT id FROM worlds WHERE singleton=1")
             .fetch_optional(&mut *tx)
             .await
             .map_err(storage)?
             .ok_or(Error::GateClosed)?;
-        let profile = source.model.profile();
+        let model = source.model.as_ref().ok_or(Error::InvariantViolation)?;
+        let profile = &source.profile;
         // Keep the historic counted probe small. Local reasoning models may need
         // their configured output allowance to produce a visible greeting.
-        let (payload, max_tokens) = if source.model.supports_counted_probe() {
+        let (payload, max_tokens) = if model.supports_counted_probe() {
             (
                 FrozenResourcePayload::for_probe(&profile.model_id, profile.max_output.min(16))?,
                 max_tokens,
@@ -280,40 +408,35 @@ impl Generation2Store {
             let payload =
                 FrozenResourcePayload::for_compatible_probe(&profile.model_id, profile.max_output)?;
             (
-                crate::resource_binding::bind_payload(&source.model, payload)?,
+                crate::resource_binding::bind_payload(model, payload)?,
                 context,
             )
         };
-        let connection = source.model.connection();
-        let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
-            connection_id: connection.id.clone(),
-            connection_name: connection.name.clone(),
-            profile_id: profile.id.clone(),
-            model_id: source.model.profile().model_id.clone(),
-            model_name: source.model.model_name().into(),
-            connection_revision: connection.revision,
-            profile_revision: source.model.profile().revision,
-            count_towards_world_budget: true,
-            contract_revision: source.model.contract().revision(),
-            route_revision: source.route_revision,
-            credential_revision: source.credential_revision,
-            agent_revision: None,
-            memory_revision: None,
-            prompt_version: payload.version().into(),
-            payload_sha256: payload.payload_sha256(),
-            safety_sha256: source.fingerprint.clone(),
-        })?;
+        let identity = source.identity(&payload)?;
         tx.commit().await.map_err(storage)?;
+        self.prepare_probe_source(
+            world, source, payload, identity, max_tokens, signal, clock, reading,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn prepare_probe_source(
+        &self,
+        world: String,
+        source: Source,
+        payload: FrozenResourcePayload,
+        identity: RequestIdentity,
+        max_tokens: i64,
+        signal: SignalPermit,
+        clock: &ResourceClockSession,
+        reading: ClockReading,
+    ) -> Result<PreparedResourceProbe, Error> {
+        let generation = &source.generation;
         let budget = self
             .resources()
             .review_probe_count_scope(
-                &world,
-                &generation,
-                &payload,
-                &identity,
-                max_tokens,
-                clock,
-                reading,
+                &world, generation, &payload, &identity, max_tokens, clock, reading,
             )
             .await?;
         if !signal.is_current() {
@@ -321,9 +444,9 @@ impl Generation2Store {
         }
         let review = ResourceProbeReview {
             budget,
-            connection_name: connection.name.clone(),
-            model_id: source.model.profile().model_id.clone(),
-            model_name: source.model.model_name().into(),
+            connection_name: source.connection.name.clone(),
+            model_id: source.profile.model_id.clone(),
+            model_name: source.model_name.clone(),
             retained_probe_tokens: source.retained_probe.to_string(),
         };
         Ok(PreparedResourceProbe {
@@ -472,4 +595,94 @@ mod tests {
         );
         store.close().await;
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn format_check_reviews_two_bounded_attempts_without_a_saved_contract() {
+    let (store, signal) = crate::resource_binding::tests::fixture().await;
+    let catalog = store.catalog().await.unwrap();
+    let connection = &catalog.connections[0];
+    let mut profile = catalog.profiles[0].clone();
+    profile.id = uuid::Uuid::new_v4().to_string();
+    profile.revision = 0;
+    store.save_profile(profile.clone()).await.unwrap();
+    profile.revision = 1;
+    sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    let route = crate::route_policy::RouteSnapshot::new(
+        &connection.url,
+        &["8.8.8.8:443".parse().unwrap()],
+        "offline-network",
+        None,
+    )
+    .unwrap();
+    let service = crate::route_consents::RouteConsentService::new();
+    let review = service
+        .review(store.native_catalog(), &connection.id, 1, &route, 0)
+        .await
+        .unwrap();
+    service
+        .approve_generation2(
+            &store,
+            &uuid::Uuid::new_v4().to_string(),
+            &review.review_id,
+            crate::route_policy::PlaintextConsent::Denied,
+            &route,
+            1,
+        )
+        .await
+        .unwrap();
+    let mut clock = store.resources().clock_session().await.unwrap();
+    let now = mederium_domain::budget::ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    store
+        .resources()
+        .observe_clock(&mut clock, now)
+        .await
+        .unwrap();
+    let prepared = store
+        .prepare_model_format_check(
+            &profile.id,
+            profile.revision,
+            connection.revision,
+            true,
+            true,
+            signal.permit(),
+            &clock,
+            now,
+        )
+        .await
+        .unwrap();
+    assert_eq!(prepared.review().max_generations, 2);
+    assert_eq!(
+        prepared.review().max_tokens,
+        (2 * i64::from(profile.context_limit)).to_string()
+    );
+    assert_eq!(prepared.review().output_limit, profile.max_output);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_executions")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+        0
+    );
+    store.close().await;
+}
+
+pub(crate) async fn validate_format_claim_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    identity: &RequestIdentity,
+    execution_id: &str,
+) -> Result<(), Error> {
+    let facts = identity.facts();
+    let source = source_in(tx, &facts.profile_id, execution_id, true, true).await?;
+    if source.fingerprint != facts.safety_sha256 {
+        return Err(Error::StaleBudgetSnapshot);
+    }
+    Ok(())
 }

@@ -30,6 +30,7 @@ expected = {
     "simulation-control", "care", "save-world-tokens", "save-world-vigor", "dismiss-budget-alert", "query-usage", "export-usage", "repair-known-usage", "renew-world-period", "save-token-model", "save-generation-timeout",
     "enable-native", "review-connection-route", "approve-connection-route", "list-connection-models",
     "assess-stamina", "assess-memory-traits", "review-stamina-retry", "approve-stamina-retry", "execute-stamina-retry",
+    "review-model-format", "cancel-model-format-review", "execute-model-format",
     "review-connection-probe", "approve-connection-probe", "execute-connection-probe",
     "review-memory-recovery", "approve-memory-recovery", "execute-memory-recovery",
     "review-clock", "approve-clock", "review-usage", "approve-usage", "set-credential", "delete-credential",

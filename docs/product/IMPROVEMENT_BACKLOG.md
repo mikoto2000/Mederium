@@ -144,7 +144,7 @@
 | IMP-090 | 「お手入れを受け付けました。」などの操作成功通知が消えない | BUG/UX | 2026-12-18ユーザー不具合報告・登録依頼 | P2（案） | 採用 | 完了 | P4後改善 | 未採番（候補） | 未採番（候補） |
 | IMP-091 | 観察停止原因と再開に必要な操作の明示 | BUG/UX | 2026-12-18ユーザー体験評価・登録依頼 | P1（案） | 採用 | 完了 | P4後改善 | 未採番（候補） | 未採番（候補） |
 | IMP-092 | 推論強度チェックボックスと項目名の対応を明確化 | BUG/UX | 2026-12-19ユーザー体験評価・登録依頼 | P2（案） | 採用 | 完了 | P4後改善 | 未採番（候補） | 未採番（候補） |
-| IMP-093 | 対応確認に基づく新規モデルのResponsesと非推論の初期選択 | UX/SPEC | 2026-12-19利用者依頼 / [#178](https://github.com/mikoto2000/Mederium/issues/178) | P2 | 採用 | 完了 | P4後改善 | R08/R16/R33 | AC46/AC95（関連） |
+| IMP-093 | 対応確認に基づく新規モデルのResponsesと非推論の初期選択 | UX/SPEC | 2026-12-19利用者依頼 / [#178](https://github.com/mikoto2000/Mederium/issues/178)・[#210](https://github.com/mikoto2000/Mederium/issues/210) | P2 | 採用 | 検証中 | P4後改善 | R08/R16/R33 | AC46/AC95（関連） |
 | IMP-094 | ユーザー操作によらない観察停止のOSネイティブ通知 | UX/FEATURE | 2026-12-19利用者要望 / [#193](https://github.com/mikoto2000/Mederium/issues/193) | P1 | 採用 | 完了 | P4後改善 | R43 | AC124〜127 |
 | IMP-095 | 現在の場と住人の描写の空間的整合性 | SPEC/QUALITY | 2026-12-20利用者依頼 | P1 | 採用 | 検証中 | P4後改善 | R25/R27 | AC57/AC113 |
 | IMP-096 | タスクトレイ常駐と観察状態の確認 | UX/FEATURE | 2026-12-23利用者要望・方針合意 / [#220](https://github.com/mikoto2000/Mederium/issues/220) | P2（案） | 採用 | 未着手 | P4後改善 | 未採番（候補） | 未採番（候補） |
@@ -947,7 +947,7 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 - 関連する改善項目: [IMP-015](#imp-015)、[IMP-020](#imp-020)、[IMP-021](#imp-021)、[IMP-022](#imp-022)、[IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-028](#imp-028)
 - 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
 - 関連Issue: [#163](https://github.com/mikoto2000/Mederium/issues/163)、[#209](https://github.com/mikoto2000/Mederium/issues/209)、[#211](https://github.com/mikoto2000/Mederium/issues/211)、[#212](https://github.com/mikoto2000/Mederium/issues/212)、[#213](https://github.com/mikoto2000/Mederium/issues/213)
-- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#13](https://github.com/mikoto2000/Mederium/pull/13)、[#14](https://github.com/mikoto2000/Mederium/pull/14)、[#15](https://github.com/mikoto2000/Mederium/pull/15)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#201](https://github.com/mikoto2000/Mederium/pull/201)、[#238](https://github.com/mikoto2000/Mederium/pull/238)、[#239](https://github.com/mikoto2000/Mederium/pull/239)、[#241](https://github.com/mikoto2000/Mederium/pull/241)
+- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#13](https://github.com/mikoto2000/Mederium/pull/13)、[#14](https://github.com/mikoto2000/Mederium/pull/14)、[#15](https://github.com/mikoto2000/Mederium/pull/15)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#201](https://github.com/mikoto2000/Mederium/pull/201)、[#238](https://github.com/mikoto2000/Mederium/pull/238)、[#239](https://github.com/mikoto2000/Mederium/pull/239)、[#241](https://github.com/mikoto2000/Mederium/pull/241)、[#247](https://github.com/mikoto2000/Mederium/pull/247)
 
 ### 背景・問題
 
@@ -975,7 +975,7 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 
 ### 現在の実装状況
 
-#163 の共通準備案内、対象ダイアログ、保存後の復帰、モデル単位の準備状態は PR #201 で main に統合済み。#213 は PR #238 で箱庭の準備・中断ボタンの配置を統合済み。#209 は PR #239 で初回の承認・一覧取得・登録を同じ接続先につなぎ、設定画面と同じセッション候補を使う。独立レビュー済みの差分に #213 統合後の main を取り込み、競合解消の再確認と #209 の統合が残るため検証中。
+#163 の共通準備案内、対象ダイアログ、保存後の復帰、モデル単位の準備状態は PR #201 で main に統合済み。#213 は PR #238 で箱庭の準備・中断ボタンの配置を統合済み。#209 は PR #239（e13529b）で main に統合済み。初回の承認・一覧取得・登録を同じ接続先につなぎ、Issue はクローズ済み。#211 は PR #247（dd19a50）で main に統合済み。住人登録時に持続力と記憶特性を独立に選べる。#210 はモデル登録後の形式確認を専用ブランチで検証中。
 
 起動後sample一括作成・不足準備一覧/対象移動・接続/予算/管理画面は利用可能。7段階tutorial、default設定と連動した初回wizardはない。
 
@@ -985,7 +985,7 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 
 [#209 の実行記録](../verification/first-model-onboarding/RUN_RESULTS.md)。
 
-#212 の起動直後の停止状態と既存の評価導線は[起動時ライフサイクルの実行記録](../verification/startup-lifecycle/RUN_RESULTS.md)で追跡する。#211 は独立レビューで4条件の合成検証を通過した。#218 統合後の main を専用ブランチへ取り込んで関連回帰を再実行し、統合差分の独立再レビューを待つ。[登録時評価の実行記録](../verification/resident-registration-evaluations/RUN_RESULTS.md)
+#212 の起動直後の停止状態と既存の評価導線は[起動時ライフサイクルの実行記録](../verification/startup-lifecycle/RUN_RESULTS.md)で追跡する。#211 は独立レビューで4条件の合成検証を通過し、#218 統合後の main で履歴照会と登録時評価の回帰を経て PR #247 で統合された。[登録時評価の実行記録](../verification/resident-registration-evaluations/RUN_RESULTS.md)
 
 [`ui/src/App.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/App.tsx)、[`ui/src/PlaySetupPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/PlaySetupPanel.tsx)、[`ui/src/ConnectionTestPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ConnectionTestPanel.tsx)、[`crates/mederium-desktop/src/catalog.rs`](../../crates/mederium-desktop/src/catalog.rs) `load_samples`。PR13〜20の操作/不足理由/費用順序fixtureと[分離の検証](../verification/budget-separation/RUN_RESULTS.md)。
 
@@ -993,7 +993,7 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 
 ### 残作業・未検証事項
 
-#209 の競合解消後の独立再確認、main 統合、マージ後回帰が残る。各検証の範囲は [#209 の実行記録](../verification/first-model-onboarding/RUN_RESULTS.md) に記録する。#211 は統合差分の独立再レビュー、PR、main 統合と統合後の回帰が残る。既定設定一式と tutorial 全体は別の判断を要する。関連は [IMP-060](#imp-060)、[IMP-066](#imp-066)、[IMP-080](#imp-080)、[IMP-081](#imp-081)、[IMP-082](#imp-082)。
+#210 の指摘修正は独立再レビューに合格した。#211 を含む main を取り込んだ候補の独立再確認、main 統合と統合後回帰が残る。統合済みの #209・#211 と #210 の検証をそれぞれの実行記録で追跡する。既定設定一式と tutorial 全体は別の判断を要する。関連は [IMP-060](#imp-060)、[IMP-066](#imp-066)、[IMP-080](#imp-080)、[IMP-081](#imp-081)、[IMP-082](#imp-082)。 [#209](../verification/first-model-onboarding/RUN_RESULTS.md)・[#211](../verification/resident-registration-evaluations/RUN_RESULTS.md)・[#210](../verification/model-format-check/RUN_RESULTS.md)
 
 ### 更新履歴
 
@@ -1017,10 +1017,12 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 - 2026-12-24: #209 の再レビューで前回3件の解消を確認。受け入れ条件3の残件に対応し、取得候補の選択を専用欄へ集約した。採否保留・検証中を維持し、同レビューでの再確認を待つ。 [再確認用の記録](../verification/first-model-onboarding/RUN_RESULTS.md#再レビューの候補選択経路)
 - 2026-12-24: 箱庭の準備入口の配置を変更し、準備導線の合成回帰を確認。IMP-017 全体は保留／検証中。#213 はレビューと main 統合待ち。[#213 の検証記録](../verification/garden-actions/RUN_RESULTS.md)。
 - 2026-12-24: #213 を PR #238 で main に統合。#209 は全6受け入れ条件の独立レビューと利用者による関連ローカル検証の受け入れ後、PR #239 に #213 統合後の main を取り込んだ。IMP-017 全体は保留・検証中。 [統合候補の検証](../verification/first-model-onboarding/RUN_RESULTS.md#213-統合後の-main-との結合)
+- 2026-12-24: #209 の統合済み main で #210 の形式確認に着手した。候補選択・手入力から承認までを合成検証し、IMP-017 全体は保留・検証中を維持する。 [実行記録](../verification/model-format-check/RUN_RESULTS.md)
 
 - 2026-12-24: #212 を初回評価の起動状態に関する修正として紐付けた。IMP-017 の採否は保留、対応状況は検証中。[検証記録](../verification/startup-lifecycle/RUN_RESULTS.md)
 - 2026-12-24: #211 の登録時評価を限定実装し、#212 の空DB・正常停止後の導線と合成検証。IMP-017 は採否保留・対応状況検証中。[実行記録](../verification/resident-registration-evaluations/RUN_RESULTS.md)
 - 2026-12-24: #211 は独立レビューの4条件を合成検証で通過。#218 統合後の main を取り込み、履歴照会と登録評価を合わせて回帰した。IMP-017 は採否保留・対応状況検証中。[統合候補の検証](../verification/resident-registration-evaluations/RUN_RESULTS.md#独立レビューと-218-統合後の回帰)
+- 2026-12-25: #211 を統合した main を #210 の専用ブランチに取り込み、停止中操作・登録時評価・履歴照会・形式確認の統合回帰を合成環境で確認した。#210 の統合候補は独立再確認待ち。IMP-017 は保留・検証中。 [#210 の統合記録](../verification/model-format-check/RUN_RESULTS.md)
 
 <a id="imp-018"></a>
 
@@ -5169,17 +5171,17 @@ Windowsの隔離Chromeで500px・1182pxの通常表示、ラベル文字の200%�
 ## IMP-093 対応確認に基づく新規モデルのResponsesと非推論の初期選択
 
 - 分類: UX/SPEC
-- 発生元: 2026-12-19利用者依頼 / [#178](https://github.com/mikoto2000/Mederium/issues/178)
+- 発生元: 2026-12-19利用者依頼 / [#178](https://github.com/mikoto2000/Mederium/issues/178)・[#210](https://github.com/mikoto2000/Mederium/issues/210)
 - 登録日: 2026-12-19
 - 優先度: P2
 - 採否: 採用
-- 対応状況: 完了
+- 対応状況: 検証中
 - 対応フェーズ: P4後改善
 - 関連要求: R08/R16/R33
 - 関連受け入れ条件: AC46/AC95（関連）
 - 関連する改善項目: [IMP-048](#imp-048)、[IMP-081](#imp-081)、[IMP-092](#imp-092)
 - 関連ADR: [ADR0021](../adr/0021-postpaid-world-token-cap.md)（既存契約）
-- 関連Issue: [#178](https://github.com/mikoto2000/Mederium/issues/178)
+- 関連Issue: [#178](https://github.com/mikoto2000/Mederium/issues/178)、[#210](https://github.com/mikoto2000/Mederium/issues/210)
 - 関連PR: [#191](https://github.com/mikoto2000/Mederium/pull/191)
 
 ### 背景・問題
@@ -5192,24 +5194,29 @@ Windowsの隔離Chromeで500px・1182pxの通常表示、ラベル文字の200%�
 
 ### 採否・判断根拠
 
-2026-12-19に利用者が #178 の対応を依頼。実モデル評価は別途承認と予算を要する。
+2026-12-19に利用者が #178 の対応を依頼。2026-12-24に #210 の限定実装と合成検証を依頼。#178 の採用を維持する。#210 の実接続先の判定規則は独立レビューに委ねる。
 
 ### 現在の実装状況
 
 一致する保存済みのモデル・接続と版の確認を再利用する。判断できない場合はChat Completionsと既定を初期選択する。初回に使用者がResponsesを選び非推論対応を確認した場合は、未編集の記憶整理欄だけ非推論を選択する。既存の用途別設定、明示保存、送信承認を維持する。
 
+#210 は停止中・明示承認の API 形式確認を専用ブランチに実装した。適合応答と確定済み利用量を候補に使う。追加の none 確認で推論トークンの明示0を確かめた場合に、記憶整理欄の非推論を提案する。 独立レビュー後は実測根拠を記憶整理の用途に限定し、通常版の確認画面は Responses と任意の none を対象とする。
+
 ### 実装・検証の根拠
 
-main `955f2f9` でUI単体55件、両幅の設定4件、Fake Nativeワイヤ1件が通過し、記憶整理にだけ非推論が付くことを確認した。接続URLやモデル一覧取得自体を対応根拠にしない。
+main `955f2f9` でUI単体55件、両幅の設定4件、Fake Nativeワイヤ1件が通過し、記憶整理にだけ非推論が付くことを確認した。接続URLやモデル一覧取得自体を対応根拠にしない。 #210 は合成ワイヤ、会計、登録画面を検証した。 [実行記録](../verification/model-format-check/RUN_RESULTS.md)
 
 ### 残作業・未検証事項
 
-実モデルを用いた連続運転のタイムアウト、手動復旧、利用量と要約品質の比較は別承認の範囲。
+#210 の指摘修正は独立再レビューに合格した。#218 を取り込んだ統合候補の独立レビュー、統合、統合後回帰、実接続先の形式非対応を断定できる根拠の確認が残る。実モデルの検証は別承認の範囲。
 
 ### 更新履歴
 
 - 2026-12-19: #178の実装依頼により登録し着手。
 - 2026-12-19: #191をmainへ統合し、承認された設定機能の検証を完了。
+- 2026-12-24: #210 の実測による候補提示を専用ブランチで実装し、追加分を検証中とした。
+- 2026-12-24: #210 の独立レビュー指摘を受け、実測の用途を記憶整理に制限し、通常版の Chat 追加承認表示を取り除いた。main の #212 を含む状態で再検証する。 [再レビュー用の記録](../verification/model-format-check/RUN_RESULTS.md#独立レビュー指摘への修正)
+- 2026-12-24: #210 の指摘修正が独立再レビューに合格。#218 を含む最新 main を専用ブランチへ取り込み、通常回帰を再実行した。 [統合候補の検証](../verification/model-format-check/RUN_RESULTS.md#218-統合後の再検証)
 
 <a id="imp-094"></a>
 

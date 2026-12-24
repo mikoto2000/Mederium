@@ -2,6 +2,7 @@ import { useContext, useId, useRef, useState } from "react";
 import type {
   Connection,
   DiscoveredModel,
+  ModelFormatCandidate,
   PlaintextConsent,
   Profile,
   PurposeReasoning,
@@ -12,10 +13,12 @@ import type {
   TokenModelSetting,
 } from "./resourceApplication.js";
 import { ActionDialog } from "./ActionDialog.js";
+import { ModelFormatCheck } from "./ModelFormatCheck.js";
 import { modelPreparation } from "./ResourcePreparation.js";
 import { ModelResponseCheck } from "./ResourceRecovery.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
 import {
+  discoveryScope,
   discoveryState,
   ModelDiscoveryContext,
 } from "./resourceModelDiscovery.js";
@@ -841,11 +844,14 @@ function ConnectionCard({
               connection={connection}
               setting={setting}
               initialResponses={initialResponses}
+              snapshot={snapshot}
+              service={service}
+              command={command}
               busy={busy}
               disabled={!connectionApplied || !applied}
-              save={(value) =>
+              save={(value, formatCandidateId) =>
                 command(
-                  () => service.saveTokenModel(value),
+                  () => service.saveTokenModel(value, formatCandidateId),
                   "API形式とモデル情報を保存しました。",
                 )
               }
@@ -889,7 +895,14 @@ function ConnectionCard({
 }
 function reasoningEfforts(
   reasoning: PurposeReasoning,
+  purpose?: (typeof reasoningPurposes)[number][0],
 ): Exclude<ReasoningMode, "default">[] {
+  if (
+    reasoning.confirmed?.source === "modelFormatCheck" &&
+    purpose !== "summary"
+  ) {
+    return [];
+  }
   return (
     reasoning.confirmed?.efforts ??
     (reasoning.support === "responsesNone" ? ["nonReasoning"] : [])
@@ -933,7 +946,9 @@ function responsesDefaults(
   if (
     !matching.every(
       ({ reasoning }) =>
-        reasoning && reasoningEfforts(reasoning).includes("nonReasoning"),
+        reasoning &&
+        reasoning.confirmed?.source !== "modelFormatCheck" &&
+        reasoningEfforts(reasoning).includes("nonReasoning"),
     )
   )
     return defaultReasoning;
@@ -966,7 +981,7 @@ function ModelContractDialog({
   ...editor
 }: Omit<
   Parameters<typeof ModelTransportEditor>[0],
-  "available" | "conflict" | "onReconfirm"
+  "available" | "conflict" | "onReconfirm" | "open"
 > & { disabled: boolean }) {
   const { profile, connection, setting, initialResponses, busy } = editor;
   const currentRevision = `${profile.revision}:${connection.revision}:${setting?.revision ?? initialResponses?.confirmed?.source ?? "new"}`;
@@ -978,6 +993,7 @@ function ModelContractDialog({
     draft !== undefined && draft.acknowledged !== currentRevision;
   return (
     <ActionDialog
+      closeOnSuccess="API形式とモデル情報を保存しました。"
       title="API形式とモデル情報を確認"
       guideTarget={`ModelContract:${profile.id}`}
       busy={busy}
@@ -992,6 +1008,7 @@ function ModelContractDialog({
         {...editor}
         available={!disabled}
         conflict={conflict}
+        open={draft !== undefined}
         onReconfirm={() =>
           setDraft(
             (value) => value && { ...value, acknowledged: currentRevision },
@@ -1007,7 +1024,11 @@ function ModelTransportEditor({
   connection,
   setting,
   initialResponses,
+  snapshot,
+  service,
+  command,
   busy,
+  open,
   available,
   conflict,
   onReconfirm,
@@ -1017,11 +1038,18 @@ function ModelTransportEditor({
   profile: Profile;
   connection: Connection;
   setting?: TokenModelSetting;
+  snapshot: Snapshot;
+  service: ResourceApplicationService;
+  command: ResourceCommand;
   busy: boolean;
+  open: boolean;
   available: boolean;
   conflict: boolean;
   onReconfirm: () => void;
-  save: (value: TokenModelSetting) => Promise<boolean>;
+  save: (
+    value: TokenModelSetting,
+    formatCandidateId?: string,
+  ) => Promise<boolean>;
 }) {
   const sameBinding =
     setting?.profileRevision === profile.revision &&
@@ -1034,6 +1062,40 @@ function ModelTransportEditor({
     sameBinding ? setting.evidenceSource : "",
   );
   const summaryEdited = useRef(false);
+  const formatEdited = useRef(false);
+  const [appliedCandidate, setAppliedCandidate] = useState<{
+    id: string;
+    binding: string;
+  }>();
+  const route = discoveryScope(snapshot, connection);
+  const binding = JSON.stringify([
+    profile.id,
+    profile.revision,
+    profile.modelId,
+    connection.id,
+    connection.revision,
+    connection.url,
+    setting?.revision,
+    route.key,
+    snapshot.catalog.world?.id,
+    snapshot.settings.modeRevision,
+  ]);
+  const candidateStale =
+    appliedCandidate !== undefined && appliedCandidate.binding !== binding;
+  const unavailable = !snapshot.catalog.world
+    ? "API形式の確認を使うには箱庭の世界を作成してください。手動で形式を選べます。"
+    : !available || conflict
+      ? "最新の接続先とモデルを確認してください。"
+      : !snapshot.realInferenceEnabled || !snapshot.settings.nativeMode
+        ? "送信を有効にするとAPI形式を確認できます。"
+        : snapshot.runIntent ||
+            !["Stopped", "Paused"].includes(snapshot.lifecycle)
+          ? "観察を停止または一時停止してから確認してください。"
+          : !route.routeKey
+            ? "接続先の「送信先を承認」を開いて現在の経路を確認してください。"
+            : !route.credentialReady
+              ? "接続先のAPIキーを登録してください。"
+              : undefined;
   const [reasoning, setReasoning] = useState<PurposeReasoning>(() => {
     if (!setting) return initialResponses ?? defaultReasoning;
     const previous = setting.reasoning ?? defaultReasoning;
@@ -1048,205 +1110,289 @@ function ModelTransportEditor({
   });
   const responses = adapter === "OpenAIResponses";
   const confirmedEfforts = reasoningEfforts(reasoning);
-  const supports = (mode: ReasoningMode) =>
-    mode === "default" || (responses && confirmedEfforts.includes(mode));
-  const canSelectExplicit = explicitReasoning.some(([mode]) => supports(mode));
+  const supports = (
+    key: (typeof reasoningPurposes)[number][0],
+    mode: ReasoningMode,
+  ) =>
+    mode === "default" ||
+    (responses && reasoningEfforts(reasoning, key).includes(mode));
   const invalidSelection = reasoningPurposes.some(
-    ([key]) => !supports(reasoning[key]),
+    ([key]) => !supports(key, reasoning[key]),
   );
   const sameTransport = sameBinding && setting?.adapter === adapter;
+  function useCandidate(candidate: ModelFormatCandidate) {
+    if (
+      setting ||
+      formatEdited.current ||
+      summaryEdited.current ||
+      candidateStale
+    )
+      return;
+    setAdapter(candidate.adapter);
+    setReasoning(
+      candidate.summaryNonReasoning
+        ? {
+            ...defaultReasoning,
+            summary: "nonReasoning",
+            confirmed: {
+              source: "modelFormatCheck",
+              efforts: ["nonReasoning"],
+            },
+          }
+        : defaultReasoning,
+    );
+    setAppliedCandidate({ id: candidate.id, binding });
+  }
 
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (busy || !available || conflict || invalidSelection) return;
-        const form = new FormData(event.currentTarget);
-        void save({
+    <>
+      <ModelFormatCheck
+        service={service}
+        command={command}
+        target={{
           profileId: profile.id,
           profileRevision: profile.revision,
           connectionRevision: connection.revision,
-          revision: setting?.revision ?? 0,
-          modelName: field(form, "modelName"),
-          adapter,
-          inputMethod: sameTransport ? setting.inputMethod : "Unavailable",
-          totalOutputConfirmed: sameTransport && setting.totalOutputConfirmed,
-          evidenceSource: field(form, "evidence"),
-          reasoning: responses
-            ? reasoning
-            : { ...defaultReasoning, support: "unsupported" },
-        });
-      }}
-    >
-      {conflict && (
-        <div>
-          <p role="alert">
-            編集中にモデル、接続先、または確認済みの設定が更新されました。保存前に現在の接続先とモデルを確認してください。
-          </p>
-          <p>
-            {connection.name} / {connection.url} / {profile.modelId}
-            （入力・出力上限 {profile.contextLimit} / {profile.maxOutput}）
-          </p>
-          <button
-            type="button"
-            disabled={busy || !available}
-            onClick={() => {
-              setReasoning((value) => ({
-                ...value,
-                support: "unknown",
-                confirmed: undefined,
-              }));
-              onReconfirm();
-            }}
-          >
-            最新の設定を確認して入力を引き継ぐ
-          </button>
-        </div>
-      )}
-      {setting && !sameBinding && (
-        <p>
-          モデル情報または接続先が変わりました。API形式と推論強度への対応を確認し、用途の設定を選び直してください。
-        </p>
-      )}
-      <label>
-        API形式
-        <select
-          value={adapter}
-          onChange={(event) => {
-            setAdapter(event.currentTarget.value);
-            setReasoning((current) => ({
-              ...current,
-              support: "unknown",
-              confirmed: undefined,
-              summary:
-                !setting && !summaryEdited.current
-                  ? "default"
-                  : current.summary,
-            }));
-            setEvidence("");
-          }}
-          disabled={busy}
-        >
-          <option value="OpenAIResponses">OpenAI互換 Responses</option>
-          <option value="OpenAIChatCompletions">
-            OpenAI互換 Chat Completions
-          </option>
-        </select>
-      </label>
-      <p>
-        接続先が対応するAPI形式を選んでください。Responsesを選ぶと、登録したAPI
-        URLの末尾に /responses を付けて送信します。
-      </p>
-      {!setting && initialResponses && (
-        <p>同じ接続先・モデルの保存済み設定をもとに初期値を選びました。</p>
-      )}
-      <label>
-        モデルの表示名
-        <input
-          name="modelName"
-          defaultValue={setting?.modelName ?? profile.modelId}
-          required
-          disabled={busy}
-        />
-      </label>
-      <label>
-        出典（任意）
-        <input
-          name="evidence"
-          value={evidence}
-          onChange={(event) => setEvidence(event.currentTarget.value)}
-          maxLength={1000}
-          disabled={busy}
-        />
-      </label>
-      <fieldset className="purpose-reasoning">
-        <legend>用途別の推論設定</legend>
-        <p>「既定」では接続先の通常の推論設定を使います。</p>
-        {!responses && <p>Chat Completions で使える設定は「既定」です。</p>}
-        {responses && (
-          <fieldset disabled={busy}>
-            <legend>接続先の仕様で確認した推論強度</legend>
-            <p>
-              対応する値にチェックを入れてください。この操作による通信はありません。
-              {reasoning.confirmed &&
-                (reasoning.confirmed.source === "approvedObservation"
-                  ? "保存済みの根拠は承認済みの観測です。"
-                  : reasoning.confirmed.source === "officialSpecification"
-                    ? "保存済みの根拠は公式仕様です。"
-                    : "保存済みの根拠は利用者による確認です。")}
+        }}
+        binding={binding}
+        unavailable={unavailable}
+        busy={busy || snapshot.busy}
+        open={open}
+        onCandidate={useCandidate}
+      />
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (
+            busy ||
+            !available ||
+            conflict ||
+            candidateStale ||
+            invalidSelection
+          )
+            return;
+          const form = new FormData(event.currentTarget);
+          void save(
+            {
+              profileId: profile.id,
+              profileRevision: profile.revision,
+              connectionRevision: connection.revision,
+              revision: setting?.revision ?? 0,
+              modelName: field(form, "modelName"),
+              adapter,
+              inputMethod: sameTransport ? setting.inputMethod : "Unavailable",
+              totalOutputConfirmed:
+                sameTransport && setting.totalOutputConfirmed,
+              evidenceSource: field(form, "evidence"),
+              reasoning: responses
+                ? reasoning
+                : sameTransport
+                  ? (setting.reasoning ?? defaultReasoning)
+                  : defaultReasoning,
+            },
+            appliedCandidate?.id,
+          );
+        }}
+      >
+        {(conflict || candidateStale) && (
+          <div>
+            <p role="alert">
+              編集中にモデル、接続先、または確認済みの設定が更新されました。保存前に現在の接続先とモデルを確認してください。
             </p>
-            {explicitReasoning.map(([mode, label]) => (
-              <label key={mode} className="checkbox-field">
-                <input
-                  type="checkbox"
-                  name={`confirm-reasoning-${mode}`}
-                  checked={confirmedEfforts.includes(mode)}
-                  onChange={(event) => {
-                    const checked = event.currentTarget.checked;
-                    const useSummaryDefault =
-                      !setting &&
-                      !summaryEdited.current &&
-                      mode === "nonReasoning";
-                    setReasoning((current) => {
-                      const efforts = new Set(reasoningEfforts(current));
-                      if (checked) efforts.add(mode);
-                      else efforts.delete(mode);
-                      return {
-                        ...current,
-                        support: "unknown",
-                        summary: useSummaryDefault
-                          ? checked
-                            ? "nonReasoning"
-                            : "default"
-                          : current.summary,
-                        confirmed: efforts.size
-                          ? { source: "userConfirmed", efforts: [...efforts] }
-                          : undefined,
-                      };
-                    });
-                  }}
-                />
-                {label}に対応
-              </label>
-            ))}
-          </fieldset>
-        )}
-        {reasoningPurposes.map(([key, label, detail]) => (
-          <label key={key}>
-            {label}
-            <select
-              name={`reasoning-${key}`}
-              aria-label={label}
-              value={reasoning[key]}
-              disabled={
-                busy || (!canSelectExplicit && reasoning[key] === "default")
-              }
-              onChange={(event) => {
-                const value = event.currentTarget.value as ReasoningMode;
-                if (key === "summary") summaryEdited.current = true;
-                setReasoning((current) => ({ ...current, [key]: value }));
+            <p>
+              {connection.name} / {connection.url} / {profile.modelId}
+              （入力・出力上限 {profile.contextLimit} / {profile.maxOutput}）
+            </p>
+            <button
+              type="button"
+              disabled={busy || !available}
+              onClick={() => {
+                setReasoning((value) => ({
+                  ...value,
+                  support: "unknown",
+                  confirmed: undefined,
+                }));
+                setAppliedCandidate(undefined);
+                formatEdited.current = true;
+                onReconfirm();
               }}
             >
-              <option value="default">既定</option>
-              {explicitReasoning
-                .filter(([mode]) => supports(mode) || reasoning[key] === mode)
-                .map(([mode, name]) => (
-                  <option key={mode} value={mode} disabled={!supports(mode)}>
-                    {supports(mode) ? name : `${name}（対応未確認）`}
-                  </option>
-                ))}
-            </select>
-            <small>{detail}</small>
-          </label>
-        ))}
+              最新の設定を確認して入力を引き継ぐ
+            </button>
+          </div>
+        )}
+        {setting && !sameBinding && (
+          <p>
+            モデル情報または接続先が変わりました。API形式と推論強度への対応を確認し、用途の設定を選び直してください。
+          </p>
+        )}
+        <label>
+          API形式
+          <select
+            value={adapter}
+            onChange={(event) => {
+              formatEdited.current = true;
+              setAppliedCandidate(undefined);
+              setAdapter(event.currentTarget.value);
+              setReasoning((current) => ({
+                ...current,
+                support: "unknown",
+                confirmed: undefined,
+                summary:
+                  !setting && !summaryEdited.current
+                    ? "default"
+                    : current.summary,
+              }));
+              setEvidence("");
+            }}
+            disabled={busy}
+          >
+            <option value="OpenAIResponses">OpenAI互換 Responses</option>
+            <option value="OpenAIChatCompletions">
+              OpenAI互換 Chat Completions
+            </option>
+          </select>
+        </label>
         <p>
-          選択した強度が使えない場合は、接続先の対応を確認するか、対象の用途を「既定」に戻してください。
+          接続先が対応するAPI形式を選んでください。Responsesを選ぶと、登録したAPI
+          URLの末尾に /responses を付けて送信します。
         </p>
-      </fieldset>
-      <button disabled={busy || !available || conflict || invalidSelection}>
-        API形式とモデル情報を保存
-      </button>
-    </form>
+        {appliedCandidate && !candidateStale && (
+          <p>
+            今回のAPI形式確認をもとに初期値を選びました。設定は明示的に保存できます。
+          </p>
+        )}
+        {!appliedCandidate && !setting && (
+          <p>
+            {initialResponses && !formatEdited.current
+              ? "同じ接続先・モデルの保存済み設定をもとに初期値を選びました。今回の送信形式は未確認です。"
+              : "今回の送信形式は未確認です。手動で形式を選べます。"}
+          </p>
+        )}
+        <label>
+          モデルの表示名
+          <input
+            name="modelName"
+            defaultValue={setting?.modelName ?? profile.modelId}
+            required
+            disabled={busy}
+          />
+        </label>
+        <label>
+          出典（任意）
+          <input
+            name="evidence"
+            value={evidence}
+            onChange={(event) => setEvidence(event.currentTarget.value)}
+            maxLength={1000}
+            disabled={busy}
+          />
+        </label>
+        <fieldset className="purpose-reasoning">
+          <legend>用途別の推論設定</legend>
+          <p>「既定」では接続先の通常の推論設定を使います。</p>
+          {!responses && <p>Chat Completions で使える設定は「既定」です。</p>}
+          {responses && (
+            <fieldset disabled={busy}>
+              <legend>接続先の仕様で確認した推論強度</legend>
+              <p>
+                対応する値にチェックを入れてください。この操作による通信はありません。
+                {reasoning.confirmed &&
+                  (reasoning.confirmed.source === "approvedObservation"
+                    ? "保存済みの根拠は承認済みの観測です。"
+                    : reasoning.confirmed.source === "modelFormatCheck"
+                      ? "API形式確認で得た非推論の根拠は記憶整理に適用します。"
+                      : reasoning.confirmed.source === "officialSpecification"
+                        ? "保存済みの根拠は公式仕様です。"
+                        : "保存済みの根拠は利用者による確認です。")}
+              </p>
+              {explicitReasoning.map(([mode, label]) => (
+                <label key={mode} className="checkbox-field">
+                  <input
+                    type="checkbox"
+                    name={`confirm-reasoning-${mode}`}
+                    checked={confirmedEfforts.includes(mode)}
+                    onChange={(event) => {
+                      formatEdited.current = true;
+                      const checked = event.currentTarget.checked;
+                      const useSummaryDefault =
+                        !setting &&
+                        !summaryEdited.current &&
+                        mode === "nonReasoning";
+                      setReasoning((current) => {
+                        const efforts = new Set(reasoningEfforts(current));
+                        if (checked) efforts.add(mode);
+                        else efforts.delete(mode);
+                        return {
+                          ...current,
+                          support: "unknown",
+                          summary: useSummaryDefault
+                            ? checked
+                              ? "nonReasoning"
+                              : "default"
+                            : current.summary,
+                          confirmed: efforts.size
+                            ? { source: "userConfirmed", efforts: [...efforts] }
+                            : undefined,
+                        };
+                      });
+                    }}
+                  />
+                  {label}に対応
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {reasoningPurposes.map(([key, label, detail]) => (
+            <label key={key}>
+              {label}
+              <select
+                name={`reasoning-${key}`}
+                aria-label={label}
+                value={reasoning[key]}
+                disabled={
+                  busy ||
+                  (!explicitReasoning.some(([mode]) => supports(key, mode)) &&
+                    reasoning[key] === "default")
+                }
+                onChange={(event) => {
+                  const value = event.currentTarget.value as ReasoningMode;
+                  formatEdited.current = true;
+                  if (key === "summary") summaryEdited.current = true;
+                  setReasoning((current) => ({ ...current, [key]: value }));
+                }}
+              >
+                <option value="default">既定</option>
+                {explicitReasoning
+                  .filter(
+                    ([mode]) => supports(key, mode) || reasoning[key] === mode,
+                  )
+                  .map(([mode, name]) => (
+                    <option
+                      key={mode}
+                      value={mode}
+                      disabled={!supports(key, mode)}
+                    >
+                      {supports(key, mode) ? name : `${name}（対応未確認）`}
+                    </option>
+                  ))}
+              </select>
+              <small>{detail}</small>
+            </label>
+          ))}
+          <p>
+            選択した強度が使えない場合は、接続先の対応を確認するか、対象の用途を「既定」に戻してください。
+          </p>
+        </fieldset>
+        <button
+          disabled={
+            busy || !available || conflict || candidateStale || invalidSelection
+          }
+        >
+          API形式とモデル情報を保存
+        </button>
+      </form>
+    </>
   );
 }
 export function ResourceConnections(props: Props) {

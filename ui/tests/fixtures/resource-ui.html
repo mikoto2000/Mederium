@@ -489,6 +489,10 @@
         }));
         const params = new URLSearchParams(location.search);
         const approved = params.has("approved");
+        if (params.has("format-check")) {
+          snapshot.settings.nativeMode = true;
+          catalog.world = world;
+        }
         snapshot.connectionDiscovery = catalog.connections.map(
           (connection) => ({
             connectionId: connection.id,
@@ -754,6 +758,83 @@
           if (command === "apply_change" && args.value.kind === "Profile") {
             catalog.profiles.push({ ...args.value.value, revision: 1 });
             return;
+          }
+          if (command === "review_model_format") {
+            const profile = catalog.profiles.find(
+              (p) => p.id === args.profileId,
+            );
+            const connection = catalog.connections.find(
+              (c) => c.id === profile.connectionId,
+            );
+            if ("tryChat" in args) throw new Error("Unexpected Chat approval");
+            const max = args.tryNone ? 2 : 1;
+            return {
+              reviewId: "fake-format-review",
+              baseUrl: connection.url,
+              connectionName: connection.name,
+              modelId: profile.modelId,
+              instructions: "合成の確認です。",
+              input: "こんにちは。",
+              outputLimit: profile.maxOutput,
+              perTrialTokens: String(profile.contextLimit),
+              maxTokens: String(profile.contextLimit * max),
+              maxGenerations: max,
+              tryNone: args.tryNone,
+              expiresAtMs: Date.now() + 300000,
+            };
+          }
+          if (command === "cancel_model_format_review") return;
+          if (command === "execute_model_format") {
+            if (discovery.holdFormat) {
+              await new Promise((resolve) => {
+                discovery.releaseFormat = resolve;
+              });
+            }
+            const unknown = discovery.formatOutcome === "unknown";
+            const attempt = {
+              trial: "responses",
+              executionId: "fixture-format-first",
+              httpStatus: 200,
+              reason: "accepted",
+              accepted: true,
+              accounting: unknown ? "unknown" : "settled",
+              total: unknown ? null : "12",
+              reportedInput: "9",
+              reportedOutput: unknown ? null : "3",
+              reasoningTokens: null,
+            };
+            const tryNone = calls.findLast(
+              (call) => call.command === "review_model_format",
+            ).args.tryNone;
+            const attempts = [attempt];
+            if (!unknown && tryNone)
+              attempts.push({
+                ...attempt,
+                trial: "responsesNone",
+                executionId: "fixture-format-second",
+                httpStatus: 200,
+                reason: "accepted",
+                accepted: true,
+                reasoningTokens: "0",
+              });
+            return {
+              attempts,
+              stoppedBeforeSecond: false,
+              candidate: unknown
+                ? null
+                : {
+                    id: args.reviewId,
+                    adapter: "OpenAIResponses",
+                    summaryNonReasoning: tryNone,
+                  },
+            };
+          }
+          if (command === "save_token_model") {
+            const value = { ...args.value, revision: args.value.revision + 1 };
+            snapshot.settings.tokenModels = snapshot.settings.tokenModels
+              .filter((existing) => existing.profileId !== value.profileId)
+              .concat(value);
+            return { revision: value.revision };
           }
           if (command !== "simulation_control" || args.action !== "Stop")
             throw new Error("Unexpected discovery command");

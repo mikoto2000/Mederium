@@ -280,6 +280,9 @@ impl ResourceLedger {
         if cancelled {
             return Err(Error::AlreadySent);
         }
+        if current.is_format_check() {
+            crate::resource_probe::validate_format_claim_in(&mut tx, current, &reserved.id).await?;
+        }
         #[cfg(all(test, feature = "experiment-dev", windows))]
         crate::experiment::ir06::hit("g2-intent");
         sqlx::query("INSERT INTO resource_send_intents(execution_id,recorded_ms) VALUES(?,?)")
