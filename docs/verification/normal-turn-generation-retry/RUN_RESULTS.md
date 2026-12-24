@@ -105,3 +105,39 @@ reqwest 0.13.5 の原因チェーンを Hyper 1.13.0 の公開エラー型で判
 ### R44 の隔離と空発話
 
 後続結果の成功と必要な既知精算を確認し、同一ターンで設定・許可・停止状態の再検証を通過した後、元の一過性 `Transport` 一件の解消を記録する。元の Unknown と他の隔離を保持し、残りの通常送信は既存の承認と予算に従う。成功後も手動応答確認を必須にする案は、同じ接続で残りの判断が必要なターンを止め、AC128〜129 の継続契約を変えるため、利用者判断を要する。R44 の既存実装の範囲を[設計](../../design/NORMAL_TURN_GENERATION_RETRY.md)・[要件](../../product/REQUIREMENTS.md)・[未決事項](../../product/OPEN_ISSUES.md)に揃えた。空本文は当該実行の失敗とし、進行中の通常観察だけが同じ話者の新 ID で一度再生成できる。
+
+
+### IMP-099 の統合準備と再実行
+
+公開済みの #242 の IMP-098 を維持し、未統合だった #216 の仮番号に未使用の IMP-099 を採番した。#222 と #216 の未決事項を両方保持し、基点 `55508ab66ab0ebd468590785628230d58b7742b2` に載せ直した。同じ基点に載せ直したレビュー修正前の比較点は `1ef025a770c6de9b70fa800549231dff255600e1`。
+
+再実行の HEAD は `bd72211cf4b3ab51dc2a60cb77df3353d59e77ac`、tree は `ae45ec26b1647f73796f2a02be2df068f106529d`。Cargo で再構築したテストバイナリの SHA-256 は `f91cb2e3a37813676bcccba28c6bcdcb60f29424db156fbc49d6d5fbb16401ce`。
+
+- 4スレッドでの初回再実行では `comparison_decision_corrections_use_the_whole_turn_allowance_once_per_resident` が40秒の期限に達し、一時ファイルの削除でも Windows の共有違反が発生してプロセスが中断した。
+- 同じバイナリで当該試験を単独再実行し、1件成功・失敗0、27.92秒、終了コード0。続けて対象25件を1スレッドで実行し、25件成功・失敗0、124.62秒、終了コード0。試験結果またはタイムアウト閾値を変更せず再検証した。
+
+```powershell
+$env:RUST_MIN_STACK='33554432'
+$filters = @(
+  'normal_observation_',
+  'request_setup_failures_remain_connect_failures',
+  'generation2::turns::retry::tests::',
+  'selected_fresh_reconfirms_and_projects_two_distinct_trials',
+  'selected_fresh_does_not_retry_a_generic_invalid_decision',
+  'selected_unknown_keeps_claim_without_retry',
+  'selected_stops_before_next_send_after_reported_overrun',
+  'selected_stop_at_the_wire_boundary_distinguishes_unsent_from_unknown',
+  'comparison_unknown_blocks_next_trial_and_restart',
+  'comparison_does_not_handoff_a_valid_response_without_usage',
+  'comparison_decision_corrections_use_the_whole_turn_allowance_once_per_resident',
+  'compatible_recovery_keeps_unknown_and_retries_stamina_for_both_formats',
+  'decision_correction_only_resends_affected_residents_in_the_same_turn',
+  'resource_ledger::connection_holds::',
+  'generation2::world_deletion_tests::',
+  'models_get_sends_no_body_and_never_follows_redirects_or_publishes_secret_echo',
+  'invalidated_dispatch_does_not_connect_or_resume_a_pending_read'
+)
+& target/debug/deps/mederium_desktop-064b12a1da6a0967.exe @filters --test-threads=1 --nocapture
+```
+
+文書検査、製品境界検査、台帳検査器の回帰12件、Rust 整形、差分検査も通過。選択した基点より後の main 更新、#210 との結合、DEV feature、既存の製品データを使う移行と全ワークスペース回帰は未確認。独立再レビューを待つため push・PR 作成・マージは保留。
