@@ -58,6 +58,14 @@ pub(super) async fn write_events(
             .fetch_one(&mut *tx)
             .await
             .map_err(storage)?;
+    let misclassified: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM simulation_events e JOIN simulation_turns t ON t.id=e.turn_id
+         WHERE t.outcome IN ('spoken','silent') AND e.sequence<=? AND e.visibility<>'Place'
+         AND e.kind IN ('UtterancePublished','SilenceRecorded','ActivityChanged','AgentJoined','AgentLeft'))",
+    ).bind(boundary).fetch_one(&mut *tx).await.map_err(storage)?;
+    if misclassified {
+        return Err(Error::InvariantViolation);
+    }
     let count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM simulation_events e JOIN simulation_turns t ON t.id=e.turn_id
          WHERE e.visibility='Place' AND t.outcome IN ('spoken','silent') AND e.sequence<=?",

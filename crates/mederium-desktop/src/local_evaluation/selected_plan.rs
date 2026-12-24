@@ -193,6 +193,9 @@ impl RequestBudget {
             }
             None => {}
         }
+        if self.comparison.is_some() && unreported_responses(isolated).await? != 0 {
+            return Err(Error::AccountingReviewRequired);
+        }
         use crate::resource_ledger::TokenPurpose::*;
         let group = match purpose {
             Stamina | MemoryTraits => 0,
@@ -273,6 +276,21 @@ impl RequestBudget {
     pub(super) fn allowance(&self) -> u64 {
         u64::from(self.requests) * u64::from(self.per_request)
     }
+}
+
+pub(super) async fn unreported_responses(store: &Generation2Store) -> Result<i64, Error> {
+    // Ordinary accounting may charge an estimate. Handoff still needs provider
+    // evidence of the total, or both reported components of it.
+    sqlx::query_scalar(
+        "SELECT count(*) FROM resource_communication_facts c
+         LEFT JOIN resource_usage_facts u ON u.execution_id=c.execution_id
+         WHERE c.status='Response' AND json_type(u.evidence,'$.reported.total') IS NOT 'integer'
+         AND (json_type(u.evidence,'$.reported.input') IS NOT 'integer'
+           OR json_type(u.evidence,'$.reported.output') IS NOT 'integer')",
+    )
+    .fetch_one(&store.resources().pool)
+    .await
+    .map_err(storage)
 }
 
 async fn definition<T: serde::de::DeserializeOwned>(

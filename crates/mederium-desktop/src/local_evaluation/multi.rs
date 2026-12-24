@@ -515,10 +515,8 @@ impl SelectedEvaluation {
                 finish = "interrupted";
                 break;
             }
-            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-                finish = "budget";
-                break;
-            };
+            let trial_deadline =
+                (Instant::now() + Duration::from_secs(comparison.limits.seconds)).min(deadline);
             let (frozen, keys) = comparison.frozen_trial(slot);
             let scope = {
                 // Stop and power notifications share this lock with child DB creation.
@@ -560,7 +558,7 @@ impl SelectedEvaluation {
             };
             let outcome = match scope {
                 Ok((child, db, child_header)) => {
-                    let duration = Duration::from_secs(comparison.limits.seconds).min(remaining);
+                    let duration = trial_deadline.saturating_duration_since(Instant::now());
                     #[cfg(test)]
                     let duration = self.duration_override.unwrap_or(duration).min(duration);
                     let budget = RequestBudget::new(
@@ -667,16 +665,17 @@ impl SelectedEvaluation {
             Box::pin(self.cycle(&store, &frozen, &budget, target, stop, &mut turns, true)).await;
         let usage = settled_usage(&store, &budget).await;
         let settled = handoff_settled(&store).await;
+        let unreported = plan::unreported_responses(&store).await;
         let events = result::write_events(&store, &child, keys, turns.len()).await;
         store.resources().close().await;
         drop(store);
         drop(db);
-        let (Ok((known, unknown, overran)), Ok(settled), Ok((turn_rows, events))) =
-            (usage, settled, events)
+        let (Ok((known, unknown, overran)), Ok(settled), Ok(unreported), Ok((turn_rows, events))) =
+            (usage, settled, unreported, events)
         else {
             return ("storageFailed", turns.len(), None, false);
         };
-        let resolved = settled && unknown == 0;
+        let resolved = settled && unknown == 0 && unreported == 0;
         let state = if !resolved && state != "stopped" {
             "interrupted"
         } else if budget.expired() || overran || known as u64 > budget.allowance() {
@@ -687,7 +686,8 @@ impl SelectedEvaluation {
         header["result"] = json!({
             "turns": turn_rows, "events": events,
             "completion": {"state": state, "normal": turns.len(), "missing": usize::from(target) - turns.len()},
-            "usage": {"requests": budget.used(), "knownTokens": known, "unknown": unknown, "settled": settled},
+            "usage": {"requests": budget.used(), "knownTokens": known, "unknown": unknown,
+                "unconfirmedReportedUsage": unreported, "settled": settled},
         });
         match result::publish_checked(&child, "selected-result", &header) {
             Ok(hash) => (state, turns.len(), Some(hash), resolved),

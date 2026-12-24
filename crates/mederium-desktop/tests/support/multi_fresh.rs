@@ -434,6 +434,22 @@ print(json.dumps([event['eventId'] for event in events]))
         serde_json::from_slice::<Vec<String>>(&output.stdout).unwrap(),
         expected
     );
+    sqlx::query(
+        "INSERT INTO simulation_events(id,turn_id,visibility,kind,payload)
+                 VALUES (?,?,'Management','AgentJoined','{}')",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(&turn)
+    .execute(&store.resources().pool)
+    .await
+    .unwrap();
+    let malformed =
+        TrialStorage::new(&scratch.0.join("malformed"), &Uuid::new_v4().to_string()).unwrap();
+    assert_eq!(
+        result::write_events(&store, &malformed, &BTreeMap::new(), 1).await,
+        Err(Error::InvariantViolation)
+    );
+    assert!(!malformed.directory.join("public-events.jsonl").exists());
 }
 
 #[tokio::test]
@@ -757,4 +773,54 @@ async fn memory_case(pressure: bool) {
             .unwrap(),
         0
     );
+}
+
+#[derive(Default)]
+struct MissingUsageWire(Wire);
+
+impl RawWire for MissingUsageWire {
+    fn respond(
+        &self,
+        endpoint: ModelEndpoint,
+        body: &[u8],
+    ) -> Result<(u16, Vec<u8>), TransportFailure> {
+        let (status, response) = self.0.respond(endpoint, body)?;
+        let mut parsed: Value = serde_json::from_slice(&response).unwrap();
+        parsed.as_object_mut().unwrap().remove("usage");
+        Ok((status, serde_json::to_vec(&parsed).unwrap()))
+    }
+}
+
+#[tokio::test]
+async fn comparison_does_not_handoff_a_valid_response_without_usage() {
+    let scratch = Scratch::new();
+    let (source, previous) = fixture().await;
+    let wire = Arc::new(MissingUsageWire::default());
+    let service = service(&scratch, wire.clone());
+    let draft = selection(&previous.profile_id);
+    let plan = service
+        .preview_comparison(&source, draft.clone())
+        .await
+        .unwrap();
+    service
+        .start_comparison(source, draft, &plan.confirmation, true)
+        .await
+        .unwrap();
+    let view = finished(&service).await;
+    assert_eq!(view.state, "interrupted", "{}", json!(view));
+    let root = scratch.0.join("local-evaluation");
+    let outcome = read(
+        &root
+            .join(&view.trials[0].trial_id)
+            .join("selected-result.json"),
+    );
+    assert_eq!(outcome["result"]["usage"]["unknown"], 0);
+    assert_eq!(outcome["result"]["usage"]["unconfirmedReportedUsage"], 1);
+    assert_eq!(outcome["result"]["usage"]["settled"], true);
+    assert_eq!(wire.0.seen.lock().unwrap().len(), 1);
+    assert!(view
+        .trials
+        .iter()
+        .skip(1)
+        .all(|trial| trial.state == "unstarted" && !root.join(&trial.trial_id).exists()));
 }

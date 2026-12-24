@@ -105,13 +105,15 @@ def verify_trial(root, parent, trial, resident_keys):
                 and completion["state"] == trial["state"]
                 and natural(completion["normal"], len(turns), len(turns))
                 and natural(completion["missing"], trial["maxTurns"] - len(turns), trial["maxTurns"] - len(turns)))
-        require(shape(usage, "requests knownTokens unknown settled")
+        require(shape(usage, "requests knownTokens unknown unconfirmedReportedUsage settled")
                 and natural(usage["requests"], 0, parent["plan"]["perTrial"]["requests"])
                 and natural(usage["unknown"], 0, usage["requests"])
+                and natural(usage["unconfirmedReportedUsage"], 0, usage["requests"])
                 and natural(usage["knownTokens"], 0, 2**63 - 1)
                 and type(usage["settled"]) is bool)
         if trial["state"] == "completed":
-            require(usage["settled"] and usage["unknown"] == 0 and completion["missing"] == 0
+            require(usage["settled"] and usage["unknown"] == 0
+                    and usage["unconfirmedReportedUsage"] == 0 and completion["missing"] == 0
                     and usage["knownTokens"] <= parent["plan"]["perTrial"]["tokens"])
         ids = set()
         for number, turn in enumerate(turns, 1):
@@ -183,7 +185,8 @@ def read_comparison_result(directory):
                 trial_ids = set(payload["residentKeys"]) | {payload["worldId"], payload["placeId"]}
                 require(local_ids.isdisjoint(trial_ids)
                         and (not outcome["resolved"] or (payload["result"]["usage"]["settled"]
-                                and payload["result"]["usage"]["unknown"] == 0)))
+                                and payload["result"]["usage"]["unknown"] == 0
+                                and payload["result"]["usage"]["unconfirmedReportedUsage"] == 0)))
                 local_ids.update(trial_ids)
                 public.append({"report": payload, "events": events})
             stopped |= trial["state"] != "completed"
