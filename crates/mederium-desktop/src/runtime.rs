@@ -9,6 +9,7 @@ pub enum PowerEvent {
     Resume,
 }
 
+#[derive(Clone)]
 pub struct SystemClock {
     started: Instant,
 }

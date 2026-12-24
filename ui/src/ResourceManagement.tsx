@@ -9,6 +9,7 @@ import type {
 } from "./resourceApplication.js";
 import { ActionDialog } from "./ActionDialog.js";
 import { LocalEvaluationPanel } from "./LocalEvaluationPanel.js";
+import { SelectedEvaluationPanel } from "./SelectedEvaluationPanel.js";
 import { AgentAvatar } from "./AgentAvatar.js";
 import { ResourceGauge } from "./ResourceObserver.js";
 import { ResourceConnections } from "./ResourceConnections.js";
@@ -179,7 +180,13 @@ export function ResourceManagement({
       {page === "garden" && (
         <>
           {!guideTarget && snapshot.localEvaluationAvailable !== false && (
-            <LocalEvaluationPanel service={service} />
+            <>
+              <LocalEvaluationPanel service={service} />
+              <SelectedEvaluationPanel
+                service={service}
+                catalog={snapshot.catalog}
+              />
+            </>
           )}
           {!world && preparation}
           {world && onPreparation && (

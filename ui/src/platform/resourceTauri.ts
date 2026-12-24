@@ -3,6 +3,9 @@ import { listen } from "@tauri-apps/api/event";
 import type {
   ResourceApplicationService,
   LocalEvaluationView,
+  SelectedEvaluationPreview,
+  SelectedEvaluationSelection,
+  SelectedEvaluationRun,
   Snapshot,
   TargetVersion,
   ResourceChange,
@@ -34,6 +37,36 @@ type Call = <T>(
 ) => Promise<T>;
 /** One explicit RPC per service operation. No local rules, inference or retry. */
 export class TauriResourceAdapter implements ResourceApplicationService {
+  previewSelectedEvaluation(selection: SelectedEvaluationSelection) {
+    return this.call<SelectedEvaluationPreview>(
+      "preview_selected_evaluation",
+      selection,
+    );
+  }
+  startSelectedEvaluation(
+    selection: SelectedEvaluationSelection,
+    confirmation: string,
+    confirmedUnmetered: boolean,
+  ) {
+    return this.call<SelectedEvaluationRun>("start_selected_evaluation", {
+      selection,
+      confirmation,
+      confirmedUnmetered,
+    });
+  }
+  selectedEvaluationStatus() {
+    return this.call<SelectedEvaluationRun | null>(
+      "selected_evaluation_status",
+      {},
+    );
+  }
+  stopSelectedEvaluation() {
+    return this.call<SelectedEvaluationRun | null>(
+      "stop_selected_evaluation",
+      {},
+    );
+  }
+
   localEvaluationStatus() {
     return this.call<LocalEvaluationView>("local_evaluation_status", {});
   }

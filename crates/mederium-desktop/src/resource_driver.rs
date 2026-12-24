@@ -33,6 +33,8 @@ mod native;
 mod operation_context;
 mod operations;
 mod scheduler;
+#[cfg(all(windows, any(feature = "app-shell", test)))]
+pub(crate) mod selected;
 mod stop_notification;
 #[cfg(test)]
 pub(crate) use native::run_cycle_with_gateway;

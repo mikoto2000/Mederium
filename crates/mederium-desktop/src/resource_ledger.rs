@@ -241,6 +241,21 @@ impl ResourceLedger {
         )
         .await
     }
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    pub(crate) async fn open_fresh_trial(path: &Path) -> Result<Self, Error> {
+        // The isolated caller has already exclusively created and pinned both
+        // files. Persistent rollback mode keeps journaling on disk and reuses
+        // the same journal pathname for the lifetime of the store.
+        Self::connect(
+            SqliteConnectOptions::new()
+                .filename(path)
+                .create_if_missing(false)
+                .journal_mode(sqlx::sqlite::SqliteJournalMode::Persist),
+            None,
+        )
+        .await
+    }
+
     async fn connect(options: SqliteConnectOptions, path: Option<&Path>) -> Result<Self, Error> {
         let pool = SqlitePoolOptions::new()
             .max_connections(1)

@@ -1,0 +1,655 @@
+use super::*;
+use crate::{
+    catalog::PlaceDto,
+    generation2::DefinitionTarget,
+    local_evaluation::LocalEvaluation,
+    route_consents::RouteConsentService,
+    route_policy::{PlaintextConsent, RouteSnapshot},
+    transport::{ModelEndpoint, RawWire, TransportFailure},
+};
+use std::{path::PathBuf, sync::atomic::AtomicBool};
+
+const URL: &str = "http://192.168.55.44:18743/v1";
+
+pub(crate) async fn fixture() -> (Arc<Generation2Store>, Selection) {
+    fixture_for(URL, "192.168.55.44:18743", PlaintextConsent::BodyOnly).await
+}
+
+async fn fixture_for(
+    url: &str,
+    address: &str,
+    plaintext: PlaintextConsent,
+) -> (Arc<Generation2Store>, Selection) {
+    let (store, _) = crate::resource_binding::tests::fixture_with_url(
+        Generation2Store::memory().await.unwrap(),
+        url,
+    )
+    .await;
+    let catalog = store.catalog().await.unwrap();
+    let world = catalog.world.unwrap();
+    let agent = &catalog.agents[0];
+    let model = &catalog.profiles[0];
+    let place = Uuid::new_v4().to_string();
+    store
+        .save_place(PlaceDto {
+            id: place.clone(),
+            world_id: world.id.clone(),
+            name: "合成の場".into(),
+            markdown: "PLACE-A".into(),
+            revision: 0,
+        })
+        .await
+        .unwrap();
+    let other = crate::catalog::AgentDto {
+        id: Uuid::new_v4().to_string(),
+        world_id: world.id.clone(),
+        name: "Other synthetic".into(),
+        markdown: "OTHER_PRIVATE_SOUL".into(),
+        revision: 0,
+        model_profile_id: None,
+        icon_data_url: None,
+    };
+    store.save_agent(other).await.unwrap();
+    store
+        .native_catalog()
+        .set_inference_mode(&Uuid::new_v4().to_string(), 0, InferenceMode::Native)
+        .await
+        .unwrap();
+    let route = RouteSnapshot::new(
+        url,
+        &[address.parse().unwrap()],
+        "selected-fixture",
+        Some(1),
+    )
+    .unwrap();
+    let consents = RouteConsentService::new();
+    let review = consents
+        .review(store.native_catalog(), &model.connection_id, 1, &route, 0)
+        .await
+        .unwrap();
+    consents
+        .approve_generation2(
+            &store,
+            &Uuid::new_v4().to_string(),
+            &review.review_id,
+            plaintext,
+            &route,
+            1,
+        )
+        .await
+        .unwrap();
+    sqlx::query("UPDATE checkpoint SET lifecycle='Stopped' WHERE singleton=1")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    // A synthetic prior observation row must not be read as a Fresh experience.
+    let earlier = Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome)
+                  VALUES (?,1,'{}','[]','silent')",
+    )
+    .bind(&earlier)
+    .execute(&store.resources().pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO simulation_events(id,turn_id,visibility,kind,payload)
+                  VALUES (?,?,'Self','OwnDecision','{\"text\":\"OBSERVATION_PRIVATE_MEMORY\"}')",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(earlier)
+    .execute(&store.resources().pool)
+    .await
+    .unwrap();
+    // Keep the configured period short for bounded in-process testing.
+    store
+        .save_world(crate::catalog::WorldDto {
+            interval_seconds: 1,
+            ..world.clone()
+        })
+        .await
+        .unwrap();
+    (
+        Arc::new(store),
+        Selection {
+            world_id: world.id,
+            place_id: place,
+            resident_id: agent.id.clone(),
+            profile_id: model.id.clone(),
+            max_turns: 2,
+        },
+    )
+}
+
+#[derive(Default)]
+pub(crate) struct Wire {
+    pub(crate) seen: Mutex<Vec<Value>>,
+    pub(crate) unknown: AtomicBool,
+    overrun: AtomicBool,
+    endpoints: Mutex<Vec<ModelEndpoint>>,
+    pause: Option<SendPause>,
+    delay: Duration,
+}
+
+#[derive(Default)]
+struct SendPause {
+    entered: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+}
+
+impl RawWire for Wire {
+    fn before_send(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
+        Box::pin(async {
+            if let Some(pause) = &self.pause {
+                pause.entered.notify_one();
+                pause.release.notified().await;
+            }
+        })
+    }
+
+    fn response_delay(&self) -> Duration {
+        self.delay
+    }
+
+    fn respond(
+        &self,
+        endpoint: ModelEndpoint,
+        body: &[u8],
+    ) -> Result<(u16, Vec<u8>), TransportFailure> {
+        let request: Value = serde_json::from_slice(body).unwrap();
+        let messages = match endpoint {
+            ModelEndpoint::ChatCompletions => &request["messages"],
+            ModelEndpoint::Responses => &request["input"],
+            _ => panic!("unexpected endpoint: {endpoint:?}"),
+        };
+        let input: Value = serde_json::from_str(messages[1]["content"].as_str().unwrap()).unwrap();
+        let prompt = messages[0]["content"].as_str().unwrap();
+        self.endpoints.lock().unwrap().push(endpoint);
+        self.seen.lock().unwrap().push(input.clone());
+        if self.unknown.load(Ordering::Acquire) {
+            return Err(TransportFailure::Connect);
+        }
+        let text = if prompt == crate::memory_trait_contract::SYSTEM {
+            r#"{"shortTermMemory":{"level":1,"basis":"supported"},"longTermMemory":{"level":1,"basis":"supported"}}"#
+        } else if input["name"].is_null() {
+            r#"{"staminaLevel":3,"reason":"合成応答"}"#
+        } else if input["ownDecision"].is_object() {
+            "合成発話"
+        } else if !input["experiences"].to_string().contains("合成発話") {
+            r#"{"wantsToSpeak":true,"speakingDesire":90,"reason":"庭にいる","currentActivity":"花を見る","activityKind":"NORMAL"}"#
+        } else {
+            r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"花を見た","currentActivity":"石を見る","activityKind":"NORMAL"}"#
+        };
+        let input_tokens = if self.overrun.load(Ordering::Acquire) {
+            4094
+        } else {
+            9
+        };
+        let response = if endpoint == ModelEndpoint::Responses {
+            json!({
+                "status":"completed","output":[{"type":"message","role":"assistant","status":"completed",
+                    "content":[{"type":"output_text","text":text}]}],
+                "usage":{"input_tokens":input_tokens,"output_tokens":3,"total_tokens":input_tokens + 3}
+            })
+        } else {
+            json!({
+                "choices":[{"index":0,"message":{"role":"assistant","content":text},"finish_reason":"stop"}],
+                "usage":{"prompt_tokens":input_tokens,"completion_tokens":3,"total_tokens":input_tokens + 3}
+            })
+        };
+        Ok((200, serde_json::to_vec(&response).unwrap()))
+    }
+}
+
+struct Scratch(PathBuf);
+impl Scratch {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!("selected-{}", Uuid::new_v4()));
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+async fn terminal_run(service: &LocalEvaluation) -> SelectedRun {
+    tokio::time::timeout(Duration::from_secs(25), async {
+        loop {
+            let status = service.selected_status().unwrap();
+            if !matches!(status.state, "running" | "stopping") {
+                return status;
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
+fn payload(view: &SelectedRun) -> Value {
+    serde_json::from_slice(&std::fs::read(view.result_path.as_ref().unwrap()).unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn selected_fresh_reconfirms_and_projects_two_distinct_trials() {
+    let scratch = Scratch::new();
+    let (source, selection) = fixture().await;
+    let wire = Arc::new(Wire::default());
+    let mut service = LocalEvaluation::in_product_data(&scratch.0);
+    service.selected.wire = Some(wire.clone());
+    let first_preview = service.preview_selected(&source, &selection).await.unwrap();
+    assert!(
+        first_preview.problem.is_none(),
+        "{:?}",
+        first_preview.problem
+    );
+    assert!(!service.root.exists());
+    assert!(matches!(
+        service
+            .start_selected(
+                source.clone(),
+                selection.clone(),
+                &first_preview.confirmation,
+                false
+            )
+            .await,
+        Err("EvaluationCostConfirmationRequired")
+    ));
+    let _ = service
+        .start_selected(
+            source.clone(),
+            selection.clone(),
+            &first_preview.confirmation,
+            true,
+        )
+        .await
+        .unwrap();
+    assert!(matches!(service.start(), Err("EvaluationAlreadyRunning")));
+    let first_run = terminal_run(&service).await;
+    let first = payload(&first_run);
+    assert_eq!(first_run.state, "completed", "{first}");
+    assert_eq!(first["result"]["turns"][0]["outcome"], "spoken");
+    assert_eq!(first["result"]["turns"][1]["outcome"], "silent");
+    let first_wire = std::mem::take(&mut *wire.seen.lock().unwrap());
+
+    let catalog = source.catalog().await.unwrap();
+    source
+        .correct_definition(
+            DefinitionTarget::World,
+            &selection.world_id,
+            catalog.world.as_ref().unwrap().revision,
+            "WORLD-B",
+        )
+        .await
+        .unwrap();
+    source
+        .save_place(PlaceDto {
+            markdown: "PLACE-B".into(),
+            ..catalog.place.unwrap()
+        })
+        .await
+        .unwrap();
+    source
+        .correct_definition(
+            DefinitionTarget::Soul,
+            &selection.resident_id,
+            catalog
+                .agents
+                .iter()
+                .find(|a| a.id == selection.resident_id)
+                .unwrap()
+                .revision,
+            "SOUL-B",
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        service
+            .start_selected(
+                source.clone(),
+                selection.clone(),
+                &first_preview.confirmation,
+                true
+            )
+            .await,
+        Err("EvaluationConfirmationChanged")
+    ));
+    assert!(wire.seen.lock().unwrap().is_empty());
+    let mut model = source
+        .catalog()
+        .await
+        .unwrap()
+        .profiles
+        .into_iter()
+        .find(|model| model.id == selection.profile_id)
+        .unwrap();
+    model.count_towards_world_budget = false;
+    source.save_profile(model).await.unwrap();
+    source
+        .save_token_model(
+            &Uuid::new_v4().to_string(),
+            crate::resource_model::TokenModelSetting {
+                profile_id: selection.profile_id.clone(),
+                profile_revision: 2,
+                connection_revision: 1,
+                revision: 1,
+                model_name: "synthetic Responses".into(),
+                adapter: "OpenAIResponses".into(),
+                input_method: "Unavailable".into(),
+                total_output_confirmed: false,
+                evidence_source: "isolated fixture".into(),
+                reasoning: Default::default(),
+            },
+        )
+        .await
+        .unwrap();
+    let next = service.preview_selected(&source, &selection).await.unwrap();
+    service
+        .start_selected(source.clone(), selection.clone(), &next.confirmation, true)
+        .await
+        .unwrap();
+    let second_run = terminal_run(&service).await;
+    let second = payload(&second_run);
+    assert_eq!(second_run.state, "completed", "{second}");
+    assert_ne!(first_run.trial_id, second_run.trial_id);
+    assert_ne!(first["planSha256"], second["planSha256"]);
+    let second_wire = std::mem::take(&mut *wire.seen.lock().unwrap());
+    assert_eq!(
+        &*wire.endpoints.lock().unwrap(),
+        &[
+            vec![ModelEndpoint::ChatCompletions; 5],
+            vec![ModelEndpoint::Responses; 5]
+        ]
+        .concat()
+    );
+
+    for (frames, world, place, soul) in [
+        (
+            first_wire,
+            "WORLD must not enter stamina",
+            "PLACE-A",
+            "own SOUL",
+        ),
+        (second_wire, "WORLD-B", "PLACE-B", "SOUL-B"),
+    ] {
+        assert_eq!(frames.len(), 5, "{frames:?}");
+        assert_eq!(frames[0], json!({"soul": soul}));
+        assert_eq!(frames[1], json!({"soul": soul}));
+        assert_eq!(frames[2]["world"], world);
+        assert_eq!(frames[2]["place"], place);
+        assert_eq!(frames[2]["soul"], soul);
+        let first_experience = frames[2]["experiences"].as_array().unwrap();
+        assert_eq!(first_experience.len(), 1, "{first_experience:?}");
+        assert!(first_experience[0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("が場に加わった"));
+        assert!(frames[4]["experiences"].to_string().contains("合成発話"));
+        let serial = json!(frames).to_string();
+        assert!(
+            !serial.contains("OTHER_PRIVATE_SOUL")
+                && !serial.contains("OBSERVATION_PRIVATE_MEMORY")
+        );
+    }
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM simulation_turns")
+            .fetch_one(&source.resources().pool)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_executions")
+            .fetch_one(&source.resources().pool)
+            .await
+            .unwrap(),
+        0
+    );
+
+    if let Some(path) = std::env::var_os("MEDERIUM_SELECTED_FIXTURE_EXPORT") {
+        for view in [first_run, second_run] {
+            let result = PathBuf::from(view.result_path.unwrap());
+            let out = PathBuf::from(&path).join(&view.trial_id);
+            std::fs::create_dir(&out).unwrap();
+            for name in ["selected-started.json", "selected-result.json"] {
+                std::fs::copy(result.parent().unwrap().join(name), out.join(name)).unwrap();
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn selected_unknown_keeps_claim_without_retry() {
+    let scratch = Scratch::new();
+    let (source, selection) = fixture().await;
+    let wire = Arc::new(Wire::default());
+    wire.unknown.store(true, Ordering::Release);
+    let mut service = LocalEvaluation::in_product_data(&scratch.0);
+    service.selected.wire = Some(wire.clone());
+    let preview = service.preview_selected(&source, &selection).await.unwrap();
+    service
+        .start_selected(source, selection, &preview.confirmation, true)
+        .await
+        .unwrap();
+    let run = terminal_run(&service).await;
+    let result = payload(&run);
+    assert_eq!(result["result"]["usage"]["unknown"], 1, "{result}");
+    assert_eq!(result["result"]["usage"]["knownTokens"], 0);
+    assert_eq!(result["result"]["completion"]["missing"], 2);
+    assert_ne!(run.state, "completed");
+    assert_eq!(wire.seen.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn selected_stop_before_first_dispatch_preserves_the_trial() {
+    let scratch = Scratch::new();
+    let (source, selection) = fixture().await;
+    let wire = Arc::new(Wire::default());
+    let mut service = LocalEvaluation::in_product_data(&scratch.0);
+    service.selected.wire = Some(wire.clone());
+    let preview = service.preview_selected(&source, &selection).await.unwrap();
+    service
+        .start_selected(source, selection, &preview.confirmation, true)
+        .await
+        .unwrap();
+    assert_eq!(service.stop_selected().unwrap().state, "stopping");
+    let run = terminal_run(&service).await;
+    assert_eq!(run.state, "stopped");
+    let result = payload(&run);
+    assert_eq!(
+        result["result"]["completion"],
+        json!({"state":"stopped","normal":0,"missing":2})
+    );
+    assert!(wire.seen.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn selected_metered_or_unverified_route_refuses_before_storage_or_wire() {
+    let scratch = Scratch::new();
+    let (source, selection) = fixture_for(
+        "https://8.8.8.8:18743/v1",
+        "8.8.8.8:18743",
+        PlaintextConsent::Denied,
+    )
+    .await;
+    let wire = Arc::new(Wire::default());
+    let mut service = LocalEvaluation::in_product_data(&scratch.0);
+    service.selected.wire = Some(wire.clone());
+    let preview = service.preview_selected(&source, &selection).await.unwrap();
+    assert_eq!(preview.problem, Some("EvaluationPriceEvidenceRequired"));
+    assert!(preview.plan["costCeiling"]["amountMicros"].is_null());
+    assert!(matches!(
+        service
+            .start_selected(source, selection, &preview.confirmation, true)
+            .await,
+        Err("EvaluationPriceEvidenceRequired")
+    ));
+    assert!(!service.root.exists());
+    assert!(wire.seen.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn selected_stops_before_next_send_after_reported_overrun() {
+    let scratch = Scratch::new();
+    let (source, selection) = fixture().await;
+    let wire = Arc::new(Wire::default());
+    wire.overrun.store(true, Ordering::Release);
+    let mut service = LocalEvaluation::in_product_data(&scratch.0);
+    service.selected.wire = Some(wire.clone());
+    let preview = service.preview_selected(&source, &selection).await.unwrap();
+    service
+        .start_selected(source, selection, &preview.confirmation, true)
+        .await
+        .unwrap();
+    let run = terminal_run(&service).await;
+    let result = payload(&run);
+    assert_eq!(run.state, "budget", "{result}");
+    assert_eq!(result["result"]["usage"]["knownTokens"], 4097);
+    assert_eq!(wire.seen.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn selected_preview_binds_a_finite_deadline_for_a_hundred_turns() {
+    let scratch = Scratch::new();
+    let (source, mut selection) = fixture().await;
+    selection.max_turns = 100;
+    let service = LocalEvaluation::in_product_data(&scratch.0);
+    let mut world = source.catalog().await.unwrap().world.unwrap();
+    world.interval_seconds = 180;
+    source.save_world(world).await.unwrap();
+    let preview = service.preview_selected(&source, &selection).await.unwrap();
+    let seconds = preview.plan["deadlineSeconds"]
+        .as_u64()
+        .expect("visible deadline");
+    assert!(seconds > 99 * 180);
+    let generation_timeout = preview.plan["model"]["generationTimeoutSeconds"]
+        .as_u64()
+        .unwrap();
+    assert_eq!(seconds, 100 * 180 + 408 * generation_timeout + 120);
+    assert_eq!(preview.plan["requestLimit"], 408);
+    let mut world = source.catalog().await.unwrap().world.unwrap();
+    world.interval_seconds = 90;
+    source.save_world(world).await.unwrap();
+    let shorter = service.preview_selected(&source, &selection).await.unwrap();
+    assert!(shorter.plan["deadlineSeconds"].as_u64().unwrap() < seconds);
+    assert_ne!(shorter.confirmation, preview.confirmation);
+}
+
+#[tokio::test]
+async fn selected_stop_at_the_wire_boundary_distinguishes_unsent_from_unknown() {
+    for event in [
+        "stop",
+        "stopAfterSend",
+        "suspend",
+        "resume",
+        "close",
+        "deadline",
+    ] {
+        let started = event == "stopAfterSend";
+        let scratch = Scratch::new();
+        let (source, selection) = fixture().await;
+        let wire = Arc::new(Wire {
+            pause: (!started).then(SendPause::default),
+            delay: if started {
+                Duration::from_secs(10)
+            } else {
+                Duration::ZERO
+            },
+            ..Wire::default()
+        });
+        let mut service = LocalEvaluation::in_product_data(&scratch.0);
+        service.selected.wire = Some(wire.clone());
+        if event == "deadline" {
+            service.selected.duration_override = Some(Duration::from_secs(4));
+        }
+        let preview = service.preview_selected(&source, &selection).await.unwrap();
+        service
+            .start_selected(
+                source.clone(),
+                selection.clone(),
+                &preview.confirmation,
+                true,
+            )
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(8), async {
+            if let Some(pause) = &wire.pause {
+                pause.entered.notified().await;
+            } else {
+                while wire.seen.lock().unwrap().is_empty() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        let expected = match event {
+            "stop" | "stopAfterSend" => {
+                assert_eq!(service.stop_selected().unwrap().state, "stopping");
+                "stopped"
+            }
+            "suspend" => {
+                service.notify_selected_power(true);
+                "interrupted"
+            }
+            "resume" => {
+                service.notify_selected_power(true);
+                service.notify_selected_power(false);
+                "interrupted"
+            }
+            "close" => {
+                service.shutdown_selected();
+                "interrupted"
+            }
+            "deadline" => "budget",
+            _ => unreachable!(),
+        };
+        if event != "deadline" {
+            if let Some(pause) = &wire.pause {
+                pause.release.notify_one();
+            }
+        }
+        tokio::time::timeout(Duration::from_secs(6), service.wait_selected_idle())
+            .await
+            .unwrap();
+        let run = terminal_run(&service).await;
+        assert_eq!(run.state, expected, "{event}");
+        let result = payload(&run);
+        assert_eq!(
+            result["result"]["usage"]["unknown"],
+            u8::from(started),
+            "{result}"
+        );
+        assert_eq!(wire.seen.lock().unwrap().len(), usize::from(started));
+        let trial = sqlx::SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(Path::new(&run.directory).join("generation-2/mederium.db"))
+                .read_only(true),
+        )
+        .await
+        .unwrap();
+        let facts: Vec<String> =
+            sqlx::query_scalar("SELECT evidence FROM resource_transport_failures")
+                .fetch_all(&trial)
+                .await
+                .unwrap();
+        assert_eq!(
+            facts,
+            [if started { "Unknown" } else { "NotDispatched" }],
+            "{event}"
+        );
+        trial.close().await;
+
+        if matches!(event, "close" | "suspend") {
+            assert!(matches!(
+                service
+                    .start_selected(source, selection, &preview.confirmation, true)
+                    .await,
+                Err("EvaluationUnavailable")
+            ));
+        }
+    }
+}

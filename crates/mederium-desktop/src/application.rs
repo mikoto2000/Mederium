@@ -1,4 +1,7 @@
-use crate::local_evaluation::{EvaluationView, LocalEvaluation};
+use crate::local_evaluation::{
+    selected::{Preview as SelectedPreview, SelectedRun, Selection},
+    EvaluationView, LocalEvaluation,
+};
 use crate::{
     catalog::{self, AgentDto, SampleDraft},
     generation2::Generation2Store,
@@ -964,6 +967,80 @@ fn stop_local_evaluation<R: tauri::Runtime>(
     Ok(local_evaluation_request(&window, &request, evaluation.inner())?.stop())
 }
 
+fn selected_evaluation<'a, R: tauri::Runtime>(
+    window: &tauri::WebviewWindow<R>,
+    evaluation: &'a Option<LocalEvaluation>,
+) -> Result<&'a LocalEvaluation, String> {
+    if window.label() != "main" {
+        return Err(safe(Error::GateClosed));
+    }
+    evaluation
+        .as_ref()
+        .ok_or_else(|| "EvaluationStorageUnavailable".into())
+}
+
+args!(StartSelectedEvaluation {
+    selection: Selection,
+    confirmation: String,
+    confirmed_unmetered: bool
+});
+
+#[tauri::command]
+async fn preview_selected_evaluation<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+    evaluation: State<'_, Option<LocalEvaluation>>,
+    state: State<'_, ApplicationService>,
+) -> Result<SelectedPreview, String> {
+    let service = selected_evaluation(&window, evaluation.inner())?;
+    let selection = arguments(&request)?;
+    service
+        .preview_selected(state.driver.store(), &selection)
+        .await
+        .map_err(safe)
+}
+
+#[tauri::command]
+async fn start_selected_evaluation<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+    evaluation: State<'_, Option<LocalEvaluation>>,
+    state: State<'_, ApplicationService>,
+) -> Result<SelectedRun, String> {
+    let service = selected_evaluation(&window, evaluation.inner())?;
+    let command: StartSelectedEvaluation = arguments(&request)?;
+    if !state.inference_enabled() {
+        return Err(safe(Error::SendingDisabled));
+    }
+    service
+        .start_selected(
+            state.driver.store().clone(),
+            command.selection,
+            &command.confirmation,
+            command.confirmed_unmetered,
+        )
+        .await
+        .map_err(str::to_owned)
+}
+
+#[tauri::command]
+fn selected_evaluation_status<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+    evaluation: State<'_, Option<LocalEvaluation>>,
+) -> Result<Option<SelectedRun>, &'static str> {
+    Ok(local_evaluation_request(&window, &request, evaluation.inner())?.selected_status())
+}
+
+#[tauri::command]
+fn stop_selected_evaluation<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+    evaluation: State<'_, Option<LocalEvaluation>>,
+) -> Result<Option<SelectedRun>, &'static str> {
+    Ok(local_evaluation_request(&window, &request, evaluation.inner())?.stop_selected())
+}
+
 fn navigation_guard() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::<tauri::Wry>::new("navigation-guard")
         .on_navigation(|_, url| {
@@ -1080,9 +1157,18 @@ pub fn run() {
             #[cfg(windows)]
             {
                 let hwnd = window.hwnd()?;
+                let driver = driver.clone();
+                let evaluation = evaluation.clone();
+                let sink = Arc::new(move |event| {
+                    let suspended = matches!(event, crate::runtime::PowerEvent::Suspend);
+                    if let Some(evaluation) = &evaluation {
+                        evaluation.notify_selected_power(suspended);
+                    }
+                    driver.notify_power(suspended);
+                });
                 // SAFETY: setup runs on the owning UI thread and the live window
                 // releases the owned subscription in WM_NCDESTROY.
-                unsafe { crate::power::install(hwnd.0.cast(), driver.clone()) }
+                unsafe { crate::power::install(hwnd.0.cast(), sink) }
                     .map_err(|_| std::io::Error::other("PowerNotificationUnavailable"))?;
             }
             let closing = driver.clone();
@@ -1092,15 +1178,23 @@ pub fn run() {
                     api.prevent_close();
                     if let Some(evaluation) = &evaluation {
                         evaluation.stop();
+                        evaluation.shutdown_selected();
                     }
                     if closing.request_shutdown() {
                         let driver = closing.clone();
                         let handle = handle.clone();
+                        let evaluation = evaluation.clone();
                         tauri::async_runtime::spawn(async move {
                             let _ = driver.control(ResourceControl::Stop, false).await;
                             let _ = tokio::time::timeout(
                                 std::time::Duration::from_secs(5),
-                                driver.wait_idle(),
+                                async {
+                                    tokio::join!(driver.wait_idle(), async {
+                                        if let Some(evaluation) = evaluation {
+                                            evaluation.wait_selected_idle().await;
+                                        }
+                                    });
+                                },
                             )
                             .await;
                             handle.exit(0);
@@ -1142,6 +1236,10 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         local_evaluation_status,
         start_local_evaluation,
         stop_local_evaluation,
+        preview_selected_evaluation,
+        start_selected_evaluation,
+        selected_evaluation_status,
+        stop_selected_evaluation,
         sample_definitions,
         load_samples,
         apply_change,

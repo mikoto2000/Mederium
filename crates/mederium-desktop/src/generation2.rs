@@ -120,6 +120,11 @@ impl Generation2Store {
         let resources = ResourceLedger::open(&directory.join("mederium.db")).await?;
         Self::compose(resources, Some(lock), old).await
     }
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    pub(crate) async fn open_fresh_trial(path: &Path) -> Result<Self, Error> {
+        Self::compose(ResourceLedger::open_fresh_trial(path).await?, None, false).await
+    }
+
     async fn compose(
         resources: ResourceLedger,
         lock: Option<DatastoreLock>,

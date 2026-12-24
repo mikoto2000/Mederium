@@ -26,6 +26,13 @@ pub(super) struct TrialStorage {
     _owner: File,
 }
 
+pub(super) struct TrialDatabase {
+    path: PathBuf,
+    _directory: File,
+    _database: File,
+    _journal: File,
+}
+
 fn denied() -> io::Error {
     io::Error::new(
         io::ErrorKind::PermissionDenied,
@@ -34,9 +41,13 @@ fn denied() -> io::Error {
 }
 
 fn pin_directory(path: &Path) -> io::Result<File> {
+    open_directory(path, FILE_SHARE_READ | FILE_SHARE_WRITE)
+}
+
+fn open_directory(path: &Path, share: u32) -> io::Result<File> {
     let file = OpenOptions::new()
         .access_mode(FILE_READ_ATTRIBUTES)
-        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .share_mode(share)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
         .open(path)?;
     let metadata = file.metadata()?;
@@ -125,6 +136,22 @@ impl TrialStorage {
         })
     }
 
+    pub(super) async fn open_database(
+        &self,
+    ) -> Result<(crate::generation2::Generation2Store, TrialDatabase), mederium_domain::Error> {
+        let database = self
+            .allocate_database()
+            .map_err(|_| mederium_domain::Error::Storage)?;
+        let store = crate::generation2::Generation2Store::open_fresh_trial(&database.path).await?;
+        Ok((store, database))
+    }
+
+    fn allocate_database(&self) -> io::Result<TrialDatabase> {
+        let directory = self.directory.join("generation-2");
+        fs::create_dir(&directory)?;
+        TrialDatabase::pin_fresh(&directory)
+    }
+
     pub(super) fn publish(&self, stem: &str, value: &Value) -> io::Result<PathBuf> {
         let final_path = self.directory.join(format!("{stem}.json"));
         let mut pending = OpenOptions::new()
@@ -176,3 +203,32 @@ impl TrialStorage {
         Ok(final_path)
     }
 }
+
+impl TrialDatabase {
+    fn pin_fresh(directory: &Path) -> io::Result<Self> {
+        let directory_handle = open_directory(directory, FILE_SHARE_READ)?;
+        let path = directory.join("mederium.db");
+        let database = Self::create_pinned_file(&path)?;
+        let journal = Self::create_pinned_file(&directory.join("mederium.db-journal"))?;
+        Ok(Self {
+            path,
+            _directory: directory_handle,
+            _database: database,
+            _journal: journal,
+        })
+    }
+
+    fn create_pinned_file(path: &Path) -> io::Result<File> {
+        // SQLite can read/write the file, while its pathname cannot be replaced.
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)
+    }
+}
+
+#[cfg(test)]
+#[path = "../tests/support/selected_evaluation_storage.rs"]
+mod tests;

@@ -56,6 +56,22 @@
           : [],
         profiles: [],
       };
+      const selectedProfile = {
+        id: "66666666-6666-4666-8666-666666666666",
+        connectionId: "55555555-5555-4555-8555-555555555555",
+        modelId: "selected-fixture-model",
+        revision: 1,
+      };
+      if (scene === "selected-evaluation") {
+        catalog.connections.push({
+          id: selectedProfile.connectionId,
+          name: "合成 LAN",
+          url: "http://192.168.55.44:18743/v1",
+          authMode: "none",
+          revision: 1,
+        });
+        catalog.profiles.push(selectedProfile);
+      }
       if (scene === "models" && matchMedia("(min-width: 900px)").matches) {
         catalog.connections.push({
           ...catalog.connections[0],
@@ -495,6 +511,9 @@
             localEvaluation.run.directory + "/result.json";
         };
       }
+      let selectedRun = null;
+      if (scene === "selected-evaluation")
+        window.selectedEvaluationCalls = calls;
       const nativeCall = async (command, args) => {
         if (command === "snapshot") {
           if (failSnapshot) {
@@ -504,6 +523,52 @@
           return structuredClone(snapshot);
         }
         calls.push({ command, args });
+        if (scene === "selected-evaluation") {
+          if (command === "selected_evaluation_status") return selectedRun;
+          if (command === "preview_selected_evaluation") {
+            return {
+              plan: {
+                definitions: {
+                  world: catalog.world,
+                  place: catalog.place,
+                  resident: catalog.agents[0],
+                },
+                model: {
+                  name: selectedProfile.modelId,
+                  destination: catalog.connections[0].url,
+                  adapter: "OpenAIChatCompletions",
+                  generationTimeoutSeconds: 500,
+                },
+                maxTurns: args.maxTurns,
+                requestLimit: 16,
+                tokenLimit: 65536,
+                turnIntervalSeconds: 180,
+                deadlineSeconds: 8480,
+                costCeiling: { currency: null, amountMicros: 0 },
+              },
+              confirmation: "fixture-confirmation",
+              problem: null,
+              storageRoot: "C:/selected-fixture",
+              dataScope: ["合成スコープ"],
+            };
+          }
+          if (command === "start_selected_evaluation") {
+            if (
+              args.confirmation !== "fixture-confirmation" ||
+              !args.confirmedUnmetered
+            )
+              throw "InvalidInput";
+            selectedRun = {
+              trialId: "selected-trial",
+              state: "completed",
+              maxTurns: args.selection.maxTurns,
+              turns: gardenTurns,
+              resultPath: "C:/selected-fixture/selected-result.json",
+            };
+            return selectedRun;
+          }
+          throw new Error("Unexpected selected evaluation command");
+        }
         if (scene === "local-evaluation") {
           if (Object.keys(args ?? {}).length !== 0) throw "InvalidInput";
           if (command === "start_local_evaluation") {
@@ -1151,7 +1216,7 @@
             .join("|") === "観察|箱庭|住人|利用量|設定",
           "the five destinations are reachable in the agreed order",
         );
-        if (scene === "local-evaluation") {
+        if (["local-evaluation", "selected-evaluation"].includes(scene)) {
           // Playwright operates this fixture after the first render.
         } else if (scene.startsWith("onboarding")) {
           window.onboardingCalls = calls;

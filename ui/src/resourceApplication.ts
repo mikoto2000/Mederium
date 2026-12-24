@@ -454,7 +454,73 @@ export type LocalEvaluationView = {
   } | null;
 };
 
+export type SelectedEvaluationSelection = {
+  worldId: string;
+  placeId: string;
+  residentId: string;
+  profileId: string;
+  maxTurns: number;
+};
+
+export type SelectedEvaluationPreview = {
+  plan: {
+    definitions: Record<
+      "world" | "place" | "resident",
+      Pick<World, "id" | "revision" | "name" | "markdown">
+    >;
+    model: {
+      name: string;
+      destination: string;
+      adapter: string;
+      generationTimeoutSeconds: number;
+    };
+    maxTurns: number;
+    requestLimit: number;
+    tokenLimit: number;
+    turnIntervalSeconds: number;
+    deadlineSeconds: number;
+    costCeiling: { currency: string | null; amountMicros: number | null };
+  };
+  confirmation: string;
+  problem: string | null;
+  storageRoot: string;
+  dataScope: string[];
+};
+
+export type SelectedEvaluationRun = {
+  trialId: string;
+  state:
+    | "running"
+    | "stopping"
+    | "completed"
+    | "stopped"
+    | "budget"
+    | "anomaly"
+    | "interrupted"
+    | "missing"
+    | "storageFailed";
+  maxTurns: number;
+  turns: {
+    number: number;
+    outcome: "spoken" | "silent";
+    speech: string | null;
+    activity: string | null;
+  }[];
+  resultPath: string | null;
+  directory: string;
+};
+
 export interface ResourceApplicationService {
+  previewSelectedEvaluation(
+    selection: SelectedEvaluationSelection,
+  ): Promise<SelectedEvaluationPreview>;
+  startSelectedEvaluation(
+    selection: SelectedEvaluationSelection,
+    confirmation: string,
+    confirmedUnmetered: boolean,
+  ): Promise<SelectedEvaluationRun>;
+  selectedEvaluationStatus(): Promise<SelectedEvaluationRun | null>;
+  stopSelectedEvaluation(): Promise<SelectedEvaluationRun | null>;
   localEvaluationStatus(): Promise<LocalEvaluationView>;
   startLocalEvaluation(): Promise<LocalEvaluationView>;
   stopLocalEvaluation(): Promise<LocalEvaluationView>;
