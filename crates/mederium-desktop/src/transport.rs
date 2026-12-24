@@ -638,6 +638,9 @@ impl PinnedTransport {
             if started {
                 return wire.as_mut().poll(cx);
             }
+            if let Some(ids) = self.generation_profile {
+                wait.start(ids, self.limits.total);
+            }
             // Hold the stop read guard through the first wire poll. Once
             // Stop returns, a request that has not started cannot begin.
             let _stop = if let Some(window) = &self.dispatch_window {
@@ -652,9 +655,6 @@ impl PinnedTransport {
             } else {
                 None
             };
-            if let Some(ids) = self.generation_profile {
-                wait.start(ids, self.limits.total);
-            }
             trace.may_have_sent.store(true, Ordering::Release);
             started = true;
             wire.as_mut().poll(cx)

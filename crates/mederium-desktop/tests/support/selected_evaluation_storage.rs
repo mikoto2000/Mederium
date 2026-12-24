@@ -1,0 +1,42 @@
+use super::*;
+
+#[test]
+fn selected_database_refuses_junction_and_keeps_fresh_paths_pinned() {
+    let scratch = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let root = scratch.join("root");
+    let outside = scratch.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    let sentinel = outside.join("sentinel");
+    fs::write(&sentinel, b"foreign data").unwrap();
+    let trial = TrialStorage::new(&root, &uuid::Uuid::new_v4().to_string()).unwrap();
+    let directory = trial.directory.join("generation-2");
+    let output = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command",
+            "$ErrorActionPreference = 'Stop'; New-Item -ItemType Junction -Path $env:MEDERIUM_SELECTED_JUNCTION -Target $env:MEDERIUM_SELECTED_JUNCTION_TARGET | Out-Null"])
+        .env("MEDERIUM_SELECTED_JUNCTION", &directory)
+        .env("MEDERIUM_SELECTED_JUNCTION_TARGET", &outside)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(TrialDatabase::pin_fresh(&directory).is_err());
+    assert!(trial.allocate_database().is_err());
+    assert!(!outside.join("mederium.db").exists());
+    assert!(!outside.join("mederium.db-journal").exists());
+    assert_eq!(fs::read(&sentinel).unwrap(), b"foreign data");
+    fs::remove_dir(&directory).unwrap();
+
+    let database = trial.allocate_database().unwrap();
+    let moved = trial.directory.join("moved");
+    assert!(fs::rename(&directory, &moved).is_err());
+    assert!(fs::rename(&database.path, &moved).is_err());
+    assert!(fs::rename(directory.join("mederium.db-journal"), &moved).is_err());
+    assert!(trial.allocate_database().is_err());
+    drop(database);
+    fs::rename(&directory, &moved).unwrap();
+    drop(trial);
+    fs::remove_dir_all(scratch).unwrap();
+}
