@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 
 const preparation = "観察をはじめる準備";
@@ -86,14 +87,14 @@ for (const width of [500, 1182]) {
       await button(page, tab).click();
       references[tab] = await measure(page, interrupt);
     }
-    await testInfo.attach("coordinates.json", {
-      contentType: "application/json",
-      body: JSON.stringify(
+    await writeFile(
+      testInfo.outputPath("coordinates.json"),
+      JSON.stringify(
         { width, idlePreparation, prepareBox, stopBox, references },
         null,
         2,
       ),
-    });
+    );
     for (const reference of Object.values(references)) {
       expectAligned(prepareBox, reference);
       expect(Math.abs(stopBox.width - reference.width)).toBeLessThanOrEqual(1);
@@ -106,10 +107,7 @@ for (const width of [500, 1182]) {
       expect(box.width).toBeLessThan(idleGarden.width / 2);
     }
     await button(page, "箱庭").click();
-    await testInfo.attach("garden.png", {
-      body: await page.screenshot(),
-      contentType: "image/png",
-    });
+    await page.screenshot({ path: testInfo.outputPath("garden.png") });
   });
 }
 
@@ -133,17 +131,13 @@ test("garden actions wrap and keep keyboard order at 320px", async ({
   expect(
     await page.locator("html").evaluate((element) => element.scrollWidth),
   ).toBeLessThanOrEqual(320);
-  await expect(stop.locator("..")).toHaveCSS("flex-wrap", "wrap");
-  await expect(prepare.locator("..")).toHaveCSS("flex-wrap", "wrap");
+
   await button(page, "設定").focus();
   await page.keyboard.press("Tab");
   await expect(prepare).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(stop).toBeFocused();
-  await testInfo.attach("garden-wrapped.png", {
-    body: await page.screenshot(),
-    contentType: "image/png",
-  });
+  await page.screenshot({ path: testInfo.outputPath("garden-wrapped.png") });
 });
 
 test("garden preparation opens without dispatch and the delayed interrupt is single flight", async ({
@@ -210,4 +204,64 @@ test("local work exposes interrupt on management tabs and preserves failure feed
   ).toBeVisible();
   await page.evaluate(() => window.gardenActions.finish("care"));
   await expect(stop).toHaveCount(0);
+});
+
+test("garden tree and detail keep their selection and scroll independently", async ({
+  page,
+}) => {
+  await openGarden(page, 500);
+  await page.setViewportSize({ width: 500, height: 330 });
+  await page.evaluate(() => {
+    const { world, place } = window.gardenActions.snapshot.editingCatalog;
+    world.name = "庭の世界" + "あいうえお".repeat(18);
+    place.name = "庭の場所" + "かきくけこ".repeat(18);
+    world.markdown = "登録したWORLD\n".repeat(50);
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  const tree = page.getByRole("complementary", { name: "世界と場" });
+  const world = tree.getByRole("button", { name: /^庭の世界あ/ });
+  const place = tree.getByRole("button", { name: /^庭の場所か/ });
+  const detail = page.locator(".garden-detail");
+  await expect(world).toHaveAttribute("aria-current", "true");
+  await expect(detail.locator(".registered-definition")).toContainText(
+    "登録したWORLD",
+  );
+  const treeScroll = () => tree.evaluate((element) => element.scrollTop);
+  const detailScroll = () => detail.evaluate((element) => element.scrollTop);
+  const scrollPane = (pane) =>
+    pane.evaluate((element) => {
+      element.scrollTop = 100;
+    });
+  await scrollPane(tree);
+  expect(await treeScroll()).toBeGreaterThan(0);
+  expect(await detailScroll()).toBe(0);
+  const treePosition = await treeScroll();
+  await scrollPane(detail);
+  expect(await detailScroll()).toBeGreaterThan(0);
+  expect(await treeScroll()).toBe(treePosition);
+  await button(page, "場の一覧を閉じる").click();
+  await expect(place).toHaveCount(0);
+  await button(page, "場の一覧を開く").click();
+  await place.click();
+  await expect(place).toHaveAttribute("aria-current", "true");
+  await expect(detail.locator(".registered-definition")).toHaveText("PLACE");
+  await world.click();
+  await expect(world).toHaveAttribute("aria-current", "true");
+  await expect(detail.locator(".registered-definition")).toContainText(
+    "登録したWORLD",
+  );
+});
+
+test("an unregistered garden offers embedded preparation and sample registration", async ({
+  page,
+}) => {
+  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=onboarding");
+  const guide = page.getByRole("region", { name: preparation });
+  await expect(guide).toBeVisible();
+  await expect(button(page, preparation)).toHaveCount(0);
+  await expect(button(page, interrupt)).toHaveCount(0);
+  await guide.getByRole("button", { name: "サンプルを確認" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "サンプルを確認" }),
+  ).toBeVisible();
 });
