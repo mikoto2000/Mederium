@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
+  Connection,
+  DiscoveredModel,
   ResourceApplicationService,
   Snapshot,
 } from "./resourceApplication.js";
@@ -13,6 +15,16 @@ import { ModelResponseCheck } from "./ResourceRecovery.js";
 import { ResourcePreparation } from "./ResourcePreparation.js";
 import type { PreparationAction } from "./ResourcePreparation.js";
 import { ResourceCommandGate } from "./resourceCommandGate.js";
+import {
+  discoveryScope,
+  discoveryState,
+  ModelDiscoveryContext,
+  relevantDiscovery,
+} from "./resourceModelDiscovery.js";
+import type {
+  DiscoveryResult,
+  DiscoveryResults,
+} from "./resourceModelDiscovery.js";
 
 export function resourceErrorMessage(error: unknown): string {
   const messages: Record<string, string> = {
@@ -114,6 +126,10 @@ export function ResourceApp({
   service: ResourceApplicationService;
 }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const latestSnapshot = useRef<Snapshot>(null);
+  const [discoveryResults, setDiscoveryResults] = useState<DiscoveryResults>(
+    () => new Map(),
+  );
   const [page, setPage] = useState<
     "observe" | ManagementPage | "recovery" | "preparation"
   >();
@@ -152,6 +168,7 @@ export function ResourceApp({
   const alive = useRef(false);
   const gate = useRef(new ResourceCommandGate());
   const stopFlight = useRef(false);
+  const discoveryInterruption = useRef(0);
   const [interrupting, setInterrupting] = useState(false);
   const fetching = useRef<Promise<void> | null>(null);
   const refresh = useCallback((): Promise<void> => {
@@ -163,6 +180,18 @@ export function ResourceApp({
           (current) => current ?? (value.catalog.world ? "observe" : "garden"),
         );
         snapshotReceivedAt.current = performance.now();
+        latestSnapshot.current = value;
+        setDiscoveryResults((previous) => {
+          const current = new Map<string, DiscoveryResult>();
+          for (const connection of value.editingCatalog.connections) {
+            const result = relevantDiscovery(
+              discoveryScope(value, connection),
+              previous.get(connection.id),
+            );
+            if (result) current.set(connection.id, result);
+          }
+          return current.size === previous.size ? previous : current;
+        });
         setSnapshot(value);
       }
     })().finally(() => {
@@ -322,9 +351,82 @@ export function ResourceApp({
     },
     [refresh, reportFailure, returnToPreparation],
   );
+  function isCurrent(connection: Connection, candidateScope?: string) {
+    const current = latestSnapshot.current;
+    const editing = current?.editingCatalog.connections.find(
+      (item) => item.id === connection.id,
+    );
+    if (
+      !current ||
+      editing?.revision !== connection.revision ||
+      editing.url !== connection.url ||
+      editing.authMode !== connection.authMode
+    )
+      return false;
+    const scope = discoveryScope(current, editing);
+    return (
+      scope.applied &&
+      (candidateScope === undefined || scope.key === candidateScope)
+    );
+  }
+  function fetchModels(
+    connection: Connection,
+    failure: (error: unknown) => string,
+  ) {
+    if (!snapshot || pollError) return;
+    const scope = discoveryState(snapshot, connection, discoveryResults);
+    if (!scope.canFetch || !scope.key) return;
+    const key = scope.key;
+    const issued = discoveryInterruption.current;
+    let models: DiscoveredModel[];
+    const remember = (result: DiscoveryResult) => {
+      if (issued !== discoveryInterruption.current) return false;
+      const current = latestSnapshot.current;
+      const editing = current?.editingCatalog.connections.find(
+        (item) => item.id === connection.id,
+      );
+      if (
+        !current ||
+        !editing ||
+        !relevantDiscovery(discoveryScope(current, editing), result)
+      )
+        return false;
+      setDiscoveryResults((previous) =>
+        new Map(previous).set(connection.id, result),
+      );
+      return true;
+    };
+    void command(
+      async () => {
+        if (!isCurrent(connection, key)) throw "Conflict";
+        models = await service.listConnectionModels(
+          connection.id,
+          connection.revision,
+        );
+      },
+      () =>
+        remember({ key, models })
+          ? ""
+          : "接続先の条件が変わったため、取得した候補は表示しません。",
+      (error) => {
+        const needsApproval =
+          error === "ConnectionRouteChanged" ||
+          error === "RouteApprovalRequired";
+        const message = failure(error);
+        remember({
+          key: needsApproval ? scope.routeKey! : key,
+          error: message,
+          needsApproval,
+        });
+        return message;
+      },
+      false,
+    );
+  }
   const interrupt = useCallback(async () => {
     if (stopFlight.current) return false;
     stopFlight.current = true;
+    discoveryInterruption.current++;
     gate.current.interrupt();
     setInterrupting(true);
     try {
@@ -385,6 +487,7 @@ export function ResourceApp({
   const preparation = snapshot && (
     <ResourcePreparation
       snapshot={snapshot}
+      discoveryResults={discoveryResults}
       busy={busy || interrupting || snapshotPending || !!pollError}
       onAction={prepareAction}
       focusHeading={page === "preparation"}
@@ -519,21 +622,30 @@ export function ResourceApp({
                   : null
               }
             >
-              <ResourceManagement
-                openRecovery={page === "recovery"}
-                page={activePage === "preparation" ? "garden" : activePage}
-                onNavigate={navigate}
-                guideTarget={guideTarget}
-                preparation={
-                  !snapshot.editingCatalog.world && !guideTarget
-                    ? preparation
-                    : undefined
-                }
-                snapshot={snapshot}
-                service={service}
-                busy={busy || interrupting}
-                command={command}
-              />
+              <ModelDiscoveryContext.Provider
+                value={{
+                  results: discoveryResults,
+                  stale: snapshotPending || !!pollError,
+                  fetchModels,
+                  isCurrent,
+                }}
+              >
+                <ResourceManagement
+                  openRecovery={page === "recovery"}
+                  page={activePage === "preparation" ? "garden" : activePage}
+                  onNavigate={navigate}
+                  guideTarget={guideTarget}
+                  preparation={
+                    !snapshot.editingCatalog.world && !guideTarget
+                      ? preparation
+                      : undefined
+                  }
+                  snapshot={snapshot}
+                  service={service}
+                  busy={busy || interrupting}
+                  command={command}
+                />
+              </ModelDiscoveryContext.Provider>
             </GuidedDialogContext.Provider>
           ) : (
             <ResourceObserver
