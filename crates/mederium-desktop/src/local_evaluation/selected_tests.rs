@@ -1031,3 +1031,125 @@ async fn selected_reports_verified_unsent_retry_exhaustion() {
     let output = multi::tests::python(&["-m", "scripts.evaluation.selected_result", &run.directory]);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
+
+#[tokio::test]
+async fn selected_finalizes_only_successful_chains_and_keeps_usage_separate() {
+    let store = Generation2Store::memory().await.unwrap();
+    intake::install(&store).await.unwrap();
+    let pool = &store.resources().pool;
+    let mut setup = pool.begin().await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO world_token_settings
+           (world_id,revision,mode,capacity,cycle,timezone,alert_enabled,alert_threshold,current_period)
+         VALUES ('fixture-world',1,'Capped',65536,'Manual','UTC',0,20,'period');
+         INSERT INTO world_token_periods
+           (id,world_id,starts_ms,ends_ms,cycle,timezone,capacity,consumed,held,revision)
+         VALUES ('period','fixture-world',0,NULL,'Manual','UTC',65536,0,0,1);",
+    ).execute(&mut *setup).await.unwrap();
+    setup.commit().await.unwrap();
+    for (id, status, communication, result, tokens) in [
+        ("ok", 200, "Response", "Valid", 11),
+        ("rejected", 429, "Response", "Invalid", 13),
+        ("interrupted", 200, "Interrupted", "Missing", 29),
+        ("settlement-pending", 200, "Response", "Valid", 7),
+    ] {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query(
+            "INSERT INTO resource_executions
+             (id,cohort_id,world_id,period_id,scope,purpose,configuration_revision,identity,created_ms)
+             VALUES (?,'fixture','fixture-world','period','World','Summary',1,'{}',1)",
+        ).bind(id).execute(&mut *tx).await.unwrap();
+        sqlx::query("INSERT INTO selected_evaluation_intake VALUES (?,'Summary',1,1)")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO resource_send_intents VALUES (?,1)")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO resource_dispatch_claims(execution_id,claimed_ms) VALUES (?,1)")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO resource_header_facts VALUES (?,?)")
+            .bind(id)
+            .bind(status)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO resource_communication_facts VALUES (?,?)")
+            .bind(id)
+            .bind(communication)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO resource_result_facts VALUES (?,?)")
+            .bind(id)
+            .bind(result)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO resource_usage_facts VALUES (?,'Known',?,json_object('reported',json_object('total',?)))",
+        ).bind(id).bind(tokens).bind(tokens).execute(&mut *tx).await.unwrap();
+        if id == "settlement-pending" {
+            sqlx::query("INSERT INTO resource_required_accounts VALUES (?,'World')")
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        tx.commit().await.unwrap();
+    }
+    let budget = RequestBudget::new(
+        TrialLimits::single(1, 4096).unwrap(),
+        InitialDeadline::now(Duration::from_secs(60)).unwrap(),
+    );
+    let (usage, facts, _) = evidence::report(&store, &budget, 1).await.unwrap();
+    assert_eq!(
+        (
+            usage.requests,
+            usage.known,
+            usage.unknown,
+            usage.unreported,
+            usage.settled
+        ),
+        (4, 31, 2, 0, false)
+    );
+    let chains = facts["chains"].as_array().unwrap();
+    for (chain, terminal, reported, resolved) in [
+        (&chains[0], "valid", Some(11), true),
+        (&chains[1], "rejected", Some(13), true),
+        (&chains[2], "unconfirmed", None, false),
+        (&chains[3], "valid", Some(7), false),
+    ] {
+        let attempt = &chain["attempts"][0];
+        assert_eq!(attempt["terminal"], terminal);
+        assert_eq!(
+            attempt["usage"],
+            if reported.is_some() {
+                "reported"
+            } else {
+                "unknown"
+            }
+        );
+        assert_eq!(attempt["tokens"], json!(reported));
+        assert_eq!(attempt["resolved"], resolved);
+    }
+    assert_eq!(
+        evidence::completion_state("completed", &json!({"chains": &chains[..1]})),
+        "completed"
+    );
+    assert_eq!(
+        evidence::completion_state("completed", &json!({"chains": &chains[..2]})),
+        "anomaly"
+    );
+    assert_eq!(evidence::completion_state("stopped", &facts), "stopped");
+    assert_eq!(
+        evidence::completion_state("interrupted", &facts),
+        "interrupted"
+    );
+}

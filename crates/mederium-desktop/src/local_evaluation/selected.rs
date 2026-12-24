@@ -390,7 +390,7 @@ impl SelectedEvaluation {
                         } else if overran || known as u64 > budget.allowance() {
                             "budget"
                         } else {
-                            state
+                            evidence::completion_state(state, &retry_evidence)
                         }
                     }
                     _ => "storageFailed",

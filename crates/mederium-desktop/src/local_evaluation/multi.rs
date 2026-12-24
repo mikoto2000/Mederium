@@ -767,7 +767,7 @@ impl SelectedEvaluation {
         {
             "budget"
         } else {
-            state
+            evidence::completion_state(state, &retry_evidence)
         };
         let reason = evidence::stop_reason(state, unknown, &retry_evidence);
         header["result"] = json!({

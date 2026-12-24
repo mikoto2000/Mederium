@@ -77,7 +77,7 @@ async fn snapshot_in(
            i.execution_id IS NOT NULL AS admitted, COALESCE(i.primary_request,0) AS primary_request,
            t.claimed,t.resolved,
            CASE WHEN t.unsent THEN 'unsent'
-                WHEN t.responded AND t.reported AND t.total IS NOT NULL THEN 'reported'
+                WHEN t.reported_usage THEN 'reported'
                 ELSE 'unknown' END AS usage,
            CASE WHEN t.claimed AND su.execution_id IS NOT NULL THEN 'retryableUnsent'
                 WHEN t.unsent THEN 'unsent'
@@ -211,6 +211,29 @@ fn validate_normal(
 
 pub(super) fn segment() -> Value {
     json!({"number": 1, "generation": 1, "previousResultSha256": null})
+}
+
+/// A settled rejection still ends its logical inference. Only successful chains
+/// and abandoned reservations with no claim can accompany normal completion.
+pub(super) fn completion_state(state: &'static str, retry_evidence: &Value) -> &'static str {
+    if state == "completed"
+        && !retry_evidence["chains"].as_array().is_some_and(|chains| {
+            chains.iter().all(|chain| {
+                chain["attempts"]
+                    .as_array()
+                    .and_then(|rows| rows.last())
+                    .is_some_and(|leaf| {
+                        leaf["resolved"] == true
+                            && (leaf["terminal"] == "valid"
+                                || (leaf["terminal"] == "unsent" && leaf["claimed"] == false))
+                    })
+            })
+        })
+    {
+        "anomaly"
+    } else {
+        state
+    }
 }
 
 pub(super) fn stop_reason(state: &str, unknown: i64, retry_evidence: &Value) -> &'static str {

@@ -208,6 +208,35 @@ class SelectedResultTests(unittest.TestCase):
             result["stopReason"] = reason
             retry_contract.verify_evidence(result, limits)
 
+    def test_v4_counts_tokens_only_with_a_confirmed_response(self):
+        limits = retry_contract.policy(1)
+        attempt = {"requestId": 1, "ordinal": 0, "admitted": True, "primary": True,
+                   "claimed": True, "resolved": False, "waitSeconds": 0, "elapsedMs": 0,
+                   "terminal": "unconfirmed", "usage": "unknown", "tokens": None}
+        counts = {purpose: {"requests": 0, "primary": 0} for purpose in retry_contract.PURPOSES}
+        counts["Stamina"] = {"requests": 1, "primary": 1}
+        result = {
+            "turns": [], "normalBoundary": [],
+            "completion": {"state": "interrupted", "normal": 0, "missing": 1},
+            "usage": {"requests": 1, "unknown": 1, "knownTokens": 0,
+                      "unconfirmedReportedUsage": 0, "settled": False},
+            "stopReason": "unconfirmedExecution",
+            "segment": {"number": 1, "generation": 1, "previousResultSha256": None},
+            "retryEvidence": {"admittedByPurpose": counts, "chains": [
+                {"rootId": 1, "purpose": "Stamina", "normalTurn": None, "attempts": [attempt]}]},
+        }
+        retry_contract.verify_evidence(result, limits)
+        attempt.update(usage="reported", tokens=40)
+        result["usage"]["knownTokens"] = 40
+        with self.assertRaises(HarnessError):
+            retry_contract.verify_evidence(result, limits)
+        # A complete response with settlement pending still carries its report.
+        attempt["terminal"] = "valid"
+        retry_contract.verify_evidence(result, limits)
+        result["completion"]["state"] = "stopped"
+        result["stopReason"] = "stopped"
+        retry_contract.verify_evidence(result, limits)
+
     def test_v4_rejects_complete_turns_without_generation_evidence(self):
         limits = retry_contract.policy(1)
         result = {

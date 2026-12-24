@@ -1299,6 +1299,71 @@ async fn comparison_rechecks_published_events_before_creating_the_next_trial() {
     assert_no_later_trials(&root, &view);
 }
 
+#[tokio::test]
+async fn comparison_publishes_a_settled_provider_rejection_without_handoff() {
+    #[derive(Default)]
+    struct RejectedWire(Mutex<usize>);
+    impl RawWire for RejectedWire {
+        fn respond(&self, _: ModelEndpoint, _: &[u8]) -> Result<(u16, Vec<u8>), TransportFailure> {
+            *self.0.lock().unwrap() += 1;
+            Ok((
+                429,
+                serde_json::to_vec(&json!({
+                    "error": {"message": "Synthetic rejection"},
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 3, "total_tokens": 13},
+                }))
+                .unwrap(),
+            ))
+        }
+    }
+    let scratch = Scratch::new();
+    let (source, previous) = fixture().await;
+    let wire = Arc::new(RejectedWire::default());
+    let service = service(&scratch, wire.clone());
+    let draft = selection(&previous.profile_id);
+    let plan = service
+        .preview_comparison(&source, draft.clone())
+        .await
+        .unwrap();
+    service
+        .start_comparison(source, draft, &plan.confirmation, true)
+        .await
+        .unwrap();
+    let view = finished(&service).await;
+    assert!(
+        matches!(view.state, "anomaly" | "interrupted"),
+        "{}",
+        json!(view)
+    );
+    assert_eq!(*wire.0.lock().unwrap(), 1);
+    let root = scratch.0.join("local-evaluation");
+    assert_no_later_trials(&root, &view);
+    let child = read(
+        &root
+            .join(&view.trials[0].trial_id)
+            .join("selected-result.json"),
+    );
+    let result = &child["result"];
+    assert_eq!(result["completion"]["normal"], 0);
+    assert_eq!(result["usage"]["knownTokens"], 13);
+    assert_eq!(result["usage"]["unknown"], 0);
+    assert_eq!(result["usage"]["settled"], true);
+    assert_eq!(
+        result["retryEvidence"]["chains"][0]["attempts"][0]["terminal"],
+        "rejected"
+    );
+    let output = python(&[
+        "-m",
+        "scripts.evaluation.comparison_result",
+        &view.directory,
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+}
+
 fn assert_no_later_trials(root: &Path, view: &ComparisonRun) {
     let first = &view.trials[0];
     assert!(root

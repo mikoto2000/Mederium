@@ -15,11 +15,12 @@ macro_rules! evidence {
                        AND h.execution_id IS NULL
                        AND (d.execution_id IS NULL OR t.evidence IS 'NotDispatched') AS unsent,
                      c.status IS 'Response' AS responded, r.status IS NOT NULL AS has_result,
-                     raw.status IS 'Known' AND (
+                     d.execution_id IS NOT NULL AND c.status IS 'Response' AND u.total IS NOT NULL
+                     AND raw.status IS 'Known' AND (
                         json_type(raw.evidence,'$.reported.total') IS 'integer'
                         OR (json_type(raw.evidence,'$.reported.input') IS 'integer'
                         AND json_type(raw.evidence,'$.reported.output') IS 'integer')
-                     ) AS reported,
+                     ) AS reported_usage,
                      u.total,
                      NOT EXISTS (
                         SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id
@@ -39,8 +40,7 @@ macro_rules! evidence {
               LEFT JOIN resource_usage_facts raw ON raw.execution_id=e.id
               LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
             ), terminal AS (
-              SELECT *, unsent OR (claimed AND responded AND has_result AND reported
-                                   AND total IS NOT NULL AND accounts_current) AS resolved
+              SELECT *, unsent OR (reported_usage AND has_result AND accounts_current) AS resolved
               FROM facts
             ) ",
             $tail
@@ -95,11 +95,11 @@ pub(super) async fn usage_in(
     let (requests, known, unknown, overran, settled, unreported): (i64, i64, i64, bool, bool, i64) =
         sqlx::query_as(evidence!(
             "SELECT (SELECT count(*) FROM selected_evaluation_intake),
-                COALESCE(sum(total) FILTER (WHERE responded AND reported),0),
+                COALESCE(sum(total) FILTER (WHERE reported_usage),0),
                 count(*) FILTER (WHERE claimed AND NOT resolved),
                 COALESCE(max(total>?),0),
                 count(*) FILTER (WHERE NOT resolved)=0,
-                count(*) FILTER (WHERE responded AND NOT reported)
+                count(*) FILTER (WHERE claimed AND responded AND NOT reported_usage)
          FROM terminal"
         ))
         .bind(ceiling)

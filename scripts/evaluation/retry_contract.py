@@ -137,7 +137,8 @@ def verify_evidence(result, limits, comparison=False):
                     and (attempt["terminal"] != "retryableUnsent"
                          or (attempt["admitted"] and attempt["claimed"]))
                     and (attempt["terminal"] in {"unsent", "unconfirmed"} or attempt["claimed"])
-                    and (attempt["terminal"] != "unconfirmed" or not attempt["resolved"]))
+                    and (attempt["terminal"] != "unconfirmed"
+                         or (attempt["usage"] == "unknown" and not attempt["resolved"])))
             if ordinal:
                 previous = attempts[ordinal - 1]
                 require(previous["admitted"] and previous["resolved"]
@@ -158,6 +159,9 @@ def verify_evidence(result, limits, comparison=False):
             primary[purpose] += int(attempt["primary"])
             seen.add(request_id)
         leaf = attempts[-1]
+        if completion["state"] == "completed":
+            require(leaf["resolved"] and (
+                leaf["terminal"] == "valid" or (leaf["terminal"] == "unsent" and not leaf["claimed"])))
         exhausted |= (len(attempts) == 4 and leaf["admitted"] and leaf["claimed"] and leaf["resolved"]
                       and leaf["terminal"] in {"format", "capacityExceeded", "retryableUnsent"})
         if normal_turn is not None:
@@ -173,7 +177,7 @@ def verify_evidence(result, limits, comparison=False):
     for number, turn in enumerate(result["turns"], 1):
         require(decisions[number] == residents and utterances[number] == int(turn["outcome"] == "spoken"))
     if completion["state"] == "completed":
-        require(usage["settled"] and not exhausted)
+        require(usage["settled"])
     require(all(primary[purpose] == admitted[purpose]["primary"]
                 and requests[purpose] == admitted[purpose]["requests"] for purpose in PURPOSES)
             and known == usage["knownTokens"] and unknown == usage["unknown"]

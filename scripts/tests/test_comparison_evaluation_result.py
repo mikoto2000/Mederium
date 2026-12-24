@@ -138,6 +138,17 @@ def fixture(root, fault, *, v4=False):
                 chains[-1]["attempts"][0]["resolved"] = False
             elif fault == "unboundTurn":
                 chains[-1]["normalTurn"] = None
+            elif fault in {"rejected", "format", "capacityExceeded", "retryableUnsent", "cancelled"}:
+                admitted = fault != "cancelled"
+                reported = fault in {"rejected", "format", "capacityExceeded"}
+                counts["Summary"] = {"requests": int(admitted), "primary": int(admitted)}
+                chains.append({"rootId": 13, "purpose": "Summary", "normalTurn": None,
+                               "attempts": [dict(chains[-1]["attempts"][0], requestId=13,
+                                                 admitted=admitted, primary=admitted, claimed=admitted,
+                                                 terminal=fault if admitted else "unsent",
+                                                 usage="reported" if reported else "unsent",
+                                                 tokens=10 if reported else None)]})
+                result["usage"].update(requests=12 + int(admitted), knownTokens=120 + 10 * reported)
         payload = {**trial, "result": result}
         write_json(directory / "selected-started.json", trial)
         write_json(directory / "selected-result.json", payload)
@@ -172,6 +183,16 @@ class ComparisonReaderTests(unittest.TestCase):
                     capture_output=True, check=False,
                 )
                 self.assertEqual(result.returncode, expected, result.stdout[:300])
+
+    def test_v4_parent_cannot_complete_with_an_unrecovered_failure(self):
+        for terminal in ("rejected", "format", "capacityExceeded", "retryableUnsent", "cancelled"):
+            with self.subTest(terminal=terminal), tempfile.TemporaryDirectory() as scratch:
+                path = fixture(Path(scratch), terminal, v4=True)
+                result = subprocess.run(
+                    [sys.executable, "-B", "-m", "scripts.evaluation.comparison_result", str(path)],
+                    capture_output=True, check=False, timeout=10,
+                )
+                self.assertEqual(result.returncode, 0 if terminal == "cancelled" else 3, result.stdout[:300])
 
     def test_v4_requires_each_normal_turns_settled_claims(self):
         for fault in (None, "wrongTurn", "fabricatedClaim", "falseSettlement", "unboundTurn"):
