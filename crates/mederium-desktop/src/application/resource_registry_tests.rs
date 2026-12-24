@@ -197,6 +197,39 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         );
     }
     assert!(invoke("snapshot", serde_json::json!({}), "https://remote.invalid").is_err());
+    let history = serde_json::json!({
+        "worldId": "11111111-1111-4111-8111-111111111111",
+        "placeId": "22222222-2222-4222-8222-222222222222",
+        "beforeSequence": "9007199254740993"
+    });
+    let context_after_stop = driver.operation_context();
+    assert_eq!(
+        invoke("observation_history", history.clone(), local).unwrap_err(),
+        serde_json::json!("Conflict"),
+        "the local command reaches the store and rejects an absent world"
+    );
+    assert!(invoke(
+        "observation_history",
+        history.clone(),
+        "https://remote.invalid"
+    )
+    .is_err());
+    let mut unexpected = history.clone();
+    unexpected["limit"] = serde_json::json!(10_000);
+    assert_eq!(
+        invoke("observation_history", unexpected, local).unwrap_err(),
+        serde_json::json!("InvalidInput")
+    );
+    let mut numeric = history;
+    numeric["beforeSequence"] = serde_json::json!(9007199254740993_u64);
+    assert_eq!(
+        invoke("observation_history", numeric, local).unwrap_err(),
+        serde_json::json!("InvalidInput")
+    );
+    assert_eq!(
+        serde_json::to_value(driver.operation_context()).unwrap(),
+        serde_json::to_value(context_after_stop).unwrap()
+    );
     let query = serde_json::json!({"worldId":"11111111-1111-4111-8111-111111111111","fromMs":"0","toMs":"2000","connectionId":null,"modelId":null,"page":0,"pageSize":50});
     let usage = invoke("query_usage", query.clone(), local)
         .unwrap()

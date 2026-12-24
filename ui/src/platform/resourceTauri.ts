@@ -10,6 +10,7 @@ import type {
   ComparisonEvaluationPreview,
   ComparisonEvaluationRun,
   Snapshot,
+  ObservationPage,
   TargetVersion,
   ResourceChange,
   World,
@@ -157,6 +158,13 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       );
     }
     return value;
+  }
+  observationHistory(worldId: string, placeId: string, beforeSequence: string) {
+    return this.call<ObservationPage>("observation_history", {
+      worldId,
+      placeId,
+      beforeSequence,
+    });
   }
   private context() {
     if (

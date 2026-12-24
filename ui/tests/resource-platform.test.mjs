@@ -322,3 +322,45 @@ test("selected evaluation sends only configured IDs and an explicit confirmation
     ["stop_selected_evaluation", {}],
   ]);
 });
+
+test("observation paging uses exact string cursors and cannot restore a pre-Stop operation context", async () => {
+  const calls = [];
+  let resolveHistory;
+  const adapter = new TauriResourceAdapter(async (command, args) => {
+    calls.push({ command, args });
+    if (command === "observation_history")
+      return new Promise((resolve) => (resolveHistory = resolve));
+    if (command === "snapshot")
+      return {
+        operationContext: { sessionId: "session", epoch: "1" },
+        targets: [],
+        memberships: [],
+      };
+  });
+  await adapter.snapshot();
+  const page = adapter.observationHistory("world", "place", "9007199254740993");
+  await adapter.control("Stop");
+  const result = {
+    events: [],
+    hasOlder: false,
+    operationContext: { sessionId: "session", epoch: "1" },
+  };
+  resolveHistory(result);
+  assert.equal(await page, result);
+  assert.deepEqual(calls[1], {
+    command: "observation_history",
+    args: {
+      worldId: "world",
+      placeId: "place",
+      beforeSequence: "9007199254740993",
+    },
+  });
+  await assert.rejects(
+    () => adapter.assessStamina("resident"),
+    (error) => error === "GateClosed",
+  );
+  assert.deepEqual(
+    calls.map(({ command }) => command),
+    ["snapshot", "observation_history", "simulation_control"],
+  );
+});

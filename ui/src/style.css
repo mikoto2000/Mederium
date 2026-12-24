@@ -58,6 +58,23 @@
   overflow-y: auto;
   overflow-wrap: anywhere;
 }
+.timeline {
+  overflow-anchor: none;
+}
+.timeline-history {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.7rem;
+  margin-bottom: 0.65rem;
+}
+.timeline-history button[aria-disabled="true"] {
+  opacity: 0.65;
+  cursor: default;
+}
+.timeline-history [role="status"] {
+  font-size: 0.875rem;
+}
 .timeline article {
   margin: 0 0 1.3rem;
 }

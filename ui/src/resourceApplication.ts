@@ -395,15 +395,10 @@ export type Snapshot = {
   memberships: Membership[];
   editingMemberships: Membership[];
   targets: TargetVersion[];
-  timeline: {
-    sequence: number;
-    turnNumber: number;
-    kind: string;
-    text: string;
-    speaker: string | null;
-    speakerId: string | null;
-  }[];
+  timeline: PublishedEvent[];
+  timelineHasOlder: boolean;
   themes: { id: string; text: string }[];
+  themesOmitted: boolean;
   pending: {
     id: string;
     target: string;
@@ -600,6 +595,18 @@ export interface ResidentRegistrationReceipt {
   memoryTraits: RegistrationEvaluation;
 }
 
+export type PublishedEvent = {
+  sequence: number;
+  sequenceKey: string;
+  turnNumber: number;
+  kind: string;
+  text: string;
+  speaker: string | null;
+  speakerId: string | null;
+};
+
+export type ObservationPage = { events: PublishedEvent[]; hasOlder: boolean };
+
 export interface ResourceApplicationService {
   previewComparisonEvaluation(
     selection: ComparisonEvaluationSelection,
@@ -629,6 +636,11 @@ export interface ResourceApplicationService {
   exportUsage(query: UsageQuery): Promise<boolean>;
   repairKnownUsage(executionId: string, usageRevision: number): Promise<void>;
   snapshot(): Promise<Snapshot>;
+  observationHistory(
+    worldId: string,
+    placeId: string,
+    beforeSequence: string,
+  ): Promise<ObservationPage>;
   sampleDefinitions(): Promise<SampleDraft>;
   loadSamples(value: SampleDraft): Promise<void>;
   saveWorld(value: World): Promise<void>;

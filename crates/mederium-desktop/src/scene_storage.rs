@@ -36,6 +36,8 @@ pub(crate) fn experience_payload(e: &Experience) -> (&'static str, Value) {
 pub struct PublishedEvent {
     pub speaker_id: Option<String>,
     pub sequence: i64,
+    /// Exact SQLite key for JavaScript row identity and pagination.
+    pub sequence_key: String,
     pub turn_number: i64,
     pub kind: String,
     pub text: String,
