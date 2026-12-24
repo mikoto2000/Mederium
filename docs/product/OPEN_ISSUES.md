@@ -334,6 +334,11 @@ v2 の一人・一行動・固定資源枠と、同じ3人の参加・記憶整�
 
 [#218](https://github.com/mikoto2000/Mederium/issues/218) の案Aは採用済み。実装ブランチでは初回・過去ページ各50件、閲覧窓150件、受領通知20件を選んだ。超過時は新しい端から減らし、「最新に戻る」で直近へ復帰する。新しい側へ途中区間を読み進める操作と、新着の正確な件数が必要かはレビューで判断する。 [設計](../design/OBSERVATION_LOG_PAGING.md) · [検証](../verification/observation-paging/RUN_RESULTS.md)
 
+
+## 通常ターンの生成リトライ（Issue #216）
+
+[Issue #216](https://github.com/mikoto2000/Mederium/issues/216) はタイムアウト等の Unknown を保持したまま通常ターン内の一回再生成を採用している。現行の R39 / AC117 と [ADR0021](../adr/0021-postpaid-world-token-cap.md) の限定補正は初回全件の既知利用と精算を条件とし、通信失敗は接続隔離によっても止まる。[設計案](../design/NORMAL_TURN_GENERATION_RETRY.md) では、通常観察で一過性障害を起こした元実行に紐付く新 ID にだけ隔離の扱いを限定し、成功後は当該一過性理由だけを解消する方式を推奨する。Unknown の後日精算や、終端済み処理の承認付き復旧は独立して維持する。HTTP 429 / 5xx を現行の provider 拒否から変更する場合と、成功後の隔離解消方式は後続判断。容量超過（R42 / AC123）の拒否は継続する。
+
 <a id="issue-210-model-format-check"></a>
 
 ## Issue #210 の実接続先における形式非対応の根拠
