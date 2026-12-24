@@ -26,6 +26,13 @@ pub(super) struct TrialStorage {
     _owner: File,
 }
 
+pub(super) struct TrialDatabase {
+    path: PathBuf,
+    _directory: File,
+    _database: File,
+    _journal: File,
+}
+
 fn denied() -> io::Error {
     io::Error::new(
         io::ErrorKind::PermissionDenied,
@@ -34,9 +41,13 @@ fn denied() -> io::Error {
 }
 
 fn pin_directory(path: &Path) -> io::Result<File> {
+    open_directory(path, FILE_SHARE_READ | FILE_SHARE_WRITE)
+}
+
+fn open_directory(path: &Path, share: u32) -> io::Result<File> {
     let file = OpenOptions::new()
         .access_mode(FILE_READ_ATTRIBUTES)
-        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .share_mode(share)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
         .open(path)?;
     let metadata = file.metadata()?;
@@ -125,6 +136,22 @@ impl TrialStorage {
         })
     }
 
+    pub(super) async fn open_database(
+        &self,
+    ) -> Result<(crate::generation2::Generation2Store, TrialDatabase), mederium_domain::Error> {
+        let database = self
+            .allocate_database()
+            .map_err(|_| mederium_domain::Error::Storage)?;
+        let store = crate::generation2::Generation2Store::open_fresh_trial(&database.path).await?;
+        Ok((store, database))
+    }
+
+    fn allocate_database(&self) -> io::Result<TrialDatabase> {
+        let directory = self.directory.join("generation-2");
+        fs::create_dir(&directory)?;
+        TrialDatabase::pin_fresh(&directory)
+    }
+
     pub(super) fn publish(&self, stem: &str, value: &Value) -> io::Result<PathBuf> {
         let final_path = self.directory.join(format!("{stem}.json"));
         let mut pending = OpenOptions::new()
@@ -174,5 +201,76 @@ impl TrialStorage {
             return Err(io::Error::last_os_error());
         }
         Ok(final_path)
+    }
+}
+
+impl TrialDatabase {
+    fn pin_fresh(directory: &Path) -> io::Result<Self> {
+        let directory_handle = open_directory(directory, FILE_SHARE_READ)?;
+        let path = directory.join("mederium.db");
+        let database = Self::create_pinned_file(&path)?;
+        let journal = Self::create_pinned_file(&directory.join("mederium.db-journal"))?;
+        Ok(Self {
+            path,
+            _directory: directory_handle,
+            _database: database,
+            _journal: journal,
+        })
+    }
+
+    fn create_pinned_file(path: &Path) -> io::Result<File> {
+        // SQLite can read/write the file, while its pathname cannot be replaced.
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selected_database_refuses_junction_and_keeps_fresh_paths_pinned() {
+        let scratch = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let root = scratch.join("root");
+        let outside = scratch.join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        let sentinel = outside.join("sentinel");
+        fs::write(&sentinel, b"foreign data").unwrap();
+        let trial = TrialStorage::new(&root, &uuid::Uuid::new_v4().to_string()).unwrap();
+        let directory = trial.directory.join("generation-2");
+        let output = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command",
+                "$ErrorActionPreference = 'Stop'; New-Item -ItemType Junction -Path $env:MEDERIUM_SELECTED_JUNCTION -Target $env:MEDERIUM_SELECTED_JUNCTION_TARGET | Out-Null"])
+            .env("MEDERIUM_SELECTED_JUNCTION", &directory)
+            .env("MEDERIUM_SELECTED_JUNCTION_TARGET", &outside)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(TrialDatabase::pin_fresh(&directory).is_err());
+        assert!(trial.allocate_database().is_err());
+        assert!(!outside.join("mederium.db").exists());
+        assert!(!outside.join("mederium.db-journal").exists());
+        assert_eq!(fs::read(&sentinel).unwrap(), b"foreign data");
+        fs::remove_dir(&directory).unwrap();
+
+        let database = trial.allocate_database().unwrap();
+        let moved = trial.directory.join("moved");
+        assert!(fs::rename(&directory, &moved).is_err());
+        assert!(fs::rename(&database.path, &moved).is_err());
+        assert!(fs::rename(directory.join("mederium.db-journal"), &moved).is_err());
+        assert!(trial.allocate_database().is_err());
+        drop(database);
+        fs::rename(&directory, &moved).unwrap();
+        drop(trial);
+        fs::remove_dir_all(scratch).unwrap();
     }
 }

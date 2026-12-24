@@ -194,21 +194,16 @@ impl SelectedEvaluation {
     ) {
         let mut turns = Vec::new();
         let mut usage = json!({"requests": 0, "knownTokens": 0, "unknown": 0});
-        let directory = storage.directory.join("generation-2");
-        let store = async {
-            std::fs::create_dir(directory).map_err(|_| Error::Storage)?;
-            Generation2Store::open(&storage.directory)
-                .await
-                .map(Arc::new)
-        }
-        .await;
-        let state = match store {
-            Ok(store) => {
-                let state = Box::pin(self.cycle(&store, &frozen, &budget, target, stop, &mut turns))
-                    .await;
+        let state = match storage.open_database().await {
+            Ok((store, database)) => {
+                let store = Arc::new(store);
+                let state =
+                    Box::pin(self.cycle(&store, &frozen, &budget, target, stop, &mut turns)).await;
                 let result = settled_usage(&store, &budget).await;
-                // Both the database and its owner lock live inside the pinned trial directory.
+                // Keep the directory and file handles alive until SQLite closes.
                 store.resources().close().await;
+                drop(store);
+                drop(database);
                 match result {
                     Ok((known, unknown, overran)) => {
                         usage = json!({"requests": budget.used(), "knownTokens": known, "unknown": unknown});
