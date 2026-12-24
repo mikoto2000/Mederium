@@ -1022,7 +1022,7 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 - 2026-12-24: #212 を初回評価の起動状態に関する修正として紐付けた。IMP-017 の採否は保留、対応状況は検証中。[検証記録](../verification/startup-lifecycle/RUN_RESULTS.md)
 - 2026-12-24: #211 の登録時評価を限定実装し、#212 の空DB・正常停止後の導線と合成検証。IMP-017 は採否保留・対応状況検証中。[実行記録](../verification/resident-registration-evaluations/RUN_RESULTS.md)
 - 2026-12-24: #211 は独立レビューの4条件を合成検証で通過。#218 統合後の main を取り込み、履歴照会と登録評価を合わせて回帰した。IMP-017 は採否保留・対応状況検証中。[統合候補の検証](../verification/resident-registration-evaluations/RUN_RESULTS.md#独立レビューと-218-統合後の回帰)
-- 2026-12-25: #211 を統合した main を #210 の専用ブランチに取り込んだ。共有の停止中操作と登録時評価・履歴照会・形式確認の結合を再検証する。IMP-017 は保留・検証中。 [#210 の統合記録](../verification/model-format-check/RUN_RESULTS.md)
+- 2026-12-25: #211 を統合した main を #210 の専用ブランチに取り込み、停止中操作・登録時評価・履歴照会・形式確認の統合回帰を合成環境で確認した。#210 の統合候補は独立再確認待ち。IMP-017 は保留・検証中。 [#210 の統合記録](../verification/model-format-check/RUN_RESULTS.md)
 
 <a id="imp-018"></a>
 

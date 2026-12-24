@@ -93,3 +93,55 @@
 独立レビュー原本の SHA-256 は `79204179a3317fe64ed3659a92c9009ddc364a0d99935371eb7817f28445fd24`。統合時の合成ワイヤテストは `4b833d97dfca352dca43d7a7b4845b630e436e97c8d112f50a987eb8551c2776`、登録・形式確認の Chrome 原本は `2f95d68ec17ee2c276427cf51f86975642898513d70ad68e36d9c10ad40cd55c`、両 Issue の共通合成 fixture は `24d3d00853b753db17a4903cb3a899bb416cdbbfaaa403aa2e05975dd6a08b50`。
 
 実 API、外部 LLM、有料API、利用者 DB の使用は0件。実接続先の非対応判定、実 WebView2 上での手動操作、実モデルの課金・長時間評価、他OSは未確認。統合した候補の独立再レビュー、PR、統合後の main 回帰は後続工程。
+
+## #211 統合後の再検証
+
+2026-12-25 JST。委譲元から受けた同独立レビューの報告では `5ff5d716f6dff7422c01d891193d569282b47143` の受け入れ4項目が合格した。最新 main との仮統合では共有 runner の引数不一致と IMP-017 の競合が必須修正だった。仮統合の Native 報告は500ターン試験を含む28件成功、除外1件。以下は専用ブランチで実際に行った統合・再検証の記録。
+
+| 項目 | 内容 |
+| --- | --- |
+| base | PR #247 のマージ `dd19a5081eb5f734605c798c167b779d788e67b6`、tree `34f3c58faec35071f304ebef7d441923439b7232` |
+| 統合・検証対象 | `28a91cc450286936d578b5dec8b8b8971d7b5686`、tree `cdbe3b7cb1365b057d91d18dfca3047f77b0bee6` |
+| runner | 通常版の `cargo check` で Rust E0308 を再現。#211 の共有 runner が要求する `&Lease` に合わせ、形式確認の呼び出しに `&lease` を渡した。保有する同じ lease を実行と候補格納の境界で使用する。 |
+| IMP-017 | #209 の PR #239 と #211 の PR #247 を統合済みとし、#210 の検証と再確認待ちを分けた。#209・#210・#211 の履歴と検証記録を保全した。採否は保留、対応状況は検証中。 |
+
+#210・main に共通する変更パスは12。非共有では #210 側17、main 側25をそれぞれ取り込み前と照合した。コード・試験の正規化差分は runner の1行を除き前後で一致する。`git diff -w -U0 | git patch-id --stable` による値は #210 側 `6e9a85d4bcf4f7d1e96c4792a15df4433d646ffd`、main 側 `e591b9169d3bb6fe22d7b1db90752409177eee8c`。Red ログの SHA-256 は `bd68d90cacf4002c17148f0a135c3fe3822f05aab21b214281eec18acb734082`。 [#211 の登録評価](../resident-registration-evaluations/RUN_RESULTS.md) · [#218 の観察履歴](../observation-paging/RUN_RESULTS.md)
+
+### 再検証結果
+
+| 対象 | 結果 |
+| --- | --- |
+| Rust ワークスペース | `cargo test --offline --locked --workspace -- --test-threads=4` は46スイート588件成功、失敗0、既定の除外28件。500ターンの合成試験 `approved_unauthenticated_chat_registers_stamina_and_publishes_speech_without_input_count` を含む。 |
+| #210 形式確認 | Native の形式確認10件が通過。Unknown、超過、精算失敗、対象不一致、停止・再起動時の未確定 claim で追加送信0を確認した。明示0の証拠は記憶整理だけに適用し、通常版の判定不能時は手動選択。Chrome では #209 の一覧・手入力の双方から確認し、Unknown と承認改版で保存値を保持した。 |
+| 既存の応答確認・精算 | `probe_review_and_approval_do_not_send_and_restart_replay_does_not_rehydrate_the_handle` と `restart_recovers_facts_and_accounts_without_resending_or_losing_unknown_usage` が通過。既存の単回応答確認、再送なしの復旧、Unknown と口座別精算の保持を確認した。 |
+| #218 公開履歴 | Native の `resource_player` 4件と Chrome のページ送り・再試行・遅延応答・リサイズ・最新への復帰7件が成功。 `observer_limits_latest_history_after_filtering_private_events` で非公開イベントの除外と連続する取得窓を確認した。 |
+| UI | `npm test` 58件、`npm run build`、`npm run format:check`、隔離 Chrome 69件が成功。#211 の `setup at 500px` と `setup at 1182px` では各評価の独立選択、既定0件、両方2件、明示承認を確認。 |
+| Tauri IPC と #212 | app-shell、custom-protocol、tauri/test で `application::` を実行し、MockRuntime で14件成功。`actual_registry` 2件は登録済みコマンド、ブラウザー条件、入力拒否と公開履歴を確認。停止・一時停止の再起動復元、明示した既存の記憶特性評価の単回送信と精算を確認した。 |
+| #211 登録時評価 | `startup_lifecycle_registration_choices_limit_generation_and_order`、`startup_lifecycle_registration_memory_assessment_sends_only_once`、`startup_lifecycle_registration_validates_shared_conditions_and_keeps_partial_results` が通過。選択に応じた0・1・1・2件、持続力から記憶特性の順、既知精算と部分結果の保持、Unknown・精算失敗時の後続送信停止、再起動時の追加送信0を確認した。 |
+| 通常版・診断版 | 両 Windows バイナリで `cargo check`、`cargo build`、リンクが成功。通常版は `app-shell,custom-protocol` の mederium、診断版は `diagnostic-dev` の `mederium-diagnostic-dev`。Tauri 起動構成4件が成功。 |
+| 製品境界・文書 | `check_product.py` で観察履歴・登録時評価確認・形式確認3コマンドの IPC 許可リスト、CSP と製品境界を確認。Markdown 389件、改善台帳12件、Rust整形、差分の空白検査が成功。 |
+
+Windows の Native 試験は `RUST_MIN_STACK=16777216`。Cargo はオフライン・ロック済み。Chrome は隔離したループバックの Vite と Fake IPC で実行した。
+
+### 証跡の SHA-256
+
+| 原本 | SHA-256 |
+| --- | --- |
+| 設計原本の Git 格納バイト | `5a008c348b5e1aeaa767220f0ae4d8258cea272eba6bd0491d3de544cbd03706` |
+| 独立レビュー原本 | `79204179a3317fe64ed3659a92c9009ddc364a0d99935371eb7817f28445fd24` |
+| #210 Native 形式確認試験 | `4b833d97dfca352dca43d7a7b4845b630e436e97c8d112f50a987eb8551c2776` |
+| #211・#212 Tauri 起動試験 | `487d25a305f9d7e5451524dce7fd13a3eb71cf75521d229804fd70ac3e91e7db` |
+| #209・#210 Chrome 試験 | `2f95d68ec17ee2c276427cf51f86975642898513d70ad68e36d9c10ad40cd55c` |
+| #211 Chrome 登録・評価試験 | `edc1cc89c2194ae021f86790c78032bb65fbf8fffc1747e3934b1ba1e211cbba` |
+| UI 共通 fixture | `f15416964bd0d46e37724ec6e6eaedeea710e0640355d499ff4ccaaf0e3268a3` |
+| Red 実行ログ | `bd68d90cacf4002c17148f0a135c3fe3822f05aab21b214281eec18acb734082` |
+| Rust 実行ログ | `9be23484d6c2f3c46d02db30e4b9c50a912763034b6b9550bc3f9396724eb9a9` |
+| Tauri IPC 実行ログ | `3defa50dbb5178eec8d0c7a708c5bed30704946cb47db84fe7d5e4a2db9b4f89` |
+| Chrome 実行ログ | `6c87d2e4fcd5088892619713eaf2d60044aec2d4295cabb553bc6b61d274166b` |
+| 通常版 check 実行ログ | `a2f805cce843412851039c5bf2d088a36c61d45a2176745f45434a727b89cde1` |
+| 診断版 check 実行ログ | `97b26a36b2e81c6b92613cf2720fd3fa9e07d01b09ed1793bd51faf674664b40` |
+| 通常版 build 実行ログ | `a0adbe1932ec6ad1ee7aba98217b0aca1e6dcd1022c84fd59a0d43f1eb5a13f0` |
+| 診断版 build 実行ログ | `0a70eb3af4ed4cf9df877efcae54cbc1c9294fe633bcb9f3a109eb8ea7219550` |
+| Tauri 起動構成 実行ログ | `d33815758bfb3a71bda9cc5554ac47e3394d1f3eb655abd302b286c6bd5e187b` |
+
+実 API、実鍵、外部 LLM、利用者 DB の使用は0件。確認対象は隔離した合成 SQLite、ループバックと Chrome／Tauri MockRuntime。実接続先の形式非対応判定、実 WebView2 での手動操作、固定ポートの独自 TLS fixture、他OSは今回の結果に含めない。独立再確認および PR・main 統合は後続工程。
