@@ -723,8 +723,7 @@ impl SelectedEvaluation {
         let mut turns = vec![];
         let state =
             Box::pin(self.cycle(&store, &frozen, &budget, target, stop, &mut turns, true)).await;
-        let usage = accounting::usage(&store, budget.ceiling()).await;
-        let evidence = evidence::snapshot(&store, budget.limits).await;
+        let report = evidence::report(&store, &budget, frozen.residents.len()).await;
         let events = result::write_events(&store, &child, keys, turns.len()).await;
         #[cfg(test)]
         if let Some(probe) = &self.comparison_probe {
@@ -738,20 +737,26 @@ impl SelectedEvaluation {
             }
         };
         let (
-            Ok(accounting::Usage {
+            Ok((accounting::Usage {
                 requests,
                 known,
                 unknown,
                 overran,
                 settled,
                 unreported,
-            }),
+            }, retry_evidence, normal_boundary)),
             Ok((turn_rows, events)),
-            Ok((retry_evidence, normal_boundary)),
-        ) = (usage, events, evidence)
+        ) = (report, events)
         else {
             return ("storageFailed", turns.len(), None, false, None);
         };
+        if !turn_rows.as_array().zip(normal_boundary.as_array()).is_some_and(|(turns, normal)| {
+            turns.len() == normal.len() && turns.iter().zip(normal).all(|(turn, receipt)| {
+                turn["turnId"] == receipt["turnId"] && turn["number"] == receipt["number"]
+            })
+        }) {
+            return ("storageFailed", turns.len(), None, false, None);
+        }
         let resolved = released && settled && unknown == 0 && unreported == 0;
         let state = if !resolved && state != "stopped" {
             "interrupted"
@@ -779,7 +784,11 @@ impl SelectedEvaluation {
             probe.pause(tests::HandoffPhase::Published).await;
         }
         let verified = publication
-            .and_then(|_| result::verify_publication(&child, "selected-result", &header));
+            .and_then(|_| result::verify_publication(&child, "selected-result", &header))
+            .and_then(|hash| {
+                result::verify_public_events(&child, &header["result"]["events"])?;
+                Ok(hash)
+            });
         #[cfg(test)]
         if let Some(probe) = &self.comparison_probe {
             probe.pause(tests::HandoffPhase::Verified).await;

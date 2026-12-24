@@ -83,25 +83,37 @@ class SelectedResultTests(unittest.TestCase):
         admitted = {purpose: {"requests": 0, "primary": 0}
                     for purpose in retry_contract.PURPOSES}
         admitted["Decision"] = {"requests": 2, "primary": 1}
+        for purpose in ("Stamina", "MemoryTraits"):
+            admitted[purpose] = {"requests": 1, "primary": 1}
+        prep = [
+            {"rootId": number, "purpose": purpose, "normalTurn": None, "attempts": [
+                dict(first, requestId=number, terminal="valid")]}
+            for number, purpose in enumerate(("Stamina", "MemoryTraits"), 1)
+        ]
         result = {
             "turns": [{"number": 1, "outcome": "silent", "speech": None, "activity": None}],
             "normalBoundary": [{"number": 1, "nativeNumber": 2, "turnId": turn_id}],
             "completion": {"state": "completed", "normal": 1, "missing": 0},
-            "usage": {"requests": 2, "unknown": 0, "knownTokens": 30,
+            "usage": {"requests": 4, "unknown": 0, "knownTokens": 50,
                       "unconfirmedReportedUsage": 0, "settled": True},
             "stopReason": "completed",
             "segment": {"number": 1, "generation": 1, "previousResultSha256": None},
-            "retryEvidence": {"admittedByPurpose": admitted, "chains": [
-                {"rootId": 3, "purpose": "Decision", "attempts": [first, second]}]},
+            "retryEvidence": {"admittedByPurpose": admitted, "chains": prep + [
+                {"rootId": 3, "purpose": "Decision", "normalTurn": 1, "attempts": [first, second]}]},
         }
         retry_contract.verify_evidence(result, single)
+        for change in ({"normalTurn": None}, {"normalTurn": 2}):
+            with self.subTest(change=change), self.assertRaises(HarnessError):
+                tampered = deepcopy(result)
+                tampered["retryEvidence"]["chains"][-1].update(change)
+                retry_contract.verify_evidence(tampered, single)
         for bad in [
             {"elapsedMs": 9999}, {"requestId": 3}, {"knownTokens": 100},
             {"waitSeconds": 0}, {"payload": "PRIVATE_SENTINEL"}, {"primary": True},
         ]:
             with self.subTest(bad=bad), self.assertRaises(HarnessError):
                 tampered = deepcopy(result)
-                tampered["retryEvidence"]["chains"][0]["attempts"][1].update(bad)
+                tampered["retryEvidence"]["chains"][-1]["attempts"][1].update(bad)
                 retry_contract.verify_evidence(tampered, single)
         with self.assertRaises(HarnessError):
             tampered = deepcopy(result)
@@ -109,7 +121,7 @@ class SelectedResultTests(unittest.TestCase):
             retry_contract.verify_evidence(tampered, single)
         with self.assertRaises(HarnessError):
             tampered = deepcopy(result)
-            tampered["retryEvidence"]["chains"][0]["attempts"][0].update(
+            tampered["retryEvidence"]["chains"][-1]["attempts"][0].update(
                 terminal="unconfirmed", usage="unknown", tokens=None, resolved=False)
             retry_contract.verify_evidence(tampered, single)
 
@@ -133,11 +145,11 @@ class SelectedResultTests(unittest.TestCase):
             "stopReason": "generationFailed",
             "segment": {"number": 1, "generation": 1, "previousResultSha256": None},
             "retryEvidence": {"admittedByPurpose": admitted, "chains": [
-                {"rootId": 3, "purpose": "Summary", "attempts": attempts}]},
+                {"rootId": 3, "purpose": "Summary", "normalTurn": None, "attempts": attempts}]},
         }
         retry_contract.verify_evidence(result, limits)
         exhausted = deepcopy(result)
-        exhausted["retryEvidence"]["chains"][0]["attempts"][-1]["terminal"] = "capacityExceeded"
+        exhausted["retryEvidence"]["chains"][-1]["attempts"][-1]["terminal"] = "capacityExceeded"
         exhausted["stopReason"] = "retryExhausted"
         retry_contract.verify_evidence(exhausted, limits)
 
@@ -146,11 +158,11 @@ class SelectedResultTests(unittest.TestCase):
         ):
             with self.subTest(change=change), self.assertRaises(HarnessError):
                 invalid = deepcopy(result)
-                invalid["retryEvidence"]["chains"][0]["attempts"][2].update(change)
+                invalid["retryEvidence"]["chains"][-1]["attempts"][2].update(change)
                 retry_contract.verify_evidence(invalid, limits)
 
         unresolved = deepcopy(result)
-        unresolved["retryEvidence"]["chains"][0]["attempts"][1].update(
+        unresolved["retryEvidence"]["chains"][-1]["attempts"][1].update(
             resolved=False, usage="unknown", tokens=None)
         unresolved["usage"].update(unknown=1, knownTokens=30,
                                    unconfirmedReportedUsage=1, settled=False)
@@ -159,8 +171,56 @@ class SelectedResultTests(unittest.TestCase):
 
         wrong_purpose = deepcopy(result)
         evidence = wrong_purpose["retryEvidence"]
-        evidence["chains"][0]["purpose"] = "Decision"
+        evidence["chains"][-1]["purpose"] = "Decision"
         evidence["admittedByPurpose"]["Decision"], evidence["admittedByPurpose"]["Summary"] = (
             evidence["admittedByPurpose"]["Summary"], evidence["admittedByPurpose"]["Decision"])
         with self.assertRaises(HarnessError):
             retry_contract.verify_evidence(wrong_purpose, limits)
+
+    def test_v4_distinguishes_retryable_unsent_exhaustion_from_other_stops(self):
+        limits = retry_contract.policy(1)
+        attempts = [
+            {"requestId": i + 1, "ordinal": i, "admitted": True, "primary": i == 0,
+             "claimed": True, "resolved": True, "waitSeconds": wait, "elapsedMs": 1000 * wait,
+             "terminal": "retryableUnsent", "usage": "unsent", "tokens": None}
+            for i, wait in enumerate(retry_contract.WAITS)
+        ]
+        counts = {purpose: {"requests": 0, "primary": 0} for purpose in retry_contract.PURPOSES}
+        counts["Stamina"] = {"requests": len(attempts), "primary": 1}
+        result = {
+            "turns": [], "normalBoundary": [],
+            "completion": {"state": "interrupted", "normal": 0, "missing": 1},
+            "usage": {"requests": len(attempts), "unknown": 0, "knownTokens": 0,
+                      "unconfirmedReportedUsage": 0, "settled": True},
+            "stopReason": "retryExhausted",
+            "segment": {"number": 1, "generation": 1, "previousResultSha256": None},
+            "retryEvidence": {"admittedByPurpose": counts, "chains": [
+                {"rootId": 1, "purpose": "Stamina", "normalTurn": None, "attempts": attempts}]},
+        }
+        retry_contract.verify_evidence(result, limits)
+        for index in (1, 3):
+            with self.subTest(index=index), self.assertRaises(HarnessError):
+                tampered = deepcopy(result)
+                tampered["retryEvidence"]["chains"][0]["attempts"][index]["terminal"] = "unsent"
+                retry_contract.verify_evidence(tampered, limits)
+        for state, reason in (("stopped", "stopped"), ("budget", "limitOrDeadline")):
+            result["completion"]["state"] = state
+            result["stopReason"] = reason
+            retry_contract.verify_evidence(result, limits)
+
+    def test_v4_rejects_complete_turns_without_generation_evidence(self):
+        limits = retry_contract.policy(1)
+        result = {
+            "turns": [{"number": 1, "outcome": "silent", "speech": None, "activity": None}],
+            "normalBoundary": [{"number": 1, "nativeNumber": 1, "turnId": str(uuid.uuid4())}],
+            "completion": {"state": "completed", "normal": 1, "missing": 0},
+            "usage": {"requests": 0, "unknown": 0, "knownTokens": 0,
+                      "unconfirmedReportedUsage": 0, "settled": True},
+            "stopReason": "completed",
+            "segment": {"number": 1, "generation": 1, "previousResultSha256": None},
+            "retryEvidence": {"admittedByPurpose": {
+                purpose: {"requests": 0, "primary": 0} for purpose in retry_contract.PURPOSES
+            }, "chains": []},
+        }
+        with self.assertRaises(HarnessError):
+            retry_contract.verify_evidence(result, limits)

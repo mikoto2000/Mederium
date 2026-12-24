@@ -141,6 +141,7 @@ pub(crate) struct Wire {
 
 #[derive(Default)]
 struct SendPause {
+    used: AtomicBool,
     entered: tokio::sync::Notify,
     release: tokio::sync::Notify,
 }
@@ -156,7 +157,7 @@ fn fail_next(remaining: &AtomicU8) -> bool {
 impl RawWire for Wire {
     fn before_send(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
         Box::pin(async {
-            if let Some(pause) = &self.pause {
+            if let Some(pause) = self.pause.as_ref().filter(|pause| !pause.used.swap(true, Ordering::AcqRel)) {
                 pause.entered.notify_one();
                 pause.release.notified().await;
             }
@@ -881,16 +882,21 @@ async fn selected_retries_both_preparation_stages_without_replaying_a_completed_
     assert_eq!(seen[..8], vec![json!({"soul": "own SOUL"}); 8]);
 }
 
-#[derive(Default)]
-struct TimeoutBeforeFirstWire {
+struct TimeoutBeforeSendWire {
     wire: Wire,
-    first: AtomicBool,
+    remaining: AtomicU8,
     entered: tokio::sync::Notify,
 }
-impl RawWire for TimeoutBeforeFirstWire {
+impl TimeoutBeforeSendWire {
+    fn new(attempts: u8) -> Self {
+        Self { wire: Wire::default(), remaining: AtomicU8::new(attempts),
+            entered: tokio::sync::Notify::new() }
+    }
+}
+impl RawWire for TimeoutBeforeSendWire {
     fn before_send(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
         Box::pin(async {
-            if !self.first.swap(true, Ordering::AcqRel) {
+            if fail_next(&self.remaining) {
                 self.entered.notify_one();
                 std::future::pending::<()>().await;
             }
@@ -910,7 +916,7 @@ async fn selected_retries_only_after_the_wire_proves_it_did_not_start() {
     let scratch = Scratch::new();
     let (source, mut selection) = fixture().await;
     selection.max_turns = 1;
-    let wire = Arc::new(TimeoutBeforeFirstWire::default());
+    let wire = Arc::new(TimeoutBeforeSendWire::new(1));
     let mut service = LocalEvaluation::in_product_data(&scratch.0);
     service.selected.wire = Some(wire.clone());
     service.selected.fixture_ports = true;
@@ -936,7 +942,7 @@ async fn selected_retries_only_after_the_wire_proves_it_did_not_start() {
     assert_eq!(result["result"]["usage"]["requests"], 5);
     assert_eq!(wire.wire.seen.lock().unwrap().len(), 4);
     let chain = &result["result"]["retryEvidence"]["chains"][0];
-    assert_eq!(chain["attempts"][0]["terminal"], "unsent");
+    assert_eq!(chain["attempts"][0]["terminal"], "retryableUnsent");
     assert_eq!(chain["attempts"][0]["usage"], "unsent");
     assert_eq!(chain["attempts"][1]["terminal"], "valid");
     let output =
@@ -946,4 +952,82 @@ async fn selected_retries_only_after_the_wire_proves_it_did_not_start() {
         "{}",
         String::from_utf8_lossy(&output.stdout)
     );
+}
+
+#[tokio::test]
+async fn selected_rechecks_the_origin_after_claim_and_before_the_first_wire_poll() {
+    for setting in ["definition", "connection"] {
+        let scratch = Scratch::new();
+        let (source, mut selection) = fixture().await;
+        selection.max_turns = 1;
+        let wire = Arc::new(Wire { pause: Some(SendPause::default()), ..Wire::default() });
+        let mut service = LocalEvaluation::in_product_data(&scratch.0);
+        service.selected.wire = Some(wire.clone());
+        service.selected.fixture_ports = true;
+        let plan = service.preview_selected(&source, &selection).await.unwrap();
+        service.start_selected(source.clone(), selection, &plan.confirmation, true).await.unwrap();
+        let pause = wire.pause.as_ref().unwrap();
+        tokio::time::timeout(Duration::from_secs(5), pause.entered.notified()).await.unwrap();
+
+        let catalog = source.catalog().await.unwrap();
+        let updated = if setting == "definition" {
+            let mut world = catalog.world.unwrap();
+            world.markdown.push_str(" synthetic revision");
+            source.save_world(world).await
+        } else {
+            let connection = &catalog.connections[0];
+            let current = plan.plan["model"]["generationTimeoutSeconds"].as_u64().unwrap() as u16;
+            source.resources().set_generation_timeout(&connection.id, connection.revision, current, 180)
+                .await
+        };
+        pause.release.notify_one();
+        let run = terminal_run(&service).await;
+        updated.unwrap();
+        assert!(wire.seen.lock().unwrap().is_empty(), "{setting}");
+        let result = payload(&run);
+        assert_eq!(result["result"]["usage"]["requests"], 1);
+        assert_eq!(result["result"]["usage"]["unknown"], 0);
+        assert_eq!(result["result"]["usage"]["settled"], true);
+        let attempts = &result["result"]["retryEvidence"]["chains"][0]["attempts"];
+        assert_eq!(attempts.as_array().unwrap().len(), 1);
+        assert_eq!(attempts[0]["terminal"], "unsent");
+        assert!(run.turns.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn selected_reports_verified_unsent_retry_exhaustion() {
+    let scratch = Scratch::new();
+    let (source, mut selection) = fixture().await;
+    selection.max_turns = 1;
+    let wire = Arc::new(TimeoutBeforeSendWire::new(4));
+    let mut service = LocalEvaluation::in_product_data(&scratch.0);
+    service.selected.wire = Some(wire.clone());
+    service.selected.fixture_ports = true;
+    let preview = service.preview_selected(&source, &selection).await.unwrap();
+    let seconds = preview.plan["model"]["generationTimeoutSeconds"].as_u64().unwrap();
+    service.start_selected(source, selection, &preview.confirmation, true).await.unwrap();
+    for _ in 0..4 {
+        tokio::time::timeout(Duration::from_secs(8), wire.entered.notified()).await.unwrap();
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(seconds + 1)).await;
+        tokio::time::resume();
+    }
+    let run = terminal_run(&service).await;
+    let report = payload(&run);
+    assert!(matches!(run.state, "interrupted" | "anomaly"));
+    assert_eq!(run.stop_reason, Some("retryExhausted"));
+    assert_eq!(report["result"]["stopReason"], "retryExhausted");
+    assert_eq!(report["result"]["usage"]["requests"], 4);
+    assert_eq!(report["result"]["usage"]["settled"], true);
+    assert_eq!(report["result"]["usage"]["unknown"], 0);
+    assert!(wire.wire.seen.lock().unwrap().is_empty());
+    let attempts = report["result"]["retryEvidence"]["chains"][0]["attempts"].as_array().unwrap();
+    assert_eq!(attempts.len(), 4);
+    for (attempt, delay) in attempts.iter().zip([0, 10, 30, 60]) {
+        assert_eq!(attempt["terminal"], "retryableUnsent");
+        assert_eq!(attempt["waitSeconds"], delay);
+    }
+    let output = multi::tests::python(&["-m", "scripts.evaluation.selected_result", &run.directory]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }

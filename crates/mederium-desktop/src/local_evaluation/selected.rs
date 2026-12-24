@@ -360,24 +360,23 @@ impl SelectedEvaluation {
                 } else {
                     "storageFailed"
                 };
-                let result = accounting::usage(&store, budget.ceiling()).await;
-                let evidence = evidence::snapshot(&store, budget.limits).await;
+                let report = evidence::report(&store, &budget, frozen.setup.residents.len()).await;
                 // Keep the directory and file handles alive until SQLite closes.
                 store.resources().close().await;
                 drop(store);
                 drop(database);
-                match (result, evidence) {
-                    (
-                        Ok(accounting::Usage {
+                match report {
+                    Ok((
+                        accounting::Usage {
                             requests,
                             known,
                             unknown,
                             overran,
                             settled,
                             unreported,
-                        }),
-                        Ok((facts, normal)),
-                    ) if normal
+                        },
+                        facts, normal,
+                    )) if normal
                         .as_array()
                         .is_some_and(|rows| rows.len() == turns.len()) =>
                     {

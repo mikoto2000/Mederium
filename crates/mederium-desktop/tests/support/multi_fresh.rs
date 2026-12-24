@@ -445,6 +445,32 @@ impl RawWire for PausedWire {
 }
 
 #[tokio::test]
+async fn comparison_rechecks_origin_connection_after_claim_without_handoff() {
+    let scratch = Scratch::new();
+    let (source, previous) = fixture().await;
+    let wire = Arc::new(PausedWire::default());
+    let service = service(&scratch, wire.clone());
+    let draft = selection(&previous.profile_id);
+    let preview = service.preview_comparison(&source, draft.clone()).await.unwrap();
+    service.start_comparison(source.clone(), draft, &preview.confirmation, true).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), wire.entered.notified()).await.unwrap();
+    let mut connection = source.catalog().await.unwrap().connections.remove(0);
+    connection.url = "http://127.0.0.1:18744/v1".into();
+    let changed = source.save_connection(connection).await;
+    wire.release.notify_one();
+    let view = finished(&service).await;
+    changed.unwrap();
+    assert!(!wire.dispatched.load(Ordering::Acquire));
+    let root = scratch.0.join("local-evaluation");
+    assert_no_later_trials(&root, &view);
+    let result = read(&root.join(&view.trials[0].trial_id).join("selected-result.json"));
+    assert_eq!(result["result"]["usage"]["requests"], 1);
+    assert_eq!(result["result"]["usage"]["unknown"], 0);
+    assert_eq!(result["result"]["usage"]["settled"], true);
+    assert_eq!(result["result"]["retryEvidence"]["chains"][0]["attempts"][0]["terminal"], "unsent");
+}
+
+#[tokio::test]
 async fn comparison_stop_and_suspend_before_dispatch_create_no_next_trial() {
     for suspend in [false, true] {
         let scratch = Scratch::new();
@@ -1246,6 +1272,31 @@ async fn comparison_does_not_handoff_a_valid_response_without_usage() {
         .iter()
         .skip(1)
         .all(|trial| trial.state == "unstarted" && !root.join(&trial.trial_id).exists()));
+}
+
+#[tokio::test]
+async fn comparison_rechecks_published_events_before_creating_the_next_trial() {
+    let scratch = Scratch::new();
+    let (source, previous) = fixture().await;
+    let mut service = service(&scratch, Arc::new(Wire::default()));
+    let probe = Arc::new(ComparisonProbe { phase: Some(HandoffPhase::Published), ..Default::default() });
+    service.observe_comparison(probe.clone());
+    let mut draft = selection(&previous.profile_id);
+    draft.max_turns = 1;
+    let plan = service.preview_comparison(&source, draft.clone()).await.unwrap();
+    let started = service.start_comparison(source, draft, &plan.confirmation, true).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), probe.arrived.notified()).await.unwrap();
+    let root = scratch.0.join("local-evaluation");
+    let events = root.join(&started.trials[0].trial_id).join("public-events.jsonl");
+    let mut bytes = fs::read(&events).unwrap();
+    bytes[0] = b'[';
+    fs::write(&events, bytes).unwrap();
+    probe.resume.notify_one();
+    let view = finished(&service).await;
+    assert_eq!(view.state, "storageFailed");
+    assert_eq!(view.trials[0].state, "storageFailed");
+    assert_eq!(view.trials[0].normal_turns, 1);
+    assert_no_later_trials(&root, &view);
 }
 
 fn assert_no_later_trials(root: &Path, view: &ComparisonRun) {

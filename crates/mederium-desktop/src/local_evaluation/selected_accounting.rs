@@ -88,7 +88,10 @@ pub(super) struct Usage {
     pub unreported: i64,
 }
 
-pub(super) async fn usage(store: &Generation2Store, ceiling: i64) -> Result<Usage, Error> {
+pub(super) async fn usage_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    ceiling: i64,
+) -> Result<Usage, Error> {
     let (requests, known, unknown, overran, settled, unreported): (i64, i64, i64, bool, bool, i64) =
         sqlx::query_as(evidence!(
             "SELECT (SELECT count(*) FROM selected_evaluation_intake),
@@ -100,7 +103,7 @@ pub(super) async fn usage(store: &Generation2Store, ceiling: i64) -> Result<Usag
          FROM terminal"
         ))
         .bind(ceiling)
-        .fetch_one(&store.resources().pool)
+        .fetch_one(&mut **tx)
         .await
         .map_err(|_| Error::Storage)?;
     if unknown > requests {
@@ -118,7 +121,10 @@ pub(super) async fn usage(store: &Generation2Store, ceiling: i64) -> Result<Usag
 
 #[cfg(test)]
 pub(super) async fn handoff_settled(store: &Generation2Store) -> Result<bool, Error> {
-    Ok(usage(store, i64::MAX).await?.settled)
+    let mut tx = store.resources().pool.begin().await.map_err(|_| Error::Storage)?;
+    let settled = usage_in(&mut tx, i64::MAX).await?.settled;
+    tx.commit().await.map_err(|_| Error::Storage)?;
+    Ok(settled)
 }
 
 pub(crate) fn possibly_transient_transport(kind: TransportFailure) -> bool {

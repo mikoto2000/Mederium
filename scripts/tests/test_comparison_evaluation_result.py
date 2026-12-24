@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from uuid import uuid4
 
+from scripts.evaluation import retry_contract
 from scripts.experiment_harness.core import canonical, digest
 
 
@@ -18,7 +19,7 @@ def write_json(path, data):
     path.write_bytes(canonical(data) + b"\n")
 
 
-def fixture(root, fault):
+def fixture(root, fault, *, v4=False):
     comparison_id = str(uuid4())
     collection = root / comparison_id
     collection.mkdir()
@@ -74,6 +75,15 @@ def fixture(root, fault):
     if fault == "validBoundaryModel":
         plan["model"]["name"] = "é" * 100
         plan["model"]["maxOutput"] = plan["model"]["contextLimit"] - 1
+    if v4:
+        policy = retry_contract.policy(2, comparison=True)
+        seconds = retry_contract.deadline_seconds(policy, 2, 1, 180)
+        requests = policy["requestLimit"]
+        per_trial.update(preparationRequests=24, turnRequests=32, memoryRequests=512,
+                         requests=requests, tokens=requests * 4096, deadlineSeconds=seconds)
+        plan["retryPolicy"] = policy
+        plan["total"].update({key: 2 * per_trial[key] for key in ("requests", "tokens", "deadlineSeconds")})
+    start = 1_800_000_000_000
     started = []
     completed = []
     for condition in ("A", "B"):
@@ -101,6 +111,33 @@ def fixture(root, fault):
             "usage": {"requests": 12, "knownTokens": 120, "unknown": 0,
                       "unconfirmedReportedUsage": 0, "settled": True},
         }
+        if v4:
+            trial.update(kind="selectedFreshComparisonTrial", formatVersion=4,
+                         window={"startedAtUtcMs": start, "deadlineAtUtcMs": start + seconds * 1000})
+            purposes = ["Stamina"] * 3 + ["MemoryTraits"] * 3 + ["Decision"] * 6
+            links = [None] * 6 + [1] * 3 + [2] * 3
+            counts = {purpose: {"requests": purposes.count(purpose), "primary": purposes.count(purpose)}
+                      for purpose in retry_contract.PURPOSES}
+            chains = [
+                {"rootId": i, "purpose": purpose, "normalTurn": turn, "attempts": [
+                    {"requestId": i, "ordinal": 0, "admitted": True, "claimed": True, "resolved": True,
+                     "primary": True, "waitSeconds": 0, "elapsedMs": 0,
+                     "terminal": "valid", "usage": "reported", "tokens": 10}]}
+                for i, (purpose, turn) in enumerate(zip(purposes, links), 1)
+            ]
+            result.update(stopReason="completed",
+                          segment={"number": 1, "generation": 1, "previousResultSha256": None},
+                          normalBoundary=[{"number": turn["number"], "turnId": turn["turnId"],
+                                           "nativeNumber": turn["number"]} for turn in turns],
+                          retryEvidence={"admittedByPurpose": counts, "chains": chains})
+            if fault == "wrongTurn":
+                chains[-1]["normalTurn"] = 1
+            elif fault == "fabricatedClaim":
+                chains[-1]["attempts"][0]["claimed"] = False
+            elif fault == "falseSettlement":
+                chains[-1]["attempts"][0]["resolved"] = False
+            elif fault == "unboundTurn":
+                chains[-1]["normalTurn"] = None
         payload = {**trial, "result": result}
         write_json(directory / "selected-started.json", trial)
         write_json(directory / "selected-result.json", payload)
@@ -109,6 +146,9 @@ def fixture(root, fault):
                           "resultSha256": digest(payload)})
     manifest = {"kind": "selectedFreshComparison", "formatVersion": 1, "comparisonId": comparison_id,
                 "producer": producer, "plan": plan, "planSha256": digest(plan), "trials": started}
+    if v4:
+        manifest.update(formatVersion=4, window={
+            "startedAtUtcMs": start, "deadlineAtUtcMs": start + 2 * seconds * 1000})
     write_json(collection / "comparison-started.json", manifest)
     write_json(collection / "comparison-result.json",
                {**manifest, "result": {"state": "completed", "resolved": True, "trials": completed}})
@@ -132,6 +172,16 @@ class ComparisonReaderTests(unittest.TestCase):
                     capture_output=True, check=False,
                 )
                 self.assertEqual(result.returncode, expected, result.stdout[:300])
+
+    def test_v4_requires_each_normal_turns_settled_claims(self):
+        for fault in (None, "wrongTurn", "fabricatedClaim", "falseSettlement", "unboundTurn"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as scratch:
+                path = fixture(Path(scratch), fault, v4=True)
+                result = subprocess.run(
+                    [sys.executable, "-B", "-m", "scripts.evaluation.comparison_result", str(path)],
+                    capture_output=True, check=False, timeout=10,
+                )
+                self.assertEqual(result.returncode, 0 if fault is None else 3, result.stdout[:300])
 
 
 if __name__ == "__main__":

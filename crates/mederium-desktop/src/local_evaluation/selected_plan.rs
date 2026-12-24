@@ -177,25 +177,41 @@ impl RequestBudget {
 
     pub(crate) async fn revalidate(&self) -> Result<(), Error> {
         self.check_active()?;
-        match &self.origin {
-            Some(RequestOrigin::Selected(store, selection, expected)) => {
-                let current = Frozen::read(store, selection).await?;
-                if current.problem.is_some() || current.confirmation != *expected {
-                    return Err(Error::Conflict);
-                }
-            }
-            Some(RequestOrigin::Comparison(store, profile_id, expected)) => {
-                let current = FrozenModel::read(store, profile_id).await?;
-                if current.problem.is_some()
-                    || !current.local_count
-                    || current.confirmation != *expected
-                {
-                    return Err(Error::Conflict);
-                }
-            }
-            None => return Err(Error::GateClosed),
-        }
+        let mut tx = self.origin_store()?.resources().pool.begin().await.map_err(storage)?;
+        self.validate_origin_in(&mut tx).await?;
+        tx.commit().await.map_err(storage)?;
         self.check_active()
+    }
+
+    /// Serialize the last origin read with ordinary SQLite configuration writes
+    /// until the first wire poll. The isolated trial holds its own ledger.
+    pub(crate) async fn origin_dispatch_guard(&self) -> Result<Transaction<'static, Sqlite>, Error> {
+        self.check_active()?;
+        let mut tx = self.origin_store()?.resources().pool
+            .begin_with("BEGIN IMMEDIATE").await.map_err(storage)?;
+        self.validate_origin_in(&mut tx).await?;
+        self.check_active()?;
+        Ok(tx)
+    }
+
+    fn origin_store(&self) -> Result<&Generation2Store, Error> {
+        match self.origin.as_ref().ok_or(Error::GateClosed)? {
+            RequestOrigin::Selected(store, ..) | RequestOrigin::Comparison(store, ..) => Ok(store),
+        }
+    }
+
+    async fn validate_origin_in(&self, tx: &mut Transaction<'_, Sqlite>) -> Result<(), Error> {
+        let valid = match self.origin.as_ref().ok_or(Error::GateClosed)? {
+            RequestOrigin::Selected(_, selection, expected) => {
+                let current = Frozen::read_in(tx, selection).await?;
+                current.problem.is_none() && current.confirmation == *expected
+            }
+            RequestOrigin::Comparison(_, profile_id, expected) => {
+                let current = FrozenModel::read_in(tx, profile_id).await?;
+                current.problem.is_none() && current.local_count && current.confirmation == *expected
+            }
+        };
+        if valid { Ok(()) } else { Err(Error::Conflict) }
     }
 
     pub(crate) async fn wait_before_retry(
@@ -307,6 +323,13 @@ impl Frozen {
         store: &Generation2Store,
         selection: &Selection,
     ) -> Result<Self, Error> {
+        let mut tx = store.resources().pool.begin().await.map_err(storage)?;
+        let frozen = Self::read_in(&mut tx, selection).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(frozen)
+    }
+
+    async fn read_in(tx: &mut Transaction<'_, Sqlite>, selection: &Selection) -> Result<Self, Error> {
         for id in [
             &selection.world_id,
             &selection.place_id,
@@ -319,21 +342,20 @@ impl Frozen {
                 return Err(Error::InvalidInput);
             }
         }
-        let mut tx = store.resources().pool.begin().await.map_err(storage)?;
         let world: WorldDto = definition(
-            &mut tx,
+            tx,
             "SELECT data FROM worlds WHERE id=?",
             &selection.world_id,
         )
         .await?;
         let place: PlaceDto = definition(
-            &mut tx,
+            tx,
             "SELECT data FROM places WHERE id=?",
             &selection.place_id,
         )
         .await?;
         let resident: AgentDto = definition(
-            &mut tx,
+            tx,
             "SELECT data FROM agents WHERE id=?",
             &selection.resident_id,
         )
@@ -341,8 +363,7 @@ impl Frozen {
         if place.world_id != world.id || resident.world_id != world.id {
             return Err(Error::InvalidInput);
         }
-        let model = FrozenModel::read_in(&mut tx, &selection.profile_id).await?;
-        tx.commit().await.map_err(storage)?;
+        let model = FrozenModel::read_in(tx, &selection.profile_id).await?;
         let limits = TrialLimits::single(selection.max_turns, model.profile.context_limit)?;
         let duration = Duration::from_secs(limits.seconds(
             selection.max_turns,

@@ -784,12 +784,31 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         };
         let started = std::time::Instant::now();
         let cancel_at_wire = cancel.clone();
+        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        let selected = self.selected_budget;
+        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        let checked_start = selected.is_some() || draft.turn_retry_id().is_some();
+        #[cfg(not(all(windows, any(feature = "app-shell", test))))]
+        let checked_start = draft.turn_retry_id().is_some();
         let start_allowed = || {
-            draft.turn_retry_id().is_none()
+            !checked_start
                 || (draft.signal().is_current()
                     && flight.is_current()
                     && !*cancel_at_wire.borrow()
                     && cancel_at_wire.has_changed().is_ok())
+        };
+        let acquire_start_guard = async {
+            #[cfg(all(windows, any(feature = "app-shell", test)))]
+            if let Some(budget) = selected {
+                return budget.origin_dispatch_guard().await.map(Some).map_err(|error| {
+                    match error {
+                        Error::BudgetInsufficient => TransportFailure::TotalTimeout,
+                        Error::TurnInterrupted => TransportFailure::Cancelled,
+                        _ => TransportFailure::DispatchInvalidated,
+                    }
+                });
+            }
+            Ok(None::<sqlx::Transaction<'static, sqlx::Sqlite>>)
         };
         let response = self
             .wait_http(
@@ -801,6 +820,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                         &permit,
                         &observer,
                         &start_allowed,
+                        acquire_start_guard,
                     ),
                 ),
                 clock,

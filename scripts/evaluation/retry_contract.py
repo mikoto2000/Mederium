@@ -87,7 +87,7 @@ def verify_evidence(result, limits, comparison=False):
     require(shape(evidence, "admittedByPurpose chains"))
     admitted, chains = evidence["admittedByPurpose"], evidence["chains"]
     require(shape(admitted, " ".join(PURPOSES)) and isinstance(chains, list)
-            and len(chains) <= limits["requestLimit"])
+            and len(chains) <= limits["requestLimit"] + 3)
     for purpose, cap in limits["purposes"].items():
         count = admitted[purpose]
         require(shape(count, "primary requests")
@@ -96,6 +96,7 @@ def verify_evidence(result, limits, comparison=False):
     require(sum(row["primary"] for row in admitted.values()) <= limits["primaryLimit"]
             and sum(row["requests"] for row in admitted.values()) == usage["requests"])
     primary, requests = Counter(), Counter()
+    preparation, decisions, utterances = Counter(), Counter(), Counter()
     known = 0
     unknown = 0
     unresolved = 0
@@ -104,8 +105,11 @@ def verify_evidence(result, limits, comparison=False):
     previous_root = 0
     exhausted = False
     for chain in chains:
-        require(shape(chain, "rootId purpose attempts"))
-        root, purpose, attempts = chain["rootId"], chain["purpose"], chain["attempts"]
+        require(shape(chain, "rootId purpose normalTurn attempts"))
+        root, purpose, normal_turn, attempts = (
+            chain["rootId"], chain["purpose"], chain["normalTurn"], chain["attempts"])
+        require(normal_turn is None or (
+            purpose in {"Decision", "Utterance"} and natural(normal_turn, 1, len(result["turns"]))))
         require(natural(root, previous_root + 1, 2**53 - 1) and purpose in PURPOSES
                 and isinstance(attempts, list) and 1 <= len(attempts) <= len(WAITS))
         previous_root = root
@@ -124,19 +128,25 @@ def verify_evidence(result, limits, comparison=False):
                     and (not attempt["resolved"] or attempt["usage"] in {"unsent", "reported"})
                     and attempt["primary"] == (ordinal == 0 and attempt["admitted"])
                     and attempt["terminal"] in {
-                        "unsent", "valid", "format", "capacityExceeded", "rejected", "unconfirmed"}
+                        "unsent", "retryableUnsent", "valid", "format", "capacityExceeded",
+                        "rejected", "unconfirmed"}
                     and (attempt["terminal"] != "capacityExceeded" or purpose == "Summary")
                     and attempt["usage"] in {"unsent", "reported", "unknown"}
-                    and (attempt["terminal"] == "unsent") == (attempt["usage"] == "unsent"))
+                    and (attempt["terminal"] in {"unsent", "retryableUnsent"}) == (attempt["usage"] == "unsent")
+                    and (attempt["terminal"] not in {"unsent", "retryableUnsent"} or attempt["resolved"])
+                    and (attempt["terminal"] != "retryableUnsent"
+                         or (attempt["admitted"] and attempt["claimed"]))
+                    and (attempt["terminal"] in {"unsent", "unconfirmed"} or attempt["claimed"])
+                    and (attempt["terminal"] != "unconfirmed" or not attempt["resolved"]))
             if ordinal:
                 previous = attempts[ordinal - 1]
                 require(previous["admitted"] and previous["resolved"]
                         and (previous["terminal"], previous["usage"]) in {
-                            ("format", "reported"), ("capacityExceeded", "reported"), ("unsent", "unsent")})
+                            ("format", "reported"), ("capacityExceeded", "reported"), ("retryableUnsent", "unsent")})
                 capacity_retries += int(previous["terminal"] == "capacityExceeded")
                 require(capacity_retries <= 1)
             if attempt["usage"] == "reported":
-                require(attempt["admitted"] and natural(attempt["tokens"], 0, 2**53 - 1))
+                require(attempt["claimed"] and natural(attempt["tokens"], 0, 2**53 - 1))
                 known += attempt["tokens"]
             else:
                 require(attempt["tokens"] is None)
@@ -147,11 +157,29 @@ def verify_evidence(result, limits, comparison=False):
             requests[purpose] += int(attempt["admitted"])
             primary[purpose] += int(attempt["primary"])
             seen.add(request_id)
-        exhausted |= len(attempts) == 4 and attempts[-1]["terminal"] in {"format", "capacityExceeded"}
+        leaf = attempts[-1]
+        exhausted |= (len(attempts) == 4 and leaf["admitted"] and leaf["claimed"] and leaf["resolved"]
+                      and leaf["terminal"] in {"format", "capacityExceeded", "retryableUnsent"})
+        if normal_turn is not None:
+            require(leaf["terminal"] == "valid" and leaf["resolved"])
+            (decisions if purpose == "Decision" else utterances)[normal_turn] += 1
+        elif leaf["terminal"] == "valid" and leaf["resolved"]:
+            if purpose in {"Stamina", "MemoryTraits"}:
+                preparation[purpose] += 1
+            require(completion["state"] != "completed" or purpose not in {"Decision", "Utterance"})
+    residents = 3 if comparison else 1
+    if result["turns"]:
+        require(preparation == {"Stamina": residents, "MemoryTraits": residents})
+    for number, turn in enumerate(result["turns"], 1):
+        require(decisions[number] == residents and utterances[number] == int(turn["outcome"] == "spoken"))
+    if completion["state"] == "completed":
+        require(usage["settled"] and not exhausted)
     require(all(primary[purpose] == admitted[purpose]["primary"]
                 and requests[purpose] == admitted[purpose]["requests"] for purpose in PURPOSES)
             and known == usage["knownTokens"] and unknown == usage["unknown"]
             and unreported == usage["unconfirmedReportedUsage"]
-            and (not usage["settled"] or unresolved == 0)
-            and (reason != "retryExhausted" or exhausted)
-            and (reason != "unconfirmedExecution" or usage["unknown"] > 0))
+            and usage["settled"] == (unresolved == 0)
+            and (reason != "retryExhausted" or (exhausted and unknown == 0))
+            and (reason != "unconfirmedExecution" or unknown > 0)
+            and (completion["state"] not in {"anomaly", "interrupted"} or
+                 (reason == "unconfirmedExecution" if unknown else (reason == "retryExhausted") == exhausted)))

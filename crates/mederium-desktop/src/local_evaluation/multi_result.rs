@@ -175,8 +175,17 @@ pub(super) async fn write_events(
     }
     tx.commit().await.map_err(storage)?;
     let expected = format!("{:x}", digest.finalize());
-    let path = stage.publish().map_err(storage)?;
-    let actual = TrialStorage::read_published(&path, MAX_BYTES, |file| {
+    stage.publish().map_err(storage)?;
+    let metadata = json!({
+        "count": count, "bytes": bytes, "sha256": expected, "sequenceBoundary": boundary,
+        "firstSequence": first, "lastSequence": first.map(|_| after),
+    });
+    verify_public_events(files, &metadata)?;
+    Ok((json!(turns), metadata))
+}
+
+pub(super) fn verify_public_events(files: &TrialStorage, metadata: &Value) -> Result<(), Error> {
+    let actual = TrialStorage::read_published(&files.directory.join("public-events.jsonl"), MAX_BYTES, |file| {
         let mut hash = Sha256::new();
         let mut buffer = [0; 8192];
         let mut total = 0;
@@ -191,16 +200,12 @@ pub(super) async fn write_events(
         Ok((total, format!("{:x}", hash.finalize())))
     })
     .map_err(storage)?;
-    if actual != (bytes, expected.clone()) {
+    if metadata["bytes"].as_u64() != Some(actual.0)
+        || metadata["sha256"].as_str() != Some(&actual.1)
+    {
         return Err(Error::InvariantViolation);
     }
-    Ok((
-        json!(turns),
-        json!({
-            "count": count, "bytes": bytes, "sha256": expected, "sequenceBoundary": boundary,
-            "firstSequence": first, "lastSequence": first.map(|_| after),
-        }),
-    ))
+    Ok(())
 }
 
 fn uuid(value: &str) -> bool {
