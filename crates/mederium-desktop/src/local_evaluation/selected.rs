@@ -7,6 +7,8 @@ pub(crate) mod intake;
 pub(crate) mod multi;
 #[path = "selected_plan.rs"]
 mod plan;
+#[path = "selected_turn_boundary.rs"]
+mod turn_boundary;
 #[cfg(test)]
 pub(super) use plan::limits;
 pub(crate) use plan::{RequestBudget, Selection};
@@ -552,14 +554,15 @@ async fn public_turn(
     .fetch_all(&mut *tx)
     .await
     .map_err(|_| Error::Storage)?;
-    let actual: (i64, String) =
-        sqlx::query_as("SELECT number,outcome FROM simulation_turns WHERE id=?")
-            .bind(&receipt.turn_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|_| Error::Storage)?;
+    let normal = turn_boundary::read_in(&mut tx).await?;
     tx.commit().await.map_err(|_| Error::Storage)?;
-    if actual != (expected as i64, receipt.outcome.clone()) {
+    if normal.len() != expected
+        || !normal.last().is_some_and(|record| {
+            record.turn_id == receipt.turn_id
+                && record.number == receipt.number
+                && record.outcome == receipt.outcome
+        })
+    {
         return Err(Error::InvariantViolation);
     }
     let mut speech = None;
@@ -585,14 +588,14 @@ async fn public_turn(
         }
     }
     if !matches!(
-        (actual.1.as_str(), speech.is_some(), silences),
+        (receipt.outcome.as_str(), speech.is_some(), silences),
         ("spoken", true, 0) | ("silent", false, 1)
     ) {
         return Err(Error::InvariantViolation);
     }
     Ok(PublicTurn {
-        number: actual.0,
-        outcome: actual.1,
+        number: expected as i64,
+        outcome: receipt.outcome.clone(),
         speech,
         activity,
     })

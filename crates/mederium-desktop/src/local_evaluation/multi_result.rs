@@ -42,24 +42,17 @@ pub(super) async fn write_events(
     observed: usize,
 ) -> Result<(Value, Value), Error> {
     let mut tx = store.resources().pool.begin().await.map_err(storage)?;
-    let rows: Vec<(String, i64, String)> = sqlx::query_as(
-        "SELECT id,number,outcome FROM simulation_turns WHERE outcome IN ('spoken','silent')
-         ORDER BY number LIMIT 101",
-    )
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(storage)?;
-    if rows.len() != observed || rows.len() > 100 {
+    let rows = super::turn_boundary::read_in(&mut tx).await?;
+    if rows.len() != observed {
         return Err(Error::InvariantViolation);
     }
     let mut by_id = BTreeMap::new();
     let mut turns = Vec::with_capacity(rows.len());
-    for (index, (id, number, outcome)) in rows.into_iter().enumerate() {
-        if number != (index + 1) as i64 || !uuid(&id) {
-            return Err(Error::InvariantViolation);
-        }
-        turns.push(json!({"turnId": id, "number": number, "outcome": outcome}));
-        by_id.insert(id, (number, outcome, 0));
+    for (index, receipt) in rows.into_iter().enumerate() {
+        let number = (index + 1) as i64;
+        turns
+            .push(json!({"turnId": receipt.turn_id, "number": number, "outcome": receipt.outcome}));
+        by_id.insert(receipt.turn_id, (number, receipt.outcome, 0));
     }
     let boundary: i64 =
         sqlx::query_scalar("SELECT COALESCE(max(sequence),0) FROM simulation_events")

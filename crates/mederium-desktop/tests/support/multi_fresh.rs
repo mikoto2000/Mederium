@@ -510,8 +510,11 @@ async fn comparison_export_captures_over_one_thousand_events_with_an_independent
         .unwrap();
 
     let mut tx = store.resources().pool.begin().await.unwrap();
-    sqlx::query("INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome) VALUES (?,1,'{}','[]','silent')")
-        .bind(&turn).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome,terminal_result)
+                 VALUES (?,1,'{}','[]','interrupted',NULL),(?,2,'{}','[]','silent',?)")
+        .bind(Uuid::new_v4().to_string()).bind(&turn)
+        .bind(json!({"outcome": "silent", "proposalHash": "a".repeat(64)}).to_string())
+        .execute(&mut *tx).await.unwrap();
     let mut expected = Vec::new();
     for index in 0..1201 {
         if index % 127 == 0 {
@@ -537,6 +540,7 @@ async fn comparison_export_captures_over_one_thousand_events_with_an_independent
     .await
     .unwrap();
     assert_eq!(meta["count"], 1201);
+    assert_eq!(turns[0]["number"], 1);
     let spec = json!({"turns": turns, "meta": meta});
     files.publish("export-fixture", &spec).unwrap();
     let script = r#"
