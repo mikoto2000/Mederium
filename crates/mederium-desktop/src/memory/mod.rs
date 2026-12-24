@@ -177,6 +177,7 @@ pub struct MemoryFrontier {
     pub revision: i64,
     pub nodes: Vec<MemoryNode>,
 }
+#[derive(Clone)]
 pub struct MemoryAttempt {
     job_id: String,
     step_id: String,

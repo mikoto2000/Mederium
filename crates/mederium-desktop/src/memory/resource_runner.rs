@@ -1,7 +1,7 @@
 //! Native Memory execution. Finite planner workers yield count requests and
 //! generation proposals; one coordinator funds a whole wave before any send.
 use super::{
-    MemoryBackend, MemoryCountPreparation, MemoryFailure, MemoryJob, MemoryMeasured,
+    MemoryAttempt, MemoryBackend, MemoryCountPreparation, MemoryFailure, MemoryJob, MemoryMeasured,
     MemoryRunOutcome, MemoryWorkError,
 };
 use crate::{
@@ -47,6 +47,14 @@ pub(crate) trait MemoryNetwork {
         &mut self,
         attempt: &super::ResourceMemoryWaveAttempt,
     ) -> Result<String, MemoryWorkError>;
+    async fn generate_for_step(
+        &mut self,
+        _: &Generation2Store,
+        attempt: &super::ResourceMemoryWaveAttempt,
+        lease: MemoryAttempt,
+    ) -> (MemoryAttempt, Result<String, MemoryWorkError>) {
+        (lease, self.generate(attempt).await)
+    }
 }
 fn preparation(error: Error) -> MemoryWorkError {
     match error {
@@ -134,6 +142,60 @@ impl<
             .await
             .map_err(network_error)
     }
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    async fn generate_for_step(
+        &mut self,
+        store: &Generation2Store,
+        original: &super::ResourceMemoryWaveAttempt,
+        mut lease: MemoryAttempt,
+    ) -> (MemoryAttempt, Result<String, MemoryWorkError>) {
+        use crate::local_evaluation::selected::{accounting, intake};
+        let Some(budget) = self.gateway.selected_budget else {
+            return (lease, self.generate(original).await);
+        };
+        let root = original.reservation.execution_id();
+        let mut slots = intake::RETRY_DELAYS.into_iter().enumerate();
+        let mut current = None;
+        loop {
+            let attempt = current.as_ref().unwrap_or(original);
+            let generated = self.gateway.execute_summary(
+                &attempt.draft, &attempt.reservation, self.flight, self.clock, self.cancel.clone(),
+            ).await;
+            let Err(failure) = generated else { return (lease, generated.map_err(network_error)); };
+            let confirmed = tokio::time::Instant::now();
+            let Some((index, seconds)) = slots.next() else { return (lease, Err(network_error(failure))); };
+            let retry = async {
+                let previous = attempt.reservation.execution_id();
+                if !matches!(failure, ResourceGatewayFailure::Result(_))
+                    || !accounting::has_retryable_response(store, previous).await?
+                {
+                    return Err(network_error(failure));
+                }
+                let elapsed_ms = budget.wait_before_retry(confirmed, seconds, &self.cancel).await?;
+                if !attempt.draft.signal().is_current()
+                    || !self.flight.is_current() || *self.cancel.borrow()
+                {
+                    return Err(Error::TurnInterrupted.into());
+                }
+                budget.revalidate().await?;
+                self.gateway.refresh(self.clock).await.map_err(network_error)?;
+                store.reserve_evaluation_memory_retry(
+                    attempt,
+                    &lease,
+                    &intake::RetryLink { root, previous, ordinal: (index + 1) as u8, wait_ms: seconds * 1000, elapsed_ms },
+                    self.clock,
+                    self.utc(),
+                ).await.map_err(preparation)
+            }.await;
+            match retry {
+                Ok((next_lease, next)) => {
+                    lease = next_lease;
+                    current = Some(next);
+                }
+                Err(error) => return (lease, Err(error)),
+            }
+        }
+    }
 }
 /// The native actor owns the one clock/network port. Workers never hold a
 /// transaction or application mutex across a count/generation HTTP wait.
@@ -168,7 +230,8 @@ pub use recovery::run_resource_memory_recovery;
 type CountReply = Result<(Box<NativeResourceDraft>, CountedResourceInput), MemoryWorkError>;
 struct Proposal {
     draft: Box<NativeResourceDraft>,
-    reply: oneshot::Sender<Result<String, MemoryWorkError>>,
+    lease: MemoryAttempt,
+    reply: oneshot::Sender<(MemoryAttempt, Result<String, MemoryWorkError>)>,
 }
 enum Event {
     Count {
@@ -268,32 +331,29 @@ impl<F: DispatchPermit> MemoryBackend for QueuedBackend<F> {
         &mut self,
         job: &MemoryJob,
         request: &Request,
-    ) -> Result<String, MemoryWorkError> {
-        if !self.is_current() {
-            return Err(Error::GateClosed.into());
-        }
-        let draft = self
-            .store
-            .prepare_resource_summary_draft(&job.id, &request.execution_id, self.signal.clone())
-            .await
-            .map_err(preparation)?;
-        if !draft.postpaid_context_fits()? {
-            return Err(MemoryWorkError::InputTooLarge);
-        }
-        let (reply, receive) = oneshot::channel();
-        self.events
-            .send(Event::Generate {
+        lease: MemoryAttempt,
+    ) -> (MemoryAttempt, Result<String, MemoryWorkError>) {
+        let generated = async {
+            if !self.is_current() {
+                return Err(Error::GateClosed.into());
+            }
+            let draft = self.store.prepare_resource_summary_draft(
+                &job.id, &request.execution_id, self.signal.clone(),
+            ).await.map_err(preparation)?;
+            if !draft.postpaid_context_fits()? {
+                return Err(MemoryWorkError::InputTooLarge);
+            }
+            let (reply, receive) = oneshot::channel();
+            self.events.send(Event::Generate {
                 index: self.index,
-                proposal: Proposal {
-                    draft: Box::new(draft),
-                    reply,
-                },
-            })
-            .await
-            .map_err(|_| MemoryWorkError::Infrastructure(Error::GateClosed))?;
-        receive
-            .await
-            .map_err(|_| MemoryWorkError::Infrastructure(Error::GateClosed))?
+                proposal: Proposal { draft: Box::new(draft), lease: lease.clone(), reply },
+            }).await.map_err(|_| MemoryWorkError::Infrastructure(Error::GateClosed))?;
+            receive.await.map_err(|_| MemoryWorkError::Infrastructure(Error::GateClosed))
+        }.await;
+        match generated {
+            Ok(completed) => completed,
+            Err(error) => (lease, Err(error)),
+        }
     }
 }
 type Worker =
@@ -410,7 +470,7 @@ pub(crate) async fn run_with_network<P: MemoryNetwork, F: DispatchPermit + Clone
         if let Some(cause) = &stop {
             inputs.aborted.store(true, Ordering::SeqCst);
             for (_, proposal) in std::mem::take(&mut waiting) {
-                let _ = proposal.reply.send(Err(cause.error()));
+                let _ = proposal.reply.send((proposal.lease, Err(cause.error())));
             }
         } else if !waiting.is_empty() && waiting.len() + done.len() == jobs.len() {
             // Rejoin energy-delayed workers at each later finite wave. They
@@ -428,7 +488,7 @@ pub(crate) async fn run_with_network<P: MemoryNetwork, F: DispatchPermit + Clone
             for (index, proposal) in proposals {
                 replies.insert(
                     proposal.draft.generation_id().to_owned(),
-                    (index, proposal.reply),
+                    (index, proposal.lease, proposal.reply),
                 );
                 drafts.push((*proposal.draft, None));
             }
@@ -446,7 +506,7 @@ pub(crate) async fn run_with_network<P: MemoryNetwork, F: DispatchPermit + Clone
                     }
                     let mut failure = None;
                     for attempt in &wave.attempts {
-                        let (_, reply) = replies
+                        let (_, lease, reply) = replies
                             .remove(attempt.reservation.execution_id())
                             .ok_or(Error::InvariantViolation)?;
                         let result = if let Some(cause) = &failure {
@@ -454,21 +514,21 @@ pub(crate) async fn run_with_network<P: MemoryNetwork, F: DispatchPermit + Clone
                                 .resources()
                                 .cancel_unclaimed(attempt.reservation.execution_id())
                                 .await?;
-                            Err(Stop::error(cause))
+                            (lease, Err(Stop::error(cause)))
                         } else {
-                            network.generate(attempt).await
+                            Box::pin(network.generate_for_step(store, attempt, lease)).await
                         };
-                        if let Err(error) = &result {
+                        if let Err(error) = &result.1 {
                             failure = Some(stop_from_error(error));
                         }
                         let _ = reply.send(result);
                     }
-                    for (_, (index, reply)) in replies {
+                    for (_, (index, lease, reply)) in replies {
                         if !delayed.contains(&index) {
                             return Err(Error::InvariantViolation);
                         }
                         let _ =
-                            reply.send(Err(MemoryWorkError::Blocked(MemoryFailure::BudgetWaiting)));
+                            reply.send((lease, Err(MemoryWorkError::Blocked(MemoryFailure::BudgetWaiting))));
                     }
                     if failure.is_some() {
                         stop = failure;
@@ -486,8 +546,8 @@ pub(crate) async fn run_with_network<P: MemoryNetwork, F: DispatchPermit + Clone
                             agent_id,
                         } => Stop::Exceeds(agent_id),
                     };
-                    for (_, (_, reply)) in replies {
-                        let _ = reply.send(Err(cause.error()));
+                    for (_, (_, lease, reply)) in replies {
+                        let _ = reply.send((lease, Err(cause.error())));
                     }
                     stop = Some(cause);
                 }
@@ -523,7 +583,7 @@ pub(crate) async fn run_with_network<P: MemoryNetwork, F: DispatchPermit + Clone
             }
             Next::Event(Event::Generate { index, proposal }) => {
                 if let Some(cause) = &stop {
-                    let _ = proposal.reply.send(Err(cause.error()));
+                    let _ = proposal.reply.send((proposal.lease, Err(cause.error())));
                 } else if waiting.insert(index, proposal).is_some() {
                     return Err(Error::Conflict);
                 }

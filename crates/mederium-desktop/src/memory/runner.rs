@@ -96,12 +96,14 @@ pub trait MemoryBackend {
         text: &str,
     ) -> Result<MemoryMeasured, MemoryWorkError>;
     async fn fits(&mut self, job: &MemoryJob, request: &Request) -> Result<bool, MemoryWorkError>;
-    /// Must use request.execution_id once and settle the owner's accounts.
+    /// Every execution ID has one send. The returned lease identifies the
+    /// actual selected generation, including after an isolated retry.
     async fn generate(
         &mut self,
         job: &MemoryJob,
         request: &Request,
-    ) -> Result<String, MemoryWorkError>;
+        lease: MemoryAttempt,
+    ) -> (MemoryAttempt, Result<String, MemoryWorkError>);
 }
 
 fn state_nodes(job: &MemoryJob, frontier: &MemoryFrontier) -> Result<Vec<NodeState>, Error> {
@@ -321,7 +323,8 @@ pub async fn run_memory_job<B: MemoryBackend>(
                         .await?;
                     return Err(Error::GateClosed);
                 }
-                let text = match backend.generate(&job, &request).await {
+                let (lease, generated) = backend.generate(&job, &request, lease).await;
+                let text = match generated {
                     Ok(value) => value,
                     Err(error) => {
                         let cause = match error {

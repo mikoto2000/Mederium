@@ -753,6 +753,7 @@ async fn comparison_publication_failure_preserves_a_closed_trial_and_blocks_the_
 struct MemoryWire {
     assessed: Wire,
     ratings: Mutex<Vec<Value>>,
+    invalid_rating_once: AtomicBool,
 }
 
 impl RawWire for MemoryWire {
@@ -768,9 +769,12 @@ impl RawWire for MemoryWire {
         let input: Value = serde_json::from_str(messages[1]["content"].as_str().unwrap()).unwrap();
         let reply = if system == crate::memory::h1::SYSTEM {
             self.ratings.lock().unwrap().push(input.clone());
-            json!({"items": input.as_array().unwrap().iter()
-                .map(|row| json!({"id": row["id"], "importance": 3})).collect::<Vec<_>>()})
-            .to_string()
+            if self.invalid_rating_once.swap(false, Ordering::AcqRel) {
+                "{}".into()
+            } else {
+                json!({"items": input.as_array().unwrap().iter()
+                    .map(|row| json!({"id": row["id"], "importance": 3})).collect::<Vec<_>>()}).to_string()
+            }
         } else if input["world"].is_string() {
             json!({"wantsToSpeak":false,"speakingDesire":0,"reason":"静かに過ごす",
                 "currentActivity":"花を見る","activityKind":"NORMAL"})
@@ -789,12 +793,19 @@ impl RawWire for MemoryWire {
 #[tokio::test]
 async fn comparison_native_memory_charges_normal_and_pressure_ratings_to_the_memory_allowance() {
     for pressure in [false, true] {
-        Box::pin(memory_case(pressure)).await;
+        Box::pin(memory_case(pressure, false)).await;
+    }
+}
+
+#[tokio::test]
+async fn comparison_retries_the_same_memory_step_and_preserves_the_other_heads() {
+    for pressure in [false, true] {
+        Box::pin(memory_case(pressure, true)).await;
     }
 }
 
 // This fixture starts with synthetic experience to drive the two real Native jobs quickly.
-async fn memory_case(pressure: bool) {
+async fn memory_case(pressure: bool, retry: bool) {
     let (source, previous) = fixture().await;
     let mut draft = selection(&previous.profile_id);
     if pressure {
@@ -843,9 +854,11 @@ async fn memory_case(pressure: bool) {
 
     super::intake::install(&isolated).await.unwrap();
     let wire = Arc::new(MemoryWire::default());
+    wire.invalid_rating_once.store(retry, Ordering::Release);
     let (_keep, stop) = watch::channel(false);
-    let budget = RequestBudget::new(148, 148 * 4096, 4096, InitialDeadline::now(Duration::from_secs(30)).unwrap())
-        .bind_comparison(source, &comparison.model, stop.clone(), [6, 14, 128]);
+    let budget = RequestBudget::new(148, 148 * 4096, 4096, InitialDeadline::now(Duration::from_secs(150)).unwrap())
+        .bind_comparison(source, &comparison.model, stop.clone(), [6, 14, 128])
+        .with_mock_retry_clock(true);
     let backend = SelectedBackend {
         store: &isolated,
         time: &clock,
@@ -925,7 +938,13 @@ async fn memory_case(pressure: bool) {
         wire.ratings.lock().unwrap().len()
     );
     driver.control(ResourceControl::Stop, false).await.unwrap();
-    assert_eq!(wire.ratings.lock().unwrap().len(), 3);
+    {
+        let ratings = wire.ratings.lock().unwrap();
+        assert_eq!(ratings.len(), 3 + usize::from(retry));
+        if retry {
+            assert_eq!(ratings[0], ratings[1]);
+        }
+    }
     for (index, resident) in setup.residents.iter().enumerate() {
         let head = isolated
             .native_catalog()
@@ -947,7 +966,7 @@ async fn memory_case(pressure: bool) {
     .unwrap();
     assert_eq!(jobs, 3);
     assert!(handoff_settled(&isolated).await.unwrap());
-    assert_eq!(super::intake::used(&isolated).await.unwrap(), 12);
+    assert_eq!(super::intake::used(&isolated).await.unwrap(), 12 + u32::from(retry));
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
             .fetch_one(pool)
