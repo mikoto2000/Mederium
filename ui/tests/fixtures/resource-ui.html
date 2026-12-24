@@ -195,6 +195,7 @@
       const observationPageRequests = [];
       let observationFailure = false;
       let observationDelay = false;
+      let observationSnapshotReads = 0;
       let releaseObservationPage;
       const sequenceBase = 9007199254740993n;
       const indexForSequence = (sequence) =>
@@ -247,6 +248,14 @@
           delayNext: () => (observationDelay = true),
           release: () => releaseObservationPage?.(),
           refresh: () => document.dispatchEvent(new Event("visibilitychange")),
+          snapshotReads: () => observationSnapshotReads,
+          setOpenRequest: (request) =>
+            (snapshot.observationOpenRequest = request),
+          replacePlace() {
+            catalog.place = { ...catalog.place, id: "replacement-place" };
+            observationHistory.length = 0;
+            appendObservation(20);
+          },
           replaceWorld() {
             catalog.world = { ...catalog.world, id: "replacement-world" };
             catalog.place = {
@@ -652,6 +661,7 @@
       const gardenActionGates = new Map();
       const nativeCall = async (command, args) => {
         if (command === "snapshot") {
+          if (scene === "observation-paging") observationSnapshotReads++;
           if (scene === "onboarding-discovery" && discovery.holdRead) {
             discovery.holdRead = false;
             await new Promise((resolve) => {

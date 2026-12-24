@@ -213,3 +213,51 @@ test("a tab round trip waits for an abandoned flight before requesting the same 
   expect(requests).toHaveLength(2);
   expect(requests[1]).toEqual(requests[0]);
 });
+
+for (const scope of ["world", "place"]) {
+  test(
+    "an observation open request is consumed once and a new " +
+      scope +
+      " starts at latest",
+    async ({ page }) => {
+      await open(page);
+      const entries = log(page).locator("article");
+      await top(page);
+      const oldAnchor = await anchor(page);
+      await tab(page, "住人").click();
+      await page.evaluate(() => {
+        window.observationFixture.setOpenRequest("1");
+        window.observationFixture.refresh();
+      });
+      await expect(log(page)).toBeVisible();
+      await expectAnchor(page, oldAnchor);
+
+      await tab(page, "住人").click();
+      const previousReads = await page.evaluate(() =>
+        window.observationFixture.snapshotReads(),
+      );
+      await page.evaluate(() => window.observationFixture.refresh());
+      await expect
+        .poll(() =>
+          page.evaluate(() => window.observationFixture.snapshotReads()),
+        )
+        .toBeGreaterThan(previousReads);
+      await expect(log(page)).toHaveCount(0);
+
+      await page.evaluate((replacement) => {
+        const fixture = window.observationFixture;
+        if (replacement === "world") fixture.replaceWorld();
+        else fixture.replacePlace();
+        fixture.setOpenRequest("2");
+        fixture.refresh();
+      }, scope);
+      await expect(log(page)).toBeVisible();
+      await expect(entries).toHaveCount(20);
+      await expect(page.getByRole("button", { name: latest })).toHaveCount(0);
+      await expect(entries.last()).toContainText("記録 20 ·");
+      expect(
+        await page.evaluate(() => window.observationFixture.writes()),
+      ).toEqual([]);
+    },
+  );
+}
