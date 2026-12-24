@@ -10,7 +10,7 @@
 | 共通評価 | 承認された固定成果物の検証、正規化と観測範囲の管理、明示選択した版付き規則の実行、評定の根拠照合、件数・分母・比較・失敗の出力を行う。運転終了後のローカル読み取り専用処理。 |
 | 個別規則 | 5軸を独立に定義し、候補と評価機会、判定、出典を返す。活動の意味ラベルは場の活用や過剰適応から参照できる別票とし、活動独自の集計も出す。旧8指標は既存尺度を維持する。 |
 
-通常版の入口と隔離試行の合成受入は main に統合済み。独立 reader の `read_comparison_result` と既存の path pin・サイズ制限・正規化をそのまま入口にする。旧採点器の固定採点票、対応件数・欠測・対応0件の扱いと既存の人手票は設計上の先例として利用する。旧採点器は同一 checkpoint の点数対を対象とするため、独立した A/B の評定の結合には使わない。固定 Garden、単一 v1/v2、固定採点器の入力契約は各入口で維持する。[通常版手順](LOCAL_EVALUATION.md) · [#221 合成受入](MULTI_FRESH_VERIFICATION.md) · [reader](../../scripts/evaluation/comparison_result.py) · [v3 exporter](../../crates/mederium-desktop/src/local_evaluation/multi_result.rs) · [固定採点の来歴](README.md#採点成果物の来歴) · [#225 保存境界](STORAGE_ROOT.md)
+通常版の入口と隔離試行の合成受入は main に統合済み。独立 reader の `read_comparison_result` と既存の path pin・サイズ制限・正規化をそのまま入口にする。旧採点器の固定採点票、対応件数・欠測・対応0件の扱いと既存の人手票は設計上の先例として利用する。旧採点器は同一 checkpoint の点数対を対象とするため、独立した A/B の評定の結合には使わない。固定 Garden、単一 v1/v2、固定採点器の入力契約は各入口で維持する。[通常版手順](LOCAL_EVALUATION.md) · [#221 合成受入](MULTI_FRESH_VERIFICATION.md) · [reader](../../scripts/evaluation/comparison_result.py) · [v3 exporter](../../crates/mederium-desktop/src/local_evaluation/multi_result.rs) · [固定採点の来歴](MANAGED_EVALUATION.md#採点成果物の来歴) · [#225 保存境界](STORAGE_ROOT.md)
 
 ## 入力と出力
 
