@@ -377,6 +377,9 @@ fn fixed_synthetic_two_turns_report() {
     assert_eq!(id, &following.agent_id);
     assert_eq!(second_activity.text(), SECOND_ACTIVITY);
 
+    #[cfg(windows)]
+    write_garden_test_result(&first, &second);
+
     println!(
         "固定合成テスト結果 v1\n\
          対象=mederium_engine::resource_turn::Turn {} / fixture=庭 v1 / 応答=決定的 Fake\n\
@@ -395,6 +398,55 @@ fn fixed_synthetic_two_turns_report() {
         second.outcome().unwrap(),
         second_activity.text()
     );
+}
+
+#[cfg(windows)]
+fn write_garden_test_result(first: &Turn, second: &Turn) {
+    use std::{
+        io::Write,
+        os::windows::io::{AsHandle, AsRawHandle, RawHandle},
+    };
+
+    if std::env::var("MEDERIUM_GARDEN_RESULT_PIPE").as_deref() != Ok("1") {
+        return;
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetFileType(handle: RawHandle) -> u32;
+    }
+
+    let input = std::io::stdin();
+    let handle = input.as_handle();
+    // The handle is borrowed from stdin and remains live during the query.
+    assert_eq!(
+        unsafe { GetFileType(handle.as_raw_handle()) },
+        3,
+        "expected a pipe"
+    );
+    let mut output = std::fs::File::from(handle.try_clone_to_owned().unwrap());
+    let record = |number, turn: &Turn| {
+        let public = turn.activity_updates();
+        let [(_, activity)] = public.as_slice() else {
+            panic!("expected one confirmed public activity");
+        };
+        serde_json::json!({
+            "number": number,
+            "outcome": format!("{:?}", turn.outcome().unwrap()).to_ascii_lowercase(),
+            "speech": turn.utterance().map(|(_, body)| body),
+            "activity": activity.text(),
+        })
+    };
+    let result = serde_json::json!({
+        "formatVersion": 1,
+        "fixture": {"name": "庭", "version": 1},
+        "producer": {"name": "mederium_engine::resource_turn::Turn", "version": env!("CARGO_PKG_VERSION")},
+        "turns": [record(1, first), record(2, second)],
+        "completion": {"state": "completed", "reason": "FixedTurnLimitReached"},
+    });
+    let data = serde_json::to_vec(&result).unwrap();
+    assert!(data.len() <= 4096);
+    output.write_all(&data).unwrap();
 }
 
 // Ported before retiring the old fixed-energy TurnMachine.
