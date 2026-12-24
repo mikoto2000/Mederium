@@ -1391,3 +1391,172 @@ async fn single_resume_publishes_the_native_goal_after_publication_was_interrupt
         Path::new(&restored.directory),
     );
 }
+
+struct TimeoutNextDecision {
+    wire: Wire,
+    entered: tokio::sync::Notify,
+    used: AtomicBool,
+}
+
+impl RawWire for TimeoutNextDecision {
+    fn before_send(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
+        Box::pin(async {
+            if self.wire.seen.lock().unwrap().len() == 4 && !self.used.swap(true, Ordering::AcqRel)
+            {
+                self.entered.notify_one();
+                std::future::pending::<()>().await;
+            }
+        })
+    }
+
+    fn respond(
+        &self,
+        endpoint: ModelEndpoint,
+        body: &[u8],
+    ) -> Result<(u16, Vec<u8>), TransportFailure> {
+        self.wire.respond(endpoint, body)
+    }
+}
+
+#[tokio::test]
+async fn resume_during_verified_unsent_retry_wait_starts_a_new_logical_turn() {
+    let scratch = Scratch::new();
+    let (source, mut selection) = fixture().await;
+    selection.max_turns = 3;
+    let wire = Arc::new(TimeoutNextDecision {
+        wire: Wire::default(),
+        entered: tokio::sync::Notify::new(),
+        used: AtomicBool::new(false),
+    });
+    let mut service = LocalEvaluation::in_product_data(&scratch.0);
+    service.selected.wire = Some(wire.clone());
+    let preview = service.preview_selected(&source, &selection).await.unwrap();
+    let first = service
+        .start_selected(source.clone(), selection, &preview.confirmation, true)
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(8), wire.entered.notified())
+        .await
+        .unwrap();
+    let seconds = preview.plan["model"]["generationTimeoutSeconds"]
+        .as_u64()
+        .unwrap();
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(seconds + 1)).await;
+    tokio::time::resume();
+    let database = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(Path::new(&first.directory).join("generation-2/mederium.db"))
+            .read_only(true),
+    )
+    .await
+    .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM selected_evaluation_retryable_unsent)",
+            )
+            .fetch_one(&database)
+            .await
+            .unwrap();
+            if waiting {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    service.stop_selected().unwrap();
+    database.close().await;
+    let stopped = terminal_run(&service).await;
+    let before = payload(&stopped);
+    assert_eq!(before["result"]["completion"]["normal"], 1);
+    assert_eq!(before["result"]["usage"]["settled"], true);
+    assert_eq!(before["result"]["usage"]["unknown"], 0);
+    assert_eq!(wire.wire.seen.lock().unwrap().len(), 4);
+    let chain = before["result"]["retryEvidence"]["chains"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap();
+    assert_eq!(chain["attempts"][0]["terminal"], "retryableUnsent");
+    assert_eq!(chain["attempts"].as_array().unwrap().len(), 1);
+    let database_path = Path::new(&first.directory).join("generation-2/mederium.db");
+    let stored = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(&database_path)
+            .journal_mode(sqlx::sqlite::SqliteJournalMode::Persist),
+    )
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO memory_heads(agent_id,revision,compacted_through)
+        SELECT id,2,0 FROM agents WHERE NOT EXISTS(SELECT 1 FROM memory_heads)",
+    )
+    .execute(&stored)
+    .await
+    .unwrap();
+    stored.close().await;
+    let persisted = snapshot_retry_checkpoint(&database_path).await;
+    assert!(!persisted[0].is_empty() && !persisted[1].is_empty() && !persisted[2].is_empty());
+    drop(service);
+
+    let mut restarted = LocalEvaluation::in_product_data(&scratch.0);
+    restarted.selected.wire = Some(wire.clone());
+    let reference =
+        || serde_json::from_value(json!({"kind":"single","id":first.trial_id})).unwrap();
+    let preview = restarted
+        .preview_evaluation_resume(&source, reference())
+        .await
+        .unwrap();
+    assert_eq!(preview["decision"]["kind"], "resume", "{preview}");
+    restarted
+        .confirm_evaluation_resume(
+            source,
+            reference(),
+            preview["decision"]["confirmationId"].as_str().unwrap(),
+            resume_service::Mode::Resume,
+            true,
+        )
+        .await
+        .unwrap();
+    let after = payload(&terminal_run(&restarted).await);
+    assert_eq!(after["result"]["completion"]["normal"], 2, "{after}");
+    assert_eq!(after["result"]["normalBoundary"][1]["nativeNumber"], 3);
+    assert_eq!(wire.wire.seen.lock().unwrap().len(), 5);
+    assert!(after["result"]["retryEvidence"]["chains"]
+        .as_array()
+        .unwrap()
+        .contains(chain));
+    let replayed = snapshot_retry_checkpoint(&database_path).await;
+    assert_eq!(replayed[0], persisted[0]);
+    for index in [1, 2, 3] {
+        assert!(persisted[index]
+            .iter()
+            .all(|record| replayed[index].contains(record)));
+    }
+    assert!(replayed[3].iter().any(|record| record.ends_with("|2")));
+}
+
+async fn snapshot_retry_checkpoint(path: &Path) -> [Vec<String>; 4] {
+    let pool = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(path)
+            .read_only(true),
+    )
+    .await
+    .unwrap();
+    let queries = [
+        "SELECT concat_ws('|',agent_id,revision,COALESCE(summary_source_id,''),compacted_through) FROM memory_heads ORDER BY agent_id",
+        "SELECT concat_ws('|',agent_id,event_id) FROM agent_experiences ORDER BY agent_id,event_id",
+        "SELECT concat_ws('|',execution_id,account,usage_revision,target) FROM resource_account_versions ORDER BY execution_id,account,usage_revision",
+        "SELECT concat_ws('|',execution_id,purpose,admitted_ms,primary_request,segment) FROM selected_evaluation_intake ORDER BY execution_id",
+    ];
+    let mut result = [const { Vec::new() }; 4];
+    for (index, query) in queries.into_iter().enumerate() {
+        result[index] = sqlx::query_scalar(query).fetch_all(&pool).await.unwrap();
+    }
+    pool.close().await;
+    result
+}

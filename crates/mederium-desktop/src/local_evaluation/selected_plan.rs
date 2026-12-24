@@ -171,7 +171,7 @@ impl RequestBudget {
             return Err(Error::BudgetInsufficient);
         }
         super::accounting::require_earlier_claims_resolved_in(&mut tx).await?;
-        super::accounting::require_transport_chain_in(&mut tx, id).await?;
+        super::accounting::require_transport_chain_in(&mut tx, id, self.segment).await?;
         self.check_active()?;
         let written =
             super::intake::write(&mut tx, id, purpose, utc_ms, self.limits, self.segment).await;

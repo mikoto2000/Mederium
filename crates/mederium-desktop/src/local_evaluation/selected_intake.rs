@@ -259,17 +259,15 @@ pub(crate) async fn verify_claim_in(
     tx: &mut Transaction<'_, Sqlite>,
     id: &str,
 ) -> Result<(), Error> {
-    let admitted: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM selected_evaluation_intake i
-         JOIN resource_executions e ON e.id=i.execution_id AND e.purpose=i.purpose WHERE e.id=?)",
+    let segment: u32 = sqlx::query_scalar(
+        "SELECT i.segment FROM selected_evaluation_intake i
+         JOIN resource_executions e ON e.id=i.execution_id AND e.purpose=i.purpose WHERE e.id=?",
     )
     .bind(id)
-    .fetch_one(&mut **tx)
+    .fetch_optional(&mut **tx)
     .await
-    .map_err(storage)?;
-    if !admitted {
-        return Err(Error::GateClosed);
-    }
+    .map_err(storage)?
+    .ok_or(Error::GateClosed)?;
     let link: Option<(String, String)> = sqlx::query_as(
         "SELECT previous_execution_id,failure FROM selected_evaluation_retries WHERE execution_id=?",
     )
@@ -287,5 +285,5 @@ pub(crate) async fn verify_claim_in(
         }
     }
     super::accounting::require_earlier_claims_resolved_in(tx).await?;
-    super::accounting::require_transport_chain_in(tx, id).await
+    super::accounting::require_transport_chain_in(tx, id, segment).await
 }
