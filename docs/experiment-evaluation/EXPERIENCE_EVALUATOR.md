@@ -1,6 +1,6 @@
 # Issue #222 オフライン体験評価器 v1
 
-Windows のローカルファイル用 CLI。通常版の正規 Fresh 比較が出力する集合 v1 と試行 v3 を既存比較 reader で照合し、その後に選択した規則を適用する。対象は許諾済みの公開イベント・確定ターンと版付き設定索引。単一 v1/v2 と固定 Garden は従来の reader を使う。[設計](EXPERIENCE_EVALUATION_DESIGN.md) · [合成素材](EXPERIENCE_EVALUATION_FIXTURES.md) · [初回比較準備案](EXPERIENCE_COMPARISON_PLAN.md)
+Windows のローカルファイル用 CLI。通常版の正規 Fresh 比較が出力する旧集合 v1／試行 v3 と、v4 の初回・再開世代を比較 reader で照合し、その後に選択した規則を適用する。対象は許諾済みの公開イベント・確定ターンと版付き設定索引。単一 v1/v2/v4 と固定 Garden は各専用 reader を使う。再開済みの子試行は JSON の `resume` に世代と再開前の正常数を記録する。正常数・採点分母・根拠 ID は同じ試行の累積公開範囲から扱う。[設計](EXPERIENCE_EVALUATION_DESIGN.md) · [合成素材](EXPERIENCE_EVALUATION_FIXTURES.md) · [初回比較準備案](EXPERIENCE_COMPARISON_PLAN.md)
 
 ## 実行
 

@@ -1,34 +1,31 @@
 
-# 評価の途中再開　独立実装の引継ぎ
+# 評価の途中再開　実装と引継ぎ
 
-2026-12-25 JST。[Issue #254](https://github.com/mikoto2000/Mederium/issues/254) のうち、照合済みの状態から行う判定と履歴・確認画面を実装した。実装基点は `21a5e2340a25aaa7f292416f4b6096ed3b239a4a`。設計は #254 の `a53b97cdb46a0e5d16e2345f228c92ed38a459fb`（tree `66a8e4494f4770eda47dbb49145bef895ff40369`）と [#253](https://github.com/mikoto2000/Mederium/issues/253) の `7f4dbc2d659ce38570e7be8a61a9fc58c892d433` を照合した。準備の持続力・記憶特性と通常・圧縮記憶整理を共有の対象とする。
+2026-12-25 JST。[Issue #254](https://github.com/mikoto2000/Mederium/issues/254) の通常版単一・比較評価に、保存済み試行の明示再開を接続した。統合基点は #253 PR #255 マージ `b4d92da27cf4cdb2db51ce55e66b229f790574cf`（tree `8bf007b423d52f0d3e68652a72f639252e885215`）。[最終設計](RESUME_DESIGN.md) `a53b97cdb46a0e5d16e2345f228c92ed38a459fb` と [#253 の設計](EVALUATION_RETRY_DESIGN.md)を照合した。先行実装の保存点は `0899d1bdd47fbca15d9824cb9dee11e46d11fc82`。統合の製品コードは `5e14f15` と `8735bba`。
 
-## 実装と接続点
+## 実装
 
-- [再開判定](../../crates/mederium-desktop/src/local_evaluation/resume.rs) は、照合済みの試行を入力とする。正常な Native 行を数え、裏付けのある異常・中断行を Native の連番に含める。目標到達後の追加行は不整合。正常確定前は最初の未開始が証明された準備ステップ、または準備後の次の Native ターンを選ぶ。目標到達時は確定済み記録の公開を選ぶ。
-- 比較判定は凍結済みの順序の最初の未完了スロットを選び、引渡し済み子の元の検証済み参照を返す。子と親の両期限・残り枠を新規生成に適用する。期限内の引渡しが証明された子から親の不足参照を補う操作と、子の公開を確定する操作はそれぞれ単独の操作として返る。後続スロットの開始には改めて親子の証拠を照合する。
-- [履歴と確認の表示](../../ui/src/EvaluationResumeControls.tsx) はサービスが渡すページ、進捗、停止理由、送信先、費用確認、残り枠・期限を用いる。実行の確認にはサービスが発行する照合値を渡す。サービス側で照合値が変わると費用確認を取り直す。開始と公開確定は別のコールバック入力で、履歴表示・ページ移動・確認閲覧・取消からは実行操作を発行しない。
+- [単一再開サービス](../../crates/mederium-desktop/src/local_evaluation/selected_resume.rs) は、初回の凍結計画・DB ID とファイル実体、絶対期限、正規の正常ターン、報告 usage・口座別精算・記憶を照合する。Windows の既存評価 DB と journal に限定し、自動移行や Fresh 初期化を呼ばない。通常の Native 経路を確定済み境界から使い、準備済み評価・参加を繰り返さない。受付の一次・用途・累計枠を同じ DB で継続し、セグメントをまたぐ旧 retry 鎖の継続を拒否する。
+- [比較再開サービス](../../crates/mederium-desktop/src/local_evaluation/comparison_resume.rs) は正規順の最初の未完了を選び、引渡し済みの子は保存結果を参照する。期限内の子の証拠があり、親参照だけが未発行の場合は送信なしで補記する。再開した子の公開イベントは既存範囲を照合し、追加範囲だけを JSONL に発行する。正常序数と中断行を含む Native 番号を [reader](../../scripts/evaluation/comparison_result.py) が別々に検証する。
+- [履歴・確認 UI](../../ui/src/EvaluationResumeControls.tsx) とアプリケーションサービスを main ウィンドウの既存権限に接続した。選択と確認は推論を始めず、明示承認後に OS ロック下で記録と設定を再照合する。正常数が目標で公開だけが不足した場合は生成なしで確定する。旧固定 Garden v1、単一 v1/v2、比較 v1/v3 は従来の reader を維持する。[利用手順](LOCAL_EVALUATION.md#保存した試行を再開する)
 
-`TrialCheckpoint` に渡す前に、評価 DB の同一性、凍結計画、Native 確定と公開 prefix の一致、通信終端と結果・報告 usage・口座別精算、記憶保全を共有の証拠から照合する。`Preparation::NextUnstarted` は正規順序で先行準備が済み、当該ステップに開始証拠がない場合に使う。時計の入力は時計ガードと耐久高水位で検証した現在 UTC のミリ秒。枠の真偽は、次の仕事に適用する一次・用途・累計・トークン配分を共有側で確認した結果を使う。比較は親と子の ID・スロット・原計画と世代を照合してから、凍結順の入力を作る。引渡し済み参照を組み立てる際は目標、usage・全精算、公開再読取、DB 解放、停止と期限内の証拠が必要。
+関連は #254 AC-1〜3、[#224](https://github.com/mikoto2000/Mederium/issues/224) AC-01〜07、[#221](https://github.com/mikoto2000/Mederium/issues/221) AC-01〜08、[#230](https://github.com/mikoto2000/Mederium/issues/230) AC1〜4、[R29〜31、R33、R35、R36、R39・R40、R44](../product/REQUIREMENTS.md)、[AC128〜131](../quality/ACCEPTANCE_CRITERIA.md)。IMP-067・IMP-099 は両項目の受け入れ条件に従い現行の状態を維持。依存・ライセンス変更は0件。
 
-## 合成検証
+## 合成検証と原本
 
-対象の実装コミットは `58ce163`、`643d404`、`18f1262`、`cb69400`。Rust は単一と比較それぞれで失敗を確認してから実装し、目標到達後の余分な Native 行についても個別の Red を確認した。UI は HTML fixture のみの状態で3件の失敗を確認してから表示・操作を実装した。
+Windows x64、Rust 1.99.1。元ログは専用 worktree の `.workflow-state/issue-254-resume/`。先行 Rust 判定・比較順と UI で Red を確認してから実装した。統合工程では、終了後の B 再開で A を開き直さないこと、親参照の補記では送信・後続 DB 作成がないこと、別 OS プロセスを確定済みターンの後で終了して同じ DB を再開できることを確認した。目標到達から公開の間に停止した合成試行は、残り0ターンで再評価・送信なしに確定し、Python reader で再読取した。
 
-| 検証 | 結果 | 関連する受け入れ条件 |
+| 検証 | コマンド・元ログ | 証拠 |
 | --- | --- | --- |
-| [Rust 合成 fixture](../../crates/mederium-desktop/tests/support/selected_evaluation_resume.rs) を Rust 2021・`-D warnings` 付きの `rustc --test` でコンパイルして実行 | 15件成功。Native #1・#3 の正常確定と中断 #2、準備の継続、目標後の公開、残量と期限、拒否理由、A1 → B1 → A2 → B2、先行参照 | #254 AC-1・AC-2 の純粋判定 |
-| [Playwright の独立 fixture](../../ui/tests/e2e/evaluation-resume.spec.mjs) | 3件成功。履歴・ページ移動・取消、費用確認付きの明示再開、未報告 usage・完了表示、公開確定 | #254 AC-1・AC-2 の操作境界 |
-| `npm test`、`npm run build` | 既存 UI 62件、TypeScript と製品 UI ビルド成功 | #254 AC-3 の既存 UI 回帰 |
-| `python -B -m unittest discover -s scripts/tests -p 'test_*evaluation*.py'` | 既存形式 reader・評価器25件成功 | #254 AC-3 の既存形式回帰 |
-| `python -B scripts/check_docs.py`、`python -B scripts/check_product.py`、Git 差分チェック | 成功 | 要件記載と既存の製品構造 |
+| 独立判定 | `rustc --edition=2021 --test -D warnings crates/mederium-desktop/tests/selected_evaluation_resume.rs`、`rust-final.txt` | 16件。中断の Native 番号、停止と期限、残量、親子の順序・参照 |
+| 合同 Native | `RUST_MIN_STACK=16777216`、`cargo test --offline --locked -j 2 -p mederium-desktop --lib --no-run`。実行体のフィルターは `local_evaluation memory::resource_runner::tests generation2::turns::retry::tests dispatch_order_covers_first_transport_poll --test-threads=2 --skip local_resource_tls --skip phase3_live`。 `native-final-build.txt`、`native-final-verified.txt` | 111件成功・失敗0件・既定の除外3件。単一・比較と通常観察、#253 の準備・記憶・ターンの対象回帰 |
+| 別 OS プロセス停止 | `cargo test --offline --locked -j 2 -p mederium-desktop --lib single_resume_after_process_exit_reads_the_durable_native_checkpoint`、`process-resume.txt` | 強制終了後に開始原本と DB を読んで前半の発話を一度だけ計上し、残った明示沈黙まで確定 |
+| reader・評価器 | `python -B -m unittest discover -s scripts/tests -p 'test_*evaluation*.py'`、`reader-joint.txt` | 33件。旧形式・途中・復元後、Native 番号の欠番、世代の分岐・追加 JSONL の改変拒否 |
+| UI | `npm test`、`npm run build`、`MEDERIUM_PLAYWRIGHT_CHANNEL=chrome` で `npm run test:resources-e2e -- evaluation-resume.spec.mjs --workers=1`。 `ui-unit-joint.txt`、`ui-build-joint.txt`、`playwright-joint.txt` | UI 64件、対象 Chrome 3件。通常観察・設定画面を含む全 Chrome 回帰76件も成功。IPC 引数、取消と閲覧の非送信、非課金確認付きの明示操作 |
+| 権限・文書 | `cargo check --offline --locked -j 2 -p mederium-desktop --lib --features desktop-shell,custom-protocol,tauri/test`、`python -B scripts/test_tauri_startup.py`、`scripts/check_docs.py`、`scripts/check_product.py`、`git diff --check` | Windows Tauri のコンパイル・権限登録、起動試験4件。 `app-shell-final.txt`、`tauri-startup.txt`、`docs-joint.txt`、`product-joint.txt` |
 
-元ログは専用 worktree の `.workflow-state/issue-254-resume/`。Rust の合成入口は `crates/mederium-desktop/tests/selected_evaluation_resume.rs`。共有部の合同試験と重複するビルドを避けるため、今回はこの入口を `rustc` で直接実行した。
+全 Chrome 回帰の初回実行で、#253 の旧期待値を残していた2件が失敗した。期待値を新しい期限・用途別累計・再試行待機に合わせて全件を再実行した。共有ポートの既存プロセスに触れず、専用 worktree 内の設定でポート4187を使用した。再現コマンドは `npm run test:resources-e2e -- --config .workflow-state/issue-254-resume/playwright-local.config.mjs --workers=2`。元ログは `playwright-before-expectation-fix.txt` と `playwright-full.txt`。
 
-関連は [R29〜31、R33、R35、R36、R39・R40、R44](../product/REQUIREMENTS.md) と [AC128〜131](../quality/ACCEPTANCE_CRITERIA.md)、#224 AC-01〜07、#221 AC-01〜08、#230 AC1〜4。製品要件の採番と IMP-067・IMP-099 の状態は現行どおり。
+## レビューで残す確認
 
-## 接続・合同検証で残る作業
-
-#253 の v4・永続受付・絶対期限・正常確定／終端の共有インターフェースを確認後、隔離 DB の再開 open と復旧照合、ロック下の再確認、新セグメントと世代発行、親子の参照と reader、アプリケーションサービス／Tauri IPC／履歴 UI を接続する。プロセス停止と再起動を使う合同 Native 試験で、最終確定・公開間、未確定精算、準備、記憶、比較引渡し、競合時の原本保全を検証する。既存の通常観察・管理下評価・権限の Native 回帰、再開手順、独立レビュー、CI はその段階で実施する。
-
-先行差分の自己確認では、純粋判定にファイル・DB・ネットワークの副作用がなく、UI に Tauri 呼出し・データの生ログ表示・接続資格情報の項目がないことを確認した。再開時の本番ロック、実行直前の再検証、DB での Unknown・予約・元記憶の保持、v4 の情報境界は合同検証対象。依存追加・ライセンス変更は0件。実利用データ・実LLM・707e・有料API・#243 の評価実行は0件。独立レビュー前のローカル作業として、専用 worktree とコミットを保全する。
+自己確認では、再開が通常観察の保存先へフォールバックしないこと、DB と rollback journal の照合、元ファイルの非上書き、Unknown を0扱いしないこと、公開結果と UI 返却値に資格情報・生ログ・非公開記憶を追加しないことを確認した。実利用 DB・実LLM・707e・有料API・#243 は0件。実機 WebView での手動操作、全 workspace・管理下評価の全回帰、SQLite の hot journal を含む全強制終了地点と壊れた途中ファイルからの再発行、独立セキュリティレビューと CI は未確認。破損や照合できないファイルでは原本を残して停止する。push・PR・マージは独立レビュー後の工程。
