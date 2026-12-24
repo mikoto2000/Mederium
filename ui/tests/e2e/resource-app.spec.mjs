@@ -133,7 +133,7 @@ test("preparation opens the exact editor and returns after a successful save", a
   await editor.getByLabel("接続名").fill("隔離テスト");
   await editor.getByRole("button", { name: "接続先を保存" }).click();
   await expect(
-    guide.getByRole("button", { name: "モデルを登録" }),
+    guide.getByRole("button", { name: "送信先を承認" }),
   ).toBeVisible();
   await expect(editor).toHaveCount(0);
   expect(
@@ -160,7 +160,7 @@ test("preparation retries only the snapshot when a save succeeded", async ({
   await expect(editor.getByLabel("接続名")).toHaveValue("隔離テスト");
   await editor.getByRole("button", { name: "状態を読み込み直す" }).click();
   await expect(
-    guide.getByRole("button", { name: "モデルを登録" }),
+    guide.getByRole("button", { name: "送信先を承認" }),
   ).toBeVisible();
   expect(
     await page.evaluate(() =>
