@@ -685,3 +685,189 @@ fn selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock() {
     }
     std::fs::remove_dir_all(scratch).unwrap();
 }
+
+#[cfg(not(feature = "diagnostic-dev"))]
+#[test]
+fn comparison_ipc_rejects_stale_contract_and_route_and_stops_at_handoff() {
+    use crate::local_evaluation::selected::{
+        multi::tests::{selection, ComparisonProbe, HandoffPhase},
+        tests::{fixture, Wire},
+    };
+    use serde_json::{json, Value};
+    for scenario in ["model", "route", "stop"] {
+        let scratch = std::env::temp_dir().join(format!("sel-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&scratch).unwrap();
+        let (source, selected) = tauri::async_runtime::block_on(fixture());
+        let driver = tauri::async_runtime::block_on(ResourceDriver::new(
+            source.clone(),
+            SystemClock::default(),
+            SystemRandom,
+        ))
+        .unwrap();
+        let wire = Arc::new(Wire::default());
+        let mut evaluation = LocalEvaluation::with_selected_fixture(&scratch, wire.clone());
+        let probe = Arc::new(ComparisonProbe::at(HandoffPhase::Verified));
+        evaluation.observe_comparison(probe.clone());
+        {
+            let app = with_commands(tauri::test::mock_builder())
+                .manage(Some(evaluation))
+                .manage(ApplicationService {
+                    driver,
+                    native_inference_ready: true,
+                    credential_storage_ready: true,
+                    browser_storage_disabled: Arc::new(AtomicBool::new(true)),
+                })
+                .build(tauri::generate_context!())
+                .unwrap();
+            let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+                .build()
+                .unwrap();
+            let invoke = |command: &str, args: Value| {
+                tauri::test::get_ipc_response(
+                    &window,
+                    tauri::webview::InvokeRequest {
+                        cmd: command.into(),
+                        callback: tauri::ipc::CallbackFn(0),
+                        error: tauri::ipc::CallbackFn(1),
+                        url: "http://tauri.localhost".parse().unwrap(),
+                        body: tauri::ipc::InvokeBody::Json(args),
+                        headers: Default::default(),
+                        invoke_key: tauri::test::INVOKE_KEY.into(),
+                    },
+                )
+            };
+            let mut draft = serde_json::to_value(selection(&selected.profile_id)).unwrap();
+            draft["maxTurns"] = json!(1);
+            let preview: Value = invoke("preview_comparison_evaluation", draft.clone())
+                .unwrap()
+                .deserialize()
+                .unwrap();
+            assert!(preview["problem"].is_null(), "{preview}");
+            let model = &preview["plan"]["model"];
+            assert_eq!(
+                &preview["plan"]["definition"]["differences"],
+                &json!(["place"])
+            );
+            assert_eq!(
+                &preview["plan"]["reasoning"],
+                &json!({"decision":"default","utterance":"default","summary":"default"})
+            );
+            assert_eq!(
+                &preview["plan"]["measurementMethod"],
+                &json!("LocalApproximation")
+            );
+            assert_eq!(
+                (
+                    &model["contextLimit"],
+                    &model["maxOutput"],
+                    &model["generationTimeoutSeconds"]
+                ),
+                (&json!(4096), &json!(512), &json!(500))
+            );
+            let request = json!({"selection":draft,"confirmation":preview["confirmation"],"confirmedUnmetered":true});
+            let source_count = || {
+                tauri::async_runtime::block_on(async {
+                    sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_executions")
+                        .fetch_one(&source.resources().pool)
+                        .await
+                        .unwrap()
+                })
+            };
+            let original_reservations = source_count();
+            match scenario {
+                "model" => tauri::async_runtime::block_on(async {
+                    let raw: String = sqlx::query_scalar(
+                        "SELECT data FROM resource_token_model_versions WHERE profile_id=? ORDER BY revision DESC LIMIT 1")
+                        .bind(&selected.profile_id).fetch_one(&source.resources().pool).await.unwrap();
+                    let mut setting: crate::resource_model::TokenModelSetting =
+                        serde_json::from_str(&raw).unwrap();
+                    setting.model_name.push_str(" revision");
+                    source
+                        .save_token_model(&uuid::Uuid::new_v4().to_string(), setting)
+                        .await
+                        .unwrap();
+                }),
+                "route" => tauri::async_runtime::block_on(async {
+                    let mut tx = source.resources().pool.begin().await.unwrap();
+                    for statement in [
+                        "DELETE FROM route_approval_receipts WHERE connection_id=?",
+                        "DELETE FROM connection_route_approvals WHERE connection_id=?",
+                    ] {
+                        sqlx::query(statement)
+                            .bind(model["connectionId"].as_str().unwrap())
+                            .execute(&mut *tx)
+                            .await
+                            .unwrap();
+                    }
+                    tx.commit().await.unwrap();
+                }),
+                _ => (),
+            }
+            if scenario != "stop" {
+                let refreshed: Value = invoke("preview_comparison_evaluation", draft)
+                    .unwrap()
+                    .deserialize()
+                    .unwrap();
+                assert_ne!(refreshed["confirmation"], preview["confirmation"]);
+                if scenario == "route" {
+                    assert_eq!(refreshed["problem"], "ApproveRoute");
+                }
+                assert_eq!(
+                    invoke("start_comparison_evaluation", request).unwrap_err(),
+                    json!("EvaluationConfirmationChanged")
+                );
+                assert_eq!(wire.seen.lock().unwrap().len(), 0);
+                assert_eq!(source_count(), original_reservations);
+                assert!(!scratch.join("local-evaluation").exists());
+            } else {
+                let started: Value = invoke("start_comparison_evaluation", request)
+                    .unwrap()
+                    .deserialize()
+                    .unwrap();
+                tauri::async_runtime::block_on(async {
+                    tokio::time::timeout(
+                        std::time::Duration::from_secs(12),
+                        probe.arrived.notified(),
+                    )
+                    .await
+                    .unwrap();
+                });
+                let stopping: Value = invoke("stop_comparison_evaluation", json!({}))
+                    .unwrap()
+                    .deserialize()
+                    .unwrap();
+                assert_eq!(stopping["state"], "stopping");
+                probe.resume.notify_one();
+                let done: Value = (0..500)
+                    .find_map(|_| {
+                        let state: Value = invoke("comparison_evaluation_status", json!({}))
+                            .unwrap()
+                            .deserialize()
+                            .unwrap();
+                        if state["state"] == "stopped" {
+                            Some(state)
+                        } else {
+                            std::thread::sleep(std::time::Duration::from_millis(20));
+                            None
+                        }
+                    })
+                    .expect("Stop did not persist a terminal state");
+                assert_eq!(done["trials"][0]["normalTurns"], 1);
+                assert_eq!(wire.seen.lock().unwrap().len(), 10);
+                assert!(
+                    !std::path::Path::new(started["directory"].as_str().unwrap())
+                        .join("trial-2-intent.json")
+                        .exists()
+                );
+                for later in done["trials"].as_array().unwrap().iter().skip(1) {
+                    assert_eq!(later["state"], "unstarted");
+                    assert!(!scratch
+                        .join("local-evaluation")
+                        .join(later["trialId"].as_str().unwrap())
+                        .exists());
+                }
+            }
+        }
+        std::fs::remove_dir_all(&scratch).unwrap();
+    }
+}
