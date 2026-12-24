@@ -256,13 +256,17 @@ impl Generation2Store {
             return Err(Error::InvalidInput);
         }
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
-        let same_place: bool =
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM places WHERE world_id=? AND id=?)")
-                .bind(world_id)
-                .bind(place_id)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(storage)?;
+        let same_place: bool = sqlx::query_scalar(
+            "SELECT EXISTS(
+                     SELECT 1 FROM worlds w JOIN places p ON p.world_id=w.id
+                     WHERE w.singleton=1 AND w.id=? AND p.id=?
+                 )",
+        )
+        .bind(world_id)
+        .bind(place_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
         if !same_place {
             return Err(Error::Conflict);
         }
