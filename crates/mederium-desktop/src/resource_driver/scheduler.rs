@@ -57,7 +57,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         )
         .await;
     }
-    pub(super) async fn run_background_using<B: ResourceCycleBackend>(
+    pub(crate) async fn run_background_using<B: ResourceCycleBackend>(
         &self,
         backend: &B,
         enabled: impl Fn() -> bool + Send + Sync,

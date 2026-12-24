@@ -1,5 +1,5 @@
 //! Observer projections are an allowlist. Private resource state is never serialized.
-mod administration;
+pub(crate) mod administration;
 mod management;
 pub use administration::{PlayerAccountingExecution, PlayerCredentialState, PlayerMemoryNotice};
 pub use management::{PlayerChange, PlayerTarget};

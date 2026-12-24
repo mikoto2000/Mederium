@@ -122,6 +122,8 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
             native_inference_ready: true,
             credential_storage_ready: true,
             browser_storage_disabled: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            #[cfg(not(feature = "diagnostic-dev"))]
+            observation_open: Default::default(),
         })
         .build(tauri::generate_context!())
         .unwrap();
@@ -275,6 +277,8 @@ fn actual_registry_keeps_browser_gate_and_sanitizes_json_and_binary_input_errors
             native_inference_ready: true,
             credential_storage_ready: true,
             browser_storage_disabled: browser.clone(),
+            #[cfg(not(feature = "diagnostic-dev"))]
+            observation_open: Default::default(),
         })
         .build(tauri::generate_context!())
         .unwrap();
@@ -581,6 +585,8 @@ fn selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock() {
                 native_inference_ready: true,
                 credential_storage_ready: true,
                 browser_storage_disabled: Arc::new(AtomicBool::new(true)),
+                #[cfg(not(feature = "diagnostic-dev"))]
+                observation_open: Default::default(),
             })
             .build(tauri::generate_context!())
             .unwrap();
@@ -749,6 +755,8 @@ fn comparison_ipc_rejects_stale_contract_and_route_and_stops_at_handoff() {
                     native_inference_ready: true,
                     credential_storage_ready: true,
                     browser_storage_disabled: Arc::new(AtomicBool::new(true)),
+                    #[cfg(not(feature = "diagnostic-dev"))]
+                    observation_open: Default::default(),
                 })
                 .build(tauri::generate_context!())
                 .unwrap();

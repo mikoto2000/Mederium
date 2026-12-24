@@ -239,3 +239,7 @@ R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対�
 ## R44 / AC128〜131 / [IMP-099](../product/IMPROVEMENT_BACKLOG.md#imp-099)
 
 [#216](https://github.com/mikoto2000/Mederium/issues/216) の受入条件ごとの試験、隔離と再生成の関係、設定変更・精算・停止の境界は[設計](../design/NORMAL_TURN_GENERATION_RETRY.md)に従う。進捗と未確認項目は[検証記録](../verification/normal-turn-generation-retry/RUN_RESULTS.md)で追跡する。
+
+## タスクトレイ常駐（R45 / AC132〜136 / IMP-096）
+
+[R45](../product/REQUIREMENTS.md#r45) と [AC132〜136](ACCEPTANCE_CRITERIA.md#ac132-136) の検証入口は [Windows 隔離 Fake の証拠計画](../design/WINDOWS_OBSERVATION_TRAY.md#windows-隔離-fake-の証拠計画)。AC132 は実機操作・時刻 Fake、AC133 は Native 投影と UI 照合、AC134 は競合・失敗注入と隔離DBの再起動、AC135 は R43 回帰・OS通知・情報境界、AC136 は既存回帰・ビルド・依存・文書で確認する。実行結果と未確認事項は [検証記録](../verification/observation-tray/RUN_RESULTS.md)、採否と対応状況は [IMP-096](../product/IMPROVEMENT_BACKLOG.md#imp-096) を参照。

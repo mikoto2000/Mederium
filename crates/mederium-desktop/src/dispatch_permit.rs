@@ -84,6 +84,14 @@ impl PermitSignal {
             waker.wake();
         }
     }
+    #[cfg(any(
+        test,
+        all(windows, feature = "app-shell", not(feature = "diagnostic-dev"))
+    ))]
+    pub(crate) fn generation(&self) -> u64 {
+        self.epoch.load(Ordering::Acquire)
+    }
+
     pub(crate) fn permit(self: &Arc<Self>) -> SignalPermit {
         SignalPermit {
             source: self.clone(),

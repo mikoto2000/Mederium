@@ -2248,6 +2248,16 @@ pub(crate) mod tests {
         Arc<PermitSignal>,
         crate::resource_ledger::ResourceClockSession,
     ) {
+        assessed_fixture_with_interface(store, None).await
+    }
+    pub(crate) async fn assessed_fixture_with_interface(
+        store: Generation2Store,
+        interface: Option<u32>,
+    ) -> (
+        Generation2Store,
+        Arc<PermitSignal>,
+        crate::resource_ledger::ResourceClockSession,
+    ) {
         use crate::{catalog::PlaceDto, resource_ledger::*};
         use mederium_domain::{
             budget::ClockReading,
@@ -2262,7 +2272,7 @@ pub(crate) mod tests {
             "https://api.openai.com/v1",
             &["8.8.8.8:443".parse().unwrap()],
             "offline-network",
-            None,
+            interface,
         )
         .unwrap();
         let service = RouteConsentService::new();
