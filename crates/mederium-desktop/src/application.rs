@@ -1,5 +1,8 @@
 use crate::local_evaluation::{
-    selected::{Preview as SelectedPreview, SelectedRun, Selection},
+    selected::{
+        multi::{ComparisonRun, ComparisonSelection},
+        Preview as SelectedPreview, SelectedRun, Selection,
+    },
     EvaluationView, LocalEvaluation,
 };
 use crate::{
@@ -1041,6 +1044,70 @@ fn stop_selected_evaluation<R: tauri::Runtime>(
     Ok(local_evaluation_request(&window, &request, evaluation.inner())?.stop_selected())
 }
 
+args!(StartComparisonEvaluation {
+    selection: ComparisonSelection,
+    confirmation: String,
+    confirmed_unmetered: bool
+});
+
+#[tauri::command]
+async fn preview_comparison_evaluation<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+    evaluation: State<'_, Option<LocalEvaluation>>,
+    state: State<'_, ApplicationService>,
+) -> Result<SelectedPreview, String> {
+    let service = selected_evaluation(&window, evaluation.inner())?;
+    service
+        .preview_comparison(state.driver.store(), arguments(&request)?)
+        .await
+        .map_err(safe)
+}
+
+#[tauri::command]
+async fn start_comparison_evaluation<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+    evaluation: State<'_, Option<LocalEvaluation>>,
+    state: State<'_, ApplicationService>,
+) -> Result<ComparisonRun, String> {
+    let service = selected_evaluation(&window, evaluation.inner())?;
+    let command: StartComparisonEvaluation = arguments(&request)?;
+    if !state.inference_enabled() {
+        return Err(safe(Error::SendingDisabled));
+    }
+    service
+        .start_comparison(
+            state.driver.store().clone(),
+            command.selection,
+            &command.confirmation,
+            command.confirmed_unmetered,
+        )
+        .await
+        .map_err(str::to_owned)
+}
+
+#[tauri::command]
+fn comparison_evaluation_status<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+    evaluation: State<'_, Option<LocalEvaluation>>,
+) -> Result<Option<ComparisonRun>, String> {
+    local_evaluation_request(&window, &request, evaluation.inner())
+        .map_err(str::to_owned)?
+        .comparison_status()
+        .map_err(safe)
+}
+
+#[tauri::command]
+fn stop_comparison_evaluation<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+    evaluation: State<'_, Option<LocalEvaluation>>,
+) -> Result<Option<ComparisonRun>, &'static str> {
+    Ok(local_evaluation_request(&window, &request, evaluation.inner())?.stop_comparison())
+}
+
 fn navigation_guard() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::<tauri::Wry>::new("navigation-guard")
         .on_navigation(|_, url| {
@@ -1186,17 +1253,15 @@ pub fn run() {
                         let evaluation = evaluation.clone();
                         tauri::async_runtime::spawn(async move {
                             let _ = driver.control(ResourceControl::Stop, false).await;
-                            let _ = tokio::time::timeout(
-                                std::time::Duration::from_secs(5),
-                                async {
+                            let _ =
+                                tokio::time::timeout(std::time::Duration::from_secs(5), async {
                                     tokio::join!(driver.wait_idle(), async {
                                         if let Some(evaluation) = evaluation {
                                             evaluation.wait_selected_idle().await;
                                         }
                                     });
-                                },
-                            )
-                            .await;
+                                })
+                                .await;
                             handle.exit(0);
                         });
                     }
@@ -1240,6 +1305,10 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         start_selected_evaluation,
         selected_evaluation_status,
         stop_selected_evaluation,
+        preview_comparison_evaluation,
+        start_comparison_evaluation,
+        comparison_evaluation_status,
+        stop_comparison_evaluation,
         sample_definitions,
         load_samples,
         apply_change,

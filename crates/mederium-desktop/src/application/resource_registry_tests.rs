@@ -624,6 +624,64 @@ fn selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock() {
         assert_eq!(result["trialId"], started["trialId"]);
         assert_eq!(result["kind"], "selectedFreshEvaluation");
         assert_eq!(wire.seen.lock().unwrap().len(), 4);
+
+        let profile = selection["profileId"].as_str().unwrap();
+        let mut comparison = serde_json::to_value(
+            crate::local_evaluation::selected::multi::tests::selection(profile),
+        )
+        .unwrap();
+        comparison["repetitions"] = json!(1);
+        comparison["maxTurns"] = json!(1);
+        let mut extra = comparison.clone();
+        extra["storagePath"] = json!("refuse");
+        assert_eq!(
+            invoke("preview_comparison_evaluation", extra, local).unwrap_err(),
+            json!("InvalidInput")
+        );
+        let preview: Value = invoke("preview_comparison_evaluation", comparison.clone(), local)
+            .unwrap()
+            .deserialize()
+            .unwrap();
+        assert!(preview["problem"].is_null(), "{preview}");
+        let request = |approved| {
+            json!({
+                "selection": comparison, "confirmation": preview["confirmation"], "confirmedUnmetered": approved,
+            })
+        };
+        assert_eq!(
+            invoke("start_comparison_evaluation", request(false), local).unwrap_err(),
+            json!("EvaluationCostConfirmationRequired")
+        );
+        assert!(invoke(
+            "start_comparison_evaluation",
+            request(true),
+            "https://remote.invalid"
+        )
+        .is_err());
+        assert_eq!(wire.seen.lock().unwrap().len(), 4);
+        let start: Value = invoke("start_comparison_evaluation", request(true), local)
+            .unwrap()
+            .deserialize()
+            .unwrap();
+        assert_eq!(start["state"], "running");
+        let settled = (0..800)
+            .find_map(|_| {
+                let status: Value = invoke("comparison_evaluation_status", json!({}), local)
+                    .unwrap()
+                    .deserialize()
+                    .unwrap();
+                if matches!(status["state"].as_str(), Some("running" | "stopping")) {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    None
+                } else {
+                    Some(status)
+                }
+            })
+            .expect("comparison did not stop");
+        assert_eq!(settled["state"], "completed", "{settled}");
+        assert_eq!(settled["trials"][0]["normalTurns"], 1);
+        assert_eq!(settled["trials"][1]["normalTurns"], 1);
+        assert_eq!(wire.seen.lock().unwrap().len(), 24);
     }
     std::fs::remove_dir_all(scratch).unwrap();
 }

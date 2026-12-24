@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ComparisonEvaluationControls } from "./ComparisonEvaluationControls.js";
 import type {
   Catalog,
   ResourceApplicationService,
@@ -51,6 +52,7 @@ export function SelectedEvaluationPanel({
   catalog: Catalog;
 }) {
   const [open, setOpen] = useState(false);
+  const [comparison, setComparison] = useState(false);
   return (
     <section className="settings-card">
       <h3>
@@ -63,7 +65,27 @@ export function SelectedEvaluationPanel({
           設定済みの箱庭で評価
         </button>
       </h3>
-      {open && <Controls service={service} catalog={catalog} />}
+      {open && (
+        <div id="selected-evaluation-content">
+          <label>
+            評価方法
+            <select
+              value={comparison ? "comparison" : "single"}
+              onChange={(event) =>
+                setComparison(event.target.value === "comparison")
+              }
+            >
+              <option value="single">単一住人の評価</option>
+              <option value="comparison">2条件の比較評価</option>
+            </select>
+          </label>
+          {comparison ? (
+            <ComparisonEvaluationControls service={service} catalog={catalog} />
+          ) : (
+            <Controls service={service} catalog={catalog} />
+          )}
+        </div>
+      )}
     </section>
   );
 }
@@ -178,7 +200,7 @@ function Controls({
   }
 
   return (
-    <div id="selected-evaluation-content">
+    <div>
       {error && <p role="alert">{error}</p>}
       {!active && world && place && (
         <fieldset disabled={pending || !loaded}>

@@ -510,7 +510,79 @@ export type SelectedEvaluationRun = {
   directory: string;
 };
 
+export type EvaluationDefinition = { name: string; markdown: string };
+export type ComparisonEvaluationSelection = {
+  formatVersion: 1;
+  conditions: [
+    { world: EvaluationDefinition; place: EvaluationDefinition },
+    { world: EvaluationDefinition; place: EvaluationDefinition },
+  ];
+  differences: ("world" | "place")[];
+  residents: [
+    { residentKey: string; soul: EvaluationDefinition },
+    { residentKey: string; soul: EvaluationDefinition },
+    { residentKey: string; soul: EvaluationDefinition },
+  ];
+  profileId: string;
+  repetitions: number;
+  maxTurns: number;
+  turnIntervalSeconds: number;
+};
+
+type ComparisonLimits = {
+  requests: number;
+  tokens: number;
+  deadlineSeconds: number;
+};
+export type ComparisonEvaluationPreview = Omit<
+  SelectedEvaluationPreview,
+  "plan"
+> & {
+  plan: {
+    definitionId: string;
+    definition: ComparisonEvaluationSelection;
+    model: SelectedEvaluationPreview["plan"]["model"] & {
+      revision: number;
+      connectionRevision: number;
+      contractRevision: number;
+    };
+    measurementMethod: string | null;
+    order: { condition: "A" | "B"; repetition: number }[];
+    costCeiling: 0 | null;
+    perTrial: ComparisonLimits & {
+      preparationRequests: number;
+      turnRequests: number;
+      memoryRequests: number;
+    };
+    total: ComparisonLimits & { trials: number };
+  };
+};
+export type ComparisonEvaluationRun = {
+  comparisonId: string;
+  state: SelectedEvaluationRun["state"] | "unconfirmed";
+  directory: string;
+  resultPath: string | null;
+  trials: {
+    trialId: string;
+    condition: "A" | "B";
+    repetition: number;
+    state: SelectedEvaluationRun["state"] | "unstarted" | "unconfirmed";
+    normalTurns: number;
+    maxTurns: number;
+  }[];
+};
+
 export interface ResourceApplicationService {
+  previewComparisonEvaluation(
+    selection: ComparisonEvaluationSelection,
+  ): Promise<ComparisonEvaluationPreview>;
+  startComparisonEvaluation(
+    selection: ComparisonEvaluationSelection,
+    confirmation: string,
+    confirmedUnmetered: boolean,
+  ): Promise<ComparisonEvaluationRun>;
+  comparisonEvaluationStatus(): Promise<ComparisonEvaluationRun | null>;
+  stopComparisonEvaluation(): Promise<ComparisonEvaluationRun | null>;
   previewSelectedEvaluation(
     selection: SelectedEvaluationSelection,
   ): Promise<SelectedEvaluationPreview>;

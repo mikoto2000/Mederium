@@ -512,6 +512,7 @@
         };
       }
       let selectedRun = null;
+      let comparisonRun = null;
       if (scene === "selected-evaluation")
         window.selectedEvaluationCalls = calls;
       const nativeCall = async (command, args) => {
@@ -566,6 +567,78 @@
               resultPath: "C:/selected-fixture/selected-result.json",
             };
             return selectedRun;
+          }
+          if (command === "comparison_evaluation_status") return comparisonRun;
+          if (command === "preview_comparison_evaluation") {
+            const order = Array.from({ length: args.repetitions }, (_, index) =>
+              ["A", "B"].map((condition) => ({
+                condition,
+                repetition: index + 1,
+              })),
+            ).flat();
+            return {
+              plan: {
+                definition: args,
+                definitionId: "fixture-definition",
+                model: {
+                  name: selectedProfile.modelId,
+                  destination: catalog.connections[0].url,
+                  revision: 1,
+                  connectionRevision: 2,
+                  contractRevision: 3,
+                  adapter: "OpenAIChatCompletions",
+                },
+                perTrial: {
+                  preparationRequests: 6,
+                  turnRequests: 14,
+                  memoryRequests: 128,
+                  requests: 148,
+                  tokens: 606208,
+                  deadlineSeconds: 44522,
+                },
+                total: {
+                  trials: 4,
+                  requests: 592,
+                  tokens: 2424832,
+                  deadlineSeconds: 178088,
+                },
+                order,
+                costCeiling: 0,
+              },
+              confirmation: "fixture-comparison",
+              problem: null,
+              storageRoot: "C:/selected-fixture",
+              dataScope: ["合成条件のWORLD・PLACE・SOUL"],
+            };
+          }
+          if (command === "start_comparison_evaluation") {
+            if (
+              args.confirmation !== "fixture-comparison" ||
+              !args.confirmedUnmetered
+            )
+              throw "InvalidInput";
+            comparisonRun = {
+              comparisonId: "comparison-fixture",
+              state: "running",
+              directory: "C:/selected-fixture/comparison",
+              resultPath: null,
+              trials: ["A1", "B1", "A2", "B2"].map((trialId, index) => ({
+                trialId,
+                condition: trialId[0],
+                repetition: Number(trialId[1]),
+                state: index === 0 ? "running" : "unstarted",
+                normalTurns: 0,
+                maxTurns: 2,
+              })),
+            };
+            return structuredClone(comparisonRun);
+          }
+          if (command === "stop_comparison_evaluation") {
+            comparisonRun.state = "stopped";
+            comparisonRun.trials[0].state = "stopped";
+            comparisonRun.resultPath =
+              comparisonRun.directory + "/comparison-result.json";
+            return structuredClone(comparisonRun);
           }
           throw new Error("Unexpected selected evaluation command");
         }

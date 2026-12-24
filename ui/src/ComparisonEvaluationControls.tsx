@@ -1,0 +1,460 @@
+import { useEffect, useState } from "react";
+import type {
+  Catalog,
+  ComparisonEvaluationPreview,
+  ComparisonEvaluationRun,
+  ComparisonEvaluationSelection,
+  EvaluationDefinition,
+  ResourceApplicationService,
+} from "./resourceApplication.js";
+
+const scopes = ["world", "place"] as const;
+const conditions = ["A", "B"] as const;
+const fields = { world: "WORLD", place: "PLACE" };
+const status = {
+  unstarted: "未開始",
+  unconfirmed: "終了を確認できません",
+  running: "評価中",
+  stopping: "停止処理中",
+  completed: "完了",
+  stopped: "手動停止",
+  interrupted: "中断",
+  budget: "上限で停止",
+  missing: "欠測",
+  anomaly: "異常で停止",
+  storageFailed: "保存を確認できません",
+};
+const problems: Record<string, string> = {
+  InvalidInput: "定義、宣言した差分、反復数とターン数を確認してください。",
+  EvaluationConfirmationChanged:
+    "設定が変更されました。条件を確認し直してください。",
+  EvaluationPriceEvidenceRequired:
+    "この接続には確認可能な費用上限がありません。",
+  EvaluationLocalCountingRequired:
+    "ローカルで入力長を測定するモデルを選んでください。",
+  EvaluationWorldBudgetRequired:
+    "世界トークン予算に計上するモデルを選んでください。",
+  EvaluationComparisonUnresolved:
+    "先行する比較の終了を確認できないため、開始できません。",
+  EvaluationAlreadyRunning: "ほかの評価を実行中です。",
+  EvaluationUnavailable: "現在は評価を開始できません。",
+  ApproveRoute: "接続設定で送信経路を確認してください。",
+  RegisterCredential: "接続設定で認証を準備してください。",
+  CheckResponse: "接続設定で応答確認を済ませてください。",
+  EnableSending: "設定で通常の送信を有効にしてください。",
+};
+
+function blank(): EvaluationDefinition {
+  return { name: "", markdown: "" };
+}
+
+function initialDraft(): ComparisonEvaluationSelection {
+  return {
+    formatVersion: 1,
+    conditions: [
+      { world: blank(), place: blank() },
+      { world: blank(), place: blank() },
+    ],
+    residents: [
+      { residentKey: "resident-1", soul: blank() },
+      { residentKey: "resident-2", soul: blank() },
+      { residentKey: "resident-3", soul: blank() },
+    ],
+    differences: ["place"],
+    profileId: "",
+    repetitions: 1,
+    maxTurns: 2,
+    turnIntervalSeconds: 1,
+  };
+}
+
+function DefinitionEditor({
+  title,
+  value,
+  change,
+}: {
+  title: string;
+  value: EvaluationDefinition;
+  change(value: EvaluationDefinition): void;
+}) {
+  return (
+    <fieldset>
+      <legend>{title}</legend>
+      <label>
+        {title} の名前
+        <input
+          maxLength={100}
+          value={value.name}
+          onChange={(e) => change({ ...value, name: e.target.value })}
+        />
+      </label>
+      <label>
+        {title} の本文
+        <textarea
+          value={value.markdown}
+          maxLength={16384}
+          onChange={(e) => change({ ...value, markdown: e.target.value })}
+        />
+      </label>
+    </fieldset>
+  );
+}
+
+export function ComparisonEvaluationControls({
+  service,
+  catalog,
+}: {
+  service: ResourceApplicationService;
+  catalog: Catalog;
+}) {
+  const [draft, setDraft] = useState(initialDraft);
+  const [preview, setPreview] = useState<ComparisonEvaluationPreview | null>(
+    null,
+  );
+  const [run, setRun] = useState<ComparisonEvaluationRun | null>(null);
+  const [approved, setApproved] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState("");
+  const active = run?.state === "running" || run?.state === "stopping";
+  const blocked = run?.state === "unconfirmed";
+
+  useEffect(() => {
+    if (loaded && !active) return;
+    let disposed = false;
+    let timer: number | undefined;
+    async function refresh() {
+      try {
+        const current = await service.comparisonEvaluationStatus();
+        if (disposed) return;
+        setRun(current);
+        setLoaded(true);
+        if (current?.state === "running" || current?.state === "stopping") {
+          timer = window.setTimeout(() => void refresh(), 300);
+        }
+      } catch {
+        if (!disposed) setError("比較評価の状態を読み込めませんでした。");
+      }
+    }
+    void refresh();
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
+  }, [active, loaded, service]);
+
+  function clearConfirmation() {
+    setPreview(null);
+    setApproved(false);
+  }
+  function edit(value: ComparisonEvaluationSelection) {
+    setDraft(value);
+    clearConfirmation();
+    setError("");
+  }
+  function copyCatalog() {
+    if (!catalog.world || !catalog.place || catalog.agents.length !== 3) return;
+    const copy = ({ name, markdown }: EvaluationDefinition) => ({
+      name,
+      markdown,
+    });
+    const condition = {
+      world: copy(catalog.world),
+      place: copy(catalog.place),
+    };
+    const [first, second, third] = catalog.agents;
+    edit({
+      ...draft,
+      conditions: [condition, condition],
+      residents: [
+        { ...draft.residents[0], soul: copy(first) },
+        { ...draft.residents[1], soul: copy(second) },
+        { ...draft.residents[2], soul: copy(third) },
+      ],
+    });
+  }
+  async function action(kind: "preview" | "start" | "stop") {
+    if (pending) return;
+    setPending(true);
+    setError("");
+    try {
+      if (kind === "preview") {
+        clearConfirmation();
+        setPreview(await service.previewComparisonEvaluation(draft));
+      } else if (kind === "start" && preview && approved) {
+        setRun(
+          await service.startComparisonEvaluation(
+            draft,
+            preview.confirmation,
+            approved,
+          ),
+        );
+        clearConfirmation();
+      } else if (kind === "stop") {
+        setRun(await service.stopComparisonEvaluation());
+      }
+    } catch (failure) {
+      if (failure === "EvaluationConfirmationChanged") clearConfirmation();
+      setError(problems[String(failure)] ?? "比較評価を操作できませんでした。");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div>
+      {error && <p role="alert">{error}</p>}
+      {!active && !blocked && (
+        <fieldset disabled={pending || !loaded}>
+          <legend>比較評価の定義</legend>
+          {catalog.world && catalog.place && catalog.agents.length === 3 && (
+            <button type="button" onClick={copyCatalog}>
+              現在の定義を転記
+            </button>
+          )}
+          {conditions.map((condition, index) => (
+            <details key={condition}>
+              <summary>条件 {condition} の世界と場</summary>
+              {scopes.map((field) => (
+                <DefinitionEditor
+                  key={field}
+                  title={condition + " " + fields[field]}
+                  value={draft.conditions[index][field]}
+                  change={(value) => {
+                    const next = [
+                      ...draft.conditions,
+                    ] as ComparisonEvaluationSelection["conditions"];
+                    next[index] = { ...next[index], [field]: value };
+                    edit({ ...draft, conditions: next });
+                  }}
+                />
+              ))}
+            </details>
+          ))}
+          <fieldset>
+            <legend>条件間で変える定義</legend>
+            {scopes.map((field) => (
+              <label key={field}>
+                <input
+                  type="checkbox"
+                  checked={draft.differences.includes(field)}
+                  onChange={(event) => {
+                    const differences = event.target.checked
+                      ? [...draft.differences, field]
+                      : draft.differences.filter((entry) => entry !== field);
+                    edit({ ...draft, differences });
+                  }}
+                />
+                {fields[field]}
+              </label>
+            ))}
+          </fieldset>
+          <details>
+            <summary>共通の3住人</summary>
+            {draft.residents.map((resident, index) => (
+              <DefinitionEditor
+                key={resident.residentKey}
+                title={"住人 " + (index + 1) + " SOUL"}
+                value={resident.soul}
+                change={(soul) => {
+                  const residents = [
+                    ...draft.residents,
+                  ] as ComparisonEvaluationSelection["residents"];
+                  residents[index] = { ...resident, soul };
+                  edit({ ...draft, residents });
+                }}
+              />
+            ))}
+          </details>
+          <label>
+            比較で使う共通モデル
+            <select
+              value={draft.profileId}
+              onChange={(event) =>
+                edit({ ...draft, profileId: event.target.value })
+              }
+            >
+              <option value="">モデルを選ぶ</option>
+              {catalog.profiles.map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {profile.modelId}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            条件ごとの反復
+            <select
+              value={draft.repetitions}
+              onChange={(event) =>
+                edit({ ...draft, repetitions: Number(event.target.value) })
+              }
+            >
+              <option value={1}>1回</option>
+              <option value={2}>2回</option>
+            </select>
+          </label>
+          <label>
+            各試行の正常ターン数
+            <input
+              type="number"
+              min={1}
+              max={100}
+              value={draft.maxTurns}
+              onChange={(event) =>
+                edit({ ...draft, maxTurns: Number(event.target.value) })
+              }
+            />
+          </label>
+          <label>
+            ターン間隔（秒）
+            <input
+              type="number"
+              min={1}
+              max={86400}
+              value={draft.turnIntervalSeconds}
+              onChange={(event) =>
+                edit({
+                  ...draft,
+                  turnIntervalSeconds: Number(event.target.value),
+                })
+              }
+            />
+          </label>
+          <button
+            type="button"
+            disabled={!draft.profileId}
+            onClick={() => void action("preview")}
+          >
+            比較条件を確認
+          </button>
+        </fieldset>
+      )}
+      {preview && !active && (
+        <section aria-label="比較の開始確認">
+          <dl>
+            <dt>実行順と正常ターン数</dt>
+            <dd>
+              {preview.plan.order
+                .map(({ condition, repetition }) => condition + repetition)
+                .join(" → ")}{" "}
+              · 各{preview.plan.definition.maxTurns}ターン
+            </dd>
+            <dt>共通モデルと送信先</dt>
+            <dd>
+              {preview.plan.model.name} · {preview.plan.model.adapter} ·{" "}
+              <code>{preview.plan.model.destination}</code>
+            </dd>
+            <dt>確認した版</dt>
+            <dd>
+              モデル {preview.plan.model.revision} · 接続{" "}
+              {preview.plan.model.connectionRevision} · 契約{" "}
+              {preview.plan.model.contractRevision} · 定義{" "}
+              <code>{preview.plan.definitionId}</code>
+            </dd>
+            <dt>送信内容</dt>
+            <dd>{preview.dataScope.join("、")}</dd>
+            <dt>試行の上限</dt>
+            <dd>
+              準備 {preview.plan.perTrial.preparationRequests} · ターン{" "}
+              {preview.plan.perTrial.turnRequests} · 記憶{" "}
+              {preview.plan.perTrial.memoryRequests} 要求。
+              {preview.plan.perTrial.tokens} tokens ·{" "}
+              {preview.plan.perTrial.deadlineSeconds}秒
+            </dd>
+            <dt>比較全体の上限</dt>
+            <dd>
+              {preview.plan.total.requests} 要求 · {preview.plan.total.tokens}{" "}
+              tokens · {preview.plan.total.deadlineSeconds}秒
+            </dd>
+            <dt>成果物</dt>
+            <dd>
+              実効定義と、発話・行動・参加・退出・沈黙の公開イベントを保存。{" "}
+              <code>{preview.storageRoot}</code>
+            </dd>
+            <dt>費用上限</dt>
+            <dd>
+              {preview.plan.costCeiling === 0
+                ? "0（自己管理・非課金の場合）"
+                : "算定不可"}
+            </dd>
+          </dl>
+          <details>
+            <summary>実効の WORLD・PLACE・SOUL</summary>
+            {preview.plan.definition.conditions.map((entry, index) => (
+              <div key={conditions[index]}>
+                <h4>条件 {conditions[index]}</h4>
+                {scopes.map((field) => (
+                  <p key={field}>
+                    {entry[field].name} · {entry[field].markdown}
+                  </p>
+                ))}
+              </div>
+            ))}
+            {preview.plan.definition.residents.map(({ residentKey, soul }) => (
+              <p key={residentKey}>
+                {soul.name} · {soul.markdown}
+              </p>
+            ))}
+          </details>
+          {preview.problem ? (
+            <p role="alert">
+              {problems[preview.problem] ??
+                "モデルと接続の設定を確認してください。"}
+            </p>
+          ) : (
+            <label>
+              <input
+                type="checkbox"
+                disabled={pending}
+                checked={approved}
+                onChange={(event) => setApproved(event.target.checked)}
+              />
+              この自己管理接続と転送先で課金されないことを確認しました
+            </label>
+          )}
+          <button type="button" disabled={pending} onClick={clearConfirmation}>
+            取消
+          </button>
+          <button
+            type="button"
+            disabled={pending || !!preview.problem || !approved}
+            onClick={() => void action("start")}
+          >
+            この条件で比較評価を開始
+          </button>
+        </section>
+      )}
+      {active && (
+        <button
+          type="button"
+          disabled={pending || run?.state === "stopping"}
+          onClick={() => void action("stop")}
+        >
+          比較評価を停止
+        </button>
+      )}
+      {run && (
+        <div>
+          <p role="status">{status[run.state]}</p>
+          {run.trials.length > 0 && (
+            <ol aria-label="比較試行">
+              {run.trials.map((trial) => (
+                <li key={trial.trialId}>
+                  {trial.condition}
+                  {trial.repetition} · {status[trial.state]} ·{" "}
+                  {trial.normalTurns}/{trial.maxTurns}ターン
+                </li>
+              ))}
+            </ol>
+          )}
+          {!active && (
+            <p>
+              保存先 <code>{run.resultPath ?? run.directory}</code>
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

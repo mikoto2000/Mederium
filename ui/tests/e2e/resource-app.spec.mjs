@@ -566,3 +566,81 @@ test("selected Fresh UI requires review and confirmation without contacting its 
   });
   expect(external).toEqual([]);
 });
+
+test("comparison Fresh UI confirms two conditions, starts once and shows unstarted trials after Stop", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const external = [];
+  await context.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === baseURL) return route.continue();
+    external.push(url.origin);
+    return route.abort();
+  });
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=selected-evaluation",
+  );
+  await page.getByRole("button", { name: "箱庭", exact: true }).click();
+  await page.getByRole("button", { name: "設定済みの箱庭で評価" }).click();
+  const panel = page.locator("#selected-evaluation-content");
+  await panel.getByLabel("評価方法").selectOption("comparison");
+
+  for (const condition of ["A", "B"]) {
+    await panel.getByText("条件 " + condition + " の世界と場").click();
+    await panel.getByLabel(condition + " WORLD の名前").fill("合成世界");
+    await panel.getByLabel(condition + " WORLD の本文").fill("世界の本文");
+    await panel.getByLabel(condition + " PLACE の名前").fill("場 " + condition);
+    await panel
+      .getByLabel(condition + " PLACE の本文")
+      .fill("場の本文 " + condition);
+  }
+  await panel.getByText("共通の3住人", { exact: true }).click();
+  for (const resident of [1, 2, 3]) {
+    await panel
+      .getByLabel("住人 " + resident + " SOUL の名前")
+      .fill("合成 " + resident);
+    await panel
+      .getByLabel("住人 " + resident + " SOUL の本文")
+      .fill("住人の本文 " + resident);
+  }
+  await panel
+    .getByLabel("比較で使う共通モデル")
+    .selectOption({ label: "selected-fixture-model" });
+  await panel.getByLabel("条件ごとの反復").selectOption("2");
+  await panel.getByRole("button", { name: "比較条件を確認" }).click();
+  await expect(panel.getByText("A1 → B1 → A2 → B2 · 各2ターン")).toBeVisible();
+  await expect(panel.getByText("http://192.168.55.44:18743/v1")).toBeVisible();
+  await expect(panel.getByText(/準備 6 · ターン 14 · 記憶 128/)).toBeVisible();
+  const start = panel.getByRole("button", { name: "この条件で比較評価を開始" });
+  await expect(start).toBeDisabled();
+  const calls = () => page.evaluate(() => window.selectedEvaluationCalls);
+  expect(
+    (await calls()).filter(({ command }) => command.startsWith("start_")),
+  ).toEqual([]);
+  await panel
+    .getByRole("checkbox", {
+      name: "この自己管理接続と転送先で課金されないことを確認しました",
+    })
+    .check();
+  await start.click();
+  await expect(panel.getByRole("status").getByText("評価中")).toBeVisible();
+  await panel.getByRole("button", { name: "比較評価を停止" }).click();
+  await expect(panel.getByText("B1 · 未開始 · 0/2ターン")).toBeVisible();
+  await expect(
+    panel.getByText("C:/selected-fixture/comparison/comparison-result.json"),
+  ).toBeVisible();
+  const starts = (await calls()).filter(
+    ({ command }) => command === "start_comparison_evaluation",
+  );
+  expect(starts).toHaveLength(1);
+  expect(
+    starts[0].args.selection.residents.map(({ soul }) => soul.name),
+  ).toEqual(["合成 1", "合成 2", "合成 3"]);
+  expect(starts[0].args).toMatchObject({
+    confirmation: "fixture-comparison",
+    confirmedUnmetered: true,
+  });
+  expect(external).toEqual([]);
+});
