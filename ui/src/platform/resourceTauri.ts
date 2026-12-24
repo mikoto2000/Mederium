@@ -47,6 +47,8 @@ import type {
   UsageReview,
   Vigor,
   UsageQuery,
+  WorldUsageChart,
+  WorldUsageChartQuery,
   UsageReport,
 } from "../resourceApplication.js";
 type Call = <T>(
@@ -196,6 +198,17 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       usageRevision,
     });
   }
+  worldUsageChart({ worldId, periodId }: WorldUsageChartQuery) {
+    // Management remounts on a world switch. Serialize even across remounts.
+    const read = this.chartRead.then(() =>
+      this.call<WorldUsageChart>("world_usage_chart", { worldId, periodId }),
+    );
+    this.chartRead = read.then(
+      () => {},
+      () => {},
+    );
+    return read;
+  }
   queryUsage(query: UsageQuery) {
     return this.call<UsageReport>("query_usage", { ...query });
   }
@@ -203,6 +216,7 @@ export class TauriResourceAdapter implements ResourceApplicationService {
     return this.call<boolean>("export_usage", { ...query });
   }
   residentFiles?: ResidentFiles;
+  private chartRead = Promise.resolve();
   private targets = new Map<string, TargetVersion>();
   private members = new Map<string, number>();
   private operationContext: Snapshot["operationContext"] | null = null;

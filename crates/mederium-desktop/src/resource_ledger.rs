@@ -27,6 +27,7 @@ mod outcomes;
 mod result_failure;
 mod transport_failure;
 pub mod usage_report;
+pub mod world_usage_chart;
 pub use connection_holds::{ResourceConnectionHold, ResourceConnectionIssue};
 pub use metadata_count::{CountedResourceInput, MetadataCountClaim, ReservedMetadataCount};
 mod probe;
@@ -62,7 +63,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-pub(crate) const SCHEMAS: [&str; 64] = [
+pub(crate) const SCHEMAS: [&str; 65] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -127,6 +128,7 @@ pub(crate) const SCHEMAS: [&str; 64] = [
     include_str!("../schema/resources_0062.sql"),
     include_str!("../schema/resources_0063.sql"),
     include_str!("../schema/resources_0064.sql"),
+    include_str!("../schema/resources_0065.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error
@@ -213,6 +215,7 @@ pub struct WorldTokenView {
 }
 pub struct ResourceLedger {
     pub(crate) pool: SqlitePool,
+    settlement_clock: Box<dyn mederium_engine::Clock + Send + Sync>,
     instance_id: uuid::Uuid,
     store_id: uuid::Uuid,
     // The product has one active world per store. This orders its native
@@ -247,6 +250,23 @@ impl ResourceLedger {
     pub(crate) fn owner_instance(&self) -> uuid::Uuid {
         self.instance_id
     }
+    /// The display clock is independent from the budget clock and its approvals.
+    pub fn with_settlement_clock(
+        mut self,
+        clock: impl mederium_engine::Clock + Send + Sync + 'static,
+    ) -> Self {
+        self.settlement_clock = Box::new(clock);
+        self
+    }
+
+    fn settlement_utc_ms(&self) -> Option<i64> {
+        self.settlement_clock
+            .accounting_utc_seconds()
+            .ok()?
+            .checked_mul(1000)
+            .filter(|ms| (0..=8_640_000_000_000_000).contains(ms))
+    }
+
     pub async fn memory() -> Result<Self, Error> {
         Self::connect(
             SqliteConnectOptions::new().in_memory(true),
@@ -379,6 +399,7 @@ impl ResourceLedger {
             .map_err(storage)?;
         let mut ledger = Self {
             pool,
+            settlement_clock: Box::new(crate::runtime::SystemClock::default()),
             instance_id: uuid::Uuid::new_v4(),
             store_id: uuid::Uuid::nil(),
             dispatch_order: tokio::sync::Mutex::new(()),

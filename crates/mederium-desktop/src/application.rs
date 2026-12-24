@@ -633,6 +633,15 @@ async fn repair_known_usage(
     )
 }
 #[tauri::command]
+async fn world_usage_chart(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let query: crate::resource_ledger::world_usage_chart::WorldUsageChartQuery =
+        arguments(&request)?;
+    output(state.driver.world_usage_chart(&query).await)
+}
+#[tauri::command]
 async fn query_usage(
     state: State<'_, ApplicationService>,
     request: tauri::ipc::Request<'_>,
@@ -1626,6 +1635,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         save_world_tokens,
         save_world_vigor,
         dismiss_budget_alert,
+        world_usage_chart,
         query_usage,
         export_usage,
         repair_known_usage,

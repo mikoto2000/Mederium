@@ -143,3 +143,7 @@ A/B/C0〜C5の許可された製品実装・機械検証・全PR通常merge/main
 [通常版の評価・結果読取・体験採点](experiment-evaluation/README.md) · [管理下 Windows worker・正規 fork・固定合成採点の利用と保守](experiment-evaluation/MANAGED_EVALUATION.md)。固定研究資料と移行前の実験記録は既存索引から参照できます。
 
 [案Cの設計レビュー資料](experiment-harness-phase4-option-c-design/README.md)。正規 checkpoint からの比較、現行の制約、短い Fake 試験の受入案。実装は未承認です。
+
+## 世界の累積確定トークン消費量
+
+通常版「利用量」の [設計](design/WORLD_TOKEN_USAGE_CHART.md)、[R47](product/REQUIREMENTS.md#r47)、[AC141〜145](quality/ACCEPTANCE_CRITERIA.md#ac141-145)、[検証記録](verification/issue-242/RUN_RESULTS.md)。

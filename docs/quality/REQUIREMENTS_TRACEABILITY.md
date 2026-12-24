@@ -247,3 +247,15 @@ R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対�
 ## 複数世界と場（R46 / AC137〜140 / Issue #228）
 
 [R46](../product/REQUIREMENTS.md#r46) と [AC137〜140](ACCEPTANCE_CRITERIA.md#ac137-140) は [共有設計](../design/RESIDENT_TRANSFER_IMPLEMENTATION.md) と [隔離検証](../verification/issue-228/RUN_RESULTS.md) で追跡する。R45 と AC132〜136 はタスクトレイ常駐の契約に対応する。世界の切替後も場別のトレイ投影と R44 の Unknown 復旧を確認する。
+
+## 世界の累積確定トークン消費量（R47 / AC141〜145 / IMP-098）
+
+[R47](../product/REQUIREMENTS.md#r47) と [AC141〜145](ACCEPTANCE_CRITERIA.md#ac141-145) の根拠は [設計](../design/WORLD_TOKEN_USAGE_CHART.md) と [検証記録](../verification/issue-242/RUN_RESULTS.md) を参照。
+
+| 受け入れ条件 | 検証入口 |
+|---|---|
+| AC141 | UI の数量軸・率・超過の単体試験、合成 Playwright |
+| AC142 | 通常世界口座の精算・訂正・更新を使う resource_execution_storage、SQLite の世界・期間照合、遅延 IPC を使う合成 Playwright |
+| AC143 | world_usage_chart の集約・異常・索引試験、隔離した長期測定 |
+| AC144 | world-usage-chart Playwright、既存の resource-ui の利用量・復旧シナリオ、通常 WebView2 |
+| AC145 | 製品構成検査、通常 IPC レジストリ、標準回帰、独立レビュー |
