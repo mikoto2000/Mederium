@@ -81,7 +81,8 @@ impl Generation2Store {
     /// Read-only metadata. No OS secret is read, and no native clock is advanced.
     pub async fn player_settings(&self) -> Result<PlayerSettingsSnapshot, Error> {
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
-        let row=sqlx::query("SELECT s.world_id,s.mode,s.capacity,s.revision,s.current_period,s.cycle,s.timezone,s.alert_enabled,s.alert_threshold,s.alert_revision,p.consumed,p.starts_ms,p.ends_ms,p.cycle AS effective_cycle,p.timezone AS effective_timezone FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period JOIN worlds w ON w.id=s.world_id WHERE w.singleton=1").fetch_optional(&mut *tx).await.map_err(storage)?;
+        let row =
+            crate::resource_ledger::world_usage_chart::selected_world_tokens_in(&mut tx).await?;
         let admission_blocked = if let Some(row) = &row {
             match crate::resource_ledger::ResourceLedger::postpaid_guard_in(
                 &mut tx,

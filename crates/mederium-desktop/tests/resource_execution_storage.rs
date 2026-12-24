@@ -2491,3 +2491,234 @@ async fn obsolete_approvals_are_archived_outside_active_storage() {
     std::fs::remove_file(path).unwrap();
     std::fs::remove_dir(root).unwrap();
 }
+
+#[tokio::test]
+async fn world_chart_reads_settlement_time_and_signed_corrections() {
+    use mederium_desktop::resource_ledger::QuantityEvidenceSource;
+    use std::sync::{
+        atomic::{AtomicI64, Ordering},
+        Arc,
+    };
+
+    #[derive(Clone)]
+    struct ChartClock(Arc<AtomicI64>);
+    impl mederium_engine::Clock for ChartClock {
+        fn monotonic_millis(&self) -> u64 {
+            0
+        }
+        fn accounting_utc_seconds(&self) -> Result<i64, Error> {
+            let seconds = self.0.load(Ordering::Relaxed);
+            if seconds < 0 {
+                Err(Error::Storage)
+            } else {
+                Ok(seconds)
+            }
+        }
+    }
+
+    let seconds = Arc::new(AtomicI64::new(2));
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("chart.db");
+    let ledger = ResourceLedger::open(&path)
+        .await
+        .unwrap()
+        .with_settlement_clock(ChartClock(seconds.clone()));
+    let (ledger, mut clock) = configured(ledger, 10_000).await;
+    let fixture = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&path))
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO worlds VALUES(?,1,1,json_object('id',?,'revision',1,'name','fixture'))",
+    )
+    .bind(WORLD)
+    .bind(WORLD)
+    .execute(&fixture)
+    .await
+    .unwrap();
+
+    let period = ledger.world(WORLD).await.unwrap().unwrap().period_id;
+    let claim = claim(&ledger, &clock, X1, 40).await;
+    ledger
+        .record_outcome(&claim, outcome(Some(1250), false))
+        .await
+        .unwrap();
+
+    let chart = ledger.world_usage_chart(WORLD, &period).await.unwrap();
+    assert_eq!(chart.consumed, "0");
+    assert!(chart.pending);
+    sqlx::raw_sql("CREATE TRIGGER fail_chart_time BEFORE INSERT ON resource_world_settlement_times BEGIN SELECT RAISE(ABORT,'fixture'); END;")
+        .execute(&fixture).await.unwrap();
+    assert!(ledger.settle_world(X1).await.is_err());
+    assert_eq!(ledger.world(WORLD).await.unwrap().unwrap().consumed, 0);
+    let world_receipts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM resource_account_receipts WHERE execution_id=? AND account='World'",
+    )
+    .bind(X1)
+    .fetch_one(&fixture)
+    .await
+    .unwrap();
+    assert_eq!(world_receipts, 0);
+    sqlx::raw_sql("DROP TRIGGER fail_chart_time")
+        .execute(&fixture)
+        .await
+        .unwrap();
+    ledger.settle_world(X1).await.unwrap();
+    seconds.store(3, Ordering::Relaxed);
+    ledger.settle_world(X1).await.unwrap();
+
+    let reading = ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    let review = ledger
+        .prepare_usage_review(
+            X1,
+            reported(950),
+            QuantityEvidenceSource::ProviderStatement,
+            &clock,
+            reading,
+        )
+        .await
+        .unwrap();
+    ledger
+        .approve_usage_review(X4, &review.review_id, &clock, reading)
+        .await
+        .unwrap();
+
+    let chart = ledger.world_usage_chart(WORLD, &period).await.unwrap();
+    assert_eq!(chart.consumed, "1250");
+    assert!(chart.pending);
+    seconds.store(4, Ordering::Relaxed);
+    assert_eq!(ledger.settle_world(X1).await.unwrap().delta, -300);
+    seconds.store(8, Ordering::Relaxed);
+    let chart = ledger.world_usage_chart(WORLD, &period).await.unwrap();
+    assert_eq!(chart.consumed, "950");
+    assert!(!chart.pending);
+    let points: Vec<_> = chart
+        .series
+        .unwrap()
+        .points
+        .into_iter()
+        .map(|point| (point.at_ms, point.consumed))
+        .collect();
+    assert_eq!(
+        points,
+        vec![
+            (1000, "0".into()),
+            (2000, "1250".into()),
+            (4000, "950".into()),
+            (8000, "950".into())
+        ]
+    );
+    assert!(ledger.world_usage_chart(AGENT, &period).await.is_err());
+    assert!(ledger.world_usage_chart(WORLD, X2).await.is_err());
+    let revised = ledger
+        .configure(
+            X2,
+            WORLD,
+            1,
+            WorldConfiguration {
+                policy: Policy::Uncapped,
+                cycle: Cycle::Manual,
+                timezone: "UTC".into(),
+                alert_enabled: true,
+                alert_threshold: 20,
+            },
+            8000,
+        )
+        .await
+        .unwrap();
+    assert_eq!(revised.period_id, period);
+
+    let review = ledger
+        .prepare_usage_review(
+            X1,
+            reported(0),
+            QuantityEvidenceSource::ProviderStatement,
+            &clock,
+            reading,
+        )
+        .await
+        .unwrap();
+    ledger
+        .approve_usage_review(X3, &review.review_id, &clock, reading)
+        .await
+        .unwrap();
+    seconds.store(9, Ordering::Relaxed);
+    assert_eq!(ledger.settle_world(X1).await.unwrap().delta, -950);
+    let zero = ledger.world_usage_chart(WORLD, &period).await.unwrap();
+    assert_eq!(
+        (zero.limit, zero.revision, zero.consumed),
+        (None, 2, "0".into())
+    );
+    let points = zero.series.unwrap().points;
+    assert!(points.iter().any(|point| point.consumed == "1250"));
+    assert_eq!(points.last().unwrap().consumed, "0");
+
+    let next = ledger
+        .renew_manual(
+            "77777777-7777-4777-8777-777777777775",
+            WORLD,
+            2,
+            &mut clock,
+            ClockReading {
+                utc_ms: 10_000,
+                monotonic_ms: 9000,
+            },
+        )
+        .await
+        .unwrap();
+    seconds.store(11, Ordering::Relaxed);
+    assert!(ledger.world_usage_chart(WORLD, &period).await.is_err());
+    let fresh = ledger
+        .world_usage_chart(WORLD, &next.period_id)
+        .await
+        .unwrap();
+    assert_eq!(fresh.consumed, "0");
+    let fresh_points = fresh.series.unwrap().points;
+    assert_eq!(fresh_points.len(), 2);
+    assert_eq!(fresh_points[0].at_ms, 10_000);
+    assert_eq!(fresh_points[1].at_ms, 11_000);
+
+    let review = ledger
+        .prepare_usage_review(
+            X1,
+            reported(10),
+            QuantityEvidenceSource::ProviderStatement,
+            &clock,
+            ClockReading {
+                utc_ms: 10_000,
+                monotonic_ms: 9000,
+            },
+        )
+        .await
+        .unwrap();
+    ledger
+        .approve_usage_review(
+            "77777777-7777-4777-8777-777777777776",
+            &review.review_id,
+            &clock,
+            ClockReading {
+                utc_ms: 10_000,
+                monotonic_ms: 9000,
+            },
+        )
+        .await
+        .unwrap();
+    seconds.store(-1, Ordering::Relaxed);
+    assert_eq!(ledger.settle_world(X1).await.unwrap().delta, 10);
+    let late: (Option<i64>, String) = sqlx::query_as("SELECT settled_ms,period_id FROM resource_world_settlement_times WHERE execution_id=? ORDER BY usage_revision DESC LIMIT 1")
+        .bind(X1).fetch_one(&fixture).await.unwrap();
+    assert_eq!(late, (None, period.clone()));
+    seconds.store(12, Ordering::Relaxed);
+    let fresh = ledger
+        .world_usage_chart(WORLD, &next.period_id)
+        .await
+        .unwrap();
+    assert_eq!(fresh.consumed, "0");
+    assert!(fresh.series.is_some());
+    fixture.close().await;
+    ledger.close().await;
+}

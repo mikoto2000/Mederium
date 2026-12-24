@@ -365,15 +365,17 @@ impl ResourceLedger {
             target,
         )?;
         let overrun = false;
+        let period_id: String = row.get("period_id");
+        let period_revision = row
+            .get::<i64, _>("revision")
+            .checked_add(1)
+            .ok_or(Error::Overflow)?;
+        let settled_ms = self.settlement_utc_ms();
         sqlx::query("UPDATE world_token_periods SET consumed=?,held=?,revision=? WHERE id=?")
             .bind(plan.consumed)
             .bind(plan.held)
-            .bind(
-                row.get::<i64, _>("revision")
-                    .checked_add(1)
-                    .ok_or(Error::Overflow)?,
-            )
-            .bind(row.get::<String, _>("period_id"))
+            .bind(period_revision)
+            .bind(&period_id)
             .execute(&mut *tx)
             .await
             .map_err(storage)?;
@@ -383,6 +385,9 @@ impl ResourceLedger {
         } else {
             sqlx::query("INSERT INTO resource_account_adjustments(execution_id,account,usage_revision,target,delta,released,overrun) VALUES(?,'World',?,?,?,?,?)").bind(id).bind(usage_revision).bind(target).bind(plan.delta).bind(own).bind(overrun).execute(&mut *tx).await.map_err(storage)?;
         }
+        sqlx::query("INSERT INTO resource_world_settlement_times(period_id,period_revision,execution_id,usage_revision,settled_ms,delta) VALUES(?,?,?,?,?,?)")
+            .bind(period_id).bind(period_revision).bind(id).bind(usage_revision)
+            .bind(settled_ms).bind(plan.delta).execute(&mut *tx).await.map_err(storage)?;
         tx.commit().await.map_err(storage)?;
         Ok(ResourceSettlementReceipt {
             target,

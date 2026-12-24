@@ -1,3 +1,6 @@
+DROP TABLE resource_world_settlement_times;
+DROP INDEX resource_executions_world_period;
+
 DROP TRIGGER place_adopts_world_publications;
 DROP TRIGGER scope_management_receipt;
 DROP TABLE management_receipt_scopes;

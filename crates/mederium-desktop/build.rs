@@ -97,6 +97,7 @@ fn main() {
                 "save_world_tokens",
                 "save_world_vigor",
                 "dismiss_budget_alert",
+                "world_usage_chart",
                 "query_usage",
                 "export_usage",
                 "repair_known_usage",
