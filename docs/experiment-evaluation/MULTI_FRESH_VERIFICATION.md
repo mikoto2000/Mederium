@@ -97,3 +97,7 @@ push、PR、マージ、マージ後回帰、専用 worktree の削除は独立�
 再レビュー対象 `130a0db0f0918f895cd8454c81088be60e6cd284`。比較 reader のモデル名は UTF-8 で200バイト以下、出力上限は文脈上限未満、Chat Completions の用途別推論設定はすべて `default` とした。製品の `catalog::normalize_profile` と `PurposeReasoning::validate` の、公開計画から照合できる条件に合わせた。202バイトのモデル名、出力上限と文脈上限が同値、Chat Completions の判断が `low` の3ケースは、チェックサムが一致していても終了コード3となる。
 
 `python -B -m unittest -v scripts.tests.test_comparison_evaluation_result scripts.tests.test_selected_evaluation_result scripts.tests.test_local_evaluation_result` は5件成功。比較 reader の正例2件と負例9件を含む。既存の Rust テスト実行体で `local_evaluation --test-threads=2` を再実行し、2×2 Native、公開イベント1,201件、固定 Garden を含む28件成功・既定 ignored 2件。今回の差分は Python reader、合成 fixture、記録の3ファイルで、Rust の再ビルドは実施していない。製品境界・文書の検査も成功した。
+
+### #253 の v4 検証
+
+上記は #221 の v3 検証記録。#253 の評価専用再試行、v4、初回期限、対象 SHA と合成回帰は [#253 実装検証と #254 引渡し](EVALUATION_RETRY_VERIFICATION.md) に記録する。

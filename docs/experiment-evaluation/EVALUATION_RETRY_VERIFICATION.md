@@ -1,0 +1,36 @@
+# #253 評価専用再試行の実装検証と #254 引渡し
+
+2026-12-25 JST。対象は [#253](https://github.com/mikoto2000/Mederium/issues/253) と [確定設計](EVALUATION_RETRY_DESIGN.md)。基点は `21a5e2340a25aaa7f292416f4b6096ed3b239a4a`、設計は `7f4dbc2d659ce38570e7be8a61a9fc58c892d433`（tree `ffa567ab70ca712d0e8dd9dbf641ff30cad91f15`）。[#254 設計](https://github.com/mikoto2000/Mederium/issues/254) はローカル設計 `a53b97cdb46a0e5d16e2345f228c92ed38a459fb` を照合した。
+
+検証対象の製品差分は `b9c2f18363ffe2988dfe33398c3cee13caeee4da`（tree `a708b52e384c8e13a58e455613d5ed719f3f85a8`）。ブランチは `codex/issue-253-evaluation-retry-implementation`、専用 worktree は `C:/Users/mikoto/.codex/worktrees/issue-253-evaluation-retry-implementation/mederium`。実装差分は設計から `git diff 7f4dbc2..b9c2f18` で追える。独立レビュー、CI、マージ後回帰、worktree の整理は統合時の作業として残す。
+
+## AC 別の証拠
+
+| 条件 | この枝で確認した証拠 | 残る確認 |
+| --- | --- | --- |
+| AC-1 正常継続・枯渇 | 単一の判断は実時間10秒を待ち、同じ素材で再試行して正常2ターン。発話は注入した時計で第2・3回目の復帰と全4回失敗を確認。持続力・記憶特性は両方が第3回目で復帰し、各正常確定は1回。比較の3人の判断で既存の固定出力補正を通し、通常・圧縮の H1 記憶整理では対象の step だけ再試行して3人のヘッドを各1回昇格した。 | 各用途と各試行種別を直積にした全成功回・全枯渇回の検証。旧要約方式で適格になる容量補正を、評価専用の同じ3回枠と待機に束縛する経路。Fresh の通常・圧縮は H1 を生成し、H1 の容量超過停止と旧経路の限定容量補正は既存回帰で確認した。 |
+| AC-2 上限・期限・送信境界 | 送信前にタイムアウトし `NotDispatched` と解放が揃った実行を、同じ鎖の新 ID で回復。送信が不明な切断、未報告 usage、既知未精算は後続送信や比較の引渡しを止める。受付後・claim 前後の Stop／Suspend／終了の証拠を閉じた DB から再読取。注入時計で10／30／60秒の待機、Stop と満了の同時条件、期限と次の待機が等しい条件を検証。 | 電源断や別プロセスの強制終了を全書込み点に入れる組合せ、各待機での素材・モデル変更の全組合せ、#254 の再開経路との合同確認。 |
+| AC-3 成果物・通常回帰 | 単一・比較の初回 v4、旧単一 v1/v2・旧比較集合 v1／子 v3・固定 Garden、独立 reader、評価器。比較2×2、公開イベント1,201件、Native 番号欠番、DB 解放と A → B の引渡しを確認。100正常ターンは1試行2,136要求、2試行4,272要求、4試行8,544要求。通常観察の再試行・記憶・復旧と UI の関連合成回帰。 | 独立レビューと受入、通常 WebView2 の操作、全 OS、#254 が所有する再開後の公開世代。 |
+
+既存要件との追跡は R08・R09・R10・R14、R33、R37〜40、R42、R44、AC95〜100・AC115〜118・AC123・AC128〜131 と、#221・#224・#230 の評価受入項目。通常観察の IMP-099 と体験評価の IMP-067 は、この差分の採否・完了判定の対象に含まれない。依存追加とライセンス変更は0件。
+
+### テスト原本とコマンド
+
+- [単一評価の Rust fixture](../../crates/mederium-desktop/src/local_evaluation/selected_tests.rs)、[比較・記憶の Rust fixture](../../crates/mederium-desktop/tests/support/multi_fresh.rs)、[時計と受付枠](../../crates/mederium-desktop/src/local_evaluation/selected_plan.rs)、[通常観察の再試行回帰](../../crates/mederium-desktop/src/generation2/turns/retry/tests.rs)。形式違反、一次上限、未報告 usage、耐久受付、Native 番号欠番、初回期限、送信前タイムアウトは実装前の Red を確認した。
+- [単一 reader の旧形式・v4 負例](../../scripts/tests/test_selected_evaluation_result.py)、[比較 reader の形式・順序](../../scripts/tests/test_comparison_evaluation_result.py)、[体験評価器の fixture](../../scripts/tests/test_experience_evaluation.py)。チェックサムの外側でも、用途上限、同じ鎖の前の実行、待機、会計集計、公開の型を照合する。
+- Windows x64／Rust 1.99.1、`RUST_MIN_STACK=16777216`。 `cargo test --offline --locked -j 2 -p mederium-desktop --lib --no-run` で準備した実行体に `local_evaluation memory::resource_runner::tests generation2::turns::retry::tests --test-threads=2 --skip local_resource_tls --skip phase3_live` を渡し、79成功・既定で除外2件。元出力は専用 worktree の `target/issue-253-native.log`。reader 起動を共通テストヘルパーへ移した後、同じ未送信試験と独立 reader の照合を対象 SHA で個別に再実行し成功した。
+- `python -B -m unittest scripts.tests.test_selected_evaluation_result scripts.tests.test_comparison_evaluation_result scripts.tests.test_experience_evaluation scripts.tests.test_local_evaluation_result` は26成功。 `npm test` は62成功。 `npm run build`、`npm run format:check`、`python -B scripts/check_docs.py`、`python -B scripts/check_product.py`、`git diff --check` が成功。
+- 通常 Windows ビルドは `cargo check --offline --locked -j 2 -p mederium-desktop --features app-shell,custom-protocol` が対象 SHA で成功。実 LLM、ネットワーク接続試験、実資格情報、既存製品 DB、有料 API、707e、#243 の比較実行は今回の検証範囲外。
+
+## 安全性の自己点検
+
+受付・新規予約・送信 intent・claim・通信終端・結果・原始 usage・口座別精算を別に保持する。終端証明のない通信や推定値だけの使用量がある間は新規 claim を拒否する。未送信の一過性通信失敗の例外は隔離 DB の同一鎖に限定し、後続の有効応答と精算を確認するまで別の鎖を受付できない。HTTP 拒否や安全違反は既存の隔離経路を使う。待機はトランザクションと通信スロットの外で行い、期限・停止、送信時の設定と所有、前要求の証拠を再照合する。
+
+v4 の再試行証拠は試行内の不透明な番号、用途、待機、固定分類、受付と usage の状態に限る。実行 ID の原本、生成本文、資格情報、判定理由、記憶本文、ローカル DB パスは隔離領域に残す。既存計画の送信先は承認時に表示される登録設定の範囲。比較の引渡しに公開ファイルの再読取と DB・journal 解放確認を含める。独立レビューの判定は未取得。
+
+## #254 の接続点
+
+- 隔離 DB の `selected_evaluation_initial_window` は試行 ID、承認済み計画 SHA、開始原本 SHA、開始 UTC・絶対期限を固定する。比較集合と子の開始原本・`initial-deadline.json` にも範囲がある。子期限の上限は集合期限。再起動後の残り時間はこの期限と既存時計ガードから求める。
+- `selected_evaluation_intake` の execution ID・用途・一次／再試行の分類を、`selected_evaluation_retries` の根・直前・連番、既存の予約・intent・claim・通信・結果・原始 usage・各口座の精算と照合する。停止後の待機・送信権を復元する API は提供していない。
+- Native の正常コミットは `simulation_turns.terminal_result` と `simulation_events` にある。v4 の `normalBoundary` は turn ID・Native 番号・正常序数、`retryEvidence` は用途別の受付・再試行の機械的証拠。v4 reader は初回セグメント／公開世代のみを検証する。公開済みの親子原本を保全したまま世代を進める writer・reader と明示再開は #254 の担当。
+- 比較の次の Fresh 試行を許可する根拠は、正しい順序、全口座の精算、報告欠測0、DB 解放、公開 SHA の再読取。合同検証では、A1 の途中停止後に B1 が作られないことと、B1 の再開で A1 の原本に変更がないことを確かめる。
