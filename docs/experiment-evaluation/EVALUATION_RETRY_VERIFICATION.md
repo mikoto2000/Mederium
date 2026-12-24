@@ -39,6 +39,20 @@
 - Python reader／評価器の回帰は30成功、`npm test` は63成功。元出力は `target/issue-253-rereview-python.log`、`target/issue-253-rereview-ui.log`。Windows 製品向け `cargo check --offline --locked -j 2 -p mederium-desktop --features app-shell,custom-protocol`、`npm run format:check`、文書・製品境界・差分検査も成功。型検査の元出力は `target/issue-253-rereview-app-shell.log`。
 - ランタイムの設定照合は登録元 DB にだけ排他を取り、隔離 DB の受付、原始 usage、必須口座精算、絶対期限の永続構造は既存のまま使用する。独立した WebView2 操作、全 OS、再起動をまたぐ #254 合同試験は残る。
 
+## 終端と会計の再レビュー対応
+
+`780419e3d92b18ed60572adf9c66f683ddbd30a9` の同独立再レビューで、前回の3件は解消、AC-1・AC-2 は合格と判定された。独立 Native 14 件と Python 30 件が成功し、AC-3 の残り2件をこの差分で修正した。修正コードは `c633f0531c0d5e30b014ddc3916d785cff4217f4`（tree `040cc7a7fc132adc7966418ae2164f012e214f1d`、差分 `git diff 780419e..c633f05`）。
+
+| AC-3 の条件 | 修正と回帰 |
+| --- | --- |
+| 終端拒否と正常完了 | 単一・比較の writer と共通 v4 reader は、全ての鎖が精算済みの有効結果または claim 前の未送信解放で終わった場合に正常完了を認める。末尾に拒否や回復していない失敗がある試行は中断等の結果を保存し、比較は後続試行を開始しない。再計算したチェックサム付きの比較で、精算済み拒否の正常完了が修正前に受理されることを再現した。 |
+| 通信終端と報告使用量 | claim、完全な終端応答、原始の報告 usage、実効トークン数を同じ実行で確認した値を公開 `knownTokens` に集計する。完全な拒否応答の使用量と未精算の報告値も保持する。ヘッダーのみ、中断、通信終端未確認の値は Unknown として、公開のトークン数は null。公表値と集計を共通の述語で作り、reader は `unconfirmed` に報告トークンを付けた証拠を拒否する。 |
+
+- [単一の Native 合成台帳](../../crates/mederium-desktop/src/local_evaluation/selected_tests.rs)、[比較の Fake 拒否応答](../../crates/mederium-desktop/tests/support/multi_fresh.rs)、[単一 reader](../../scripts/tests/test_selected_evaluation_result.py)、[比較 reader](../../scripts/tests/test_comparison_evaluation_result.py) に原本がある。修正前の失敗原本は `target/issue-253-terminal-review-red.log`。
+- 最終 Native 回帰は89成功、失敗0、既定の除外2。対象は選択評価、通常観察の再試行、記憶と復旧、送信順序。成功・中断・停止・再試行枯渇を含む。Rust 1.99.1／Windows x64 の試験原本は `target/issue-253-terminal-review-final-native.log`。
+- Python の単一・比較・固定・体験評価 reader は32成功、UI 既存回帰は63成功。原本は `target/issue-253-terminal-review-python.log` と `target/issue-253-terminal-review-ui.log`。製品向けオフライン型検査、文書・製品境界・差分検査も成功。型検査の原本は `target/issue-253-terminal-review-app-shell.log`。
+- #254 は同じ終端・報告・精算の考え方で累積台帳と前世代の結果を照合する。新セグメントで先行セグメントの停止や拒否を成功に書き換えず、セグメントごとの完了証拠と試行全体の累積使用量をそれぞれ引き継ぐ。DB schema と公開 v4 のキーは既存の契約を使用する。
+
 ## 安全性の自己点検
 
 受付・新規予約・送信 intent・claim・通信終端・結果・原始 usage・口座別精算を別に保持する。終端証明のない通信や推定値だけの使用量がある間は新規 claim を拒否する。未送信の一過性通信失敗の例外は隔離 DB の同一鎖に限定し、後続の有効応答と精算を確認するまで別の鎖を受付できない。HTTP 拒否や安全違反は既存の隔離経路を使う。待機はトランザクションと通信スロットの外で行い、期限・停止、送信時の設定と所有、前要求の証拠を再照合する。旧要約の容量補正は既存の `memory_capacity_retries` によるジョブごとの一回制約を使う。補正用の新規予約と再試行の鎖は同一トランザクションに保存し、同じ step・job 世代、所有者、モデル、期間と設定版、報告 usage と精算を再確認する。

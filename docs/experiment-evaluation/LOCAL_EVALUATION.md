@@ -41,7 +41,7 @@ python -B -m scripts.evaluation.local_result 'C:\path\to\evaluation\trial-id'
 python -B -m scripts.evaluation.selected_result 'C:\path\to\local-evaluation\trial-id'
 ~~~
 
-選択評価のファイルは `selected-started.json` と `selected-result.json` です。reader は `selectedFreshEvaluation` の形式版（現行 v4 と旧 v1/v2）、試行 ID、実効定義・モデルと版、計画・結果の SHA-256、正常数と欠測、公開イベントの区分を確認します。v4 では初回の絶対期限、用途別の一次・累計枠、受付、失敗と再試行、正常確定の境界も照合します。開始記録だけの試行は終了コード3で未確定と報告します。結果には選択した定義と公開発話・行動・明示沈黙が入り、資格情報、非公開の判断理由、記憶本文は含まれません。 [#224](https://github.com/mikoto2000/Mederium/issues/224)
+選択評価のファイルは `selected-started.json` と `selected-result.json` です。reader は `selectedFreshEvaluation` の形式版（現行 v4 と旧 v1/v2）、試行 ID、実効定義・モデルと版、計画・結果の SHA-256、正常数と欠測、公開イベントの区分を確認します。v4 では初回の絶対期限、用途別の一次・累計枠、受付、失敗と再試行、正常確定の境界も照合します。終端拒否や解決していない再試行鎖が残る場合、成果物を正常完了として扱いません。報告済み使用量の合計には、完全な応答から確認できた使用量を含めます。通信終端を確認できなかった実行は Unknown に保持します。開始記録だけの試行は終了コード3で未確定と報告します。結果には選択した定義と公開発話・行動・明示沈黙が入り、資格情報、非公開の判断理由、記憶本文は含まれません。 [#224](https://github.com/mikoto2000/Mederium/issues/224)
 
 ## 2条件を比較する
 
