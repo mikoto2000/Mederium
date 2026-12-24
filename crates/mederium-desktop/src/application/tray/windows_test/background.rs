@@ -5,6 +5,7 @@ use crate::{
     resource_driver::run_cycle_with_gateway,
     resource_fake_wire_tests::{limits, response, FixedNetwork},
     resource_gateway::ResourceGateway,
+    resource_turn_runner::TurnRetryPolicy,
     transport::{ModelEndpoint, RawWire, TransportFailure, TransportLimits},
 };
 use mederium_domain::budget::ClockReading;
@@ -111,6 +112,7 @@ impl ResourceCycleBackend for Cycle {
             clock,
             random,
             cancel.clone(),
+            TurnRetryPolicy::Observation,
         ))
         .await;
         if let Err(error) = &result {
@@ -288,9 +290,18 @@ async fn decisions(pool: &SqlitePool) -> Vec<Decision> {
     .unwrap()
 }
 
+async fn assert_no_retries(pool: &SqlitePool) {
+    let retries: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_turn_retries")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(retries, 0);
+}
+
 pub(super) async fn verify_before_reopen(root: &Path, mode: Mode, pool: &SqlitePool) {
     let facts = decisions(pool).await;
     require_persisted(root, mode, &facts, false);
+    assert_no_retries(pool).await;
     if mode == Mode::Unknown {
         let failure: (String, String) = sqlx::query_as(
             "SELECT evidence,reason FROM resource_transport_failures WHERE execution_id=?",
@@ -306,7 +317,7 @@ pub(super) async fn verify_before_reopen(root: &Path, mode: Mode, pool: &SqliteP
         ));
     }
     println!(
-        "tray-exit-durable mode={mode:?} execution={} accounts=0 claims=3",
+        "tray-exit-durable mode={mode:?} execution={} accounts=0 claims=3 retries=0",
         facts[2].0
     );
 }
@@ -421,8 +432,9 @@ pub(super) async fn verify_recovered_database(
     .await
     .unwrap();
     assert_eq!(attempts, 3);
+    assert_no_retries(pool).await;
     println!(
-        "restart-accounting mode={mode:?} execution={} accounts={accounts} claims=3 extra-sends=0",
+        "restart-accounting mode={mode:?} execution={} accounts={accounts} claims=3 retries=0 extra-sends=0",
         facts[2].0
     );
 }
