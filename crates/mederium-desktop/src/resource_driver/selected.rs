@@ -92,19 +92,18 @@ impl SelectedBackend<'_> {
             } else {
                 None
             };
-            driver
-                .run_stopped(
-                    AssessmentWork {
-                        backend: self,
-                        agent,
-                        consent,
-                    },
-                    self.network(&admission)?,
-                    admission.permit(),
-                    true,
-                )
-                .await
-                .map_err(ResourceGatewayFailure::public_error)?;
+            Box::pin(driver.run_stopped(
+                AssessmentWork {
+                    backend: self,
+                    agent,
+                    consent,
+                },
+                self.network(&admission)?,
+                admission.permit(),
+                true,
+            ))
+            .await
+            .map_err(ResourceGatewayFailure::public_error)?;
         }
         if *stop.borrow() {
             return Err(Error::TurnInterrupted);
@@ -145,15 +144,15 @@ impl ResourceCycleBackend for SelectedBackend<'_> {
         #[cfg(test)]
         if self.wire.is_some() {
             let gateway = self.gateway(&test_port::Network, &test_port::Network, &read);
-            return native::run_cycle_with_gateway(
+            return Box::pin(native::run_cycle_with_gateway(
                 self.store, &gateway, admission, &flight, clock, random, cancel,
-            )
+            ))
             .await;
         }
         let gateway = self.gateway(&OsAddressResolver, &NativeNetworkSource, &read);
-        native::run_cycle_with_gateway(
+        Box::pin(native::run_cycle_with_gateway(
             self.store, &gateway, admission, &flight, clock, random, cancel,
-        )
+        ))
         .await
     }
 }

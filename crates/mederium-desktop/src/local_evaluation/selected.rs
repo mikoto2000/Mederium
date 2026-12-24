@@ -178,9 +178,7 @@ impl SelectedEvaluation {
         let service = self.clone();
         let target = view.max_turns;
         tokio::spawn(async move {
-            service
-                .run(storage, frozen, budget, target, header, requested)
-                .await
+            Box::pin(service.run(storage, frozen, budget, target, header, requested)).await
         });
         Ok(view)
     }
@@ -206,8 +204,7 @@ impl SelectedEvaluation {
         .await;
         let state = match store {
             Ok(store) => {
-                let state = self
-                    .cycle(&store, &frozen, &budget, target, stop, &mut turns)
+                let state = Box::pin(self.cycle(&store, &frozen, &budget, target, stop, &mut turns))
                     .await;
                 let result = settled_usage(&store, &budget).await;
                 // Both the database and its owner lock live inside the pinned trial directory.
@@ -299,13 +296,15 @@ impl SelectedEvaluation {
             wire: self.wire.clone(),
         };
         let state = async {
-            if let Err(error) = backend.start(&driver, &frozen.resident.id, &stop).await {
+            // The normal Native assessment and tick futures contain SQL and transport
+            // state. Keep each operation out of the enclosing trial task's stack frame.
+            if let Err(error) = Box::pin(backend.start(&driver, &frozen.resident.id, &stop)).await {
                 return terminal(error, &stop, budget);
             }
             loop {
                 if *stop.borrow() { return "stopped"; }
                 if budget.expired() { return "budget"; }
-                match driver.tick(&backend).await {
+                match Box::pin(driver.tick(&backend)).await {
                     Ok(Some(ResourceTurnOutcome::Completed { receipt, failure: None }))
                         if matches!(receipt.outcome.as_str(), "spoken" | "silent") => {
                         match public_turn(store, &receipt, turns.len() + 1).await {
