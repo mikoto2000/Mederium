@@ -82,6 +82,7 @@ fn main() {
                 "delete_profile",
                 "delete_world",
                 "correct_definition",
+                "review_resident_registration",
                 "register_resident",
                 "simulation_control",
                 "care",

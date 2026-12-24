@@ -39,7 +39,7 @@ mod stop_notification;
 #[cfg(test)]
 pub(crate) use native::run_cycle_with_gateway;
 pub use operation_context::{OperationContext, WorldWriteScope};
-pub use operations::RegistrationReceipt;
+pub use operations::{RegistrationReceipt, RegistrationRequest, RegistrationReview};
 #[cfg(any(test, all(feature = "app-shell", not(feature = "diagnostic-dev"))))]
 pub(crate) use stop_notification::ObservationStopNotice;
 pub(crate) use stop_notification::StopNotificationSink;
@@ -205,6 +205,7 @@ pub struct ResourceDriver<C, D> {
     admission: Arc<PermitSignal>,
     flight: Arc<PermitSignal>,
     epoch: Arc<AtomicU64>,
+    registration_pause_epoch: AtomicU64,
     suspended: AtomicBool,
     closing: AtomicBool,
     stop_notifications: Option<StopNotificationSink>,
@@ -320,6 +321,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             admission: Arc::new(PermitSignal::new()),
             flight: Arc::new(PermitSignal::new()),
             epoch: Arc::new(AtomicU64::new(0)),
+            registration_pause_epoch: AtomicU64::new(0),
             suspended: AtomicBool::new(false),
             closing: AtomicBool::new(false),
             stop_notifications,
@@ -541,6 +543,14 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             self.admission.close();
             if matches!(command, ResourceControl::Stop) {
                 self.invalidate_operation_epoch();
+            } else {
+                // Pause preserves an already dispatched ordinary flight, but
+                // discards any later evaluation from this registration.
+                let _ = self.registration_pause_epoch.try_update(
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                    |epoch| Some(epoch.saturating_add(1)),
+                );
             }
         }
         let mut notice = self.defer_stop();

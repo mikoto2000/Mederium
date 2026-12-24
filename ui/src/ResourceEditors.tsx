@@ -10,6 +10,8 @@ import type {
   Vigor,
   SampleDraft,
   Snapshot,
+  ResidentRegistration,
+  ResidentRegistrationReview,
 } from "./resourceApplication.js";
 
 export function ResourceSampleEditor({
@@ -183,15 +185,33 @@ export function ResourceResidentEditor({
   connections,
   busy,
   save,
+  reviewRegistration,
+  register,
 }: {
   value?: Agent;
   worldId: string;
   profiles: Profile[];
   connections: Connection[];
   busy: boolean;
-  save: (value: Agent, assessWhenReady: boolean) => Promise<boolean>;
+  save?: (value: Agent) => Promise<boolean>;
+  reviewRegistration?: (
+    value: ResidentRegistration,
+  ) => Promise<ResidentRegistrationReview | null>;
+  register?: (
+    value: ResidentRegistration,
+    review: ResidentRegistrationReview | null,
+  ) => Promise<boolean>;
 }) {
-  const [id, setId] = useState(() => value?.id ?? crypto.randomUUID());
+  const [identity, setIdentity] = useState(() => ({
+    id: value?.id ?? crypto.randomUUID(),
+    commandId: crypto.randomUUID(),
+  }));
+  const [assessWhenReady, setAssessWhenReady] = useState(false);
+  const [assessMemoryTraits, setAssessMemoryTraits] = useState(false);
+  const [review, setReview] = useState<{
+    request: ResidentRegistration;
+    result: ResidentRegistrationReview;
+  } | null>(null);
   const [icon, setIcon] = useState(value?.iconDataUrl ?? null);
   const [iconLoading, setIconLoading] = useState(false);
   const iconBusy = useRef(false);
@@ -200,6 +220,15 @@ export function ResourceResidentEditor({
   const [selectedProfile, setSelectedProfile] = useState(
     value?.modelProfileId ?? "",
   );
+  const evaluationCount = Number(assessWhenReady) + Number(assessMemoryTraits);
+  function clearRegistration() {
+    setIdentity({ id: crypto.randomUUID(), commandId: crypto.randomUUID() });
+    setAssessWhenReady(false);
+    setAssessMemoryTraits(false);
+    setSelectedProfile("");
+    setIcon(null);
+    setReview(null);
+  }
   return (
     <form
       onSubmit={(event) => {
@@ -209,7 +238,7 @@ export function ResourceResidentEditor({
         const element = event.currentTarget;
         const form = new FormData(element);
         const agent: Agent = {
-          id,
+          id: identity.id,
           worldId,
           name: text(form, "name"),
           markdown: registered ? value.markdown : text(form, "markdown"),
@@ -217,90 +246,165 @@ export function ResourceResidentEditor({
           modelProfileId: text(form, "profile") || null,
           iconDataUrl: icon,
         };
-        void save(agent, !registered && form.get("assessWhenReady") === "on")
-          .then((ok) => {
-            if (ok && !registered) {
-              element.reset();
-              setId(crypto.randomUUID());
-              setSelectedProfile("");
-              setIcon(null);
-            }
-          })
-          .finally(() => {
-            submitting.current = false;
-          });
+        const request = {
+          commandId: identity.commandId,
+          value: agent,
+          assessWhenReady,
+          assessMemoryTraits,
+        };
+        const submit = async () => {
+          if (registered) {
+            await save?.(agent);
+          } else if (evaluationCount > 0 && !review) {
+            const result = await reviewRegistration?.(request);
+            if (result) setReview({ request, result });
+          } else if (
+            await register?.(review?.request ?? request, review?.result ?? null)
+          ) {
+            element.reset();
+            clearRegistration();
+          }
+        };
+        void submit().finally(() => {
+          submitting.current = false;
+        });
       }}
     >
-      <fieldset disabled={busy} className="avatar-fieldset">
-        <AvatarPicker
-          name={value?.name ?? "新しい住人"}
-          value={icon}
-          onChange={setIcon}
-          onBusy={(loading) => {
-            iconBusy.current = loading;
-            setIconLoading(loading);
-          }}
+      <fieldset disabled={busy || review !== null} hidden={review !== null}>
+        <fieldset disabled={busy} className="avatar-fieldset">
+          <AvatarPicker
+            name={value?.name ?? "新しい住人"}
+            value={icon}
+            onChange={setIcon}
+            onBusy={(loading) => {
+              iconBusy.current = loading;
+              setIconLoading(loading);
+            }}
+          />
+        </fieldset>
+        <label>
+          住人の名前
+          <input
+            name="name"
+            required
+            maxLength={100}
+            defaultValue={value?.name ?? ""}
+            disabled={busy}
+          />
+        </label>
+        <label>
+          住人の設定（SOUL）
+          <textarea
+            name="markdown"
+            defaultValue={value?.markdown ?? ""}
+            readOnly={registered}
+            disabled={busy}
+          />
+        </label>
+        <p>
+          {registered
+            ? "登録後のSOULは閲覧専用です。誤記は住人カードの訂正操作から修正できます。名前・アイコン・モデルは変更できます。"
+            : "SOULは空欄でも登録できます。登録後の誤記は、世界を停止してから訂正できます。"}
+        </p>
+        <label>
+          会話に使うモデル
+          <select
+            name="profile"
+            value={selectedProfile}
+            onChange={(event) => setSelectedProfile(event.target.value)}
+            disabled={busy}
+          >
+            <option value="">あとで設定する</option>
+            {profiles.map((profile) => (
+              <option key={profile.id} value={profile.id}>
+                {profile.modelId}
+              </option>
+            ))}
+          </select>
+        </label>
+        <ResourceRecipient
+          profileId={selectedProfile || null}
+          profiles={profiles}
+          connections={connections}
         />
+        {!registered && (
+          <>
+            <label className="checkbox-field">
+              <input
+                name="assessWhenReady"
+                type="checkbox"
+                checked={assessWhenReady}
+                onChange={(event) => setAssessWhenReady(event.target.checked)}
+                disabled={busy}
+              />
+              設定が揃っていれば、登録時に1回だけ持続力を評価する
+            </label>
+            <label className="checkbox-field">
+              <input
+                name="assessMemoryTraits"
+                type="checkbox"
+                checked={assessMemoryTraits}
+                onChange={(event) =>
+                  setAssessMemoryTraits(event.target.checked)
+                }
+                disabled={busy}
+              />
+              設定が揃っていれば、登録時に1回だけ記憶特性を評価する
+            </label>
+            <p>
+              生成リクエストは最大{evaluationCount}
+              回です。記憶特性は短期・長期を1回で評価します。
+            </p>
+            <p>
+              評価では本人のSOULを接続先へ外部送信し、世界トークンを利用します。API利用料金が発生する場合があります。設定が不足している場合は準備待ちで登録します。設定をあとで揃えても自動評価しません。
+            </p>
+            <p>登録後、場への招待は別の操作で行えます。</p>
+          </>
+        )}
       </fieldset>
-      <label>
-        住人の名前
-        <input
-          name="name"
-          required
-          maxLength={100}
-          defaultValue={value?.name ?? ""}
-          disabled={busy}
-        />
-      </label>
-      <label>
-        住人の設定（SOUL）
-        <textarea
-          name="markdown"
-          defaultValue={value?.markdown ?? ""}
-          readOnly={registered}
-          disabled={busy}
-        />
-      </label>
-      <p>
-        {registered
-          ? "登録後のSOULは閲覧専用です。誤記は住人カードの訂正操作から修正できます。名前・アイコン・モデルは変更できます。"
-          : "SOULは空欄でも登録できます。登録後の誤記は、世界を停止してから訂正できます。"}
-      </p>
-      <label>
-        会話に使うモデル
-        <select
-          name="profile"
-          value={selectedProfile}
-          onChange={(event) => setSelectedProfile(event.target.value)}
-          disabled={busy}
-        >
-          <option value="">あとで設定する</option>
-          {profiles.map((profile) => (
-            <option key={profile.id} value={profile.id}>
-              {profile.modelId}
-            </option>
-          ))}
-        </select>
-      </label>
-      <ResourceRecipient
-        profileId={selectedProfile || null}
-        profiles={profiles}
-        connections={connections}
-      />
-      {!registered && (
-        <>
-          <label className="checkbox-field">
-            <input name="assessWhenReady" type="checkbox" disabled={busy} />
-            設定が揃っていれば、登録時に1回だけ持続力を評価する
-          </label>
+      {review && (
+        <section aria-label="登録時の評価を確認">
+          <p>{review.request.value.name}を登録します。</p>
+          {review.result.recipient ? (
+            <dl>
+              <dt>接続先</dt>
+              <dd>
+                {review.result.recipient.connection}（
+                {review.result.recipient.url}）
+              </dd>
+              <dt>モデル</dt>
+              <dd>{review.result.recipient.model}</dd>
+            </dl>
+          ) : (
+            <p>送信先を確認できません。選んだ評価は準備待ちで登録します。</p>
+          )}
           <p>
-            評価ではSOULを接続先へ外部送信し、世界トークンとAPI利用料金を消費します。未確認のまま登録した場合や設定が不足している場合は、準備待ちで保存します。設定をあとで揃えても自動評価しません。
+            {assessWhenReady && "持続力 最大1回。"}
+            {assessMemoryTraits && "記憶特性（短期・長期） 最大1回。"}
+            合計最大{evaluationCount}回。
           </p>
-          <p>登録後、場への招待は別の操作で行えます。</p>
-        </>
+          <p>
+            評価では本人のSOULを外部送信します。世界トークンを利用し、API利用料金が発生する場合があります。
+          </p>
+          {!review.result.confirmation && review.result.recipient && (
+            <p>
+              現在の設定では評価は準備待ちです。登録後に住人カードから確認できます。
+            </p>
+          )}
+          <button type="button" disabled={busy} onClick={() => setReview(null)}>
+            入力に戻る
+          </button>
+        </section>
       )}
-      <button disabled={busy || iconLoading}>
-        {registered ? "住人の設定を保存" : "住人を登録確定"}
+      <button
+        key={review ? "confirm" : "prepare"}
+        disabled={busy || iconLoading}
+      >
+        {registered
+          ? "住人の設定を保存"
+          : evaluationCount > 0 && !review
+            ? "評価内容を確認"
+            : "住人を登録確定"}
       </button>
     </form>
   );

@@ -136,6 +136,25 @@ fn snapshot_report(driver: &NativeDriver, window: &tauri::WebviewWindow<MockRunt
         .fetch_all(&driver.store().resources().pool),
     )
     .unwrap();
+    let attempts: Vec<(String, String)> = block_on(
+        sqlx::query_as("SELECT id,purpose FROM resource_executions ORDER BY rowid")
+            .fetch_all(&driver.store().resources().pool),
+    )
+    .unwrap();
+    let assessments: Vec<Value> = snapshot["residents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|resident| {
+            json!([
+                resident["id"],
+                resident["assessmentState"],
+                resident["memoryAssessmentState"],
+                resident["memoryAssessmentExecutionId"],
+                resident["memoryTraits"]
+            ])
+        })
+        .collect();
     let world_id = snapshot["catalog"]["world"]["id"].as_str();
     let (consumed, held) = world_id
         .and_then(|id| block_on(driver.store().resources().world(id)).unwrap())
@@ -147,7 +166,8 @@ fn snapshot_report(driver: &NativeDriver, window: &tauri::WebviewWindow<MockRunt
         "memoryTraits":snapshot["residents"][0]["memoryTraits"],
         "memoryState":snapshot["residents"][0]["memoryAssessmentState"],
         "executionId":snapshot["residents"][0]["memoryAssessmentExecutionId"],
-        "turns":turns, "sendIntents":intents, "claims":claims, "consumed":consumed, "held":held
+        "turns":turns, "sendIntents":intents, "claims":claims, "consumed":consumed, "held":held,
+        "attempts":attempts, "assessments":assessments
     })
 }
 
@@ -167,7 +187,9 @@ fn startup_probe_worker() {
     let action = std::env::var(ACTION).unwrap();
     let report = match action.as_str() {
         #[cfg(not(feature = "experiment-dev"))]
-        "evaluate" => evaluate(&fixture),
+        action if action == "evaluate" || action.starts_with("register-") => {
+            evaluate(&fixture, action)
+        }
         "snapshot" | "stop" => {
             let (driver, _app, window) = start(fixture.open(), true);
             let report = snapshot_report(&driver, &window);
@@ -271,7 +293,7 @@ fn startup_lifecycle_saved_checkpoint_remains_idle_across_reopens() {
 }
 
 #[cfg(not(feature = "experiment-dev"))]
-fn evaluate(fixture: &StartupFixture) -> Value {
+fn evaluate(fixture: &StartupFixture, action: &str) -> Value {
     use crate::resource_ledger::WorldConfiguration;
     use mederium_domain::resources::world::{Cycle, Policy};
     use mederium_engine::Clock;
@@ -285,7 +307,7 @@ fn evaluate(fixture: &StartupFixture) -> Value {
         &url,
     ));
     let catalog = block_on(store.catalog()).unwrap();
-    let world = catalog.world.unwrap().id;
+    let world = catalog.world.as_ref().unwrap().id.clone();
     block_on(store.resources().configure(
         &uuid::Uuid::new_v4().to_string(),
         &world,
@@ -335,6 +357,12 @@ fn evaluate(fixture: &StartupFixture) -> Value {
     let pending = invoke(&window, "snapshot", json!({})).unwrap();
     assert_eq!(pending["residents"][0]["memoryAssessmentState"], "Pending");
     assert_eq!(block_on(saved_counts(&driver)), (0, 0, 0));
+    if action.starts_with("register-") {
+        let result =
+            register_with_evaluations(&driver, &window, &catalog, &world, &pending, action);
+        block_on(driver.store().resources().close());
+        return result;
+    }
     let consent = &pending["residents"][0]["memoryAssessmentRevision"];
     assert!(consent.is_string());
     let evaluation = json!({
@@ -367,83 +395,324 @@ fn evaluate(fixture: &StartupFixture) -> Value {
 }
 
 #[cfg(not(feature = "experiment-dev"))]
+fn register_with_evaluations(
+    driver: &NativeDriver,
+    window: &tauri::WebviewWindow<MockRuntime>,
+    catalog: &crate::catalog::Catalog,
+    world: &str,
+    pending: &Value,
+    action: &str,
+) -> Value {
+    let select_stamina = !matches!(
+        action,
+        "register-none" | "register-memory" | "register-paused"
+    );
+    let select_memory = !matches!(action, "register-none" | "register-stamina");
+    if action == "register-paused" {
+        invoke(window, "simulation_control", json!({"action":"Pause"})).unwrap();
+    }
+    let agent = json!({
+        "id": Uuid::new_v4(), "worldId": world, "name": "new resident",
+        "markdown": "own SOUL", "revision": 0,
+        "modelProfileId": (action != "register-no-model").then_some(&catalog.profiles[0].id),
+        "iconDataUrl": null
+    });
+    let mut args = json!({
+        "commandId": Uuid::new_v4(), "value": agent,
+        "assessWhenReady": select_stamina, "assessMemoryTraits": select_memory,
+        "operationContext": pending["operationContext"]
+    });
+    let review = invoke(window, "review_resident_registration", args.clone()).unwrap();
+    assert_eq!(block_on(saved_counts(driver)), (0, 0, 0));
+    assert_eq!(
+        review["confirmation"].is_string(),
+        !matches!(action, "register-none" | "register-no-model")
+    );
+    args["confirmation"] = review["confirmation"].clone();
+
+    let change = match action {
+        "register-budget-changed" => Some(
+            "CREATE TRIGGER fixture_change_budget AFTER INSERT ON resource_account_receipts
+             WHEN NEW.account='World' BEGIN
+             UPDATE world_token_settings SET revision=revision+1; END",
+        ),
+        "register-unsettled" => Some(
+            "CREATE TRIGGER fixture_settlement_failure BEFORE INSERT ON resource_account_receipts
+             WHEN NEW.account='World' BEGIN SELECT RAISE(ABORT,'fixture settlement failure'); END",
+        ),
+        _ => None,
+    };
+    if let Some(change) = change {
+        block_on(sqlx::query(change).execute(&driver.store().resources().pool)).unwrap();
+    }
+    if action == "register-destination-changed" {
+        let mut connection = catalog.connections[0].clone();
+        assert_eq!(review["recipient"]["url"], connection.url);
+        connection.url = "http://127.0.0.1:1/v1".into();
+        block_on(driver.store().save_connection(connection)).unwrap();
+    }
+    if action == "register-model-changed" {
+        let mut profile = catalog.profiles[0].clone();
+        assert_eq!(review["recipient"]["model"], profile.model_id);
+        profile.model_id = "changed-fixture-model".into();
+        block_on(driver.store().save_profile(profile)).unwrap();
+    }
+    if action == "register-soul-changed" {
+        args["value"]["markdown"] = json!("changed SOUL");
+    }
+
+    let receipt = invoke(window, "register_resident", args.clone()).unwrap();
+    let (stamina, memory, assessed_stamina, assessed_memory) = match action {
+        "register-none" => ("NotSelected", "NotSelected", false, false),
+        "register-stamina" => ("CheckResult", "NotSelected", true, false),
+        "register-memory" => ("NotSelected", "CheckResult", false, true),
+        "register-both" => ("CheckResult", "CheckResult", true, true),
+        "register-invalid-stamina" => ("CheckResult", "CheckResult", false, true),
+        "register-invalid-memory" => ("CheckResult", "CheckResult", true, false),
+        "register-unknown" => ("ReviewAccounting", "NotSent", false, false),
+        "register-unsettled" => ("ReviewAccounting", "NotSent", true, false),
+        "register-budget-changed" => ("CheckResult", "NotSent", true, false),
+        "register-paused" => ("NotSelected", "NotSent", false, false),
+        "register-no-model"
+        | "register-destination-changed"
+        | "register-model-changed"
+        | "register-soul-changed" => ("NotSent", "NotSent", false, false),
+        _ => panic!("unexpected registration scenario"),
+    };
+    println!("{action} {receipt}");
+    assert_eq!(receipt["stamina"], stamina);
+    assert_eq!(receipt["memoryTraits"], memory);
+    assert_eq!(receipt["replayed"], false);
+
+    let counts = block_on(saved_counts(driver));
+    assert_eq!(
+        invoke(window, "register_resident", args.clone()).unwrap()["replayed"],
+        true
+    );
+    let mut conflicting = args.clone();
+    conflicting["assessMemoryTraits"] = json!(!select_memory);
+    assert_eq!(
+        invoke(window, "register_resident", conflicting).unwrap_err(),
+        "Conflict"
+    );
+    args["commandId"] = json!(Uuid::new_v4());
+    assert_eq!(
+        invoke(window, "register_resident", args).unwrap_err(),
+        "Conflict"
+    );
+    assert_eq!(block_on(saved_counts(driver)), counts);
+
+    let snapshot = invoke(window, "snapshot", json!({})).unwrap();
+    let resident = snapshot["residents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|resident| resident["id"] == agent["id"])
+        .unwrap();
+    let membership = snapshot["memberships"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|membership| membership["agentId"] == agent["id"])
+        .unwrap();
+    assert_eq!(membership["present"], false);
+    assert_eq!(resident["assessmentState"] == "Assessed", assessed_stamina);
+    assert_eq!(resident["gauge"]["ratio"].is_number(), assessed_stamina);
+    assert_eq!(
+        resident["memoryAssessmentState"] == "Assessed",
+        assessed_memory
+    );
+    if assessed_memory {
+        assert_eq!(resident["memoryTraits"]["shortCapacity"], 14_000);
+        assert_eq!(resident["memoryTraits"]["longCapacity"], 5_000);
+    }
+    if action == "register-unsettled" {
+        block_on(
+            sqlx::query("DROP TRIGGER fixture_settlement_failure")
+                .execute(&driver.store().resources().pool),
+        )
+        .unwrap();
+    }
+    snapshot_report(driver, window)
+}
+
+#[cfg(not(feature = "experiment-dev"))]
 #[test]
 fn startup_lifecycle_explicit_memory_assessment_sends_only_once() {
+    assert_assessment_loopback("evaluate", &["MemoryTraits"], false, 11);
+}
+
+#[cfg(not(feature = "experiment-dev"))]
+#[test]
+fn startup_lifecycle_registration_memory_assessment_sends_only_once() {
+    for reopen in [false, true] {
+        assert_assessment_loopback("register-memory", &["MemoryTraits"], reopen, 11);
+    }
+}
+
+#[cfg(not(feature = "experiment-dev"))]
+#[test]
+fn startup_lifecycle_registration_choices_limit_generation_and_order() {
+    for (action, purposes) in [
+        ("register-none", &[][..]),
+        ("register-stamina", &["Stamina"][..]),
+        ("register-both", &["Stamina", "MemoryTraits"][..]),
+    ] {
+        assert_assessment_loopback(action, purposes, false, purposes.len() as i64 * 11);
+    }
+}
+
+#[cfg(not(feature = "experiment-dev"))]
+#[test]
+fn startup_lifecycle_registration_validates_shared_conditions_and_keeps_partial_results() {
+    for (action, purposes, consumed) in [
+        ("register-no-model", &[][..], 0),
+        ("register-destination-changed", &[][..], 0),
+        ("register-model-changed", &[][..], 0),
+        ("register-soul-changed", &[][..], 0),
+        ("register-paused", &[][..], 0),
+        ("register-budget-changed", &["Stamina"][..], 11),
+        ("register-unknown", &["Stamina"][..], 0),
+        ("register-unsettled", &["Stamina"][..], 0),
+        (
+            "register-invalid-stamina",
+            &["Stamina", "MemoryTraits"][..],
+            22,
+        ),
+        (
+            "register-invalid-memory",
+            &["Stamina", "MemoryTraits"][..],
+            22,
+        ),
+    ] {
+        assert_assessment_loopback(action, purposes, false, consumed);
+    }
+}
+
+#[cfg(not(feature = "experiment-dev"))]
+fn assert_assessment_loopback(
+    action: &str,
+    purposes: &[&'static str],
+    reopen: bool,
+    consumed: i64,
+) {
     use tokio::{
         io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
         net::TcpListener,
     };
     let fixture = StartupFixture(Uuid::new_v4());
+    if reopen {
+        assert_eq!(fixture.probe("stop", None)["lifecycle"], "Stopped");
+    }
     let listener = block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
     let address = listener.local_addr().unwrap();
+    let expectations = purposes.to_vec();
+    let fixture_action = action.to_owned();
     let server = block_on(async {
         tokio::spawn(async move {
-            let (socket, _) = listener.accept().await.unwrap();
-            let mut socket = BufReader::new(socket);
-            let mut line = String::new();
-            socket.read_line(&mut line).await.unwrap();
-            assert_eq!(line, "POST /v1/chat/completions HTTP/1.1\r\n");
-            let mut length = None;
-            loop {
-                line.clear();
-                assert_ne!(socket.read_line(&mut line).await.unwrap(), 0);
-                if line == "\r\n" {
-                    break;
+            for purpose in expectations {
+                let (socket, _) = listener.accept().await.unwrap();
+                let mut socket = BufReader::new(socket);
+                let mut line = String::new();
+                socket.read_line(&mut line).await.unwrap();
+                assert_eq!(line, "POST /v1/chat/completions HTTP/1.1\r\n");
+                let mut length = None;
+                loop {
+                    line.clear();
+                    assert_ne!(socket.read_line(&mut line).await.unwrap(), 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    let header = line.to_ascii_lowercase();
+                    assert!(!header.starts_with("authorization:"));
+                    if let Some(value) = header.strip_prefix("content-length:") {
+                        length = Some(value.trim().parse::<usize>().unwrap());
+                    }
                 }
-                let header = line.to_ascii_lowercase();
-                assert!(!header.starts_with("authorization:"));
-                if let Some(value) = header.strip_prefix("content-length:") {
-                    length = Some(value.trim().parse::<usize>().unwrap());
+                let mut input = vec![0; length.unwrap()];
+                socket.read_exact(&mut input).await.unwrap();
+                let request: Value = serde_json::from_slice(&input).unwrap();
+                let is_memory =
+                    request["messages"][0]["content"] == crate::memory_trait_contract::SYSTEM;
+                assert_eq!(is_memory, purpose == "MemoryTraits");
+                let soul = request["messages"][1]["content"].as_str().unwrap();
+                assert!(soul.contains("own SOUL"));
+                assert!(!soul.contains("WORLD must not enter stamina"));
+                let content = match purpose {
+                    "Stamina" if fixture_action != "register-invalid-stamina" => {
+                        json!({"staminaLevel":3,"reason":"fixture"})
+                    }
+                    "MemoryTraits" if fixture_action != "register-invalid-memory" => json!({
+                        "shortTermMemory":{"level":4,"basis":"supported"},
+                        "longTermMemory":{"level":2,"basis":"supported"}
+                    }),
+                    _ => json!({}),
+                };
+                let mut response = json!({
+                    "choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":content.to_string()}}],
+                });
+                if fixture_action == "register-unknown" {
+                    // Complete compatible text with absent usage is estimated.
+                    // A refusal without counters terminates with actual Unknown.
+                    response["choices"][0]["finish_reason"] = json!("content_filter");
+                } else {
+                    response["usage"] =
+                        json!({"prompt_tokens":9,"completion_tokens":2,"total_tokens":11});
                 }
+                let response = response.to_string();
+                socket.write_all(format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
+                    response.len(),
+                ).as_bytes()).await.unwrap();
             }
-            let mut input = vec![0; length.unwrap()];
-            socket.read_exact(&mut input).await.unwrap();
-            let request: Value = serde_json::from_slice(&input).unwrap();
-            assert_eq!(
-                request["messages"][0]["content"],
-                crate::memory_trait_contract::SYSTEM
-            );
-            let soul = request["messages"][1]["content"].as_str().unwrap();
-            assert!(soul.contains("own SOUL"));
-            assert!(!soul.contains("WORLD must not enter stamina"));
-
-            let traits = json!({
-                "shortTermMemory":{"level":4,"basis":"supported"},
-                "longTermMemory":{"level":2,"basis":"supported"}
-            })
-            .to_string();
-            let response = json!({
-                "choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":traits}}],
-                "usage":{"prompt_tokens":9,"completion_tokens":2,"total_tokens":11}
-            })
-            .to_string();
-            socket.write_all(format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
-                response.len(),
-            ).as_bytes()).await.unwrap();
             listener
         })
     });
 
-    let assessed = fixture.probe("evaluate", Some(&address.to_string()));
+    let assessed = fixture.probe(action, Some(&address.to_string()));
     let listener = block_on(async {
         tokio::time::timeout(std::time::Duration::from_secs(5), server)
             .await
             .unwrap()
     })
     .unwrap();
-    assert_eq!(assessed["lifecycle"], "Stopped");
-    assert_eq!(assessed["memoryState"], "Assessed");
-    assert_eq!(assessed["memoryTraits"]["shortLevel"], 4);
-    assert_eq!(assessed["memoryTraits"]["longLevel"], 2);
-    assert_eq!(assessed["memoryTraits"]["shortCapacity"], 14_000);
-    assert_eq!(assessed["memoryTraits"]["longCapacity"], 5_000);
+    assert_eq!(
+        assessed["lifecycle"],
+        if action == "register-paused" {
+            "Paused"
+        } else {
+            "Stopped"
+        }
+    );
+    if action == "evaluate" {
+        assert_eq!(assessed["memoryState"], "Assessed");
+        assert_eq!(assessed["memoryTraits"]["shortLevel"], 4);
+        assert_eq!(assessed["memoryTraits"]["longLevel"], 2);
+        assert_eq!(assessed["memoryTraits"]["shortCapacity"], 14_000);
+        assert_eq!(assessed["memoryTraits"]["longCapacity"], 5_000);
+    }
     assert_eq!(assessed["turns"], 0);
-    assert_eq!(assessed["sendIntents"], 1);
-    assert_eq!(assessed["claims"], 1);
-    assert_eq!(assessed["consumed"], 11);
+    assert_eq!(assessed["sendIntents"], purposes.len());
+    assert_eq!(assessed["claims"], purposes.len());
+    assert_eq!(
+        assessed["attempts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|attempt| attempt[1].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        purposes,
+    );
+    assert_eq!(assessed["consumed"], consumed);
     assert_eq!(assessed["held"], 0);
-    assert_eq!(fixture.probe("snapshot", None), assessed);
+    let restarted = fixture.probe("snapshot", None);
+    if action == "register-unsettled" {
+        let mut recovered = assessed.clone();
+        recovered["consumed"] = json!(11);
+        assert_eq!(restarted, recovered);
+    } else {
+        assert_eq!(restarted, assessed);
+    }
     block_on(async {
         assert!(
             tokio::time::timeout(std::time::Duration::from_millis(150), listener.accept())
@@ -451,5 +720,4 @@ fn startup_lifecycle_explicit_memory_assessment_sends_only_once() {
                 .is_err()
         );
     });
-    println!("Loopback HTTP before explicit evaluation=0, evaluation=1, additional HTTP after Stop/reopen=0");
 }

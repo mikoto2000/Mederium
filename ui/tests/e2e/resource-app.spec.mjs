@@ -38,11 +38,66 @@ for (const width of [500, 1182]) {
         const checkbox = page.getByRole("checkbox", {
           name: /登録時に1回だけ持続力を評価する/,
         });
+        const memory = page.getByRole("checkbox", {
+          name: /登録時に1回だけ記憶特性を評価する/,
+        });
+        const dialog = page.getByRole("dialog", { name: "新しい住人を登録" });
         await expect(checkbox).not.toBeChecked();
+        await expect(memory).not.toBeChecked();
+        await expect(
+          dialog.getByText("生成リクエストは最大0回", { exact: false }),
+        ).toBeVisible();
         await checkbox.press("Space");
         await expect(checkbox).toBeChecked();
+        await expect(
+          dialog.getByText("生成リクエストは最大1回", { exact: false }),
+        ).toBeVisible();
+        await memory.press("Space");
+        await expect(
+          dialog.getByText("生成リクエストは最大2回", { exact: false }),
+        ).toBeVisible();
         await checkbox.press("Space");
         await expect(checkbox).not.toBeChecked();
+        await expect(memory).toBeChecked();
+        await expect(
+          dialog.getByText("生成リクエストは最大1回", { exact: false }),
+        ).toBeVisible();
+        await dialog.getByLabel("住人の名前").fill("登録確認の住人");
+        await dialog.getByLabel("住人の設定（SOUL）").fill("合成SOUL");
+        await dialog.getByLabel("会話に使うモデル").selectOption({ index: 1 });
+        await dialog.getByRole("button", { name: "評価内容を確認" }).click();
+        const review = dialog.getByRole("region", {
+          name: "登録時の評価を確認",
+        });
+        await expect(
+          review.getByText("記憶特性（短期・長期） 最大1回。合計最大1回。"),
+        ).toBeVisible();
+        await expect(
+          review.getByText("合成接続（http://127.0.0.1:1/v1）"),
+        ).toBeVisible();
+        const registrations = () =>
+          page.evaluate(() => window.registrationCalls);
+        expect((await registrations()).map(({ command }) => command)).toEqual([
+          "review_resident_registration",
+        ]);
+        await review.getByRole("button", { name: "入力に戻る" }).click();
+        await expect(memory).toBeChecked();
+        await dialog.getByRole("button", { name: "評価内容を確認" }).click();
+        await dialog.getByRole("button", { name: "住人を登録確定" }).click();
+        await expect(dialog).toBeHidden();
+        const calls = await registrations();
+        expect(calls.map(({ command }) => command)).toEqual([
+          "review_resident_registration",
+          "review_resident_registration",
+          "register_resident",
+        ]);
+        expect(calls[2].args).toMatchObject({
+          commandId: calls[0].args.commandId,
+          value: { id: calls[0].args.value.id, markdown: "合成SOUL" },
+          assessWhenReady: false,
+          assessMemoryTraits: true,
+          confirmation: "registration-fake-approval",
+        });
       }
       expect(externalRequests).toEqual([]);
     });
