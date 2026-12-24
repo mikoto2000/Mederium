@@ -1610,6 +1610,12 @@ mod tests {
         use crate::memory::MemoryRecoveryChoice;
         let (store, _, _, jobs, _, _) =
             crate::memory::resource_runner::tests::fixture_mode(20, true).await;
+        // The fixture prepared the job during an observation. The review
+        // starts after the observation has reached its paused boundary.
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
         let driver = ResourceDriver::new(store, AdvancingClock(AtomicU64::new(0)), Random)
             .await
             .unwrap();
