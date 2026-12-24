@@ -164,6 +164,15 @@ impl RequestBudget {
         Ok(())
     }
 
+    pub(crate) fn dispatch_window(&self) -> Option<crate::transport::DispatchWindow> {
+        self.stop
+            .as_ref()
+            .map(|stop| crate::transport::DispatchWindow {
+                stop: stop.clone(),
+                deadline: self.deadline,
+            })
+    }
+
     pub(super) fn used(&self) -> u32 {
         self.used.load(Ordering::Acquire)
     }

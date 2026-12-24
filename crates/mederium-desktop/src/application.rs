@@ -1157,9 +1157,18 @@ pub fn run() {
             #[cfg(windows)]
             {
                 let hwnd = window.hwnd()?;
+                let driver = driver.clone();
+                let evaluation = evaluation.clone();
+                let sink = Arc::new(move |event| {
+                    let suspended = matches!(event, crate::runtime::PowerEvent::Suspend);
+                    if let Some(evaluation) = &evaluation {
+                        evaluation.notify_selected_power(suspended);
+                    }
+                    driver.notify_power(suspended);
+                });
                 // SAFETY: setup runs on the owning UI thread and the live window
                 // releases the owned subscription in WM_NCDESTROY.
-                unsafe { crate::power::install(hwnd.0.cast(), driver.clone()) }
+                unsafe { crate::power::install(hwnd.0.cast(), sink) }
                     .map_err(|_| std::io::Error::other("PowerNotificationUnavailable"))?;
             }
             let closing = driver.clone();
@@ -1169,16 +1178,23 @@ pub fn run() {
                     api.prevent_close();
                     if let Some(evaluation) = &evaluation {
                         evaluation.stop();
-                        evaluation.stop_selected();
+                        evaluation.shutdown_selected();
                     }
                     if closing.request_shutdown() {
                         let driver = closing.clone();
                         let handle = handle.clone();
+                        let evaluation = evaluation.clone();
                         tauri::async_runtime::spawn(async move {
                             let _ = driver.control(ResourceControl::Stop, false).await;
                             let _ = tokio::time::timeout(
                                 std::time::Duration::from_secs(5),
-                                driver.wait_idle(),
+                                async {
+                                    tokio::join!(driver.wait_idle(), async {
+                                        if let Some(evaluation) = evaluation {
+                                            evaluation.wait_selected_idle().await;
+                                        }
+                                    });
+                                },
                             )
                             .await;
                             handle.exit(0);

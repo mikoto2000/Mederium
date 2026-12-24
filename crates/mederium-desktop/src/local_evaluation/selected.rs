@@ -25,14 +25,49 @@ use std::{
     sync::{atomic::Ordering, Arc, Mutex},
     time::Duration,
 };
-use tokio::sync::watch;
+use tokio::sync::{watch, Notify};
 use uuid::Uuid;
 
 #[derive(Clone, Default)]
 pub(super) struct SelectedEvaluation {
-    current: Arc<Mutex<Option<(SelectedRun, watch::Sender<bool>)>>>,
+    lifecycle: Arc<Mutex<Lifecycle>>,
+    idle: Arc<Notify>,
     #[cfg(test)]
     pub(super) wire: Option<Arc<dyn crate::transport::RawWire>>,
+    #[cfg(test)]
+    duration_override: Option<Duration>,
+}
+
+#[derive(Default)]
+struct Lifecycle {
+    current: Option<ActiveRun>,
+    suspended: bool,
+    closing: bool,
+}
+
+struct ActiveRun {
+    view: SelectedRun,
+    stop: watch::Sender<bool>,
+    interrupted: bool,
+}
+
+impl Lifecycle {
+    fn stop(&mut self, interrupted: bool) -> Option<SelectedRun> {
+        self.current.as_mut().map(|run| {
+            if run.view.state == "running" {
+                run.view.state = "stopping";
+                run.interrupted = interrupted;
+                run.stop.send_replace(true);
+            }
+            run.view.clone()
+        })
+    }
+
+    fn active(&self) -> bool {
+        self.current
+            .as_ref()
+            .is_some_and(|run| matches!(run.view.state, "running" | "stopping"))
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -85,22 +120,40 @@ pub(crate) async fn preview(
 
 impl SelectedEvaluation {
     pub(super) fn status(&self) -> Option<SelectedRun> {
-        self.current
+        self.lifecycle
             .lock()
             .unwrap()
+            .current
             .as_ref()
-            .map(|(view, _)| view.clone())
+            .map(|run| run.view.clone())
     }
 
     pub(super) fn stop(&self) -> Option<SelectedRun> {
-        let mut current = self.current.lock().unwrap();
-        current.as_mut().map(|(view, stop)| {
-            if view.state == "running" {
-                view.state = "stopping";
-                stop.send_replace(true);
+        self.lifecycle.lock().unwrap().stop(false)
+    }
+
+    pub(super) fn notify_power(&self, suspended: bool) {
+        let mut lifecycle = self.lifecycle.lock().unwrap();
+        lifecycle.suspended = suspended;
+        lifecycle.stop(true);
+    }
+
+    pub(super) fn request_shutdown(&self) {
+        let mut lifecycle = self.lifecycle.lock().unwrap();
+        lifecycle.closing = true;
+        lifecycle.stop(true);
+    }
+
+    pub(super) async fn wait_idle(&self) {
+        loop {
+            let idle = self.idle.notified();
+            tokio::pin!(idle);
+            idle.as_mut().enable();
+            if !self.lifecycle.lock().unwrap().active() {
+                return;
             }
-            view.clone()
-        })
+            idle.await;
+        }
     }
 
     pub(super) async fn start(
@@ -123,11 +176,11 @@ impl SelectedEvaluation {
         if !confirmed_unmetered {
             return Err("EvaluationCostConfirmationRequired");
         }
-        let mut current = self.current.lock().unwrap();
-        if current
-            .as_ref()
-            .is_some_and(|(view, _)| matches!(view.state, "running" | "stopping"))
-        {
+        let mut lifecycle = self.lifecycle.lock().unwrap();
+        if lifecycle.closing || lifecycle.suspended {
+            return Err("EvaluationUnavailable");
+        }
+        if lifecycle.active() {
             return Err("EvaluationAlreadyRunning");
         }
         let trial = Uuid::new_v4().to_string();
@@ -167,14 +220,22 @@ impl SelectedEvaluation {
             result_path: None,
             directory: storage.directory.display().to_string(),
         };
-        *current = Some((view.clone(), stop));
+        lifecycle.current = Some(ActiveRun {
+            view: view.clone(),
+            stop,
+            interrupted: false,
+        });
         let per_request = frozen.plan["model"]["contextLimit"].as_u64().unwrap() as u32;
-        let budget = RequestBudget::new(frozen.requests, frozen.tokens, per_request, frozen.duration).bind(
-            source,
-            selection,
-            frozen.confirmation.clone(),
-            requested.clone(),
-        );
+        let duration = frozen.duration;
+        #[cfg(test)]
+        let duration = self.duration_override.unwrap_or(duration);
+        let budget = RequestBudget::new(frozen.requests, frozen.tokens, per_request, duration)
+            .bind(
+                source,
+                selection,
+                frozen.confirmation.clone(),
+                requested.clone(),
+            );
         let service = self.clone();
         let target = view.max_turns;
         tokio::spawn(async move {
@@ -220,6 +281,13 @@ impl SelectedEvaluation {
             }
             Err(_) => "storageFailed",
         };
+        let mut lifecycle = self.lifecycle.lock().unwrap();
+        let run = lifecycle.current.as_mut().unwrap();
+        let state = if state == "stopped" && run.interrupted {
+            "interrupted"
+        } else {
+            state
+        };
         let result = json!({
             "turns": turns,
             "completion": {"state": state, "normal": turns.len(), "missing": usize::from(target) - turns.len()},
@@ -234,8 +302,7 @@ impl SelectedEvaluation {
                 storage.publish("selected-result", &header).ok()
             })
         };
-        let mut current = self.current.lock().unwrap();
-        let view = &mut current.as_mut().unwrap().0;
+        let view = &mut run.view;
         view.state = if stored.is_some() {
             state
         } else {
@@ -243,6 +310,7 @@ impl SelectedEvaluation {
         };
         view.result_path = stored.map(|path| path.display().to_string());
         drop(storage);
+        self.idle.notify_waiters();
     }
 
     async fn cycle(
@@ -306,7 +374,7 @@ impl SelectedEvaluation {
                             Ok(turn) => turns.push(turn),
                             Err(_) => return "missing",
                         }
-                        self.current.lock().unwrap().as_mut().unwrap().0.turns.clone_from(turns);
+                        self.lifecycle.lock().unwrap().current.as_mut().unwrap().view.turns.clone_from(turns);
                         if turns.len() == usize::from(target) { return "completed"; }
                     }
                     Ok(Some(ResourceTurnOutcome::Completed { failure: Some(error), .. })) => {
@@ -429,10 +497,11 @@ async fn settled_usage(
 ) -> Result<(i64, i64, bool), Error> {
     let (known, unknown, overran): (i64, i64, bool) = sqlx::query_as(
         "SELECT COALESCE(sum(u.total),0), count(*) FILTER(
-          WHERE u.total IS NULL OR NOT EXISTS(
-            SELECT 1 FROM resource_communication_facts f WHERE f.execution_id=d.execution_id AND f.status='Response')),
+          WHERE e.evidence IS NOT 'NotDispatched' AND (u.total IS NULL OR NOT EXISTS(
+            SELECT 1 FROM resource_communication_facts f WHERE f.execution_id=d.execution_id AND f.status='Response'))),
           COALESCE(max(u.total>?),0)
-         FROM resource_dispatch_claims d LEFT JOIN resource_effective_usage u USING(execution_id)")
+         FROM resource_dispatch_claims d LEFT JOIN resource_effective_usage u USING(execution_id)
+         LEFT JOIN resource_transport_failures e USING(execution_id)")
         .bind(budget.ceiling())
         .fetch_one(&store.resources().pool).await.map_err(|_| Error::Storage)?;
     if unknown > i64::from(budget.used()) {

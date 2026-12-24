@@ -127,9 +127,30 @@ pub(crate) struct Wire {
     pub(crate) unknown: AtomicBool,
     overrun: AtomicBool,
     endpoints: Mutex<Vec<ModelEndpoint>>,
+    pause: Option<SendPause>,
+    delay: Duration,
+}
+
+#[derive(Default)]
+struct SendPause {
+    entered: tokio::sync::Notify,
+    release: tokio::sync::Notify,
 }
 
 impl RawWire for Wire {
+    fn before_send(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
+        Box::pin(async {
+            if let Some(pause) = &self.pause {
+                pause.entered.notify_one();
+                pause.release.notified().await;
+            }
+        })
+    }
+
+    fn response_delay(&self) -> Duration {
+        self.delay
+    }
+
     fn respond(
         &self,
         endpoint: ModelEndpoint,
@@ -515,4 +536,120 @@ async fn selected_preview_binds_a_finite_deadline_for_a_hundred_turns() {
     let shorter = service.preview_selected(&source, &selection).await.unwrap();
     assert!(shorter.plan["deadlineSeconds"].as_u64().unwrap() < seconds);
     assert_ne!(shorter.confirmation, preview.confirmation);
+}
+
+#[tokio::test]
+async fn selected_stop_at_the_wire_boundary_distinguishes_unsent_from_unknown() {
+    for event in [
+        "stop",
+        "stopAfterSend",
+        "suspend",
+        "resume",
+        "close",
+        "deadline",
+    ] {
+        let started = event == "stopAfterSend";
+        let scratch = Scratch::new();
+        let (source, selection) = fixture().await;
+        let wire = Arc::new(Wire {
+            pause: (!started).then(SendPause::default),
+            delay: if started {
+                Duration::from_secs(10)
+            } else {
+                Duration::ZERO
+            },
+            ..Wire::default()
+        });
+        let mut service = LocalEvaluation::in_product_data(&scratch.0);
+        service.selected.wire = Some(wire.clone());
+        if event == "deadline" {
+            service.selected.duration_override = Some(Duration::from_secs(4));
+        }
+        let preview = service.preview_selected(&source, &selection).await.unwrap();
+        service
+            .start_selected(
+                source.clone(),
+                selection.clone(),
+                &preview.confirmation,
+                true,
+            )
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(8), async {
+            if let Some(pause) = &wire.pause {
+                pause.entered.notified().await;
+            } else {
+                while wire.seen.lock().unwrap().is_empty() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        let expected = match event {
+            "stop" | "stopAfterSend" => {
+                assert_eq!(service.stop_selected().unwrap().state, "stopping");
+                "stopped"
+            }
+            "suspend" => {
+                service.notify_selected_power(true);
+                "interrupted"
+            }
+            "resume" => {
+                service.notify_selected_power(true);
+                service.notify_selected_power(false);
+                "interrupted"
+            }
+            "close" => {
+                service.shutdown_selected();
+                "interrupted"
+            }
+            "deadline" => "budget",
+            _ => unreachable!(),
+        };
+        if event != "deadline" {
+            if let Some(pause) = &wire.pause {
+                pause.release.notify_one();
+            }
+        }
+        tokio::time::timeout(Duration::from_secs(6), service.wait_selected_idle())
+            .await
+            .unwrap();
+        let run = terminal_run(&service).await;
+        assert_eq!(run.state, expected, "{event}");
+        let result = payload(&run);
+        assert_eq!(
+            result["result"]["usage"]["unknown"],
+            u8::from(started),
+            "{result}"
+        );
+        assert_eq!(wire.seen.lock().unwrap().len(), usize::from(started));
+        let trial = sqlx::SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(Path::new(&run.directory).join("generation-2/mederium.db"))
+                .read_only(true),
+        )
+        .await
+        .unwrap();
+        let facts: Vec<String> =
+            sqlx::query_scalar("SELECT evidence FROM resource_transport_failures")
+                .fetch_all(&trial)
+                .await
+                .unwrap();
+        assert_eq!(
+            facts,
+            [if started { "Unknown" } else { "NotDispatched" }],
+            "{event}"
+        );
+        trial.close().await;
+
+        if matches!(event, "close" | "suspend") {
+            assert!(matches!(
+                service
+                    .start_selected(source, selection, &preview.confirmation, true)
+                    .await,
+                Err("EvaluationUnavailable")
+            ));
+        }
+    }
 }

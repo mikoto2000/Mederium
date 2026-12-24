@@ -389,6 +389,15 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         } else {
             transport
         };
+        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        let transport = if let Some(window) = self
+            .selected_budget
+            .and_then(|budget| budget.dispatch_window())
+        {
+            transport.with_dispatch_window(window)
+        } else {
+            transport
+        };
         Ok(transport)
     }
     /// Observe the injected clock during long HTTP waits without holding any DB

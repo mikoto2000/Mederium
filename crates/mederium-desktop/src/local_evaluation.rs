@@ -139,6 +139,18 @@ impl LocalEvaluation {
         self.selected.stop()
     }
 
+    pub(super) fn notify_selected_power(&self, suspended: bool) {
+        self.selected.notify_power(suspended);
+    }
+
+    pub(super) fn shutdown_selected(&self) {
+        self.selected.request_shutdown();
+    }
+
+    pub(super) async fn wait_selected_idle(&self) {
+        self.selected.wait_idle().await;
+    }
+
     pub(super) fn view(&self) -> EvaluationView {
         let current = self.current.lock().unwrap();
         self.view_with(current.as_ref())

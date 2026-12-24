@@ -28,6 +28,7 @@ const problemText: Record<string, string> = {
   EvaluationConfirmationChanged:
     "設定が変更されました。条件を確認し直してください。",
   EvaluationAlreadyRunning: "ほかの評価を実行中です。",
+  EvaluationUnavailable: "現在は評価を開始できません。",
 };
 
 function formatDuration(seconds: number) {
