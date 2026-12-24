@@ -545,8 +545,11 @@ export type ComparisonEvaluationPreview = Omit<
       revision: number;
       connectionRevision: number;
       contractRevision: number;
+      contextLimit: number;
+      maxOutput: number;
     };
-    measurementMethod: string | null;
+    reasoning: Pick<PurposeReasoning, "decision" | "utterance" | "summary">;
+    measurementMethod: "LocalApproximation" | null;
     order: { condition: "A" | "B"; repetition: number }[];
     costCeiling: 0 | null;
     perTrial: ComparisonLimits & {

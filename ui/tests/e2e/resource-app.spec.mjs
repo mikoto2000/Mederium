@@ -613,6 +613,16 @@ test("comparison Fresh UI confirms two conditions, starts once and shows unstart
   await expect(panel.getByText("A1 → B1 → A2 → B2 · 各2ターン")).toBeVisible();
   await expect(panel.getByText("http://192.168.55.44:18743/v1")).toBeVisible();
   await expect(panel.getByText(/準備 6 · ターン 14 · 記憶 128/)).toBeVisible();
+  await expect(panel.getByText("宣言した条件差分")).toBeVisible();
+  await expect(
+    panel.getByText("判断 default · 発話 low · 記憶 nonReasoning"),
+  ).toBeVisible();
+  await expect(panel.getByText("ローカル概算")).toBeVisible();
+  await expect(
+    panel.getByText(
+      "文脈 4096 tokens · 出力 512 tokens · 生成タイムアウト 180秒",
+    ),
+  ).toBeVisible();
   const start = panel.getByRole("button", { name: "この条件で比較評価を開始" });
   await expect(start).toBeDisabled();
   const calls = () => page.evaluate(() => window.selectedEvaluationCalls);

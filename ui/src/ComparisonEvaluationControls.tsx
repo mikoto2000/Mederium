@@ -345,6 +345,30 @@ export function ComparisonEvaluationControls({
               {preview.plan.model.name} · {preview.plan.model.adapter} ·{" "}
               <code>{preview.plan.model.destination}</code>
             </dd>
+            <dt>宣言した条件差分</dt>
+            <dd>
+              {preview.plan.definition.differences
+                .map((field) => fields[field])
+                .join("、")}
+            </dd>
+            <dt>用途別の推論設定</dt>
+            <dd>
+              判断 {preview.plan.reasoning.decision} · 発話{" "}
+              {preview.plan.reasoning.utterance} · 記憶{" "}
+              {preview.plan.reasoning.summary}
+            </dd>
+            <dt>入力の計数方式</dt>
+            <dd>
+              {preview.plan.measurementMethod === "LocalApproximation"
+                ? "ローカル概算"
+                : "比較に利用できる方式なし"}
+            </dd>
+            <dt>モデルの上限</dt>
+            <dd>
+              文脈 {preview.plan.model.contextLimit} tokens · 出力{" "}
+              {preview.plan.model.maxOutput} tokens · 生成タイムアウト{" "}
+              {preview.plan.model.generationTimeoutSeconds}秒
+            </dd>
             <dt>確認した版</dt>
             <dd>
               モデル {preview.plan.model.revision} · 接続{" "}

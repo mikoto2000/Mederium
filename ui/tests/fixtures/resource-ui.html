@@ -587,7 +587,16 @@
                   connectionRevision: 2,
                   contractRevision: 3,
                   adapter: "OpenAIChatCompletions",
+                  contextLimit: 4096,
+                  maxOutput: 512,
+                  generationTimeoutSeconds: 180,
                 },
+                reasoning: {
+                  decision: "default",
+                  utterance: "low",
+                  summary: "nonReasoning",
+                },
+                measurementMethod: "LocalApproximation",
                 perTrial: {
                   preparationRequests: 6,
                   turnRequests: 14,
