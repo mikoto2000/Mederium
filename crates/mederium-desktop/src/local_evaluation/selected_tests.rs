@@ -297,12 +297,22 @@ async fn selected_fresh_reconfirms_and_projects_two_distinct_trials() {
         Err("EvaluationConfirmationChanged")
     ));
     assert!(wire.seen.lock().unwrap().is_empty());
+    let mut model = source
+        .catalog()
+        .await
+        .unwrap()
+        .profiles
+        .into_iter()
+        .find(|model| model.id == selection.profile_id)
+        .unwrap();
+    model.count_towards_world_budget = false;
+    source.save_profile(model).await.unwrap();
     source
         .save_token_model(
             &Uuid::new_v4().to_string(),
             crate::resource_model::TokenModelSetting {
                 profile_id: selection.profile_id.clone(),
-                profile_revision: 1,
+                profile_revision: 2,
                 connection_revision: 1,
                 revision: 1,
                 model_name: "synthetic Responses".into(),
