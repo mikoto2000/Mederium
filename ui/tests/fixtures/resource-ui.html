@@ -515,6 +515,7 @@
       let comparisonRun = null;
       if (scene === "selected-evaluation")
         window.selectedEvaluationCalls = calls;
+      const gardenActionGates = new Map();
       const nativeCall = async (command, args) => {
         if (command === "snapshot") {
           if (failSnapshot) {
@@ -524,6 +525,8 @@
           return structuredClone(snapshot);
         }
         calls.push({ command, args });
+        if (scene === "garden-actions" && gardenActionGates.has(command))
+          await gardenActionGates.get(command).pending;
         if (scene === "selected-evaluation") {
           if (command === "selected_evaluation_status") return selectedRun;
           if (command === "preview_selected_evaluation") {
@@ -1300,6 +1303,24 @@
         );
         if (["local-evaluation", "selected-evaluation"].includes(scene)) {
           // Playwright operates this fixture after the first render.
+        } else if (scene === "garden-actions") {
+          snapshot.localEvaluationAvailable = false;
+          window.gardenActions = {
+            calls,
+            snapshot,
+            hold(command) {
+              let finish;
+              const pending = new Promise((resolve, reject) => {
+                finish = (fail) => (fail ? reject("Conflict") : resolve());
+              });
+              gardenActionGates.set(command, { pending, finish });
+            },
+            finish(command, fail = false) {
+              const gate = gardenActionGates.get(command);
+              gardenActionGates.delete(command);
+              gate.finish(fail);
+            },
+          };
         } else if (scene.startsWith("onboarding")) {
           window.onboardingCalls = calls;
           window.onboardingSnapshot = snapshot;
