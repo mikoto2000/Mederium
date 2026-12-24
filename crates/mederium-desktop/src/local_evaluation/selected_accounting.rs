@@ -58,11 +58,13 @@ pub(crate) async fn require_receipt(store: &Generation2Store, id: &str) -> Resul
     }
 }
 
-pub(super) async fn require_earlier_claims_resolved(store: &Generation2Store) -> Result<(), Error> {
+pub(super) async fn require_earlier_claims_resolved_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+) -> Result<(), Error> {
     let unresolved: bool = sqlx::query_scalar(evidence!(
         "SELECT EXISTS(SELECT 1 FROM terminal WHERE claimed AND NOT resolved)"
     ))
-    .fetch_one(&store.resources().pool)
+    .fetch_one(&mut **tx)
     .await
     .map_err(|_| Error::Storage)?;
     if unresolved {
@@ -73,6 +75,7 @@ pub(super) async fn require_earlier_claims_resolved(store: &Generation2Store) ->
 }
 
 pub(super) struct Usage {
+    pub requests: u32,
     pub known: i64,
     pub unknown: i64,
     pub overran: bool,
@@ -81,19 +84,25 @@ pub(super) struct Usage {
 }
 
 pub(super) async fn usage(store: &Generation2Store, ceiling: i64) -> Result<Usage, Error> {
-    let (known, unknown, overran, settled, unreported) = sqlx::query_as(evidence!(
-        "SELECT COALESCE(sum(total) FILTER (WHERE responded AND reported),0),
+    let (requests, known, unknown, overran, settled, unreported): (i64, i64, i64, bool, bool, i64) =
+        sqlx::query_as(evidence!(
+            "SELECT (SELECT count(*) FROM selected_evaluation_intake),
+                COALESCE(sum(total) FILTER (WHERE responded AND reported),0),
                 count(*) FILTER (WHERE claimed AND NOT resolved),
                 COALESCE(max(total>?),0),
                 count(*) FILTER (WHERE NOT resolved)=0,
                 count(*) FILTER (WHERE responded AND NOT reported)
          FROM terminal"
-    ))
-    .bind(ceiling)
-    .fetch_one(&store.resources().pool)
-    .await
-    .map_err(|_| Error::Storage)?;
+        ))
+        .bind(ceiling)
+        .fetch_one(&store.resources().pool)
+        .await
+        .map_err(|_| Error::Storage)?;
+    if unknown > requests {
+        return Err(Error::InvariantViolation);
+    }
     Ok(Usage {
+        requests: u32::try_from(requests).map_err(|_| Error::Storage)?,
         known,
         unknown,
         overran,

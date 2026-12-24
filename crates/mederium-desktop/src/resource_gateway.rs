@@ -688,7 +688,13 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 .await?;
             #[cfg(all(windows, any(feature = "app-shell", test)))]
             if let Some(budget) = self.selected_budget {
-                Box::pin(budget.authorize(self.store, draft.payload().purpose())).await?;
+                Box::pin(budget.authorize(
+                    self.store,
+                    reserved.execution_id(),
+                    draft.payload().purpose(),
+                    utc,
+                ))
+                .await?;
             }
             let transport = self
                 .transport(draft, flight, draft.payload().endpoint(), limits)

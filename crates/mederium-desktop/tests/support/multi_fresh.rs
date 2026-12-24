@@ -625,21 +625,48 @@ async fn comparison_reserves_generation_by_purpose_and_cannot_spend_turn_quota_o
     .unwrap();
     let isolated = Generation2Store::memory().await.unwrap();
     let (_keep, stop) = watch::channel(false);
-    let budget = RequestBudget::new(148, 148 * 4096, 4096, Duration::from_secs(15))
-        .bind_comparison(source, &comparison.model, stop, [6, 14, 128]);
-    for _ in 0..128 {
-        budget
-            .authorize(&isolated, TokenPurpose::Summary)
-            .await
-            .unwrap();
-    }
+
+    super::intake::install(&isolated).await.unwrap();
+    let mut tx = isolated.resources().pool.begin().await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO world_token_settings
+           (world_id,revision,mode,capacity,cycle,timezone,alert_enabled,alert_threshold,current_period)
+         VALUES ('fixture-world',1,'Capped',65536,'Manual','UTC',0,20,'period');
+         INSERT INTO world_token_periods
+           (id,world_id,starts_ms,ends_ms,cycle,timezone,capacity,consumed,held,revision)
+         VALUES ('period','fixture-world',0,NULL,'Manual','UTC',65536,0,0,1);
+         INSERT INTO resource_executions
+           (id,cohort_id,world_id,period_id,scope,purpose,configuration_revision,identity,created_ms)
+         VALUES ('summary-1','wave','fixture-world','period','World','Summary',1,'{}',1),
+                ('summary-2','wave','fixture-world','period','World','Summary',1,'{}',1),
+                ('summary-3','wave','fixture-world','period','World','Summary',1,'{}',1),
+                ('decision-1','turn','fixture-world','period','World','Decision',1,'{}',1);",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let budget = RequestBudget::new(16, 16 * 4096, 4096, Duration::from_secs(15))
+        .bind_comparison(source, &comparison.model, stop, [6, 8, 2]);
     assert_eq!(
-        budget.authorize(&isolated, TokenPurpose::Summary).await,
+        budget.authorize(&isolated, "summary-1", TokenPurpose::Decision, 1).await,
+        Err(Error::GateClosed)
+    );
+    assert!(sqlx::query("INSERT INTO resource_send_intents VALUES('summary-1',1)")
+        .execute(&isolated.resources().pool).await.is_err());
+    budget.authorize(&isolated, "summary-1", TokenPurpose::Summary, 1).await.unwrap();
+    assert_eq!(
+        budget.authorize(&isolated, "summary-1", TokenPurpose::Summary, 1).await,
+        Err(Error::AlreadySent)
+    );
+    budget.authorize(&isolated, "summary-2", TokenPurpose::Summary, 1).await.unwrap();
+    assert_eq!(
+        budget.authorize(&isolated, "summary-3", TokenPurpose::Summary, 1).await,
         Err(Error::BudgetInsufficient)
     );
-    assert_eq!(budget.used(), 128);
+    assert_eq!(super::intake::used(&isolated).await.unwrap(), 2);
     assert_eq!(
-        budget.authorize(&isolated, TokenPurpose::Decision).await,
+        budget.authorize(&isolated, "decision-1", TokenPurpose::Decision, 1).await,
         Err(Error::BudgetInsufficient)
     );
 }
@@ -789,6 +816,7 @@ async fn memory_case(pressure: bool) {
         .await
         .unwrap();
 
+    super::intake::install(&isolated).await.unwrap();
     let wire = Arc::new(MemoryWire::default());
     let (_keep, stop) = watch::channel(false);
     let budget = RequestBudget::new(148, 148 * 4096, 4096, Duration::from_secs(30))
@@ -894,7 +922,7 @@ async fn memory_case(pressure: bool) {
     .unwrap();
     assert_eq!(jobs, 3);
     assert!(handoff_settled(&isolated).await.unwrap());
-    assert_eq!(budget.used(), 12);
+    assert_eq!(super::intake::used(&isolated).await.unwrap(), 12);
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
             .fetch_one(pool)

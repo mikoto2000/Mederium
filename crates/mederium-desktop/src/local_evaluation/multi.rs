@@ -712,6 +712,7 @@ impl SelectedEvaluation {
         };
         let (
             Ok(accounting::Usage {
+                requests,
                 known,
                 unknown,
                 overran,
@@ -738,7 +739,7 @@ impl SelectedEvaluation {
         header["result"] = json!({
             "turns": turn_rows, "events": events,
             "completion": {"state": state, "normal": turns.len(), "missing": usize::from(target) - turns.len(), "databaseReleased": released},
-            "usage": {"requests": budget.used(), "knownTokens": known, "unknown": unknown,
+            "usage": {"requests": requests, "knownTokens": known, "unknown": unknown,
                 "unconfirmedReportedUsage": unreported, "settled": settled},
         });
         let publication = child.publish("selected-result", &header).map_err(storage);

@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{Sqlite, Transaction};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
@@ -97,11 +97,10 @@ pub(in crate::local_evaluation) fn limits(
 pub(crate) struct RequestBudget {
     requests: u32,
     per_request: u32,
-    used: AtomicU32,
     deadline: Instant,
     stop: Option<watch::Receiver<bool>>,
     origin: Option<RequestOrigin>,
-    comparison: Option<[(u32, AtomicU32); 3]>,
+    comparison: Option<[u32; 3]>,
     pub(crate) denied: std::sync::atomic::AtomicBool,
 }
 
@@ -121,7 +120,6 @@ impl RequestBudget {
         Self {
             requests: u64::from(requests).min(allowed) as u32,
             per_request,
-            used: AtomicU32::new(0),
             deadline: Instant::now() + duration,
             stop: None,
             origin: None,
@@ -155,26 +153,18 @@ impl RequestBudget {
             model.confirmation.clone(),
         ));
         self.stop = Some(stop);
-        self.comparison = Some(limits.map(|limit| (limit, AtomicU32::new(0))));
+        self.comparison = Some(limits);
         self
     }
 
     pub(crate) async fn authorize(
         &self,
         isolated: &Generation2Store,
+        id: &str,
         purpose: crate::resource_ledger::TokenPurpose,
+        utc_ms: i64,
     ) -> Result<(), Error> {
-        let overran: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM resource_effective_usage WHERE total>?)",
-        )
-        .bind(i64::from(self.per_request))
-        .fetch_one(&isolated.resources().pool)
-        .await
-        .map_err(storage)?;
-        if overran {
-            self.denied.store(true, Ordering::Release);
-            return Err(Error::BudgetInsufficient);
-        }
+        self.check_active()?;
         match &self.origin {
             Some(RequestOrigin::Selected(store, selection, expected)) => {
                 let current = Frozen::read(store, selection).await?;
@@ -191,44 +181,64 @@ impl RequestBudget {
                     return Err(Error::Conflict);
                 }
             }
-            None => {}
+            None => return Err(Error::GateClosed),
         }
-        super::accounting::require_earlier_claims_resolved(isolated).await?;
         use crate::resource_ledger::TokenPurpose::*;
-        let group = match purpose {
-            Stamina | MemoryTraits => 0,
-            Decision | Utterance => 1,
-            Summary => 2,
+        let (group, purposes) = match purpose {
+            Stamina | MemoryTraits => (0, ["Stamina", "MemoryTraits"]),
+            Decision | Utterance => (1, ["Decision", "Utterance"]),
+            Summary => (2, ["Summary", "Summary"]),
             ConnectionTest => return Err(Error::SendingDisabled),
         };
-        self.reserve_group(group)
+        let group_limit = self
+            .comparison
+            .map_or(self.requests, |limits| limits[group]);
+        let mut tx = isolated
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let overran: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM resource_effective_usage WHERE total>?)",
+        )
+        .bind(i64::from(self.per_request))
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if overran {
+            self.denied.store(true, Ordering::Release);
+            return Err(Error::BudgetInsufficient);
+        }
+        super::accounting::require_earlier_claims_resolved_in(&mut tx).await?;
+        self.check_active()?;
+        let written = super::intake::write(
+            &mut tx,
+            id,
+            purpose,
+            utc_ms,
+            self.requests,
+            group_limit,
+            purposes,
+        )
+        .await;
+        if written == Err(Error::BudgetInsufficient) {
+            self.denied.store(true, Ordering::Release);
+        }
+        written?;
+        self.check_active()?;
+        tx.commit().await.map_err(storage)
     }
 
-    #[cfg(test)]
-    pub(in crate::local_evaluation) fn reserve(&self) -> Result<(), Error> {
-        self.reserve_group(0)
-    }
-
-    fn reserve_group(&self, group: usize) -> Result<(), Error> {
-        // Hold the stop channel read guard through the reservation, so a
-        // completed Stop cannot be followed by a newly admitted request.
-        let stop = self.stop.as_ref().map(watch::Receiver::borrow);
-        if stop.as_ref().is_some_and(|requested| **requested) {
+    fn check_active(&self) -> Result<(), Error> {
+        if self
+            .stop
+            .as_ref()
+            .is_none_or(|stop| *stop.borrow() || stop.has_changed().is_err())
+        {
             return Err(Error::TurnInterrupted);
         }
-        let (limit, counter) = self
-            .comparison
-            .as_ref()
-            .map(|groups| (groups[group].0, &groups[group].1))
-            .unwrap_or((self.requests, &self.used));
-        if Instant::now() >= self.deadline
-            || self.denied.load(Ordering::Acquire)
-            || counter
-                .try_update(Ordering::AcqRel, Ordering::Acquire, |used| {
-                    (used < limit).then(|| used + 1)
-                })
-                .is_err()
-        {
+        if self.expired() || self.denied.load(Ordering::Acquire) {
             self.denied.store(true, Ordering::Release);
             return Err(Error::BudgetInsufficient);
         }
@@ -242,18 +252,6 @@ impl RequestBudget {
                 stop: stop.clone(),
                 deadline: self.deadline,
             })
-    }
-
-    pub(super) fn used(&self) -> u32 {
-        self.comparison.as_ref().map_or_else(
-            || self.used.load(Ordering::Acquire),
-            |groups| {
-                groups
-                    .iter()
-                    .map(|(_, counter)| counter.load(Ordering::Acquire))
-                    .sum()
-            },
-        )
     }
 
     pub(crate) fn remaining(&self) -> Result<Duration, Error> {

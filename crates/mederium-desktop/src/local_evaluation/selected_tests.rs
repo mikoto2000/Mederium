@@ -676,7 +676,19 @@ async fn selected_stop_at_the_wire_boundary_distinguishes_unsent_from_unknown() 
             [if started { "Unknown" } else { "NotDispatched" }],
             "{event}"
         );
+        let intake = sqlx::query_as::<_, (String, String)>(
+            "SELECT i.purpose, e.purpose FROM selected_evaluation_intake i
+             JOIN resource_executions e ON e.id=i.execution_id",
+        )
+        .fetch_all(&trial)
+        .await;
         trial.close().await;
+        assert_eq!(
+            intake.unwrap(),
+            [("Stamina".into(), "Stamina".into())],
+            "{event}"
+        );
+        assert_eq!(result["result"]["usage"]["requests"], 1, "{event}");
 
         if matches!(event, "close" | "suspend") {
             assert!(matches!(

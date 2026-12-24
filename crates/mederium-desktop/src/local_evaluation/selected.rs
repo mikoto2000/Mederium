@@ -1,6 +1,8 @@
 //! The normal product's selected-definition evaluation. The fixed fixture keeps its own result format.
 #[path = "selected_accounting.rs"]
 pub(crate) mod accounting;
+#[path = "selected_intake.rs"]
+pub(crate) mod intake;
 #[path = "multi.rs"]
 pub(crate) mod multi;
 #[path = "selected_plan.rs"]
@@ -336,13 +338,15 @@ impl SelectedEvaluation {
                 drop(database);
                 match result {
                     Ok(accounting::Usage {
+                        requests,
                         known,
                         unknown,
                         overran,
                         settled,
                         ..
                     }) => {
-                        usage = json!({"requests": budget.used(), "knownTokens": known, "unknown": unknown});
+                        usage =
+                            json!({"requests": requests, "knownTokens": known, "unknown": unknown});
                         if state == "completed" && !settled {
                             "interrupted"
                         } else if overran || known as u64 > budget.allowance() {
