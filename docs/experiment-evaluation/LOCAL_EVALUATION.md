@@ -42,3 +42,38 @@ python -B -m scripts.evaluation.selected_result 'C:\path\to\local-evaluation\tri
 ~~~
 
 選択評価のファイルは `selected-started.json` と `selected-result.json` です。reader は `selectedFreshEvaluation` の形式版（間隔・期限を持つ v2 と既存 v1）、試行 ID、実効定義・モデルと版、計画・結果の SHA-256、正常数と欠測、公開イベントの区分を確認します。開始記録だけの試行は終了コード3で未確定と報告します。結果には選択した定義と公開発話・行動・明示沈黙が入り、資格情報、非公開の判断理由、記憶本文は含まれません。 [#224](https://github.com/mikoto2000/Mederium/issues/224)
+
+## 2条件を比較する
+
+1. **箱庭 → 設定済みの箱庭で評価 → 評価方法 → 2条件の比較評価** を選びます。条件 A と B の WORLD・PLACE、両方に参加する3人の SOUL と共通モデルを設定します。通常の箱庭に登録済みの住人が3人いる場合は、現在の定義を転記してから編集できます。
+2. 条件間で変える定義を選びます。例えば、同じ WORLD と3人のまま、A の PLACE を「明るい談話室」、B を「静かな温室」にします。PLACE だけを選びます。各1〜2反復、各1〜100正常ターン、共通のターン間隔を指定できます。
+3. **比較条件を確認** で実効定義、モデル・接続・契約の版、送信先、公開収集範囲、順序、要求・トークン・期限、費用を確認します。通常の経路承認・応答確認を済ませた自己管理 LAN／loopback、ローカル計数、世界予算の対象である共通登録モデルを使います。
+4. この接続と転送先で課金されないことを確認し、**この条件で比較評価を開始** を押します。2反復なら A1 → B1 → A2 → B2。試行ごとに新規 DB・rollback journal・公開出力を持ち、正常数の上限に達した試行は次のターンを開始せず停止します。
+5. **比較評価を停止** を押すと後続の試行は未開始に留まります。期限・電源イベント・Unknown・終端または精算・保存の確認不能でも同様です。既に許可した送信の状態は台帳に残ります。再起動すると保留中の比較と未開始の試行を参照できます。その比較の自動継続・同一 execution の自動再送はありません。通信・使用量の報告・精算・保存が未解決の比較がある間は別の比較も開始を拒否します。
+
+### 比較の資源上限
+
+各試行の要求枠は3住人の持続力・記憶特性に最大6、ターン数 × 最大7（住人別判断・修正と共通抽選後の発話）、通常の記憶整理・送信前の圧縮に共通の予備枠128です。通常の Native 経路で必要なときだけ枠を使い、ローカル計数は生成要求に含めません。要求枠 × 共通モデルの context 上限が試行のトークン枠です。試行期限はターン間隔 × 目標数、設定済み生成タイムアウト × 要求枠、ローカル処理枠120秒の合計です。比較全体の最大は4試行・3,336要求で、トークンと期限の合計も確認画面に表示します。短い合成例では各2正常ターンなので、1試行148要求、4試行592要求が上限です。公開イベントは1試行4,096件・8 MiB、集合全体16,384件・32 MiBまでです。定義の本文は各16 KiB、版付き計画は120 KiBまでです。
+
+### v3 公開結果
+
+比較のフォルダーと試行のフォルダーは評価の保存先直下に並びます。比較の `comparison-started.json` は定義を含む承認済み計画で、`comparison-result.json` は終端と試行順・各結果の照合値です。試行の `selected-started.json`、`selected-result.json`、`public-events.jsonl` は v3 形式です。発話・公開行動・参加・退出・明示沈黙をイベント ID・話者キー・シーケンス付きで保存します。沈黙は話者を持たず、欠測はターンの結果と試行の状態で判別します。条件に含めた WORLD・PLACE・SOUL は集合の計画に含まれるため、外部共有前に確認してください。通常ビルドではソースの Git SHA を取得できる場合に集合の producer へ記録します。
+
+Windows でリポジトリ直下から、画面に表示された集合結果の親フォルダーを指定します。
+
+~~~powershell
+python -B -m scripts.evaluation.comparison_result 'C:\path\to\local-evaluation\comparison-id'
+~~~
+
+reader は試行の SQL を開かず、集合と試行の対応、チェックサム、試行順、欠測、件数、先頭・末尾、話者とターンの対応を照合します。正常完了かどうかは `manifest.result.state` で判断できます。結果がまだ確定していない場合は終了コード3です。固定 Garden と単一評価の v1/v2 は既存の reader を使います。
+
+合成モデルの Native 経路を再現するには以下を実行します。隔離した一時領域、固定した会計時刻の起点 `1800000000`、一定の抽選入力 `4294967296`、注入した `RawWire` を使用します。v3 の1,000件超は別の専用 fixture で exporter と別の Python プロセスを照合します。
+
+~~~powershell
+$env:RUST_MIN_STACK = '8388608'
+cargo test -p mederium-desktop --lib --locked --offline comparison_
+npm run build
+cargo test -p mederium-desktop --lib --features app-shell,custom-protocol,tauri/test --locked --offline selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock
+~~~
+
+[#221 の現行 AC・実行範囲](https://github.com/mikoto2000/Mederium/issues/221) · [設計履歴](MULTI_FRESH_DESIGN.md)
