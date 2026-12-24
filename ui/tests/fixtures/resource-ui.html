@@ -323,9 +323,12 @@
         ];
       }
       if (
-        ["onboarding", "onboarding-read-error", "onboarding-ready"].includes(
-          scene,
-        )
+        [
+          "onboarding",
+          "onboarding-read-error",
+          "onboarding-ready",
+          "local-evaluation",
+        ].includes(scene)
       ) {
         Object.assign(catalog, {
           world: null,
@@ -460,6 +463,38 @@
       const check = (ok, message) => {
         if (!ok) errors.push(message);
       };
+      const localEvaluation = {
+        fixture: "庭 v1",
+        resident: "庭番",
+        maxTurns: 2,
+        cost: 0,
+        destination: null,
+        storageRoot: "C:/local-evaluation-fixture",
+        run: null,
+      };
+      const gardenTurns = [
+        {
+          number: 1,
+          outcome: "spoken",
+          speech: "芽が出ました。",
+          activity: "花壇に水をやる",
+        },
+        {
+          number: 2,
+          outcome: "silent",
+          speech: null,
+          activity: "花壇のそばで休む",
+        },
+      ];
+      if (scene === "local-evaluation") {
+        window.localEvaluationCalls = calls;
+        window.finishLocalEvaluation = () => {
+          localEvaluation.run.state = "completed";
+          localEvaluation.run.turns = gardenTurns;
+          localEvaluation.run.resultPath =
+            localEvaluation.run.directory + "/result.json";
+        };
+      }
       const nativeCall = async (command, args) => {
         if (command === "snapshot") {
           if (failSnapshot) {
@@ -469,6 +504,27 @@
           return structuredClone(snapshot);
         }
         calls.push({ command, args });
+        if (scene === "local-evaluation") {
+          if (Object.keys(args ?? {}).length !== 0) throw "InvalidInput";
+          if (command === "start_local_evaluation") {
+            if (localEvaluation.run?.state === "running")
+              throw "EvaluationAlreadyRunning";
+            localEvaluation.run = {
+              trialId: "fixture-run",
+              state: "running",
+              directory: localEvaluation.storageRoot + "/fixture-run",
+              resultPath: null,
+              turns: gardenTurns.slice(0, 1),
+            };
+          } else if (command === "stop_local_evaluation") {
+            localEvaluation.run.state = "stopped";
+            localEvaluation.run.resultPath =
+              localEvaluation.run.directory + "/result.json";
+          } else if (command !== "local_evaluation_status") {
+            throw new Error("Unexpected local evaluation command");
+          }
+          return structuredClone(localEvaluation);
+        }
         if (
           ["onboarding", "onboarding-read-error"].includes(scene) &&
           command === "apply_change"
@@ -1095,7 +1151,9 @@
             .join("|") === "観察|箱庭|住人|利用量|設定",
           "the five destinations are reachable in the agreed order",
         );
-        if (scene.startsWith("onboarding")) {
+        if (scene === "local-evaluation") {
+          // Playwright operates this fixture after the first render.
+        } else if (scene.startsWith("onboarding")) {
           window.onboardingCalls = calls;
           window.onboardingSnapshot = snapshot;
         } else if (scene === "navigation") {

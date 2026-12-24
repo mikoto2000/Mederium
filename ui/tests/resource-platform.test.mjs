@@ -2,6 +2,19 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { TauriResourceAdapter } from "../../.test-build/platform/resourceTauri.js";
 
+test("local evaluation delegates only fixed start, status and stop operations", async () => {
+  const calls = [];
+  const adapter = new TauriResourceAdapter(async (...args) => calls.push(args));
+  await adapter.localEvaluationStatus();
+  await adapter.startLocalEvaluation();
+  await adapter.stopLocalEvaluation();
+  assert.deepEqual(calls, [
+    ["local_evaluation_status", {}],
+    ["start_local_evaluation", {}],
+    ["stop_local_evaluation", {}],
+  ]);
+});
+
 const world = {
   id: "world",
   revision: 1,

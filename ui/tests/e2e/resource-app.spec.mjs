@@ -49,6 +49,70 @@ for (const width of [500, 1182]) {
   }
 }
 
+test("local evaluation starts explicitly without a world and shows completed and stopped results", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const external = [];
+  await context.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === baseURL) return route.continue();
+    external.push(url.origin);
+    return route.abort();
+  });
+  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=local-evaluation");
+  await page.getByRole("button", { name: "箱庭", exact: true }).click();
+  const control = page.getByRole("button", { name: "合成評価", exact: true });
+  const calls = () => page.evaluate(() => window.localEvaluationCalls);
+  await expect(control).toBeVisible();
+  expect(await calls()).toEqual([]);
+  await control.click();
+  await expect(page.getByText("庭 v1", { exact: false })).toBeVisible();
+  await expect(page.getByText("費用 0 · 送信先 なし")).toBeVisible();
+  expect(
+    (await calls()).every(
+      ({ command }) => command === "local_evaluation_status",
+    ),
+  ).toBe(true);
+
+  const start = page.getByRole("button", { name: "評価を開始" });
+  await start.click();
+  const stop = page.getByRole("button", { name: "評価を停止" });
+  await expect(stop).toBeVisible();
+  await expect(page.getByText("芽が出ました。")).toBeVisible();
+  await page.evaluate(() => window.finishLocalEvaluation());
+  await expect(
+    page.getByText("固定2ターン完了", { exact: false }),
+  ).toBeVisible();
+  await expect(page.getByText("沈黙", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("花壇のそばで休む", { exact: false }),
+  ).toBeVisible();
+  await expect(page.getByText("結果ファイル", { exact: false })).toBeVisible();
+
+  await start.click();
+  await stop.click();
+  await expect(
+    page.getByText("ターン境界で停止しました", { exact: false }),
+  ).toBeVisible();
+  await expect(page.getByText("ターン 2", { exact: true })).toHaveCount(0);
+  const sent = await calls();
+  expect(
+    sent.filter(({ command }) => command !== "local_evaluation_status"),
+  ).toEqual([
+    { command: "start_local_evaluation", args: {} },
+    { command: "start_local_evaluation", args: {} },
+    { command: "stop_local_evaluation", args: {} },
+  ]);
+
+  await page.reload();
+  await page.getByRole("button", { name: "箱庭", exact: true }).click();
+  await expect(control).toBeVisible();
+  expect(await calls()).toEqual([]);
+  expect(external).toEqual([]);
+});
+
 test("preparation opens the exact editor and returns after a successful save", async ({
   page,
 }) => {
