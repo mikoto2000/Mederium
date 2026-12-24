@@ -19,6 +19,14 @@ pub(super) fn publish_checked(
     value: &Value,
 ) -> Result<String, Error> {
     store.publish(stem, value).map_err(storage)?;
+    verify_publication(store, stem, value)
+}
+
+pub(super) fn verify_publication(
+    store: &TrialStorage,
+    stem: &str,
+    value: &Value,
+) -> Result<String, Error> {
     let read = TrialStorage::read_document(&store.directory, &format!("{stem}.json"), HEADER_LIMIT)
         .map_err(storage)?;
     if read != *value {
@@ -51,7 +59,7 @@ pub(super) async fn write_events(
             return Err(Error::InvariantViolation);
         }
         turns.push(json!({"turnId": id, "number": number, "outcome": outcome}));
-        by_id.insert(id, (outcome, 0));
+        by_id.insert(id, (number, outcome, 0));
     }
     let boundary: i64 =
         sqlx::query_scalar("SELECT COALESCE(max(sequence),0) FROM simulation_events")
@@ -82,6 +90,7 @@ pub(super) async fn write_events(
     let mut ids = BTreeSet::new();
     let mut first = None;
     let mut after = 0;
+    let mut last_turn = 0;
     let mut bytes = 0;
     let mut digest = Sha256::new();
     loop {
@@ -109,7 +118,8 @@ pub(super) async fn write_events(
             let subject: Option<String> = event.try_get("subject_agent_id").map_err(storage)?;
             let payload: String = event.try_get("payload").map_err(storage)?;
             let payload: Value = serde_json::from_str(&payload).map_err(storage)?;
-            let (outcome, endings) = by_id.get_mut(&turn).ok_or(Error::InvariantViolation)?;
+            let (number, outcome, endings) =
+                by_id.get_mut(&turn).ok_or(Error::InvariantViolation)?;
             let subject_key = subject
                 .as_ref()
                 .map(|id| residents.get(id).ok_or(Error::InvariantViolation))
@@ -127,7 +137,7 @@ pub(super) async fn write_events(
                 }
                 _ => return Err(Error::InvariantViolation),
             };
-            if sequence <= after || !uuid(&id) || !ids.insert(id.clone()) {
+            if sequence <= after || *number < last_turn || !uuid(&id) || !ids.insert(id.clone()) {
                 return Err(Error::InvariantViolation);
             }
             let text = payload[field]
@@ -148,9 +158,10 @@ pub(super) async fn write_events(
             digest.update(line);
             first.get_or_insert(sequence);
             after = sequence;
+            last_turn = *number;
         }
     }
-    if ids.len() as i64 != count || by_id.values().any(|(_, endings)| *endings != 1) {
+    if ids.len() as i64 != count || by_id.values().any(|(_, _, endings)| *endings != 1) {
         return Err(Error::InvariantViolation);
     }
     tx.commit().await.map_err(storage)?;

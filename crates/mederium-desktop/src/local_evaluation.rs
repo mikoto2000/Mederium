@@ -131,12 +131,22 @@ impl LocalEvaluation {
             .await
     }
 
+    #[cfg(test)]
+    pub(crate) fn observe_comparison(
+        &mut self,
+        probe: Arc<selected::multi::tests::ComparisonProbe>,
+    ) {
+        self.selected.comparison_probe = Some(probe);
+    }
+
     pub(crate) async fn preview_comparison(
         &self,
         store: &crate::generation2::Generation2Store,
         selection: selected::multi::ComparisonSelection,
     ) -> Result<selected::Preview, mederium_domain::Error> {
-        selected::multi::preview(store, &self.root, selection).await
+        self.selected
+            .preview_comparison(store, &self.root, selection)
+            .await
     }
 
     pub(crate) async fn start_comparison(

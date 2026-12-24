@@ -281,20 +281,29 @@ impl TrialStorage {
 }
 
 fn check_file(file: &File, limit: u64) -> io::Result<()> {
+    file_identity(file, limit).map(|_| ())
+}
+
+fn file_identity(file: &File, limit: u64) -> io::Result<(u32, u32, u32)> {
     let metadata = file.metadata()?;
     let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
     // The API writes a handle identity record only on success.
     if unsafe { GetFileInformationByHandle(file.as_raw_handle(), info.as_mut_ptr()) } == 0 {
         return Err(io::Error::last_os_error());
     }
+    let info = unsafe { info.assume_init() };
     if !metadata.is_file()
         || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
         || metadata.len() > limit
-        || unsafe { info.assume_init() }.nNumberOfLinks != 1
+        || info.nNumberOfLinks != 1
     {
         return Err(denied());
     }
-    Ok(())
+    Ok((
+        info.dwVolumeSerialNumber,
+        info.nFileIndexHigh,
+        info.nFileIndexLow,
+    ))
 }
 
 fn publish_file(
@@ -378,6 +387,59 @@ impl TrialDatabase {
         &self,
     ) -> Result<crate::generation2::Generation2Store, mederium_domain::Error> {
         crate::generation2::Generation2Store::open_fresh_trial(&self.path).await
+    }
+
+    pub(super) async fn close_checked(
+        self,
+        store: crate::generation2::Generation2Store,
+    ) -> Result<(), mederium_domain::Error> {
+        use mederium_domain::Error;
+        let pool = &store.resources().pool;
+        if pool.options().get_max_connections() != 1 || pool.options().get_min_connections() != 0 {
+            return Err(Error::InvariantViolation);
+        }
+        // The stopped actor and exporter have returned their leases. Explicitly
+        // await the only connection's close result before shutting down the pool.
+        let closed = match pool.acquire().await {
+            Ok(connection) => connection.close().await,
+            Err(error) => Err(error),
+        };
+        pool.close().await;
+        drop(store);
+        closed.map_err(|_| Error::Storage)?;
+        self.confirm_released().map_err(|_| Error::Storage)
+    }
+
+    fn confirm_released(self) -> io::Result<()> {
+        let Self {
+            path,
+            _directory,
+            _database,
+            _journal,
+        } = self;
+        let expected = [
+            file_identity(&_database, u64::MAX)?,
+            file_identity(&_journal, u64::MAX)?,
+        ];
+        drop(_database);
+        drop(_journal);
+
+        // Keep the directory pinned and compare the original file identities
+        // after opening both paths without sharing. Do not reopen SQLite.
+        let verify = |file: &Path, identity| {
+            let pin = OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+                .open(file)?;
+            if file_identity(&pin, u64::MAX)? != identity {
+                return Err(denied());
+            }
+            Ok(pin)
+        };
+        let _database = verify(&path, expected[0])?;
+        let _journal = verify(&path.with_file_name("mederium.db-journal"), expected[1])?;
+        Ok(())
     }
 
     fn pin_fresh(directory: &Path) -> io::Result<Self> {

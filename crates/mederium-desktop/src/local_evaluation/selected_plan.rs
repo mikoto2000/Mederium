@@ -265,6 +265,10 @@ impl RequestBudget {
             .ok_or(Error::BudgetInsufficient)
     }
 
+    pub(super) fn deadline(&self) -> Instant {
+        self.deadline
+    }
+
     pub(super) fn expired(&self) -> bool {
         Instant::now() >= self.deadline
     }

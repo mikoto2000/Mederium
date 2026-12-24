@@ -122,6 +122,7 @@ impl Comparison {
         store: &Generation2Store,
         root: &Path,
         selection: ComparisonSelection,
+        memory_requests: u32,
     ) -> Result<Self, Error> {
         selection.validate()?;
         let model = FrozenModel::read(store, &selection.profile_id).await?;
@@ -131,6 +132,7 @@ impl Comparison {
             model.profile.context_limit,
             selection.turn_interval_seconds,
             model.generation_timeout,
+            memory_requests,
         )?;
         let definitions = serde_json::to_value(&selection).map_err(storage)?;
         let definition_id = value_digest(&definitions)?;
@@ -287,15 +289,32 @@ impl ComparisonRun {
     }
 }
 
-pub(crate) async fn preview(
-    store: &Generation2Store,
-    root: &Path,
-    selection: ComparisonSelection,
-) -> Result<Preview, Error> {
-    Ok(Comparison::read(store, root, selection).await?.preview)
-}
-
 impl SelectedEvaluation {
+    fn comparison_memory_allowance(&self) -> u32 {
+        #[cfg(test)]
+        if let Some(memory) = self
+            .comparison_probe
+            .as_ref()
+            .and_then(|probe| probe.memory_allowance)
+        {
+            return memory;
+        }
+        MEMORY_REQUESTS
+    }
+
+    pub(in crate::local_evaluation) async fn preview_comparison(
+        &self,
+        store: &Generation2Store,
+        root: &Path,
+        selection: ComparisonSelection,
+    ) -> Result<Preview, Error> {
+        Ok(
+            Comparison::read(store, root, selection, self.comparison_memory_allowance())
+                .await?
+                .preview,
+        )
+    }
+
     pub(in crate::local_evaluation) fn comparison_status(
         &self,
         root: &Path,
@@ -390,9 +409,10 @@ impl SelectedEvaluation {
         confirmed_unmetered: bool,
     ) -> Result<ComparisonRun, &'static str> {
         use super::super::storage::RootStorage;
-        let comparison = Comparison::read(&source, root, selection)
-            .await
-            .map_err(|_| "EvaluationSettingsUnavailable")?;
+        let comparison =
+            Comparison::read(&source, root, selection, self.comparison_memory_allowance())
+                .await
+                .map_err(|_| "EvaluationSettingsUnavailable")?;
         if confirmation != comparison.preview.confirmation {
             return Err("EvaluationConfirmationChanged");
         }
@@ -506,6 +526,7 @@ impl SelectedEvaluation {
         let deadline = Instant::now() + Duration::from_secs(comparison.limits.total_seconds());
         let mut finish = "completed";
         let mut resolved = true;
+        let mut previous_deadline = None;
         for slot in 0..comparison.limits.trials as usize {
             let current = FrozenModel::read(&source, &comparison.model.profile.id).await;
             if !current.is_ok_and(|model| {
@@ -518,11 +539,13 @@ impl SelectedEvaluation {
             let trial_deadline =
                 (Instant::now() + Duration::from_secs(comparison.limits.seconds)).min(deadline);
             let (frozen, keys) = comparison.frozen_trial(slot);
+            let mut handoff_deadline = trial_deadline;
             let scope = {
                 // Stop and power notifications share this lock with child DB creation.
                 let mut lifecycle = self.lifecycle.lock().unwrap();
                 let run = lifecycle.current.as_mut().unwrap();
-                if Instant::now() >= deadline {
+                let now = Instant::now();
+                if now >= trial_deadline || previous_deadline.is_some_and(|prior| now >= prior) {
                     finish = "budget";
                     break;
                 }
@@ -577,6 +600,7 @@ impl SelectedEvaluation {
                             comparison.limits.memory,
                         ],
                     );
+                    handoff_deadline = budget.deadline();
                     Box::pin(self.run_comparison_trial(
                         child,
                         db,
@@ -600,14 +624,17 @@ impl SelectedEvaluation {
                 trial.result_sha256,
                 resolved,
             ) = outcome;
-            if trial.state != "completed" || *stop.borrow() || !resolved {
+            let expired = Instant::now() >= handoff_deadline;
+            if trial.state != "completed" || *stop.borrow() || !resolved || expired {
                 finish = match (trial.state, *stop.borrow(), run.interrupted) {
                     ("completed" | "stopped", true, true) => "interrupted",
                     ("completed", true, false) => "stopped",
+                    ("completed", false, _) if expired => "budget",
                     (state, _, _) => state,
                 };
                 break;
             }
+            previous_deadline = Some(handoff_deadline);
         }
         let mut lifecycle = self.lifecycle.lock().unwrap();
         let run = lifecycle.current.as_mut().unwrap();
@@ -660,6 +687,11 @@ impl SelectedEvaluation {
             return ("storageFailed", 0, None, false);
         };
         let store = Arc::new(store);
+        #[cfg(test)]
+        let _held_database = match &self.comparison_probe {
+            Some(probe) => probe.before_run(&store, &child.directory).await,
+            None => None,
+        };
         let mut turns = vec![];
         let state =
             Box::pin(self.cycle(&store, &frozen, &budget, target, stop, &mut turns, true)).await;
@@ -667,29 +699,52 @@ impl SelectedEvaluation {
         let settled = handoff_settled(&store).await;
         let unreported = plan::unreported_responses(&store).await;
         let events = result::write_events(&store, &child, keys, turns.len()).await;
-        store.resources().close().await;
-        drop(store);
-        drop(db);
+        #[cfg(test)]
+        if let Some(probe) = &self.comparison_probe {
+            probe.audit(&store, &child.directory).await;
+        }
+        let released = match Arc::try_unwrap(store) {
+            Ok(store) => db.close_checked(store).await.is_ok(),
+            Err(store) => {
+                store.resources().close().await;
+                false
+            }
+        };
         let (Ok((known, unknown, overran)), Ok(settled), Ok(unreported), Ok((turn_rows, events))) =
             (usage, settled, unreported, events)
         else {
             return ("storageFailed", turns.len(), None, false);
         };
-        let resolved = settled && unknown == 0 && unreported == 0;
+        let resolved = released && settled && unknown == 0 && unreported == 0;
         let state = if !resolved && state != "stopped" {
             "interrupted"
-        } else if budget.expired() || overran || known as u64 > budget.allowance() {
+        } else if budget.expired()
+            || budget.denied.load(Ordering::Acquire)
+            || overran
+            || known as u64 > budget.allowance()
+        {
             "budget"
         } else {
             state
         };
         header["result"] = json!({
             "turns": turn_rows, "events": events,
-            "completion": {"state": state, "normal": turns.len(), "missing": usize::from(target) - turns.len()},
+            "completion": {"state": state, "normal": turns.len(), "missing": usize::from(target) - turns.len(), "databaseReleased": released},
             "usage": {"requests": budget.used(), "knownTokens": known, "unknown": unknown,
                 "unconfirmedReportedUsage": unreported, "settled": settled},
         });
-        match result::publish_checked(&child, "selected-result", &header) {
+        let publication = child.publish("selected-result", &header).map_err(storage);
+        #[cfg(test)]
+        if let Some(probe) = &self.comparison_probe {
+            probe.pause(tests::HandoffPhase::Published).await;
+        }
+        let verified = publication
+            .and_then(|_| result::verify_publication(&child, "selected-result", &header));
+        #[cfg(test)]
+        if let Some(probe) = &self.comparison_probe {
+            probe.pause(tests::HandoffPhase::Verified).await;
+        }
+        match verified {
             Ok(hash) => (state, turns.len(), Some(hash), resolved),
             Err(_) => ("storageFailed", turns.len(), None, false),
         }
@@ -740,19 +795,21 @@ impl ComparisonLimits {
         context: u32,
         interval: u32,
         timeout: u16,
+        memory_requests: u32,
     ) -> Result<Self, Error> {
         if !(1..=100).contains(&turns)
             || !(1..=2).contains(&repetitions)
             || !(1..=86_400).contains(&interval)
             || !(120..=600).contains(&timeout)
             || context == 0
+            || memory_requests > MEMORY_REQUESTS
         {
             return Err(Error::InvalidInput);
         }
         let mut limits = Self {
             preparation: 2 * RESIDENTS,
             turns: u32::from(turns) * (2 * RESIDENTS + 1),
-            memory: MEMORY_REQUESTS,
+            memory: memory_requests,
             trials: 2 * u32::from(repetitions),
             context,
             seconds: 0,

@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn comparison_limits_cover_three_residents_with_an_independent_memory_allowance() {
-    let short = ComparisonLimits::new(2, 2, 4096, 1, 180).unwrap();
+    let short = ComparisonLimits::new(2, 2, 4096, 1, 180, MEMORY_REQUESTS).unwrap();
     assert_eq!(short.preparation, 6);
     assert_eq!(short.turns, 14);
     assert_eq!(short.memory, 128);
@@ -10,8 +10,13 @@ fn comparison_limits_cover_three_residents_with_an_independent_memory_allowance(
     assert_eq!(short.trials, 4);
     assert_eq!(short.total_tokens(), 4 * 148 * 4096);
     assert_eq!(short.total_seconds(), 4 * (2 + 148 * 180 + 120));
-    assert!(ComparisonLimits::new(101, 2, 4096, 1, 180).is_err());
-    assert!(ComparisonLimits::new(1, 3, 4096, 1, 180).is_err());
+    assert!(ComparisonLimits::new(101, 2, 4096, 1, 180, MEMORY_REQUESTS).is_err());
+    let maximum = ComparisonLimits::new(100, 2, 4096, 1, 180, MEMORY_REQUESTS).unwrap();
+    assert_eq!(
+        (maximum.requests(), maximum.trials * maximum.requests()),
+        (834, 3336)
+    );
+    assert!(ComparisonLimits::new(1, 3, 4096, 1, 180, MEMORY_REQUESTS).is_err());
 }
 
 use super::super::tests::{fixture, Wire};
@@ -21,6 +26,107 @@ use crate::{
 };
 use std::{fs, path::PathBuf, sync::atomic::AtomicBool};
 use tokio::sync::Notify;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HandoffPhase {
+    Published,
+    Verified,
+}
+
+#[derive(Default)]
+pub(crate) struct ComparisonProbe {
+    pub(crate) phase: Option<HandoffPhase>,
+    pub(crate) arrived: Notify,
+    pub(crate) resume: Notify,
+    paused: AtomicBool,
+    fail_account: bool,
+    hold_database: bool,
+    pub(in crate::local_evaluation) small_memory: bool,
+    pub(super) memory_allowance: Option<u32>,
+    audits: Mutex<Vec<TrialAudit>>,
+}
+
+struct TrialAudit {
+    id: String,
+    preparations: Vec<i64>,
+    reservations: i64,
+    later_reservations: i64,
+    dispatches: i64,
+    later_dispatches: i64,
+    corrections: i64,
+    memory_revisions: i64,
+    kept_experiences: i64,
+}
+
+impl ComparisonProbe {
+    #[cfg(feature = "app-shell")]
+    pub(crate) fn at(phase: HandoffPhase) -> Self {
+        Self {
+            phase: Some(phase),
+            ..Default::default()
+        }
+    }
+
+    pub(super) async fn pause(&self, phase: HandoffPhase) {
+        if self.phase == Some(phase) && !self.paused.swap(true, Ordering::AcqRel) {
+            self.arrived.notify_one();
+            self.resume.notified().await;
+        }
+    }
+
+    pub(super) async fn before_run(
+        &self,
+        store: &Generation2Store,
+        directory: &Path,
+    ) -> Option<fs::File> {
+        *store.trial_preparations.lock().unwrap() = Some(vec![]);
+        if self.fail_account {
+            sqlx::query(
+                "CREATE TEMP TRIGGER test_fail_one_account BEFORE INSERT ON resource_account_receipts
+                 WHEN NEW.account='World' BEGIN SELECT RAISE(ABORT,'SyntheticAccountFailure'); END",
+            ).execute(&store.resources().pool).await.unwrap();
+        }
+        self.hold_database.then(|| {
+            use std::os::windows::fs::OpenOptionsExt;
+            use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+            fs::OpenOptions::new()
+                .read(true)
+                .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+                .open(directory.join("generation-2/mederium.db"))
+                .unwrap()
+        })
+    }
+
+    pub(super) async fn audit(&self, store: &Generation2Store, directory: &Path) {
+        let pool = &store.resources().pool;
+        let (reservations, later_reservations, dispatches, later_dispatches): (i64, i64, i64, i64) =
+            sqlx::query_as(
+                "SELECT count(*), count(*) FILTER(WHERE e.turn_id IS NOT NULL AND (t.number>2 OR t.id IS NULL)),
+                 count(d.execution_id), count(d.execution_id) FILTER(WHERE e.turn_id IS NOT NULL AND (t.number>2 OR t.id IS NULL))
+                 FROM resource_executions e LEFT JOIN simulation_turns t ON t.id=e.turn_id
+                 LEFT JOIN resource_dispatch_claims d ON d.execution_id=e.id",
+            ).fetch_one(pool).await.unwrap();
+        let (corrections, memory_revisions, kept_experiences): (i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM resource_decision_corrections),
+             (SELECT count(*) FROM memory_heads WHERE revision>0),
+             (SELECT count(*) FROM agent_experiences)",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        self.audits.lock().unwrap().push(TrialAudit {
+            id: directory.file_name().unwrap().to_str().unwrap().into(),
+            preparations: store.trial_preparations.lock().unwrap().take().unwrap(),
+            reservations,
+            later_reservations,
+            dispatches,
+            later_dispatches,
+            corrections,
+            memory_revisions,
+            kept_experiences,
+        });
+    }
+}
 
 pub(crate) fn selection(profile: &str) -> ComparisonSelection {
     serde_json::from_value(json!({
@@ -93,7 +199,9 @@ async fn comparison_native_matrix_uses_fresh_storage_and_three_disjoint_souls() 
     let scratch = Scratch::new();
     let (source, previous) = fixture().await;
     let wire = Arc::new(Wire::default());
-    let service = service(&scratch, wire.clone());
+    let mut service = service(&scratch, wire.clone());
+    let probe = Arc::new(ComparisonProbe::default());
+    service.observe_comparison(probe.clone());
     let draft = selection(&previous.profile_id);
     let preview = service
         .preview_comparison(&source, draft.clone())
@@ -134,6 +242,16 @@ async fn comparison_native_matrix_uses_fresh_storage_and_three_disjoint_souls() 
             .collect::<Vec<_>>(),
         [("A", 1, 2), ("B", 1, 2), ("A", 2, 2), ("B", 2, 2)]
     );
+    {
+        let audits = probe.audits.lock().unwrap();
+        assert_eq!(audits.len(), 4);
+        for (audit, trial) in audits.iter().zip(&completed.trials) {
+            assert_eq!(audit.id, trial.trial_id);
+            assert_eq!(audit.preparations, [1, 1, 1, 1, 2, 2, 2, 2]);
+            assert_eq!((audit.reservations, audit.later_reservations), (13, 0));
+            assert_eq!((audit.dispatches, audit.later_dispatches), (13, 0));
+        }
+    }
     let root = scratch.0.join("local-evaluation");
     let mut local_ids = BTreeSet::new();
     for trial in &completed.trials {
@@ -491,6 +609,7 @@ async fn comparison_reserves_generation_by_purpose_and_cannot_spend_turn_quota_o
         &source,
         Path::new("C:/unused"),
         selection(&previous.profile_id),
+        MEMORY_REQUESTS,
     )
     .await
     .unwrap();
@@ -621,7 +740,7 @@ async fn memory_case(pressure: bool) {
             condition.world.markdown = "背景".repeat(850);
         }
     }
-    let comparison = Comparison::read(&source, Path::new("C:/unused"), draft)
+    let comparison = Comparison::read(&source, Path::new("C:/unused"), draft, MEMORY_REQUESTS)
         .await
         .unwrap();
     let (setup, _) = comparison.frozen_trial(0);
@@ -823,4 +942,234 @@ async fn comparison_does_not_handoff_a_valid_response_without_usage() {
         .iter()
         .skip(1)
         .all(|trial| trial.state == "unstarted" && !root.join(&trial.trial_id).exists()));
+}
+
+fn assert_no_later_trials(root: &Path, view: &ComparisonRun) {
+    let first = &view.trials[0];
+    assert!(root
+        .join(&first.trial_id)
+        .join("generation-2/mederium.db")
+        .is_file());
+    assert!(Path::new(&view.directory)
+        .join("trial-1-intent.json")
+        .is_file());
+    for (index, trial) in view.trials.iter().enumerate().skip(1) {
+        assert_eq!(trial.state, "unstarted");
+        assert!(!Path::new(&view.directory)
+            .join(format!("trial-{}-intent.json", index + 1))
+            .exists());
+        assert!(!root.join(&trial.trial_id).exists());
+    }
+}
+
+#[tokio::test]
+async fn comparison_handoff_checks_deadline_after_readback_and_stop_or_suspend_after_completion() {
+    for (phase, expected) in [
+        (HandoffPhase::Published, "budget"),
+        (HandoffPhase::Verified, "stopped"),
+        (HandoffPhase::Verified, "interrupted"),
+    ] {
+        let scratch = Scratch::new();
+        let (source, previous) = fixture().await;
+        let wire = Arc::new(Wire::default());
+        let mut service = service(&scratch, wire.clone());
+        let probe = Arc::new(ComparisonProbe {
+            phase: Some(phase),
+            ..Default::default()
+        });
+        service.observe_comparison(probe.clone());
+        if expected == "budget" {
+            service.selected.duration_override = Some(Duration::from_secs(7));
+        }
+        let mut draft = selection(&previous.profile_id);
+        draft.max_turns = 1;
+        let plan = service
+            .preview_comparison(&source, draft.clone())
+            .await
+            .unwrap();
+        let start = service
+            .start_comparison(source, draft, &plan.confirmation, true)
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(12), probe.arrived.notified())
+            .await
+            .unwrap();
+        let root = scratch.0.join("local-evaluation");
+        let report = root
+            .join(&start.trials[0].trial_id)
+            .join("selected-result.json");
+        let original = fs::read(&report).unwrap();
+        assert_eq!(read(&report)["result"]["completion"]["state"], "completed");
+        match expected {
+            "budget" => tokio::time::sleep(Duration::from_secs(7)).await,
+            "stopped" => assert_eq!(service.stop_comparison().unwrap().state, "stopping"),
+            _ => service.notify_selected_power(true),
+        }
+        probe.resume.notify_one();
+        let done = finished(&service).await;
+        assert_eq!(done.state, expected, "{}", json!(done));
+        assert_no_later_trials(&root, &done);
+        assert_eq!(probe.audits.lock().unwrap().len(), 1);
+        let reopened = self::service(&scratch, wire.clone());
+        assert!(reopened.comparison_status().unwrap().is_none());
+        assert_eq!(fs::read(&report).unwrap(), original);
+        assert_eq!(wire.seen.lock().unwrap().len(), 10);
+    }
+}
+
+#[tokio::test]
+async fn comparison_account_failure_or_held_database_cannot_handoff() {
+    for fail_account in [true, false] {
+        let scratch = Scratch::new();
+        let (source, previous) = fixture().await;
+        let wire = Arc::new(Wire::default());
+        let mut service = service(&scratch, wire.clone());
+        let probe = Arc::new(ComparisonProbe {
+            fail_account,
+            hold_database: !fail_account,
+            ..Default::default()
+        });
+        service.observe_comparison(probe.clone());
+        let mut draft = selection(&previous.profile_id);
+        draft.max_turns = 1;
+        let plan = service
+            .preview_comparison(&source, draft.clone())
+            .await
+            .unwrap();
+        service
+            .start_comparison(source.clone(), draft.clone(), &plan.confirmation, true)
+            .await
+            .unwrap();
+        let view = finished(&service).await;
+        assert_eq!(view.state, "interrupted", "{}", json!(view));
+        let root = scratch.0.join("local-evaluation");
+        assert_no_later_trials(&root, &view);
+        let report = root
+            .join(&view.trials[0].trial_id)
+            .join("selected-result.json");
+        let original = fs::read(&report).unwrap();
+        let report_data = read(&report);
+        assert_eq!(
+            report_data["result"]["completion"]["databaseReleased"],
+            fail_account
+        );
+        assert_eq!(report_data["result"]["usage"]["settled"], !fail_account);
+        assert_eq!(probe.audits.lock().unwrap().len(), 1);
+        let sends = if fail_account { 1 } else { 10 };
+        assert_eq!(wire.seen.lock().unwrap().len(), sends);
+        let reopened = self::service(&scratch, wire.clone());
+        assert_eq!(
+            reopened.comparison_status().unwrap().unwrap().state,
+            "unconfirmed"
+        );
+        assert_eq!(fs::read(&report).unwrap(), original);
+        assert_eq!(
+            reopened
+                .start_comparison(source, draft, &plan.confirmation, true)
+                .await
+                .err(),
+            Some("EvaluationComparisonUnresolved")
+        );
+        assert_eq!(wire.seen.lock().unwrap().len(), sends);
+    }
+}
+
+#[tokio::test]
+async fn comparison_memory_exhaustion_preserves_the_prior_turn_and_does_not_handoff() {
+    let scratch = Scratch::new();
+    let (source, previous) = fixture().await;
+    let wire = Arc::new(Wire::default());
+    let mut service = service(&scratch, wire.clone());
+    let probe = Arc::new(ComparisonProbe {
+        small_memory: true,
+        memory_allowance: Some(0),
+        ..Default::default()
+    });
+    service.observe_comparison(probe.clone());
+    let draft = selection(&previous.profile_id);
+    let plan = service
+        .preview_comparison(&source, draft.clone())
+        .await
+        .unwrap();
+    assert_eq!(plan.plan["perTrial"]["memoryRequests"], 0);
+    assert_eq!(plan.plan["perTrial"]["requests"], 20);
+    assert_eq!(plan.plan["total"]["requests"], 80);
+    service
+        .start_comparison(source, draft, &plan.confirmation, true)
+        .await
+        .unwrap();
+    let view = finished(&service).await;
+    assert_eq!(view.state, "budget", "{}", json!(view));
+    assert_eq!(view.trials[0].normal_turns, 1);
+    assert_no_later_trials(&scratch.0.join("local-evaluation"), &view);
+    let audits = probe.audits.lock().unwrap();
+    assert_eq!(audits.len(), 1);
+    assert_eq!(audits[0].memory_revisions, 0);
+    assert!(audits[0].kept_experiences >= 3);
+    assert_eq!(audits[0].dispatches, 10);
+    assert_eq!(wire.seen.lock().unwrap().len(), 10);
+}
+
+#[derive(Default)]
+struct CorrectionWire(Wire);
+
+impl RawWire for CorrectionWire {
+    fn respond(
+        &self,
+        endpoint: ModelEndpoint,
+        body: &[u8],
+    ) -> Result<(u16, Vec<u8>), TransportFailure> {
+        let (status, response) = self.0.respond(endpoint, body)?;
+        let request: Value = serde_json::from_slice(body).unwrap();
+        let system = request["messages"][0]["content"].as_str().unwrap();
+        let input: Value =
+            serde_json::from_str(request["messages"][1]["content"].as_str().unwrap()).unwrap();
+        if input["world"].is_string()
+            && input["ownDecision"].is_null()
+            && !system.contains("前回の生成は")
+        {
+            let response = json!({
+                "choices":[{"index":0,"message":{"role":"assistant","content":"{}"},"finish_reason":"length"}],
+                "usage":{"prompt_tokens":12,"completion_tokens":512,"total_tokens":524,
+                    "completion_tokens_details":{"reasoning_tokens":0}}
+            });
+            return Ok((status, serde_json::to_vec(&response).unwrap()));
+        }
+        Ok((status, response))
+    }
+}
+
+#[tokio::test]
+async fn comparison_decision_corrections_use_the_whole_turn_allowance_once_per_resident() {
+    let scratch = Scratch::new();
+    let (source, previous) = fixture().await;
+    let wire = Arc::new(CorrectionWire::default());
+    let mut service = service(&scratch, wire.clone());
+    let probe = Arc::new(ComparisonProbe::default());
+    service.observe_comparison(probe.clone());
+    let mut draft = selection(&previous.profile_id);
+    draft.max_turns = 1;
+    let plan = service
+        .preview_comparison(&source, draft.clone())
+        .await
+        .unwrap();
+    assert_eq!(plan.plan["perTrial"]["turnRequests"], 7);
+    assert_eq!(plan.plan["perTrial"]["requests"], 141);
+    assert_eq!(plan.plan["total"]["requests"], 564);
+    service
+        .start_comparison(source, draft, &plan.confirmation, true)
+        .await
+        .unwrap();
+    let view = finished(&service).await;
+    assert_eq!(view.state, "completed", "{}", json!(view));
+    let audits = probe.audits.lock().unwrap();
+    assert_eq!(audits.len(), 4);
+    for audit in &*audits {
+        assert_eq!(audit.preparations, [1, 1, 1, 1]);
+        assert_eq!(
+            (audit.corrections, audit.reservations, audit.dispatches),
+            (3, 13, 13)
+        );
+    }
+    assert_eq!(wire.0.seen.lock().unwrap().len(), 52);
 }

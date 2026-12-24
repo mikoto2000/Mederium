@@ -41,6 +41,8 @@ pub(super) struct SelectedEvaluation {
     duration_override: Option<Duration>,
     #[cfg(test)]
     fixture_ports: bool,
+    #[cfg(test)]
+    pub(in crate::local_evaluation) comparison_probe: Option<Arc<multi::tests::ComparisonProbe>>,
 }
 
 #[derive(Clone)]
@@ -437,6 +439,12 @@ impl SelectedEvaluation {
             // state. Keep each operation out of the enclosing trial task's stack frame.
             if let Err(error) = Box::pin(backend.start(&driver, &setup.residents, &stop)).await {
                 return terminal(error, &stop, budget);
+            }
+            #[cfg(test)]
+            if comparison && self.comparison_probe.as_ref().is_some_and(|probe| probe.small_memory) {
+                for resident in &setup.residents {
+                    crate::resource_binding::tests::set_test_short_capacity(store, &resident.id, 1).await;
+                }
             }
             loop {
                 if *stop.borrow() { return "stopped"; }

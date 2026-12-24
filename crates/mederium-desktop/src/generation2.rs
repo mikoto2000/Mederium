@@ -92,6 +92,8 @@ pub struct Generation2Store {
     catalog: SqliteStore,
     _lock: Option<DatastoreLock>,
     legacy_data_present: bool,
+    #[cfg(test)]
+    pub(crate) trial_preparations: std::sync::Mutex<Option<Vec<i64>>>,
 }
 fn storage(_: sqlx::Error) -> Error {
     Error::Storage
@@ -148,6 +150,8 @@ impl Generation2Store {
             catalog,
             _lock: lock,
             legacy_data_present: old,
+            #[cfg(test)]
+            trial_preparations: std::sync::Mutex::new(None),
         };
         if let Err(error) = product.recover_runtime().await {
             product.resources.close().await;
