@@ -87,71 +87,40 @@ class GardenResultTests(unittest.TestCase):
             with self.assertRaises(HarnessError):
                 garden_result.read_result(str(self.root))
 
-    def test_pending_only_and_failed_producer_are_not_success(self):
+    def test_pending_only_is_not_success(self):
         pending = self.root / "result.pending"
         pending.write_text(json.dumps(expected()), encoding="utf-8")
-        with self.assertRaises(HarnessError):
+        with self.assertRaisesRegex(HarnessError, "GardenResultUnavailable"):
             garden_result.read_result(str(self.root))
-        pending.unlink()
-        with patch.object(garden_result, "_produce", side_effect=HarnessError("GardenProducerFailed")):
-            with self.assertRaisesRegex(HarnessError, "GardenProducerFailed"):
-                garden_result.write_result(str(self.root))
-        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertTrue(pending.is_file())
 
-    def test_nonempty_and_link_roots_preserve_sentinels(self):
-        sentinel = self.root / "result.json"
-        sentinel.write_bytes(b"sentinel")
+    def test_link_and_extra_files_preserve_sentinels(self):
+        result = self.root / "result.json"
+        result.write_text(json.dumps(expected()), encoding="utf-8")
+        original = result.read_bytes()
         link = self.scratch / "alias"
         subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(self.root)],
                        check=True, capture_output=True, timeout=10)
         self.addCleanup(os.rmdir, link)
-        for root in (self.root, link):
-            with patch.object(garden_result, "_produce") as produce:
-                with self.assertRaises(HarnessError):
-                    garden_result.write_result(str(root))
-                produce.assert_not_called()
-        self.assertEqual(list(self.root.iterdir()), [sentinel])
-        self.assertEqual(sentinel.read_bytes(), b"sentinel")
-
-    def test_write_failure_and_existing_final_do_not_replace_data(self):
-        data = json.dumps(expected(), ensure_ascii=False).encode()
-        with (patch.object(garden_result, "_produce", return_value=data),
-              patch.object(garden_result, "_publish", side_effect=OSError("synthetic failure"))):
-            with self.assertRaises(OSError):
-                garden_result.write_result(str(self.root))
-        self.assertEqual(list(self.root.iterdir()), [])
-        final = self.root / "result.json"
-        final.write_bytes(b"keep me")
-        with self.assertRaises(OSError):
-            garden_result._publish(self.root, data)
-        self.assertEqual(final.read_bytes(), b"keep me")
-        self.assertEqual((self.root / "result.pending").read_bytes(), data)
-
-
-    def test_success_json_from_a_failed_child_is_never_published(self):
-        payload = json.dumps(expected()).encode()
-
-        def child(command, *, stdin, **_):
-            stdin.write(payload)
-            stdin.flush()
-            return subprocess.CompletedProcess(command, 1)
-
-        with patch.object(garden_result.subprocess, "run", side_effect=child):
-            with self.assertRaisesRegex(HarnessError, "GardenProducerFailed"):
-                garden_result.write_result(str(self.root))
-        self.assertEqual(list(self.root.iterdir()), [])
+        with self.assertRaises(HarnessError):
+            garden_result.read_result(str(link))
+        sentinel = self.root / "keep.bin"
+        sentinel.write_bytes(b"original")
+        with self.assertRaisesRegex(HarnessError, "GardenResultUnavailable"):
+            garden_result.read_result(str(self.root))
+        self.assertEqual(set(self.root.iterdir()), {sentinel, result})
+        self.assertEqual(sentinel.read_bytes(), b"original")
+        self.assertEqual(result.read_bytes(), original)
 
     def test_protected_root_and_hardlinked_result_preserve_existing_files(self):
         protected = self.scratch / "dev.mederium.desktop"
         protected.mkdir()
-        existing = protected / "ordinary.sqlite"
+        existing = protected / "result.json"
         original = json.dumps(expected()).encode()
         existing.write_bytes(original)
-        with (patch("scripts.evaluation.synthetic_root._app_data_paths", return_value=[self.scratch]),
-              patch.object(garden_result, "_produce") as produce):
+        with patch("scripts.evaluation.synthetic_root._app_data_paths", return_value=[self.scratch]):
             with self.assertRaisesRegex(HarnessError, "StorageRootProtected"):
-                garden_result.write_result(str(protected))
-            produce.assert_not_called()
+                garden_result.read_result(str(protected))
         linked = self.root / "result.json"
         os.link(existing, linked)
         with self.assertRaisesRegex(HarnessError, "GardenResultInvalid"):
@@ -160,28 +129,16 @@ class GardenResultTests(unittest.TestCase):
         self.assertEqual(list(self.root.iterdir()), [linked])
         self.assertEqual(existing.read_bytes(), original)
 
-
-
-    def test_fixed_cli_repeats_and_reader_runs_with_no_cargo_on_path(self):
+    def test_reader_cli_has_no_write_operation_or_cargo_dependency(self):
         prefix = [sys.executable, "-B", "-m", "scripts.tests.garden_result"]
-        documents = []
-        sentinel = self.scratch / "untouched.bin"
-        sentinel.write_bytes(b"fixture sentinel")
-        for root in (self.root, self.scratch / "out-again"):
-            root.mkdir(exist_ok=True)
-            write = subprocess.run([*prefix, "write", "--storage-root", str(root)],
-                                   capture_output=True, timeout=135)
-            self.assertEqual(write.returncode, 0, write.stdout + write.stderr)
-            self.assertEqual(json.loads(write.stdout), {"state": "Published", "file": "result.json"})
-            result = root / "result.json"
-            documents.append(result.read_bytes())
-            self.assertEqual(json.loads(documents[-1]), expected())
-            self.assertEqual(list(root.iterdir()), [result])
-            read = subprocess.run([*prefix, "read", "--storage-root", str(root)],
-                                  capture_output=True, timeout=10, env=os.environ | {"PATH": ""})
-            self.assertEqual(read.returncode, 0, read.stdout + read.stderr)
-            self.assertEqual(json.loads(read.stdout), {"normal": 2, "spoken": 1, "silent": 1})
-            self.assertEqual(result.read_bytes(), documents[-1])
-        self.assertEqual(documents[0], documents[1])
-        self.assertEqual(sentinel.read_bytes(), b"fixture sentinel")
-        self.assertEqual({path.name for path in self.scratch.iterdir()}, {"out", "out-again", "untouched.bin"})
+        rejected = subprocess.run([*prefix, "write", "--storage-root", "relative"],
+                                  capture_output=True, timeout=10)
+        self.assertEqual(rejected.returncode, 2, rejected.stdout + rejected.stderr)
+        result = self.root / "result.json"
+        result.write_text(json.dumps(expected()), encoding="utf-8")
+        before = result.read_bytes()
+        read = subprocess.run([*prefix, "read", "--storage-root", str(self.root)],
+                              capture_output=True, timeout=10, env=os.environ | {"PATH": ""})
+        self.assertEqual(read.returncode, 0, read.stdout + read.stderr)
+        self.assertEqual(json.loads(read.stdout), {"normal": 2, "spoken": 1, "silent": 1})
+        self.assertEqual(result.read_bytes(), before)

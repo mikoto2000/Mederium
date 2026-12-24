@@ -54,19 +54,23 @@ cargo +1.99.1 test --offline --locked -p mederium-engine --test resource_turn fi
 
 ## 固定合成結果を保存して別プロセスで読む
 
-Windows のローカル固定ドライブに空の新規ディレクトリを作成し、リポジトリ直下で次の2コマンドを順に実行します。1つ目が成功終了してから2つ目を実行します。パスはプレビューと同じく88 UTF-16コード単位以内です。
+Windows の信頼済みローカル toolchain で、保存用の固定テストを Cargo から直接選択します。通常のエンジン回帰では、この保存用テストは `ignored` です。
 
 ```powershell
-$root = 'C:\path\to\new-garden-result'
-python -B -m scripts.tests.garden_result write --storage-root $root
-python -B -m scripts.tests.garden_result read --storage-root $root
+cargo +1.99.1 test --offline --locked -p mederium-engine --test resource_turn fixed_synthetic_two_turns_save -- --exact --ignored --show-output
 ```
 
-このテスト専用手順は、固定「庭 v1」の既存 Rust テストをオフラインで起動します。確定結果を専用パイプで渡し、producer が成功し、2ターンの内容を検証できた後に、UTF-8 の `result.json` だけを確定します。パイプと端末の診断出力は別です。既存出力は上書きせず、空でないディレクトリ、リンク、保護領域、書き込めない保存先では終了します。途中の `result.pending` は未完了です。失敗後に再度試す場合は新しい空ディレクトリを使います。
+テストが成功したら、端末の「固定合成結果の保存先」に出たパスを使って、別プロセスの読み取り専用検証を実行します。
 
-`read` はファイルだけを開き、形式版・fixture 版・producer 版、順序 `[1, 2]`、両ターンの公開行動、発話1件と明示的な沈黙1件、終了理由 `FixedTurnLimitReached` を検証します。集計はファイルから導出され、別プロセスで `{"normal":2,"silent":1,"spoken":1}` が返ります。欠けた発話フィールドは沈黙と区別し、切れた JSON や一時ファイルだけの領域は拒否します。
+```powershell
+python -B -m scripts.tests.garden_result read --storage-root 'C:\path\shown\by\test'
+```
 
-保存できるのは固定回帰の成果物です。正式な管理下実験の指定先永続化、本試行 DB、全体期限・停止、会計、正式開始と本人確認は引き続き別の受入です。既存プレビューの900秒は Fake grant の有効幅です。#224 の正式本試行は保留です。
+保存は選択した Rust テストの中で完結します。確定した「庭 v1」の2ターンを、検査した Windows のローカルアプリデータの `Temp` 配下に新規作成した専用ディレクトリへ出力します。入力の保存先は指定できません。書込みとフラッシュを終えた同じファイルを、上書きせず UTF-8 の `result.json` として確定します。途中の `result.pending` は未完了です。失敗後は、新しいディレクトリを割り当てる保存テストを再実行してください。
+
+`read` はファイルだけを開き、形式版・fixture 版・producer 版、順序 `[1, 2]`、両ターンの公開行動、発話1件と明示的な沈黙1件、終了理由 `FixedTurnLimitReached` を検証します。集計はファイルから導出し、`{"normal":2,"silent":1,"spoken":1}` を返します。欠けた発話フィールド、切れた JSON、一時ファイルだけの領域は拒否します。
+
+保存対象は固定回帰の成果物です。正式な管理下実験の指定先永続化、本試行 DB、全体期限・停止、会計、正式開始と本人確認は別の受入です。既存プレビューの900秒は Fake grant の有効幅です。#224 の正式本試行は保留です。
 
 ## 独立レビュー担当へ渡す入力
 

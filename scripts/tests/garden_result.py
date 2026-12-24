@@ -1,9 +1,6 @@
-"""Write and verify the fixed garden test result on a Windows local drive."""
+"""Verify the fixed garden test result on a Windows local drive."""
 import argparse
-import ctypes
 import os
-from pathlib import Path
-import subprocess
 import sys
 
 from scripts.evaluation.synthetic_root import checked_root
@@ -12,9 +9,7 @@ from scripts.experiment_harness.file_pin import pin_file
 
 
 RESULT = "result.json"
-PENDING = "result.pending"
 MAX_BYTES = 4096
-REPOSITORY = Path(__file__).resolve().parents[2]
 
 
 def _counts(data):
@@ -51,84 +46,6 @@ def _counts(data):
             "silent": sum(turn["outcome"] == "silent" for turn in turns)}
 
 
-def _produce():
-    command = ["cargo", "+1.99.1", "test", "--offline", "--locked", "-p", "mederium-engine",
-               "--test", "resource_turn", "fixed_synthetic_two_turns_report", "--", "--exact"]
-    env = os.environ | {"MEDERIUM_GARDEN_RESULT_PIPE": "1", "RUSTUP_AUTO_INSTALL": "0"}
-    # Pass the write end as a standard handle so Cargo can forward it. Cargo's
-    # stdout/stderr remain diagnostics and are never interpreted as evidence.
-    reader, writer = os.pipe()
-    with os.fdopen(reader, "rb") as source:
-        with os.fdopen(writer, "wb") as sink:
-            try:
-                process = subprocess.run(command, cwd=REPOSITORY, stdin=sink, stdout=sys.stderr,
-                                         env=env, timeout=120)
-            except (OSError, subprocess.TimeoutExpired):
-                raise HarnessError("GardenProducerFailed") from None
-            if process.returncode != 0:
-                raise HarnessError("GardenProducerFailed")
-        return source.read(MAX_BYTES + 1)
-
-
-def _publish(directory, payload):
-    from ctypes import wintypes
-
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    create = kernel.CreateFileW
-    create.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
-                       wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
-    create.restype = wintypes.HANDLE
-    close = kernel.CloseHandle
-    close.argtypes = (wintypes.HANDLE,)
-    close.restype = wintypes.BOOL
-    write = kernel.WriteFile
-    write.argtypes = (wintypes.HANDLE, ctypes.c_char_p, wintypes.DWORD,
-                      ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID)
-    write.restype = wintypes.BOOL
-    flush = kernel.FlushFileBuffers
-    flush.argtypes = (wintypes.HANDLE,)
-    flush.restype = wintypes.BOOL
-    set_info = kernel.SetFileInformationByHandle
-    set_info.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD)
-    set_info.restype = wintypes.BOOL
-
-    target = str(directory / RESULT).encode("utf-16-le")
-
-    class Rename(ctypes.Structure):
-        _fields_ = (("flags", wintypes.DWORD), ("root", wintypes.HANDLE),
-                    ("length", wintypes.DWORD), ("name", wintypes.WCHAR * (len(target) // 2 + 1)))
-
-    rename = Rename(length=len(target))  # ReplaceIfExists is false.
-    ctypes.memmove(ctypes.addressof(rename) + Rename.name.offset, target, len(target))
-    # CREATE_NEW and exclusive sharing protect the same file through publish.
-    access = 0x40000000 | 0x00010000  # GENERIC_WRITE | DELETE
-    flags = 0x00200000 | 0x80  # OPEN_REPARSE_POINT | NORMAL
-    handle = create(str(directory / PENDING), access, 0, None, 1, flags, None)
-    if handle == ctypes.c_void_p(-1).value:
-        raise ctypes.WinError(ctypes.get_last_error())
-    try:
-        written = wintypes.DWORD()
-        if not write(handle, payload, len(payload), ctypes.byref(written), None):
-            raise ctypes.WinError(ctypes.get_last_error())
-        if written.value != len(payload):
-            raise OSError("Incomplete garden result write")
-        # FileRenameInfo publishes the held file under its final name.
-        if not flush(handle) or not set_info(handle, 3, ctypes.byref(rename), ctypes.sizeof(rename)):
-            raise ctypes.WinError(ctypes.get_last_error())
-    finally:
-        close(handle)
-
-
-def write_result(raw):
-    with checked_root(raw, empty=True) as (directory, _):
-        data = _produce()
-        _counts(data)
-        if next(directory.iterdir(), None) is not None:
-            raise HarnessError("StorageRootNotEmpty")
-        _publish(directory, data)
-    return {"state": "Published", "file": RESULT}
-
-
 def read_result(raw):
     with checked_root(raw, empty=False) as (directory, _):
         if [path.name for path in directory.iterdir()] != [RESULT]:
@@ -141,11 +58,11 @@ def read_result(raw):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("operation", choices=("write", "read"))
+    parser.add_argument("operation", choices=("read",))
     parser.add_argument("--storage-root", required=True)
     args = parser.parse_args()
     try:
-        result = write_result(args.storage_root) if args.operation == "write" else read_result(args.storage_root)
+        result = read_result(args.storage_root)
     except (HarnessError, OSError) as error:
         sys.stdout.buffer.write(canonical({"error": getattr(error, "code", "GardenResultIO")}) + b"\n")
         return 3
