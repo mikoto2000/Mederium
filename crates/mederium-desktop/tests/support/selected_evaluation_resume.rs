@@ -361,3 +361,14 @@ fn allows_child_publication_at_goal_without_advancing_the_comparison() {
         })
     );
 }
+
+#[test]
+fn refuses_publication_when_a_native_turn_exists_after_the_goal() {
+    let mut trial = checkpoint();
+    trial.target = 1;
+    trial.turns = &TURNS[..2];
+    assert_eq!(
+        trial_action(Ok(trial), Some(NOW)),
+        Err(ResumeBlocked::InconsistentEvidence)
+    );
+}

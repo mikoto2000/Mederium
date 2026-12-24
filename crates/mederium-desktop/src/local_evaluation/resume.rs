@@ -83,13 +83,10 @@ pub(super) fn trial_action<'a>(
         last_native_number: None,
     };
     for (index, turn) in trial.turns.iter().enumerate() {
-        if turn.number != index as u64 + 1 {
+        if turn.number != index as u64 + 1 || boundary.count == trial.target {
             return Err(ResumeBlocked::InconsistentEvidence);
         }
         if let TurnOutcome::Normal { turn_id } = turn.outcome {
-            if boundary.count == trial.target {
-                return Err(ResumeBlocked::InconsistentEvidence);
-            }
             boundary = NormalBoundary {
                 count: boundary.count + 1,
                 last_turn_id: Some(turn_id),
