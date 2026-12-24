@@ -6,6 +6,9 @@ import type {
   SelectedEvaluationPreview,
   SelectedEvaluationSelection,
   SelectedEvaluationRun,
+  ComparisonEvaluationSelection,
+  ComparisonEvaluationPreview,
+  ComparisonEvaluationRun,
   Snapshot,
   TargetVersion,
   ResourceChange,
@@ -63,6 +66,36 @@ export class TauriResourceAdapter implements ResourceApplicationService {
   stopSelectedEvaluation() {
     return this.call<SelectedEvaluationRun | null>(
       "stop_selected_evaluation",
+      {},
+    );
+  }
+
+  previewComparisonEvaluation(selection: ComparisonEvaluationSelection) {
+    return this.call<ComparisonEvaluationPreview>(
+      "preview_comparison_evaluation",
+      selection,
+    );
+  }
+  startComparisonEvaluation(
+    selection: ComparisonEvaluationSelection,
+    confirmation: string,
+    confirmedUnmetered: boolean,
+  ) {
+    return this.call<ComparisonEvaluationRun>("start_comparison_evaluation", {
+      selection,
+      confirmation,
+      confirmedUnmetered,
+    });
+  }
+  comparisonEvaluationStatus() {
+    return this.call<ComparisonEvaluationRun | null>(
+      "comparison_evaluation_status",
+      {},
+    );
+  }
+  stopComparisonEvaluation() {
+    return this.call<ComparisonEvaluationRun | null>(
+      "stop_comparison_evaluation",
       {},
     );
   }

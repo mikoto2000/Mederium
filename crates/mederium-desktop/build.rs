@@ -5,6 +5,8 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     #[cfg(feature = "experiment-dev")]
     experiment_build_id();
+    #[cfg(feature = "app-shell")]
+    evaluation_source_revision();
     // Headless native debug builds also need their own credential namespace.
     // Only the digest is embedded; no executable needs its source path later.
     println!("cargo:rerun-if-changed=src/worktree_identity.rs");
@@ -98,6 +100,10 @@ fn main() {
                 "start_selected_evaluation",
                 "selected_evaluation_status",
                 "stop_selected_evaluation",
+                "preview_comparison_evaluation",
+                "start_comparison_evaluation",
+                "comparison_evaluation_status",
+                "stop_comparison_evaluation",
                 "sample_definitions",
                 "load_samples",
                 "apply_change",
@@ -151,6 +157,40 @@ fn main() {
         )
         .expect("Tauri application manifest");
     }
+}
+
+#[cfg(feature = "app-shell")]
+fn evaluation_source_revision() {
+    use std::{path::Path, process::Command};
+
+    fn git(args: &[&str]) -> Option<String> {
+        let output = Command::new("git").args(args).output().ok()?;
+        output.status.success().then_some(())?;
+        String::from_utf8(output.stdout)
+            .ok()
+            .map(|text| text.trim().to_owned())
+    }
+
+    println!("cargo:rerun-if-env-changed=MEDERIUM_SOURCE_SHA");
+    for spec in [
+        Some("HEAD".to_owned()),
+        git(&["symbolic-ref", "-q", "HEAD"]),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if let Some(path) = git(&["rev-parse", "--path-format=absolute", "--git-path", &spec]) {
+            if Path::new(&path).is_file() {
+                println!("cargo:rerun-if-changed={path}");
+            }
+        }
+    }
+    let revision = std::env::var("MEDERIUM_SOURCE_SHA")
+        .ok()
+        .or_else(|| git(&["rev-parse", "--verify", "HEAD"]))
+        .filter(|sha| sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()))
+        .unwrap_or_default();
+    println!("cargo:rustc-env=MEDERIUM_EVALUATION_REVISION={revision}");
 }
 
 #[cfg(feature = "experiment-dev")]

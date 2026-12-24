@@ -26,22 +26,35 @@ pub(crate) struct Selection {
     pub max_turns: u16,
 }
 
-pub(super) struct Frozen {
+pub(super) struct TrialSetup {
     pub world: WorldDto,
     pub place: PlaceDto,
-    pub resident: AgentDto,
-    profile: ProfileDto,
-    connection: ConnectionDto,
-    token_model: (i64, i64, i64, String),
-    generation_timeout: u16,
+    pub residents: Vec<AgentDto>,
+    pub model: FrozenModel,
+    pub tokens: u64,
+}
+
+pub(super) struct Frozen {
+    pub setup: TrialSetup,
+    pub plan: Value,
+    pub confirmation: String,
+    pub problem: Option<&'static str>,
+    pub requests: u32,
+    pub duration: Duration,
+}
+
+#[derive(Clone)]
+pub(super) struct FrozenModel {
+    pub profile: ProfileDto,
+    pub connection: ConnectionDto,
+    pub token_model: (i64, i64, i64, String),
+    pub generation_timeout: u16,
     route: Option<(i64, i64, String, String)>,
     credential: Option<(i64, i64, Option<i64>, String)>,
     pub plan: Value,
     pub confirmation: String,
     pub problem: Option<&'static str>,
-    pub requests: u32,
-    pub tokens: u64,
-    pub duration: Duration,
+    pub local_count: bool,
 }
 
 fn storage(_: sqlx::Error) -> Error {
@@ -87,8 +100,14 @@ pub(crate) struct RequestBudget {
     used: AtomicU32,
     deadline: Instant,
     stop: Option<watch::Receiver<bool>>,
-    origin: Option<(Arc<Generation2Store>, Selection, String)>,
+    origin: Option<RequestOrigin>,
+    comparison: Option<[(u32, AtomicU32); 3]>,
     pub(crate) denied: std::sync::atomic::AtomicBool,
+}
+
+enum RequestOrigin {
+    Selected(Arc<Generation2Store>, Selection, String),
+    Comparison(Arc<Generation2Store>, String, String),
 }
 
 impl RequestBudget {
@@ -106,6 +125,7 @@ impl RequestBudget {
             deadline: Instant::now() + duration,
             stop: None,
             origin: None,
+            comparison: None,
             denied: false.into(),
         }
     }
@@ -117,12 +137,33 @@ impl RequestBudget {
         confirmation: String,
         stop: watch::Receiver<bool>,
     ) -> Self {
-        self.origin = Some((origin, selection, confirmation));
+        self.origin = Some(RequestOrigin::Selected(origin, selection, confirmation));
         self.stop = Some(stop);
         self
     }
 
-    pub(crate) async fn authorize(&self, isolated: &Generation2Store) -> Result<(), Error> {
+    pub(super) fn bind_comparison(
+        mut self,
+        origin: Arc<Generation2Store>,
+        model: &FrozenModel,
+        stop: watch::Receiver<bool>,
+        limits: [u32; 3],
+    ) -> Self {
+        self.origin = Some(RequestOrigin::Comparison(
+            origin,
+            model.profile.id.clone(),
+            model.confirmation.clone(),
+        ));
+        self.stop = Some(stop);
+        self.comparison = Some(limits.map(|limit| (limit, AtomicU32::new(0))));
+        self
+    }
+
+    pub(crate) async fn authorize(
+        &self,
+        isolated: &Generation2Store,
+        purpose: crate::resource_ledger::TokenPurpose,
+    ) -> Result<(), Error> {
         let overran: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM resource_effective_usage WHERE total>?)",
         )
@@ -134,27 +175,59 @@ impl RequestBudget {
             self.denied.store(true, Ordering::Release);
             return Err(Error::BudgetInsufficient);
         }
-        if let Some((store, selection, expected)) = &self.origin {
-            let current = Frozen::read(store, selection).await?;
-            if current.problem.is_some() || current.confirmation != *expected {
-                return Err(Error::Conflict);
+        match &self.origin {
+            Some(RequestOrigin::Selected(store, selection, expected)) => {
+                let current = Frozen::read(store, selection).await?;
+                if current.problem.is_some() || current.confirmation != *expected {
+                    return Err(Error::Conflict);
+                }
             }
+            Some(RequestOrigin::Comparison(store, profile_id, expected)) => {
+                let current = FrozenModel::read(store, profile_id).await?;
+                if current.problem.is_some()
+                    || !current.local_count
+                    || current.confirmation != *expected
+                {
+                    return Err(Error::Conflict);
+                }
+            }
+            None => {}
         }
-        self.reserve()
+        if self.comparison.is_some() && unreported_responses(isolated).await? != 0 {
+            return Err(Error::AccountingReviewRequired);
+        }
+        use crate::resource_ledger::TokenPurpose::*;
+        let group = match purpose {
+            Stamina | MemoryTraits => 0,
+            Decision | Utterance => 1,
+            Summary => 2,
+            ConnectionTest => return Err(Error::SendingDisabled),
+        };
+        self.reserve_group(group)
     }
 
+    #[cfg(test)]
     pub(in crate::local_evaluation) fn reserve(&self) -> Result<(), Error> {
+        self.reserve_group(0)
+    }
+
+    fn reserve_group(&self, group: usize) -> Result<(), Error> {
         // Hold the stop channel read guard through the reservation, so a
         // completed Stop cannot be followed by a newly admitted request.
         let stop = self.stop.as_ref().map(watch::Receiver::borrow);
         if stop.as_ref().is_some_and(|requested| **requested) {
             return Err(Error::TurnInterrupted);
         }
+        let (limit, counter) = self
+            .comparison
+            .as_ref()
+            .map(|groups| (groups[group].0, &groups[group].1))
+            .unwrap_or((self.requests, &self.used));
         if Instant::now() >= self.deadline
-            || self
-                .used
+            || self.denied.load(Ordering::Acquire)
+            || counter
                 .try_update(Ordering::AcqRel, Ordering::Acquire, |used| {
-                    (used < self.requests).then(|| used + 1)
+                    (used < limit).then(|| used + 1)
                 })
                 .is_err()
         {
@@ -174,7 +247,15 @@ impl RequestBudget {
     }
 
     pub(super) fn used(&self) -> u32 {
-        self.used.load(Ordering::Acquire)
+        self.comparison.as_ref().map_or_else(
+            || self.used.load(Ordering::Acquire),
+            |groups| {
+                groups
+                    .iter()
+                    .map(|(_, counter)| counter.load(Ordering::Acquire))
+                    .sum()
+            },
+        )
     }
 
     pub(crate) fn remaining(&self) -> Result<Duration, Error> {
@@ -182,6 +263,10 @@ impl RequestBudget {
             .checked_duration_since(Instant::now())
             .filter(|time| !time.is_zero())
             .ok_or(Error::BudgetInsufficient)
+    }
+
+    pub(super) fn deadline(&self) -> Instant {
+        self.deadline
     }
 
     pub(super) fn expired(&self) -> bool {
@@ -195,6 +280,21 @@ impl RequestBudget {
     pub(super) fn allowance(&self) -> u64 {
         u64::from(self.requests) * u64::from(self.per_request)
     }
+}
+
+pub(super) async fn unreported_responses(store: &Generation2Store) -> Result<i64, Error> {
+    // Ordinary accounting may charge an estimate. Handoff still needs provider
+    // evidence of the total, or both reported components of it.
+    sqlx::query_scalar(
+        "SELECT count(*) FROM resource_communication_facts c
+         LEFT JOIN resource_usage_facts u ON u.execution_id=c.execution_id
+         WHERE c.status='Response' AND json_type(u.evidence,'$.reported.total') IS NOT 'integer'
+         AND (json_type(u.evidence,'$.reported.input') IS NOT 'integer'
+           OR json_type(u.evidence,'$.reported.output') IS NOT 'integer')",
+    )
+    .fetch_one(&store.resources().pool)
+    .await
+    .map_err(storage)
 }
 
 async fn definition<T: serde::de::DeserializeOwned>(
@@ -250,34 +350,119 @@ impl Frozen {
         if place.world_id != world.id || resident.world_id != world.id {
             return Err(Error::InvalidInput);
         }
-        let model = crate::resource_model::load_in(&mut tx, &selection.profile_id).await?;
+        let model = FrozenModel::read_in(&mut tx, &selection.profile_id).await?;
+        tx.commit().await.map_err(storage)?;
+        let (requests, tokens) = limits(selection.max_turns, model.profile.context_limit)?;
+        // Allow an interval even before the first tick, one timeout for every
+        // permitted request (including assessments), and two minutes of local work.
+        let duration = Duration::from_secs(
+            u64::from(selection.max_turns) * u64::from(world.interval_seconds)
+                + u64::from(requests) * u64::from(model.generation_timeout)
+                + 120,
+        );
+        let plan = json!({
+            "definitions": {
+                "world": {"id": world.id, "revision": world.revision, "name": world.name, "markdown": world.markdown},
+                "place": {"id": place.id, "revision": place.revision, "name": place.name, "markdown": place.markdown},
+                "resident": {"id": resident.id, "revision": resident.revision, "name": resident.name, "markdown": resident.markdown},
+            },
+            "model": model.plan,
+            "maxTurns": selection.max_turns, "requestLimit": requests, "tokenLimit": tokens,
+            "turnIntervalSeconds": world.interval_seconds, "deadlineSeconds": duration.as_secs(),
+            "costCeiling": {"currency": null, "amountMicros": if model.problem.is_none() { Some(0u32) } else { None }},
+        });
+        if serde_json::to_vec(&plan).map_err(|_| Error::Storage)?.len() > 120 * 1024 {
+            return Err(Error::InvalidInput);
+        }
+        // Only the digest crosses IPC. Credential metadata never enters the artifact.
+        let confirmation = value_digest(&json!({
+            "plan": plan, "route": model.route,
+            "credential": model.credential, "tokenModel": model.token_model, "problem": model.problem,
+        }))?;
+        Ok(Self {
+            problem: model.problem,
+            setup: TrialSetup {
+                world,
+                place,
+                residents: vec![resident],
+                model,
+                tokens,
+            },
+            plan,
+            confirmation,
+            requests,
+            duration,
+        })
+    }
+}
+
+impl TrialSetup {
+    pub(super) async fn install(&self, store: &Generation2Store) -> Result<(), Error> {
+        self.model.install(store).await?;
+        store
+            .save_world(WorldDto {
+                revision: 0,
+                ..self.world.clone()
+            })
+            .await?;
+        store
+            .save_place(PlaceDto {
+                revision: 0,
+                ..self.place.clone()
+            })
+            .await?;
+        for resident in &self.residents {
+            store
+                .save_agent(AgentDto {
+                    revision: 0,
+                    model_profile_id: Some(self.model.profile.id.clone()),
+                    icon_data_url: None,
+                    ..resident.clone()
+                })
+                .await?;
+        }
+        Ok(())
+    }
+}
+
+impl FrozenModel {
+    pub(super) async fn read(store: &Generation2Store, profile_id: &str) -> Result<Self, Error> {
+        mederium_domain::configuration::ModelProfileId::parse(profile_id)?;
+        let mut tx = store.resources().pool.begin().await.map_err(storage)?;
+        let model = Self::read_in(&mut tx, profile_id).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(model)
+    }
+
+    async fn read_in(tx: &mut Transaction<'_, Sqlite>, profile_id: &str) -> Result<Self, Error> {
+        let model = crate::resource_model::load_in(tx, profile_id).await?;
         let profile = model.profile().clone();
         let connection = model.connection().clone();
         let mode: String = sqlx::query_scalar("SELECT mode FROM inference_mode WHERE singleton=1")
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(storage)?;
-        let preparation = model_preparation_in(&mut tx, &profile.id, mode == "Native").await?;
+        let preparation = model_preparation_in(tx, &profile.id, mode == "Native").await?;
         let token_model: (i64, i64, i64, String) = sqlx::query_as(
             "SELECT revision,profile_revision,connection_revision,data FROM resource_token_model_versions
              WHERE profile_id=? ORDER BY revision DESC LIMIT 1")
-            .bind(&profile.id).fetch_one(&mut *tx).await.map_err(storage)?;
+            .bind(&profile.id).fetch_one(&mut **tx).await.map_err(storage)?;
         let route: Option<(i64, i64, String, String)> = sqlx::query_as(
             "SELECT revision,config_revision,route_json,plaintext FROM connection_route_approvals
              WHERE connection_id=? ORDER BY revision DESC LIMIT 1",
         )
         .bind(&connection.id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(storage)?;
         let credential: Option<(i64, i64, Option<i64>, String)> = sqlx::query_as(
             "SELECT config_revision,revision,generation,state FROM credential_states WHERE connection_id=?")
-            .bind(&connection.id).fetch_optional(&mut *tx).await.map_err(storage)?;
+            .bind(&connection.id).fetch_optional(&mut **tx).await.map_err(storage)?;
         let generation_timeout: Option<u16> = sqlx::query_scalar(
             "SELECT seconds FROM resource_generation_timeouts WHERE connection_id=?",
         )
         .bind(&connection.id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(storage)?;
         let generation_timeout = generation_timeout
@@ -287,7 +472,7 @@ impl Frozen {
         let self_managed_route = if preparation == "Ready" {
             use crate::route_policy::AddressClass;
             let approved = crate::storage::SqliteStore::approved_route_in(
-                &mut tx,
+                tx,
                 &connection.id,
                 connection.revision,
             )
@@ -296,7 +481,6 @@ impl Frozen {
         } else {
             false
         };
-        tx.commit().await.map_err(storage)?;
 
         // The address class limits eligibility. The operator separately confirms
         // that this specific, approved destination is self-managed and non-metered.
@@ -307,43 +491,20 @@ impl Frozen {
         } else {
             None
         };
-        let (requests, tokens) = limits(selection.max_turns, profile.context_limit)?;
-        // Allow an interval even before the first tick, one timeout for every
-        // permitted request (including assessments), and two minutes of local work.
-        let duration = Duration::from_secs(
-            u64::from(selection.max_turns) * u64::from(world.interval_seconds)
-                + u64::from(requests) * u64::from(generation_timeout)
-                + 120,
-        );
+
         let plan = json!({
-            "definitions": {
-                "world": {"id": world.id, "revision": world.revision, "name": world.name, "markdown": world.markdown},
-                "place": {"id": place.id, "revision": place.revision, "name": place.name, "markdown": place.markdown},
-                "resident": {"id": resident.id, "revision": resident.revision, "name": resident.name, "markdown": resident.markdown},
-            },
-            "model": {
-                "id": profile.id, "revision": profile.revision, "name": profile.model_id,
-                "connectionId": connection.id, "connectionRevision": connection.revision,
-                "contractRevision": token_model.0, "destination": connection.url,
-                "contextLimit": profile.context_limit, "maxOutput": profile.max_output,
-                "adapter": token_setting.adapter, "generationTimeoutSeconds": generation_timeout,
-            },
-            "maxTurns": selection.max_turns, "requestLimit": requests, "tokenLimit": tokens,
-            "turnIntervalSeconds": world.interval_seconds, "deadlineSeconds": duration.as_secs(),
-            "costCeiling": {"currency": null, "amountMicros": if self_managed_route { Some(0u32) } else { None }},
+            "id": profile.id, "revision": profile.revision, "name": profile.model_id,
+            "connectionId": connection.id, "connectionRevision": connection.revision,
+            "contractRevision": token_model.0, "destination": connection.url,
+            "contextLimit": profile.context_limit, "maxOutput": profile.max_output,
+            "adapter": token_setting.adapter, "generationTimeoutSeconds": generation_timeout,
         });
-        if serde_json::to_vec(&plan).map_err(|_| Error::Storage)?.len() > 120 * 1024 {
-            return Err(Error::InvalidInput);
-        }
-        // Only the digest crosses IPC. Credential metadata never enters the artifact.
         let confirmation = value_digest(&json!({
-            "plan": plan, "route": route,
+            "profile": profile, "connection": connection, "route": route,
             "credential": credential, "tokenModel": token_model, "problem": problem,
+            "generationTimeoutSeconds": generation_timeout,
         }))?;
         Ok(Self {
-            world,
-            place,
-            resident,
             profile,
             connection,
             token_model,
@@ -353,13 +514,11 @@ impl Frozen {
             plan,
             confirmation,
             problem,
-            requests,
-            tokens,
-            duration,
+            local_count: token_setting.input_method == "Unavailable",
         })
     }
 
-    pub(super) async fn install(&self, store: &Generation2Store) -> Result<(), Error> {
+    async fn install(&self, store: &Generation2Store) -> Result<(), Error> {
         let mut tx = store.resources().pool.begin().await.map_err(storage)?;
         sqlx::query("INSERT INTO connections VALUES(?,?,?)")
             .bind(&self.connection.id)
@@ -415,26 +574,6 @@ impl Frozen {
             .map_err(storage)?;
         ResourceLedger::connection_ready_in(&mut tx, &self.connection.id).await?;
         tx.commit().await.map_err(storage)?;
-        store
-            .save_world(WorldDto {
-                revision: 0,
-                ..self.world.clone()
-            })
-            .await?;
-        store
-            .save_place(PlaceDto {
-                revision: 0,
-                ..self.place.clone()
-            })
-            .await?;
-        store
-            .save_agent(AgentDto {
-                revision: 0,
-                model_profile_id: Some(self.profile.id.clone()),
-                icon_data_url: None,
-                ..self.resident.clone()
-            })
-            .await?;
         Ok(())
     }
 }

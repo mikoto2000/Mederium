@@ -1,0 +1,311 @@
+"""Verify a normal-edition comparison and its v3 public files without a database."""
+
+import argparse
+import hashlib
+import os
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from scripts.evaluation.selected_result import (
+    START_LIMIT, TERMINAL, natural, read_document, require, shape,
+)
+from scripts.experiment_harness.core import HarnessError, canonical, digest, identifier, read_json
+from scripts.experiment_harness.file_pin import pin_directory, pin_file
+
+
+MAX_EVENTS = 4096
+MAX_BYTES = 8 * 1024 * 1024
+MAX_LINE = 512 * 1024
+KINDS = {"UtterancePublished", "ActivityChanged", "AgentJoined", "AgentLeft", "SilenceRecorded"}
+TRIAL_HEADER = (
+    "kind formatVersion comparisonId trialId condition repetition planSha256 "
+    "worldId placeId residentKeys"
+)
+TERMINAL_STATES = TERMINAL | {"storageFailed"}
+
+
+def verify_events(path, metadata, turns, resident_keys, kinds=KINDS):
+    require(shape(metadata, "count bytes sha256 sequenceBoundary firstSequence lastSequence")
+            and natural(metadata["count"], 0, MAX_EVENTS)
+            and natural(metadata["bytes"], 0, MAX_BYTES)
+            and natural(metadata["sequenceBoundary"], 0, 2**63 - 1))
+    by_id = {turn["turnId"]: turn for turn in turns}
+    sequence = 0
+    turn_number = 0
+    first = None
+    events = []
+    used = set()
+    endings = Counter()
+    hasher = hashlib.sha256()
+    size = 0
+    with pin_file(path) as file:
+        stat = os.fstat(file.fileno())
+        require(stat.st_nlink == 1 and stat.st_size == metadata["bytes"])
+        while line := file.readline(MAX_LINE + 1):
+            size += len(line)
+            require(len(line) <= MAX_LINE and line.endswith(b"\n")
+                    and size <= metadata["bytes"] and len(events) < metadata["count"])
+            hasher.update(line)
+            event = read_json(line)
+            require(shape(event, "eventId sequence turnId subjectResidentKey kind text")
+                    and identifier(event["eventId"]) not in used
+                    and event["turnId"] in by_id
+                    and natural(event["sequence"], sequence + 1, metadata["sequenceBoundary"])
+                    and by_id[event["turnId"]]["number"] >= turn_number
+                    and event["kind"] in kinds
+                    and isinstance(event["text"], str) and bool(event["text"].strip()))
+            subject = event["subjectResidentKey"]
+            kind = event["kind"]
+            if kind == "SilenceRecorded":
+                require(subject is None and by_id[event["turnId"]]["outcome"] == "silent")
+                endings[event["turnId"]] += 1
+            else:
+                require(subject in resident_keys)
+                if kind == "UtterancePublished":
+                    require(by_id[event["turnId"]]["outcome"] == "spoken")
+                    endings[event["turnId"]] += 1
+            used.add(event["eventId"])
+            sequence = event["sequence"]
+            turn_number = by_id[event["turnId"]]["number"]
+            if first is None:
+                first = sequence
+            events.append(event)
+    require(size == metadata["bytes"] and len(events) == metadata["count"]
+            and first == metadata["firstSequence"]
+            and (sequence if events else None) == metadata["lastSequence"]
+            and hasher.hexdigest() == metadata["sha256"]
+            and all(endings[id_] == 1 for id_ in by_id))
+    return events
+
+
+def verify_trial(root, parent, trial, resident_keys):
+    directory = root / identifier(trial["trialId"])
+    with pin_directory(directory):
+        for name in ("selected-started", "selected-result", "public-events"):
+            require(not os.path.lexists(directory / f"{name}.pending"))
+        header = read_document(directory / "selected-started.json", START_LIMIT)
+        require(shape(header, TRIAL_HEADER) and header["kind"] == "selectedFreshEvaluation"
+                and natural(header["formatVersion"], 3, 3)
+                and header["comparisonId"] == parent["comparisonId"]
+                and header["planSha256"] == parent["planSha256"]
+                and all(header[key] == trial[key] for key in ("trialId", "condition"))
+                and natural(header["repetition"], trial["repetition"], trial["repetition"])
+                and identifier(header["worldId"]) and identifier(header["placeId"]))
+        mapping = header["residentKeys"]
+        require(isinstance(mapping, dict) and len(mapping) == 3
+                and all(identifier(key) for key in mapping)
+                and set(mapping.values()) == resident_keys
+                and len(set(mapping) | {header["worldId"], header["placeId"]}) == 5)
+        payload = read_document(directory / "selected-result.json", START_LIMIT)
+        require(shape(payload, TRIAL_HEADER + " result")
+                and canonical({key: payload[key] for key in header}) == canonical(header)
+                and digest(payload) == trial["resultSha256"])
+        result = payload["result"]
+        require(shape(result, "turns events completion usage"))
+        turns, completion, usage = (result[key] for key in ("turns", "completion", "usage"))
+        require(isinstance(turns, list) and len(turns) == trial["normalTurns"]
+                and shape(completion, "state normal missing databaseReleased")
+                and type(completion["databaseReleased"]) is bool
+                and completion["state"] == trial["state"]
+                and natural(completion["normal"], len(turns), len(turns))
+                and natural(completion["missing"], trial["maxTurns"] - len(turns), trial["maxTurns"] - len(turns)))
+        require(shape(usage, "requests knownTokens unknown unconfirmedReportedUsage settled")
+                and natural(usage["requests"], 0, parent["plan"]["perTrial"]["requests"])
+                and natural(usage["unknown"], 0, usage["requests"])
+                and natural(usage["unconfirmedReportedUsage"], 0, usage["requests"])
+                and natural(usage["knownTokens"], 0, 2**63 - 1)
+                and type(usage["settled"]) is bool)
+        if trial["state"] == "completed":
+            require(completion["databaseReleased"] and usage["settled"] and usage["unknown"] == 0
+                    and usage["unconfirmedReportedUsage"] == 0 and completion["missing"] == 0
+                    and usage["knownTokens"] <= parent["plan"]["perTrial"]["tokens"])
+        ids = set()
+        for number, turn in enumerate(turns, 1):
+            require(shape(turn, "turnId number outcome") and natural(turn["number"], number, number)
+                    and turn["outcome"] in ("spoken", "silent") and identifier(turn["turnId"]) not in ids)
+            ids.add(turn["turnId"])
+        events = verify_events(directory / "public-events.jsonl", result["events"], turns,
+                               resident_keys, parent["plan"]["publicScope"])
+    return payload, events
+
+
+def verify_producer(producer):
+    require(shape(producer, "name version os architecture appShell schema sourceSha")
+            and producer["name"] == "mederium-native" and producer["os"] == "windows"
+            and producer["architecture"] in ("x86", "x86_64", "aarch64")
+            and type(producer["appShell"]) is bool
+            and natural(producer["schema"], 1, 2**31 - 1)
+            and re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+(?:[-+][0-9A-Za-z.+-]+)?", producer["version"])
+            and (producer["sourceSha"] is None or re.fullmatch(r"[0-9a-fA-F]{40}", producer["sourceSha"])))
+
+
+def verify_text(value):
+    require(shape(value, "name markdown") and isinstance(value["name"], str)
+            and 0 < len(value["name"].strip()) and len(value["name"]) <= 100
+            and isinstance(value["markdown"], str) and bool(value["markdown"].strip())
+            and len(value["markdown"].encode("utf-8")) <= 16 * 1024)
+
+
+def verify_definition(definition):
+    require(shape(definition, "formatVersion conditions differences residents profileId repetitions maxTurns turnIntervalSeconds")
+            and natural(definition["formatVersion"], 1, 1) and identifier(definition["profileId"])
+            and natural(definition["maxTurns"], 1, 100)
+            and natural(definition["repetitions"], 1, 2)
+            and natural(definition["turnIntervalSeconds"], 1, 86400))
+    conditions = definition["conditions"]
+    require(isinstance(conditions, list) and len(conditions) == 2)
+    for condition in conditions:
+        require(shape(condition, "world place"))
+        verify_text(condition["world"])
+        verify_text(condition["place"])
+    differences = definition["differences"]
+    require(isinstance(differences, list) and 1 <= len(differences) <= 2
+            and len(set(differences)) == len(differences)
+            and set(differences) == {key for key in ("world", "place") if conditions[0][key] != conditions[1][key]})
+    residents = definition["residents"]
+    require(isinstance(residents, list) and len(residents) == 3)
+    keys = set()
+    for resident in residents:
+        require(shape(resident, "residentKey soul")
+                and re.fullmatch(r"[a-z0-9-]{1,32}", resident["residentKey"])
+                and resident["residentKey"] not in keys)
+        verify_text(resident["soul"])
+        keys.add(resident["residentKey"])
+    return keys
+
+
+def verify_plan(plan):
+    require(shape(plan, "definitionId definition model reasoning promptVersions measurementMethod order costCeiling perTrial total publicScope")
+            and digest(plan["definition"]) == plan["definitionId"]
+            and plan["measurementMethod"] == "LocalApproximation"
+            and natural(plan["costCeiling"], 0, 0))
+    scope = plan["publicScope"]
+    require(isinstance(scope, list) and len(scope) == len(KINDS) and set(scope) == KINDS)
+    definition = plan["definition"]
+    keys = verify_definition(definition)
+    model = plan["model"]
+    require(shape(model, "id revision name connectionId connectionRevision contractRevision destination contextLimit maxOutput adapter generationTimeoutSeconds")
+            and model["id"] == definition["profileId"] and identifier(model["connectionId"])
+            and all(natural(model[key], 1, 2**53 - 1) for key in ("revision", "connectionRevision", "contractRevision"))
+            and isinstance(model["name"], str) and bool(model["name"].strip())
+            and len(model["name"].encode("utf-8")) <= 200
+            and model["adapter"] in ("OpenAIChatCompletions", "OpenAIResponses")
+            and natural(model["contextLimit"], 1, 2**32 - 1)
+            and natural(model["maxOutput"], 1, model["contextLimit"] - 1)
+            and natural(model["generationTimeoutSeconds"], 120, 600))
+    destination = urlsplit(model["destination"])
+    require(destination.scheme in ("http", "https") and destination.hostname
+            and not destination.query and not destination.fragment
+            and destination.username is None and destination.password is None)
+    reasoning = plan["reasoning"]
+    require(shape(reasoning, "decision utterance summary")
+            and all(mode in ("default", "nonReasoning", "minimal", "low", "medium", "high", "xhigh", "max")
+                    for mode in reasoning.values()))
+    if model["adapter"] == "OpenAIChatCompletions":
+        require(all(mode == "default" for mode in reasoning.values()))
+    versions = plan["promptVersions"]
+    require(shape(versions, "decision utterance decisionCorrection memoryTraits memoryAssessment summary")
+            and all(re.fullmatch(r"[a-zA-Z0-9-]{1,100}", version) for version in versions.values()))
+    order = [(condition, repetition) for repetition in range(1, definition["repetitions"] + 1)
+             for condition in ("A", "B")]
+    require(canonical(plan["order"]) == canonical([{"condition": c, "repetition": n} for c, n in order]))
+    target = definition["maxTurns"]
+    requests = 6 + target * 7 + 128
+    tokens = requests * model["contextLimit"]
+    seconds = target * definition["turnIntervalSeconds"] + requests * model["generationTimeoutSeconds"] + 120
+    trial = plan["perTrial"]
+    total = plan["total"]
+    require(shape(trial, "preparationRequests turnRequests memoryRequests requests tokens deadlineSeconds")
+            and shape(total, "trials requests tokens deadlineSeconds")
+            and natural(trial["preparationRequests"], 6, 6)
+            and natural(trial["memoryRequests"], 128, 128)
+            and natural(trial["turnRequests"], target * 7, target * 7)
+            and natural(total["trials"], len(order), len(order)))
+    for key, quantity in (("requests", requests), ("tokens", tokens), ("deadlineSeconds", seconds)):
+        require(natural(trial[key], quantity, quantity)
+                and natural(total[key], len(order) * quantity, len(order) * quantity))
+    return keys, order
+
+
+def read_comparison_result(directory):
+    directory = Path(directory)
+    require(directory.is_absolute() and ".." not in directory.parts)
+    with pin_directory(directory):
+        header = read_document(directory / "comparison-started.json", START_LIMIT)
+        require(shape(header, "kind formatVersion comparisonId producer plan planSha256 trials")
+                and header["kind"] == "selectedFreshComparison"
+                and natural(header["formatVersion"], 1, 1)
+                and identifier(header["comparisonId"]) == directory.name
+                and digest(header["plan"]) == header["planSha256"])
+        for name in ("comparison-started", "comparison-result"):
+            require(not os.path.lexists(directory / f"{name}.pending"))
+        verify_producer(header["producer"])
+        keys, order = verify_plan(header["plan"])
+        definition = header["plan"]["definition"]
+        expected = header["trials"]
+        require(isinstance(expected, list) and len(expected) == len(order))
+        identities = {header["comparisonId"]}
+        for trial, slot in zip(expected, order):
+            require(shape(trial, "trialId condition repetition state normalTurns maxTurns resultSha256")
+                    and trial["condition"] == slot[0]
+                    and natural(trial["repetition"], slot[1], slot[1])
+                    and natural(trial["maxTurns"], definition["maxTurns"], definition["maxTurns"])
+                    and trial["state"] == "unstarted" and natural(trial["normalTurns"], 0, 0)
+                    and trial["resultSha256"] is None and identifier(trial["trialId"]) not in identities)
+            identities.add(trial["trialId"])
+        try:
+            final = read_document(directory / "comparison-result.json", START_LIMIT)
+        except FileNotFoundError:
+            return {"comparisonId": header["comparisonId"], "state": "unconfirmed"}, 3
+        require(isinstance(final, dict) and set(final) == set(header) | {"result"}
+                and canonical({key: final[key] for key in header}) == canonical(header))
+        outcome = final["result"]
+        require(shape(outcome, "state resolved trials") and outcome["state"] in TERMINAL_STATES
+                and type(outcome["resolved"]) is bool and isinstance(outcome["trials"], list)
+                and len(outcome["trials"]) == len(expected))
+        public = []
+        stopped = False
+        local_ids = set()
+        for trial, original in zip(outcome["trials"], expected):
+            require(shape(trial, "trialId condition repetition state normalTurns maxTurns resultSha256")
+                    and all(trial[key] == original[key] for key in ("trialId", "condition"))
+                    and natural(trial["repetition"], original["repetition"], original["repetition"])
+                    and natural(trial["maxTurns"], original["maxTurns"], original["maxTurns"])
+                    and natural(trial["normalTurns"], 0, trial["maxTurns"])
+                    and (trial["state"] == "unstarted" or not stopped))
+            if trial["state"] == "unstarted":
+                require(trial == original and not os.path.lexists(directory.parent / trial["trialId"]))
+            elif trial["state"] == "storageFailed":
+                require(trial["resultSha256"] is None and not outcome["resolved"])
+            else:
+                require(trial["state"] in TERMINAL)
+                payload, events = verify_trial(directory.parent, header, trial, keys)
+                trial_ids = set(payload["residentKeys"]) | {payload["worldId"], payload["placeId"]}
+                require(local_ids.isdisjoint(trial_ids)
+                        and (not outcome["resolved"] or (payload["result"]["completion"]["databaseReleased"]
+                                and payload["result"]["usage"]["settled"]
+                                and payload["result"]["usage"]["unknown"] == 0
+                                and payload["result"]["usage"]["unconfirmedReportedUsage"] == 0)))
+                local_ids.update(trial_ids)
+                public.append({"report": payload, "events": events})
+            stopped |= trial["state"] != "completed"
+        require(outcome["state"] != "completed" or (not stopped and outcome["resolved"]))
+        return {"manifest": final, "public": public}, 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("directory", type=Path)
+    try:
+        value, code = read_comparison_result(parser.parse_args().directory)
+    except (OSError, KeyError, ValueError, TypeError, RecursionError, HarnessError) as error:
+        value, code = {"error": getattr(error, "code", "ComparisonEvaluationResultInvalid")}, 3
+    sys.stdout.buffer.write(canonical(value) + b"\n")
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

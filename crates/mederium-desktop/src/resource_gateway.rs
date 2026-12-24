@@ -312,14 +312,13 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             return Err(ResourceGatewayFailure::Admission(Error::SendingDisabled));
         }
         #[cfg(all(windows, any(feature = "app-shell", test)))]
-        if let Some(budget) = self.selected_budget {
+        if self.selected_budget.is_some() {
             if !matches!(
                 endpoint,
                 ModelEndpoint::ChatCompletions | ModelEndpoint::Responses
             ) {
                 return Err(ResourceGatewayFailure::Admission(Error::SendingDisabled));
             }
-            budget.authorize(self.store).await?;
         }
         draft.validate_source(self.store).await?;
         let fresh = dispatch_permit::guard(
@@ -687,6 +686,10 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                     &draft.identity().facts().connection_id,
                 )
                 .await?;
+            #[cfg(all(windows, any(feature = "app-shell", test)))]
+            if let Some(budget) = self.selected_budget {
+                Box::pin(budget.authorize(self.store, draft.payload().purpose())).await?;
+            }
             let transport = self
                 .transport(draft, flight, draft.payload().endpoint(), limits)
                 .await?;

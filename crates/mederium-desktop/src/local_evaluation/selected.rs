@@ -1,4 +1,6 @@
 //! The normal product's selected-definition evaluation. The fixed fixture keeps its own result format.
+#[path = "multi.rs"]
+pub(crate) mod multi;
 #[path = "selected_plan.rs"]
 mod plan;
 #[cfg(test)]
@@ -15,7 +17,8 @@ use crate::{
     runtime::{SystemClock, SystemRandom},
 };
 use mederium_domain::Error;
-use plan::{value_digest, Frozen};
+use mederium_engine::{Clock, RandomSource};
+use plan::{value_digest, Frozen, TrialSetup};
 use serde::Serialize;
 use serde_json::{json, Value};
 use sqlx::Row;
@@ -36,6 +39,48 @@ pub(super) struct SelectedEvaluation {
     pub(super) wire: Option<Arc<dyn crate::transport::RawWire>>,
     #[cfg(test)]
     duration_override: Option<Duration>,
+    #[cfg(test)]
+    fixture_ports: bool,
+    #[cfg(test)]
+    pub(in crate::local_evaluation) comparison_probe: Option<Arc<multi::tests::ComparisonProbe>>,
+}
+
+#[derive(Clone)]
+struct TrialClock {
+    clock: SystemClock,
+    #[cfg(test)]
+    fixture_utc: Option<i64>,
+}
+
+impl Clock for TrialClock {
+    fn monotonic_millis(&self) -> u64 {
+        self.clock.monotonic_millis()
+    }
+
+    fn accounting_utc_seconds(&self) -> Result<i64, Error> {
+        #[cfg(test)]
+        if let Some(start) = self.fixture_utc {
+            return start
+                .checked_add((self.monotonic_millis() / 1000) as i64)
+                .ok_or(Error::Overflow);
+        }
+        self.clock.accounting_utc_seconds()
+    }
+}
+
+struct TrialRandom {
+    #[cfg(test)]
+    fixture: bool,
+}
+
+impl RandomSource for TrialRandom {
+    fn next_u64(&mut self) -> Result<u64, Error> {
+        #[cfg(test)]
+        if self.fixture {
+            return Ok(1 << 32);
+        }
+        SystemRandom.next_u64()
+    }
 }
 
 #[derive(Default)]
@@ -49,6 +94,7 @@ struct ActiveRun {
     view: SelectedRun,
     stop: watch::Sender<bool>,
     interrupted: bool,
+    comparison: Option<multi::ComparisonRun>,
 }
 
 impl Lifecycle {
@@ -57,6 +103,9 @@ impl Lifecycle {
             if run.view.state == "running" {
                 run.view.state = "stopping";
                 run.interrupted = interrupted;
+                if let Some(comparison) = &mut run.comparison {
+                    comparison.state = "stopping";
+                }
                 run.stop.send_replace(true);
             }
             run.view.clone()
@@ -125,11 +174,20 @@ impl SelectedEvaluation {
             .unwrap()
             .current
             .as_ref()
+            .filter(|run| run.comparison.is_none())
             .map(|run| run.view.clone())
     }
 
     pub(super) fn stop(&self) -> Option<SelectedRun> {
-        self.lifecycle.lock().unwrap().stop(false)
+        let mut lifecycle = self.lifecycle.lock().unwrap();
+        if lifecycle
+            .current
+            .as_ref()
+            .is_some_and(|run| run.comparison.is_some())
+        {
+            return None;
+        }
+        lifecycle.stop(false)
     }
 
     pub(super) fn notify_power(&self, suspended: bool) {
@@ -224,13 +282,14 @@ impl SelectedEvaluation {
             view: view.clone(),
             stop,
             interrupted: false,
+            comparison: None,
         });
         let per_request = frozen.plan["model"]["contextLimit"].as_u64().unwrap() as u32;
         let duration = frozen.duration;
         #[cfg(test)]
         let duration = self.duration_override.unwrap_or(duration);
-        let budget = RequestBudget::new(frozen.requests, frozen.tokens, per_request, duration)
-            .bind(
+        let budget =
+            RequestBudget::new(frozen.requests, frozen.setup.tokens, per_request, duration).bind(
                 source,
                 selection,
                 frozen.confirmation.clone(),
@@ -258,8 +317,16 @@ impl SelectedEvaluation {
         let state = match storage.open_database().await {
             Ok((store, database)) => {
                 let store = Arc::new(store);
-                let state =
-                    Box::pin(self.cycle(&store, &frozen, &budget, target, stop, &mut turns)).await;
+                let state = Box::pin(self.cycle(
+                    &store,
+                    &frozen.setup,
+                    &budget,
+                    target,
+                    stop,
+                    &mut turns,
+                    false,
+                ))
+                .await;
                 let result = settled_usage(&store, &budget).await;
                 // Keep the directory and file handles alive until SQLite closes.
                 store.resources().close().await;
@@ -316,28 +383,37 @@ impl SelectedEvaluation {
     async fn cycle(
         &self,
         store: &Arc<Generation2Store>,
-        frozen: &Frozen,
+        setup: &TrialSetup,
         budget: &RequestBudget,
         target: u16,
         mut stop: watch::Receiver<bool>,
         turns: &mut Vec<PublicTurn>,
+        comparison: bool,
     ) -> &'static str {
-        let clock = SystemClock::default();
+        let clock = TrialClock {
+            clock: SystemClock::default(),
+            #[cfg(test)]
+            fixture_utc: self.fixture_ports.then_some(1_800_000_000),
+        };
+        let random = TrialRandom {
+            #[cfg(test)]
+            fixture: self.fixture_ports,
+        };
         let driver_setup = async {
-            frozen.install(store).await?;
+            setup.install(store).await?;
             store
                 .native_catalog()
                 .set_inference_mode(&Uuid::new_v4().to_string(), 0, InferenceMode::Native)
                 .await?;
-            let driver = ResourceDriver::new(store.clone(), clock.clone(), SystemRandom).await?;
+            let driver = ResourceDriver::new(store.clone(), clock.clone(), random).await?;
             driver
                 .configure_world(
                     &Uuid::new_v4().to_string(),
-                    &frozen.world.id,
+                    &setup.world.id,
                     0,
                     PlayerWorldConfiguration {
                         mode: "Capped".into(),
-                        limit: Some(frozen.tokens.to_string()),
+                        limit: Some(setup.tokens.to_string()),
                         cycle: "Manual".into(),
                         timezone: "UTC".into(),
                         alert_enabled: false,
@@ -361,8 +437,14 @@ impl SelectedEvaluation {
         let state = async {
             // The normal Native assessment and tick futures contain SQL and transport
             // state. Keep each operation out of the enclosing trial task's stack frame.
-            if let Err(error) = Box::pin(backend.start(&driver, &frozen.resident.id, &stop)).await {
+            if let Err(error) = Box::pin(backend.start(&driver, &setup.residents, &stop)).await {
                 return terminal(error, &stop, budget);
+            }
+            #[cfg(test)]
+            if comparison && self.comparison_probe.as_ref().is_some_and(|probe| probe.small_memory) {
+                for resident in &setup.residents {
+                    crate::resource_binding::tests::set_test_short_capacity(store, &resident.id, 1).await;
+                }
             }
             loop {
                 if *stop.borrow() { return "stopped"; }
@@ -370,11 +452,24 @@ impl SelectedEvaluation {
                 match Box::pin(driver.tick(&backend)).await {
                     Ok(Some(ResourceTurnOutcome::Completed { receipt, failure: None }))
                         if matches!(receipt.outcome.as_str(), "spoken" | "silent") => {
-                        match public_turn(store, &receipt, turns.len() + 1).await {
-                            Ok(turn) => turns.push(turn),
-                            Err(_) => return "missing",
+                        if comparison {
+                            turns.push(PublicTurn {
+                                number: (turns.len() + 1) as i64,
+                                outcome: receipt.outcome,
+                                speech: None,
+                                activity: None,
+                            });
+                            let mut lifecycle = self.lifecycle.lock().unwrap();
+                            if let Some(comparison) = lifecycle.current.as_mut().and_then(|run| run.comparison.as_mut()) {
+                                comparison.record_normal(turns.len());
+                            }
+                        } else {
+                            match public_turn(store, &receipt, turns.len() + 1).await {
+                                Ok(turn) => turns.push(turn),
+                                Err(_) => return "missing",
+                            }
+                            self.lifecycle.lock().unwrap().current.as_mut().unwrap().view.turns.clone_from(turns);
                         }
-                        self.lifecycle.lock().unwrap().current.as_mut().unwrap().view.turns.clone_from(turns);
                         if turns.len() == usize::from(target) { return "completed"; }
                     }
                     Ok(Some(ResourceTurnOutcome::Completed { failure: Some(error), .. })) => {
