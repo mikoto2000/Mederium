@@ -1,0 +1,156 @@
+//! The evaluation namespace contains only newly allocated, fixed-format files.
+use serde_json::Value;
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Write},
+    os::windows::{
+        ffi::OsStrExt,
+        fs::{MetadataExt, OpenOptionsExt},
+        io::AsRawHandle,
+    },
+    path::{Component, Path, PathBuf, Prefix},
+    ptr::null_mut,
+};
+use windows_sys::Win32::{
+    Foundation::{GENERIC_WRITE, HANDLE},
+    Storage::FileSystem::{
+        FileRenameInfo, GetDriveTypeW, SetFileInformationByHandle, DELETE,
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_DELETE_ON_CLOSE,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    },
+};
+
+pub(super) struct TrialStorage {
+    pub(super) directory: PathBuf,
+    _directories: Vec<File>,
+    _owner: File,
+}
+
+fn denied() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "unsafe evaluation directory",
+    )
+}
+
+fn pin_directory(path: &Path) -> io::Result<File> {
+    let file = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_dir() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(denied());
+    }
+    Ok(file)
+}
+
+fn pin_existing_path(path: &Path) -> io::Result<Vec<File>> {
+    let mut components = path.components();
+    let Some(Component::Prefix(prefix)) = components.next() else {
+        return Err(denied());
+    };
+    let Prefix::Disk(disk) = prefix.kind() else {
+        return Err(denied());
+    };
+    if components.next() != Some(Component::RootDir)
+        || !components.all(|component| matches!(component, Component::Normal(_)))
+    {
+        return Err(denied());
+    }
+    let drive = [u16::from(disk), b':' as u16, b'\\' as u16, 0];
+    // GetDriveTypeW reads a terminated drive root; 3 denotes a fixed drive.
+    if unsafe { GetDriveTypeW(drive.as_ptr()) } != 3 {
+        return Err(denied());
+    }
+    let ancestors: Vec<_> = path.ancestors().filter(|part| part.is_absolute()).collect();
+    ancestors.into_iter().rev().map(pin_directory).collect()
+}
+
+impl TrialStorage {
+    pub(super) fn new(root: &Path, trial_id: &str) -> io::Result<Self> {
+        let mut directories = pin_existing_path(root.parent().ok_or_else(denied)?)?;
+        match fs::create_dir(root) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+        directories.push(pin_directory(root)?);
+
+        // The OS removes this newly created sentinel when the last handle
+        // closes, including process interruption. Never open a previous file.
+        let owner = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .access_mode(GENERIC_WRITE | DELETE)
+            .share_mode(0)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_DELETE_ON_CLOSE)
+            .open(root.join("active.lock"))
+            .map_err(|error| match (error.kind(), error.raw_os_error()) {
+                (io::ErrorKind::AlreadyExists, _) | (_, Some(5 | 32)) => {
+                    io::Error::new(io::ErrorKind::WouldBlock, error)
+                }
+                _ => error,
+            })?;
+        let directory = root.join(trial_id);
+        fs::create_dir(&directory)?;
+        directories.push(pin_directory(&directory)?);
+        Ok(Self {
+            directory,
+            _directories: directories,
+            _owner: owner,
+        })
+    }
+
+    pub(super) fn publish(&self, stem: &str, value: &Value) -> io::Result<PathBuf> {
+        let final_path = self.directory.join(format!("{stem}.json"));
+        let mut pending = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .access_mode(GENERIC_WRITE | DELETE)
+            .share_mode(0)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(self.directory.join(format!("{stem}.pending")))?;
+        serde_json::to_writer(&mut pending, value)?;
+        pending.write_all(b"\n")?;
+        pending.sync_all()?;
+
+        // FILE_RENAME_INFO changes the name of the same exclusively held file.
+        // ReplaceIfExists is false. A failed publication leaves its stage.
+        #[repr(C)]
+        struct Rename {
+            flags: u32,
+            root: HANDLE,
+            length: u32,
+            name: [u16; 512],
+        }
+        let mut rename = Rename {
+            flags: 0,
+            root: null_mut(),
+            length: 0,
+            name: [0; 512],
+        };
+        let destination: Vec<_> = final_path.as_os_str().encode_wide().collect();
+        rename
+            .name
+            .get_mut(..destination.len())
+            .ok_or_else(denied)?
+            .copy_from_slice(&destination);
+        rename.length = (destination.len() * 2) as u32;
+
+        // The handle and correctly aligned UTF-16 rename request stay alive for the call.
+        if unsafe {
+            SetFileInformationByHandle(
+                pending.as_raw_handle(),
+                FileRenameInfo,
+                (&raw const rename).cast(),
+                std::mem::size_of::<Rename>() as u32,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(final_path)
+    }
+}

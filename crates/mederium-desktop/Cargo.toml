@@ -90,7 +90,7 @@ webview2-com = { version = "=0.39.1", optional = true }
 windows = { version = "=0.62.2", features = ["Win32_Networking_NetworkListManager", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_System_Com"] }
 keyring-core = "=1.1.0"
 windows-native-keyring-store = "=1.1.0"
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Power", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_Controls_Dialogs"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Power", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_Controls_Dialogs"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }

@@ -91,6 +91,9 @@ fn main() {
         } else {
             &[
                 "snapshot",
+                "local_evaluation_status",
+                "start_local_evaluation",
+                "stop_local_evaluation",
                 "sample_definitions",
                 "load_samples",
                 "apply_change",

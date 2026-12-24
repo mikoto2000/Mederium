@@ -1,5 +1,103 @@
 use super::*;
 use crate::{generation2::Generation2Store, resource_driver::ResourceDriver};
+#[cfg(not(feature = "diagnostic-dev"))]
+#[test]
+fn local_evaluation_ipc_is_explicit_and_available_without_an_observation_store() {
+    let scratch =
+        std::env::temp_dir().join(format!("mederium-evaluation-ipc-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&scratch).unwrap();
+    let root = scratch.join("evaluation");
+    {
+        let app = with_commands(tauri::test::mock_builder())
+            .manage(Some(LocalEvaluation::new(root.clone())))
+            .build(tauri::generate_context!())
+            .unwrap();
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let other = tauri::WebviewWindowBuilder::new(&app, "other", Default::default())
+            .build()
+            .unwrap();
+        let local = "http://tauri.localhost";
+        let invoke = |window: &tauri::WebviewWindow<tauri::test::MockRuntime>,
+                      command: &str,
+                      args,
+                      origin: &str| {
+            tauri::test::get_ipc_response(
+                window,
+                tauri::webview::InvokeRequest {
+                    cmd: command.into(),
+                    callback: tauri::ipc::CallbackFn(0),
+                    error: tauri::ipc::CallbackFn(1),
+                    url: origin.parse().unwrap(),
+                    body: tauri::ipc::InvokeBody::Json(args),
+                    headers: Default::default(),
+                    invoke_key: tauri::test::INVOKE_KEY.into(),
+                },
+            )
+        };
+        let empty = serde_json::json!({});
+        let status: serde_json::Value =
+            invoke(&window, "local_evaluation_status", empty.clone(), local)
+                .unwrap()
+                .deserialize()
+                .unwrap();
+        assert!(status["run"].is_null());
+        assert_eq!(status["cost"], 0);
+        assert!(status["destination"].is_null());
+        assert!(invoke(&other, "start_local_evaluation", empty.clone(), local).is_err());
+        assert!(invoke(
+            &window,
+            "start_local_evaluation",
+            empty.clone(),
+            "https://remote.invalid"
+        )
+        .is_err());
+        for args in [
+            serde_json::json!({"path": "C:/outside"}),
+            serde_json::json!({"model": "other"}),
+            serde_json::json!({"endpoint": "https://invalid.example"}),
+            serde_json::json!({"turns": 4}),
+        ] {
+            assert_eq!(
+                invoke(&window, "start_local_evaluation", args, local).unwrap_err(),
+                serde_json::json!("InvalidInput")
+            );
+        }
+        assert!(!root.exists());
+        let started: serde_json::Value =
+            invoke(&window, "start_local_evaluation", empty.clone(), local)
+                .unwrap()
+                .deserialize()
+                .unwrap();
+        assert_eq!(started["run"]["state"], "running");
+        let _ = invoke(&window, "stop_local_evaluation", empty.clone(), local).unwrap();
+        let mut saved = None;
+        for _ in 0..150 {
+            let status: serde_json::Value =
+                invoke(&window, "local_evaluation_status", empty.clone(), local)
+                    .unwrap()
+                    .deserialize()
+                    .unwrap();
+            if let Some(path) = status["run"]["resultPath"].as_str() {
+                saved = Some(path.to_owned());
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let path = saved.expect("the fixed evaluation saves an independently readable outcome");
+        assert!(std::path::Path::new(&path).starts_with(&root));
+        let result: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(result["trialId"], started["run"]["trialId"]);
+        assert!(matches!(
+            result["completion"]["state"].as_str(),
+            Some("stopped" | "completed")
+        ));
+    }
+    std::fs::remove_dir_all(&scratch).unwrap();
+}
+
 #[test]
 fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands() {
     let driver = tauri::async_runtime::block_on(async {

@@ -18,6 +18,8 @@ pub mod credentials;
 mod development_storage;
 #[cfg(feature = "diagnostic-dev")]
 mod diagnostic;
+#[cfg(all(windows, any(feature = "app-shell", test)))]
+mod local_evaluation;
 #[cfg(all(feature = "decision-measurement", feature = "app-shell"))]
 compile_error!("Build the offline decision measurement tool separately from the product");
 #[cfg(feature = "decision-measurement")]
