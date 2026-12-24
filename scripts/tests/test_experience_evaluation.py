@@ -199,3 +199,102 @@ class IntakeTests(unittest.TestCase):
             self.assertEqual(result.returncode, 3, result.stderr)
             self.assertFalse((root / "report").exists())
             self.assertEqual(snapshot(comparison.parent), original)
+
+@unittest.skipUnless(sys.platform == "win32", "Windows file pin contract")
+class AxisTests(unittest.TestCase):
+    def test_five_axes_use_scoped_manual_evidence_and_keep_repetitions(self):
+        from scripts.tests.experience_evaluation_material import files
+
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            comparison, _, _, _ = files(root, repetitions=2)
+            report = self.evaluate(root, comparison)
+            a, b, a2, b2 = report["trials"]
+            self.assertEqual(a["rules"]["place-fit"]["counts"],
+                             {"candidates": 5, "judged": 2, "unknown": 1, "excluded": 2, "unreviewed": 0})
+            self.assertEqual(a["rules"]["place-fit"]["rates"]["contradiction"]["rate"], 0.5)
+            self.assertEqual(b["rules"]["overadaptation"]["rates"]["excessive"]["numerator"], 1)
+            self.assertEqual(b["rules"]["world-use"]["rates"]["meaningful"]["numerator"], 1)
+            row = a["rules"]["place-fit"]["rows"][0]
+            self.assertEqual([event["turnNumber"] for event in row["evidence"]], [3, 3])
+            self.assertEqual([event["observationKind"] for event in row["evidence"]],
+                             ["publicActivityDisplay", "reportedSpeech"])
+            self.assertEqual(row["settings"][0]["id"], "A-P1")
+            self.assertEqual(row["settings"][0]["sourceRevision"], "fixture-v1")
+            self.assertNotEqual(a["trialId"], a2["trialId"])
+            self.assertNotEqual(b["events"][0]["eventId"], b2["events"][0]["eventId"])
+            summary = report["comparison"]["world-fit"]
+            self.assertEqual([row["repetition"] for row in summary["conditions"]["A"]["trials"]], [1, 2])
+            self.assertEqual(summary["conditions"]["A"]["rates"]["contradiction"]["denominator"], 4)
+
+    def test_select_one_rule_and_reject_cross_trial_or_wrong_setting_body(self):
+        from scripts.tests.experience_evaluation_material import files
+
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            comparison, _, refs, ballot = files(root, rule_names=["world-fit"])
+            report = self.evaluate(root, comparison)
+            self.assertEqual(list(report["trials"][0]["rules"]), ["world-fit"])
+            ballot["reviews"][0]["rows"][0]["events"] = [refs["B1", 7, 1]]
+            write_json(root / "ballot.json", ballot)
+            result = run_cli(comparison, root, root / "rejected", "--settings", root / "settings.json",
+                             "--ballot", root / "ballot.json")
+            self.assertEqual((result.returncode, result.stderr.strip()), (3, b"ExperienceEvidenceOutOfScope"))
+            self.assertFalse((root / "rejected").exists())
+            index = json.loads((root / "settings.json").read_bytes())
+            index["sections"][0]["bodySha256"] = "0" * 64
+            write_json(root / "settings.json", index)
+            bad = run_cli(comparison, root, root / "rejected", "--settings", root / "settings.json")
+            self.assertEqual((bad.returncode, bad.stderr.strip()), (3, b"ExperienceSettingMismatch"))
+
+    def evaluate(self, root, comparison, name="report", ballot=True):
+        args = ["--settings", root / "settings.json"]
+        if ballot:
+            args += ["--ballot", root / "ballot.json"]
+        result = run_cli(comparison, root, root / name, *args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads((root / name / "report.json").read_bytes())
+
+@unittest.skipUnless(sys.platform == "win32", "Windows file pin contract")
+class ActivityTests(unittest.TestCase):
+    def test_completion_censoring_parallel_activity_and_topic_change(self):
+        from scripts.tests.experience_evaluation_material import activity_files
+
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            comparison, _, _, _ = activity_files(root)
+            report = AxisTests().evaluate(root, comparison)
+            a, b = [trial["rules"]["activity"] for trial in report["trials"]]
+            self.assertEqual(a["rates"]["natural-completion"], {"numerator": 1, "denominator": 1, "rate": 1.0})
+            self.assertEqual(b["rates"]["natural-completion"]["denominator"], 0)
+            self.assertIsNone(b["rates"]["natural-completion"]["rate"])
+            self.assertEqual(a["counts"]["starts"], 3)
+            self.assertEqual(a["counts"]["planned-only"], 1)
+            self.assertEqual(a["counts"]["right-censored"], 1)
+            self.assertEqual(a["counts"]["topic-only"], 1)
+            self.assertEqual(b["counts"]["right-censored"], 1)
+            self.assertEqual(b["counts"]["no-endpoint"], 1)
+            drawer = next(row for row in b["activities"] if row["id"] == "drawer")
+            self.assertEqual(drawer["activityId"], [report["trials"][1]["trialId"],
+                                                   drawer["evidence"][0]["eventId"], 1])
+            self.assertEqual([mark["kind"] for mark in drawer["marks"] if mark["kind"] in ("pause", "resume")],
+                             ["pause", "resume"])
+            self.assertEqual(drawer["observedSpan"]["turnDifference"], 11)
+
+    def test_ambiguous_completion_and_left_boundary(self):
+        from scripts.tests.experience_evaluation_material import activity_files
+
+        for variant, outcome in (("clipped", "continuing"), ("ambiguous", "unknown")):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as scratch:
+                root = Path(scratch)
+                comparison, _, _, _ = activity_files(root, variant)
+                report = AxisTests().evaluate(root, comparison)
+                b = report["trials"][1]["rules"]["activity"]
+                drawer = next(row for row in b["activities"] if row["id"] == "drawer")
+                self.assertEqual(drawer["label"], outcome)
+                self.assertEqual(b["rates"]["natural-completion"]["denominator"], 0)
+                if variant == "clipped":
+                    self.assertEqual(drawer["start"], "unknown")
+                    self.assertFalse(report["comparisonEligible"])
+                else:
+                    self.assertEqual(b["counts"]["unknown"], 1)

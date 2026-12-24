@@ -3,21 +3,22 @@
 import argparse
 import hashlib
 import os
-import re
 import shutil
 import sys
 import tempfile
-from collections import Counter
+from functools import partial
 from dataclasses import dataclass
 from pathlib import Path
 
-from scripts.evaluation import comparison_result
+from scripts.evaluation import comparison_result, experience_ballot, experience_rules
+from scripts.evaluation.experience_activity import activity
+from scripts.evaluation.experience_ballot import require, token
+from scripts.evaluation.experience_rules import AXES, axis, checked_rule, fraction, silence
 from scripts.evaluation.selected_result import START_LIMIT, natural, read_document, shape
 from scripts.experiment_harness.core import HarnessError, canonical, read_json
 from scripts.experiment_harness.file_pin import directory_identity, pin_directory, pin_file
 
 
-TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}\Z")
 EVIDENCE_KIND = {
     "UtterancePublished": "reportedSpeech",
     "ActivityChanged": "publicActivityDisplay",
@@ -25,11 +26,6 @@ EVIDENCE_KIND = {
     "AgentLeft": "publicParticipation",
     "SilenceRecorded": "explicitSilence",
 }
-
-
-def require(condition, code="ExperienceRequestInvalid"):
-    if not condition:
-        raise HarnessError(code)
 
 
 def local_path(path):
@@ -86,6 +82,7 @@ def normalize(slot, window, public):
     }
     source = ({"formatVersion": public["report"]["formatVersion"],
                "completion": payload["completion"], "usage": payload["usage"],
+               "participantKeys": sorted(public["report"]["residentKeys"].values()),
                "events": payload["events"]} if public else None)
     return Trial(slot, window, turns, events, coverage, source)
 
@@ -96,7 +93,7 @@ def validate_request(request, header):
             and request["comparisonId"] == header["comparisonId"]
             and request["planSha256"] == header["planSha256"]
             and request["material"] in ("synthetic", "generated")
-            and isinstance(request["approvalRef"], str) and TOKEN.fullmatch(request["approvalRef"])
+            and token(request["approvalRef"])
             and isinstance(request["publicScope"], list)
             and sorted(request["publicScope"]) == sorted(header["plan"]["publicScope"]))
     slots = {slot["trialId"]: slot for slot in header["trials"]}
@@ -119,43 +116,54 @@ def validate_request(request, header):
     return windows, selected
 
 
-def fraction(numerator, denominator):
-    return {"numerator": numerator, "denominator": denominator,
-            "rate": numerator / denominator if denominator else None}
+RULES = {**{key: partial(axis, key) for key in AXES}, "activity": activity, "silence": silence}
+MANUAL_RULES = set(RULES) - {"silence"}
 
 
-def silence(trial):
-    events = [event for event in trial.events.values() if event["kind"] == "SilenceRecorded"]
-    return {"status": "scored" if trial.turns else "no-observations",
-            "metric": fraction(len(events), len(trial.turns)), "evidence": events}
-
-
-RULES = {"silence": silence}
+def aggregate_rates(rows):
+    rates = {}
+    keys = sorted({key for row in rows for key in row["rates"]})
+    for key in keys:
+        values = [row["rates"][key] for row in rows if key in row["rates"]]
+        rates[key] = fraction(sum(value["numerator"] for value in values),
+                              sum(value["denominator"] for value in values))
+        individual = [value["rate"] for value in values if value["rate"] is not None]
+        rates[key]["range"] = [min(individual), max(individual)] if individual else None
+    return rates
 
 
 def compare(trials, rule_ids, eligible):
     result = {}
     for rule_id in rule_ids:
         conditions = {}
+        complete = eligible and all(trial["rules"][rule_id]["status"] in ("reviewed", "scored")
+                                    for trial in trials)
         for condition in ("A", "B"):
             rows = []
             for trial in trials:
                 if trial["condition"] == condition:
                     outcome = trial["rules"][rule_id]
                     rows.append({"trialId": trial["trialId"], "repetition": trial["repetition"],
-                                 "status": outcome["status"], "metric": outcome.get("metric")})
-            conditions[condition] = rows
-        result[rule_id] = {"status": "descriptive" if eligible else "diagnostic-only",
-                           "conditions": conditions}
+                                 "status": outcome["status"], "rates": outcome.get("rates", {})})
+            conditions[condition] = {"trials": rows, "rates": aggregate_rates(rows) if complete else {}}
+        left, right = (conditions[key]["rates"] for key in ("A", "B"))
+        delta = {key: right[key]["rate"] - left[key]["rate"]
+                 for key in left.keys() & right.keys()
+                 if left[key]["rate"] is not None and right[key]["rate"] is not None}
+        result[rule_id] = {"status": "descriptive" if complete else "diagnostic-only",
+                           "conditions": conditions, "differenceBMinusA": delta}
     return result
 
 
 def source_fingerprint():
-    paths = [Path(__file__), Path(comparison_result.__file__)]
+    paths = [
+        Path(__file__), Path(__file__).with_name("experience_activity.py"), *(Path(module.__file__) for module in
+                          (comparison_result, experience_ballot, experience_rules)),
+    ]
     return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
 
 
-def evaluate(header, verified, request, request_sha):
+def evaluate(header, verified, request, request_sha, settings, ballot):
     windows, selected = validate_request(request, header)
     report = {
         "formatVersion": 1, "evaluator": {"version": 1, "sourceSha256": source_fingerprint()},
@@ -165,6 +173,11 @@ def evaluate(header, verified, request, request_sha):
         "approvalRef": request["approvalRef"], "publicScope": request["publicScope"],
         "rules": list(selected.values()), "state": "unconfirmed", "comparisonEligible": False,
     }
+    settings_value, settings_sha = settings
+    index = experience_ballot.settings_index(settings_value, header) if settings_value is not None else {}
+    ballot_value, ballot_sha = ballot
+    report["settingsSha256"] = settings_sha
+    report["ballotSha256"] = ballot_sha
     if "manifest" not in verified:
         return report
     terminal = verified["manifest"]["result"]
@@ -175,7 +188,13 @@ def evaluate(header, verified, request, request_sha):
                 and all(trial.slot["state"] == "completed" and
                         trial.coverage["excludedByWindow"] == 0 and trial.coverage["spanComplete"]
                         for trial in trials))
-    rows = [{**trial.as_report(), "rules": {key: RULES[key](trial) for key in selected}} for trial in trials]
+    by_id = {trial.slot["trialId"]: trial for trial in trials}
+    reviews = (experience_ballot.ballots(ballot_value, header, index, settings_sha, by_id, MANUAL_RULES)
+               if ballot_value is not None else {})
+    rows = [{**trial.as_report(), "rules": {
+        key: checked_rule(key, RULES[key], trial, reviews.get((trial.slot["trialId"], key)))
+        for key in selected
+    }} for trial in trials]
     return {**report, "state": terminal["state"], "resolved": terminal["resolved"],
             "comparisonEligible": eligible, "trials": rows,
             "comparison": compare(rows, selected, eligible)}
@@ -189,7 +208,7 @@ def markdown(report):
         lines.extend([f"## {trial['condition']}{trial['repetition']} · {trial['state']}", "",
                       f"観測 {coverage['observed']}/{coverage['planned']} ターン、欠測 {coverage['missing']}", ""])
         for rule_id, row in trial["rules"].items():
-            metric = row.get("metric")
+            metric = next(iter(row.get("rates", {}).values()), None)
             value = (f"{metric['numerator']}/{metric['denominator']}" if metric and metric["denominator"]
                      else "—")
             lines.append(f"- {rule_id} · {row['status']} · {value}")
@@ -224,6 +243,8 @@ def main():
     parser.add_argument("comparison", type=Path)
     parser.add_argument("--request", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--settings", type=Path)
+    parser.add_argument("--ballot", type=Path)
     args = parser.parse_args()
     try:
         comparison = local_path(args.comparison)
@@ -232,7 +253,11 @@ def main():
             header = read_document(comparison / "comparison-started.json", START_LIMIT)
             validate_request(request, header)
             verified, _ = comparison_result.read_comparison_result(comparison)
-            report = evaluate(header, verified, request, request_sha)
+            settings = (load_sidecar(args.settings, 256 * 1024, "ExperienceSettingMismatch")
+                        if args.settings else (None, None))
+            ballot = (load_sidecar(args.ballot, 2 * 1024 * 1024, "ExperienceBallotInvalid")
+                      if args.ballot else (None, None))
+            report = evaluate(header, verified, request, request_sha, settings, ballot)
             publish(comparison.parent, args.output, report)
     except (OSError, KeyError, ValueError, TypeError, RecursionError, HarnessError) as error:
         print(getattr(error, "code", "ExperienceInputOrOutputInvalid"), file=sys.stderr)
