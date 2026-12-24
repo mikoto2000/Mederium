@@ -484,7 +484,12 @@ impl SelectedEvaluation {
                 .map_err(|_| "EvaluationStorageUnavailable")?,
             "trials": view.trials,
         });
+        let window = InitialDeadline::now(Duration::from_secs(comparison.limits.total_seconds()))
+            .map_err(|_| "EvaluationUnavailable")?;
         let manifest_sha = result::publish_checked(&files, "comparison-started", &header)
+            .map_err(|_| "EvaluationStorageUnavailable")?;
+        window
+            .publish(&files, &id, &manifest_sha)
             .map_err(|_| "EvaluationStorageUnavailable")?;
         let stamp = owner
             .mark_comparison(
@@ -507,9 +512,9 @@ impl SelectedEvaluation {
         });
         let service = self.clone();
         tokio::spawn(async move {
-            Box::pin(
-                service.run_comparison(source, files, owner, stamp, comparison, header, requested),
-            )
+            Box::pin(service.run_comparison(
+                source, files, owner, stamp, comparison, window, header, requested,
+            ))
             .await;
         });
         Ok(view)
@@ -522,10 +527,10 @@ impl SelectedEvaluation {
         owner: Arc<super::super::storage::RootStorage>,
         stamp: super::super::storage::OpenComparison,
         comparison: Comparison,
+        window: InitialDeadline,
         mut header: Value,
         stop: watch::Receiver<bool>,
     ) {
-        let deadline = Instant::now() + Duration::from_secs(comparison.limits.total_seconds());
         let mut finish = "completed";
         let mut resolved = true;
         let mut previous_deadline = None;
@@ -538,10 +543,22 @@ impl SelectedEvaluation {
                 finish = "interrupted";
                 break;
             }
-            let trial_deadline =
-                (Instant::now() + Duration::from_secs(comparison.limits.seconds)).min(deadline);
+            let duration = Duration::from_secs(comparison.limits.seconds);
+            #[cfg(test)]
+            let duration = self.duration_override.unwrap_or(duration).min(duration);
+            let trial_window = match window.child(Instant::now(), duration) {
+                Ok(window) => window,
+                Err(Error::BudgetInsufficient) => {
+                    finish = "budget";
+                    break;
+                }
+                Err(_) => {
+                    finish = "interrupted";
+                    break;
+                }
+            };
             let (frozen, keys) = comparison.frozen_trial(slot);
-            let mut handoff_deadline = trial_deadline;
+            let trial_deadline = trial_window.deadline;
             let scope = {
                 // Stop and power notifications share this lock with child DB creation.
                 let mut lifecycle = self.lifecycle.lock().unwrap();
@@ -576,21 +593,20 @@ impl SelectedEvaluation {
                 )
                 .and_then(|_| owner.trial(&trial.trial_id).map_err(storage))
                 .and_then(|child| {
-                    result::publish_checked(&child, "selected-started", &child_header)?;
+                    let started_sha =
+                        result::publish_checked(&child, "selected-started", &child_header)?;
+                    trial_window.publish(&child, &trial.trial_id, &started_sha)?;
                     let db = child.allocate_database().map_err(storage)?;
                     Ok((child, db, child_header))
                 })
             };
             let outcome = match scope {
                 Ok((child, db, child_header)) => {
-                    let duration = trial_deadline.saturating_duration_since(Instant::now());
-                    #[cfg(test)]
-                    let duration = self.duration_override.unwrap_or(duration).min(duration);
                     let budget = RequestBudget::new(
                         comparison.limits.requests(),
                         frozen.tokens,
                         comparison.limits.context,
-                        duration,
+                        trial_window,
                     )
                     .bind_comparison(
                         source.clone(),
@@ -602,7 +618,6 @@ impl SelectedEvaluation {
                             comparison.limits.memory,
                         ],
                     );
-                    handoff_deadline = budget.deadline();
                     Box::pin(self.run_comparison_trial(
                         child,
                         db,
@@ -626,7 +641,7 @@ impl SelectedEvaluation {
                 trial.result_sha256,
                 resolved,
             ) = outcome;
-            let expired = Instant::now() >= handoff_deadline;
+            let expired = Instant::now() >= trial_deadline;
             if trial.state != "completed" || *stop.borrow() || !resolved || expired {
                 finish = match (trial.state, *stop.borrow(), run.interrupted) {
                     ("completed" | "stopped", true, true) => "interrupted",
@@ -636,7 +651,7 @@ impl SelectedEvaluation {
                 };
                 break;
             }
-            previous_deadline = Some(handoff_deadline);
+            previous_deadline = Some(trial_deadline);
         }
         let mut lifecycle = self.lifecycle.lock().unwrap();
         let run = lifecycle.current.as_mut().unwrap();

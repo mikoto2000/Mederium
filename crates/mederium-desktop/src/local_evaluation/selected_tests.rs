@@ -280,6 +280,25 @@ async fn selected_fresh_reconfirms_and_projects_two_distinct_trials() {
     assert_eq!(first_run.state, "completed", "{first}");
     assert_eq!(first["result"]["turns"][0]["outcome"], "spoken");
     assert_eq!(first["result"]["turns"][1]["outcome"], "silent");
+    let record = TrialStorage::read_document(
+        Path::new(&first_run.directory),
+        "initial-deadline.json",
+        4096,
+    )
+    .unwrap();
+    assert_eq!(record["scopeId"], first_run.trial_id);
+    let started = TrialStorage::read_document(
+        Path::new(&first_run.directory),
+        "selected-started.json",
+        128 * 1024,
+    )
+    .unwrap();
+    assert_eq!(record["startedSha256"], value_digest(&started).unwrap());
+    let timing = &record["window"];
+    assert_eq!(
+        timing["deadlineAtUtcMs"].as_i64().unwrap() - timing["startedAtUtcMs"].as_i64().unwrap(),
+        started["plan"]["deadlineSeconds"].as_i64().unwrap() * 1000,
+    );
     let first_wire = std::mem::take(&mut *wire.seen.lock().unwrap());
 
     let catalog = source.catalog().await.unwrap();

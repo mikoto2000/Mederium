@@ -1,4 +1,5 @@
 //! Freeze the applied definition and the selected connection configuration.
+use super::initial_deadline::InitialDeadline;
 use crate::{
     catalog::{AgentDto, ConnectionDto, PlaceDto, ProfileDto, WorldDto},
     generation2::Generation2Store,
@@ -97,7 +98,7 @@ pub(in crate::local_evaluation) fn limits(
 pub(crate) struct RequestBudget {
     requests: u32,
     per_request: u32,
-    deadline: Instant,
+    window: InitialDeadline,
     stop: Option<watch::Receiver<bool>>,
     origin: Option<RequestOrigin>,
     comparison: Option<[u32; 3]>,
@@ -110,17 +111,17 @@ enum RequestOrigin {
 }
 
 impl RequestBudget {
-    pub(in crate::local_evaluation) fn new(
+    pub(super) fn new(
         requests: u32,
         tokens: u64,
         per_request: u32,
-        duration: Duration,
+        window: InitialDeadline,
     ) -> Self {
         let allowed = tokens.checked_div(u64::from(per_request)).unwrap_or(0);
         Self {
             requests: u64::from(requests).min(allowed) as u32,
             per_request,
-            deadline: Instant::now() + duration,
+            window,
             stop: None,
             origin: None,
             comparison: None,
@@ -250,23 +251,20 @@ impl RequestBudget {
             .as_ref()
             .map(|stop| crate::transport::DispatchWindow {
                 stop: stop.clone(),
-                deadline: self.deadline,
+                deadline: self.window.deadline,
             })
     }
 
     pub(crate) fn remaining(&self) -> Result<Duration, Error> {
-        self.deadline
+        self.window
+            .deadline
             .checked_duration_since(Instant::now())
             .filter(|time| !time.is_zero())
             .ok_or(Error::BudgetInsufficient)
     }
 
-    pub(super) fn deadline(&self) -> Instant {
-        self.deadline
-    }
-
     pub(super) fn expired(&self) -> bool {
-        Instant::now() >= self.deadline
+        Instant::now() >= self.window.deadline
     }
 
     pub(super) fn ceiling(&self) -> i64 {

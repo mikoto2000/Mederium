@@ -1,6 +1,8 @@
 //! The normal product's selected-definition evaluation. The fixed fixture keeps its own result format.
 #[path = "selected_accounting.rs"]
 pub(crate) mod accounting;
+#[path = "selected_initial_deadline.rs"]
+mod initial_deadline;
 #[path = "selected_intake.rs"]
 pub(crate) mod intake;
 #[path = "multi.rs"]
@@ -22,6 +24,7 @@ use crate::{
     resource_turn_runner::ResourceTurnOutcome,
     runtime::{SystemClock, SystemRandom},
 };
+use initial_deadline::InitialDeadline;
 use mederium_domain::Error;
 use mederium_engine::{Clock, RandomSource};
 use plan::{value_digest, Frozen, TrialSetup};
@@ -266,6 +269,10 @@ impl SelectedEvaluation {
                 "EvaluationStorageUnavailable"
             }
         })?;
+        let duration = frozen.duration;
+        #[cfg(test)]
+        let duration = self.duration_override.unwrap_or(duration);
+        let window = InitialDeadline::now(duration).map_err(|_| "EvaluationUnavailable")?;
         let header = json!({
             "kind": "selectedFreshEvaluation", "formatVersion": 2, "trialId": trial,
             "producer": {"name": "mederium-native", "version": env!("CARGO_PKG_VERSION")},
@@ -274,6 +281,13 @@ impl SelectedEvaluation {
         });
         storage
             .publish("selected-started", &header)
+            .map_err(|_| "EvaluationStorageUnavailable")?;
+        window
+            .publish(
+                &storage,
+                &trial,
+                &value_digest(&header).map_err(|_| "EvaluationStorageUnavailable")?,
+            )
             .map_err(|_| "EvaluationStorageUnavailable")?;
         let (stop, requested) = watch::channel(false);
         let view = SelectedRun {
@@ -291,11 +305,8 @@ impl SelectedEvaluation {
             comparison: None,
         });
         let per_request = frozen.plan["model"]["contextLimit"].as_u64().unwrap() as u32;
-        let duration = frozen.duration;
-        #[cfg(test)]
-        let duration = self.duration_override.unwrap_or(duration);
-        let budget =
-            RequestBudget::new(frozen.requests, frozen.setup.tokens, per_request, duration).bind(
+        let budget = RequestBudget::new(frozen.requests, frozen.setup.tokens, per_request, window)
+            .bind(
                 source,
                 selection,
                 frozen.confirmation.clone(),

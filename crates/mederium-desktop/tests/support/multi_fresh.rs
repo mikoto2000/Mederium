@@ -261,9 +261,30 @@ async fn comparison_native_matrix_uses_fresh_storage_and_three_disjoint_souls() 
         }
     }
     let root = scratch.0.join("local-evaluation");
+    let collection = root.join(&completed.comparison_id);
+    let parent = read(&collection.join("initial-deadline.json"));
+    let started = read(&collection.join("comparison-started.json"));
+    assert_eq!(parent["scopeId"], completed.comparison_id);
+    assert_eq!(parent["startedSha256"], value_digest(&started).unwrap());
+    let parent_start = parent["window"]["startedAtUtcMs"].as_i64().unwrap();
+    let parent_deadline = parent["window"]["deadlineAtUtcMs"].as_i64().unwrap();
+    assert_eq!(
+        parent_deadline - parent_start,
+        preview.plan["total"]["deadlineSeconds"].as_i64().unwrap() * 1000,
+    );
+    let mut previous_start = parent_start;
     let mut local_ids = BTreeSet::new();
     for trial in &completed.trials {
         let path = root.join(&trial.trial_id);
+        let child = read(&path.join("initial-deadline.json"));
+        let started = read(&path.join("selected-started.json"));
+        assert_eq!(child["scopeId"], trial.trial_id);
+        assert_eq!(child["startedSha256"], value_digest(&started).unwrap());
+        let child_start = child["window"]["startedAtUtcMs"].as_i64().unwrap();
+        let child_deadline = child["window"]["deadlineAtUtcMs"].as_i64().unwrap();
+        assert!(previous_start <= child_start && child_start < child_deadline);
+        assert!(child_deadline <= parent_deadline);
+        previous_start = child_start;
         assert!(path.join("generation-2/mederium.db").is_file());
         assert!(path.join("generation-2/mederium.db-journal").is_file());
         let report = read(&path.join("selected-result.json"));
@@ -650,7 +671,7 @@ async fn comparison_reserves_generation_by_purpose_and_cannot_spend_turn_quota_o
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    let budget = RequestBudget::new(16, 16 * 4096, 4096, Duration::from_secs(15))
+    let budget = RequestBudget::new(16, 16 * 4096, 4096, InitialDeadline::now(Duration::from_secs(15)).unwrap())
         .bind_comparison(source, &comparison.model, stop, [6, 8, 2]);
     assert_eq!(
         budget.authorize(&isolated, "summary-1", TokenPurpose::Decision, 1).await,
@@ -823,7 +844,7 @@ async fn memory_case(pressure: bool) {
     super::intake::install(&isolated).await.unwrap();
     let wire = Arc::new(MemoryWire::default());
     let (_keep, stop) = watch::channel(false);
-    let budget = RequestBudget::new(148, 148 * 4096, 4096, Duration::from_secs(30))
+    let budget = RequestBudget::new(148, 148 * 4096, 4096, InitialDeadline::now(Duration::from_secs(30)).unwrap())
         .bind_comparison(source, &comparison.model, stop.clone(), [6, 14, 128]);
     let backend = SelectedBackend {
         store: &isolated,
