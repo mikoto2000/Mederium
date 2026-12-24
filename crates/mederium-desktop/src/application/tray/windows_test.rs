@@ -34,6 +34,8 @@ const ROOT: &str = "MEDERIUM_IMP096_SMOKE_CHILD_ROOT";
 const REOPEN: &str = "MEDERIUM_IMP096_SMOKE_REOPEN";
 const STARTUP_FAILURE: &str = "MEDERIUM_IMP096_TRAY_STARTUP_FAILURE";
 
+mod background;
+
 pub(super) fn fails_initial_registration() -> bool {
     std::env::var_os(ROOT).is_some() && startup_failure_requested()
 }
@@ -165,7 +167,7 @@ fn run_fixture_process(root: &Path, reopen: bool) -> Option<std::process::ExitSt
         if let Some(status) = child.try_wait().unwrap() {
             return Some(status);
         }
-        if started.elapsed() >= Duration::from_secs(42) {
+        if started.elapsed() >= Duration::from_secs(80) {
             child.kill().unwrap();
             child.wait().unwrap();
             return None;
@@ -181,7 +183,13 @@ fn verify_reopened_snapshot(root: &Path) {
     let state_root = root.join("state");
     assert!(state_root.join("generation-2/mederium.db").is_file());
     let driver = tauri::async_runtime::block_on(async {
+        if let Some(mode) = background::Mode::requested() {
+            background::verify_stopped_database(root, mode).await;
+        }
         let store = Arc::new(Generation2Store::open(&state_root).await.unwrap());
+        if let Some(mode) = background::Mode::requested() {
+            background::verify_recovered_database(root, mode, &store).await;
+        }
         ResourceDriver::new(store, SystemClock::default(), SystemRandom)
             .await
             .unwrap()
@@ -240,12 +248,11 @@ fn run_smoke_child(fixture_root: &Path) {
     let lose_route =
         std::env::var_os("MEDERIUM_IMP096_TRAY_LOSS").as_deref() == Some(std::ffi::OsStr::new("1"));
     let (store, network, _) = tauri::async_runtime::block_on(async {
-        crate::resource_binding::tests::assessed_fixture_on(
-            Generation2Store::open(&fixture_root.join("state"))
-                .await
-                .unwrap(),
-        )
-        .await
+        let store = Generation2Store::open(&fixture_root.join("state"))
+            .await
+            .unwrap();
+        let interface = background::Mode::requested().map(|_| 7);
+        crate::resource_binding::tests::assessed_fixture_with_interface(store, interface).await
     });
     let store = Arc::new(store);
     let clock = FakeClock::default();
@@ -253,6 +260,7 @@ fn run_smoke_child(fixture_root: &Path) {
         tauri::async_runtime::block_on(ResourceDriver::new(store.clone(), clock.clone(), NoDraw))
             .unwrap();
     let setup_driver = driver.clone();
+    let path = fixture_root.to_path_buf();
     let mut context = tauri::generate_context!();
     context.set_default_window_icon(Some(mark_icon(Mark::Pause)));
     let config = context.config_mut();
@@ -314,6 +322,19 @@ fn run_smoke_child(fixture_root: &Path) {
                         .with_inner_tray_icon(|icon| icon.window_handle() as usize)
                         .map_err(|_| "tray-hwnd")?;
                     require(tray.available.load(Ordering::Acquire), "tray-available")?;
+                    if let Some(mode) = background::Mode::requested() {
+                        return background::exercise(
+                            mode,
+                            &path,
+                            &window,
+                            &tray,
+                            tray_hwnd,
+                            setup_driver.clone(),
+                            clock,
+                            network,
+                        )
+                        .await;
+                    }
                     setup_driver
                         .start_fixture(network.permit())
                         .await
@@ -506,7 +527,7 @@ fn run_smoke_child(fixture_root: &Path) {
                     }
                     Ok::<(), &'static str>(())
                 };
-                match tokio::time::timeout(Duration::from_secs(25), test).await {
+                match tokio::time::timeout(Duration::from_secs(65), test).await {
                     Ok(Ok(())) => println!("isolated-window-operations-complete"),
                     result => {
                         eprintln!("isolated-window-operations-failed: {result:?}");
@@ -526,6 +547,15 @@ fn run_smoke_child(fixture_root: &Path) {
             .unwrap();
         (driver.shutdown_started(), status)
     });
+    if code == 0 {
+        if let Some(mode) = background::Mode::requested() {
+            tauri::async_runtime::block_on(background::verify_before_reopen(
+                fixture_root,
+                mode,
+                &store.resources().pool,
+            ));
+        }
+    }
     println!("shutdown-fence={closing} durable-lifecycle={status}");
     drop(driver);
     tauri::async_runtime::block_on(store.resources().pool.close());
