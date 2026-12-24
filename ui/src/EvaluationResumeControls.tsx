@@ -34,10 +34,15 @@ const blockedText = {
   sendingNotAllowed: "送信許可と非課金条件を確認してください。",
 };
 
-type Reference = Readonly<{ kind: "single" | "comparison"; id: string }>;
-type HistoryEntry = Reference & { status: keyof typeof statusText };
-type Preview = Readonly<{
-  reference: Reference;
+export type EvaluationReference = Readonly<{
+  kind: "single" | "comparison";
+  id: string;
+}>;
+export type EvaluationHistoryEntry = EvaluationReference & {
+  status: keyof typeof statusText;
+};
+export type EvaluationResumePreview = Readonly<{
+  reference: EvaluationReference;
   trialId: string;
   slot: string | null;
   status: keyof typeof statusText;
@@ -55,8 +60,8 @@ type Preview = Readonly<{
     | { kind: "resume" | "publish"; confirmationId: string };
 }>;
 
-type ConfirmationAction = {
-  reference: Reference;
+export type EvaluationResumeAction = {
+  reference: EvaluationReference;
   confirmationId: string;
 } & ({ kind: "resume"; confirmedUnmetered: true } | { kind: "publish" });
 
@@ -71,15 +76,15 @@ export function EvaluationResumeControls({
   onCancel,
   onAction,
 }: {
-  entries: readonly HistoryEntry[];
+  entries: readonly EvaluationHistoryEntry[];
   previousPage: boolean;
   nextPage: boolean;
   pending: boolean;
-  preview: Preview | null;
+  preview: EvaluationResumePreview | null;
   onPage(direction: "previous" | "next"): void;
-  onPreview(reference: Reference): void;
+  onPreview(reference: EvaluationReference): void;
   onCancel(): void;
-  onAction(action: ConfirmationAction): void;
+  onAction(action: EvaluationResumeAction): void;
 }) {
   const titleId = useId();
   return (
@@ -204,11 +209,11 @@ function ConfirmAction({
   pending,
   onAction,
 }: {
-  reference: Reference;
-  kind: ConfirmationAction["kind"];
+  reference: EvaluationReference;
+  kind: EvaluationResumeAction["kind"];
   confirmationId: string;
   pending: boolean;
-  onAction(action: ConfirmationAction): void;
+  onAction(action: EvaluationResumeAction): void;
 }) {
   const [confirmed, setConfirmed] = useState(false);
   if (kind === "publish") {

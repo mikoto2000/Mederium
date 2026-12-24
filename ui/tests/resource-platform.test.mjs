@@ -414,3 +414,30 @@ test("switching scope sends the confirmed place and prevents an older response f
     operationContext: b,
   });
 });
+
+test("evaluation history stays read-only until a specific confirmation is submitted", async () => {
+  const calls = [];
+  const adapter = new TauriResourceAdapter(async (...args) => calls.push(args));
+  const reference = { kind: "comparison", id: "synthetic-comparison" };
+  await adapter.evaluationHistory(0);
+  await adapter.previewEvaluationResume(reference);
+  assert.deepEqual(calls, [
+    ["evaluation_history", { offset: 0 }],
+    ["preview_evaluation_resume", { reference }],
+  ]);
+  await adapter.confirmEvaluationResume({
+    reference,
+    confirmationId: "synthetic-preview",
+    kind: "resume",
+    confirmedUnmetered: true,
+  });
+  assert.deepEqual(calls.at(-1), [
+    "confirm_evaluation_resume",
+    {
+      reference,
+      confirmationId: "synthetic-preview",
+      kind: "resume",
+      confirmedUnmetered: true,
+    },
+  ]);
+});

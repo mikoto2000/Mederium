@@ -1305,6 +1305,68 @@ fn stop_comparison_evaluation<R: tauri::Runtime>(
     Ok(local_evaluation_request(&window, &request, evaluation.inner())?.stop_comparison())
 }
 
+args!(EvaluationHistoryRequest { offset: usize });
+args!(EvaluationResumePreviewRequest {
+    reference: crate::local_evaluation::selected::resume_service::Reference
+});
+args!(EvaluationResumeRequest {
+    reference: crate::local_evaluation::selected::resume_service::Reference,
+    confirmation_id: String,
+    kind: crate::local_evaluation::selected::resume_service::Mode,
+    confirmed_unmetered: Option<bool>
+});
+
+#[tauri::command]
+fn evaluation_history<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+    evaluation: State<'_, Option<LocalEvaluation>>,
+) -> Result<serde_json::Value, String> {
+    let service = selected_evaluation(&window, evaluation.inner())?;
+    let args: EvaluationHistoryRequest = arguments(&request)?;
+    service.evaluation_history(args.offset).map_err(safe)
+}
+
+#[tauri::command]
+async fn preview_evaluation_resume<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+    evaluation: State<'_, Option<LocalEvaluation>>,
+    state: State<'_, ApplicationService>,
+) -> Result<serde_json::Value, String> {
+    let service = selected_evaluation(&window, evaluation.inner())?;
+    let args: EvaluationResumePreviewRequest = arguments(&request)?;
+    service
+        .preview_evaluation_resume(state.driver.store(), args.reference)
+        .await
+        .map_err(safe)
+}
+
+#[tauri::command]
+async fn confirm_evaluation_resume<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+    evaluation: State<'_, Option<LocalEvaluation>>,
+    state: State<'_, ApplicationService>,
+) -> Result<(), String> {
+    use crate::local_evaluation::selected::resume_service::Mode;
+    let service = selected_evaluation(&window, evaluation.inner())?;
+    let args: EvaluationResumeRequest = arguments(&request)?;
+    if args.kind == Mode::Resume && !state.inference_enabled() {
+        return Err(safe(Error::SendingDisabled));
+    }
+    service
+        .confirm_evaluation_resume(
+            state.driver.store().clone(),
+            args.reference,
+            &args.confirmation_id,
+            args.kind,
+            args.confirmed_unmetered.unwrap_or(false),
+        )
+        .await
+        .map_err(str::to_owned)
+}
+
 fn navigation_guard() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::<tauri::Wry>::new("navigation-guard")
         .on_navigation(|_, url| {
@@ -1541,6 +1603,9 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         start_comparison_evaluation,
         comparison_evaluation_status,
         stop_comparison_evaluation,
+        evaluation_history,
+        preview_evaluation_resume,
+        confirm_evaluation_resume,
         sample_definitions,
         load_samples,
         apply_change,

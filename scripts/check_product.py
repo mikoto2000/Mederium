@@ -25,6 +25,7 @@ expected = {
     "selected-evaluation-status", "stop-selected-evaluation",
     "preview-comparison-evaluation", "start-comparison-evaluation",
     "comparison-evaluation-status", "stop-comparison-evaluation",
+    "evaluation-history", "preview-evaluation-resume", "confirm-evaluation-resume",
     "snapshot", "observation-history", "sample-definitions", "load-samples", "apply-change",
     "delete-profile", "delete-world", "correct-definition", "review-resident-registration", "register-resident",
     "export-resident-file", "preview-resident-file", "cancel-resident-file-preview", "accept-resident-file",
