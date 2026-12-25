@@ -1,3 +1,11 @@
+-- Remove v66 observation retry facts before replaying older migrations.
+DROP TRIGGER observation_retry_blocks_correction;
+DROP TABLE observation_retry_issue_releases;
+DROP TABLE observation_generation_retries;
+DROP VIEW observation_retry_evidence;
+DROP VIEW resource_retry_unsent_evidence;
+DROP VIEW resource_retry_response_evidence;
+
 DROP TABLE resource_world_settlement_times;
 DROP INDEX resource_executions_world_period;
 

@@ -6,7 +6,7 @@
 
 - #253 は選択評価中の安全に再試行可能な推論失敗を、失敗した論理推論ごとに初回含め4回まで扱う。再試行前に順に10・30・60秒待つ。成功時は同じ準備段階・記憶ステップ・ターンを継続する。停止・上限・期限・送信条件を優先し、終端・利用量・必要精算を確かめられない実行は未確定として保全する。
 - #243 は条件A・Bそれぞれ100正常ターン、各1反復、A1→B1、同時実行1、ターン間隔60秒、費用上限0円の探索的比較。実行は #253 と #254 の完了後。A1 の非完了または引渡し不明で B1 は未開始。今回の規模見積りは合成設計値であり、登録モデル・実効設定・実行可能時間の確定は #243 の開始前に行う。
-- [選択評価の backend](../../crates/mederium-desktop/src/resource_driver/selected.rs) は単一と比較で共用し、両方が `LimitedDecisionCorrections` で [Native ランナー](../../crates/mederium-desktop/src/resource_turn_runner.rs) を呼ぶ。通常観察の `Observation` は最大1回、固定補正も同枠、条件付きで元使用量が Unknown の場合も許す。固定 Garden と管理下／DEV の呼出しは現行のまま。根拠は [通常観察の設計](../design/NORMAL_TURN_GENERATION_RETRY.md) と R39/R40/R44。
+- [選択評価の backend](../../crates/mederium-desktop/src/resource_driver/selected.rs) は単一と比較で共用し、両方が `LimitedDecisionCorrections` で [Native ランナー](../../crates/mederium-desktop/src/resource_turn_runner.rs) を呼ぶ。当時の通常観察は [#216 の一回枠](../design/NORMAL_TURN_GENERATION_RETRY.md) を使用。#257 の通常観察は [R44 の3回枠](../design/OBSERVATION_GENERATION_RETRY_DESIGN.md) を使用し、選択評価は本書の用途別受付・報告利用量・期限を適用する。固定 Garden と管理下／DEV は従来の呼出しを使う。
 - [単一評価](../../crates/mederium-desktop/src/local_evaluation/selected.rs) は v2、[比較](../../crates/mederium-desktop/src/local_evaluation/multi.rs) は集合・子試行の v3。比較は試行ごとに独立 Fresh DB、直列順序 A1→B1→A2→B2、公開結果の再読取・精算・DB 解放を次試行の条件にしている。現在の正常数や `RequestBudget` の使用済みカウンタは主にメモリ上にあり、開始時の `Instant` だけでは再起動をまたげない。比較の未解決マーカーと隔離成果物は [保存実装](../../crates/mederium-desktop/src/local_evaluation_storage.rs) にある。
 - 対象は単一・比較評価の **持続力（Stamina）、記憶特性（MemoryTraits）、判断（Decision）、発話（Utterance）、通常・圧縮記憶整理（Summary）**。固定 Garden、接続確認、登録時評価、観察、管理下・DEV、既存の手動復旧操作はそれぞれの既存契約を使う。計数・候補の後処理・保存は生成要求とは別に扱う。
 
@@ -89,7 +89,7 @@
 | --- | --- | --- |
 | AC-1 | 単一・比較の Native 合成で持続力、記憶特性、判断、発話、通常記憶と圧縮記憶のそれぞれに、初回成功、初回失敗後の第1／2／3回成功、全4回失敗を注入。既存の R39/R40 と適格な記憶容量補正を別ケースにする。 | 10／30／60秒と別 ID。凍結素材、他の準備・判断・ステップの再送0、抽選1、能力確定・候補昇格・正常ターンの二重確定0。枯渇時は準備なら正常数0、ターン中なら直前までの公開系列と既存の元記憶、停止理由、後続試行作成0を確認。 |
 | AC-2 | 各待機中と満了同時 Stop／Suspend／期限、モデル・接続・定義・素材・step の不一致、用途別・一次共有・累計・世界上限、記憶の depth／steps、通信不明・タイムアウト・報告欠測・未精算、受付・claim・候補保存前後の中断。 | 安全な終端確認後だけ新 ID が送信可能。無効化後の新規送信0。Unknown・未送信、元 usage・各口座精算、受付済み枠を保持する。処理済み候補の後処理は再送0、旧記憶と既存手動復旧・他の隔離を保全。 |
-| AC-3 | 単一の一次共有枠・記憶上界、比較2×2短縮、各100ターン・最大4試行の枠と期限式、旧 v1/v2/v3、v4 各 kind・全用途の鎖、1,201イベント相当、固定 Garden、通常 #216・#250・#251、管理下権限・隔離、評価器。v4 の鎖重複・矛盾、偽の枠／usage、欠損・世代分岐、禁止情報も注入。 | 旧形式・採点分母・通常観察の一回と条件付き Unknown を維持。新形式は用途・集計・期限・中断・完了・引渡しを検証する。B の開始は A の全引渡し後だけ。対象 SHA・要件・合成ログ・セキュリティレビュー・手順を保存。 |
+| AC-3 | 単一の一次共有枠・記憶上界、比較2×2短縮、各100ターン・最大4試行の枠と期限式、旧 v1/v2/v3、v4 各 kind・全用途の鎖、1,201イベント相当、固定 Garden、通常 #216・#250・#251、管理下権限・隔離、評価器。v4 の鎖重複・矛盾、偽の枠／usage、欠損・世代分岐、禁止情報も注入。 | #253 時点で旧形式・採点分母・#216 の通常観察の条件を維持。新形式は用途・集計・期限・中断・完了・引渡しを検証する。B の開始は A の全引渡し後だけ。対象 SHA・要件・合成ログ・セキュリティレビュー・手順を保存。 |
 
 合同回帰は #254 の再起動・明示再開で #253 の準備・記憶・ターンのどの待機も復活しないこと、完了済み準備を再送せず、未解決の記憶ステップの復旧を迂回しないこと、A の中断と再開後 B の開始、B の中断で A を再実行しないこと、途中の失敗を含む累積要求・実績・期限・正常数と、reader の世代照合を確認する。現行の [比較受入記録](MULTI_FRESH_VERIFICATION.md) と [通常観察受入記録](../verification/normal-turn-generation-retry/RUN_RESULTS.md) に沿い、製品実装工程で Windows の隔離 Native と Python reader の対象テストから短い Red → Green → Refactoring を回す。通常 IPC・UI の回帰、関連 DEV のゲート、独立レビューをその後に行う。
 

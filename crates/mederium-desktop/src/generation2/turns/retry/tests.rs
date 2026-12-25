@@ -28,6 +28,13 @@ async fn interrupted_decision() -> InterruptedDecision {
 }
 
 async fn interrupted_decision_on(store: Generation2Store) -> InterruptedDecision {
+    initial_transport_failure(store, RequestEvidence::Unknown).await
+}
+
+async fn initial_transport_failure(
+    store: Generation2Store,
+    evidence: RequestEvidence,
+) -> InterruptedDecision {
     let (store, signal, clock) = crate::resource_binding::tests::assessed_fixture_on(store).await;
     let ledger = store.resources();
     sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
@@ -70,7 +77,7 @@ async fn interrupted_decision_on(store: Generation2Store) -> InterruptedDecision
             &claim,
             &TransportError {
                 kind: TransportFailure::TotalTimeout,
-                evidence: RequestEvidence::Unknown,
+                evidence,
             },
         )
         .await
@@ -805,4 +812,202 @@ async fn committed_purge_only_removes_the_targets_turn_retry_links() {
         .fetch_one(&ledger.pool).await.unwrap();
     assert_eq!(preserved, (2, 2, 28));
     assert_eq!(ledger.world(&b_world.id).await.unwrap().unwrap().held, 0);
+}
+
+#[tokio::test]
+async fn observation_resolves_only_the_proven_unsent_issues_in_its_chain() {
+    use crate::resource_ledger::{CommunicationFact, NativeOutcome, ResourceUsage, ResultFact};
+
+    let InterruptedDecision {
+        store,
+        clock,
+        mut turn,
+        mut draft,
+        ..
+    } = initial_transport_failure(
+        Generation2Store::memory().await.unwrap(),
+        RequestEvidence::NotDispatched,
+    )
+    .await;
+    let ledger = store.resources();
+    let connection = draft.identity().facts().connection_id.clone();
+    let root = draft.generation_id().to_owned();
+    let agent = draft.agent_id().to_owned();
+    for ordinal in 1..=3 {
+        assert!(
+            store
+                .observation_retry_evidence(&turn, draft.generation_id())
+                .await
+                .unwrap()
+                == ObservationRetryEvidence::Eligible
+        );
+        let retry = store
+            .register_observation_retry(
+                &turn,
+                &root,
+                draft,
+                ordinal,
+                &clock,
+                READING.utc_ms,
+                || true,
+            )
+            .await
+            .unwrap();
+        if ordinal == 1 {
+            let mut tx = ledger.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+            sqlx::query(
+                "INSERT INTO resource_connection_issues(source_id,source_kind,connection_id,reason)
+                 VALUES(?,'Generation',?,'SecurityRejected')",
+            )
+            .bind(uuid::Uuid::new_v4().to_string())
+            .bind(&connection)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            assert_eq!(
+                retry
+                    .draft
+                    .validate_dispatch_source_in(&store, &mut tx)
+                    .await,
+                Err(Error::GateClosed),
+            );
+            tx.rollback().await.unwrap();
+        }
+        ledger
+            .record_send_intent(&retry.reservation, &clock, READING.utc_ms)
+            .await
+            .unwrap();
+        let claim = ledger
+            .claim_dispatch_checked(
+                &retry.reservation,
+                retry.draft.identity(),
+                &clock,
+                READING.utc_ms,
+                Some((&store, &retry.draft)),
+            )
+            .await
+            .unwrap();
+        draft = retry.draft;
+        if ordinal < 3 {
+            ledger
+                .record_transport_failure(
+                    &claim,
+                    &TransportError {
+                        kind: TransportFailure::TotalTimeout,
+                        evidence: RequestEvidence::NotDispatched,
+                    },
+                )
+                .await
+                .unwrap();
+            ledger
+                .quarantine_generation(&retry.reservation, ResourceConnectionIssue::Transport)
+                .await
+                .unwrap();
+            assert!(ledger
+                .usage_history(draft.generation_id())
+                .await
+                .unwrap()
+                .is_empty());
+        } else {
+            ledger.record_headers(&claim, 200).await.unwrap();
+            let usage = NormalizedUsage::resolve(
+                Report::Valid(ReportedUsage::new(Some(8), Some(2), None, None, Some(10)).unwrap()),
+                None,
+                None,
+            )
+            .unwrap();
+            ledger
+                .record_outcome(
+                    &claim,
+                    NativeOutcome {
+                        communication: CommunicationFact::Response,
+                        result: ResultFact::Valid,
+                        usage: ResourceUsage::Normalized(usage),
+                    },
+                )
+                .await
+                .unwrap();
+        }
+    }
+    assert!(
+        ledger
+            .resource_connection_hold(&connection)
+            .await
+            .unwrap()
+            .unwrap()
+            .active
+    );
+    assert_eq!(
+        store
+            .release_observation_retry_issues(&turn, &draft, || true)
+            .await,
+        Err(Error::AccountingReviewRequired)
+    );
+    ledger.settle_world(draft.generation_id()).await.unwrap();
+    ledger.settle_energy(draft.generation_id()).await.unwrap();
+    assert_eq!(
+        store
+            .release_observation_retry_issues(&turn, &draft, || false)
+            .await,
+        Err(Error::GateClosed)
+    );
+    store
+        .release_observation_retry_issues(&turn, &draft, || true)
+        .await
+        .unwrap();
+    let resolved: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM observation_retry_issue_releases WHERE successful_execution_id=?",
+    )
+    .bind(draft.generation_id())
+    .fetch_one(&ledger.pool)
+    .await
+    .unwrap();
+    assert_eq!(resolved, 3);
+    assert!(
+        !ledger
+            .resource_connection_hold(&connection)
+            .await
+            .unwrap()
+            .unwrap()
+            .active
+    );
+    let decision = draft.parse_decision(
+        r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"fixture","currentActivity":null,"activityKind":null}"#,
+    ).unwrap();
+    let energy = ledger
+        .resource_resident(&agent)
+        .await
+        .unwrap()
+        .unwrap()
+        .energy
+        .unwrap();
+    turn.machine_mut()
+        .record_decision(&agent, Ok(decision), energy, true)
+        .unwrap();
+    turn.machine_mut().arbitrate(0).unwrap();
+    let receipt = store.commit_turn_checked(&mut turn, || true).await.unwrap();
+    assert_eq!(receipt.outcome, "silent");
+    assert!(ledger.usage_history(&root).await.unwrap().is_empty());
+    assert_eq!(
+        ledger.usage_history(draft.generation_id()).await.unwrap()[0].total,
+        Some(10)
+    );
+    let world = store.catalog().await.unwrap().world.unwrap();
+    sqlx::query("UPDATE checkpoint SET lifecycle='Stopped',run_intent=0")
+        .execute(&ledger.pool)
+        .await
+        .unwrap();
+    store
+        .delete_world(&world.id, world.revision, || Ok(()))
+        .await
+        .unwrap();
+    let chain_and_release_counts: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM observation_generation_retries),
+                (SELECT count(*) FROM observation_retry_issue_releases WHERE successful_execution_id=?)",
+    ).bind(draft.generation_id()).fetch_one(&ledger.pool).await.unwrap();
+    assert_eq!(chain_and_release_counts, (0, 3));
+    assert_eq!(
+        ledger.usage_history(draft.generation_id()).await.unwrap()[0].total,
+        Some(10)
+    );
 }

@@ -51,6 +51,10 @@ export function resourceErrorMessage(error: unknown): string {
       "接続先の応答が途中で終了したため、ターンを確定できませんでした。",
     TurnResponseInvalid:
       "接続先の応答が必要な形式を満たさず、ターンを確定できませんでした。",
+    TurnRetriesExhausted:
+      "生成が再試行の上限に達したため、ターンを確定できませんでした。",
+    TurnRetryEndUnconfirmed:
+      "前の要求の終了を確認できなかったため、観察を停止しました。",
     TurnInterrupted: "ターンの処理が中断されました。",
     ModelVerificationRequired:
       "接続とモデルの設定で、入力計数と総出力上限を確認してください。",
@@ -184,12 +188,14 @@ export function ResourceApp({
   const discoveryInterruption = useRef(0);
   const [interrupting, setInterrupting] = useState(false);
   const fetching = useRef<Promise<void> | null>(null);
+  const snapshotEpoch = useRef(0);
   const lastObservationOpenRequest = useRef("0");
   const refresh = useCallback((): Promise<void> => {
     if (fetching.current) return fetching.current;
+    const epoch = snapshotEpoch.current;
     const task = (async () => {
       const value = await service.snapshot();
-      if (alive.current) {
+      if (alive.current && snapshotEpoch.current === epoch) {
         const scope = JSON.stringify([
           value.catalog.world?.id,
           value.catalog.place?.id,
@@ -468,11 +474,13 @@ export function ResourceApp({
   const interrupt = useCallback(async () => {
     if (stopFlight.current) return false;
     stopFlight.current = true;
+    snapshotEpoch.current++;
     discoveryInterruption.current++;
     gate.current.interrupt();
     setInterrupting(true);
     try {
       await service.control("Stop");
+      await fetching.current?.catch(() => {});
       await refresh();
       if (alive.current)
         setFeedback((previous) => ({

@@ -55,6 +55,7 @@ impl Generation2Store {
                  AND p.id=COALESCE((SELECT a.execution_id FROM selected_evaluation_retries a
                                     WHERE a.root_execution_id=x.execution_id ORDER BY a.ordinal DESC LIMIT 1),x.execution_id)
                  AND NOT EXISTS(SELECT 1 FROM resource_turn_retries n WHERE n.original_execution_id=x.execution_id)
+                 AND NOT EXISTS(SELECT 1 FROM observation_generation_retries n WHERE n.root_execution_id=x.execution_id)
                  AND NOT EXISTS(SELECT 1 FROM resource_decision_corrections n WHERE n.original_execution_id=x.execution_id)",
         )
         .bind(root).bind(&previous).bind(&turn.id).bind(turn.scope.place_id.as_str())
@@ -68,7 +69,7 @@ impl Generation2Store {
         if &identity != draft.identity().facts() || prior_ordinal + 1 != i64::from(attempt) {
             return Err(Error::StaleBudgetSnapshot);
         }
-        draft = draft.retry_evaluation_turn_generation(correction)?;
+        draft = draft.retry_turn_generation(correction, true)?;
         if !draft.postpaid_context_fits()? {
             return Err(Error::ModelContextExceeded);
         }

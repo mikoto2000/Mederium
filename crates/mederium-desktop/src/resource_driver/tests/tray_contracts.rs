@@ -379,7 +379,7 @@ async fn tray_requires_recovery_when_only_the_observation_retry_has_unknown_usag
 
     let driver = observe_fake_decisions(&[Some("{}"), None], Observation, 1, "failed").await;
     let (original, retry): (String, String) =
-        sqlx::query_as("SELECT original_execution_id,execution_id FROM resource_turn_retries")
+        sqlx::query_as("SELECT root_execution_id,execution_id FROM observation_generation_retries")
             .fetch_one(&driver.store.resources().pool)
             .await
             .unwrap();

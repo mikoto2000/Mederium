@@ -834,6 +834,8 @@ mod compatible_http {
         requests: i64,
         first_decisions: std::collections::BTreeMap<String, (serde_json::Value, String)>,
         retry_wire: Option<Vec<u8>>,
+        targeted_requests: usize,
+        disable_retry_scenario: bool,
     }
 
     impl RawWire for CompatibleWire {
@@ -877,6 +879,8 @@ mod compatible_http {
                 requests,
                 first_decisions,
                 retry_wire,
+                targeted_requests,
+                disable_retry_scenario,
             } = &mut *state;
             *requests += 1;
             let requests = *requests;
@@ -912,23 +916,28 @@ mod compatible_http {
             {
                 return Err(TransportFailure::Connect);
             }
-            let observation_case = matches!(
-                correction_case,
-                "format-retry"
-                    | "format-utterance"
-                    | "format-utterance-at-cap"
-                    | "format-utterance-over-cap"
-                    | "timeout-decision"
-                    | "timeout-utterance"
-                    | "timeout-repeat"
-                    | "timeout-stop-before-wire"
-                    | "body-retry"
-                    | "closed-before-headers"
-                    | "closed-before-headers-utterance"
-                    | "incomplete-retry"
-                    | "http-429"
-                    | "http-503"
-            );
+            let observation_case = *disable_retry_scenario
+                || correction_case.starts_with("format-steps-")
+                || correction_case.starts_with("format-utterance-steps-")
+                || matches!(
+                    correction_case,
+                    "format-retry"
+                        | "format-utterance"
+                        | "format-utterance-at-cap"
+                        | "format-utterance-over-cap"
+                        | "timeout-decision"
+                        | "timeout-utterance"
+                        | "timeout-repeat"
+                        | "format-stop-during-wait"
+                        | "format-settings-during-wait"
+                        | "format-unknown-usage"
+                        | "body-retry"
+                        | "closed-before-headers"
+                        | "closed-before-headers-utterance"
+                        | "incomplete-retry"
+                        | "http-429"
+                        | "http-503"
+                );
             let target = if correction_case.contains("utterance") || correction_case == "body-retry"
             {
                 input["ownDecision"].is_object()
@@ -937,8 +946,10 @@ mod compatible_http {
                     && input["currentActivity"].is_string()
                     && input["ownDecision"].is_null()
             };
+            let target = target && !*disable_retry_scenario;
             let initial = observation_case && target && retry_wire.is_none();
             if observation_case && target {
+                *targeted_requests += 1;
                 if let Some(original) = retry_wire.as_ref() {
                     assert_eq!(request_bytes, original.as_slice(), "{correction_case}");
                 } else {
@@ -946,9 +957,7 @@ mod compatible_http {
                 }
                 match correction_case {
                     "timeout-repeat" => return Err(TransportFailure::TotalTimeout),
-                    "timeout-decision" | "timeout-utterance" | "timeout-stop-before-wire"
-                        if initial =>
-                    {
+                    "timeout-decision" | "timeout-utterance" if initial => {
                         return Err(TransportFailure::TotalTimeout)
                     }
                     "body-retry" if initial => {
@@ -962,6 +971,11 @@ mod compatible_http {
                     _ => {}
                 }
             }
+            let format_failures = correction_case
+                .rsplit_once("-steps-")
+                .map(|(_, count)| count.parse::<usize>().unwrap());
+            let invalid_format =
+                target && format_failures.is_some_and(|failures| *targeted_requests <= failures);
             let rating_response = input.as_array().map(|candidates| {
                 let items: Vec<_> = candidates.iter().map(|candidate| {
                     serde_json::json!({"id": candidate["id"].as_str().unwrap(), "importance": 3})
@@ -1003,6 +1017,7 @@ mod compatible_http {
                     r#"{"staminaLevel":3,"reason":"fixture"}"#
                 } else if input["ownDecision"].is_object() {
                     if correction_case == "limit-speech-failed"
+                        || invalid_format
                         || (initial && correction_case.starts_with("format-utterance"))
                     {
                         ""
@@ -1020,7 +1035,16 @@ mod compatible_http {
                         valid
                     }
                 } else if observation_case {
-                    if initial && correction_case == "format-retry" {
+                    if invalid_format
+                        || (initial
+                            && matches!(
+                                correction_case,
+                                "format-retry"
+                                    | "format-stop-during-wait"
+                                    | "format-settings-during-wait"
+                                    | "format-unknown-usage"
+                            ))
+                    {
                         "{}"
                     } else {
                         valid
@@ -1103,7 +1127,8 @@ mod compatible_http {
                     response["choices"][0]["finish_reason"] = serde_json::json!("length");
                 }
             }
-            if recover && requests == 2 {
+            if (recover && requests == 2) || (initial && correction_case == "format-unknown-usage")
+            {
                 response.as_object_mut().unwrap().remove("usage");
             }
             Ok((200, response.to_string().into_bytes()))
@@ -1147,6 +1172,8 @@ mod compatible_http {
                 requests: 0,
                 first_decisions: Default::default(),
                 retry_wire: None,
+                targeted_requests: 0,
+                disable_retry_scenario: false,
             }),
         });
         let server_wire = wire.clone();
@@ -1327,6 +1354,7 @@ mod compatible_http {
                 ("format-retry", 1, true),
                 ("format-utterance", 1, true),
                 ("incomplete-retry", 1, true),
+                ("format-unknown-usage", 1, true),
                 ("single", 1, true),
                 ("limit", 1, true),
             ],
@@ -1336,27 +1364,27 @@ mod compatible_http {
     }
 
     #[tokio::test]
-    async fn normal_observation_retries_transient_failures_with_unknown_usage() {
+    async fn normal_observation_stops_when_the_previous_request_has_no_terminal_evidence() {
         exercise_decision_corrections(
             &[
-                ("timeout-decision", 1, true),
-                ("timeout-utterance", 1, true),
+                ("timeout-decision", 0, false),
+                ("timeout-utterance", 0, false),
             ],
             true,
         )
         .await;
         if !cfg!(feature = "experiment-dev") {
-            exercise_decision_corrections(&[("body-retry", 1, true)], true).await;
+            exercise_decision_corrections(&[("body-retry", 0, false)], true).await;
         }
     }
 
     #[cfg(not(feature = "experiment-dev"))]
     #[tokio::test]
-    async fn normal_observation_retries_when_peer_closes_before_response_headers() {
+    async fn normal_observation_stops_when_peer_closes_before_response_headers() {
         exercise_decision_corrections(
             &[
-                ("closed-before-headers", 1, true),
-                ("closed-before-headers-utterance", 1, true),
+                ("closed-before-headers", 0, false),
+                ("closed-before-headers-utterance", 0, false),
             ],
             true,
         )
@@ -1376,15 +1404,29 @@ mod compatible_http {
     }
 
     #[tokio::test]
-    async fn normal_observation_never_sends_a_third_attempt_or_retries_http_rejection() {
+    async fn normal_observation_follows_all_three_slots_and_distinguishes_exhaustion() {
         exercise_decision_corrections(
             &[
-                ("timeout-repeat", 1, false),
-                ("timeout-stop-before-wire", 1, false),
+                ("format-steps-2", 2, true),
+                ("format-steps-3", 3, true),
+                ("format-steps-4", 3, false),
+                ("format-utterance-steps-2", 2, true),
+                ("format-utterance-steps-3", 3, true),
+                ("format-utterance-steps-4", 3, false),
                 ("http-429", 0, false),
                 ("http-503", 0, false),
-                ("activity-then-limit", 1, false),
-                ("limit-then-activity", 1, false),
+            ],
+            true,
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn normal_observation_cancels_a_wait_or_rejects_changed_budget() {
+        exercise_decision_corrections(
+            &[
+                ("format-stop-during-wait", 0, false),
+                ("format-settings-during-wait", 0, false),
             ],
             true,
         )
@@ -1400,10 +1442,9 @@ mod compatible_http {
                 stop_server,
                 server,
             } = compatible_fixture_with_correction(
-                if matches!(
-                    case,
-                    "format-utterance" | "body-retry" | "closed-before-headers-utterance"
-                ) {
+                if case.starts_with("format-utterance")
+                    || matches!(case, "body-retry" | "closed-before-headers-utterance")
+                {
                     "OpenAIChatCompletions"
                 } else {
                     "OpenAIResponses"
@@ -1527,7 +1568,88 @@ mod compatible_http {
                     TurnRetryPolicy::LimitedDecisionCorrections
                 },
             );
-            let outcome = Box::pin(driver.tick(&backend)).await.unwrap();
+            let mut tick = Box::pin(driver.tick(&backend));
+            let mut waited = Vec::new();
+            let outcome = if normal {
+                let wait_for_retries = async {
+                    loop {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                        let Some(TurnTiming::RetryWaiting {
+                            attempt,
+                            maximum,
+                            remaining_ms,
+                        }) = driver.status().await.turn_timing
+                        else {
+                            continue;
+                        };
+                        if waited.last() == Some(&attempt) {
+                            continue;
+                        }
+                        let delay = crate::resource_turn_runner::RETRY_DELAYS
+                            [usize::from(attempt - 1)] as u64;
+                        assert_eq!(maximum, 3);
+                        assert!(
+                            (delay * 1000 - 200..=delay * 1000).contains(&remaining_ms),
+                            "{case}"
+                        );
+                        assert_eq!(usize::from(attempt), waited.len() + 1);
+                        waited.push(attempt);
+                        if case == "format-stop-during-wait" {
+                            driver.control(ResourceControl::Stop, false).await.unwrap();
+                            assert!(driver.status().await.turn_timing.is_none());
+                            continue;
+                        }
+                        if case == "format-settings-during-wait" {
+                            let budget = store.resources().world(&world.id).await.unwrap().unwrap();
+                            store
+                                .resources()
+                                .configure(
+                                    &uuid::Uuid::new_v4().to_string(),
+                                    &world.id,
+                                    budget.revision,
+                                    WorldConfiguration {
+                                        policy: Policy::capped(200_000, Cycle::Manual).unwrap(),
+                                        cycle: Cycle::Manual,
+                                        timezone: "UTC".into(),
+                                        alert_enabled: false,
+                                        alert_threshold: 20,
+                                    },
+                                    1000,
+                                )
+                                .await
+                                .unwrap();
+                        }
+                        let before = wire.state.lock().unwrap().requests;
+                        tokio::time::pause();
+                        tokio::time::advance(Duration::from_millis(
+                            remaining_ms.saturating_sub(200),
+                        ))
+                        .await;
+                        assert_eq!(wire.state.lock().unwrap().requests, before);
+                        tokio::time::advance(Duration::from_millis(250)).await;
+                        tokio::time::resume();
+                    }
+                };
+                tokio::select! {
+                    outcome = &mut tick => outcome.unwrap(),
+                    () = wait_for_retries => unreachable!(),
+                }
+            } else {
+                tick.await.unwrap()
+            };
+            if normal {
+                let expected_waits = if matches!(
+                    case,
+                    "format-stop-during-wait"
+                        | "format-settings-during-wait"
+                        | "format-utterance-at-cap"
+                ) {
+                    1
+                } else {
+                    corrections
+                };
+                assert_eq!(waited.len(), expected_waits, "{case}");
+            }
             if case == "format-utterance-at-cap" {
                 assert!(
                     matches!(outcome, Some(ResourceTurnOutcome::Dormant)),
@@ -1542,33 +1664,11 @@ mod compatible_http {
                     .consumed;
                 assert_eq!(total, 120);
                 assert_eq!(draws.load(Ordering::Relaxed), 1);
-                let sent: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_turn_retries r JOIN resource_dispatch_claims c ON c.execution_id=r.execution_id")
+                let sent: i64 = sqlx::query_scalar("SELECT count(*) FROM observation_generation_retries r JOIN resource_dispatch_claims c ON c.execution_id=r.execution_id")
                     .fetch_one(&store.resources().pool).await.unwrap();
                 assert_eq!(sent, 0);
                 stop_server.send(()).unwrap();
                 assert_eq!(server.await.unwrap(), 10);
-                continue;
-            }
-            if case == "timeout-stop-before-wire" {
-                assert!(
-                    matches!(&outcome, Some(ResourceTurnOutcome::Completed { receipt, .. })
-                    if receipt.outcome != "spoken" && receipt.outcome != "silent"),
-                    "{outcome:?}"
-                );
-                let proof: (i64, i64, i64) = sqlx::query_as(
-                    "SELECT count(c.execution_id), count(n.execution_id), count(u.execution_id)
-                     FROM resource_turn_retries r
-                     JOIN resource_dispatch_claims c ON c.execution_id=r.execution_id
-                     JOIN resource_unsent_receipts n ON n.execution_id=r.execution_id
-                     LEFT JOIN resource_effective_usage u ON u.execution_id=r.execution_id",
-                )
-                .fetch_one(&store.resources().pool)
-                .await
-                .unwrap();
-                assert_eq!(proof, (1, 1, 0));
-                assert_eq!(draws.load(Ordering::Relaxed), 0);
-                stop_server.send(()).unwrap();
-                assert_eq!(server.await.unwrap(), 8);
                 continue;
             }
             let Some(ResourceTurnOutcome::Completed { receipt, failure }) = outcome else {
@@ -1578,6 +1678,7 @@ mod compatible_http {
                 receipt.outcome,
                 match (case, valid) {
                     ("limit-silent", _) => "silent",
+                    ("format-stop-during-wait", _) => "interrupted",
                     (_, true) => "spoken",
                     _ => "failed",
                 },
@@ -1587,8 +1688,8 @@ mod compatible_http {
             let links: Vec<(String, String, String, String)> = sqlx::query_as(
                 "WITH links AS (
                    SELECT turn_id,agent_id,original_execution_id,execution_id FROM resource_decision_corrections
-                   UNION ALL SELECT x.turn_id,x.agent_id,r.original_execution_id,r.execution_id
-                     FROM resource_turn_retries r JOIN generation2_turn_executions x ON x.execution_id=r.original_execution_id
+                   UNION ALL SELECT x.turn_id,x.agent_id,r.previous_execution_id,r.execution_id
+                     FROM observation_generation_retries r JOIN generation2_turn_executions x ON x.execution_id=r.root_execution_id
                  )
                  SELECT d.agent_id,o.id,n.id,d.turn_id FROM links d
                  JOIN resource_executions o ON o.id=d.original_execution_id
@@ -1624,56 +1725,70 @@ mod compatible_http {
             }
             for (index, (agent, original, correction, turn)) in links.iter().enumerate() {
                 if !case.contains("utterance") && case != "body-retry" {
-                    assert_eq!(agent, &residents[index + 1]);
-                }
-                if normal {
-                    let usage_rows: Vec<(String, Option<i64>, Option<i64>)> = sqlx::query_as(
-                        "SELECT e.id,u.total,a.delta FROM resource_executions e
-                         JOIN resource_effective_usage u ON u.execution_id=e.id
-                         LEFT JOIN resource_account_versions a ON a.execution_id=e.id AND a.usage_revision=u.revision AND a.account='World'
-                         WHERE e.id IN (?,?)",
-                    ).bind(original).bind(correction).fetch_all(&store.resources().pool).await.unwrap();
-                    let closed_before_headers = case.starts_with("closed-before-headers");
-                    let unknown = case.starts_with("timeout-")
-                        || case == "body-retry"
-                        || closed_before_headers;
-                    if closed_before_headers {
-                        let failure: (String, String, Option<i64>) = sqlx::query_as(
-                            "SELECT reason,evidence,http_status FROM resource_transport_failures
-                             WHERE execution_id=?",
-                        )
-                        .bind(original)
-                        .fetch_one(&store.resources().pool)
-                        .await
-                        .unwrap();
-                        assert_eq!(
-                            (failure.0.as_str(), failure.1.as_str(), failure.2),
-                            ("ConnectionInterrupted", "Unknown", None),
-                        );
-                    }
-                    let initial = usage_rows.iter().find(|row| &row.0 == original).unwrap();
-                    if unknown {
-                        assert_eq!((initial.1, initial.2), (None, None), "{case}");
-                    } else {
-                        assert!(initial.1.is_some_and(|tokens| tokens >= 12), "{case}");
-                        assert_eq!(initial.1, initial.2, "{case}");
-                    }
-                    let following = usage_rows.iter().find(|row| &row.0 == correction).unwrap();
-                    if case == "timeout-repeat" {
-                        assert_eq!((following.1, following.2), (None, None), "{case}");
-                    } else {
-                        assert!(following.1.is_some_and(|tokens| tokens >= 12), "{case}");
-                        assert_eq!(following.1, following.2, "{case}");
-                    }
-                    let releases: i64 =
-                        sqlx::query_scalar("SELECT count(*) FROM resource_turn_retry_releases")
-                            .fetch_one(&store.resources().pool)
-                            .await
-                            .unwrap();
-                    assert_eq!(releases, i64::from(unknown && valid));
+                    assert_eq!(agent, &residents[if normal { 1 } else { index + 1 }]);
                 }
                 assert_ne!(original, correction);
                 assert_eq!(turn, &receipt.turn_id);
+            }
+            if normal {
+                let unknown_end = case.starts_with("timeout-")
+                    || case.starts_with("closed-before-headers")
+                    || case == "body-retry";
+                if unknown_end {
+                    assert!(
+                        matches!(
+                            failure,
+                            Some(ResourceGatewayFailure::Admission(
+                                Error::TurnRetryEndUnconfirmed
+                            ))
+                        ),
+                        "{case}: {failure:?}"
+                    );
+                }
+                if case.ends_with("-steps-4") {
+                    assert!(
+                        matches!(
+                            failure,
+                            Some(ResourceGatewayFailure::Admission(
+                                Error::TurnRetriesExhausted
+                            ))
+                        ),
+                        "{case}: {failure:?}"
+                    );
+                }
+                let facts: Vec<(String, Option<i64>, Option<i64>)> = sqlx::query_as(
+                    "SELECT c.status,u.total,a.delta FROM resource_executions e
+                     JOIN resource_communication_facts c ON c.execution_id=e.id
+                     JOIN resource_effective_usage u ON u.execution_id=e.id
+                     LEFT JOIN resource_account_versions a ON a.execution_id=e.id
+                       AND a.usage_revision=u.revision AND a.account='World'
+                     WHERE e.turn_id=?",
+                )
+                .bind(&receipt.turn_id)
+                .fetch_all(&store.resources().pool)
+                .await
+                .unwrap();
+                assert_eq!(
+                    facts
+                        .iter()
+                        .filter(|fact| fact.1.is_none())
+                        .map(|fact| fact.0.as_str())
+                        .collect::<Vec<_>>(),
+                    if unknown_end {
+                        vec!["Interrupted"]
+                    } else if case == "format-unknown-usage" {
+                        vec!["Response"]
+                    } else if case.starts_with("http-") {
+                        vec!["Response"]
+                    } else {
+                        vec![]
+                    },
+                    "{case}",
+                );
+                assert!(
+                    facts.iter().all(|(_, total, delta)| total == delta),
+                    "{case}"
+                );
             }
             let iterations: i64 = sqlx::query_scalar("SELECT count(*) FROM simulation_turns")
                 .fetch_one(&store.resources().pool)
@@ -1692,18 +1807,33 @@ mod compatible_http {
                     132
                 );
             }
-            stop_server.send(()).unwrap();
-            let count = server.await.unwrap();
+            let count = wire.state.lock().unwrap().requests;
             if normal {
-                let expected = match case {
-                    "timeout-repeat" | "activity-then-limit" | "limit-then-activity" => 9,
-                    "http-429" | "http-503" => 8,
-                    _ => 11,
-                };
+                let utterance = case.contains("utterance") || case == "body-retry";
+                let expected = (if valid || utterance { 10 } else { 8 }) + corrections as i64;
                 assert_eq!(count, expected, "{case}");
-                assert_eq!(draws.load(Ordering::Relaxed), usize::from(valid), "{case}");
+                assert_eq!(
+                    draws.load(Ordering::Relaxed),
+                    usize::from(valid || utterance),
+                    "{case}"
+                );
+                if case == "format-steps-3" {
+                    wire.state.lock().unwrap().disable_retry_scenario = true;
+                    driver.time.0.store(360_000, Ordering::Release);
+                    let continued = Box::pin(driver.tick(&backend)).await.unwrap();
+                    assert!(
+                        matches!(continued, Some(ResourceTurnOutcome::Completed { receipt: ref next, failure: None })
+                        if next.outcome == "spoken" && next.number == receipt.number + 1),
+                        "{continued:?}"
+                    );
+                    assert_eq!(draws.load(Ordering::Relaxed), 2);
+                }
+                stop_server.send(()).unwrap();
+                server.await.unwrap();
                 continue;
             }
+            stop_server.send(()).unwrap();
+            assert_eq!(server.await.unwrap(), count);
             assert_eq!(
                 count,
                 (if case == "limit-unknown" { 8 } else { 9 })

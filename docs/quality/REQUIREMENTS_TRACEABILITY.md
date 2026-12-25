@@ -238,7 +238,7 @@ R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対�
 
 ## R44 / AC128〜131 / [IMP-099](../product/IMPROVEMENT_BACKLOG.md#imp-099)
 
-[#216](https://github.com/mikoto2000/Mederium/issues/216) の受入条件ごとの試験、隔離と再生成の関係、設定変更・精算・停止の境界は[設計](../design/NORMAL_TURN_GENERATION_RETRY.md)に従う。進捗と未確認項目は[検証記録](../verification/normal-turn-generation-retry/RUN_RESULTS.md)で追跡する。
+[#257](https://github.com/mikoto2000/Mederium/issues/257) の受入条件と設定変更・終了確認・精算・停止の境界は[設計](../design/OBSERVATION_GENERATION_RETRY_DESIGN.md)に従う。[#257 の検証記録](../verification/issue-257/RUN_RESULTS.md)に受入ごとの証拠を記録する。[#216 の検証記録](../verification/normal-turn-generation-retry/RUN_RESULTS.md)は旧一回枠の証拠として参照できる。
 
 ## タスクトレイ常駐（R45 / AC132〜136 / IMP-096）
 

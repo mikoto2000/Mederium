@@ -35,6 +35,7 @@ const REOPEN: &str = "MEDERIUM_IMP096_SMOKE_REOPEN";
 const STARTUP_FAILURE: &str = "MEDERIUM_IMP096_TRAY_STARTUP_FAILURE";
 
 mod background;
+mod retry;
 
 pub(super) fn fails_initial_registration() -> bool {
     std::env::var_os(ROOT).is_some() && startup_failure_requested()
@@ -106,7 +107,11 @@ fn windows_owned_tray_smoke() {
             verify_reopened_snapshot(&fixture_root);
         } else {
             assert!(fixture_root.read_dir().unwrap().next().is_none());
-            run_smoke_child(&fixture_root);
+            if retry::requested() {
+                retry::run_child(&fixture_root);
+            } else {
+                run_smoke_child(&fixture_root);
+            }
         }
         return;
     }

@@ -291,7 +291,7 @@ async fn decisions(pool: &SqlitePool) -> Vec<Decision> {
 }
 
 async fn assert_no_retries(pool: &SqlitePool) {
-    let retries: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_turn_retries")
+    let retries: i64 = sqlx::query_scalar("SELECT (SELECT count(*) FROM resource_turn_retries) + (SELECT count(*) FROM observation_generation_retries)")
         .fetch_one(pool)
         .await
         .unwrap();

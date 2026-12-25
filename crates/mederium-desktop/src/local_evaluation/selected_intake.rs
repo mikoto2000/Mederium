@@ -29,12 +29,8 @@ const SCHEMA: &str = "
     CREATE INDEX selected_evaluation_intake_purpose ON selected_evaluation_intake(purpose);
     CREATE VIEW selected_evaluation_retryable_unsent AS
         SELECT f.execution_id,'NotDispatched' AS reason
-        FROM resource_transport_failures f
-        JOIN resource_unsent_receipts n USING(execution_id)
-        JOIN selected_evaluation_intake i USING(execution_id)
-        WHERE f.evidence='NotDispatched' AND f.reason IN ('Connect','ConnectionInterrupted','TotalTimeout')
-          AND NOT EXISTS(SELECT 1 FROM resource_header_facts h WHERE h.execution_id=f.execution_id)
-          AND NOT EXISTS(SELECT 1 FROM resource_communication_facts c WHERE c.execution_id=f.execution_id);
+        FROM resource_retry_unsent_evidence f
+        JOIN selected_evaluation_intake i USING(execution_id);
     CREATE TABLE selected_evaluation_retries (
         execution_id TEXT PRIMARY KEY REFERENCES resource_executions(id),
         root_execution_id TEXT NOT NULL REFERENCES resource_executions(id),
@@ -183,7 +179,7 @@ pub(super) async fn used(store: &Generation2Store) -> Result<u32, Error> {
     u32::try_from(count).map_err(|_| Error::Storage)
 }
 
-pub(crate) const RETRY_DELAYS: [i64; 3] = [10, 30, 60];
+pub(crate) use crate::resource_turn_runner::RETRY_DELAYS;
 
 /// A reservation may already be a continuation when a Memory worker yields it
 /// to the coordinator. Read its existing position before consuming another slot.

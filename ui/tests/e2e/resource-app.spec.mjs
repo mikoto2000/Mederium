@@ -863,3 +863,77 @@ test("resident files copy only after explicit registration and keep the source c
   );
   expect(external).toEqual([]);
 });
+
+test("observation shows the native retry schedule and stops without another command", async ({
+  page,
+}) => {
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=onboarding-models&journey",
+  );
+  await page.waitForFunction(() => Boolean(window.onboardingSnapshot));
+  const reflect = (update) =>
+    page.evaluate((value) => {
+      Object.assign(window.onboardingSnapshot, value);
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, update);
+  const timer = page.getByRole("timer");
+  const status = page.locator(".simulation-status");
+  const requests = () =>
+    page.evaluate(() =>
+      window.onboardingCalls.filter(
+        ({ command }) => command === "simulation_control",
+      ),
+    );
+  for (const [attempt, remainingMs] of [
+    [1, 10000],
+    [2, 30000],
+    [3, 60000],
+  ]) {
+    await reflect({
+      lifecycle: "Running",
+      runIntent: true,
+      busy: true,
+      turnTiming: { kind: "retryWaiting", attempt, maximum: 3, remainingMs },
+    });
+    await expect(status).toContainText("再試行 " + attempt + " / 3");
+    await expect(timer).toContainText(/\d{2}:\d{2}/);
+  }
+  expect(await requests()).toEqual([]);
+  await reflect({
+    turnTiming: { kind: "waiting", remainingMs: 12000 },
+    busy: false,
+  });
+  await expect(timer).toContainText("次のターンまで");
+  await reflect({
+    turnTiming: {
+      kind: "retryWaiting",
+      attempt: 1,
+      maximum: 3,
+      remainingMs: 10000,
+    },
+    busy: true,
+  });
+  await expect(status).toContainText("再試行 1 / 3");
+  await page.evaluate(() => window.onboardingSnapshotGate.hold());
+  await page.waitForFunction(() => window.onboardingSnapshotGate.isHeld());
+  await page.getByRole("button", { name: "停止", exact: true }).click();
+  await page.getByRole("button", { name: "停止を確定する" }).click();
+  await expect(timer).toHaveCount(0);
+  expect((await requests()).map(({ args }) => args.action)).toEqual(["Stop"]);
+  await page.evaluate(() => window.onboardingSnapshotGate.release());
+  await expect(status.getByRole("status")).toHaveText("お休み中");
+  await expect(timer).toHaveCount(0);
+  await reflect({
+    lastError: "TurnRetriesExhausted",
+    runIntent: false,
+    busy: false,
+    turnTiming: null,
+  });
+  await expect(page.locator("#observation-stop-reason")).toContainText(
+    "再試行の上限",
+  );
+  await reflect({ lastError: "TurnRetryEndUnconfirmed" });
+  await expect(page.locator("#observation-stop-reason")).toContainText(
+    "前の要求の終了",
+  );
+});

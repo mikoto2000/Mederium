@@ -718,6 +718,8 @@
         snapshot.observationPreparation = "Incomplete";
         snapshot.activeProbeReviewId = null;
       }
+      let holdJourneySnapshot = false;
+      let releaseJourneySnapshot;
       let probeApproved = false;
       let failSnapshot = false;
       const calls = [],
@@ -820,7 +822,7 @@
             failSnapshot = false;
             throw "Storage";
           }
-          return structuredClone({
+          const result = structuredClone({
             ...snapshot,
             timelineHasOlder: snapshot.timelineHasOlder ?? false,
             themesOmitted: snapshot.themesOmitted ?? false,
@@ -829,6 +831,14 @@
               ...event,
             })),
           });
+          if (journey && holdJourneySnapshot) {
+            holdJourneySnapshot = false;
+            await new Promise((resolve) => {
+              releaseJourneySnapshot = resolve;
+            });
+            releaseJourneySnapshot = undefined;
+          }
+          return result;
         }
         calls.push({ command, args });
         if (scene === "garden-actions" && gardenActionGates.has(command))
@@ -2091,6 +2101,16 @@
         } else if (scene.startsWith("onboarding")) {
           window.onboardingCalls = calls;
           window.onboardingSnapshot = snapshot;
+          if (journey) {
+            window.onboardingSnapshotGate = {
+              hold: () => {
+                holdJourneySnapshot = true;
+                document.dispatchEvent(new Event("visibilitychange"));
+              },
+              isHeld: () => Boolean(releaseJourneySnapshot),
+              release: () => releaseJourneySnapshot?.(),
+            };
+          }
         } else if (scene === "navigation") {
           observed = { viewport: [innerWidth, innerHeight] };
           await document.fonts.ready;

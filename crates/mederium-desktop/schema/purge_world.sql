@@ -66,6 +66,9 @@ DELETE FROM resource_decision_corrections WHERE turn_id IN (SELECT id FROM purge
 DELETE FROM resource_turn_retries WHERE original_execution_id IN (
     SELECT execution_id FROM generation2_turn_executions WHERE turn_id IN (SELECT id FROM purge_turns)
 );
+DELETE FROM observation_generation_retries WHERE root_execution_id IN (
+    SELECT execution_id FROM generation2_turn_executions WHERE turn_id IN (SELECT id FROM purge_turns)
+);
 DELETE FROM generation2_turn_executions WHERE turn_id IN (SELECT id FROM purge_turns);
 DELETE FROM turn_no_inference_witness WHERE world_id=(SELECT world_id FROM world_purge_guard);
 DELETE FROM memory_turn_capacity WHERE turn_id IN (SELECT id FROM purge_turns);

@@ -43,6 +43,7 @@ pub(crate) struct TurnDraftSource {
     pub scope: ObservationScope,
     pub retry: bool,
     pub evaluation_retry: bool,
+    pub observation_retry: bool,
 }
 
 struct Source {
@@ -924,6 +925,23 @@ impl NativeResourceDraft {
         Ok(self)
     }
 
+    pub(crate) fn observe_turn_generation(&mut self) {
+        if let DraftOwner::Turn(source) = &mut self.kind {
+            source.observation_retry = true;
+        }
+    }
+
+    pub(crate) fn use_reported_turn_usage(&self, valid: bool) -> bool {
+        matches!(
+            &self.kind,
+            DraftOwner::Turn(source) if source.observation_retry && (source.retry || !valid)
+        )
+    }
+
+    pub(crate) fn is_observation_retry(&self) -> bool {
+        matches!(&self.kind, DraftOwner::Turn(source) if source.observation_retry && source.retry)
+    }
+
     pub(crate) fn turn_retry_id(&self) -> Option<&str> {
         matches!(
             self.kind,
@@ -935,39 +953,12 @@ impl NativeResourceDraft {
     pub(crate) fn retry_turn_generation(
         mut self,
         correction: Option<crate::resource_payload::DecisionCorrection>,
+        evaluation_retry: bool,
     ) -> Result<Self, Error> {
-        let DraftOwner::Turn(TurnDraftSource { retry: false, .. }) = self.kind else {
-            return Err(Error::GateClosed);
-        };
-        self = match correction {
-            Some(correction) => self.correct_decision(correction)?,
-            None => {
-                self.generation = uuid::Uuid::new_v4().to_string();
-                self
-            }
-        };
-        if let DraftOwner::Turn(TurnDraftSource { retry, .. }) = &mut self.kind {
-            *retry = true;
-        }
-        Ok(self)
-    }
-
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
-    pub(crate) fn retry_evaluation_turn_generation(
-        mut self,
-        correction: Option<crate::resource_payload::DecisionCorrection>,
-    ) -> Result<Self, Error> {
-        if !matches!(
-            self.kind,
-            DraftOwner::Turn(
-                TurnDraftSource { retry: false, .. }
-                    | TurnDraftSource {
-                        evaluation_retry: true,
-                        ..
-                    }
-            )
-        ) {
-            return Err(Error::GateClosed);
+        match &self.kind {
+            DraftOwner::Turn(source)
+                if !source.retry || source.evaluation_retry == evaluation_retry => {}
+            _ => return Err(Error::GateClosed),
         }
         self = match correction {
             Some(correction) => self.correct_decision(correction)?,
@@ -977,7 +968,7 @@ impl NativeResourceDraft {
             }
         };
         if let DraftOwner::Turn(source) = &mut self.kind {
-            source.evaluation_retry = true;
+            source.evaluation_retry = evaluation_retry;
             source.retry = true;
         }
         Ok(self)
