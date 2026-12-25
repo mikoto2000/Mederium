@@ -1,3 +1,15 @@
+-- Remove v67 companion objects before replaying the pre-companion schema.
+DROP TABLE companion_usage_corrections;
+DROP TABLE companion_cancelled;
+DROP TABLE companion_executions;
+DROP TABLE companion_periods;
+DROP TABLE companion_memos;
+DROP TABLE companion_history;
+DROP TABLE companion_reviewed;
+DROP VIEW companion_public_events;
+DROP INDEX companion_public_events_by_turn;
+DROP TABLE companion_profile;
+
 -- Remove v66 observation retry facts before replaying older migrations.
 DROP TRIGGER observation_retry_blocks_correction;
 DROP TABLE observation_retry_issue_releases;
