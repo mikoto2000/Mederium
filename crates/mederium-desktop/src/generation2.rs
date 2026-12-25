@@ -115,6 +115,15 @@ fn storage(_: sqlx::Error) -> Error {
     Error::Storage
 }
 impl Generation2Store {
+    #[cfg(test)]
+    pub(crate) fn with_test_settlement_clock(
+        mut self,
+        clock: impl mederium_engine::Clock + Send + Sync + 'static,
+    ) -> Self {
+        self.resources = self.resources.with_settlement_clock(clock);
+        self
+    }
+
     pub async fn memory() -> Result<Self, Error> {
         Self::compose(
             ResourceLedger::memory().await?,

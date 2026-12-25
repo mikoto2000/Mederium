@@ -51,7 +51,7 @@ struct ApplicationService {
     credential_storage_ready: bool,
     resident_files_enabled: bool,
     resident_import_previews: resident_files::ImportPreviews,
-    world_set_previews: world_set_files::Previews,
+    world_sets: world_set_files::WorldSets,
     browser_storage_disabled: Arc<AtomicBool>,
     #[cfg(not(feature = "diagnostic-dev"))]
     observation_open: observation_window::ObservationOpen,
@@ -1403,11 +1403,11 @@ pub fn secret_verification_builder(
     with_commands(tauri::Builder::default())
         .plugin(navigation_guard())
         .manage(ApplicationService {
-            driver,
+            driver: driver.clone(),
             native_inference_ready: false,
             resident_files_enabled: false,
             resident_import_previews: Default::default(),
-            world_set_previews: Default::default(),
+            world_sets: world_set_files::WorldSets::new(driver.clone()),
             credential_storage_ready: true,
             browser_storage_disabled,
             #[cfg(not(feature = "diagnostic-dev"))]
@@ -1426,11 +1426,11 @@ pub fn recording_verification_builder(
     with_commands(tauri::Builder::default())
         .plugin(navigation_guard())
         .manage(ApplicationService {
-            driver,
+            driver: driver.clone(),
             native_inference_ready: false,
             resident_files_enabled: false,
             resident_import_previews: Default::default(),
-            world_set_previews: Default::default(),
+            world_sets: world_set_files::WorldSets::new(driver.clone()),
             credential_storage_ready: false,
             browser_storage_disabled,
             #[cfg(not(feature = "diagnostic-dev"))]
@@ -1543,7 +1543,7 @@ pub fn run() {
                 native_inference_ready: verified,
                 resident_files_enabled: verified && !cfg!(feature = "diagnostic-dev"),
                 resident_import_previews: Default::default(),
-                world_set_previews: Default::default(),
+                world_sets: world_set_files::WorldSets::new(driver.clone()),
                 credential_storage_ready: verified,
                 browser_storage_disabled: browser.clone(),
                 #[cfg(not(feature = "diagnostic-dev"))]

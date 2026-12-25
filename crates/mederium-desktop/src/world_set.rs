@@ -1,4 +1,5 @@
 //! Definition-only, platform-neutral world-set v1 format.
+pub(crate) mod native;
 use crate::{
     memory_trait_contract::{self, Axis, Basis},
     resident_portability::{normalize_definition_icon, validate_definition},
@@ -543,7 +544,6 @@ fn read_zip(bytes: &[u8]) -> Result<Files, Error> {
 #[path = "world_set_tests.rs"]
 mod tests;
 
-#[cfg(all(windows, feature = "app-shell"))]
 pub(crate) fn format_hint(bytes: &[u8]) -> Option<&'static str> {
     // Inspect only the bounded manifest. No schema or contents from another
     // file kind are accepted by this entry point.
@@ -591,3 +591,6 @@ pub(crate) fn format_hint(bytes: &[u8]) -> Option<&'static str> {
         _ => Some("UnsupportedWorldSet"),
     }
 }
+#[cfg(test)]
+#[path = "world_set_native_tests.rs"]
+mod native_tests;
