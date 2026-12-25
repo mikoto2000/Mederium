@@ -16,6 +16,8 @@ use archive::MemoryEntries;
 pub use archive::{
     decode_definition, encode_definition, Definition, DefinitionOrigin, DefinitionPackage, Source,
 };
+#[cfg(any(test, all(windows, feature = "app-shell")))]
+pub(crate) use archive::{normalize_icon as normalize_definition_icon, validate_definition};
 pub use remembered::{decode_remembered, encode_captured_remembered, RememberedFile};
 
 use mederium_domain::Error;

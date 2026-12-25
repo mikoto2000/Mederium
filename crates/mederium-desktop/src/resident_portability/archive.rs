@@ -42,7 +42,7 @@ impl Definition {
         Self::from_data_url(&agent.name, &agent.markdown, agent.icon_data_url.as_deref())
     }
 
-    pub(super) fn from_data_url(name: &str, soul: &str, icon: Option<&str>) -> Result<Self, Error> {
+    pub(crate) fn from_data_url(name: &str, soul: &str, icon: Option<&str>) -> Result<Self, Error> {
         let icon_png = icon
             .map(|url| {
                 let encoded = url
@@ -63,7 +63,7 @@ fn icon_data_url(png: &[u8]) -> String {
     format!("data:image/png;base64,{}", STANDARD.encode(png))
 }
 
-fn normalize_icon(png: &[u8]) -> Result<Vec<u8>, Error> {
+pub(crate) fn normalize_icon(png: &[u8]) -> Result<Vec<u8>, Error> {
     if png.len() > 128 * KIB {
         return Err(Error::InvalidInput);
     }
@@ -330,7 +330,7 @@ fn definition_files<'a>(
     files
 }
 
-fn validate_definition(name: &str, soul: &str) -> Result<(), Error> {
+pub(crate) fn validate_definition(name: &str, soul: &str) -> Result<(), Error> {
     if name.trim().is_empty() || name.chars().count() > 100 || soul.len() > 1024 * KIB {
         return Err(Error::InvalidInput);
     }

@@ -26,6 +26,8 @@ mod scene;
 #[cfg(test)]
 mod scoped_upgrade_tests;
 mod world_deletion;
+#[cfg(any(test, all(windows, feature = "app-shell")))]
+pub(crate) mod world_set_storage;
 #[cfg(test)]
 mod world_deletion_tests;
 

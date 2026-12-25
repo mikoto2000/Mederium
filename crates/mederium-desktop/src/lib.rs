@@ -110,3 +110,5 @@ pub use application::{secret_verification_builder, secret_verification_context};
 mod avatar;
 
 pub mod resident_portability;
+#[cfg(any(test, all(windows, feature = "app-shell")))]
+mod world_set;
