@@ -155,6 +155,7 @@ pub(crate) struct ResourceFlight {
     network: SignalPermit,
     observation_scope: Option<ObservationScope>,
     retry_timing: Option<RetryTimingSlot>,
+    observation_order: Option<Arc<SyncMutex<()>>>,
 }
 impl DispatchPermit for ResourceFlight {
     fn observation_scope(&self) -> Option<&ObservationScope> {
@@ -170,6 +171,9 @@ impl DispatchPermit for ResourceFlight {
     fn clear_waker(&self) {
         self.signal.clear_waker();
         self.network.clear_waker();
+    }
+    fn observation_start_order(&self) -> Option<&SyncMutex<()>> {
+        self.observation_order.as_deref()
     }
     fn set_observation_retry_wait(&self, wait: Option<(u8, tokio::time::Instant)>) {
         if let Some(slot) = &self.retry_timing {
@@ -272,7 +276,7 @@ pub struct ResourceDriver<C, D> {
     suspended: AtomicBool,
     closing: AtomicBool,
     stop_notifications: Option<StopNotificationSink>,
-    observation_order: SyncMutex<()>,
+    observation_order: Arc<SyncMutex<()>>,
     cancellation: SyncMutex<Option<watch::Sender<bool>>>,
     retry_timing: RetryTimingSlot,
     wake: Notify,
@@ -403,7 +407,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             suspended: AtomicBool::new(false),
             closing: AtomicBool::new(false),
             stop_notifications,
-            observation_order: SyncMutex::new(()),
+            observation_order: Arc::new(SyncMutex::new(())),
             cancellation: SyncMutex::new(None),
             wake: Notify::new(),
             idle: Arc::new(Notify::new()),
@@ -989,6 +993,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             network: session.permit.clone(),
             observation_scope: state.observation_scope.clone(),
             retry_timing: Some(self.retry_timing.clone()),
+            observation_order: Some(self.observation_order.clone()),
         };
         if !flight.is_current() {
             #[cfg(feature = "diagnostic-dev")]
@@ -1142,6 +1147,7 @@ mod tests {
     mod context_contracts;
     mod memory_recovery_contracts;
     mod model_list_contracts;
+    mod observation_retry_boundary;
     mod registration_contracts;
     mod route_contracts;
     mod scheduler_contracts;

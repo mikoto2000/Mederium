@@ -719,6 +719,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             network: session.permit.clone(),
             observation_scope: None,
             retry_timing: None,
+            observation_order: None,
         };
         state.session = Some(session);
         self.persist(&state).await?;

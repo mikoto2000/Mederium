@@ -346,17 +346,14 @@ impl TransportResponse {
             ModelEndpoint::ChatCompletions | ModelEndpoint::Responses
         );
         let mut response = self.resource_contract(decision_limit);
-        let reported = match response.usage {
-            ResourceUsage::Normalized(usage) => {
-                ResourceUsage::Normalized(usage.with_reported_total())
-            }
-            usage => usage,
-        };
+        // Keep the endpoint parser's coverage decision. The raw report may
+        // contain a total that the adapter cannot use for settlement.
+        let reported = response.usage;
         // Complete absence has no provider observation to contradict. Keep the
         // established postpaid estimate in that case, never for a rejected or
         // insufficient official report.
         let may_estimate = !official_responses
-            || matches!(response.usage, crate::resource_ledger::ResourceUsage::Normalized(usage)
+            || matches!(response.usage, ResourceUsage::Normalized(usage)
                 if usage.reported().is_none());
         if supported && may_estimate {
             if let Ok(text) = &response.result {
@@ -654,21 +651,24 @@ impl PinnedTransport {
         permit: &P,
         observer: &H,
     ) -> Result<TransportResponse, TransportError> {
-        self.post_chat_with_start_check(body, cancel, permit, observer, &|| true, async { Ok(()) })
-            .await
+        self.post_chat_with_start_check(body, cancel, permit, observer, &|| Ok(()), async {
+            Ok(())
+        })
+        .await
     }
 
     pub(crate) async fn post_chat_with_start_check<
         P: DispatchPermit,
         H: HeaderObserver,
         G: Send,
+        S,
     >(
         self,
         body: &[u8],
         cancel: &mut watch::Receiver<bool>,
         permit: &P,
         observer: &H,
-        start_allowed: &(dyn Fn() -> bool + Sync),
+        authorize_start: &(dyn Fn() -> Result<S, TransportFailure> + Sync),
         acquire_start_guard: impl Future<Output = Result<G, TransportFailure>> + Send,
     ) -> Result<TransportResponse, TransportError> {
         crate::profile::measure(
@@ -688,7 +688,7 @@ impl PinnedTransport {
                             &trace,
                             observer,
                             &mut wait,
-                            start_allowed,
+                            authorize_start,
                             acquire_start_guard,
                         ),
                     )
@@ -729,11 +729,11 @@ impl PinnedTransport {
         )
         .await
     }
-    async fn start_wire<T, G: Send>(
+    async fn start_wire<T, G: Send, S>(
         &self,
         trace: &DispatchTrace,
         wait: &mut GenerationWait,
-        start_allowed: &(dyn Fn() -> bool + Sync),
+        authorize_start: &(dyn Fn() -> Result<S, TransportFailure> + Sync),
         acquire_start_guard: impl Future<Output = Result<G, TransportFailure>> + Send,
         future: impl Future<Output = Result<T, TransportFailure>>,
     ) -> Result<T, TransportFailure> {
@@ -761,9 +761,9 @@ impl PinnedTransport {
             } else {
                 None
             };
-            if !start_allowed() {
-                return Poll::Ready(Err(TransportFailure::DispatchInvalidated));
-            }
+            // Keep synchronous authorization alive until the first poll
+            // returns. It never covers waiting for headers or the body.
+            let _authorization = authorize_start()?;
             trace.may_have_sent.store(true, Ordering::Release);
             started = true;
             let next = wire.as_mut().poll(cx);
@@ -773,13 +773,13 @@ impl PinnedTransport {
         .await
     }
 
-    async fn send_inner<H: HeaderObserver, G: Send>(
+    async fn send_inner<H: HeaderObserver, G: Send, S>(
         &self,
         body: &[u8],
         trace: &DispatchTrace,
         observer: &H,
         wait: &mut GenerationWait,
-        start_allowed: &(dyn Fn() -> bool + Sync),
+        authorize_start: &(dyn Fn() -> Result<S, TransportFailure> + Sync),
         acquire_start_guard: impl Future<Output = Result<G, TransportFailure>> + Send,
     ) -> Result<TransportResponse, TransportFailure> {
         #[cfg(all(test, feature = "experiment-dev", windows))]
@@ -833,7 +833,7 @@ impl PinnedTransport {
             // Replace only raw I/O, after the same route and credential
             // authorization. Native claims, header persistence and parsing stay.
             let (status, bytes) = self
-                .start_wire(trace, wait, start_allowed, acquire_start_guard, async {
+                .start_wire(trace, wait, authorize_start, acquire_start_guard, async {
                     #[cfg(all(test, feature = "experiment-dev", windows))]
                     crate::experiment::ir06::hit("fake-send");
                     wire.respond(self.model_endpoint, body)
@@ -865,7 +865,7 @@ impl PinnedTransport {
         let mut response = crate::profile::measure(
             crate::profile::Operation::HttpHeaders,
             crate::profile::Ids::default(),
-            self.start_wire(trace, wait, start_allowed, acquire_start_guard, async {
+            self.start_wire(trace, wait, authorize_start, acquire_start_guard, async {
                 request.send().await.map_err(classify_send_failure)
             }),
         )

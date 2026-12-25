@@ -18,6 +18,10 @@ pub trait DispatchPermit: Send + Sync {
     fn clear_waker(&self) {}
 
     fn set_observation_retry_wait(&self, _wait: Option<(u8, tokio::time::Instant)>) {}
+
+    fn observation_start_order(&self) -> Option<&Mutex<()>> {
+        None
+    }
 }
 impl<P: DispatchPermit> DispatchPermit for &P {
     fn observation_scope(&self) -> Option<&mederium_domain::configuration::ObservationScope> {
@@ -34,6 +38,9 @@ impl<P: DispatchPermit> DispatchPermit for &P {
     }
     fn set_observation_retry_wait(&self, wait: Option<(u8, tokio::time::Instant)>) {
         (**self).set_observation_retry_wait(wait);
+    }
+    fn observation_start_order(&self) -> Option<&Mutex<()>> {
+        (**self).observation_start_order()
     }
 }
 /// Both immutable generations must remain valid. Each source can wake a pending

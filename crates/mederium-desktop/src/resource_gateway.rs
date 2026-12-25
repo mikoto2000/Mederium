@@ -792,12 +792,30 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         let checked_start = selected.is_some() || draft.turn_retry_id().is_some();
         #[cfg(not(all(windows, any(feature = "app-shell", test))))]
         let checked_start = draft.turn_retry_id().is_some();
-        let start_allowed = || {
-            !checked_start
-                || (draft.signal().is_current()
-                    && flight.is_current()
-                    && !*cancel_at_wire.borrow()
-                    && cancel_at_wire.has_changed().is_ok())
+        let authorize_start = || {
+            // For a normal observation retry, Stop and the initial wire poll
+            // are ordered by the driver's same short synchronous fence.
+            let order = if draft.is_observation_retry() {
+                let order = flight
+                    .observation_start_order()
+                    .ok_or(TransportFailure::DispatchInvalidated)?;
+                Some(
+                    order
+                        .lock()
+                        .map_err(|_| TransportFailure::DispatchInvalidated)?,
+                )
+            } else {
+                None
+            };
+            if checked_start
+                && (!draft.signal().is_current()
+                    || !flight.is_current()
+                    || *cancel_at_wire.borrow()
+                    || cancel_at_wire.has_changed().is_err())
+            {
+                return Err(TransportFailure::DispatchInvalidated);
+            }
+            Ok(order)
         };
         let acquire_start_guard = async {
             #[cfg(all(windows, any(feature = "app-shell", test)))]
@@ -821,7 +839,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                         &mut cancel,
                         &permit,
                         &observer,
-                        &start_allowed,
+                        &authorize_start,
                         acquire_start_guard,
                     ),
                 ),

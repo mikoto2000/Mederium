@@ -992,4 +992,22 @@ async fn observation_resolves_only_the_proven_unsent_issues_in_its_chain() {
         ledger.usage_history(draft.generation_id()).await.unwrap()[0].total,
         Some(10)
     );
+    let world = store.catalog().await.unwrap().world.unwrap();
+    sqlx::query("UPDATE checkpoint SET lifecycle='Stopped',run_intent=0")
+        .execute(&ledger.pool)
+        .await
+        .unwrap();
+    store
+        .delete_world(&world.id, world.revision, || Ok(()))
+        .await
+        .unwrap();
+    let chain_and_release_counts: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM observation_generation_retries),
+                (SELECT count(*) FROM observation_retry_issue_releases WHERE successful_execution_id=?)",
+    ).bind(draft.generation_id()).fetch_one(&ledger.pool).await.unwrap();
+    assert_eq!(chain_and_release_counts, (0, 3));
+    assert_eq!(
+        ledger.usage_history(draft.generation_id()).await.unwrap()[0].total,
+        Some(10)
+    );
 }

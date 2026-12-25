@@ -938,6 +938,10 @@ impl NativeResourceDraft {
         )
     }
 
+    pub(crate) fn is_observation_retry(&self) -> bool {
+        matches!(&self.kind, DraftOwner::Turn(source) if source.observation_retry && source.retry)
+    }
+
     pub(crate) fn turn_retry_id(&self) -> Option<&str> {
         matches!(
             self.kind,
