@@ -68,3 +68,13 @@
 - 場の定義、本人投影、予算、休眠は明示された世界・場を参照する。coordinator は初版の実行権を一度に一場に絞る。選択中の互換 checkpoint への反映は coordinator の責務とする。
 - 通常観察の再試行は [R44](../product/REQUIREMENTS.md#r44) に従い、新しい実行 ID と同一ターンの連番付きリンクを使う。元の世界・場・運転世代が有効な間だけ登録・送信が進む。停止・世代変更・再起動で旧ドラフトを送信できなくなっても、既に受け取った使用量と Unknown は元の会計に残る。選択単一・比較評価では [用途別の再試行契約](../experiment-evaluation/EVALUATION_RETRY_DESIGN.md) を使う。
 - 対象世界の削除では、その場の元ターンに結びつく再試行リンクを削除する。過去の会計と接続隔離・解除の証拠を保持する。削除対象の Unknown や未精算が残る場合は既存の削除ガードが拒む。
+
+## #256 の平文 ZIP 統一
+
+2026-12-25 JST。利用者決定により、住人ファイルの定義のみ・記憶付きの両方を平文 ZIP に統一した。保存名は `.mederium-resident.zip`。形式の判定は manifest の `format / formatVersion / scope` で行う。
+
+- 定義のみは `format=mederium-resident, scope=definition, formatVersion=1` を維持する（既存 ZIP・既存 fixture と互換）。
+- 記憶付きは `scope=memory, formatVersion=2`（`intent=copy, snapshotVersion=1`）とし、定義と既存の記憶 payload（`traits.json`・`memory/index.json`・`memory/short.jsonl`・`memory/h1.jsonl`・`memory/long.txt`）を保存する。
+- 旧合言葉形式（age v1）は先頭ヘッダーだけで検出し、復号・変換・削除をせず `UnsupportedResidentFile` を返す。記憶 v1 の平文 ZIP と未対応の `scope / formatVersion` の組も同じ扱いとし、別スキーマへのフォールバックはしない。未知形式・破損・上限超過は `InvalidInput` とする。
+- 記憶付きは暗号化されないため、書出し前に共有範囲と非公開記憶・発話の露出を掲示し、取込の選択前とプレビューでも再掲する。元ファイルと既存の受入・receipt は変更しない。
+- 検証結果と未確認事項は [記録](../verification/issue-256/RUN_RESULTS.md) に残す。

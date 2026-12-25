@@ -1,8 +1,6 @@
 use super::{
-    format_sha256,
-    protection::{decode_memory, encode_memory},
-    traits::encode_traits,
-    Definition, MemoryEntries, Passphrase, Source,
+    archive::decode_memory_zip, format_sha256, traits::encode_traits, Definition, MemoryEntries,
+    Source,
 };
 use crate::resident_transfer::{
     CapturedRemembered, DefinitionPackage, RememberedPackage, RememberedResident,
@@ -15,11 +13,11 @@ pub struct RememberedFile {
     pub source: Source,
 }
 
-/// An export serializes a read-only capture as a copy. It creates no source-side operation.
+/// An export serializes a read-only capture as a plain copy ZIP. It creates no
+/// source-side operation and uses no passphrase.
 pub fn encode_captured_remembered(
     package_id: Uuid,
     captured: &CapturedRemembered,
-    passphrase: Passphrase,
 ) -> Result<Vec<u8>, Error> {
     let origin = &captured.origin;
     let source = Source {
@@ -39,18 +37,13 @@ pub fn encode_captured_remembered(
     let traits = encode_traits(&resident.assessment, &definition.soul)?;
     let memory =
         MemoryEntries::from_h1(traits, &resident.memory, resident.assessment.long_capacity)?;
-    encode_memory(
-        &package_id.to_string(),
-        &definition,
-        &source,
-        &memory,
-        passphrase,
-    )
+    super::archive::encode_memory_zip(&package_id.to_string(), &definition, &source, &memory)
+        .map(|bytes| bytes.to_vec())
 }
 
 /// Private wire data is validated before it can become a shared snapshot.
-pub fn decode_remembered(bytes: &[u8], passphrase: Passphrase) -> Result<RememberedFile, Error> {
-    let file = decode_memory(bytes, passphrase)?;
+pub fn decode_remembered(bytes: &[u8]) -> Result<RememberedFile, Error> {
+    let file = decode_memory_zip(bytes)?;
     let assessment = file.memory.decode_traits(&file.package.definition().soul)?;
     let memory = file.memory.decode_h1(assessment.long_capacity)?;
     let DefinitionPackage {

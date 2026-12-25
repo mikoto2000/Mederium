@@ -9,17 +9,13 @@ pub mod dialogs;
 pub mod files;
 mod h1;
 pub mod preview;
-mod protection;
 mod remembered;
 mod traits;
 
+use archive::MemoryEntries;
 pub use archive::{
     decode_definition, encode_definition, Definition, DefinitionOrigin, DefinitionPackage, Source,
 };
-use archive::{MemoryEntries, MemoryPackage};
-#[cfg(feature = "app-shell")]
-pub(crate) use protection::is_protected_resident_file;
-pub use protection::Passphrase;
 pub use remembered::{decode_remembered, encode_captured_remembered, RememberedFile};
 
 use mederium_domain::Error;
@@ -27,7 +23,48 @@ use sha2::{Digest, Sha256};
 
 const DEFINITION_LIMIT: usize = 2 * 1024 * 1024;
 const MEMORY_LIMIT: usize = 12 * 1024 * 1024;
-const ENCRYPTED_LIMIT: usize = 16 * 1024 * 1024;
+
+/// Resident files use a plain ZIP for both scopes. A legacy passphrase-protected
+/// file is identified by this binary header only; it is never decrypted, converted
+/// or removed.
+const LEGACY_PROTECTED_HEADER: &[u8] = b"age-encryption.org/v1\n-> scrypt ";
+
+pub fn is_legacy_protected_resident_file(bytes: &[u8]) -> bool {
+    bytes.starts_with(LEGACY_PROTECTED_HEADER)
+}
+
+/// Validated content of a selected resident file.
+pub enum ResidentFile {
+    Definition(DefinitionPackage),
+    Remembered(Box<RememberedFile>),
+}
+
+/// Why a selected resident file cannot be used by this version.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RejectedResidentFile {
+    /// A legacy passphrase-protected file or an unsupported resident
+    /// `(scope, formatVersion)` pair. The selected file is left unchanged.
+    Unsupported,
+    /// Corrupt, oversized, ambiguous or structurally invalid content.
+    Invalid,
+}
+
+/// Dispatch by the manifest `format / formatVersion / scope` pair. No other
+/// schema is tried as a fallback.
+pub fn decode_resident_file(bytes: &[u8]) -> Result<ResidentFile, RejectedResidentFile> {
+    if is_legacy_protected_resident_file(bytes) {
+        return Err(RejectedResidentFile::Unsupported);
+    }
+    match archive::format_pair(bytes).map_err(|_| RejectedResidentFile::Invalid)? {
+        archive::FormatPair::DefinitionV1 => decode_definition(bytes)
+            .map(ResidentFile::Definition)
+            .map_err(|_| RejectedResidentFile::Invalid),
+        archive::FormatPair::MemoryV2 => decode_remembered(bytes)
+            .map(|file| ResidentFile::Remembered(Box::new(file)))
+            .map_err(|_| RejectedResidentFile::Invalid),
+        archive::FormatPair::Unsupported => Err(RejectedResidentFile::Unsupported),
+    }
+}
 
 fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))

@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     catalog::{AgentDto, PlaceDto, WorldDto},
-    resident_portability::{decode_remembered, encode_captured_remembered, files, Passphrase},
+    resident_portability::{decode_remembered, encode_captured_remembered, files},
     resident_transfer::{DestinationGuard, PackageCopy, SourceGuard},
     resource_driver::{ResourceControl, ResourceDriver},
     resource_fake_wire_tests::{limits, response, FixedNetwork},
@@ -417,15 +417,9 @@ async fn protected_copy_lives_through_turns_both_h1_paths_restart_and_source_del
         a_capture.resident.memory.blocks[0].events[0].event_id,
         original_event
     );
-    let passphrase = || {
-        Passphrase::new(zeroize::Zeroizing::new(
-            "連結合成試験でだけ使う合言葉です".into(),
-        ))
-        .unwrap()
-    };
     let path = tempfile::tempdir().unwrap();
-    let file = path.path().join("copy.mederium-resident.age");
-    let bytes = encode_captured_remembered(Uuid::new_v4(), &a_capture, passphrase()).unwrap();
+    let file = path.path().join("copy.mederium-resident.zip");
+    let bytes = encode_captured_remembered(Uuid::new_v4(), &a_capture).unwrap();
     assert!(files::publish(Some(&file), &bytes).unwrap());
 
     // Hold a real admitted A execution between dispatch and its simulated response.
@@ -496,11 +490,8 @@ async fn protected_copy_lives_through_turns_both_h1_paths_restart_and_source_del
     )
     .await;
 
-    let wire_file = decode_remembered(
-        &files::read_selected(&file, files::FileKind::Memory).unwrap(),
-        passphrase(),
-    )
-    .unwrap();
+    let wire_file =
+        decode_remembered(&files::read_selected(&file, files::FileKind::Memory).unwrap()).unwrap();
     let b_before = balance(&receiving, &b_target.world_id).await;
     let receipt = driver
         .accept_remembered_package(

@@ -787,6 +787,8 @@ test("resident files copy only after explicit registration and keep the source c
     .click();
   const exportDialog = page.getByRole("dialog", { name: "ファイルに書き出す" });
   await exportDialog.getByRole("radio", { name: "記憶付き複製" }).check();
+  await expect(exportDialog.getByText(/暗号化されません/)).toBeVisible();
+  await expect(exportDialog.getByText(/本人の非公開記憶/)).toBeVisible();
   expect(await callNames()).not.toContain("export_resident_file");
   await exportDialog.getByRole("button", { name: "保存先を選ぶ" }).click();
   await expect(exportDialog).not.toBeVisible();
@@ -809,6 +811,9 @@ test("resident files copy only after explicit registration and keep the source c
   });
   await dialog.getByRole("button", { name: "ファイルを選ぶ" }).click();
   await expect(dialog.getByText(/元の住人はそのまま/)).toBeVisible();
+  await expect(
+    dialog.getByText(/このファイルは暗号化されていません/),
+  ).toBeVisible();
   expect(await callNames()).not.toContain("accept_resident_file");
   await dialog
     .getByRole("button", { name: "住人をファイルから取り込むを閉じる" })
