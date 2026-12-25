@@ -34,3 +34,7 @@ Mederium は、個性を持つ住人たちが暮らす小さな世界を育て�
 ## ライセンス
 
 [MIT License](LICENSE)
+
+## ワールドセット
+
+観察を停止し、「箱庭」から世界・場・住人の初期構成をワールドセットとして共有できます。取り込んだ世界には新しい予算設定が必要です。[利用手順・検証](docs/verification/issue-258/RUN_RESULTS.md) · [v1 の形式](docs/design/WORLD_PACKAGE_TRANSFER.md)

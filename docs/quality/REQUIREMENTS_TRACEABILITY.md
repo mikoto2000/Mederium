@@ -259,3 +259,7 @@ R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対�
 | AC143 | world_usage_chart の集約・異常・索引試験、隔離した長期測定 |
 | AC144 | world-usage-chart Playwright、既存の resource-ui の利用量・復旧シナリオ、通常 WebView2 |
 | AC145 | 製品構成検査、通常 IPC レジストリ、標準回帰、独立レビュー |
+
+## R48 / AC146〜148 ワールドセット（Issue #258 第1段階）
+
+[R48](../product/REQUIREMENTS.md#r48) は [AC146〜148](ACCEPTANCE_CRITERIA.md#ac146148) と [合成検証・利用手順](../verification/issue-258/RUN_RESULTS.md) で追跡する。従来の R46 と住人定義 v1 の回帰を含み、観察状態バックアップは同 Issue の別工程に保留する。
