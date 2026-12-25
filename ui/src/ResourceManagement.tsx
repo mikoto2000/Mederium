@@ -1,4 +1,5 @@
 import { ResidentFileExport, ResidentFileImport } from "./ResidentFiles.js";
+import { WorldSetExport, WorldSetImport } from "./WorldSetFiles.js";
 import { useLayoutEffect, useRef, useState } from "react";
 import type {
   MemoryTraitConsent,
@@ -168,6 +169,19 @@ export function ResourceManagement({
         }
       : null;
   const residentFiles = service.residentFiles;
+  const scopeCatalog = snapshot.catalog;
+  const worldSetScope =
+    scopeCatalog.world && scopeCatalog.place
+      ? {
+          worldId: scopeCatalog.world.id,
+          worldRevision: scopeCatalog.world.revision,
+          placeId: scopeCatalog.place.id,
+          placeRevision: scopeCatalog.place.revision,
+        }
+      : null;
+  const worldSets = service.worldSets;
+  const worldSetDisabled =
+    snapshot.busy || snapshot.lifecycle !== "Stopped" || snapshot.runIntent;
   const canTransfer = snapshot.lifecycle === "Stopped" && !snapshot.runIntent;
 
   const tokens = snapshot.settings.worldTokens;
@@ -200,6 +214,36 @@ export function ResourceManagement({
             </>
           )}
           {!world && preparation}
+          {worldSets && !guideTarget && (
+            <WorldSetImport
+              scope={worldSetScope}
+              service={worldSets}
+              busy={busy}
+              disabled={worldSetDisabled}
+              command={command}
+              openWorld={(receipt) => {
+                const next = snapshot.observationWorlds?.find(
+                  (item) => item.id === receipt.worldId,
+                );
+                const place = next?.places.find(
+                  (item) => item.id === next.selectedPlaceId,
+                );
+                if (next && place)
+                  void command(
+                    () =>
+                      service.selectObservationScope({
+                        worldId: next.id,
+                        worldRevision: next.revision,
+                        placeId: place.id,
+                        placeRevision: place.revision,
+                      }),
+                    "世界を開きました。",
+                    "箱庭に追加した世界を開けませんでした。",
+                    false,
+                  );
+              }}
+            />
+          )}
           {world && !guideTarget && snapshot.observationWorlds && (
             <ObservationCreation
               world={world}
@@ -433,6 +477,18 @@ export function ResourceManagement({
                       </button>
                     </div>
                   )}
+                  {worldSets &&
+                    !guideTarget &&
+                    world &&
+                    worldSetScope?.worldId === world.id && (
+                      <WorldSetExport
+                        scope={worldSetScope}
+                        service={worldSets}
+                        busy={busy}
+                        disabled={worldSetDisabled}
+                        command={command}
+                      />
+                    )}
                   {world && snapshot.catalog.world?.id === world.id && (
                     <ResourceWorldDeletion
                       world={world}

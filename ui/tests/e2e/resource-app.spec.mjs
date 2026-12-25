@@ -942,3 +942,75 @@ test("observation shows the native retry schedule and stops without another comm
     "前の要求の終了",
   );
 });
+
+test("world set confirms export and new-world import without changing the current scope", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const external = [];
+  await context.route("**/*", (route) => {
+    const origin = new URL(route.request().url()).origin;
+    if (origin === baseURL) return route.continue();
+    external.push(origin);
+    return route.abort();
+  });
+  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=world-sets");
+  await page.getByRole("button", { name: "箱庭", exact: true }).click();
+  const calls = () =>
+    page.evaluate(() => window.worldSetCalls.map((call) => call.command));
+  await page.getByRole("button", { name: "ワールドセットを書き出す" }).click();
+  const output = page.getByRole("dialog", { name: "ワールドセットを書き出す" });
+  await output.getByRole("button", { name: "書き出す構成を確認" }).click();
+  await expect(
+    output.getByText("（初期表示場）", { exact: false }),
+  ).toBeVisible();
+  expect(await calls()).not.toContain("export_world_set");
+  await output.getByRole("button", { name: "保存先を選ぶ" }).click();
+  await expect(output).not.toBeVisible();
+
+  const opener = page.getByRole("button", { name: "ワールドセットを取り込む" });
+  await opener.click();
+  const input = page.getByRole("dialog", { name: "ワールドセットを取り込む" });
+  await input.getByRole("button", { name: "ファイルを選ぶ" }).click();
+  await expect(input.getByText(/同じ名前の世界があります/)).toBeVisible();
+  await input
+    .getByRole("button", {
+      name: "ワールドセットを取り込むを閉じる",
+      exact: true,
+    })
+    .click();
+  await expect.poll(calls).toContain("cancel_world_set_preview");
+  expect(await calls()).not.toContain("accept_world_set");
+
+  await opener.click();
+  await input.getByRole("button", { name: "ファイルを選ぶ" }).click();
+  await input.getByLabel("新しい世界の名前").fill("別の合成世界");
+  await input.getByRole("button", { name: "新しい世界として追加する" }).click();
+  await expect(input).not.toBeVisible();
+  await expect(page.getByRole("combobox", { name: "世界を選択" })).toHaveValue(
+    "11111111-1111-4111-8111-111111111111",
+  );
+  expect(await calls()).not.toContain("select_observation_scope");
+
+  await opener.click();
+  await input.getByRole("button", { name: "ファイルを選ぶ" }).click();
+  await expect(input.getByText(/取り込み済みです/)).toBeVisible();
+  await expect(
+    input.getByRole("button", { name: "別の世界として追加する" }),
+  ).toBeVisible();
+  await input
+    .getByRole("button", {
+      name: "ワールドセットを取り込むを閉じる",
+      exact: true,
+    })
+    .click();
+  await page.getByRole("button", { name: "「別の合成世界」を開く" }).click();
+  await expect(page.getByRole("combobox", { name: "世界を選択" })).toHaveValue(
+    "new-world-1",
+  );
+  expect(
+    (await calls()).filter((command) => command === "accept_world_set"),
+  ).toHaveLength(1);
+  expect(external).toEqual([]);
+});

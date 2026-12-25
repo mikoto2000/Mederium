@@ -3,6 +3,9 @@ import { listen } from "@tauri-apps/api/event";
 import type {
   ResourceApplicationService,
   ResidentFiles,
+  WorldSetPreview,
+  WorldSetReceipt,
+  WorldSets,
   ResidentFileKind,
   ResidentFileTarget,
   ResidentFileRegistration,
@@ -216,6 +219,30 @@ export class TauriResourceAdapter implements ResourceApplicationService {
     return this.call<boolean>("export_usage", { ...query });
   }
   residentFiles?: ResidentFiles;
+
+  worldSets?: WorldSets;
+  private readonly worldSetAdapter: WorldSets = {
+    previewExport: (scope) =>
+      this.call<WorldSetPreview>("preview_world_set_export", {
+        scope,
+        operationContext: this.context(),
+      }),
+    save: (previewId) => this.call<boolean>("export_world_set", { previewId }),
+    previewImport: (scope) =>
+      this.call<WorldSetPreview | null>("preview_world_set_import", {
+        scope,
+        operationContext: this.context(),
+      }),
+    cancel: (previewId) =>
+      this.call<void>("cancel_world_set_preview", { previewId }),
+    accept: (previewId, additionalCopy, name) =>
+      this.call<WorldSetReceipt>("accept_world_set", {
+        previewId,
+        additionalCopy,
+        name,
+      }),
+  };
+
   private chartRead = Promise.resolve();
   private targets = new Map<string, TargetVersion>();
   private members = new Map<string, number>();
@@ -231,6 +258,9 @@ export class TauriResourceAdapter implements ResourceApplicationService {
     const value = await this.call<Snapshot>("snapshot");
     if (issued === this.contextVersion) {
       this.operationContext = value.operationContext ?? null;
+      this.worldSets = value.worldSetAvailable
+        ? this.worldSetAdapter
+        : undefined;
       const support = value.residentFileSupport;
       this.residentFiles =
         support === "definition" || support === "memory"
