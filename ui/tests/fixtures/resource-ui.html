@@ -1306,15 +1306,44 @@
               const picked = snapshot.observationWorlds.find(
                 (item) => item.id === args.destination.worldId,
               );
+
+              const residents = picked.id.startsWith("new-world-")
+                ? ["a", "b"].map((suffix) => ({
+                    ...agent,
+                    id: picked.id + "-resident-" + suffix,
+                    worldId: picked.id,
+                    name: "架空の住人",
+                  }))
+                : catalog.agents;
+              snapshot.memberships = residents.map((resident) => ({
+                agentId: resident.id,
+                present: false,
+                revision: 1,
+              }));
+              snapshot.editingMemberships = snapshot.memberships;
+
               snapshot.catalog = {
                 ...catalog,
                 world: { ...world, ...picked },
                 place: { ...picked.places[0], worldId: picked.id },
-                agents: [],
+                agents: residents,
               };
               snapshot.editingCatalog = snapshot.catalog;
               return;
             }
+
+            case "apply_change": {
+              const change = args.value;
+              if (change.kind !== "Member") throw "InvalidInput";
+              const member = snapshot.memberships.find(
+                (item) => item.agentId === change.value.agentId,
+              );
+              if (!member) throw "Conflict";
+              member.present = change.value.present;
+              member.revision += 1;
+              return {};
+            }
+
             default:
               throw new Error("Unexpected world-set command: " + command);
           }

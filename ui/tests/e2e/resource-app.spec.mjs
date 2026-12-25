@@ -1012,6 +1012,34 @@ test("world set confirms export and new-world import without changing the curren
   expect(
     (await calls()).filter((command) => command === "accept_world_set"),
   ).toHaveLength(1);
+
+  await page.getByRole("button", { name: "住人", exact: true }).click();
+  const first = page.locator(".resident-card").filter({
+    has: page.getByRole("heading", { name: "架空の住人（1）" }),
+  });
+  const second = page.locator(".resident-card").filter({
+    has: page.getByRole("heading", { name: "架空の住人（2）" }),
+  });
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
+  await second.getByRole("button", { name: "設定を見る" }).click();
+  const settings = page.getByRole("dialog", { name: "架空の住人（2）の設定" });
+  await expect(settings.getByLabel("住人の名前", { exact: true })).toHaveValue(
+    "架空の住人",
+  );
+  await settings.getByRole("button", { name: /を閉じる$/ }).click();
+  await second.getByRole("button", { name: "場に招く" }).click();
+  await expect(
+    second.getByRole("button", { name: "場から退出" }),
+  ).toBeVisible();
+  await expect(first.getByRole("button", { name: "場に招く" })).toBeVisible();
+  const invitations = await page.evaluate(() =>
+    window.worldSetCalls.filter((call) => call.command === "apply_change"),
+  );
+  expect(invitations.map((call) => call.args.value.value.agentId)).toEqual([
+    "new-world-1-resident-b",
+  ]);
+
   expect(external).toEqual([]);
 });
 
