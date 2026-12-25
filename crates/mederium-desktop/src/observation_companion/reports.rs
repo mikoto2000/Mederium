@@ -161,13 +161,27 @@ impl SecondaryRange {
     }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiaryMatch {
+    pub operation_id: String,
+    pub saved_ms: i64,
+    pub speaker: String,
+    pub claims: Vec<Claim>,
+    pub coverage: Vec<Position>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missing_turns: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remaining_turns: Option<i64>,
+}
+
 pub(super) async fn matching_diaries(
     tx: &mut Transaction<'_, Sqlite>,
     target: &Target,
     keyword: &str,
     from: Option<i64>,
     through: Option<i64>,
-) -> Result<Vec<Entry>, Error> {
+) -> Result<Vec<DiaryMatch>, Error> {
     let range = SecondaryRange::from_bounds(from, through);
     let entries: Vec<String> = sqlx::query_scalar(
         "WITH recent AS (
@@ -205,11 +219,17 @@ pub(super) async fn matching_diaries(
                     })
                 })
             });
-            // These diary-wide counts have no position-level provenance.
-            entry.missing_turns = 0;
-            entry.remaining_turns = 0;
         }
-        matched.push(entry);
+        // Diary-wide counts have no position-level provenance in an excerpt.
+        matched.push(DiaryMatch {
+            operation_id: entry.operation_id,
+            saved_ms: entry.saved_ms,
+            speaker: entry.speaker,
+            claims: entry.claims,
+            coverage: entry.coverage,
+            missing_turns: range.is_none().then_some(entry.missing_turns),
+            remaining_turns: range.is_none().then_some(entry.remaining_turns),
+        });
         if matched.len() == 5 {
             break;
         }

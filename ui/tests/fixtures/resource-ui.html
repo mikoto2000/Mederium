@@ -938,7 +938,22 @@
           case "search":
             return {
               events: args.target.worldId === worldId ? [companionEvent] : [],
-              diaries: [],
+              diaries:
+                companionDiary &&
+                args.search.from === 8 &&
+                args.search.through === 8 &&
+                JSON.stringify(args.target) ===
+                  JSON.stringify(companionDiary.target)
+                  ? [
+                      {
+                        operationId: companionDiary.operationId,
+                        savedMs: companionDiary.savedMs,
+                        speaker: companionDiary.speaker,
+                        claims: companionDiary.claims,
+                        coverage: companionDiary.coverage,
+                      },
+                    ]
+                  : [],
               limited: false,
               missingTurns: 0,
             };

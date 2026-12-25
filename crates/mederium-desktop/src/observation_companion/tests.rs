@@ -543,6 +543,9 @@ impl crate::transport::RawWire for Wire {
                 assert!(input["confirmedDiaries"]
                     .to_string()
                     .contains("SECONDARY_INSIDE"));
+                let excerpt = &input["confirmedDiaries"][0];
+                assert!(excerpt.get("missingTurns").is_none());
+                assert!(excerpt.get("remainingTurns").is_none());
             }
         }
         let mut source = input["publicEvents"][0]["source"].clone();
@@ -1032,6 +1035,9 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
             assert_eq!(found.diaries.len(), 1);
             assert_eq!(found.diaries[0].claims.len(), 1);
             assert!(found.diaries[0].claims[0].text.contains("SECONDARY_INSIDE"));
+            let excerpt = serde_json::to_value(&found.diaries[0]).unwrap();
+            assert!(excerpt.get("missingTurns").is_none());
+            assert!(excerpt.get("remainingTurns").is_none());
             let mut scoped_gateway = ResourceGateway::new(
                 &store,
                 &OfflineLoopback,

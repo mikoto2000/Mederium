@@ -94,7 +94,7 @@ pub struct Search {
 #[serde(rename_all = "camelCase")]
 pub struct SearchResults {
     pub events: Vec<PublicEvent>,
-    pub diaries: Vec<Entry>,
+    pub diaries: Vec<reports::DiaryMatch>,
     pub limited: bool,
     pub missing_turns: i64,
 }

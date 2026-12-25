@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Profile } from "./resourceApplication.js";
 import type {
   CompanionEntry,
+  CompanionDiaryMatch,
   CompanionSourceContext,
   CompanionHistory,
   CompanionProfile,
@@ -539,7 +540,7 @@ function CompanionConversation({
     );
     setPanel("chat");
   };
-  const entryBody = (entry: CompanionEntry) => (
+  const entryBody = (entry: CompanionDiaryMatch) => (
     <>
       {entry.question && <p className="companion-question">{entry.question}</p>}
       <h4>
@@ -549,8 +550,10 @@ function CompanionConversation({
       {entry.coverage.length > 0 && (
         <details>
           <summary>
-            報告範囲 {entry.coverage.length} ターン · 欠測 {entry.missingTurns}{" "}
-            · 残り {entry.remainingTurns}
+            報告範囲 {entry.coverage.length} ターン
+            {entry.missingTurns != null && entry.remainingTurns != null
+              ? ` · 欠測 ${entry.missingTurns} · 残り ${entry.remainingTurns}`
+              : " · 検索区間内の抜粋"}
           </summary>
           <ul>
             {entry.coverage.map((p) => (

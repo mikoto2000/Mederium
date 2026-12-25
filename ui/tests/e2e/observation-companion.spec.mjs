@@ -115,10 +115,17 @@ for (const width of [410, 1182]) {
         companion.getByText("この対象のチャットはまだありません。"),
       ).toBeVisible();
       await companion.getByLabel("公開記録の検索語").fill("二角取り");
+      await companion.getByRole("spinbutton", { name: "開始" }).fill("8");
+      await companion.getByRole("spinbutton", { name: "終了" }).fill("8");
       await companion.getByRole("button", { name: "公開記録を検索" }).click();
+      const search = companion.getByRole("region", {
+        name: "公開記録の検索結果",
+      });
+      await expect(search).toContainText("二角取り");
       await expect(
-        companion.getByRole("region", { name: "公開記録の検索結果" }),
-      ).toContainText("二角取り");
+        search.getByText("報告範囲 1 ターン · 検索区間内の抜粋"),
+      ).toBeVisible();
+      await expect(search).not.toContainText("欠測");
       expect(
         (await calls()).filter((call) => call.action === "approve"),
       ).toHaveLength(1);

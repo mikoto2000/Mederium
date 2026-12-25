@@ -50,9 +50,14 @@ export type CompanionSourceContext = {
   event: CompanionEvent;
   nearby: CompanionEvent[];
 };
+export type CompanionDiaryMatch = Pick<
+  CompanionEntry,
+  "operationId" | "savedMs" | "speaker" | "claims" | "coverage"
+> &
+  Partial<Pick<CompanionEntry, "question" | "missingTurns" | "remainingTurns">>;
 export type CompanionResults = {
   events: CompanionEvent[];
-  diaries: CompanionEntry[];
+  diaries: CompanionDiaryMatch[];
   limited: boolean;
   missingTurns: number;
 };
