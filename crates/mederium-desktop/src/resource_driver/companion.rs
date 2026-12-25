@@ -36,6 +36,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 return Err(Error::GateClosed);
             }
             self.companion_signal.activate();
+            self.companion_flight.activate();
         }
         work.review = None;
         let review = self
@@ -130,10 +131,16 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             work.active = Some(review.into());
             (draft, clock)
         };
-        let flight = CombinedPermit::new(draft.signal.clone(), session.permit.clone());
+        let flight = CombinedPermit::new(self.companion_flight.permit(), session.permit.clone());
         let (_keep_sender, receive) = watch::channel(false);
         let result = gateway
-            .execute_companion(&draft, &flight, &mut clock, receive)
+            .execute_companion(
+                &draft,
+                &flight,
+                &self.observation_order,
+                &mut clock,
+                receive,
+            )
             .await
             .map_err(|error| error.public_error());
         self.state.lock().await.clock = Some(clock);
@@ -153,7 +160,10 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         } else if work.active.as_deref() != Some(review) {
             return Ok(());
         }
-        self.companion_signal.close();
+        {
+            let _order = self.observation_order();
+            self.companion_signal.close();
+        }
         sqlx::query("INSERT OR IGNORE INTO companion_cancelled VALUES(?)")
             .bind(review)
             .execute(&self.store.resources().pool)

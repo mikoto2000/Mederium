@@ -8,13 +8,19 @@ use tokio::sync::Notify;
 enum Case {
     Control,
     Exhausted,
+    Success,
+    Overrun,
+    KnownUnsettled,
     Unknown,
     Cancelled,
+    CancelledAfterSend,
+    CancelledWithoutTerminal,
 }
 
 struct CompanionWire {
     case: Case,
     claimed: Notify,
+    started: Notify,
     calls: AtomicUsize,
 }
 
@@ -28,14 +34,22 @@ impl RawWire for CompanionWire {
         })
     }
 
+    fn response_delay(&self) -> Duration {
+        match self.case {
+            Case::CancelledAfterSend => Duration::from_millis(120),
+            Case::CancelledWithoutTerminal => Duration::from_secs(10),
+            _ => Duration::ZERO,
+        }
+    }
+
     fn respond(
         &self,
         endpoint: ModelEndpoint,
         body: &[u8],
     ) -> Result<(u16, Vec<u8>), TransportFailure> {
-        assert_eq!(self.case, Case::Unknown);
         assert_eq!(endpoint, ModelEndpoint::ChatCompletions);
         self.calls.fetch_add(1, Ordering::Relaxed);
+        self.started.notify_one();
         let body: Value = serde_json::from_slice(body).unwrap();
         let input: Value =
             serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
@@ -46,11 +60,19 @@ impl RawWire for CompanionWire {
             "claims":[{"kind":"Inferred","text":"庭を楽しんでいるようです。","sources":[]}],
             "coverage":[]
         });
-        // A complete response lacking normalized quantity must not quarantine
-        // the shared connection or charge the observation account.
-        Ok((200, serde_json::to_vec(&json!({
+        let mut response = json!({
             "choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":answer.to_string()}}]
-        })).unwrap()))
+        });
+        if self.case != Case::Unknown {
+            let total = if self.case == Case::Overrun {
+                100_001
+            } else {
+                42
+            };
+            response["usage"] =
+                json!({"prompt_tokens":total - 2,"completion_tokens":2,"total_tokens":total});
+        }
+        Ok((200, serde_json::to_vec(&response).unwrap()))
     }
 }
 
@@ -168,10 +190,15 @@ async fn run(case: Case) -> Value {
     let companion_wire = Arc::new(CompanionWire {
         case,
         claimed: Notify::new(),
+        started: Notify::new(),
         calls: AtomicUsize::new(0),
     });
     let now = || driver.reading();
-    let mut gateway = ResourceGateway::new(&store, &Loopback, &Loopback, &now, native::limits());
+    let limits = crate::transport::TransportLimits {
+        total: Duration::from_millis(1000),
+        ..native::limits()
+    };
+    let mut gateway = ResourceGateway::new(&store, &Loopback, &Loopback, &now, limits);
     gateway.test_wire = Some(companion_wire.clone());
     let status = driver.status().await;
     assert!(status.run_intent);
@@ -198,23 +225,74 @@ async fn run(case: Case) -> Value {
             .await;
         match case {
             Case::Exhausted => assert_eq!(candidate.err(), Some(Error::BudgetInsufficient)),
-            Case::Unknown => {
+            Case::Success | Case::Overrun | Case::KnownUnsettled | Case::Unknown => {
+                if case == Case::KnownUnsettled {
+                    sqlx::raw_sql("CREATE TRIGGER fixture_companion_known BEFORE UPDATE OF consumed ON companion_periods
+                                   BEGIN SELECT RAISE(ABORT,'synthetic settlement failure'); END;")
+                        .execute(&ledger.pool).await.unwrap();
+                }
                 let request = candidate.unwrap();
                 let result = driver
                     .run_companion_fixture(&request.id, signal.permit(), &gateway)
                     .await;
-                assert_eq!(result.err(), Some(Error::AccountingReviewRequired));
                 let usage = store.companion_usage(&world).await.unwrap();
+                let row = &usage[0];
+                assert_eq!(row.communication, "Response");
+                match case {
+                    Case::Success => {
+                        assert!(result.is_ok());
+                        assert_eq!(
+                            (row.known, row.accounted, row.settlement.as_str()),
+                            (Some(42), 42, "Settled")
+                        );
+                    }
+                    Case::Overrun => {
+                        assert_eq!(result.err(), Some(Error::AccountingReviewRequired));
+                        assert!(row.overrun && !row.overrun_cleared);
+                        assert_eq!(
+                            (row.known, row.accounted, row.settlement.as_str()),
+                            (Some(100_001), 100_001, "Settled")
+                        );
+                    }
+                    Case::KnownUnsettled => {
+                        assert_eq!(result.err(), Some(Error::Storage));
+                        assert_eq!(
+                            (row.known, row.accounted, row.settlement.as_str()),
+                            (Some(42), 0, "Held")
+                        );
+                        sqlx::query("DROP TRIGGER fixture_companion_known")
+                            .execute(&ledger.pool)
+                            .await
+                            .unwrap();
+                    }
+                    Case::Unknown => {
+                        assert_eq!(result.err(), Some(Error::AccountingReviewRequired));
+                        assert_eq!(
+                            (row.known, row.accounted, row.settlement.as_str()),
+                            (None, 0, "Held")
+                        );
+                    }
+                    _ => unreachable!(),
+                }
                 assert_eq!(
-                    (usage[0].communication.as_str(), usage[0].known),
-                    ("Response", None)
+                    store
+                        .companion_receipt(&request.id)
+                        .await
+                        .unwrap()
+                        .is_some(),
+                    case == Case::Success
                 );
             }
-            Case::Cancelled => {
+            Case::Cancelled | Case::CancelledAfterSend | Case::CancelledWithoutTerminal => {
                 let request = candidate.unwrap();
                 let send = driver.run_companion_fixture(&request.id, signal.permit(), &gateway);
                 let stop = async {
-                    companion_wire.claimed.notified().await;
+                    if case == Case::Cancelled {
+                        companion_wire.claimed.notified().await;
+                    } else {
+                        companion_wire.started.notified().await;
+                        assert_eq!(companion_wire.calls.load(Ordering::Relaxed), 1);
+                    }
                     assert_eq!(
                         store.companion_usage(&world).await.unwrap()[0].communication,
                         "Claimed"
@@ -225,26 +303,42 @@ async fn run(case: Case) -> Value {
                     tokio::join!(send, stop)
                 })
                 .await
-                .expect("stop at the claimed pre-wire boundary");
+                .expect("user stop during the synthetic exchange");
                 assert_eq!(result.err(), Some(Error::GateClosed));
                 let usage = store.companion_usage(&world).await.unwrap();
+                let row = &usage[0];
+                let expected = match case {
+                    Case::Cancelled => ("NotDispatched", Some(0), 0, "Settled"),
+                    Case::CancelledAfterSend => ("Response", Some(42), 42, "Settled"),
+                    Case::CancelledWithoutTerminal => ("Interrupted", None, 0, "Held"),
+                    _ => unreachable!(),
+                };
                 assert_eq!(
-                    (usage[0].communication.as_str(), usage[0].known),
-                    ("NotDispatched", Some(0))
+                    (
+                        row.communication.as_str(),
+                        row.known,
+                        row.accounted,
+                        row.settlement.as_str()
+                    ),
+                    expected
                 );
+                assert!(store
+                    .companion_receipt(&request.id)
+                    .await
+                    .unwrap()
+                    .is_none());
             }
             Case::Control => unreachable!(),
         }
     }
     assert_eq!(
         companion_wire.calls.load(Ordering::Relaxed),
-        usize::from(case == Case::Unknown)
+        usize::from(!matches!(
+            case,
+            Case::Control | Case::Exhausted | Case::Cancelled
+        ))
     );
-    assert!(ledger
-        .resource_connection_hold(connection)
-        .await
-        .unwrap()
-        .is_none());
+    let hold = ledger.resource_connection_hold(connection).await.unwrap();
     let continued = driver.status().await;
     assert_eq!(
         (
@@ -263,7 +357,27 @@ async fn run(case: Case) -> Value {
 
     wire.state.lock().unwrap().script = script();
     driver.time.0.store(180_000, Ordering::Release);
+    let requests_before = wire.state.lock().unwrap().requests;
     let second = Box::pin(driver.tick(&backend)).await.unwrap();
+    if case == Case::CancelledWithoutTerminal {
+        assert!(hold.is_some_and(|hold| hold.active));
+        assert!(
+            store
+                .companion_budget(&world)
+                .await
+                .unwrap()
+                .unwrap()
+                .guarded
+        );
+        assert!(second.is_none());
+        assert_eq!(draws.load(Ordering::Relaxed), 1);
+        assert_eq!(wire.state.lock().unwrap().requests, requests_before);
+        assert_eq!(ledger.world(&world).await.unwrap().unwrap().consumed, 60);
+        stop_server.send(()).unwrap();
+        server.await.unwrap();
+        return Value::Null;
+    }
+    assert!(hold.is_none());
     assert!(
         matches!(second,Some(ResourceTurnOutcome::Completed {ref receipt,failure:None}) if receipt.outcome=="spoken" && receipt.number==2),
         "{case:?}: {second:?}"
@@ -327,7 +441,20 @@ async fn run(case: Case) -> Value {
 #[tokio::test]
 async fn companion_account_only_failures_preserve_the_next_live_observation_turn() {
     let expected = Box::pin(run(Case::Control)).await;
-    for case in [Case::Exhausted, Case::Unknown, Case::Cancelled] {
+    for case in [
+        Case::Exhausted,
+        Case::Success,
+        Case::Overrun,
+        Case::KnownUnsettled,
+        Case::Unknown,
+        Case::Cancelled,
+        Case::CancelledAfterSend,
+    ] {
         assert_eq!(Box::pin(run(case)).await, expected, "{case:?}");
     }
+}
+
+#[tokio::test]
+async fn companion_user_stop_without_terminal_evidence_uses_the_shared_connection_gate() {
+    Box::pin(run(Case::CancelledWithoutTerminal)).await;
 }

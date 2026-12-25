@@ -43,6 +43,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         }
         self.suspended.store(true, Ordering::Release);
         self.companion_signal.close();
+        self.companion_flight.close();
         self.invalidate_operation_epoch();
         self.wake.notify_one();
         true

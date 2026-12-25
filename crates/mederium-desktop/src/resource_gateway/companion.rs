@@ -1,7 +1,42 @@
 //! Single approved companion request through the registered provider route.
 
 use super::*;
-use crate::observation_companion::{account, generation::Prepared, Entry};
+use crate::{
+    dispatch_permit::SignalPermit,
+    observation_companion::{account, generation::Prepared, Entry},
+};
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
+    task::Waker,
+};
+
+// A user stop fences the first wire poll. An already started exchange can
+// finish within its admitted deadline, so known usage can still be settled.
+struct CompanionDispatch<'a, F> {
+    admission: &'a SignalPermit,
+    flight: &'a F,
+    started: AtomicBool,
+}
+
+impl<F: DispatchPermit> DispatchPermit for CompanionDispatch<'_, F> {
+    fn is_current(&self) -> bool {
+        self.flight.is_current()
+            && (self.started.load(Ordering::Acquire) || self.admission.is_current())
+    }
+
+    fn register_waker(&self, waker: &Waker) {
+        self.admission.register_waker(waker);
+        self.flight.register_waker(waker);
+    }
+
+    fn clear_waker(&self) {
+        self.admission.clear_waker();
+        self.flight.clear_waker();
+    }
+}
 
 struct CompanionHeaders<'a> {
     ledger: &'a ResourceLedger,
@@ -32,6 +67,7 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
         &self,
         draft: &Prepared,
         flight: &F,
+        start_order: &Mutex<()>,
         clock: &mut ResourceClockSession,
         mut cancel: watch::Receiver<bool>,
     ) -> Result<Entry, ResourceGatewayFailure> {
@@ -113,14 +149,30 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
         .await?;
         tx.commit().await.map_err(|_| Error::Storage)?;
         let observer = CompanionHeaders { ledger, id };
-        let permit = StartedFlight::new(draft.signal(), flight);
+        let permit = CompanionDispatch {
+            admission: draft.signal(),
+            flight,
+            started: AtomicBool::new(false),
+        };
+        let authorize_start = || {
+            let order = start_order
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            if !permit.is_current() {
+                return Err(TransportFailure::DispatchInvalidated);
+            }
+            permit.started.store(true, Ordering::Release);
+            Ok(order)
+        };
         let result = self
             .wait_http(
-                transport.post_chat_observed(
+                transport.post_chat_with_start_check(
                     draft.payload.generation_body(),
                     &mut cancel,
                     &permit,
                     &observer,
+                    &authorize_start,
+                    async { Ok(()) },
                 ),
                 clock,
             )

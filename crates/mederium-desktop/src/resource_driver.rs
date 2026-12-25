@@ -266,6 +266,7 @@ mod companion;
 
 pub struct ResourceDriver<C, D> {
     companion_signal: Arc<PermitSignal>,
+    companion_flight: Arc<PermitSignal>,
     companion_work: Mutex<companion::CompanionWork>,
     operation_session: uuid::Uuid,
     store: Arc<Generation2Store>,
@@ -369,6 +370,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         let driver = Arc::new(Self {
             operation_session: uuid::Uuid::new_v4(),
             companion_signal: Arc::new(PermitSignal::new()),
+            companion_flight: Arc::new(PermitSignal::new()),
             companion_work: Mutex::new(companion::CompanionWork::default()),
             store,
             time,
@@ -472,6 +474,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         let _order = self.observation_order();
         self.suspended.store(suspended, Ordering::Release);
         self.companion_signal.close();
+        self.companion_flight.close();
         self.invalidate_operation_epoch();
         self.wake.notify_one();
     }
