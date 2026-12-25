@@ -410,6 +410,119 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
             .unwrap()
     });
     assert_eq!(claims, 0);
+
+    const KNOWN: i64 = 9_007_199_254_740_993;
+    let store = driver.store();
+    let (world, original, current, operation) = tauri::async_runtime::block_on(async {
+        let world = store.catalog().await.unwrap().world.unwrap().id;
+        let connection = uuid::Uuid::new_v4().to_string();
+        store
+            .save_connection(catalog::ConnectionDto {
+                id: connection.clone(),
+                name: "Synthetic usage".into(),
+                url: "http://127.0.0.1:1/v1".into(),
+                auth_mode: "none".into(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+        let old = store
+            .new_companion_period(&world, None, 10_000, uuid::Uuid::new_v4(), 1000)
+            .await
+            .unwrap()
+            .period_id;
+        let current = store
+            .new_companion_period(&world, Some(&old), 10_000, uuid::Uuid::new_v4(), 2000)
+            .await
+            .unwrap()
+            .period_id;
+        let operation = uuid::Uuid::new_v4().to_string();
+        let pool = &store.resources().pool;
+        sqlx::query("UPDATE companion_periods SET consumed=7,held=4096 WHERE id=?")
+            .bind(&old)
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO companion_executions(id,world_id,period_id,purpose,connection_id,
+             connection_name,profile_id,model,contract_revision,upper,used_ms,coverage,http_status,
+             communication,result,reported,known,usage_revision)
+             VALUES(?,?,?,'Chat',?,'Synthetic usage',?,'fixture',1,4096,1000,'[]',200,'Response','Valid',?,?,1)",
+        )
+        .bind(&operation).bind(&world).bind(&old).bind(&connection).bind(uuid::Uuid::new_v4().to_string())
+        .bind(KNOWN).bind(KNOWN).execute(pool).await.unwrap();
+        (world, old, current, operation)
+    });
+    let call = |request| invoke("observation_companion", request, local);
+    let usage = || {
+        call(serde_json::json!({"action":"usage","worldId":world}))
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap()
+    };
+    let budget = || {
+        call(serde_json::json!({"action":"budget","worldId":world}))
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap()
+    };
+
+    let before = usage();
+    assert_eq!(before[0]["known"], KNOWN.to_string());
+    assert_eq!(before[0]["settlement"], "Held");
+    assert_eq!(before[0]["periodId"], original);
+    assert_eq!(budget()["guarded"], true);
+    let correction = serde_json::json!({
+        "action":"correctUsage",
+        "review":{
+            "worldId":world,"operationId":operation,"approvalId":uuid::Uuid::new_v4().to_string(),
+            "previouslyKnown":before[0]["known"],"previousRevision":before[0]["usageRevision"],
+            "confirmedTotal":6,"providerEnded":true
+        }
+    });
+    let mut rounded = correction.clone();
+    rounded["review"]["previouslyKnown"] = serde_json::json!("9007199254740992");
+    assert_eq!(
+        call(rounded).unwrap_err(),
+        serde_json::json!("StaleBudgetSnapshot")
+    );
+    let mut stale = correction.clone();
+    stale["review"]["previousRevision"] = serde_json::json!(0);
+    assert_eq!(
+        call(stale).unwrap_err(),
+        serde_json::json!("StaleBudgetSnapshot")
+    );
+    call(correction.clone()).unwrap();
+    call(correction).unwrap();
+
+    let corrected = usage();
+    assert_eq!(corrected[0]["known"], "6");
+    assert_eq!(corrected[0]["accounted"], 6);
+    assert_eq!(corrected[0]["usageRevision"], 2);
+    assert_eq!(corrected[0]["settlement"], "Settled");
+    assert_eq!(corrected[0]["periodId"], original);
+    let active = budget();
+    assert_eq!(active["periodId"], current);
+    assert_eq!(active["consumed"], 0);
+    assert_eq!(active["guarded"], false);
+    tauri::async_runtime::block_on(async {
+        let pool = &store.resources().pool;
+        let original_balance: (i64, i64) =
+            sqlx::query_as("SELECT consumed,held FROM companion_periods WHERE id=?")
+                .bind(&original)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert_eq!(original_balance, (13, 0));
+        let corrections: Vec<(i64, i64)> = sqlx::query_as(
+            "SELECT previous_total,total FROM companion_usage_corrections WHERE execution_id=?",
+        )
+        .bind(&operation)
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        assert_eq!(corrections, [(KNOWN, 6)]);
+    });
 }
 
 #[test]

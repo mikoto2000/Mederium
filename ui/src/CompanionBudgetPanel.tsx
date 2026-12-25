@@ -173,8 +173,10 @@ export function CompanionBudgetPanel({
               </p>
               <p>
                 予約 {row.upper.toLocaleString()} · 実績{" "}
-                {row.known?.toLocaleString() ?? "未確定"} · 計上{" "}
-                {row.accounted.toLocaleString()} トークン
+                {row.known === null
+                  ? "未確定"
+                  : BigInt(row.known).toLocaleString("ja-JP")}{" "}
+                · 計上 {row.accounted.toLocaleString()} トークン
               </p>
               <p>
                 {communication[row.communication]} ·{" "}

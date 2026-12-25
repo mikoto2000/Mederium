@@ -146,3 +146,39 @@ for (const width of [410, 1182]) {
     },
   );
 }
+
+test("companion correction preserves the exact previous usage", async ({
+  page,
+}) => {
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=companion&usagePrecision=1",
+  );
+  const nav = page.getByRole("navigation", { name: "画面の切り替え" });
+  await nav.getByRole("button", { name: "利用量", exact: true }).click();
+  await page.getByRole("button", { name: "観察仲間の利用量" }).click();
+  const usage = page.getByRole("region", { name: "観察仲間の利用実績" });
+  const execution = usage.getByRole("article");
+  await expect(execution).toContainText("9,007,199,254,740,993");
+  await expect(execution).toContainText("精算保留");
+  await execution.getByText("接続先の明細で実績を訂正").click();
+  await execution
+    .getByRole("spinbutton", { name: "確認できた総使用量（トークン）" })
+    .fill("6");
+  await execution.getByRole("checkbox", { name: /接続先の明細/ }).check();
+  await execution.getByRole("button", { name: "この実績で精算する" }).click();
+  await expect(execution).toContainText("精算済み");
+  await expect(execution).toContainText("実績 6 · 計上 6");
+  const args = await page.evaluate(() =>
+    window.companionFixture.calls.filter(
+      (call) => call.action === "correctUsage",
+    ),
+  );
+  expect(args).toHaveLength(1);
+  expect(args[0].review).toMatchObject({
+    operationId: "companion-precision-fixture",
+    previouslyKnown: "9007199254740993",
+    previousRevision: 1,
+    confirmedTotal: 6,
+    providerEnded: true,
+  });
+});

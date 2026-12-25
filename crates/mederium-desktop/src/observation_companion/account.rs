@@ -1,5 +1,6 @@
 use super::*;
 use crate::resource_ledger::{ResourceConnectionIssue, ResourceLedger};
+use serde::{Deserializer, Serializer};
 use sqlx::Row;
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -24,6 +25,7 @@ pub struct UseView {
     pub connection_name: String,
     pub model: String,
     pub upper: i64,
+    #[serde(serialize_with = "serialize_known_usage")]
     pub known: Option<i64>,
     pub usage_revision: i64,
     pub accounted: i64,
@@ -33,6 +35,32 @@ pub struct UseView {
     pub overrun_cleared: bool,
     pub coverage: Vec<reports::Position>,
     pub used_ms: i64,
+}
+
+// The renderer returns the previous known quantity when approving a correction.
+fn serialize_known_usage<S: Serializer>(
+    known: &Option<i64>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    known
+        .map(|quantity| quantity.to_string())
+        .serialize(serializer)
+}
+
+fn deserialize_known_usage<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<i64>, D::Error> {
+    Option::<String>::deserialize(deserializer)?
+        .map(|value| {
+            let quantity = value.parse::<i64>().map_err(serde::de::Error::custom)?;
+            if quantity < 0 || value != quantity.to_string() {
+                return Err(serde::de::Error::custom(
+                    "expected a nonnegative decimal quantity",
+                ));
+            }
+            Ok(quantity)
+        })
+        .transpose()
 }
 
 const GUARDED: &str = "Claimed";
@@ -429,6 +457,7 @@ pub struct Correction {
     pub world_id: String,
     pub operation_id: String,
     pub approval_id: String,
+    #[serde(default, deserialize_with = "deserialize_known_usage")]
     pub previously_known: Option<i64>,
     pub previous_revision: i64,
     pub confirmed_total: i64,

@@ -104,7 +104,7 @@ export type CompanionUsage = {
   connectionName: string;
   model: string;
   upper: number;
-  known: number | null;
+  known: string | null;
   usageRevision: number;
   accounted: number;
   communication: "Claimed" | "Response" | "Interrupted" | "NotDispatched";
@@ -118,7 +118,7 @@ export type CompanionCorrection = {
   worldId: string;
   operationId: string;
   approvalId: string;
-  previouslyKnown: number | null;
+  previouslyKnown: string | null;
   previousRevision: number;
   confirmedTotal: number;
   providerEnded: boolean;

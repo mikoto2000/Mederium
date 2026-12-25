@@ -902,6 +902,29 @@
         revision: 1,
       };
       let companionReview, companionResume, companionDiary;
+      const precisionUsage = new URLSearchParams(location.search).has(
+        "usagePrecision",
+      )
+        ? {
+            operationId: "companion-precision-fixture",
+            worldId,
+            placeId: null,
+            periodId: "prior-period-fixture",
+            purpose: "Chat",
+            connectionName: "合成接続",
+            model: selectedProfile.modelId,
+            upper: 4096,
+            known: "9007199254740993",
+            usageRevision: 1,
+            accounted: 0,
+            communication: "Response",
+            settlement: "Held",
+            overrun: false,
+            overrunCleared: false,
+            coverage: [],
+            usedMs: 1798192800000,
+          }
+        : null;
       const companionCalls = [];
       if (scene === "companion") {
         catalog.profiles.push(selectedProfile);
@@ -964,10 +987,29 @@
               consumed: companionDiary ? 43 : 0,
               available: companionDiary ? 9957 : 10000,
               held: 0,
-              guarded: false,
+              guarded: precisionUsage?.settlement === "Held",
             };
           case "usage":
-            return [];
+            return args.worldId === precisionUsage?.worldId
+              ? [precisionUsage]
+              : [];
+          case "correctUsage": {
+            const review = args.review;
+            if (
+              !precisionUsage ||
+              review.operationId !== precisionUsage.operationId ||
+              review.worldId !== precisionUsage.worldId ||
+              review.previouslyKnown !== precisionUsage.known ||
+              review.previousRevision !== precisionUsage.usageRevision ||
+              !review.providerEnded
+            )
+              throw "StaleBudgetSnapshot";
+            precisionUsage.known = String(review.confirmedTotal);
+            precisionUsage.accounted = review.confirmedTotal;
+            precisionUsage.usageRevision++;
+            precisionUsage.settlement = "Settled";
+            return;
+          }
           case "review":
             companionReview = {
               args,
