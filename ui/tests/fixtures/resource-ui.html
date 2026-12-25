@@ -814,8 +814,9 @@
         placeName: "初回の窓辺",
         deleted: false,
       };
-      if (scene === "resident-files") {
-        snapshot.residentFileSupport = "memory";
+      if (scene === "resident-files" || scene === "resident-definition") {
+        snapshot.residentFileSupport =
+          scene === "resident-definition" ? "definition" : "memory";
         snapshot.lifecycle = "Stopped";
         snapshot.runIntent = false;
         snapshot.busy = false;
@@ -1319,13 +1320,13 @@
           }
         }
 
-        if (scene === "resident-files") {
+        if (scene === "resident-files" || scene === "resident-definition") {
           switch (command) {
             case "preview_resident_file":
               residentPreview += 1;
               return {
                 id: "preview-" + residentPreview,
-                kind: "copy",
+                kind: scene === "resident-definition" ? "definition" : "copy",
                 name: "取込試験の住人",
                 soul: "庭で過ごす。",
                 iconDataUrl: null,
@@ -2182,6 +2183,7 @@
             "accounting-owners",
             "usage-chart",
             "resident-files",
+            "resident-definition",
             "world-sets",
           ].includes(scene)
         ) {

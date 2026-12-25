@@ -556,6 +556,24 @@ async fn two_stores_round_trip_places_residents_profiles_and_explicit_budget() {
     .await
     .unwrap();
     assert_eq!(counters, (3, 0, 1, 0, 120000, 14000));
+    let accounting: (i64, i64) = sqlx::query_as("SELECT consumed,held FROM world_token_periods")
+        .fetch_one(&destination.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(accounting, (0, 0));
+    // The original token is recoverable after retirement, but cannot re-create the world.
+    destination
+        .delete_world(&result.world_id, 1, || Ok(()))
+        .await
+        .unwrap();
+    let prior = destination
+        .world_set_operation_receipt(operation)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(prior.deleted);
+    assert_eq!(prior.world_id, result.world_id);
+    assert_eq!(prior.world_name, None);
 }
 
 #[tokio::test]

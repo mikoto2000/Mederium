@@ -226,7 +226,14 @@ impl Generation2Store {
         }
         let package_id = &package.package.id;
         let metadata = &package.package.metadata;
-        let mut allocated = HashSet::new();
+        let mut allocated = HashSet::from([package_id.clone()]);
+        allocated.extend(metadata.places.iter().map(|place| place.place_key.clone()));
+        allocated.extend(
+            metadata
+                .residents
+                .iter()
+                .map(|resident| resident.resident_key.clone()),
+        );
         let world_id = fresh_id(&mut tx, &mut new_id, &mut allocated).await?;
         let world = catalog::normalize_world(WorldDto {
             id: world_id.clone(),

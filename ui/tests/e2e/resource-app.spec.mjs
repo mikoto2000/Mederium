@@ -1014,3 +1014,63 @@ test("world set confirms export and new-world import without changing the curren
   ).toHaveLength(1);
   expect(external).toEqual([]);
 });
+
+test("resident definition v1 still supports confirmation, cancellation, and receipt replay", async ({
+  page,
+}) => {
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=resident-definition",
+  );
+  await page.getByRole("button", { name: "住人", exact: true }).click();
+  const exportButton = page
+    .getByRole("button", { name: "ファイルに書き出す" })
+    .first();
+  await exportButton.click();
+  const output = page.getByRole("dialog", { name: "ファイルに書き出す" });
+  await expect(output.getByRole("radio")).toHaveCount(1);
+  await output.getByRole("button", { name: "保存先を選ぶ" }).click();
+  await expect(output).not.toBeVisible();
+  const opener = page.getByRole("button", {
+    name: "住人をファイルから取り込む",
+  });
+  const input = page.getByRole("dialog", {
+    name: "住人をファイルから取り込む",
+  });
+  await opener.click();
+  await input.getByRole("button", { name: "ファイルを選ぶ" }).click();
+  await expect(input.getByLabel("SOUL")).toHaveValue("庭で過ごす。");
+  await input
+    .getByRole("button", { name: "住人をファイルから取り込むを閉じる" })
+    .click();
+  const calls = () => page.evaluate(() => window.residentFileCalls);
+  await expect
+    .poll(
+      async () =>
+        (await calls()).filter(
+          (call) => call.command === "cancel_resident_file_preview",
+        ).length,
+    )
+    .toBe(1);
+  expect(
+    (await calls()).find((call) => call.command === "export_resident_file").args
+      .kind,
+  ).toBe("definition");
+  expect(
+    (await calls()).filter((call) => call.command === "accept_resident_file"),
+  ).toHaveLength(0);
+  await opener.click();
+  await input.getByRole("button", { name: "ファイルを選ぶ" }).click();
+  await input.getByRole("button", { name: "未参加で登録する" }).click();
+  await expect(input).not.toBeVisible();
+  await opener.click();
+  await input.getByRole("button", { name: "ファイルを選ぶ" }).click();
+  await input.getByRole("button", { name: "初回の登録結果を確認する" }).click();
+  await expect(input.getByText(/初回の住人 ID/)).toBeVisible();
+  const accepted = (await calls()).filter(
+    (call) => call.command === "accept_resident_file",
+  );
+  expect(accepted.map((call) => call.args.additionalCopy)).toEqual([
+    false,
+    false,
+  ]);
+});
