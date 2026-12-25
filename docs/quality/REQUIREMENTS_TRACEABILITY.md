@@ -264,13 +264,13 @@ R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対�
 
 [R48](../product/REQUIREMENTS.md#r48) は [AC146〜148](ACCEPTANCE_CRITERIA.md#ac146148) と [合成検証・利用手順](../verification/issue-258/RUN_RESULTS.md) で追跡する。従来の R46 と住人定義 v1 の回帰を含み、観察状態バックアップは同 Issue の別工程に保留する。
 
-## 観察仲間 V1（R48 / AC146〜154 / IMP-097）
+## 観察仲間 V1（R49 / AC149〜157 / IMP-097）
 
 | 受入条件 | 主な検証層 |
 | --- | --- |
-| AC146〜147 | Fake IPC の通常画面、永続設定、アクセシビリティ、表示副作用 |
-| AC148〜150 | Rust の対象検証と確定規則、隔離 SQLite、Fake IPC の出典・保存・再表示 |
-| AC151〜152 | 公開投影の許可リスト、越境拒否、独立予算の障害注入と対照観察、世界削除と初期構成 |
-| AC153〜154 | Native 登録、共有接続と既存送信枠、用途別承認、Fake 送信と世界・期間・用途別精算、長期合成、性能と品質の記録 |
+| AC149〜150 | Fake IPC の通常画面、永続設定、アクセシビリティ、表示副作用 |
+| AC151〜153 | Rust の対象検証と確定規則、隔離 SQLite、Fake IPC の出典・保存・再表示 |
+| AC154〜155 | 公開投影の許可リスト、越境拒否、独立予算の障害注入と対照観察、世界削除と初期構成 |
+| AC156〜157 | Native 登録、共有接続と既存送信枠、用途別承認、Fake 送信と世界・期間・用途別精算、長期合成、性能と品質の記録 |
 
-既存の R14、R41、R44、R46、R47 の関連回帰を含める。専用ブランチの通常入口で合成検証を実施。条件別の範囲と残作業は実装検証記録を参照する。[R48](../product/REQUIREMENTS.md#r48) · [AC146〜154](ACCEPTANCE_CRITERIA.md#ac146-154) · [設計](../design/OBSERVATION_COMPANION.md) · [検証計画と記録](../verification/issue-227/RUN_RESULTS.md)
+既存の R14、R41、R44、R46、R47 の関連回帰を含める。専用ブランチの通常入口で合成検証を実施。条件別の範囲と残作業は実装検証記録を参照する。[R49](../product/REQUIREMENTS.md#r49) · [AC149〜157](ACCEPTANCE_CRITERIA.md#ac149-157) · [設計](../design/OBSERVATION_COMPANION.md) · [検証計画と記録](../verification/issue-227/RUN_RESULTS.md)
