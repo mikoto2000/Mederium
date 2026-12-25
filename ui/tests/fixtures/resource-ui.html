@@ -852,7 +852,167 @@
           set: updateChartScope,
         };
       }
+      const companionPlaceId = catalog.place?.id ?? "companion-place-fixture";
+      const companionWorlds = [
+        {
+          id: worldId,
+          name: "窓辺の箱庭",
+          unread: 1,
+          publicTurns: 1,
+          places: [
+            {
+              id: companionPlaceId,
+              name: "同名の庭",
+              unread: 1,
+              publicTurns: 1,
+            },
+          ],
+        },
+        {
+          id: "44444444-4444-4444-8444-444444444444",
+          name: "遠い箱庭",
+          unread: 1,
+          publicTurns: 1,
+          places: [
+            {
+              id: "55555555-5555-4555-8555-555555555554",
+              name: "同名の庭",
+              unread: 1,
+              publicTurns: 1,
+            },
+          ],
+        },
+      ];
+      const companionSource = {
+        worldId,
+        placeId: companionPlaceId,
+        position: 8,
+        eventId: "published-fixture",
+      };
+      const companionEvent = {
+        source: companionSource,
+        kind: "ActivityChanged",
+        speaker: null,
+        text: "二角取りの遊びを再開した。",
+      };
+      let companionProfile = {
+        name: "監視文鳥",
+        soul: "窓辺の出来事を短く伝える。",
+        memoryBytes: 8192,
+        revision: 1,
+      };
+      let companionReview, companionResume, companionDiary;
+      const companionCalls = [];
+      if (scene === "companion") {
+        catalog.profiles.push(selectedProfile);
+        window.companionFixture = {
+          calls: companionCalls,
+          release: () => companionResume?.(),
+          ready: () => !!companionResume,
+        };
+      }
+      async function callCompanion(args) {
+        companionCalls.push(args);
+        switch (args.action) {
+          case "tree":
+            return structuredClone(companionWorlds);
+          case "profile":
+            return structuredClone(companionProfile);
+          case "saveProfile":
+            companionProfile = {
+              ...args.profile,
+              revision: companionProfile.revision + 1,
+            };
+            return companionProfile;
+          case "history":
+            return companionDiary &&
+              args.diary &&
+              JSON.stringify(args.target) ===
+                JSON.stringify(companionDiary.target)
+              ? [{ cursor: "1", entry: companionDiary }]
+              : [];
+          case "source":
+            return args.target.worldId === worldId
+              ? { event: companionEvent, nearby: [] }
+              : null;
+          case "search":
+            return {
+              events: args.target.worldId === worldId ? [companionEvent] : [],
+              diaries: [],
+              limited: false,
+              missingTurns: 0,
+            };
+          case "budget":
+            return {
+              periodId: "period-fixture",
+              capacity: 10000,
+              consumed: companionDiary ? 43 : 0,
+              held: 0,
+              guarded: false,
+            };
+          case "usage":
+            return [];
+          case "review":
+            companionReview = {
+              args,
+              response: {
+                id: "approved-fixture",
+                target: args.target,
+                purpose: args.request.mode === "diary" ? "Diary" : "Chat",
+                connectionName: "合成接続",
+                destination: "http://127.0.0.1:1/v1",
+                model: selectedProfile.modelId,
+                maximumTokens: 4096,
+                outputLimit: 512,
+                inputKinds: ["SOUL", "公開観察ログ"],
+                events: [companionSource],
+                missingTurns: 0,
+                remainingTurns: 0,
+                searchLimited: false,
+                searchKeyword: null,
+                searchMatches: 0,
+                expiresMs: Date.now() + 120000,
+              },
+            };
+            return companionReview.response;
+          case "approve": {
+            if (args.reviewId !== companionReview?.response.id)
+              throw "GateClosed";
+            const frozen = companionReview.args;
+            await new Promise((resolve) => {
+              companionResume = resolve;
+            });
+            companionResume = null;
+            companionDiary = {
+              operationId: "approved-fixture",
+              target: frozen.target,
+              savedMs: 1798192800000,
+              speaker: companionProfile.name,
+              question: null,
+              claims: [
+                {
+                  kind: "Observed",
+                  text: companionEvent.text,
+                  sources: [companionSource],
+                },
+              ],
+              coverage: [{ placeId: companionPlaceId, position: 8 }],
+              missingTurns: 0,
+              remainingTurns: 0,
+            };
+            companionWorlds[0].unread = 0;
+            companionWorlds[0].places[0].unread = 0;
+            return companionDiary;
+          }
+          case "cancel":
+            return;
+          default:
+            throw new Error("Unexpected companion fixture action");
+        }
+      }
       const nativeCall = async (command, args) => {
+        if (command === "observation_companion" && scene === "companion")
+          return callCompanion(args);
         if (command === "snapshot") {
           if (scene === "observation-paging") observationSnapshotReads++;
           if (scene === "onboarding-discovery" && discovery.holdRead) {
@@ -2128,8 +2288,8 @@
             ),
           ]
             .map((tab) => tab.textContent.trim())
-            .join("|") === "観察|箱庭|住人|利用量|設定",
-          "the five destinations are reachable in the agreed order",
+            .join("|") === "観察|箱庭|住人|観察仲間|利用量|設定",
+          "the six destinations are reachable in the agreed order",
         );
         if (scene === "multi-scope") {
           const control = (label) =>

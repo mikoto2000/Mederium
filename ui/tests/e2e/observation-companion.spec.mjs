@@ -1,0 +1,138 @@
+import { expect, test } from "@playwright/test";
+
+for (const width of [410, 1182]) {
+  test(
+    "companion keeps a confirmed diary in the original target at " +
+      width +
+      "px",
+    async ({ page, context, baseURL }) => {
+      const externalRequests = [];
+      await context.route("**/*", (route) => {
+        if (new URL(route.request().url()).origin === baseURL)
+          return route.continue();
+        externalRequests.push(route.request().url());
+        return route.abort();
+      });
+      await page.setViewportSize({ width, height: 835 });
+      await page.goto("/ui/tests/fixtures/resource-ui.html?scene=companion");
+      const calls = () => page.evaluate(() => window.companionFixture.calls);
+      const nav = page.getByRole("navigation", { name: "画面の切り替え" });
+      await nav.getByRole("button", { name: "観察仲間" }).press("Enter");
+      const companion = page.getByRole("region", {
+        name: "観察仲間",
+        exact: true,
+      });
+      const tree = companion.getByRole("navigation", {
+        name: "観察仲間の世界と場",
+      });
+      await expect(
+        companion.getByRole("heading", { name: "監視文鳥" }),
+      ).toBeVisible();
+      await expect(
+        tree.getByRole("button", { name: "窓辺の箱庭、未確認 1 ターン" }),
+      ).toBeVisible();
+      await expect(
+        tree.getByRole("button", { name: "同名の庭、未確認 1 ターン" }),
+      ).toHaveCount(2);
+      await tree
+        .getByRole("button", { name: "同名の庭、未確認 1 ターン" })
+        .first()
+        .press("Enter");
+      await expect(companion.getByLabel("観察仲間の現在の対象")).toHaveText(
+        "窓辺の箱庭 / 同名の庭",
+      );
+      await companion
+        .getByRole("button", { name: "観察日誌", exact: true })
+        .click();
+      await expect(
+        companion.getByText("保存された日誌はありません。"),
+      ).toBeVisible();
+      expect(
+        (await calls()).some((call) =>
+          ["review", "approve"].includes(call.action),
+        ),
+      ).toBe(false);
+
+      await companion.getByRole("button", { name: "観察仲間の設定" }).click();
+      await companion.getByRole("textbox", { name: "名前" }).fill("見張り猫");
+      await companion
+        .getByRole("spinbutton", { name: "MEMORY 容量（バイト）" })
+        .fill("0");
+      await companion.getByRole("button", { name: "設定を保存" }).click();
+      await expect(
+        companion.getByRole("heading", { name: "見張り猫" }),
+      ).toBeVisible();
+      await companion
+        .getByLabel("観察仲間が使う登録済みモデル")
+        .selectOption({ index: 1 });
+      await companion
+        .getByRole("button", { name: "経過を報告してもらう" })
+        .click();
+      const review = companion.getByRole("region", {
+        name: "観察仲間の送信確認",
+      });
+      await expect(
+        review.getByText("窓辺の箱庭 / 同名の庭 · 観察日誌"),
+      ).toBeVisible();
+      expect(
+        (await calls()).filter((call) => call.action === "approve"),
+      ).toHaveLength(0);
+      await review.getByRole("button", { name: "承認して送信" }).click();
+      await expect
+        .poll(() => page.evaluate(() => window.companionFixture.ready()))
+        .toBe(true);
+      await tree
+        .getByRole("button", { name: "遠い箱庭、未確認 1 ターン" })
+        .click();
+      await expect(companion.getByLabel("観察仲間の現在の対象")).toHaveText(
+        "遠い箱庭 / 世界全体",
+      );
+      await page.evaluate(() => window.companionFixture.release());
+      await expect(review).toHaveCount(0);
+      await expect(
+        companion.getByText("保存された日誌はありません。"),
+      ).toBeVisible();
+
+      await tree
+        .getByRole("button", { name: "同名の庭、未確認 0 ターン" })
+        .click();
+      await expect(
+        companion.getByText("二角取りの遊びを再開した。"),
+      ).toBeVisible();
+      await companion
+        .getByRole("button", { name: "出典 · 同名の庭 ターン 8" })
+        .click();
+      await expect(
+        companion.getByRole("region", { name: "元の公開記録" }),
+      ).toContainText("二角取りの遊びを再開した。");
+      await companion
+        .getByRole("button", { name: "この出来事について話す" })
+        .click();
+      await expect(companion.getByLabel("観察仲間に話す")).toHaveValue(
+        /元の公開記録/,
+      );
+      await expect(
+        companion.getByText("この対象のチャットはまだありません。"),
+      ).toBeVisible();
+      await companion.getByLabel("公開記録の検索語").fill("二角取り");
+      await companion.getByRole("button", { name: "公開記録を検索" }).click();
+      await expect(
+        companion.getByRole("region", { name: "公開記録の検索結果" }),
+      ).toContainText("二角取り");
+      expect(
+        (await calls()).filter((call) => call.action === "approve"),
+      ).toHaveLength(1);
+      expect(externalRequests).toEqual([]);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width + 2);
+
+      await nav.getByRole("button", { name: "利用量", exact: true }).click();
+      await page.getByRole("button", { name: "観察仲間の利用量" }).click();
+      await expect(
+        companion.getByRole("heading", { name: "観察仲間の利用実績" }),
+      ).toBeVisible();
+      await expect(companion.getByText("43 トークン")).toBeVisible();
+    },
+  );
+}
