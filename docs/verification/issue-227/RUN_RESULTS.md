@@ -147,3 +147,24 @@ AC149、AC150 はプロフィールと対象選択・未確認表示を通常の
 | 構成と資料 | 通常版の CSP と IPC 設定、文書、Rust 整形、台帳検査器12件が成功。 `rereview-product.log`、`rereview-docs.log`、`rereview-format.log`、`rereview-backlog.log`。 |
 
 実差分・テストログ・Git 識別情報は専用 worktree の `.workflow-state/issue-227/` に保存した。`rereview-integrated.patch` は今回の main 基点との差、`rereview-fixes-only.patch` は取り込み後の前回候補からの修正差分、`rereview-since-prior.patch` は再レビュー対象との直接差分。コードと IPC の再検証時点は `415edb1fe083378ee8373341cd0d90791a2b6294`、tree `1b2a616541a2dc8af0b43bd930b7a3d9893a375f`。合成 Fake と隔離 SQLite を使用し、実データ、実 LLM、有料 API、本番 DB の利用は0件。依存関係とライセンスに変更なし。#258 第2段階は別設計で扱う。独立レビュー、実機の操作・性能、別承認の実 LLM 品質確認が残る。
+
+## 専用精算の加算超過と起動復旧
+
+2026-12-25 JST。独立再レビュー対象は `def62ead2e3bfefddf3861dcfa586de4102f8725`、tree `b43b1c22e088b1149bab869293be1e5573aa795b`。前回の3件と #258 の統合経路は確認済み。残る P1 は、確定済みの観察仲間使用量を専用期間の累積に加算できない場合に、再起動でストアを開けないことだった。main 基点は `ba007eb7fd2821957815981d4e8f054f26e8114f`、tree `853b04bf5bc8dc8f2da5340083ee365b1b4655de`。
+
+| 条件 | 修正と合成結果 |
+| --- | --- |
+| AC155 | 同じ隔離ファイル SQLite に、元期間の累積 `i64::MAX - 10`、確定使用量42、予約4,096を保存して再起動した。修正前は `Generation2Store::open` が `Overflow` を返した。修正後は起動し、共有接続の隔離や再送を発生させず、観察を明示的に再開すると箱庭の第2ターンを受理して公開した。 |
+| AC156 | 加算で表現範囲を超えた精算は書き込み前に失敗するので、その実行を保留したまま起動時の復旧を続ける。起動後も使用量42・予約4,096・計上0と専用口座の送信ガードを保持し、別期間の精算可能な実行9トークンは復旧した。明細訂正で実績6を元期間へ計上して予約を解放した。同じ承認を再送しても訂正記録は1件、計上は6のままで、新期間の実績9は維持された。 |
+
+[再起動・通常ターン・明細訂正の試験原本](../../../crates/mederium-desktop/src/resource_driver/tests/registration_contracts/compatible_http/companion_observation.rs) · [起動復旧と既存精算処理](../../../crates/mederium-desktop/src/observation_companion/account.rs)
+
+| 実行 | 結果とログ |
+| --- | --- |
+| TDD Red | `companion_settlement_overflow_preserves_restart_observation_and_explicit_correction` が隔離ストアの再オープン時に `Overflow` で失敗した。 `startup-overflow-red.log`。 |
+| Native 関連 | `cargo test -p mederium-desktop --lib --locked --offline -j 2 companion -- --test-threads=1 --nocapture` の11件が成功。 `startup-overflow-native.log`。 |
+| #258 の定義専用ワールドセット | 同じ Native 試験バイナリの `world_set::` で9件成功、子プロセスの直接実行1件が既定の除外。v67 からの移行と、観察仲間の状態・専用予算・承認が取込先へ引き継がれないことを再検証した。 `startup-overflow-world-set.log`。 |
+| Windows 通常 IPC・起動 | `app-shell,custom-protocol,tauri/test` の通常登録2件と起動 IPC 7件が成功。通常登録の MockRuntime で既定アイコン警告あり。 `startup-overflow-ipc.log`、`startup-overflow-startup-ipc.log`。 |
+| 構成と資料 | Rust 整形、製品構成、文書、台帳の12件が成功。 `startup-overflow-format.log`、`startup-overflow-product.log`、`startup-overflow-docs.log`、`startup-overflow-backlog.log`。 |
+
+専用 worktree の `.workflow-state/issue-227/` に実差分 `startup-overflow-review.patch`、Git 識別情報 `startup-overflow-git.json`、実行ログを保存した。再検証したコードは `0194ec102d17703a04c09b0a1aa5100f5a4fbacd`、tree `b093eaa350b4dc5511d3eeffa5e2fb94b10dd316`。ビルド前に競合する Rust ビルドプロセスが見つからず、C ドライブの空きは189 GBだった。Rust のビルド並列度は2。他プロセスは停止していない。実データ、実 LLM、有料 API、本番 DB の利用は0件。前回候補での Rust 全体751件と UI／Playwright の結果は前節に記載した。今回の独立再レビューが残る。
