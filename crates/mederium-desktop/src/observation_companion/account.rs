@@ -413,7 +413,13 @@ pub(crate) async fn recover(ledger: &ResourceLedger) -> Result<(), Error> {
     .await
     .map_err(storage)?;
     for id in known {
-        settle_in(&mut tx, &id).await?;
+        match settle_in(&mut tx, &id).await {
+            Ok(_) => {}
+            // The checked addition fails before settlement writes. The saved
+            // quantity and hold stay available for an explicit correction.
+            Err(Error::Overflow) => continue,
+            Err(error) => return Err(error),
+        }
     }
     tx.commit().await.map_err(storage)
 }
