@@ -121,6 +121,12 @@ async fn unmaterialized_terminal_issue_in(
     tx: &mut Transaction<'_, Sqlite>,
     connection: &str,
 ) -> Result<bool, Error> {
+    let unfinished_companion: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM companion_executions WHERE connection_id=? AND communication='Claimed')",
+    ).bind(connection).fetch_one(&mut **tx).await.map_err(storage)?;
+    if unfinished_companion {
+        return Ok(true);
+    }
     sqlx::query_scalar(generation_issues!("SELECT EXISTS(SELECT 1 FROM pending p WHERE p.connection_id=? AND p.terminal AND p.reason IS NOT NULL AND NOT EXISTS(SELECT 1 FROM resource_connection_issues i WHERE i.source_id=p.id AND i.reason=p.reason AND i.evidence_revision=0)) OR EXISTS(SELECT 1 FROM resource_metadata_counts m JOIN resource_metadata_completions f ON f.count_id=m.id WHERE json_extract(m.identity,'$.connectionId')=? AND f.status='Failed' AND NOT EXISTS(SELECT 1 FROM resource_connection_issues i WHERE i.source_id=m.id))"))
         .bind(connection).bind(connection).fetch_one(&mut **tx).await.map_err(storage)
 }
@@ -174,6 +180,20 @@ async fn pending_issues_in(
 impl ResourceLedger {
     /// Called only after old work is stopped/joined. Missing terminal facts are
     /// quarantined conservatively, without releasing any quantity/account hold.
+    pub(crate) async fn quarantine_companion_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        id: &str,
+        issue: ResourceConnectionIssue,
+    ) -> Result<(), Error> {
+        let connection: String =
+            sqlx::query_scalar("SELECT connection_id FROM companion_executions WHERE id=?")
+                .bind(id)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(storage)?;
+        quarantine_in(tx, id, "Generation", &connection, issue).await
+    }
+
     pub(crate) async fn recover_connection_issues(&self) -> Result<(), Error> {
         let mut tx = self
             .pool

@@ -51,6 +51,7 @@ pub mod model_catalog;
 pub mod network_observation;
 #[cfg(windows)]
 pub mod network_watch;
+pub mod observation_companion;
 #[cfg(windows)]
 pub mod power;
 pub mod process_lock;

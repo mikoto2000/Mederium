@@ -1,0 +1,207 @@
+use super::*;
+use crate::{
+    dispatch_permit::CombinedPermit,
+    network_observation::{NativeNetworkSource, OsAddressResolver},
+    observation_companion::{generation::Prepared, Entry, Request, Review, Target},
+    resource_gateway::ResourceGateway,
+};
+
+#[derive(Default)]
+pub(super) struct CompanionWork {
+    review: Option<Prepared>,
+    active: Option<String>,
+}
+
+impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
+    pub async fn review_companion(
+        &self,
+        target: Target,
+        request: Request,
+        profile: &str,
+        enabled: bool,
+    ) -> Result<Review, Error> {
+        let mut work = self.companion_work.lock().await;
+        if !enabled
+            || self.suspended.load(Ordering::Acquire)
+            || self.closing.load(Ordering::Acquire)
+        {
+            return Err(Error::SendingDisabled);
+        }
+        if work.active.is_some() {
+            return Err(Error::Conflict);
+        }
+        {
+            let _order = self.observation_order();
+            if self.suspended.load(Ordering::Acquire) || self.closing.load(Ordering::Acquire) {
+                return Err(Error::GateClosed);
+            }
+            self.companion_signal.activate();
+        }
+        work.review = None;
+        let review = self
+            .store
+            .prepare_companion(
+                target,
+                request,
+                profile,
+                uuid::Uuid::new_v4(),
+                self.reading()?.utc_ms,
+                self.companion_signal.permit(),
+            )
+            .await?;
+        let view = review.review.clone();
+        work.review = Some(review);
+        Ok(view)
+    }
+
+    pub async fn run_companion(&self, review: &str, enabled: bool) -> Result<Entry, Error> {
+        if !enabled
+            || self.suspended.load(Ordering::Acquire)
+            || self.closing.load(Ordering::Acquire)
+        {
+            return Err(Error::SendingDisabled);
+        }
+        if let Some(result) = self.store.companion_receipt(review).await? {
+            return Ok(result);
+        }
+        let _lease = self.lease()?;
+        if self
+            .companion_work
+            .lock()
+            .await
+            .review
+            .as_ref()
+            .is_none_or(|draft| draft.review.id != review)
+        {
+            return Err(Error::GateClosed);
+        }
+        let session = ResourceNetworkSession::native()?;
+        let now = || self.reading();
+        let gateway = ResourceGateway::new_product(
+            &self.store,
+            &OsAddressResolver,
+            &NativeNetworkSource,
+            &now,
+            native::limits(),
+        );
+        self.run_companion_leased(review, session, &gateway).await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn run_companion_fixture<R, N, Now>(
+        &self,
+        review: &str,
+        network: SignalPermit,
+        gateway: &ResourceGateway<'_, R, N, Now>,
+    ) -> Result<Entry, Error>
+    where
+        R: crate::network_observation::AddressResolver,
+        N: crate::network_observation::NetworkSource,
+        Now: Fn() -> Result<ClockReading, Error>,
+    {
+        let _lease = self.lease()?;
+        self.run_companion_leased(review, ResourceNetworkSession::fixture(network), gateway)
+            .await
+    }
+
+    async fn run_companion_leased<R, N, Now>(
+        &self,
+        review: &str,
+        session: ResourceNetworkSession,
+        gateway: &ResourceGateway<'_, R, N, Now>,
+    ) -> Result<Entry, Error>
+    where
+        R: crate::network_observation::AddressResolver,
+        N: crate::network_observation::NetworkSource,
+        Now: Fn() -> Result<ClockReading, Error>,
+    {
+        let (draft, mut clock) = {
+            let mut work = self.companion_work.lock().await;
+            if work
+                .review
+                .as_ref()
+                .is_none_or(|draft| draft.review.id != review)
+            {
+                return Err(Error::GateClosed);
+            }
+            let mut state = self.state.lock().await;
+            let clock = state.clock.take().ok_or(Error::Conflict)?;
+            let draft = work.review.take().ok_or(Error::GateClosed)?;
+            work.active = Some(review.into());
+            (draft, clock)
+        };
+        let flight = CombinedPermit::new(draft.signal.clone(), session.permit.clone());
+        let (_keep_sender, receive) = watch::channel(false);
+        let result = gateway
+            .execute_companion(&draft, &flight, &mut clock, receive)
+            .await
+            .map_err(|error| error.public_error());
+        self.state.lock().await.clock = Some(clock);
+        self.companion_work.lock().await.active = None;
+        self.wake.notify_one();
+        result
+    }
+
+    pub async fn cancel_companion(&self, review: &str) -> Result<(), Error> {
+        let mut work = self.companion_work.lock().await;
+        if work
+            .review
+            .as_ref()
+            .is_some_and(|draft| draft.review.id == review)
+        {
+            work.review = None;
+        } else if work.active.as_deref() != Some(review) {
+            return Ok(());
+        }
+        self.companion_signal.close();
+        sqlx::query("INSERT OR IGNORE INTO companion_cancelled VALUES(?)")
+            .bind(review)
+            .execute(&self.store.resources().pool)
+            .await
+            .map_err(storage)?;
+        Ok(())
+    }
+
+    pub async fn set_companion_period(
+        &self,
+        world: &str,
+        expected: Option<&str>,
+        tokens: i64,
+    ) -> Result<crate::observation_companion::BudgetView, Error> {
+        self.store
+            .new_companion_period(
+                world,
+                expected,
+                tokens,
+                uuid::Uuid::new_v4(),
+                self.reading()?.utc_ms,
+            )
+            .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::{SystemClock, SystemRandom};
+
+    #[tokio::test]
+    async fn companion_rejects_the_busy_shared_lease_before_opening_a_network_session() {
+        let store = Arc::new(Generation2Store::memory().await.unwrap());
+        let driver = ResourceDriver::new(store.clone(), SystemClock::default(), SystemRandom)
+            .await
+            .unwrap();
+        let _world_lease = driver.lease().unwrap();
+        let result = driver
+            .run_companion(&uuid::Uuid::new_v4().to_string(), true)
+            .await;
+        assert_eq!(result.err(), Some(Error::Conflict));
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM companion_executions")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            0,
+        );
+    }
+}

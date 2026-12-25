@@ -131,6 +131,7 @@ pub(crate) const SCHEMAS: [&str; 67] = [
     include_str!("../schema/resources_0065.sql"),
     include_str!("../schema/resources_0066.sql"),
     include_str!("../schema/resources_0067.sql"),
+    include_str!("../schema/resources_0068.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error
@@ -779,6 +780,16 @@ impl ResourceLedger {
             encoded: snapshot.encode()?,
         })
     }
+    pub(crate) async fn check_companion_clock_in(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        session: &ResourceClockSession,
+        now: i64,
+    ) -> Result<(), Error> {
+        session.check_owner(self)?;
+        clock::check_clock_in(tx, session, now).await
+    }
+
     pub(crate) async fn recovery_clock_epoch_in(
         tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     ) -> Result<i64, Error> {

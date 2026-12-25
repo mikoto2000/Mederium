@@ -204,6 +204,26 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         );
     }
     assert!(invoke("snapshot", serde_json::json!({}), "https://remote.invalid").is_err());
+    let companion = serde_json::json!({"action":"profile"});
+    let profile = invoke("observation_companion", companion.clone(), local)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(profile["name"], "監視文鳥");
+    assert!(invoke("observation_companion", companion, "https://remote.invalid").is_err());
+    for input in [
+        serde_json::json!({"action":"tree","sql":"SELECT * FROM agent_experiences"}),
+        serde_json::json!({"action":"approve","reviewId":"11111111-1111-4111-8111-111111111111","connectionId":"forged"}),
+    ] {
+        assert_eq!(
+            invoke("observation_companion", input, local).unwrap_err(),
+            serde_json::json!("InvalidInput")
+        );
+    }
+    assert_eq!(
+        invoke("observation_companion", serde_json::json!({"action":"approve","reviewId":"11111111-1111-4111-8111-111111111111"}), local).unwrap_err(),
+        serde_json::json!("GateClosed")
+    );
     let history = serde_json::json!({
         "worldId": "11111111-1111-4111-8111-111111111111",
         "placeId": "22222222-2222-4222-8222-222222222222",

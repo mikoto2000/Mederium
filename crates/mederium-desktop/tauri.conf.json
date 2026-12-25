@@ -37,6 +37,7 @@
             "core:event:allow-unlisten",
             "allow-snapshot",
             "allow-observation-history",
+            "allow-observation-companion",
             "allow-local-evaluation-status",
             "allow-start-local-evaluation",
             "allow-stop-local-evaluation",

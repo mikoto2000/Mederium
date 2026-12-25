@@ -66,6 +66,7 @@ fn main() {
             &[
                 "snapshot",
                 "observation_history",
+                "observation_companion",
                 "local_evaluation_status",
                 "start_local_evaluation",
                 "stop_local_evaluation",

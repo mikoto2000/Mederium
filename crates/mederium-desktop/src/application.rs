@@ -42,6 +42,7 @@ pub(crate) use observation_window::ObservationOpen;
     not(feature = "diagnostic-dev")
 ))]
 pub(crate) use stop_notification::native_sink;
+mod companion;
 mod resident_files;
 mod world_set_files;
 type NativeDriver = ResourceDriver<SystemClock, SystemRandom>;
@@ -1610,6 +1611,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
     builder.invoke_handler(tauri::generate_handler![
         snapshot,
         observation_history,
+        companion::observation_companion,
         local_evaluation_status,
         start_local_evaluation,
         stop_local_evaluation,
