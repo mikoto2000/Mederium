@@ -273,4 +273,4 @@ R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対�
 | AC151〜152 | 公開投影の許可リスト、越境拒否、独立予算の障害注入と対照観察、世界削除と初期構成 |
 | AC153〜154 | Native 登録、共有接続と既存送信枠、用途別承認、Fake 送信と世界・期間・用途別精算、長期合成、性能と品質の記録 |
 
-既存の R14、R41、R44、R46、R47 の関連回帰を含める。設計段階。製品の受入結果は後続記録で更新する。[R48](../product/REQUIREMENTS.md#r48) · [AC146〜154](ACCEPTANCE_CRITERIA.md#ac146-154) · [設計](../design/OBSERVATION_COMPANION.md) · [検証計画と記録](../verification/issue-227/RUN_RESULTS.md)
+既存の R14、R41、R44、R46、R47 の関連回帰を含める。専用ブランチの通常入口で合成検証を実施。条件別の範囲と残作業は実装検証記録を参照する。[R48](../product/REQUIREMENTS.md#r48) · [AC146〜154](ACCEPTANCE_CRITERIA.md#ac146-154) · [設計](../design/OBSERVATION_COMPANION.md) · [検証計画と記録](../verification/issue-227/RUN_RESULTS.md)

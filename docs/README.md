@@ -152,4 +152,4 @@ A/B/C0〜C5の許可された製品実装・機械検証・全PR通常merge/main
 
 ## 観察仲間 V1（Issue #227）
 
-[設計](design/OBSERVATION_COMPANION.md)、[R48](product/REQUIREMENTS.md#r48)、[AC146〜154](quality/ACCEPTANCE_CRITERIA.md#ac146-154)、[検証計画と記録](verification/issue-227/RUN_RESULTS.md)。V1 採用済み。観察仲間の予算と操作承認をアプリ内で分け、既存のモデル・接続を使えるようにする。製品の実装と実 LLM 試験は承認待ち。
+[設計](design/OBSERVATION_COMPANION.md)、[R48](product/REQUIREMENTS.md#r48)、[AC146〜154](quality/ACCEPTANCE_CRITERIA.md#ac146-154)、[検証計画と記録](verification/issue-227/RUN_RESULTS.md)。V1 採用済み。観察仲間の予算と操作承認をアプリ内で分け、既存のモデル・接続を使えるようにする。通常版の実装候補は #227 専用ブランチで合成検証中。独立レビュー・main 統合・実 LLM 試験は未完了。
