@@ -147,3 +147,5 @@ A/B/C0〜C5の許可された製品実装・機械検証・全PR通常merge/main
 ## 世界の累積確定トークン消費量
 
 通常版「利用量」の [設計](design/WORLD_TOKEN_USAGE_CHART.md)、[R47](product/REQUIREMENTS.md#r47)、[AC141〜145](quality/ACCEPTANCE_CRITERIA.md#ac141-145)、[検証記録](verification/issue-242/RUN_RESULTS.md)。
+
+[ワールドセットの設計](design/WORLD_PACKAGE_TRANSFER.md)と[第1段階の利用手順・検証](verification/issue-258/RUN_RESULTS.md)。

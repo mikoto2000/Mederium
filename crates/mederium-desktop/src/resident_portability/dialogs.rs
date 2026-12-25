@@ -10,19 +10,33 @@ use windows_sys::Win32::UI::Controls::Dialogs::*;
 #[derive(Clone, Copy)]
 pub enum Selection {
     OpenPackage,
+    OpenWorldSet,
+    SaveWorldSet,
     Save,
 }
 
 /// Both resident scopes are saved as `.mederium-resident.zip`. The open dialog
 /// also shows the legacy `.mederium-resident.age` name to reach its notice.
 pub fn choose_file(owner: isize, selection: Selection) -> Result<Option<PathBuf>, Error> {
-    let save = matches!(selection, Selection::Save);
+    let save = matches!(selection, Selection::Save | Selection::SaveWorldSet);
     let (title, filename, filter, suffix) = match selection {
         Selection::OpenPackage => (
             "住人ファイルを選ぶ",
             "",
             "Mederiumの住人ファイル\0*.mederium-resident.zip;*.mederium-resident.age\0\0",
             "",
+        ),
+        Selection::OpenWorldSet => (
+            "ワールドセットを選ぶ",
+            "",
+            "Mederiumのワールドセット\0*.mederium-world-set.zip\0ZIPファイル\0*.zip\0\0",
+            "",
+        ),
+        Selection::SaveWorldSet => (
+            "ワールドセットを保存",
+            "world.mederium-world-set.zip",
+            "Mederiumのワールドセット\0*.mederium-world-set.zip\0\0",
+            ".mederium-world-set.zip",
         ),
         Selection::Save => (
             "住人ファイルを保存",

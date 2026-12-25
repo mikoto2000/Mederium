@@ -1,3 +1,4 @@
+import { distinctName } from "./WorldSetFiles.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   Connection,
@@ -620,13 +621,13 @@ export function ResourceApp({
                   }}
                 >
                   {!currentWorld && <option value="">世界を選択</option>}
-                  {worlds.map((world) => (
+                  {worlds.map((world, index) => (
                     <option
                       key={world.id}
                       value={world.id}
                       disabled={!world.places.length}
                     >
-                      {world.name}
+                      {distinctName(worlds, index)}
                     </option>
                   ))}
                 </select>
@@ -648,9 +649,9 @@ export function ResourceApp({
                     if (place) selectScope(currentWorld, place);
                   }}
                 >
-                  {currentWorld.places.map((place) => (
+                  {currentWorld.places.map((place, index) => (
                     <option key={place.id} value={place.id}>
-                      {place.name}
+                      {distinctName(currentWorld.places, index)}
                     </option>
                   ))}
                 </select>

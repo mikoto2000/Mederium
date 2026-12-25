@@ -441,3 +441,41 @@ test("evaluation history stays read-only until a specific confirmation is submit
     },
   ]);
 });
+
+test("world-set IPC carries only the selected scope and a Native confirmation token", async () => {
+  const calls = [];
+  const operationContext = { sessionId: "synthetic", epoch: "4" };
+  const scope = {
+    worldId: "current-world",
+    worldRevision: 3,
+    placeId: "current-place",
+    placeRevision: 2,
+  };
+  const adapter = new TauriResourceAdapter(async (command, args) => {
+    calls.push({ command, args });
+    if (command === "snapshot") {
+      return {
+        operationContext,
+        worldSetAvailable: true,
+        targets: [],
+        memberships: [],
+      };
+    }
+  });
+  await adapter.snapshot();
+  await adapter.worldSets.previewImport(scope);
+  await adapter.worldSets.cancel("preview-a");
+  await adapter.worldSets.previewExport(scope);
+  await adapter.worldSets.save("preview-b");
+  await adapter.worldSets.accept("preview-c", false, "合成世界");
+  assert.deepEqual(calls.slice(1), [
+    { command: "preview_world_set_import", args: { scope, operationContext } },
+    { command: "cancel_world_set_preview", args: { previewId: "preview-a" } },
+    { command: "preview_world_set_export", args: { scope, operationContext } },
+    { command: "export_world_set", args: { previewId: "preview-b" } },
+    {
+      command: "accept_world_set",
+      args: { previewId: "preview-c", additionalCopy: false, name: "合成世界" },
+    },
+  ]);
+});

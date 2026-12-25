@@ -465,6 +465,7 @@ export type Snapshot = {
   observationOpenRequest?: string;
   observationOpenTarget?: ObservationStopTarget | null;
   residentFileSupport?: "definition" | "memory";
+  worldSetAvailable?: boolean;
   observationWorlds?: ObservationWorld[];
   observationGeneration?: string;
   observationSettlementExecutionId?: string | null;
@@ -778,6 +779,41 @@ export interface ResidentFiles {
   ): Promise<ResidentFileRegistration>;
 }
 
+export type WorldSetScope = Omit<ResidentFileTarget, "operationContext">;
+export type WorldSetReceipt = {
+  worldId: string;
+  placeId: string;
+  worldName: string | null;
+  deleted: boolean;
+};
+export type WorldSetPreview = {
+  id: string;
+  version: number;
+  name: string;
+  places: {
+    name: string;
+    initial: boolean;
+    residents: {
+      name: string;
+      staminaAssessed: boolean;
+      memoryAssessed: boolean;
+    }[];
+  }[];
+  sameName: boolean;
+  existing: WorldSetReceipt | null;
+};
+export interface WorldSets {
+  previewExport(scope: WorldSetScope): Promise<WorldSetPreview>;
+  save(previewId: string): Promise<boolean>;
+  previewImport(scope: WorldSetScope | null): Promise<WorldSetPreview | null>;
+  cancel(previewId: string): Promise<void>;
+  accept(
+    previewId: string,
+    additionalCopy: boolean,
+    name: string | null,
+  ): Promise<WorldSetReceipt>;
+}
+
 export interface ResourceApplicationService {
   evaluationHistory(offset: number): Promise<{
     entries: import("./EvaluationResumeControls.js").EvaluationHistoryEntry[];
@@ -791,6 +827,7 @@ export interface ResourceApplicationService {
     action: import("./EvaluationResumeControls.js").EvaluationResumeAction,
   ): Promise<void>;
   residentFiles?: ResidentFiles;
+  worldSets?: WorldSets;
   previewComparisonEvaluation(
     selection: ComparisonEvaluationSelection,
   ): Promise<ComparisonEvaluationPreview>;

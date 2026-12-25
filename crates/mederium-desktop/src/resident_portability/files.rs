@@ -22,9 +22,12 @@ impl FileKind {
 }
 
 pub fn read_selected(path: &Path, kind: FileKind) -> Result<Vec<u8>, Error> {
+    read_selected_with_limit(path, kind.limit())
+}
+
+pub(crate) fn read_selected_with_limit(path: &Path, limit: usize) -> Result<Vec<u8>, Error> {
     let file = File::open(path).map_err(|_| Error::Storage)?;
     let metadata = file.metadata().map_err(|_| Error::Storage)?;
-    let limit = kind.limit();
     if !metadata.is_file() || metadata.len() > limit as u64 {
         return Err(Error::InvalidInput);
     }
@@ -39,12 +42,21 @@ pub fn read_selected(path: &Path, kind: FileKind) -> Result<Vec<u8>, Error> {
 }
 
 pub fn publish(path: Option<&Path>, bytes: &[u8]) -> Result<bool, Error> {
+    publish_checked(path, bytes, || Ok(()))
+}
+
+pub(crate) fn publish_checked(
+    path: Option<&Path>,
+    bytes: &[u8],
+    authorize: impl FnOnce() -> Result<(), Error>,
+) -> Result<bool, Error> {
     let Some(path) = path else { return Ok(false) };
     let parent = path
         .parent()
         .filter(|p| p.is_absolute())
         .ok_or(Error::InvalidInput)?;
     let staging = stage(parent, bytes)?;
+    authorize()?;
     staging.persist_noclobber(path).map_err(|error| {
         if error.error.kind() == std::io::ErrorKind::AlreadyExists {
             Error::Conflict

@@ -1,4 +1,9 @@
 import { ResidentFileExport, ResidentFileImport } from "./ResidentFiles.js";
+import {
+  distinctName,
+  WorldSetExport,
+  WorldSetImport,
+} from "./WorldSetFiles.js";
 import { useLayoutEffect, useRef, useState } from "react";
 import type {
   MemoryTraitConsent,
@@ -168,6 +173,19 @@ export function ResourceManagement({
         }
       : null;
   const residentFiles = service.residentFiles;
+  const scopeCatalog = snapshot.catalog;
+  const worldSetScope =
+    scopeCatalog.world && scopeCatalog.place
+      ? {
+          worldId: scopeCatalog.world.id,
+          worldRevision: scopeCatalog.world.revision,
+          placeId: scopeCatalog.place.id,
+          placeRevision: scopeCatalog.place.revision,
+        }
+      : null;
+  const worldSets = service.worldSets;
+  const worldSetDisabled =
+    snapshot.busy || snapshot.lifecycle !== "Stopped" || snapshot.runIntent;
   const canTransfer = snapshot.lifecycle === "Stopped" && !snapshot.runIntent;
 
   const tokens = snapshot.settings.worldTokens;
@@ -200,6 +218,36 @@ export function ResourceManagement({
             </>
           )}
           {!world && preparation}
+          {worldSets && !guideTarget && (
+            <WorldSetImport
+              scope={worldSetScope}
+              service={worldSets}
+              busy={busy}
+              disabled={worldSetDisabled}
+              command={command}
+              openWorld={(receipt) => {
+                const next = snapshot.observationWorlds?.find(
+                  (item) => item.id === receipt.worldId,
+                );
+                const place = next?.places.find(
+                  (item) => item.id === next.selectedPlaceId,
+                );
+                if (next && place)
+                  void command(
+                    () =>
+                      service.selectObservationScope({
+                        worldId: next.id,
+                        worldRevision: next.revision,
+                        placeId: place.id,
+                        placeRevision: place.revision,
+                      }),
+                    "世界を開きました。",
+                    "箱庭に追加した世界を開けませんでした。",
+                    false,
+                  );
+              }}
+            />
+          )}
           {world && !guideTarget && snapshot.observationWorlds && (
             <ObservationCreation
               world={world}
@@ -433,6 +481,18 @@ export function ResourceManagement({
                       </button>
                     </div>
                   )}
+                  {worldSets &&
+                    !guideTarget &&
+                    world &&
+                    worldSetScope?.worldId === world.id && (
+                      <WorldSetExport
+                        scope={worldSetScope}
+                        service={worldSets}
+                        busy={busy}
+                        disabled={worldSetDisabled}
+                        command={command}
+                      />
+                    )}
                   {world && snapshot.catalog.world?.id === world.id && (
                     <ResourceWorldDeletion
                       world={world}
@@ -593,7 +653,8 @@ export function ResourceManagement({
             </ActionDialog>
           </div>
           <div className="resident-cards">
-            {catalog.agents.map((agent) => {
+            {catalog.agents.map((agent, index) => {
+              const displayName = distinctName(catalog.agents, index);
               const resident = residents.get(agent.id);
               const present = memberships.get(agent.id) === true;
               const profile = catalog.profiles.find(
@@ -606,10 +667,10 @@ export function ResourceManagement({
                       name={agent.name}
                       iconDataUrl={agent.iconDataUrl}
                     />
-                    {agent.name}
+                    {displayName}
                   </h4>
                   {resident && (
-                    <ResourceGauge name={agent.name} gauge={resident.gauge} />
+                    <ResourceGauge name={displayName} gauge={resident.gauge} />
                   )}
                   <dl className="resident-status">
                     <dt>持続力</dt>
@@ -650,12 +711,12 @@ export function ResourceManagement({
                   )}
                   {guideTarget === `invite:${agent.id}` && !present ? (
                     <ActionDialog
-                      title={`${agent.name}を場に招く`}
+                      title={`${displayName}を場に招く`}
                       guideTarget={guideTarget}
                       busy={busy}
                     >
                       <p>
-                        {catalog.place?.name}に{agent.name}を招きます。
+                        {catalog.place?.name}に{displayName}を招きます。
                       </p>
                       <button
                         disabled={busy}
@@ -697,7 +758,7 @@ export function ResourceManagement({
                     command={command}
                   />
                   <ActionDialog
-                    title={`${agent.name}の設定`}
+                    title={`${displayName}の設定`}
                     guideTarget={`resident:${agent.id}`}
                     buttonLabel="設定を見る"
                     busy={busy}
@@ -743,7 +804,7 @@ export function ResourceManagement({
                   />
                   {resident?.canAssess && (
                     <ActionDialog
-                      title={`${agent.name}の持続力を評価`}
+                      title={`${displayName}の持続力を評価`}
                       guideTarget={`stamina:${agent.id}`}
                       buttonLabel="準備を進める"
                       busy={busy}
@@ -837,7 +898,7 @@ export function ResourceManagement({
                     (resident.memoryAssessmentState !== "ReviewRequired" ||
                       resident.memoryUnknownExecutionId) && (
                       <ActionDialog
-                        title={agent.name + "の記憶特性を評価"}
+                        title={displayName + "の記憶特性を評価"}
                         guideTarget={`memory:${agent.id}`}
                         buttonLabel={
                           resident.memoryTraits?.origin === "Assessed"

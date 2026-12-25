@@ -761,6 +761,49 @@
             localEvaluation.run.directory + "/result.json";
         };
       }
+
+      let worldSetPreview = 0;
+      let worldSetReceipt = null;
+      const worldSetPlaces = [
+        {
+          name: "合成の庭",
+          initial: true,
+          residents: [
+            {
+              name: "架空の住人",
+              staminaAssessed: true,
+              memoryAssessed: false,
+            },
+          ],
+        },
+        {
+          name: "合成の窓辺",
+          initial: false,
+          residents: [
+            {
+              name: "架空の住人",
+              staminaAssessed: false,
+              memoryAssessed: false,
+            },
+          ],
+        },
+      ];
+      if (scene === "world-sets") {
+        snapshot.worldSetAvailable = true;
+        snapshot.lifecycle = "Stopped";
+        snapshot.runIntent = false;
+        snapshot.observationWorlds = [
+          {
+            id: world.id,
+            name: world.name,
+            revision: world.revision,
+            selectedPlaceId: catalog.place.id,
+            places: [catalog.place],
+          },
+        ];
+        window.worldSetCalls = calls;
+      }
+
       let residentCopies = 0;
       let residentPreview = 0;
       const firstResidentRegistration = {
@@ -771,8 +814,9 @@
         placeName: "初回の窓辺",
         deleted: false,
       };
-      if (scene === "resident-files") {
-        snapshot.residentFileSupport = "memory";
+      if (scene === "resident-files" || scene === "resident-definition") {
+        snapshot.residentFileSupport =
+          scene === "resident-definition" ? "definition" : "memory";
         snapshot.lifecycle = "Stopped";
         snapshot.runIntent = false;
         snapshot.busy = false;
@@ -1214,13 +1258,104 @@
           }
           throw new Error("Unexpected selected evaluation command");
         }
-        if (scene === "resident-files") {
+
+        if (scene === "world-sets") {
+          switch (command) {
+            case "preview_world_set_export":
+            case "preview_world_set_import":
+              return {
+                id: "world-preview-" + ++worldSetPreview,
+                version: 1,
+                name: world.name,
+                places: worldSetPlaces,
+                sameName: command === "preview_world_set_import",
+                existing:
+                  command === "preview_world_set_import"
+                    ? worldSetReceipt
+                    : null,
+              };
+            case "cancel_world_set_preview":
+              return;
+            case "export_world_set":
+              return true;
+            case "accept_world_set": {
+              const id = "new-world-" + snapshot.observationWorlds.length;
+              const place = {
+                id: id + "-place",
+                name: worldSetPlaces[0].name,
+                revision: 1,
+              };
+              const added = {
+                id,
+                name: args.name ?? world.name,
+                revision: 1,
+                selectedPlaceId: place.id,
+                places: [place],
+              };
+              snapshot.observationWorlds.push(added);
+              const receipt = {
+                worldId: id,
+                placeId: place.id,
+                worldName: added.name,
+                deleted: false,
+              };
+              worldSetReceipt ??= receipt;
+              return receipt;
+            }
+            case "select_observation_scope": {
+              const picked = snapshot.observationWorlds.find(
+                (item) => item.id === args.destination.worldId,
+              );
+
+              const residents = picked.id.startsWith("new-world-")
+                ? ["a", "b"].map((suffix) => ({
+                    ...agent,
+                    id: picked.id + "-resident-" + suffix,
+                    worldId: picked.id,
+                    name: "架空の住人",
+                  }))
+                : catalog.agents;
+              snapshot.memberships = residents.map((resident) => ({
+                agentId: resident.id,
+                present: false,
+                revision: 1,
+              }));
+              snapshot.editingMemberships = snapshot.memberships;
+
+              snapshot.catalog = {
+                ...catalog,
+                world: { ...world, ...picked },
+                place: { ...picked.places[0], worldId: picked.id },
+                agents: residents,
+              };
+              snapshot.editingCatalog = snapshot.catalog;
+              return;
+            }
+
+            case "apply_change": {
+              const change = args.value;
+              if (change.kind !== "Member") throw "InvalidInput";
+              const member = snapshot.memberships.find(
+                (item) => item.agentId === change.value.agentId,
+              );
+              if (!member) throw "Conflict";
+              member.present = change.value.present;
+              member.revision += 1;
+              return {};
+            }
+
+            default:
+              throw new Error("Unexpected world-set command: " + command);
+          }
+        }
+
+        if (scene === "resident-files" || scene === "resident-definition") {
           switch (command) {
             case "preview_resident_file":
               residentPreview += 1;
               return {
                 id: "preview-" + residentPreview,
-                kind: "copy",
+                kind: scene === "resident-definition" ? "definition" : "copy",
                 name: "取込試験の住人",
                 soul: "庭で過ごす。",
                 iconDataUrl: null,
@@ -2077,6 +2212,8 @@
             "accounting-owners",
             "usage-chart",
             "resident-files",
+            "resident-definition",
+            "world-sets",
           ].includes(scene)
         ) {
           // Playwright operates this fixture after the first render.
