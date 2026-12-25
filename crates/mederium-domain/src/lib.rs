@@ -1,5 +1,6 @@
 //! Pure rules. No runtime, serialization, OS, clock, or random generator dependency.
 pub mod budget;
+pub mod companion;
 pub mod configuration;
 pub mod memory;
 pub mod resources;
