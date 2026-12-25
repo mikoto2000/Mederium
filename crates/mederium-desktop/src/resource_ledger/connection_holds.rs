@@ -135,6 +135,20 @@ async fn pending_issues_in(
            SELECT i.sequence, i.reason,
              i.source_kind='Generation' AND i.reason='Transport' AND i.evidence_revision=0 AND (
                EXISTS(SELECT 1 FROM resource_turn_retry_releases f WHERE f.original_execution_id=i.source_id)
+               OR EXISTS(SELECT 1 FROM observation_retry_issue_releases f WHERE f.previous_execution_id=i.source_id)
+               OR (i.sequence>?2 AND EXISTS(
+                 SELECT 1 FROM observation_generation_retries leaf
+                 JOIN observation_generation_retries r ON r.root_execution_id=leaf.root_execution_id AND r.ordinal<=leaf.ordinal
+                 JOIN resource_retry_unsent_evidence f ON f.execution_id=r.previous_execution_id
+                 JOIN generation2_turn_executions x ON x.execution_id=leaf.root_execution_id
+                 JOIN simulation_turns t ON t.id=x.turn_id AND t.outcome IS NULL
+                 JOIN observation_turn_origins o ON o.turn_id=t.id
+                 JOIN place_checkpoints c ON c.place_id=o.place_id AND c.lifecycle='Running'
+                 JOIN resource_executions e ON e.id=r.previous_execution_id
+                 WHERE leaf.execution_id=?3 AND r.previous_execution_id=i.source_id AND r.kind='NotDispatched'
+                   AND json_extract(e.identity,'$.connectionId')=i.connection_id
+                   AND NOT EXISTS(SELECT 1 FROM observation_generation_retries n WHERE n.previous_execution_id=leaf.execution_id)
+               ))
                OR (i.sequence>?2 AND EXISTS(
                  SELECT 1 FROM resource_turn_retries r
                  JOIN resource_turn_retry_sources s ON s.execution_id=r.original_execution_id AND s.kind=r.kind

@@ -98,7 +98,7 @@ async fn memory_pressure_decision_fits_in(
 mod schema_contracts;
 mod turns;
 pub use management::DefinitionTarget;
-pub(crate) use turns::TurnRetry;
+pub(crate) use turns::ObservationRetryEvidence;
 pub use turns::{ActiveTurn, TurnPreparation, TurnReceipt, TurnStart};
 
 pub struct Generation2Store {

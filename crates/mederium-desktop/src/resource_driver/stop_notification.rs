@@ -48,6 +48,8 @@ impl ObservationStopNotice {
                 | Error::ConnectionRouteBlocked,
             ) => "接続先との通信を継続できませんでした。",
             Some(Error::TurnResponseInvalid) => "接続先の応答が想定の形式に適合しませんでした。",
+            Some(Error::TurnRetriesExhausted) => "生成の再試行が上限に達しました。",
+            Some(Error::TurnRetryEndUnconfirmed) => "前の要求の終了を確認できませんでした。",
             Some(Error::TurnResponseIncomplete) => "接続先の応答が途中で途切れました。",
             Some(
                 Error::MemoryOrganizationFailed

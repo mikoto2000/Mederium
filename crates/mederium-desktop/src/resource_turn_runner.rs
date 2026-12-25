@@ -2,7 +2,7 @@
 //! atomic publication. The exclusive driver must complete Memory waves first.
 use crate::{
     dispatch_permit::{DispatchPermit, SignalPermit},
-    generation2::{ActiveTurn, Generation2Store, TurnReceipt, TurnRetry, TurnStart},
+    generation2::{ActiveTurn, Generation2Store, ObservationRetryEvidence, TurnReceipt, TurnStart},
     network_observation::{AddressResolver, NetworkSource},
     resource_binding::NativeResourceDraft,
     resource_gateway::{ResourceGateway, ResourceGatewayFailure},
@@ -106,7 +106,9 @@ async fn cleanup(store: &Generation2Store, turn: &ActiveTurn) -> Result<(), Erro
         "SELECT execution_id FROM generation2_turn_executions WHERE turn_id=?1
          UNION ALL SELECT execution_id FROM resource_decision_corrections WHERE turn_id=?1
          UNION ALL SELECT r.execution_id FROM resource_turn_retries r JOIN generation2_turn_executions x
-            ON x.execution_id=r.original_execution_id WHERE x.turn_id=?1 ORDER BY execution_id")
+            ON x.execution_id=r.original_execution_id WHERE x.turn_id=?1
+         UNION ALL SELECT r.execution_id FROM observation_generation_retries r JOIN generation2_turn_executions x
+            ON x.execution_id=r.root_execution_id WHERE x.turn_id=?1 ORDER BY execution_id")
         .bind(turn.turn_id()).fetch_all(&store.resources().pool).await.map_err(|_| Error::Storage)?
     };
     for id in ids {
@@ -126,42 +128,7 @@ pub(crate) enum TurnRetryPolicy {
     Observation,
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn prepare_retry<R, N, C, F>(
-    store: &Generation2Store,
-    gateway: &ResourceGateway<'_, R, N, C>,
-    turn: &ActiveTurn,
-    draft: NativeResourceDraft,
-    failure: ResourceGatewayFailure,
-    flight: &F,
-    clock: &mut ResourceClockSession,
-    cancel: &watch::Receiver<bool>,
-) -> Result<TurnRetry, Abort>
-where
-    R: AddressResolver,
-    N: NetworkSource,
-    C: Fn() -> Result<ClockReading, Error>,
-    F: DispatchPermit,
-{
-    if !matches!(
-        failure,
-        ResourceGatewayFailure::Transport(_) | ResourceGatewayFailure::Result(_)
-    ) {
-        return Err(failure.into());
-    }
-    if !draft.signal().is_current() || !current(flight, cancel) {
-        return Err(Error::GateClosed.into());
-    }
-    gateway.refresh(clock).await?;
-    store
-        .register_turn_retry(turn, draft, clock, utc(clock)?)
-        .await
-        .map_err(ResourceGatewayFailure::from)?
-        .ok_or_else(|| failure.into())
-}
-
-#[cfg(all(windows, any(feature = "app-shell", test)))]
-fn evaluation_format_failure(error: ResourceGatewayFailure) -> bool {
+fn retry_format_failure(error: ResourceGatewayFailure) -> bool {
     use crate::response_contract::ResultFailure::*;
     matches!(
         error,
@@ -183,24 +150,46 @@ fn evaluation_transport_failure(error: ResourceGatewayFailure) -> bool {
         if crate::local_evaluation::selected::accounting::possibly_transient_transport(kind))
 }
 
-#[cfg(all(windows, any(feature = "app-shell", test)))]
 enum RetriedTurnResult {
     Decision(String, mederium_engine::resource_turn::Decision),
     Utterance(String),
 }
 
-#[cfg(all(windows, any(feature = "app-shell", test)))]
+pub(crate) const RETRY_DELAYS: [i64; 3] = [10, 30, 60];
+
+pub(crate) async fn wait_until_retry(
+    wake: tokio::time::Instant,
+    mut cancel: watch::Receiver<bool>,
+) -> Result<(), Error> {
+    if *cancel.borrow() || cancel.has_changed().is_err() {
+        return Err(Error::TurnInterrupted);
+    }
+    tokio::select! {
+        biased;
+        _ = cancel.changed() => Err(Error::TurnInterrupted),
+        _ = tokio::time::sleep_until(wake) => Ok(()),
+    }
+}
+
+struct RetryWaiting<'a, F: DispatchPermit>(&'a F);
+impl<F: DispatchPermit> Drop for RetryWaiting<'_, F> {
+    fn drop(&mut self) {
+        self.0.set_observation_retry_wait(None);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
-async fn retry_evaluation_turn<R, N, C, F>(
+async fn retry_turn_generation<R, N, C, F>(
     store: &Generation2Store,
     gateway: &ResourceGateway<'_, R, N, C>,
     turn: &mut ActiveTurn,
     mut draft: NativeResourceDraft,
     mut failure: ResourceGatewayFailure,
-    mut confirmed: tokio::time::Instant,
+    confirmed: tokio::time::Instant,
     flight: &F,
     clock: &mut ResourceClockSession,
     cancel: &watch::Receiver<bool>,
+    policy: TurnRetryPolicy,
 ) -> Result<RetriedTurnResult, Abort>
 where
     R: AddressResolver,
@@ -208,49 +197,106 @@ where
     C: Fn() -> Result<ClockReading, Error>,
     F: DispatchPermit,
 {
-    use crate::{
-        local_evaluation::selected::{accounting, intake},
-        resource_ledger::TokenPurpose,
-    };
-    let budget = gateway.selected_budget.ok_or(Error::GateClosed)?;
+    use crate::resource_ledger::TokenPurpose;
+    let observation = policy == TurnRetryPolicy::Observation;
     let root = draft.generation_id().to_owned();
-    for (index, seconds) in intake::RETRY_DELAYS.into_iter().enumerate() {
-        if !(evaluation_format_failure(failure) || evaluation_transport_failure(failure))
-            || !accounting::has_retryable_attempt(store, draft.generation_id()).await?
-        {
-            return Err(failure.into());
-        }
-        let elapsed_ms = budget.wait_before_retry(confirmed, seconds, cancel).await?;
+    let mut resolve_issues = false;
+    let mut confirmed = confirmed;
+    for (index, seconds) in RETRY_DELAYS.into_iter().map(Some).chain([None]).enumerate() {
         if !draft.signal().is_current() || !current(flight, cancel) {
             return Err(Error::GateClosed.into());
         }
-        budget.revalidate().await?;
-        gateway.refresh(clock).await?;
-        let correction = match failure {
-            ResourceGatewayFailure::Result(failure)
-                if draft.payload().version()
-                    == crate::resource_decision_contract::DECISION_VERSION =>
+        let ordinal = (index + 1) as u8;
+        let attempt = if observation {
+            if !(retry_format_failure(failure)
+                || matches!(failure, ResourceGatewayFailure::Transport(_)))
             {
-                DecisionCorrection::for_failure(failure)
+                return Err(failure.into());
             }
-            _ => None,
+            match store
+                .observation_retry_evidence(turn, draft.generation_id())
+                .await?
+            {
+                ObservationRetryEvidence::Eligible => {}
+                ObservationRetryEvidence::Unconfirmed => {
+                    return Err(Error::TurnRetryEndUnconfirmed.into())
+                }
+                ObservationRetryEvidence::Ineligible => return Err(failure.into()),
+            }
+            let seconds = seconds.ok_or(Error::TurnRetriesExhausted)?;
+            let wake = tokio::time::Instant::now() + std::time::Duration::from_secs(seconds as u64);
+            let permits =
+                crate::dispatch_permit::CombinedPermit::new(draft.signal().clone(), flight);
+            {
+                flight.set_observation_retry_wait(Some((ordinal, wake)));
+                let _waiting = RetryWaiting(flight);
+                crate::dispatch_permit::guard(&permits, wait_until_retry(wake, cancel.clone()))
+                    .await
+                    .map_err(|_| Error::TurnInterrupted)??;
+            }
+            if !permits.is_current() || !current(flight, cancel) {
+                return Err(Error::GateClosed.into());
+            }
+            gateway.refresh(clock).await?;
+            store
+                .register_observation_retry(turn, &root, draft, ordinal, clock, utc(clock)?, || {
+                    permits.is_current() && current(flight, cancel)
+                })
+                .await
+                .map_err(ResourceGatewayFailure::from)?
+        } else {
+            #[cfg(all(windows, any(feature = "app-shell", test)))]
+            {
+                use crate::local_evaluation::selected::accounting;
+                let Some(seconds) = seconds else {
+                    return Err(failure.into());
+                };
+                let budget = gateway.selected_budget.ok_or(Error::GateClosed)?;
+                if !(retry_format_failure(failure) || evaluation_transport_failure(failure))
+                    || !accounting::has_retryable_attempt(store, draft.generation_id()).await?
+                {
+                    return Err(failure.into());
+                }
+                let elapsed_ms = budget.wait_before_retry(confirmed, seconds, cancel).await?;
+                if !draft.signal().is_current() || !current(flight, cancel) {
+                    return Err(Error::GateClosed.into());
+                }
+                budget.revalidate().await?;
+                gateway.refresh(clock).await?;
+                let correction = match failure {
+                    ResourceGatewayFailure::Result(failure)
+                        if draft.payload().version()
+                            == crate::resource_decision_contract::DECISION_VERSION =>
+                    {
+                        DecisionCorrection::for_failure(failure)
+                    }
+                    _ => None,
+                };
+                let Some(attempt) = store
+                    .register_evaluation_turn_retry(
+                        turn,
+                        &root,
+                        draft,
+                        correction,
+                        ordinal,
+                        seconds * 1000,
+                        elapsed_ms,
+                        clock,
+                        utc(clock)?,
+                    )
+                    .await?
+                else {
+                    return Err(failure.into());
+                };
+                attempt
+            }
+            #[cfg(not(all(windows, any(feature = "app-shell", test))))]
+            {
+                let _ = confirmed;
+                return Err(failure.into());
+            }
         };
-        let Some(attempt) = store
-            .register_evaluation_turn_retry(
-                turn,
-                &root,
-                draft,
-                correction,
-                (index + 1) as u8,
-                seconds * 1000,
-                elapsed_ms,
-                clock,
-                utc(clock)?,
-            )
-            .await?
-        else {
-            return Err(failure.into());
-        };
+        resolve_issues |= attempt.interrupted;
         let sent = match attempt.draft.payload().purpose() {
             TokenPurpose::Decision => gateway
                 .execute_decision(
@@ -280,7 +326,16 @@ where
             _ => return Err(Error::GateClosed.into()),
         };
         match sent {
-            Ok(result) => return Ok(result),
+            Ok(result) => {
+                if resolve_issues {
+                    store
+                        .release_observation_retry_issues(turn, &attempt.draft, || {
+                            current(flight, cancel)
+                        })
+                        .await?;
+                }
+                return Ok(result);
+            }
             Err(next) => {
                 failure = next;
                 draft = attempt.draft;
@@ -389,7 +444,10 @@ where
         .refresh(clock)
         .await
         .map_err(|_| Error::GateClosed)?;
-    for draft in drafts {
+    for mut draft in drafts {
+        if retry_policy == TurnRetryPolicy::Observation {
+            draft.observe_turn_generation();
+        }
         if !draft.postpaid_context_fits()? {
             let context = prep
                 .contexts()
@@ -448,39 +506,7 @@ where
                         .await?
                 }
                 Err(error) if retry_policy == TurnRetryPolicy::Observation => {
-                    let retry =
-                        prepare_retry(store, gateway, &turn, draft, error, flight, clock, &cancel)
-                            .await?;
-                    let decision = gateway
-                        .execute_decision(
-                            &retry.draft,
-                            &retry.reservation,
-                            flight,
-                            clock,
-                            cancel.clone(),
-                        )
-                        .await?;
-                    if retry.interrupted {
-                        store
-                            .release_turn_retry_issue(&turn, &retry.draft, || {
-                                current(flight, &cancel)
-                            })
-                            .await?;
-                    }
-                    record_decision(
-                        store,
-                        &mut turn,
-                        &agent,
-                        retry.reservation.execution_id(),
-                        decision,
-                    )
-                    .await?;
-                }
-                #[cfg(all(windows, any(feature = "app-shell", test)))]
-                Err(error)
-                    if gateway.selected_budget.is_some() && evaluation_transport_failure(error) =>
-                {
-                    let retried = Box::pin(retry_evaluation_turn(
+                    let retried = Box::pin(retry_turn_generation(
                         store,
                         gateway,
                         &mut turn,
@@ -490,6 +516,7 @@ where
                         flight,
                         clock,
                         &cancel,
+                        retry_policy,
                     ))
                     .await?;
                     let RetriedTurnResult::Decision(execution, decision) = retried else {
@@ -499,8 +526,28 @@ where
                 }
                 #[cfg(all(windows, any(feature = "app-shell", test)))]
                 Err(error)
-                    if gateway.selected_budget.is_some() && evaluation_format_failure(error) =>
+                    if gateway.selected_budget.is_some() && evaluation_transport_failure(error) =>
                 {
+                    let retried = Box::pin(retry_turn_generation(
+                        store,
+                        gateway,
+                        &mut turn,
+                        draft,
+                        error,
+                        tokio::time::Instant::now(),
+                        flight,
+                        clock,
+                        &cancel,
+                        retry_policy,
+                    ))
+                    .await?;
+                    let RetriedTurnResult::Decision(execution, decision) = retried else {
+                        return Err(Error::InvariantViolation.into());
+                    };
+                    record_decision(store, &mut turn, &agent, &execution, decision).await?;
+                }
+                #[cfg(all(windows, any(feature = "app-shell", test)))]
+                Err(error) if gateway.selected_budget.is_some() && retry_format_failure(error) => {
                     evaluation_failures.push((agent, draft, error, tokio::time::Instant::now()));
                 }
                 Err(ResourceGatewayFailure::Result(failure)) => {
@@ -514,8 +561,17 @@ where
         }
         #[cfg(all(windows, any(feature = "app-shell", test)))]
         for (agent, draft, error, confirmed) in evaluation_failures {
-            let retried = Box::pin(retry_evaluation_turn(
-                store, gateway, &mut turn, draft, error, confirmed, flight, clock, &cancel,
+            let retried = Box::pin(retry_turn_generation(
+                store,
+                gateway,
+                &mut turn,
+                draft,
+                error,
+                confirmed,
+                flight,
+                clock,
+                &cancel,
+                retry_policy,
             ))
             .await?;
             let RetriedTurnResult::Decision(execution, decision) = retried else {
@@ -565,7 +621,10 @@ where
             .prepare_utterance_drafts(&turn, signal.clone())
             .await?;
         let mut candidates: Vec<(_, PreparedResourceRequest)> = Vec::new();
-        for draft in utterances {
+        for mut draft in utterances {
+            if retry_policy == TurnRetryPolicy::Observation {
+                draft.observe_turn_generation();
+            }
             if !draft.postpaid_context_fits()? {
                 return Err(Error::ModelContextExceeded.into());
             }
@@ -647,34 +706,7 @@ where
             {
                 Ok(text) => text,
                 Err(error) if retry_policy == TurnRetryPolicy::Observation => {
-                    let retry =
-                        prepare_retry(store, gateway, &turn, draft, error, flight, clock, &cancel)
-                            .await?;
-                    let text = gateway
-                        .execute_utterance(
-                            &retry.draft,
-                            &retry.reservation,
-                            flight,
-                            clock,
-                            cancel.clone(),
-                        )
-                        .await?;
-                    if retry.interrupted {
-                        store
-                            .release_turn_retry_issue(&turn, &retry.draft, || {
-                                current(flight, &cancel)
-                            })
-                            .await?;
-                    }
-                    text
-                }
-                #[cfg(all(windows, any(feature = "app-shell", test)))]
-                Err(error)
-                    if gateway.selected_budget.is_some()
-                        && (evaluation_format_failure(error)
-                            || evaluation_transport_failure(error)) =>
-                {
-                    let retried = Box::pin(retry_evaluation_turn(
+                    let retried = Box::pin(retry_turn_generation(
                         store,
                         gateway,
                         &mut turn,
@@ -684,6 +716,30 @@ where
                         flight,
                         clock,
                         &cancel,
+                        retry_policy,
+                    ))
+                    .await?;
+                    let RetriedTurnResult::Utterance(text) = retried else {
+                        return Err(Error::InvariantViolation.into());
+                    };
+                    text
+                }
+                #[cfg(all(windows, any(feature = "app-shell", test)))]
+                Err(error)
+                    if gateway.selected_budget.is_some()
+                        && (retry_format_failure(error) || evaluation_transport_failure(error)) =>
+                {
+                    let retried = Box::pin(retry_turn_generation(
+                        store,
+                        gateway,
+                        &mut turn,
+                        draft,
+                        error,
+                        tokio::time::Instant::now(),
+                        flight,
+                        clock,
+                        &cancel,
+                        retry_policy,
                     ))
                     .await?;
                     let RetriedTurnResult::Utterance(text) = retried else {

@@ -121,6 +121,8 @@ fn reason_from_code(code: &str) -> Result<Error, Error> {
         "TurnCommunicationFailed" => Ok(Error::TurnCommunicationFailed),
         "TurnResponseIncomplete" => Ok(Error::TurnResponseIncomplete),
         "TurnResponseInvalid" => Ok(Error::TurnResponseInvalid),
+        "TurnRetriesExhausted" => Ok(Error::TurnRetriesExhausted),
+        "TurnRetryEndUnconfirmed" => Ok(Error::TurnRetryEndUnconfirmed),
         "TurnInterrupted" => Ok(Error::TurnInterrupted),
         "ModelVerificationRequired" => Ok(Error::ModelVerificationRequired),
         "ModelCapabilitiesChanged" => Ok(Error::ModelCapabilitiesChanged),

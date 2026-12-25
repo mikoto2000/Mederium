@@ -99,6 +99,8 @@ fn safe(error: Error) -> String {
         Error::TurnCommunicationFailed => "TurnCommunicationFailed",
         Error::TurnResponseIncomplete => "TurnResponseIncomplete",
         Error::TurnResponseInvalid => "TurnResponseInvalid",
+        Error::TurnRetriesExhausted => "TurnRetriesExhausted",
+        Error::TurnRetryEndUnconfirmed => "TurnRetryEndUnconfirmed",
         Error::TurnInterrupted => "TurnInterrupted",
         Error::BudgetInsufficient => "BudgetInsufficient",
         Error::AccountingReviewRequired => "AccountingReviewRequired",

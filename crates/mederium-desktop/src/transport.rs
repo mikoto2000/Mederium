@@ -322,17 +322,36 @@ impl TransportResponse {
         self.resource_contract_for_request(request_bytes, None)
     }
 
-    pub(crate) fn resource_contract_for_request(
+    fn resource_contract_for_request(
         self,
         request_bytes: usize,
         decision_limit: Option<(u32, bool)>,
     ) -> crate::resource_response::ResourceResponse {
+        self.resource_contract_and_reported_usage(request_bytes, decision_limit)
+            .0
+    }
+
+    pub(crate) fn resource_contract_and_reported_usage(
+        self,
+        request_bytes: usize,
+        decision_limit: Option<(u32, bool)>,
+    ) -> (
+        crate::resource_response::ResourceResponse,
+        crate::resource_ledger::ResourceUsage,
+    ) {
+        use crate::resource_ledger::ResourceUsage;
         let official_responses = self.official_responses;
         let supported = matches!(
             self.endpoint,
             ModelEndpoint::ChatCompletions | ModelEndpoint::Responses
         );
         let mut response = self.resource_contract(decision_limit);
+        let reported = match response.usage {
+            ResourceUsage::Normalized(usage) => {
+                ResourceUsage::Normalized(usage.with_reported_total())
+            }
+            usage => usage,
+        };
         // Complete absence has no provider observation to contradict. Keep the
         // established postpaid estimate in that case, never for a rejected or
         // insufficient official report.
@@ -348,7 +367,7 @@ impl TransportResponse {
                 );
             }
         }
-        response
+        (response, reported)
     }
 
     // Never classify free text or expose the provider's message.

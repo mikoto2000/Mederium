@@ -188,11 +188,8 @@ pub(crate) async fn retryable_attempt_in(
         "SELECT reason FROM selected_evaluation_retryable_unsent WHERE execution_id=?1
          UNION ALL
          SELECT f.failure FROM terminal t
-         JOIN resource_header_facts h ON h.execution_id=t.id AND h.http_status BETWEEN 200 AND 299
-         JOIN resource_result_facts r ON r.execution_id=t.id AND r.status IN ('Invalid','Missing')
-         JOIN resource_result_failures f ON f.execution_id=t.id
+         JOIN resource_retry_response_evidence f ON f.execution_id=t.id
          WHERE t.id=?1 AND t.resolved AND t.responded
-         AND f.failure IN ('PurposeContract','Missing','Malformed','Truncated','Empty')
          UNION ALL
          SELECT a.failure FROM terminal t
          JOIN resource_header_facts h ON h.execution_id=t.id AND h.http_status BETWEEN 200 AND 299

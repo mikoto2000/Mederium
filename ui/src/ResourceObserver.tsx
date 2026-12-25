@@ -64,9 +64,11 @@ const kinds: Record<string, string> = {
 function TurnCountdown({
   remainingMs,
   observedAt,
+  retry,
 }: {
   remainingMs: number;
   observedAt?: number;
+  retry?: { attempt: number; maximum: number };
 }) {
   const [seconds, setSeconds] = useState(Math.ceil(remainingMs / 1000));
   useLayoutEffect(() => {
@@ -82,6 +84,21 @@ function TurnCountdown({
   }, [remainingMs, observedAt]);
   const minutes = String(Math.floor(seconds / 60)).padStart(2, "0");
   const remainder = String(seconds % 60).padStart(2, "0");
+  if (retry) {
+    return (
+      <small>
+        <span role="status">
+          再試行 {retry.attempt} / {retry.maximum}
+        </span>
+        {" · "}
+        <span role="timer">
+          {seconds === 0
+            ? "開始を待っています"
+            : "開始まで " + minutes + ":" + remainder}
+        </span>
+      </small>
+    );
+  }
   return (
     <small role="timer">
       {seconds === 0
@@ -202,6 +219,7 @@ export function ResourceObserver({
       "GateClosed",
       "ConnectionTimedOut",
       "TurnCommunicationFailed",
+      "TurnRetryEndUnconfirmed",
       "ConnectionResponseCheckRequired",
     ].includes(stopReason ?? "");
   const stoppedResponseProfiles = offerModelCheck
@@ -268,6 +286,7 @@ export function ResourceObserver({
           {[
             "AccountingReviewRequired",
             "ConnectionResponseCheckRequired",
+            "TurnRetryEndUnconfirmed",
           ].includes(stopReason) && (
             <button type="button" onClick={onRecovery}>
               利用実績・復旧へ
@@ -279,6 +298,7 @@ export function ResourceObserver({
             "RequestBodyTooLarge",
             "TurnResponseIncomplete",
             "TurnResponseInvalid",
+            "TurnRetriesExhausted",
             "MemoryBackgroundExceedsContext",
             "MemoryContextStillTooLarge",
           ].includes(stopReason) && (
@@ -312,6 +332,16 @@ export function ResourceObserver({
             <TurnCountdown
               remainingMs={snapshot.turnTiming.remainingMs}
               observedAt={timingObservedAt}
+            />
+          )}
+        {timingObservedAt !== null &&
+          !stopping &&
+          snapshot.runIntent &&
+          snapshot.turnTiming?.kind === "retryWaiting" && (
+            <TurnCountdown
+              remainingMs={snapshot.turnTiming.remainingMs}
+              observedAt={timingObservedAt}
+              retry={snapshot.turnTiming}
             />
           )}
         {timingObservedAt !== null &&

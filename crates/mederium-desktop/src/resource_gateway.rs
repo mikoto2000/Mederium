@@ -1011,8 +1011,8 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         #[cfg(test)]
         crate::memory::resource_runner::tests::phase3_live::record_response(draft, &response);
         let status = response.status;
-        let parsed = if reserved.postpaid {
-            response.resource_contract_for_request(
+        let (parsed, reported) = if reserved.postpaid {
+            response.resource_contract_and_reported_usage(
                 draft.payload().generation_body().len(),
                 (draft.payload().purpose() == TokenPurpose::Decision).then(|| {
                     (
@@ -1022,9 +1022,10 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 }),
             )
         } else {
-            response.into_resource_contract()
+            let parsed = response.into_resource_contract();
+            let reported = parsed.usage;
+            (parsed, reported)
         };
-        let known = matches!(parsed.usage,ResourceUsage::Normalized(u) if u.total()?.is_some());
         let validated = parsed.result.and_then(|text| {
             crate::resource_response::validate_reported_reasoning(
                 draft.payload().non_reasoning(),
@@ -1050,6 +1051,14 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 _ => Err(ResultFailure::PurposeContract),
             }
         });
+        // An observation retry chain keeps provider evidence even if the
+        // full wire was received and local estimation would yield a number.
+        let usage = if draft.use_reported_turn_usage(validated.is_ok()) {
+            reported
+        } else {
+            parsed.usage
+        };
+        let known = matches!(usage,ResourceUsage::Normalized(u) if u.total()?.is_some());
         let issue = if matches!(validated, Err(ResultFailure::CredentialEcho)) {
             Some(ResourceConnectionIssue::SecurityRejected)
         } else if !(200..300).contains(&status) {
@@ -1068,7 +1077,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                     } else {
                         ResultFact::Invalid
                     },
-                    usage: parsed.usage,
+                    usage,
                 },
             )
             .await?;

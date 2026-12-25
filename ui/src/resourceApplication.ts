@@ -489,7 +489,15 @@ export type Snapshot = {
   automaticRunEnabled: boolean;
   lifecycle: string;
   turnTiming:
-    { kind: "waiting"; remainingMs: number } | { kind: "processing" } | null;
+    | { kind: "waiting"; remainingMs: number }
+    | {
+        kind: "retryWaiting";
+        attempt: number;
+        maximum: number;
+        remainingMs: number;
+      }
+    | { kind: "processing" }
+    | null;
   runIntent: boolean;
   busy: boolean;
   lastError: string | null;

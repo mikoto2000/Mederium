@@ -2,7 +2,9 @@
 #[cfg(all(windows, any(feature = "app-shell", test)))]
 mod evaluation_retry;
 mod retry;
-pub(crate) use retry::TurnRetry;
+pub(crate) use retry::ObservationRetryEvidence;
+#[cfg(all(windows, any(feature = "app-shell", test)))]
+use retry::TurnRetry;
 
 use super::{
     scene::{self, NativeScene, Publication},
@@ -290,6 +292,7 @@ impl Generation2Store {
                         scope: current.scope.clone(),
                         retry: false,
                         evaluation_retry: false,
+                        observation_retry: false,
                     },
                     memory,
                 )
@@ -342,6 +345,7 @@ impl Generation2Store {
                         scope: turn.scope.clone(),
                         retry: false,
                         evaluation_retry: false,
+                        observation_retry: false,
                     },
                     memory,
                 )
@@ -386,6 +390,10 @@ impl Generation2Store {
                    UNION ALL SELECT 1 FROM resource_decision_corrections WHERE execution_id=?1 AND turn_id=?2 AND agent_id=?3 AND ?4='Decision'
                    UNION ALL SELECT 1 FROM resource_turn_retries r JOIN generation2_turn_executions x ON x.execution_id=r.original_execution_id
                      WHERE r.execution_id=?1 AND x.turn_id=?2 AND x.agent_id=?3 AND x.role=?4
+                   UNION ALL SELECT 1 FROM observation_generation_retries r JOIN generation2_turn_executions x
+                     ON x.execution_id=r.root_execution_id
+                     WHERE r.execution_id=?1 AND x.turn_id=?2 AND x.agent_id=?3 AND x.role=?4
+                       AND NOT EXISTS(SELECT 1 FROM observation_generation_retries n WHERE n.previous_execution_id=r.execution_id)
                  )",
             )
             .bind(execution).bind(turn).bind(agent).bind(purpose.value())
@@ -985,6 +993,11 @@ impl Generation2Store {
                LEFT JOIN resource_decision_corrections d ON d.original_execution_id=x.execution_id
                LEFT JOIN resource_turn_retries n ON n.original_execution_id=x.execution_id
                WHERE x.turn_id=?1
+                 AND NOT EXISTS(SELECT 1 FROM observation_generation_retries r WHERE r.previous_execution_id=x.execution_id)
+               UNION ALL SELECT r.execution_id, 0, 'Response', 'Valid'
+                 FROM observation_generation_retries r JOIN generation2_turn_executions x ON x.execution_id=r.root_execution_id
+                 WHERE x.turn_id=?1
+                   AND NOT EXISTS(SELECT 1 FROM observation_generation_retries n WHERE n.previous_execution_id=r.execution_id)
                UNION ALL SELECT execution_id, 1, 'Response', 'Valid' FROM resource_decision_corrections WHERE turn_id=?1
                UNION ALL SELECT n.execution_id, 0, 'Response', 'Valid' FROM resource_turn_retries n
                  JOIN generation2_turn_executions x ON x.execution_id=n.original_execution_id WHERE x.turn_id=?1
@@ -998,7 +1011,12 @@ impl Generation2Store {
                  OR (u.total IS NULL AND (e.reservation_total IS NOT NULL OR x.requires_known))
                  OR (u.total IS NOT NULL AND EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=x.execution_id
                      AND NOT EXISTS(SELECT 1 FROM resource_account_versions r WHERE r.execution_id=a.execution_id
-                       AND r.account=a.account AND r.usage_revision=u.revision))))",
+                       AND r.account=a.account AND r.usage_revision=u.revision)))
+               UNION ALL
+               SELECT 1 FROM observation_generation_retries r
+               JOIN generation2_turn_executions x ON x.execution_id=r.root_execution_id
+               WHERE x.turn_id=?1 AND NOT EXISTS(SELECT 1 FROM observation_retry_evidence f
+                 WHERE f.execution_id=r.previous_execution_id AND f.kind=r.kind))",
         ).bind(&turn.id).fetch_one(&mut **tx).await.map_err(storage)?;
         if missing {
             return Err(Error::AccountingReviewRequired);

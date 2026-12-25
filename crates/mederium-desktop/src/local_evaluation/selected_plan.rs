@@ -248,7 +248,6 @@ impl RequestBudget {
         cancel: &watch::Receiver<bool>,
     ) -> Result<i64, Error> {
         self.check_active()?;
-        let mut cancel = cancel.clone();
         let mut stop = self.stop.clone().ok_or(Error::GateClosed)?;
         if *cancel.borrow() || cancel.has_changed().is_err() {
             return Err(Error::TurnInterrupted);
@@ -265,13 +264,10 @@ impl RequestBudget {
             return Ok(seconds * 1000);
         }
         let wake = confirmed + wait;
-        while tokio::time::Instant::now() < wake {
-            tokio::select! {
-                biased;
-                _ = stop.changed() => return Err(Error::TurnInterrupted),
-                _ = cancel.changed() => return Err(Error::TurnInterrupted),
-                _ = tokio::time::sleep_until(wake) => {}
-            }
+        tokio::select! {
+            biased;
+            _ = stop.changed() => return Err(Error::TurnInterrupted),
+            wait = crate::resource_turn_runner::wait_until_retry(wake, cancel.clone()) => wait?,
         }
         self.check_active()?;
         if *cancel.borrow() || cancel.has_changed().is_err() {

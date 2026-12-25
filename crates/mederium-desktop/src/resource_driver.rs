@@ -69,7 +69,14 @@ pub enum ResourceControl {
     rename_all_fields = "camelCase"
 )]
 pub enum TurnTiming {
-    Waiting { remaining_ms: u64 },
+    Waiting {
+        remaining_ms: u64,
+    },
+    RetryWaiting {
+        attempt: u8,
+        maximum: u8,
+        remaining_ms: u64,
+    },
     Processing,
 }
 fn turn_stop_error(failure: Option<ResourceGatewayFailure>, outcome: &str) -> Error {
@@ -135,11 +142,19 @@ impl ResourceNetworkSession {
         }
     }
 }
+type RetryTimingSlot = Arc<SyncMutex<Option<ObservationRetryTiming>>>;
+struct ObservationRetryTiming {
+    epoch: u64,
+    attempt: u8,
+    wake: tokio::time::Instant,
+}
+
 #[derive(Clone)]
 pub(crate) struct ResourceFlight {
     signal: OperationPermit,
     network: SignalPermit,
     observation_scope: Option<ObservationScope>,
+    retry_timing: Option<RetryTimingSlot>,
 }
 impl DispatchPermit for ResourceFlight {
     fn observation_scope(&self) -> Option<&ObservationScope> {
@@ -155,6 +170,16 @@ impl DispatchPermit for ResourceFlight {
     fn clear_waker(&self) {
         self.signal.clear_waker();
         self.network.clear_waker();
+    }
+    fn set_observation_retry_wait(&self, wait: Option<(u8, tokio::time::Instant)>) {
+        if let Some(slot) = &self.retry_timing {
+            *slot.lock().unwrap_or_else(|p| p.into_inner()) =
+                wait.map(|(attempt, wake)| ObservationRetryTiming {
+                    epoch: self.signal.issued,
+                    attempt,
+                    wake,
+                });
+        }
     }
 }
 pub(crate) trait ResourceCycleBackend: Sync {
@@ -249,6 +274,7 @@ pub struct ResourceDriver<C, D> {
     stop_notifications: Option<StopNotificationSink>,
     observation_order: SyncMutex<()>,
     cancellation: SyncMutex<Option<watch::Sender<bool>>>,
+    retry_timing: RetryTimingSlot,
     wake: Notify,
     idle: Arc<Notify>,
 }
@@ -372,6 +398,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             admission: Arc::new(PermitSignal::new()),
             flight: Arc::new(PermitSignal::new()),
             epoch: Arc::new(AtomicU64::new(0)),
+            retry_timing: Default::default(),
             registration_pause_epoch: AtomicU64::new(0),
             suspended: AtomicBool::new(false),
             closing: AtomicBool::new(false),
@@ -561,7 +588,17 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         let turn_timing = if !state.run.may_dispatch() || state.last_error.is_some() {
             None
         } else if state.run.active() {
-            Some(TurnTiming::Processing)
+            let now = tokio::time::Instant::now();
+            let retry = self.retry_timing.lock().unwrap_or_else(|p| p.into_inner());
+            retry
+                .as_ref()
+                .filter(|retry| retry.epoch == state.observed_epoch && retry.wake > now)
+                .map(|retry| TurnTiming::RetryWaiting {
+                    attempt: retry.attempt,
+                    maximum: crate::resource_turn_runner::RETRY_DELAYS.len() as u8,
+                    remaining_ms: retry.wake.saturating_duration_since(now).as_millis() as u64,
+                })
+                .or(Some(TurnTiming::Processing))
         } else {
             Some(TurnTiming::Waiting {
                 remaining_ms: state
@@ -951,6 +988,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             signal: lease.permit(self.flight.permit()),
             network: session.permit.clone(),
             observation_scope: state.observation_scope.clone(),
+            retry_timing: Some(self.retry_timing.clone()),
         };
         if !flight.is_current() {
             #[cfg(feature = "diagnostic-dev")]

@@ -718,6 +718,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             signal: lease.permit(self.flight.permit()),
             network: session.permit.clone(),
             observation_scope: None,
+            retry_timing: None,
         };
         state.session = Some(session);
         self.persist(&state).await?;

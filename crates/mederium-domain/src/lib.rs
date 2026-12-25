@@ -33,6 +33,8 @@ pub enum Error {
     TurnCommunicationFailed,
     TurnResponseIncomplete,
     TurnResponseInvalid,
+    TurnRetriesExhausted,
+    TurnRetryEndUnconfirmed,
     TurnInterrupted,
     ModelVerificationRequired,
     ModelCapabilitiesChanged,
