@@ -42,6 +42,7 @@ pub enum Error {
     ModelContractMissing,
     ModelSourceRequired,
     ModelInUse,
+    CompanionModelInUse,
     ModelApiFormatInvalid,
     ModelReasoningUnavailable,
     SendingDisabled,

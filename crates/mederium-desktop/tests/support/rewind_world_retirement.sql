@@ -1,4 +1,4 @@
--- Remove v67 companion objects before replaying the pre-companion schema.
+-- Remove v67/v68 companion objects before replaying the pre-companion schema.
 DROP TABLE companion_usage_corrections;
 DROP TABLE companion_cancelled;
 DROP TABLE companion_executions;

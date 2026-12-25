@@ -146,7 +146,8 @@ async fn public_search_is_scoped_by_ids_and_counts_only_confirmed_public_turns()
 #[tokio::test]
 async fn diary_save_is_atomic_and_uses_the_actual_set_of_frozen_public_turns() {
     use reports::{save_answer_in, Answer};
-    let store = Generation2Store::memory().await.unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let store = Generation2Store::open(root.path()).await.unwrap();
     let a = scope(&store, "world A").await;
     let first = turn(&store, &a, Some("spoken")).await;
     event(
@@ -210,6 +211,14 @@ async fn diary_save_is_atomic_and_uses_the_actual_set_of_frozen_public_turns() {
     .await;
     {
         let mut tx = ledger.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let mut exaggerated = valid.clone();
+        exaggerated.coverage.push(frozen.coverage[1].clone());
+        assert_eq!(
+            save_answer_in(&mut tx, &entry, &exaggerated, &frozen.events, Some(&frozen))
+                .await
+                .err(),
+            Some(Error::InvalidInput)
+        );
         let mut invalid = valid.clone();
         invalid.claims[0].sources[0].event_id = uuid::Uuid::new_v4().to_string();
         assert_eq!(
@@ -300,6 +309,49 @@ async fn diary_save_is_atomic_and_uses_the_actual_set_of_frozen_public_turns() {
         store.companion_history(&a, true, None).await.unwrap().len(),
         2
     );
+    store.close().await;
+    let store = Generation2Store::open(root.path()).await.unwrap();
+    let next = store.preview_companion_report(&a, None).await.unwrap();
+    assert_eq!(
+        next.coverage.iter().map(|p| p.position).collect::<Vec<_>>(),
+        [2, 3, 4]
+    );
+    let covered = Answer {
+        claims: next.events[..2]
+            .iter()
+            .map(|event| Claim {
+                kind: ClaimKind::Observed,
+                text: event.text.clone(),
+                sources: vec![event.source.clone()],
+            })
+            .collect(),
+        coverage: next.coverage[..2].to_vec(),
+    };
+    let mut second = entry.clone();
+    second.operation_id = uuid::Uuid::new_v4().to_string();
+    let mut tx = store
+        .resources()
+        .pool
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .unwrap();
+    let saved = save_answer_in(&mut tx, &second, &covered, &next.events, Some(&next))
+        .await
+        .unwrap();
+    assert_eq!(saved.coverage.len(), 2);
+    tx.commit().await.unwrap();
+    store.close().await;
+    let store = Generation2Store::open(root.path()).await.unwrap();
+    let unread = store.preview_companion_report(&a, None).await.unwrap();
+    assert_eq!(
+        unread
+            .coverage
+            .iter()
+            .map(|p| p.position)
+            .collect::<Vec<_>>(),
+        [4]
+    );
+    store.close().await;
 }
 
 #[tokio::test]
@@ -445,6 +497,7 @@ enum Reply {
 struct Wire {
     calls: std::sync::atomic::AtomicUsize,
     reply: Reply,
+    scoped: bool,
 }
 
 impl crate::transport::RawWire for Wire {
@@ -472,6 +525,26 @@ impl crate::transport::RawWire for Wire {
             assert!(!input.contains(secret));
         }
         let input: serde_json::Value = serde_json::from_str(input).unwrap();
+        if self.scoped {
+            for forbidden in [
+                "SECONDARY_OUTSIDE",
+                "SECONDARY_MIXED",
+                "SECONDARY_UNKNOWN",
+                "SECONDARY_STALE",
+            ] {
+                assert!(
+                    !input.to_string().contains(forbidden),
+                    "{forbidden} reached the approved wire"
+                );
+            }
+            assert!(input["memory"].to_string().contains("SECONDARY_INSIDE"));
+            assert!(input["recentChat"].as_array().unwrap().is_empty());
+            if input["mode"] == "Chat" {
+                assert!(input["confirmedDiaries"]
+                    .to_string()
+                    .contains("SECONDARY_INSIDE"));
+            }
+        }
         let mut source = input["publicEvents"][0]["source"].clone();
         assert_eq!(input["publicEvents"][0]["text"], "二角取りを始めると話した");
         if self.reply == Reply::Interrupted {
@@ -587,6 +660,11 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
         };
         let model = &catalog.profiles[0];
         let connection = &catalog.connections[0];
+        if matches!(reply, Reply::Overrun | Reply::Normal) {
+            let mut unused = catalog.agents[0].clone();
+            unused.model_profile_id = None;
+            store.save_agent(unused).await.unwrap();
+        }
         let route = RouteSnapshot::new(
             url,
             &["127.0.0.1:19876".parse().unwrap()],
@@ -705,6 +783,7 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
         let wire = Arc::new(Wire {
             calls: Default::default(),
             reply,
+            scoped: false,
         });
         let now = || {
             Ok(ClockReading {
@@ -894,6 +973,99 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
             );
         }
         if reply == Reply::Normal {
+            let id = turn(&store, &target, Some("spoken")).await;
+            event(
+                &store,
+                &id,
+                "Place",
+                "ActivityChanged",
+                "SECONDARY_OUTSIDE_EVENT",
+            )
+            .await;
+            let first = store
+                .preview_companion_report(&target, Some((1, 1)))
+                .await
+                .unwrap();
+            let second = store
+                .preview_companion_report(&target, Some((2, 2)))
+                .await
+                .unwrap();
+            let inside = first.events[0].source.clone();
+            let outside = second.events[0].source.clone();
+            let mut stale = inside.clone();
+            stale.event_id = uuid::Uuid::new_v4().to_string();
+            let mut diary = store.companion_receipt(&review.id).await.unwrap().unwrap();
+            diary.operation_id = uuid::Uuid::new_v4().to_string();
+            diary.claims = [
+                ("SECONDARY_INSIDE", vec![inside.clone()]),
+                ("SECONDARY_OUTSIDE", vec![outside.clone()]),
+                ("SECONDARY_MIXED", vec![inside, outside]),
+                ("SECONDARY_UNKNOWN", vec![]),
+                ("SECONDARY_STALE", vec![stale]),
+            ]
+            .into_iter()
+            .map(|(text, sources)| Claim {
+                kind: ClaimKind::Inferred,
+                text: format!("範囲検証 {text}"),
+                sources,
+            })
+            .collect();
+            let pool = &store.resources().pool;
+            let saved = sqlx::query(
+                "INSERT INTO companion_history(operation_id,world_id,place_id,mode,receipt) VALUES(?,?,?,'Diary',?)",
+            ).bind(&diary.operation_id).bind(&world).bind(&target.place_id)
+                .bind(serde_json::to_string(&diary).unwrap()).execute(pool).await.unwrap();
+            let memo = serde_json::to_string(&diary.claims).unwrap();
+            sqlx::query("INSERT INTO companion_memos VALUES(?,?,?)")
+                .bind(saved.last_insert_rowid())
+                .bind(&memo)
+                .bind(memo.len() as i64)
+                .execute(pool)
+                .await
+                .unwrap();
+            let range = || Search {
+                keyword: "範囲検証".into(),
+                from: Some(1),
+                through: Some(1),
+            };
+            let found = store.companion_search(&target, range()).await.unwrap();
+            assert_eq!(found.diaries.len(), 1);
+            assert_eq!(found.diaries[0].claims.len(), 1);
+            assert!(found.diaries[0].claims[0].text.contains("SECONDARY_INSIDE"));
+            let mut scoped_gateway = ResourceGateway::new(
+                &store,
+                &OfflineLoopback,
+                &OfflineLoopback,
+                &now,
+                crate::resource_fake_wire_tests::limits(),
+            );
+            let scoped_wire = Arc::new(Wire {
+                calls: Default::default(),
+                reply,
+                scoped: true,
+            });
+            scoped_gateway.test_wire = Some(scoped_wire.clone());
+            for request in [
+                Request::Chat {
+                    question: "範囲検証".into(),
+                    search: range(),
+                    source: None,
+                },
+                Request::Diary {
+                    from: Some(1),
+                    through: Some(1),
+                },
+            ] {
+                let scoped = driver
+                    .review_companion(target.clone(), request, &model.id, true)
+                    .await
+                    .unwrap();
+                driver
+                    .run_companion_fixture(&scoped.id, network.permit(), &scoped_gateway)
+                    .await
+                    .unwrap();
+            }
+            assert_eq!(scoped_wire.calls.load(Ordering::Acquire), 2);
             for _ in 0..16 {
                 let id = turn(&store, &target, Some("spoken")).await;
                 event(
@@ -910,7 +1082,7 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
                 .await
                 .unwrap();
             assert!(!report.events.is_empty());
-            assert_eq!(report.events.len() as i64 + report.remaining_turns, 16);
+            assert_eq!(report.events.len() as i64 + report.remaining_turns, 17);
             assert!(report.remaining_turns > 0);
             assert_eq!(report.events[0].position, 2);
             driver.cancel_companion(&report.id).await.unwrap();
@@ -923,6 +1095,12 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
                 .execute(&store.resources().pool)
                 .await
                 .unwrap();
+        }
+        if reply == Reply::Overrun {
+            assert_eq!(
+                store.delete_profile(&model.id, model.revision).await,
+                Err(Error::CompanionModelInUse)
+            );
         }
         drop(gateway);
         drop(driver);
@@ -948,6 +1126,122 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
                     .unwrap()
                     .guarded
             );
+        }
+        if matches!(reply, Reply::Overrun | Reply::Normal) {
+            use crate::resource_model::TokenModelSetting;
+            let mut recovered_profile = model.clone();
+            let contract_revision = if reply == Reply::Overrun {
+                assert_eq!(
+                    store.delete_profile(&model.id, model.revision).await,
+                    Err(Error::CompanionModelInUse)
+                );
+                assert_eq!(
+                    store.delete_world(&world, 1, || Ok(())).await,
+                    Err(Error::AccountingReviewRequired)
+                );
+                1
+            } else {
+                // A provider may correct a previously settled total after
+                // the old profile was retired. Keep the charge and allow a
+                // newly confirmed registration of the same connection/model.
+                store
+                    .delete_profile(&model.id, model.revision)
+                    .await
+                    .unwrap();
+                store
+                    .correct_companion_usage(Correction {
+                        world_id: world.clone(),
+                        operation_id: review.id.clone(),
+                        approval_id: uuid::Uuid::new_v4().to_string(),
+                        previously_known: Some(42),
+                        previous_revision: 0,
+                        confirmed_total: 5000,
+                        provider_ended: true,
+                    })
+                    .await
+                    .unwrap();
+                recovered_profile.id = uuid::Uuid::new_v4().to_string();
+                recovered_profile.revision = 0;
+                store.save_profile(recovered_profile.clone()).await.unwrap();
+                recovered_profile.revision = 1;
+                0
+            };
+            assert_eq!(
+                store
+                    .acknowledge_companion_overrun(&world, &review.id)
+                    .await,
+                Err(Error::ModelContractChanged)
+            );
+            let mut setting = TokenModelSetting {
+                profile_id: recovered_profile.id.clone(),
+                profile_revision: recovered_profile.revision,
+                connection_revision: connection.revision,
+                revision: contract_revision,
+                model_name: "Reconfirmed fixture".into(),
+                adapter: "OpenAIChatCompletions".into(),
+                input_method: "Unavailable".into(),
+                total_output_confirmed: false,
+                evidence_source: "synthetic corrected upper bound".into(),
+                reasoning: Default::default(),
+            };
+            let mut unrelated = recovered_profile.clone();
+            unrelated.id = uuid::Uuid::new_v4().to_string();
+            unrelated.model_id = "different-fixture-model".into();
+            unrelated.revision = 0;
+            store.save_profile(unrelated.clone()).await.unwrap();
+            setting.profile_id = unrelated.id;
+            setting.profile_revision = 1;
+            setting.revision = 0;
+            store
+                .save_token_model(&uuid::Uuid::new_v4().to_string(), setting.clone())
+                .await
+                .unwrap();
+            assert_eq!(
+                store
+                    .acknowledge_companion_overrun(&world, &review.id)
+                    .await,
+                Err(Error::ModelContractChanged)
+            );
+            setting.profile_id = recovered_profile.id.clone();
+            setting.profile_revision = recovered_profile.revision;
+            setting.revision = contract_revision;
+            store
+                .save_token_model(&uuid::Uuid::new_v4().to_string(), setting)
+                .await
+                .unwrap();
+            store
+                .acknowledge_companion_overrun(&world, &review.id)
+                .await
+                .unwrap();
+            let usage = store.companion_usage(&world).await.unwrap();
+            let audited = usage
+                .iter()
+                .find(|row| row.operation_id == review.id)
+                .unwrap();
+            assert_eq!(
+                (audited.accounted, audited.overrun, audited.overrun_cleared),
+                (5000, true, true)
+            );
+            assert_eq!(audited.period_id, period.period_id);
+            assert!(
+                !store
+                    .companion_budget(&world)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .guarded
+            );
+            store
+                .delete_profile(&recovered_profile.id, recovered_profile.revision)
+                .await
+                .unwrap();
+            if reply == Reply::Overrun {
+                store.delete_world(&world, 1, || Ok(())).await.unwrap();
+                assert_eq!(
+                    store.companion_usage(&world).await.unwrap()[0].accounted,
+                    5000
+                );
+            }
         }
         if reply == Reply::NoUsage {
             let approval = uuid::Uuid::new_v4().to_string();
@@ -982,4 +1276,254 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
             );
         }
     }
+}
+
+#[tokio::test]
+async fn companion_credential_read_failure_isolates_both_uses_until_the_existing_probe_recovers() {
+    use crate::{
+        credential_commands::CredentialBackend,
+        resource_binding::tests::fixture_with_url,
+        resource_driver::ResourceDriver,
+        resource_gateway::ResourceGateway,
+        resource_model::TokenModelSetting,
+        route_consents::RouteConsentService,
+        route_policy::{PlaintextConsent, RouteSnapshot},
+        transport::{ModelEndpoint, RawWire, TransportFailure},
+    };
+    use mederium_domain::budget::ClockReading;
+    use std::sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Arc,
+    };
+    use zeroize::Zeroizing;
+
+    #[derive(Default)]
+    struct Vault {
+        available: AtomicBool,
+        reads: AtomicUsize,
+    }
+    impl CredentialBackend for Vault {
+        fn read(&self, _: &str, _: i64) -> Result<Zeroizing<String>, Error> {
+            self.reads.fetch_add(1, Ordering::Relaxed);
+            if !self.available.load(Ordering::Relaxed) {
+                return Err(Error::CredentialUnavailable);
+            }
+            Ok(Zeroizing::new(uuid::Uuid::new_v4().to_string()))
+        }
+        fn store(&self, _: &str, _: i64, _: &str) -> Result<(), Error> {
+            panic!("the fixture never mutates the credential store")
+        }
+        fn delete(&self, _: &str, _: i64) -> Result<(), Error> {
+            panic!("the fixture never mutates the credential store")
+        }
+    }
+    #[derive(Default)]
+    struct ProbeWire(AtomicUsize);
+    impl RawWire for ProbeWire {
+        fn respond(
+            &self,
+            endpoint: ModelEndpoint,
+            body: &[u8],
+        ) -> Result<(u16, Vec<u8>), TransportFailure> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            assert_eq!(endpoint, ModelEndpoint::ChatCompletions);
+            let body: serde_json::Value = serde_json::from_slice(body).unwrap();
+            assert_eq!(body["messages"][1]["content"], "こんにちは。");
+            Ok((200, serde_json::to_vec(&json!({
+                "choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"こんにちは。"}}],
+                "usage":{"prompt_tokens":30,"completion_tokens":12,"total_tokens":42}
+            })).unwrap()))
+        }
+    }
+
+    let url = "http://127.0.0.1:19876/v1";
+    let root = tempfile::tempdir().unwrap();
+    let (mut store, signal) =
+        fixture_with_url(Generation2Store::open(root.path()).await.unwrap(), url).await;
+    let vault = Arc::new(Vault::default());
+    store.test_credential_backend = Some(vault.clone());
+    let catalog = store.catalog().await.unwrap();
+    let profile = &catalog.profiles[0];
+    let mut connection = catalog.connections[0].clone();
+    connection.auth_mode = "bearer".into();
+    store.save_connection(connection.clone()).await.unwrap();
+    let pool = &store.resources().pool;
+    sqlx::query("INSERT INTO credential_states VALUES (?,2,1,1,'Stored')")
+        .bind(&connection.id)
+        .execute(pool)
+        .await
+        .unwrap();
+    store
+        .save_token_model(
+            &uuid::Uuid::new_v4().to_string(),
+            TokenModelSetting {
+                profile_id: profile.id.clone(),
+                profile_revision: profile.revision,
+                connection_revision: 2,
+                revision: 1,
+                model_name: "Fixture".into(),
+                adapter: "OpenAIChatCompletions".into(),
+                input_method: "Unavailable".into(),
+                total_output_confirmed: false,
+                evidence_source: "synthetic credential fixture".into(),
+                reasoning: Default::default(),
+            },
+        )
+        .await
+        .unwrap();
+    sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+        .execute(pool)
+        .await
+        .unwrap();
+    let route = RouteSnapshot::new(
+        url,
+        &["127.0.0.1:19876".parse().unwrap()],
+        "synthetic loopback",
+        Some(7),
+    )
+    .unwrap();
+    let consents = RouteConsentService::new();
+    let review = consents
+        .review(store.native_catalog(), &connection.id, 2, &route, 0)
+        .await
+        .unwrap();
+    consents
+        .approve_generation2(
+            &store,
+            &uuid::Uuid::new_v4().to_string(),
+            &review.review_id,
+            PlaintextConsent::DedicatedKeyAndBody,
+            &route,
+            1,
+        )
+        .await
+        .unwrap();
+    let target = Target {
+        world_id: catalog.world.unwrap().id,
+        place_id: None,
+    };
+    let request = || Request::Chat {
+        question: "庭の話".into(),
+        search: Search::default(),
+        source: None,
+    };
+    let store = Arc::new(store);
+    let driver = ResourceDriver::new(store.clone(), FixedTime, UnusedRandom)
+        .await
+        .unwrap();
+    driver
+        .set_companion_period(&target.world_id, None, 10_000)
+        .await
+        .unwrap();
+    let agent = &catalog.agents[0].id;
+    assert!(store
+        .prepare_stamina_draft(agent, signal.permit())
+        .await
+        .is_ok());
+    let approval = driver
+        .review_companion(target.clone(), request(), &profile.id, true)
+        .await
+        .unwrap();
+    let now = || {
+        Ok(ClockReading {
+            utc_ms: 1000,
+            monotonic_ms: 1000,
+        })
+    };
+    let wire = Arc::new(ProbeWire::default());
+    let mut gateway = ResourceGateway::new(
+        &store,
+        &OfflineLoopback,
+        &OfflineLoopback,
+        &now,
+        crate::resource_fake_wire_tests::limits(),
+    );
+    gateway.test_wire = Some(wire.clone());
+    assert!(driver
+        .run_companion_fixture(&approval.id, signal.permit(), &gateway)
+        .await
+        .is_err());
+    assert_eq!(vault.reads.load(Ordering::Relaxed), 1);
+    assert_eq!(wire.0.load(Ordering::Relaxed), 0);
+    assert!(store
+        .companion_usage(&target.world_id)
+        .await
+        .unwrap()
+        .is_empty());
+    let budget = store
+        .companion_budget(&target.world_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (budget.consumed, budget.held, budget.guarded),
+        (0, 0, false)
+    );
+    let hold = store
+        .resources()
+        .resource_connection_hold(&connection.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(hold.active);
+    assert_eq!(hold.reason, "CredentialUnavailable");
+    assert!(store
+        .prepare_stamina_draft(agent, signal.permit())
+        .await
+        .is_err());
+    assert!(driver
+        .review_companion(target.clone(), request(), &profile.id, true)
+        .await
+        .is_err());
+    assert_eq!(wire.0.load(Ordering::Relaxed), 0);
+
+    // Restore the fake vault. The shared hold still requires the existing
+    // explicitly approved response check before either use can prepare again.
+    vault.available.store(true, Ordering::Relaxed);
+    assert!(driver
+        .review_companion(target.clone(), request(), &profile.id, true)
+        .await
+        .is_err());
+    let mut clock = store.resources().clock_session().await.unwrap();
+    store
+        .resources()
+        .observe_clock(&mut clock, now().unwrap())
+        .await
+        .unwrap();
+    let probe = store
+        .prepare_resource_probe(&profile.id, 4096, signal.permit(), &clock, now().unwrap())
+        .await
+        .unwrap();
+    let (_, approved) = probe
+        .approve(
+            &store,
+            &uuid::Uuid::new_v4().to_string(),
+            &clock,
+            now().unwrap(),
+        )
+        .await
+        .unwrap();
+    let (_keep, receive) = tokio::sync::watch::channel(false);
+    gateway
+        .execute_probe(approved.unwrap(), &signal.permit(), &mut clock, receive)
+        .await
+        .unwrap();
+    assert_eq!(wire.0.load(Ordering::Relaxed), 1);
+    assert!(
+        !store
+            .resources()
+            .resource_connection_hold(&connection.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .active
+    );
+    assert!(store
+        .prepare_stamina_draft(agent, signal.permit())
+        .await
+        .is_ok());
+    assert!(driver
+        .review_companion(target, request(), &profile.id, true)
+        .await
+        .is_ok());
 }

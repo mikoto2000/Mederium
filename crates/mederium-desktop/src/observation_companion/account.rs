@@ -330,13 +330,14 @@ async fn settle_in(tx: &mut Transaction<'_, Sqlite>, id: &str) -> Result<bool, E
         .map_err(storage)?;
     let overrun = overrun || usage > upper;
     sqlx::query(
-        "UPDATE companion_executions SET accounted=?,settlement='Settled',overrun=?,
-         overrun_cleared=CASE WHEN ?>upper AND ?>accounted THEN 0 ELSE overrun_cleared END WHERE id=?",
+        "UPDATE companion_executions SET accounted=?1,settlement='Settled',overrun=?2,
+         overrun_cleared=CASE WHEN ?1>upper AND ?1>accounted THEN 0 ELSE overrun_cleared END,
+         recovery_profile_id=CASE WHEN ?1>upper AND ?1>accounted THEN NULL ELSE recovery_profile_id END,
+         recovery_contract_revision=CASE WHEN ?1>upper AND ?1>accounted THEN NULL ELSE recovery_contract_revision END
+         WHERE id=?3",
     )
     .bind(usage)
     .bind(overrun)
-    .bind(usage)
-    .bind(usage)
     .bind(id)
     .execute(&mut **tx)
     .await
@@ -492,17 +493,18 @@ impl Generation2Store {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let (profile, connection, model_id, revision): (String, String, String, i64) = sqlx::query_as(
-            "SELECT profile_id,connection_id,model,contract_revision FROM companion_executions
+        let (profile, connection, model_id, revision): (Option<String>, String, String, Option<i64>) = sqlx::query_as(
+            "SELECT recovery_profile_id,connection_id,model,recovery_contract_revision FROM companion_executions
              WHERE world_id=?1 AND id=?2 AND settlement='Settled' AND overrun=1 AND overrun_cleared=0
              AND NOT EXISTS(SELECT 1 FROM companion_executions e WHERE e.world_id=?1 AND e.settlement='Held')",
         )
         .bind(world).bind(operation).fetch_optional(&mut *tx).await.map_err(storage)?
         .ok_or(Error::AccountingReviewRequired)?;
+        let profile = profile.ok_or(Error::ModelContractChanged)?;
         let updated = crate::resource_model::load_in(&mut tx, &profile).await?;
         if updated.connection().id != connection
             || updated.profile().model_id != model_id
-            || updated.contract().revision() <= revision
+            || Some(updated.contract().revision()) != revision
         {
             return Err(Error::ModelContractChanged);
         }

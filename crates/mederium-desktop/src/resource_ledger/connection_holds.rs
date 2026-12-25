@@ -178,6 +178,24 @@ async fn pending_issues_in(
 }
 
 impl ResourceLedger {
+    /// Records a shared connection issue found before claiming companion usage.
+    pub(crate) async fn quarantine_companion_preflight_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        operation: &str,
+        identity: &RequestIdentity,
+        issue: ResourceConnectionIssue,
+    ) -> Result<(), Error> {
+        uuid(operation)?;
+        quarantine_in(
+            tx,
+            operation,
+            "Generation",
+            &identity.facts().connection_id,
+            issue,
+        )
+        .await
+    }
+
     /// Called only after old work is stopped/joined. Missing terminal facts are
     /// quarantined conservatively, without releasing any quantity/account hold.
     pub(crate) async fn quarantine_companion_in(

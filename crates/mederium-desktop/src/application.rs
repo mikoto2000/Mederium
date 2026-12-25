@@ -138,6 +138,7 @@ fn safe(error: Error) -> String {
         Error::ModelCapabilitiesChanged => "ModelCapabilitiesChanged",
         Error::ModelSourceRequired => "ModelSourceRequired",
         Error::ModelInUse => "ModelInUse",
+        Error::CompanionModelInUse => "CompanionModelInUse",
         Error::SendingDisabled => "SendingDisabled",
         Error::RouteApprovalRequired => "RouteApprovalRequired",
         Error::WorldBudgetUnconfigured => "WorldBudgetUnconfigured",

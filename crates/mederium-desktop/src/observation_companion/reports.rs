@@ -90,6 +90,13 @@ impl Answer {
             .iter()
             .map(|p| (&p.place_id, p.position))
             .collect();
+        let supported: HashSet<_> = self
+            .claims
+            .iter()
+            .filter(|claim| matches!(claim.kind, ClaimKind::Observed | ClaimKind::Planned))
+            .flat_map(|claim| &claim.sources)
+            .map(|source| (&source.place_id, source.position))
+            .collect();
         if unique.len() != self.coverage.len()
             || self.coverage.iter().any(|p| {
                 !coverage
@@ -97,14 +104,7 @@ impl Answer {
                     .any(|range| range.place_id == p.place_id && range.position == p.position)
             })
             || (self.coverage.is_empty() && !coverage.is_empty())
-            || (!coverage.is_empty()
-                && !self.claims.iter().any(|claim| {
-                    matches!(claim.kind, ClaimKind::Observed | ClaimKind::Planned)
-                        && claim
-                            .sources
-                            .iter()
-                            .any(|source| unique.contains(&(&source.place_id, source.position)))
-                }))
+            || !unique.is_subset(&supported)
         {
             return Err(Error::InvalidInput);
         }
@@ -116,6 +116,51 @@ fn decode_entry(body: String) -> Result<Entry, Error> {
     serde_json::from_str(&body).map_err(|_| Error::Storage)
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct SecondaryRange {
+    from: i64,
+    through: i64,
+}
+
+impl SecondaryRange {
+    pub(super) fn from_bounds(from: Option<i64>, through: Option<i64>) -> Option<Self> {
+        (from.is_some() || through.is_some()).then_some(Self {
+            from: from.unwrap_or(1),
+            through: through.unwrap_or(i64::MAX),
+        })
+    }
+
+    pub(super) async fn project_claims(
+        self,
+        tx: &mut Transaction<'_, Sqlite>,
+        target: &Target,
+        claims: Vec<Claim>,
+    ) -> Result<Vec<Claim>, Error> {
+        let mut visible = Vec::new();
+        'claims: for claim in claims {
+            if claim.sources.is_empty() {
+                continue;
+            }
+            for source in &claim.sources {
+                if source.world_id != target.world_id
+                    || target
+                        .place_id
+                        .as_ref()
+                        .is_some_and(|place| place != &source.place_id)
+                    || !(self.from..=self.through).contains(&source.position)
+                    || source_in(tx, source).await?.is_none()
+                {
+                    // The prose may mix all of its sources. Keep it intact
+                    // only when every cited event is inside the approved scope.
+                    continue 'claims;
+                }
+            }
+            visible.push(claim);
+        }
+        Ok(visible)
+    }
+}
+
 pub(super) async fn matching_diaries(
     tx: &mut Transaction<'_, Sqlite>,
     target: &Target,
@@ -123,6 +168,7 @@ pub(super) async fn matching_diaries(
     from: Option<i64>,
     through: Option<i64>,
 ) -> Result<Vec<Entry>, Error> {
+    let range = SecondaryRange::from_bounds(from, through);
     let entries: Vec<String> = sqlx::query_scalar(
         "WITH recent AS (
             SELECT sequence,receipt FROM companion_history
@@ -131,21 +177,44 @@ pub(super) async fn matching_diaries(
          )
          SELECT receipt FROM recent WHERE EXISTS(
             SELECT 1 FROM json_each(receipt,'$.claims') WHERE instr(value->>'text',?)>0
-         ) AND ( (?4 IS NULL AND ?5 IS NULL) OR NOT EXISTS(
-            SELECT 1 FROM json_each(receipt,'$.coverage')
-            WHERE CAST(value->>'position' AS INTEGER)<coalesce(?4,1)
-               OR CAST(value->>'position' AS INTEGER)>coalesce(?5,9223372036854775807)
-         )) ORDER BY sequence DESC LIMIT 5",
+         ) ORDER BY sequence DESC LIMIT ?",
     )
     .bind(&target.world_id)
     .bind(&target.place_id)
     .bind(keyword)
-    .bind(from)
-    .bind(through)
+    .bind(if range.is_some() { 5000 } else { 5 })
     .fetch_all(&mut **tx)
     .await
     .map_err(storage)?;
-    entries.into_iter().map(decode_entry).collect()
+    let mut matched = Vec::new();
+    for body in entries {
+        let mut entry = decode_entry(body)?;
+        if let Some(range) = range {
+            entry.claims = range.project_claims(tx, target, entry.claims).await?;
+            if !entry
+                .claims
+                .iter()
+                .any(|claim| claim.text.contains(keyword))
+            {
+                continue;
+            }
+            entry.coverage.retain(|position| {
+                entry.claims.iter().any(|claim| {
+                    claim.sources.iter().any(|source| {
+                        source.place_id == position.place_id && source.position == position.position
+                    })
+                })
+            });
+            // These diary-wide counts have no position-level provenance.
+            entry.missing_turns = 0;
+            entry.remaining_turns = 0;
+        }
+        matched.push(entry);
+        if matched.len() == 5 {
+            break;
+        }
+    }
+    Ok(matched)
 }
 
 pub(crate) async fn history_in(

@@ -48,7 +48,8 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
                 self.default_generation_timeout,
             )
             .await?;
-        let transport = self
+        let ledger = self.store.resources();
+        let transport = match self
             .transport(
                 draft,
                 flight,
@@ -58,10 +59,34 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
                     ..self.limits
                 },
             )
-            .await?;
+            .await
+        {
+            Ok(transport) => transport,
+            Err(failure) => {
+                if let ResourceGatewayFailure::Transport(kind) = failure {
+                    if let Some(issue) = ResourceConnectionIssue::for_transport(kind) {
+                        // Credential/transport setup failed before claim. Record
+                        // shared connection evidence without creating usage.
+                        let mut tx = ledger
+                            .pool
+                            .begin_with("BEGIN IMMEDIATE")
+                            .await
+                            .map_err(|_| Error::Storage)?;
+                        ResourceLedger::quarantine_companion_preflight_in(
+                            &mut tx,
+                            &draft.entry.operation_id,
+                            draft.identity(),
+                            issue,
+                        )
+                        .await?;
+                        tx.commit().await.map_err(|_| Error::Storage)?;
+                    }
+                }
+                return Err(failure);
+            }
+        };
         let now = self.refresh(clock).await?;
         self.current(draft, flight, &cancel)?;
-        let ledger = self.store.resources();
         let mut tx = ledger
             .pool
             .begin_with("BEGIN IMMEDIATE")

@@ -110,6 +110,9 @@ pub struct Generation2Store {
     legacy_data_present: bool,
     #[cfg(test)]
     pub(crate) trial_preparations: std::sync::Mutex<Option<Vec<i64>>>,
+    #[cfg(test)]
+    pub(crate) test_credential_backend:
+        Option<std::sync::Arc<dyn crate::credential_commands::CredentialBackend>>,
 }
 fn storage(_: sqlx::Error) -> Error {
     Error::Storage
@@ -231,6 +234,8 @@ impl Generation2Store {
             legacy_data_present: false,
             #[cfg(test)]
             trial_preparations: std::sync::Mutex::new(None),
+            #[cfg(test)]
+            test_credential_backend: None,
         };
         if !read_only {
             if let Err(error) = product
@@ -270,6 +275,8 @@ impl Generation2Store {
             legacy_data_present: old,
             #[cfg(test)]
             trial_preparations: std::sync::Mutex::new(None),
+            #[cfg(test)]
+            test_credential_backend: None,
         };
         if let Err(error) = product.recover_runtime(startup).await {
             product.resources.close().await;

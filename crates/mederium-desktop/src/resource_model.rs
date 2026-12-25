@@ -357,6 +357,17 @@ impl Generation2Store {
         if assigned {
             return Err(Error::ModelInUse);
         }
+        let companion_pending: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM companion_executions WHERE profile_id=?
+             AND (settlement='Held' OR (overrun=1 AND overrun_cleared=0)))",
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if companion_pending {
+            return Err(Error::CompanionModelInUse);
+        }
         sqlx::query("INSERT INTO retired_model_profiles(profile_id) VALUES(?)")
             .bind(id)
             .execute(&mut *tx)
@@ -422,7 +433,7 @@ impl Generation2Store {
         if !stopped {
             return Err(Error::GateClosed);
         }
-        sources_in(&mut tx, &value).await?;
+        let (profile, connection) = sources_in(&mut tx, &value).await?;
         let revision:i64=sqlx::query_scalar("SELECT COALESCE(max(revision),0) FROM resource_token_model_versions WHERE profile_id=?").bind(&value.profile_id).fetch_one(&mut *tx).await.map_err(storage)?;
         if revision != value.revision {
             return Err(Error::Conflict);
@@ -468,6 +479,20 @@ impl Generation2Store {
             .execute(&mut *tx)
             .await
             .map_err(storage)?;
+        // Recovery is tied to a contract confirmed after the unsettled overrun,
+        // with the exact same connection and provider model identity.
+        sqlx::query(
+            "UPDATE companion_executions SET recovery_profile_id=?,recovery_contract_revision=?
+             WHERE connection_id=? AND model=? AND overrun=1 AND overrun_cleared=0
+               AND settlement='Settled'",
+        )
+        .bind(&profile.id)
+        .bind(value.revision)
+        .bind(&connection.id)
+        .bind(&profile.model_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(storage)?;
         let receipt = TokenModelReceipt {
             revision: value.revision,
         };
