@@ -49,6 +49,128 @@ fn selected_file_is_written_once_without_replacing_an_existing_file() {
     assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 1);
 }
 
+fn zip_with_header(version: u32, scope: &str, format: &str) -> Vec<u8> {
+    use std::io::{Cursor, Write};
+    let manifest = serde_json::to_vec(&serde_json::json!({
+        "format": format, "formatVersion": version, "scope": scope, "packageId": PACKAGE
+    }))
+    .unwrap();
+    let mut bytes = Vec::new();
+    let mut writer = zip::ZipWriter::new(Cursor::new(&mut bytes));
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let files: [(&str, &[u8]); 2] = [("manifest.json", &manifest), ("SOUL.txt", b"text")];
+    for (path, data) in files {
+        writer.start_file(path, options).unwrap();
+        writer.write_all(data).unwrap();
+    }
+    writer.finish().unwrap();
+    bytes
+}
+
+#[test]
+fn definition_scope_keeps_format_version_1_and_memory_scope_uses_version_2() {
+    use crate::resident_transfer::{H1Snapshot, H1_REVISION, H1_SELECTION};
+    use std::io::Read;
+    let definition_zip = encode_definition(PACKAGE, &definition(), &origin()).unwrap();
+    let mut archive =
+        zip::ZipArchive::new(std::io::Cursor::new(definition_zip.as_slice())).unwrap();
+    let mut manifest = String::new();
+    archive
+        .by_name("manifest.json")
+        .unwrap()
+        .read_to_string(&mut manifest)
+        .unwrap();
+    let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+    assert_eq!(manifest["format"], "mederium-resident");
+    assert_eq!(manifest["formatVersion"], 1);
+    assert_eq!(manifest["scope"], "definition");
+    match decode_resident_file(&definition_zip).unwrap() {
+        ResidentFile::Definition(package) => {
+            assert_eq!(package.id(), PACKAGE);
+            assert_eq!(package.definition(), &definition());
+        }
+        _ => panic!("definition zip must decode as the definition scope"),
+    }
+
+    let source = Source {
+        source_store_id: SOURCE_STORE.into(),
+        source_world_id: PACKAGE.into(),
+        source_place_id: ACCEPTED.into(),
+        source_resident_id: ACCEPTED.into(),
+        source_snapshot_revision: "state-stamp".into(),
+        snapshot_version: 1,
+    };
+    let soul = definition().soul;
+    let assessment = assessment_fixture(&soul, 0);
+    let traits = traits::encode_traits(&assessment, &soul).unwrap();
+    let empty_h1 = H1Snapshot {
+        revision: H1_REVISION.into(),
+        selection: H1_SELECTION.into(),
+        compacted_through: 0,
+        high_water: 0,
+        blocks: Vec::new(),
+        recent: Vec::new(),
+        canonical: String::new(),
+    };
+    let entries = MemoryEntries::from_h1(traits, &empty_h1, assessment.long_capacity).unwrap();
+    let memory_zip = archive::encode_memory_zip(PACKAGE, &definition(), &source, &entries).unwrap();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(memory_zip.as_slice())).unwrap();
+    let mut manifest = String::new();
+    archive
+        .by_name("manifest.json")
+        .unwrap()
+        .read_to_string(&mut manifest)
+        .unwrap();
+    let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+    assert_eq!(manifest["format"], "mederium-resident");
+    assert_eq!(manifest["formatVersion"], 2);
+    assert_eq!(manifest["scope"], "memory");
+    match decode_resident_file(&memory_zip).unwrap() {
+        ResidentFile::Remembered(file) => {
+            assert_eq!(file.package.package_id.to_string(), PACKAGE);
+            assert_eq!(file.source.source_resident_id, ACCEPTED);
+        }
+        _ => panic!("memory zip must decode as the remembered scope"),
+    }
+}
+
+#[test]
+fn legacy_and_unsupported_files_are_rejected_without_being_changed() {
+    let legacy = b"age-encryption.org/v1\n-> scrypt synthetic-salt 18\nsynthetic-body".to_vec();
+    let original = legacy.clone();
+    assert!(is_legacy_protected_resident_file(&legacy));
+    assert!(matches!(
+        decode_resident_file(&legacy),
+        Err(RejectedResidentFile::Unsupported)
+    ));
+    assert_eq!(legacy, original);
+
+    for (version, scope, format) in [
+        (1, "memory", "mederium-resident"),
+        (3, "memory", "mederium-resident"),
+        (2, "definition", "mederium-resident"),
+        (1, "world", "mederium-resident"),
+    ] {
+        let bytes = zip_with_header(version, scope, format);
+        let clone = bytes.clone();
+        assert!(matches!(
+            decode_resident_file(&bytes),
+            Err(RejectedResidentFile::Unsupported)
+        ));
+        assert_eq!(bytes, clone);
+    }
+    let other = zip_with_header(1, "definition", "mederium-world");
+    assert!(matches!(
+        decode_resident_file(&other),
+        Err(RejectedResidentFile::Invalid)
+    ));
+    assert!(matches!(
+        decode_resident_file(b"not a resident file"),
+        Err(RejectedResidentFile::Invalid)
+    ));
+}
+
 const SOURCE_STORE: &str = "11111111-1111-4111-8111-111111111111";
 const ACCEPTED: &str = "33333333-3333-4333-8333-333333333333";
 
@@ -449,21 +571,13 @@ async fn remembers_a_stopped_resident_without_changing_the_source() {
     let before = unchanged().await;
     let context = driver.operation_context();
     let captured = driver.capture_remembered(&guard, &context).await.unwrap();
-    let passphrase = || {
-        Passphrase::new(zeroize::Zeroizing::new(
-            "こちらは合成データ専用の長い合言葉です".into(),
-        ))
-        .unwrap()
-    };
-    let file = encode_captured_remembered(Uuid::new_v4(), &captured, passphrase()).unwrap();
+    let file = encode_captured_remembered(Uuid::new_v4(), &captured).unwrap();
     let path = tempfile::tempdir().unwrap();
-    let output = path.path().join("resident.mederium-resident.age");
+    let output = path.path().join("resident.mederium-resident.zip");
     assert!(files::publish(Some(&output), &file).unwrap());
-    let restored = decode_remembered(
-        &files::read_selected(&output, files::FileKind::Memory).unwrap(),
-        passphrase(),
-    )
-    .unwrap();
+    let restored =
+        decode_remembered(&files::read_selected(&output, files::FileKind::Memory).unwrap())
+            .unwrap();
     assert_eq!(restored.source.source_resident_id, resident.id);
     assert_eq!(
         restored.source.source_snapshot_revision,
@@ -489,7 +603,9 @@ async fn remembers_a_stopped_resident_without_changing_the_source() {
         "private memory sentinel"
     );
     assert_eq!(restored.package.resident.assessment.raw_energy, -42);
-    assert!(!file
+    // The copy file is a plain ZIP: the export notice is the sharing boundary,
+    // and the stored entry itself contains the private text.
+    assert!(file
         .windows(b"private memory sentinel".len())
         .any(|part| part == b"private memory sentinel"));
     let receiving_root = tempfile::tempdir().unwrap();
@@ -640,9 +756,8 @@ async fn remembers_a_stopped_resident_without_changing_the_source() {
         )
         .await
         .unwrap();
-    let second_file =
-        encode_captured_remembered(second_package_id, &recaptured, passphrase()).unwrap();
-    let reexported = decode_remembered(&second_file, passphrase()).unwrap();
+    let second_file = encode_captured_remembered(second_package_id, &recaptured).unwrap();
+    let reexported = decode_remembered(&second_file).unwrap();
     assert_eq!(reexported.package.package_id, second_package_id);
     assert_eq!(reexported.package.origin.store_id, copied.store_id);
     assert_eq!(
@@ -691,11 +806,9 @@ async fn remembers_a_stopped_resident_without_changing_the_source() {
             .state_stamp,
         captured.state_stamp
     );
-    let wrong = Passphrase::new(zeroize::Zeroizing::new("wrong test phrase".into())).unwrap();
-    assert!(decode_remembered(&file, wrong).is_err());
     let mut damaged = file;
     *damaged.last_mut().unwrap() ^= 1;
-    assert!(decode_remembered(&damaged, passphrase()).is_err());
+    assert!(decode_remembered(&damaged).is_err());
 }
 
 #[tokio::test]

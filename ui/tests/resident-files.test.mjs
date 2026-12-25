@@ -41,10 +41,23 @@ test("the receive screen describes an independent copy and shows only preview fi
   assert.match(html, /未参加・モデル未設定/);
   assert.match(html, /元の住人はそのまま/);
   assert.match(html, /同じ名前/);
+  assert.match(html, /このファイルは暗号化されていません/);
+  assert.match(html, /本人の非公開記憶/);
   assert.doesNotMatch(html, /PRIVATE-MEMORY-SENTINEL/);
 });
 
-test("the copy paths use Native file and passphrase dialogs", () => {
+test("a definition-only preview discloses free text without the memory warning", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(ResidentImportDetails, {
+      preview: { ...preview, kind: "definition" },
+    }),
+  );
+  assert.match(html, /定義のみ/);
+  assert.match(html, /暗号化されていません。自由記述の共有範囲/);
+  assert.doesNotMatch(html, /本人の非公開記憶/);
+});
+
+test("the copy paths use Native file dialogs and disclose plain ZIP content", () => {
   const props = { service, target, busy: false, stopped: true, command };
   const html = renderToStaticMarkup(
     React.createElement(
@@ -59,8 +72,11 @@ test("the copy paths use Native file and passphrase dialogs", () => {
   );
   assert.match(html, /記憶付き複製/);
   assert.doesNotMatch(html, /記憶付き移住|受入確認票|退役/);
-  assert.match(html, /ファイルには書出し時の合言葉/);
+  assert.match(html, /暗号化されません/);
+  assert.match(html, /住人ファイルは暗号化されていません/);
+  assert.match(html, /本人の非公開記憶/);
   assert.match(html, /端末のダイアログ/);
+  assert.doesNotMatch(html, /合言葉/);
   assert.doesNotMatch(html, /type="(?:file|password)"/);
 });
 

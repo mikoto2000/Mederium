@@ -2,12 +2,12 @@ use super::{arguments, safe, ApplicationService, OperationContext};
 use crate::{
     generation2::Generation2Store,
     resident_portability::{
-        decode_definition, decode_remembered,
-        dialogs::{choose_file, request_passphrase, Selection},
+        decode_resident_file,
+        dialogs::{choose_file, Selection},
         encode_captured_remembered, encode_definition,
         files::{self, FileKind},
-        is_protected_resident_file,
         preview::PreviewSlot,
+        RejectedResidentFile, ResidentFile,
     },
     resident_transfer::{
         AcceptanceReceipt, DefinitionPackage, DestinationGuard, PackageCopy, RememberedPackage,
@@ -26,6 +26,9 @@ use uuid::Uuid;
 
 pub(super) type ImportPreviews = Arc<Mutex<PreviewSlot<PendingImport>>>;
 const PREVIEW_TTL: Duration = Duration::from_secs(300);
+/// Public error code for a legacy passphrase-protected file or an unsupported
+/// resident format pair. The selected file is never decrypted or changed.
+const UNSUPPORTED_RESIDENT_FILE: &str = "UnsupportedResidentFile";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -186,14 +189,7 @@ pub(super) async fn export_resident_file<R: tauri::Runtime>(
         return Err(safe(Error::GateClosed));
     }
     let _dialog = crate::usage_export::ExportGuard::acquire().map_err(safe)?;
-    let kind = match args.kind {
-        ExportKind::Definition => FileKind::Definition,
-        ExportKind::Copy => FileKind::Memory,
-    };
-    let Some(path) = native_dialog(&window, move |owner| {
-        choose_file(owner, Selection::Save(kind))
-    })
-    .await?
+    let Some(path) = native_dialog(&window, |owner| choose_file(owner, Selection::Save)).await?
     else {
         return Ok(false);
     };
@@ -215,11 +211,6 @@ pub(super) async fn export_resident_file<R: tauri::Runtime>(
             })
         }
         ExportKind::Copy => {
-            let Some(passphrase) =
-                native_dialog(&window, |owner| request_passphrase(owner, true)).await?
-            else {
-                return Ok(false);
-            };
             let captured = state
                 .driver
                 .capture_remembered(
@@ -233,7 +224,7 @@ pub(super) async fn export_resident_file<R: tauri::Runtime>(
                 .await
                 .map_err(safe)?;
             tokio::task::spawn_blocking(move || {
-                let bytes = encode_captured_remembered(Uuid::new_v4(), &captured, passphrase)?;
+                let bytes = encode_captured_remembered(Uuid::new_v4(), &captured)?;
                 files::publish(Some(&path), &bytes)
             })
         }
@@ -261,27 +252,23 @@ pub(super) async fn preview_resident_file<R: tauri::Runtime>(
         .await
         .map_err(|_| safe(Error::Storage))?
         .map_err(safe)?;
-    let passphrase = if is_protected_resident_file(&bytes) {
-        let Some(passphrase) =
-            native_dialog(&window, |owner| request_passphrase(owner, false)).await?
-        else {
-            return Ok(None);
-        };
-        Some(passphrase)
-    } else {
-        None
-    };
-    let package = tokio::task::spawn_blocking(move || match passphrase {
-        Some(passphrase) => Ok(ImportPackage::Remembered(Box::new(
-            decode_remembered(&bytes, passphrase)?.package,
-        ))),
-        None => Ok(ImportPackage::Definition(
-            decode_definition(&bytes)?.into_shared()?,
-        )),
+    // The manifest pair decides the scope. Legacy passphrase files and older
+    // memory formats are reported as unsupported without decrypting or converting.
+    let package = tokio::task::spawn_blocking(move || -> Result<ImportPackage, String> {
+        match decode_resident_file(&bytes) {
+            Ok(ResidentFile::Definition(package)) => package
+                .into_shared()
+                .map(ImportPackage::Definition)
+                .map_err(safe),
+            Ok(ResidentFile::Remembered(file)) => {
+                Ok(ImportPackage::Remembered(Box::new(file.package)))
+            }
+            Err(RejectedResidentFile::Unsupported) => Err(UNSUPPORTED_RESIDENT_FILE.to_owned()),
+            Err(RejectedResidentFile::Invalid) => Err(safe(Error::InvalidInput)),
+        }
     })
     .await
-    .map_err(|_| safe(Error::Storage))?
-    .map_err(safe)?;
+    .map_err(|_| safe(Error::Storage))??;
     let catalog = state
         .driver
         .definition_file_catalog(&args.target.destination(), &args.target.operation_context)
@@ -421,7 +408,7 @@ mod tests {
     use crate::{
         application::{with_commands, NativeDriver},
         catalog::{sample_draft, PlaceDto, WorldDto},
-        resident_portability::{Definition, DefinitionOrigin},
+        resident_portability::{decode_definition, Definition, DefinitionOrigin},
         resource_driver::ResourceControl,
         runtime::{SystemClock, SystemRandom},
     };

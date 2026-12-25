@@ -28,6 +28,10 @@ test("resource app waits for a native snapshot without fabricating balances or s
 });
 test("resource errors never echo arbitrary native or transport text", () => {
   assert.match(resourceErrorMessage("Conflict"), /現在の状態を確認/);
+  assert.match(
+    resourceErrorMessage("UnsupportedResidentFile"),
+    /元のファイルは変更せず/,
+  );
   for (const error of [
     "PRIVATE_RESPONSE_BODY",
     "DefinitionImmutable",

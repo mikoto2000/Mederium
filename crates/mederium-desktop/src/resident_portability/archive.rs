@@ -23,6 +23,8 @@ const LONG: &str = "memory/long.txt";
 const KIB: usize = 1024;
 const MAX_LINE: usize = 256 * KIB;
 const MAX_LINES: usize = 16_384;
+const DEFINITION_VERSION: u32 = 1;
+const MEMORY_VERSION: u32 = 2;
 
 #[derive(PartialEq, Eq, Debug)]
 pub struct Definition {
@@ -450,14 +452,50 @@ fn read_zip(bytes: &[u8], memory: bool) -> Result<ArchiveFiles, Error> {
     Ok(files)
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ManifestHeader {
+    format: String,
+    format_version: u32,
+    scope: String,
+}
+
+pub(super) enum FormatPair {
+    DefinitionV1,
+    MemoryV2,
+    Unsupported,
+}
+
+/// Bound the structural read to the largest supported resident file, then
+/// dispatch on the manifest pair. A known resident format with another pair is
+/// unsupported; unknown or malformed content is invalid.
+pub(super) fn format_pair(bytes: &[u8]) -> Result<FormatPair, Error> {
+    let files = read_zip(bytes, true)?;
+    let manifest = files.get(MANIFEST).ok_or(Error::InvalidInput)?;
+    let header: ManifestHeader = serde_json::from_slice(manifest).map_err(invalid)?;
+    if header.format != FORMAT {
+        return Err(Error::InvalidInput);
+    }
+    Ok(match (header.scope.as_str(), header.format_version) {
+        ("definition", DEFINITION_VERSION) => FormatPair::DefinitionV1,
+        ("memory", MEMORY_VERSION) => FormatPair::MemoryV2,
+        (_, _) => FormatPair::Unsupported,
+    })
+}
+
 fn checked_entries(
     files: &ArchiveFiles,
     entries: &[Entry],
     id: &str,
     format: &str,
     version: u32,
+    expected_version: u32,
 ) -> Result<(), Error> {
-    if version != 1 || format != FORMAT || !valid_uuid(id) || files.len() != entries.len() {
+    if version != expected_version
+        || format != FORMAT
+        || !valid_uuid(id)
+        || files.len() != entries.len()
+    {
         return Err(Error::InvalidInput);
     }
     let mut seen = std::collections::BTreeSet::new();
@@ -517,7 +555,7 @@ pub fn encode_definition(
     let files = definition_files(definition, &icon);
     let manifest = DefinitionManifest {
         format: FORMAT.into(),
-        format_version: 1,
+        format_version: DEFINITION_VERSION,
         scope: DefinitionScope::Definition,
         package_id: id.into(),
         origin: origin.clone(),
@@ -542,6 +580,7 @@ pub fn decode_definition(bytes: &[u8]) -> Result<DefinitionPackage, Error> {
         &meta.package_id,
         &meta.format,
         meta.format_version,
+        DEFINITION_VERSION,
     )?;
     meta.origin.validate()?;
     let definition = take_definition(&mut files, meta.name)?;
@@ -581,7 +620,7 @@ pub(super) fn encode_memory_zip(
     }
     let meta = MemoryManifest {
         format: FORMAT.into(),
-        format_version: 1,
+        format_version: MEMORY_VERSION,
         scope: MemoryScope::Memory,
         package_id: id.into(),
         name: definition.name.clone(),
@@ -611,6 +650,7 @@ pub(super) fn decode_memory_zip(bytes: &[u8]) -> Result<MemoryPackage, Error> {
         &meta.package_id,
         &meta.format,
         meta.format_version,
+        MEMORY_VERSION,
     )?;
     let source = Source {
         source_store_id: meta.source_store_id,
@@ -678,7 +718,7 @@ mod tests {
     }
 
     #[test]
-    fn remembered_manifest_v1_has_only_the_copy_intent() {
+    fn remembered_manifest_v2_uses_the_plain_zip_pair_and_only_the_copy_intent() {
         let source = Source {
             source_store_id: ID.into(),
             source_world_id: ID.into(),
@@ -703,6 +743,9 @@ mod tests {
         let mut files = read_zip(&encoded, true).unwrap();
         let manifest = take(&mut files, MANIFEST).unwrap();
         let mut manifest: serde_json::Value = serde_json::from_slice(&manifest).unwrap();
+        assert_eq!(manifest["format"], FORMAT);
+        assert_eq!(manifest["formatVersion"], 2);
+        assert_eq!(manifest["scope"], "memory");
         assert_eq!(manifest["intent"], "copy");
         let entries: Vec<_> = files
             .iter()
@@ -717,6 +760,62 @@ mod tests {
                 Err(Error::InvalidInput)
             ));
         }
+        let mut old_version = manifest.clone();
+        old_version["intent"] = "copy".into();
+        old_version["formatVersion"] = 1.into();
+        let old_encoded =
+            write_zip(&serde_json::to_vec(&old_version).unwrap(), &entries, true).unwrap();
+        assert!(matches!(
+            decode_memory_zip(&old_encoded),
+            Err(Error::InvalidInput)
+        ));
+    }
+
+    #[test]
+    fn format_pair_dispatches_supported_pairs_and_rejects_other_pairs_without_fallback() {
+        let definition = archive_with_manifest(|_| {}, b"text");
+        assert!(matches!(
+            format_pair(&definition),
+            Ok(FormatPair::DefinitionV1)
+        ));
+        let soul = "庭".as_bytes();
+        let definition_files = [(SOUL, soul)];
+        let mut memory_manifest = serde_json::json!({
+            "format": FORMAT, "formatVersion": 2, "scope": "memory", "packageId": ID,
+            "name": "庭", "files": manifest_entries(&definition_files).unwrap(),
+            "intent": "copy",
+            "sourceStoreId": ID, "sourceWorldId": ID, "sourcePlaceId": ID,
+            "sourceResidentId": ID, "sourceSnapshotRevision": "state-stamp", "snapshotVersion": 1,
+        });
+        let memory = |manifest: &serde_json::Value| {
+            write_zip(
+                &serde_json::to_vec(manifest).unwrap(),
+                &definition_files,
+                true,
+            )
+            .unwrap()
+        };
+        assert!(matches!(
+            format_pair(&memory(&memory_manifest)),
+            Ok(FormatPair::MemoryV2)
+        ));
+        for (scope, version) in [
+            ("memory", 1),
+            ("memory", 3),
+            ("definition", 2),
+            ("world", 2),
+        ] {
+            memory_manifest["scope"] = scope.into();
+            memory_manifest["formatVersion"] = version.into();
+            assert!(matches!(
+                format_pair(&memory(&memory_manifest)),
+                Ok(FormatPair::Unsupported)
+            ));
+        }
+        memory_manifest["format"] = "mederium-world".into();
+        assert!(format_pair(&memory(&memory_manifest)).is_err());
+        assert!(format_pair(&write_zip(b"{}", &[], true).unwrap()).is_err());
+        assert!(format_pair(b"not a zip").is_err());
     }
 
     #[test]

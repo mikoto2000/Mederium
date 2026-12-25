@@ -16,7 +16,7 @@ impl FileKind {
     fn limit(self) -> usize {
         match self {
             Self::Definition => super::DEFINITION_LIMIT,
-            Self::Memory => super::ENCRYPTED_LIMIT,
+            Self::Memory => super::MEMORY_LIMIT,
         }
     }
 }
