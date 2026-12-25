@@ -168,3 +168,21 @@ AC149、AC150 はプロフィールと対象選択・未確認表示を通常の
 | 構成と資料 | Rust 整形、製品構成、文書、台帳の12件が成功。 `startup-overflow-format.log`、`startup-overflow-product.log`、`startup-overflow-docs.log`、`startup-overflow-backlog.log`。 |
 
 専用 worktree の `.workflow-state/issue-227/` に実差分 `startup-overflow-review.patch`、Git 識別情報 `startup-overflow-git.json`、実行ログを保存した。再検証したコードは `0194ec102d17703a04c09b0a1aa5100f5a4fbacd`、tree `b093eaa350b4dc5511d3eeffa5e2fb94b10dd316`。ビルド前に競合する Rust ビルドプロセスが見つからず、C ドライブの空きは189 GBだった。Rust のビルド並列度は2。他プロセスは停止していない。実データ、実 LLM、有料 API、本番 DB の利用は0件。前回候補での Rust 全体751件と UI／Playwright の結果は前節に記載した。今回の独立再レビューが残る。
+
+## 既知使用量の精度と明細訂正
+
+2026-12-25 JST。再レビュー対象は `677def04272984071e6b315a2afef22bd0e7ab9a`、tree `8091be97bf229b6af587fdd1855cedf9b282c943`。専用精算の加算超過による起動不能の指摘は解消済み。今回の AC156 の指摘は、既知使用量が JSON の数値で返り、JavaScript の `Number` で丸められると明細訂正時の旧値照合に失敗することだった。main 基点は `ba007eb7fd2821957815981d4e8f054f26e8114f`、tree `853b04bf5bc8dc8f2da5340083ee365b1b4655de`。
+
+観察仲間の既知使用量と訂正要求に含める旧実績を、IPC 上では非負の十進文字列または `null` とした。画面の表示は `BigInt` を使い、承認では受け取った文字列を渡す。Native で `i64` に戻し、従来の対象、旧値、改訂番号、承認 ID、提供元の終了確認と精算の条件を適用する。新たに確定する総使用量の上限は従来の1兆トークン。
+
+- 通常画面の Fake IPC で既知使用量 `9007199254740993` を表示し、明細で6トークンを確認して承認した。送信した旧実績は桁が一致する文字列で、旧改訂番号は1、訂正操作は1件だった。[Playwright 原本](../../../ui/tests/e2e/observation-companion.spec.mjs)
+- 通常 Tauri IPC の登録経路と隔離 SQLite で同じ合成値を照会・訂正した。丸められた旧実績と古い改訂番号は拒否された。明細訂正と同一承認の再実行後も、旧期間は消費7から13へ一度だけ進み、予約4,096を解放した。新期間の消費は0、専用ガードは解除、訂正の監査記録は1件だった。[IPC と精算の試験原本](../../../crates/mederium-desktop/src/application/resource_registry_tests.rs)
+
+| 実行 | 結果とログ |
+| --- | --- |
+| TDD Red | 通常 IPC が旧実績を文字列ではなく JSON の数値で返すことを再現した。表示試験も桁区切りの期待値で失敗した。 `usage-precision-native-red.log`、`usage-precision-ui-red.log`。 |
+| UI | `npm test` の69件、`npm run build`、Chrome の Playwright 全86件が成功。訂正画面での旧値の表示と承認後の送信引数を確認した。 `usage-precision-ui-unit.log`、`usage-precision-ui-build.log`、`usage-precision-ui-regression.log`。 |
+| Windows 通常 IPC と関連 Native | `app-shell,custom-protocol,tauri/test` の通常 IPC 2件、同一バイナリの観察仲間11件、起動 IPC 7件、ワールドセット9件が成功。ワールドセットの隔離子プロセス直接実行1件は既定の除外。MockRuntime の既定アイコン警告あり。 `usage-precision-ipc.log`、`usage-precision-native.log`、`usage-precision-startup-ipc.log`、`usage-precision-world-set.log`。 |
+| 静的検査 | Rust 整形、製品構成、文書、台帳検査12件が成功。 `usage-precision-format.log`、`usage-precision-product.log`、`usage-precision-docs.log`、`usage-precision-backlog.log`。 |
+
+#704 の短期計測終了を確認してから Rust を並列度2でビルドした。他のタスクは停止していない。実データ、実 LLM、有料 API、本番 DB の利用は0件。修正候補の独立レビューが残る。差分 `usage-precision-review.patch`、Git 識別情報 `usage-precision-git.json`、実行ログは専用 worktree の `.workflow-state/issue-227/` に保存した。再検証したコードは `12f205e815699b161f946031700568c8695d703a`、tree `5bee73189c7ad4bec9fd30059e8321a7bde528a5`。
