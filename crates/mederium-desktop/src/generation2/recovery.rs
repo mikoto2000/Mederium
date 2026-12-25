@@ -79,6 +79,7 @@ impl Generation2Store {
             recovery?;
             assessment?;
         }
+        crate::observation_companion::account::recover(&self.resources).await?;
         self.resources.recover_connection_issues().await?;
         let mut tx = self
             .resources

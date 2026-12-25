@@ -1,0 +1,138 @@
+//! Typed, normal-window IPC for companion-only reads and explicit operations.
+
+use super::*;
+use crate::observation_companion::{Correction, Profile, Request, Search, Source, Target};
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "action",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+enum Action {
+    Tree {},
+    Profile {},
+    SaveProfile {
+        profile: Profile,
+    },
+    History {
+        target: Target,
+        diary: bool,
+        before: Option<String>,
+    },
+    Search {
+        target: Target,
+        search: Search,
+    },
+    Source {
+        target: Target,
+        source: Source,
+    },
+    Budget {
+        world_id: String,
+    },
+    Usage {
+        world_id: String,
+    },
+    CorrectUsage {
+        review: Correction,
+    },
+    RepairUsage {
+        world_id: String,
+        operation_id: String,
+    },
+    AcknowledgeOverrun {
+        world_id: String,
+        operation_id: String,
+    },
+    NewPeriod {
+        world_id: String,
+        expected_period: Option<String>,
+        capacity: i64,
+    },
+    Review {
+        target: Target,
+        request: Request,
+        model_profile_id: String,
+    },
+    Approve {
+        review_id: String,
+    },
+    Cancel {
+        review_id: String,
+    },
+}
+
+#[tauri::command]
+pub(super) async fn observation_companion(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let action: Action = arguments(&request)?;
+    let driver = &state.driver;
+    let store = driver.store();
+    match action {
+        Action::Tree {} => output(store.companion_tree().await),
+        Action::Profile {} => output(store.companion_profile().await),
+        Action::SaveProfile { profile } => output(store.save_companion_profile(profile).await),
+        Action::History {
+            target,
+            diary,
+            before,
+        } => output(store.companion_history(&target, diary, before).await),
+        Action::Search { target, search } => output(store.companion_search(&target, search).await),
+        Action::Source { target, source } => output(store.companion_source(&target, source).await),
+        Action::Budget { world_id } => output(store.companion_budget(&world_id).await),
+        Action::Usage { world_id } => output(store.companion_usage(&world_id).await),
+        Action::CorrectUsage { review } => output(store.correct_companion_usage(review).await),
+        Action::RepairUsage {
+            world_id,
+            operation_id,
+        } => output(store.repair_companion_usage(&world_id, &operation_id).await),
+        Action::AcknowledgeOverrun {
+            world_id,
+            operation_id,
+        } => output(
+            store
+                .acknowledge_companion_overrun(&world_id, &operation_id)
+                .await,
+        ),
+        Action::NewPeriod {
+            world_id,
+            expected_period,
+            capacity,
+        } => output(
+            driver
+                .set_companion_period(&world_id, expected_period.as_deref(), capacity)
+                .await,
+        ),
+        Action::Review {
+            target,
+            request,
+            model_profile_id,
+        } => output(
+            driver
+                .review_companion(
+                    target,
+                    request,
+                    &model_profile_id,
+                    state.inference_enabled(),
+                )
+                .await,
+        ),
+        Action::Approve { review_id } => {
+            let driver = driver.clone();
+            let enabled = state.inference_enabled();
+            // Own the request through accounting even if the webview stops awaiting it.
+            output(
+                tauri::async_runtime::spawn(async move {
+                    driver.run_companion(&review_id, enabled).await
+                })
+                .await
+                .map_err(|_| safe(Error::Storage))?,
+            )
+        }
+        Action::Cancel { review_id } => output(driver.cancel_companion(&review_id).await),
+    }
+}

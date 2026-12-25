@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { TauriCompanionAdapter } from "./companionTauri.js";
 import type {
   ResourceApplicationService,
   ResidentFiles,
@@ -249,10 +250,14 @@ export class TauriResourceAdapter implements ResourceApplicationService {
   private operationContext: Snapshot["operationContext"] | null = null;
   private contextVersion = 0;
   private currentWorldId: string | null = null;
+  readonly companion: TauriCompanionAdapter;
+
   constructor(
     private call: Call = invoke,
     private commandId: () => string = () => crypto.randomUUID(),
-  ) {}
+  ) {
+    this.companion = new TauriCompanionAdapter(call);
+  }
   async snapshot() {
     const issued = this.contextVersion;
     const value = await this.call<Snapshot>("snapshot");

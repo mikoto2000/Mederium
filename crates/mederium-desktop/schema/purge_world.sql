@@ -13,6 +13,8 @@ UNION SELECT 'place:'||id FROM purge_places
 UNION SELECT 'agent:'||id FROM purge_agents
 UNION SELECT 'membership:'||id FROM purge_agents;
 
+DELETE FROM companion_history WHERE world_id=(SELECT world_id FROM world_purge_guard);
+
 INSERT INTO retired_world_entities SELECT 'Place',id FROM purge_places;
 INSERT INTO retired_world_entities SELECT 'Agent',id FROM purge_agents;
 DELETE FROM current_activity_kinds WHERE agent_id IN (SELECT id FROM purge_agents);

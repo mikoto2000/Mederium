@@ -119,6 +119,7 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
     let app = with_commands(tauri::test::mock_builder())
         .manage(ApplicationService {
             driver: driver.clone(),
+            world_sets: world_set_files::WorldSets::new(driver.clone()),
             native_inference_ready: true,
             resident_files_enabled: true,
             resident_import_previews: Default::default(),
@@ -204,6 +205,40 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         );
     }
     assert!(invoke("snapshot", serde_json::json!({}), "https://remote.invalid").is_err());
+    let companion = serde_json::json!({"action":"profile"});
+    let profile = invoke("observation_companion", companion.clone(), local)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(profile["name"], "監視文鳥");
+    assert!(invoke("observation_companion", companion, "https://remote.invalid").is_err());
+    let world_set = serde_json::json!({"previewId":"11111111-1111-4111-8111-111111111111"});
+    assert!(invoke("cancel_world_set_preview", world_set.clone(), local).is_ok());
+    assert!(invoke(
+        "cancel_world_set_preview",
+        world_set.clone(),
+        "https://remote.invalid"
+    )
+    .is_err());
+    let mut with_path = world_set;
+    with_path["path"] = serde_json::json!("C:/synthetic/outside");
+    assert_eq!(
+        invoke("cancel_world_set_preview", with_path, local).unwrap_err(),
+        serde_json::json!("InvalidInput")
+    );
+    for input in [
+        serde_json::json!({"action":"tree","sql":"SELECT * FROM agent_experiences"}),
+        serde_json::json!({"action":"approve","reviewId":"11111111-1111-4111-8111-111111111111","connectionId":"forged"}),
+    ] {
+        assert_eq!(
+            invoke("observation_companion", input, local).unwrap_err(),
+            serde_json::json!("InvalidInput")
+        );
+    }
+    assert_eq!(
+        invoke("observation_companion", serde_json::json!({"action":"approve","reviewId":"11111111-1111-4111-8111-111111111111"}), local).unwrap_err(),
+        serde_json::json!("GateClosed")
+    );
     let history = serde_json::json!({
         "worldId": "11111111-1111-4111-8111-111111111111",
         "placeId": "22222222-2222-4222-8222-222222222222",
@@ -375,6 +410,119 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
             .unwrap()
     });
     assert_eq!(claims, 0);
+
+    const KNOWN: i64 = 9_007_199_254_740_993;
+    let store = driver.store();
+    let (world, original, current, operation) = tauri::async_runtime::block_on(async {
+        let world = store.catalog().await.unwrap().world.unwrap().id;
+        let connection = uuid::Uuid::new_v4().to_string();
+        store
+            .save_connection(catalog::ConnectionDto {
+                id: connection.clone(),
+                name: "Synthetic usage".into(),
+                url: "http://127.0.0.1:1/v1".into(),
+                auth_mode: "none".into(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+        let old = store
+            .new_companion_period(&world, None, 10_000, uuid::Uuid::new_v4(), 1000)
+            .await
+            .unwrap()
+            .period_id;
+        let current = store
+            .new_companion_period(&world, Some(&old), 10_000, uuid::Uuid::new_v4(), 2000)
+            .await
+            .unwrap()
+            .period_id;
+        let operation = uuid::Uuid::new_v4().to_string();
+        let pool = &store.resources().pool;
+        sqlx::query("UPDATE companion_periods SET consumed=7,held=4096 WHERE id=?")
+            .bind(&old)
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO companion_executions(id,world_id,period_id,purpose,connection_id,
+             connection_name,profile_id,model,contract_revision,upper,used_ms,coverage,http_status,
+             communication,result,reported,known,usage_revision)
+             VALUES(?,?,?,'Chat',?,'Synthetic usage',?,'fixture',1,4096,1000,'[]',200,'Response','Valid',?,?,1)",
+        )
+        .bind(&operation).bind(&world).bind(&old).bind(&connection).bind(uuid::Uuid::new_v4().to_string())
+        .bind(KNOWN).bind(KNOWN).execute(pool).await.unwrap();
+        (world, old, current, operation)
+    });
+    let call = |request| invoke("observation_companion", request, local);
+    let usage = || {
+        call(serde_json::json!({"action":"usage","worldId":world}))
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap()
+    };
+    let budget = || {
+        call(serde_json::json!({"action":"budget","worldId":world}))
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap()
+    };
+
+    let before = usage();
+    assert_eq!(before[0]["known"], KNOWN.to_string());
+    assert_eq!(before[0]["settlement"], "Held");
+    assert_eq!(before[0]["periodId"], original);
+    assert_eq!(budget()["guarded"], true);
+    let correction = serde_json::json!({
+        "action":"correctUsage",
+        "review":{
+            "worldId":world,"operationId":operation,"approvalId":uuid::Uuid::new_v4().to_string(),
+            "previouslyKnown":before[0]["known"],"previousRevision":before[0]["usageRevision"],
+            "confirmedTotal":6,"providerEnded":true
+        }
+    });
+    let mut rounded = correction.clone();
+    rounded["review"]["previouslyKnown"] = serde_json::json!("9007199254740992");
+    assert_eq!(
+        call(rounded).unwrap_err(),
+        serde_json::json!("StaleBudgetSnapshot")
+    );
+    let mut stale = correction.clone();
+    stale["review"]["previousRevision"] = serde_json::json!(0);
+    assert_eq!(
+        call(stale).unwrap_err(),
+        serde_json::json!("StaleBudgetSnapshot")
+    );
+    call(correction.clone()).unwrap();
+    call(correction).unwrap();
+
+    let corrected = usage();
+    assert_eq!(corrected[0]["known"], "6");
+    assert_eq!(corrected[0]["accounted"], 6);
+    assert_eq!(corrected[0]["usageRevision"], 2);
+    assert_eq!(corrected[0]["settlement"], "Settled");
+    assert_eq!(corrected[0]["periodId"], original);
+    let active = budget();
+    assert_eq!(active["periodId"], current);
+    assert_eq!(active["consumed"], 0);
+    assert_eq!(active["guarded"], false);
+    tauri::async_runtime::block_on(async {
+        let pool = &store.resources().pool;
+        let original_balance: (i64, i64) =
+            sqlx::query_as("SELECT consumed,held FROM companion_periods WHERE id=?")
+                .bind(&original)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert_eq!(original_balance, (13, 0));
+        let corrections: Vec<(i64, i64)> = sqlx::query_as(
+            "SELECT previous_total,total FROM companion_usage_corrections WHERE execution_id=?",
+        )
+        .bind(&operation)
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        assert_eq!(corrections, [(KNOWN, 6)]);
+    });
 }
 
 #[test]
@@ -392,6 +540,7 @@ fn actual_registry_keeps_browser_gate_and_sanitizes_json_and_binary_input_errors
     let app = with_commands(tauri::test::mock_builder())
         .manage(ApplicationService {
             driver: driver.clone(),
+            world_sets: world_set_files::WorldSets::new(driver.clone()),
             native_inference_ready: true,
             resident_files_enabled: false,
             resident_import_previews: Default::default(),
@@ -701,7 +850,8 @@ fn selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock() {
                 wire.clone(),
             )))
             .manage(ApplicationService {
-                driver,
+                driver: driver.clone(),
+                world_sets: world_set_files::WorldSets::new(driver.clone()),
                 native_inference_ready: true,
                 resident_files_enabled: false,
                 resident_import_previews: Default::default(),
@@ -873,7 +1023,8 @@ fn comparison_ipc_rejects_stale_contract_and_route_and_stops_at_handoff() {
             let app = with_commands(tauri::test::mock_builder())
                 .manage(Some(evaluation))
                 .manage(ApplicationService {
-                    driver,
+                    driver: driver.clone(),
+                    world_sets: world_set_files::WorldSets::new(driver.clone()),
                     native_inference_ready: true,
                     resident_files_enabled: false,
                     resident_import_previews: Default::default(),
@@ -1052,6 +1203,7 @@ fn world_place_and_local_transfer_commands_use_the_main_window_and_current_nativ
     let app = with_commands(tauri::test::mock_builder())
         .manage(ApplicationService {
             driver: driver.clone(),
+            world_sets: world_set_files::WorldSets::new(driver.clone()),
             native_inference_ready: false,
             resident_files_enabled: false,
             resident_import_previews: Default::default(),

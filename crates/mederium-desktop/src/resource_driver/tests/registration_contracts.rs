@@ -518,6 +518,7 @@ mod compatible_http {
         gateway
     }
 
+    mod companion_observation;
     mod model_format;
 
     struct Loopback;
@@ -1152,6 +1153,21 @@ mod compatible_http {
         recover: bool,
         correction_case: &'static str,
     ) -> CompatibleFixture {
+        compatible_fixture_in(
+            Generation2Store::memory().await.unwrap(),
+            adapter,
+            recover,
+            correction_case,
+        )
+        .await
+    }
+
+    async fn compatible_fixture_in(
+        store: Generation2Store,
+        adapter: &'static str,
+        recover: bool,
+        correction_case: &'static str,
+    ) -> CompatibleFixture {
         let responses = adapter == "OpenAIResponses";
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -1231,11 +1247,7 @@ mod compatible_http {
             }
         });
         let url = format!("http://{address}/v1");
-        let (store, signal) = crate::resource_binding::tests::fixture_with_url(
-            Generation2Store::memory().await.unwrap(),
-            &url,
-        )
-        .await;
+        let (store, signal) = crate::resource_binding::tests::fixture_with_url(store, &url).await;
         let catalog = store.catalog().await.unwrap();
         let world = catalog.world.unwrap();
         let connection = &catalog.connections[0];

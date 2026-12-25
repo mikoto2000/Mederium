@@ -185,14 +185,14 @@ pub(crate) fn bind_payload(
 
 type CredentialMetadata = (i64, i64, Option<i64>, String);
 
-struct ModelRoute {
-    route: RouteSnapshot,
-    route_revision: i64,
-    credential: Option<CredentialMetadata>,
-    credential_revision: Option<i64>,
+pub(crate) struct ModelRoute {
+    pub(crate) route: RouteSnapshot,
+    pub(crate) route_revision: i64,
+    pub(crate) credential: Option<CredentialMetadata>,
+    pub(crate) credential_revision: Option<i64>,
 }
 
-async fn model_route_in(
+pub(crate) async fn model_route_in(
     tx: &mut Transaction<'_, Sqlite>,
     connection: &crate::catalog::ConnectionDto,
 ) -> Result<ModelRoute, Error> {

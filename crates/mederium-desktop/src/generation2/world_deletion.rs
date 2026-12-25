@@ -99,6 +99,8 @@ impl Generation2Store {
                             SELECT 1 FROM resource_account_versions v
                             WHERE v.execution_id=e.id AND v.account=a.account
                               AND v.usage_revision=u.revision))))
+              OR EXISTS(SELECT 1 FROM companion_executions WHERE world_id=?1
+                  AND (settlement='Held' OR (overrun=1 AND overrun_cleared=0)))
               OR EXISTS(SELECT 1 FROM world_token_periods WHERE world_id=?1 AND held<>0)
               OR EXISTS(SELECT 1 FROM resident_energy e JOIN resource_residents r ON r.agent_id=e.agent_id WHERE r.world_id=?1 AND e.held<>0)
               OR EXISTS(SELECT 1 FROM resource_clock WHERE singleton=1 AND review IS NOT NULL)",

@@ -815,6 +815,7 @@ export interface WorldSets {
 }
 
 export interface ResourceApplicationService {
+  companion?: import("./companionApplication.js").CompanionService;
   evaluationHistory(offset: number): Promise<{
     entries: import("./EvaluationResumeControls.js").EvaluationHistoryEntry[];
     previous: number | null;

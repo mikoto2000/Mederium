@@ -64,6 +64,7 @@ impl From<Error> for ResourceGatewayFailure {
         Self::Admission(value)
     }
 }
+mod companion;
 mod probe;
 /// Only native-owned source types implement this internal boundary.
 /// It reuses route/key/transport checks without granting resource authority.

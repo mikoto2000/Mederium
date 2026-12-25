@@ -48,7 +48,7 @@ pub struct CredentialState {
     pub cleanup_pending: bool,
 }
 
-trait CredentialBackend {
+pub(crate) trait CredentialBackend: Send + Sync {
     fn read(&self, connection: &str, generation: i64) -> Result<Zeroizing<String>, Error>;
     fn store(&self, connection: &str, generation: i64, secret: &str) -> Result<(), Error>;
     fn delete(&self, connection: &str, generation: i64) -> Result<(), Error>;
@@ -65,7 +65,7 @@ impl CredentialBackend for Generation2CredentialVault {
     }
 }
 impl SqliteStore {
-    async fn lease_with<B: CredentialBackend>(
+    async fn lease_with<B: CredentialBackend + ?Sized>(
         &self,
         reference: &DispatchCredentialRef,
         route: &RouteSnapshot,
@@ -339,6 +339,13 @@ impl crate::generation2::Generation2Store {
         reference: &DispatchCredentialRef,
         route: &RouteSnapshot,
     ) -> Result<CredentialLease, Error> {
+        #[cfg(test)]
+        if let Some(backend) = &self.test_credential_backend {
+            return self
+                .native_catalog()
+                .lease_with(reference, route, backend.as_ref())
+                .await;
+        }
         self.native_catalog()
             .lease_with(reference, route, &Generation2CredentialVault)
             .await

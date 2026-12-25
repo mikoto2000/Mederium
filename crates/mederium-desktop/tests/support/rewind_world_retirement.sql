@@ -1,3 +1,22 @@
+-- Remove v68 through v70 companion objects before replaying the pre-companion schema.
+DROP TABLE companion_stale_contracts;
+DROP TABLE companion_usage_corrections;
+DROP TABLE companion_cancelled;
+DROP TABLE companion_executions;
+DROP TABLE companion_periods;
+DROP TABLE companion_memos;
+DROP TABLE companion_history;
+DROP TABLE companion_reviewed;
+DROP VIEW companion_public_events;
+DROP INDEX companion_public_events_by_turn;
+DROP TABLE companion_profile;
+
+-- Remove v67 world-set provenance and its replacements of the v56 triggers.
+DROP TRIGGER resident_transfer_stamina_requires_origin;
+DROP TRIGGER resident_transfer_memory_traits_requires_origin;
+DROP TABLE world_set_profile_origins;
+DROP TABLE world_set_receipts;
+
 -- Remove v66 observation retry facts before replaying older migrations.
 DROP TRIGGER observation_retry_blocks_correction;
 DROP TABLE observation_retry_issue_releases;
@@ -59,8 +78,6 @@ DROP TRIGGER resident_memory_cursor_requires_new_resident;
 DROP TABLE resident_memory_positions;
 DROP TABLE resident_memory_cursors;
 DROP TABLE memory_transferred_job_turns;
-DROP TRIGGER resident_transfer_stamina_requires_origin;
-DROP TRIGGER resident_transfer_memory_traits_requires_origin;
 DROP TRIGGER resident_transfer_memory_traits_update_requires_origin;
 DROP TABLE resident_remembered_transfers;
 DROP TABLE resident_transfer_acceptances;

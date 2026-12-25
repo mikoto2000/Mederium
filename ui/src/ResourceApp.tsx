@@ -10,6 +10,7 @@ import type {
 } from "./resourceApplication.js";
 import { CommandFeedbackContext, GuidedDialogContext } from "./ActionDialog.js";
 import { ResourceBudgetAlerts } from "./ResourceBudgetAlerts.js";
+import { ObservationCompanion } from "./ObservationCompanion.js";
 import { ResourceObserver } from "./ResourceObserver.js";
 import type { ObservationReadingSession } from "./useObservationReading.js";
 import { ResourceManagement } from "./ResourceManagement.js";
@@ -67,6 +68,8 @@ export function resourceErrorMessage(error: unknown): string {
       "モデルの能力や上限が変わりました。接続とモデルの設定で再確認してください。",
     ModelSourceRequired:
       "入力計数と総出力上限の根拠を、接続とモデルの設定で確認してください。",
+    CompanionModelInUse:
+      "このモデルに観察仲間の利用保留があります。「観察仲間」の「予算・利用実績」で確認してから削除してください。",
     ModelInUse:
       "このモデルを選んでいる住人がいます。「住人たち」の「設定を見る」で会話に使うモデルを変更し、保存してから削除してください。",
     SendingDisabled:
@@ -140,14 +143,23 @@ export function ResourceApp({
     () => new Map(),
   );
   const [page, setPage] = useState<
-    "observe" | ManagementPage | "recovery" | "preparation"
+    | "observe"
+    | ManagementPage
+    | "recovery"
+    | "preparation"
+    | "companion"
+    | "companion-usage"
   >();
   const [guideTarget, setGuideTarget] = useState<string>();
+  const [companionMounted, setCompanionMounted] = useState(false);
   const guidance = useRef<string | undefined>(undefined);
   const navigate = useCallback(
     (destination: NonNullable<typeof page>, target?: string) => {
       guidance.current = target;
       setGuideTarget(target);
+      if (destination === "companion" || destination === "companion-usage") {
+        setCompanionMounted(true);
+      }
       setPage(destination);
     },
     [],
@@ -513,10 +525,13 @@ export function ResourceApp({
       : page === "observe" && !snapshot?.catalog.world
         ? "garden"
         : (page ?? "garden");
+  const companionVisible =
+    activePage === "companion" || activePage === "companion-usage";
   const management = activePage !== "observe";
   const showGardenPreparation =
     activePage === "garden" && !!snapshot?.editingCatalog.world;
-  const showInterrupt = management && (busy || interrupting || snapshot?.busy);
+  const showInterrupt =
+    management && !companionVisible && (busy || interrupting || snapshot?.busy);
   const scopeWorld =
     activePage === "observe"
       ? snapshot?.catalog.world
@@ -550,12 +565,16 @@ export function ResourceApp({
       if (selected) navigate(page ?? "observe");
     });
   }
-  function tab(id: ManagementPage | "observe", label: string) {
+  function tab(id: ManagementPage | "observe" | "companion", label: string) {
     const unavailable = id === "observe" && !snapshot?.catalog.world;
     return (
       <button
         type="button"
-        aria-current={activePage === id ? "page" : undefined}
+        aria-current={
+          activePage === id || (id === "companion" && companionVisible)
+            ? "page"
+            : undefined
+        }
         disabled={unavailable}
         aria-describedby={unavailable ? "observe-unavailable" : undefined}
         onClick={() => navigate(id)}
@@ -595,10 +614,12 @@ export function ResourceApp({
             {tab("observe", "観察")}
             {tab("garden", "箱庭")}
             {tab("residents", "住人")}
+            {service.companion && tab("companion", "観察仲間")}
           </div>
-          {worlds.length > 1 ||
-          (worlds.length > 0 && !currentWorld) ||
-          (currentWorld?.places.length ?? 0) > 1 ? (
+          {!companionVisible &&
+          (worlds.length > 1 ||
+            (worlds.length > 0 && !currentWorld) ||
+            (currentWorld?.places.length ?? 0) > 1) ? (
             <div className="nav-scope scope-controls">
               {(worlds.length > 1 || !currentWorld) && (
                 <select
@@ -751,11 +772,30 @@ export function ResourceApp({
               準備に戻る
             </button>
           )}
+          {snapshot && service.companion && companionMounted && (
+            <div hidden={!companionVisible}>
+              <ObservationCompanion
+                service={service.companion}
+                profiles={snapshot.editingCatalog.profiles}
+                canSend={snapshot.realInferenceEnabled}
+                initialPanel={
+                  activePage === "companion-usage" ? "usage" : "chat"
+                }
+                visible={companionVisible}
+              />
+            </div>
+          )}
+          {activePage === "usage" && service.companion && (
+            <button type="button" onClick={() => navigate("companion-usage")}>
+              観察仲間の利用量
+            </button>
+          )}
           {!snapshot ? (
             <p>箱庭を読み込んでいます…</p>
           ) : page === "preparation" ? (
             preparation
-          ) : management ? (
+          ) : activePage === "companion" ||
+            activePage === "companion-usage" ? null : management ? (
             <GuidedDialogContext.Provider
               value={
                 guideTarget
