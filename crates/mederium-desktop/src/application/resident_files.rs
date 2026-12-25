@@ -161,7 +161,7 @@ impl From<AcceptanceReceipt> for Registration {
     }
 }
 
-async fn native_dialog<R: tauri::Runtime, T: Send + 'static>(
+pub(super) async fn native_dialog<R: tauri::Runtime, T: Send + 'static>(
     window: &tauri::WebviewWindow<R>,
     dialog: impl FnOnce(isize) -> Result<T, Error> + Send + 'static,
 ) -> Result<T, String> {

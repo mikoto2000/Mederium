@@ -14,6 +14,8 @@ mod registration;
 mod resident_files;
 mod routes;
 mod settings;
+#[cfg(all(windows, feature = "app-shell"))]
+mod world_set;
 pub use registration::{RegistrationReceipt, RegistrationRequest, RegistrationReview};
 fn require_stopped<D>(state: &DriverState<D>) -> Result<(), Error> {
     if state.run.active()
