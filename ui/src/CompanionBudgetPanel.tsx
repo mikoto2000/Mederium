@@ -86,16 +86,7 @@ export function CompanionBudgetPanel({
               </div>
               <div>
                 <dt>利用可能</dt>
-                <dd>
-                  {(budget.guarded
-                    ? 0
-                    : Math.max(
-                        0,
-                        budget.capacity - budget.consumed - budget.held,
-                      )
-                  ).toLocaleString()}{" "}
-                  トークン
-                </dd>
+                <dd>{budget.available.toLocaleString()} トークン</dd>
               </div>
             </dl>
             {budget.guarded && (

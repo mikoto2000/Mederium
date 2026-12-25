@@ -87,6 +87,7 @@ export type CompanionBudget = {
   capacity: number;
   consumed: number;
   held: number;
+  available: number;
   guarded: boolean;
 };
 export type CompanionUsage = {

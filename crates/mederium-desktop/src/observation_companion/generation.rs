@@ -431,12 +431,7 @@ impl Generation2Store {
                 return Err(Error::ModelContextExceeded);
             }
         };
-        if budget
-            .capacity
-            .saturating_sub(budget.consumed)
-            .saturating_sub(budget.held)
-            < maximum_tokens
-        {
+        if budget.available < maximum_tokens {
             return Err(Error::BudgetInsufficient);
         }
         let id = id.to_string();

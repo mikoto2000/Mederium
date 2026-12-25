@@ -9,6 +9,7 @@ pub struct BudgetView {
     pub capacity: i64,
     pub consumed: i64,
     pub held: i64,
+    pub available: i64,
     pub guarded: bool,
 }
 
@@ -57,6 +58,14 @@ pub(crate) async fn budget_in(
                 capacity,
                 consumed,
                 held,
+                available: if guarded {
+                    0
+                } else {
+                    capacity
+                        .saturating_sub(consumed)
+                        .saturating_sub(held)
+                        .max(0)
+                },
                 guarded,
             },
         )
@@ -193,12 +202,7 @@ pub(crate) async fn admit(
     if budget.guarded {
         return Err(Error::AccountingReviewRequired);
     }
-    if budget
-        .capacity
-        .saturating_sub(budget.consumed)
-        .saturating_sub(budget.held)
-        < claim.upper
-    {
+    if budget.available < claim.upper {
         return Err(Error::BudgetInsufficient);
     }
     let cancelled: bool =

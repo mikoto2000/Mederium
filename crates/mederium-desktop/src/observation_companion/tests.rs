@@ -826,6 +826,7 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
             .await
             .unwrap();
         assert_eq!(next.consumed, 0);
+        assert_eq!(next.available, if next.guarded { 0 } else { 12_000 });
         assert_eq!(
             next.guarded,
             matches!(
