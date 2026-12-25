@@ -704,6 +704,57 @@ async fn seed_package(
     }
 }
 
+async fn populate_nonportable_companion(driver: &Driver, store: &Generation2Store, scope: &Scope) {
+    let mut profile = store.companion_profile().await.unwrap();
+    profile.name = "synthetic-companion-profile".into();
+    store.save_companion_profile(profile).await.unwrap();
+    let period = driver
+        .set_companion_period(&scope.world_id, None, 8000)
+        .await
+        .unwrap();
+    let pool = &store.resources().pool;
+    for (mode, number) in [("Chat", 795), ("Diary", 796)] {
+        let id = fixture_id(number).to_string();
+        let receipt = serde_json::json!({
+            "operationId":id,"target":{"worldId":scope.world_id,"placeId":scope.place_id},
+            "speaker":"synthetic-companion-profile","savedMs":1000,"question":null,
+            "claims":[{"kind":"Inferred","text":"synthetic-companion-diary","sources":[]}],
+            "coverage":[],"missingTurns":0,"remainingTurns":0,"version":1
+        });
+        let saved = sqlx::query(
+            "INSERT INTO companion_history(operation_id,world_id,place_id,mode,receipt) VALUES(?,?,?,?,?)",
+        )
+        .bind(id).bind(&scope.world_id).bind(&scope.place_id).bind(mode).bind(receipt.to_string())
+        .execute(pool).await.unwrap();
+        if mode == "Diary" {
+            let memo = serde_json::json!([{
+                "kind":"Inferred","text":"synthetic-companion-memo","sources":[]
+            }])
+            .to_string();
+            sqlx::query("INSERT INTO companion_memos VALUES(?,?,?)")
+                .bind(saved.last_insert_rowid())
+                .bind(&memo)
+                .bind(memo.len() as i64)
+                .execute(pool)
+                .await
+                .unwrap();
+        }
+    }
+    sqlx::query(
+        "INSERT INTO companion_executions(id,world_id,place_id,period_id,purpose,connection_id,
+            connection_name,profile_id,model,contract_revision,upper,used_ms,coverage)
+         VALUES(?,?,?,?,'Chat',?,'synthetic connection',?,'synthetic-companion-approved',1,4096,1000,'[]')",
+    )
+    .bind(fixture_id(797).to_string()).bind(&scope.world_id).bind(&scope.place_id)
+    .bind(&period.period_id).bind(fixture_id(602).to_string()).bind(fixture_id(603).to_string())
+    .execute(pool).await.unwrap();
+    sqlx::query("UPDATE companion_periods SET held=4096 WHERE id=?")
+        .bind(period.period_id)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
 async fn assert_empty_destination(store: &Generation2Store) {
     let pool = &store.resources().pool;
     let facts: String = sqlx::query_scalar(
@@ -715,12 +766,17 @@ async fn assert_empty_destination(store: &Generation2Store) {
            (SELECT count(*) FROM memory_heads), (SELECT count(*) FROM memory_sources),
            (SELECT count(*) FROM connections), (SELECT count(*) FROM model_profiles),
            (SELECT count(*) FROM agents WHERE model_profile_id IS NOT NULL),
-           (SELECT count(*) FROM memberships WHERE present<>0))")
+           (SELECT count(*) FROM memberships WHERE present<>0),
+           (SELECT count(*) FROM companion_periods), (SELECT count(*) FROM companion_executions),
+           (SELECT count(*) FROM companion_history), (SELECT count(*) FROM companion_memos),
+           (SELECT count(*) FROM companion_reviewed), (SELECT count(*) FROM companion_cancelled),
+           (SELECT count(*) FROM companion_stale_contracts))")
         .fetch_one(pool).await.unwrap();
     assert_eq!(
         serde_json::from_str::<Vec<i64>>(&facts).unwrap(),
-        vec![0; 14]
+        vec![0; 21]
     );
+    assert_eq!(store.companion_profile().await.unwrap().name, "監視文鳥");
 }
 
 #[tokio::test]
@@ -755,6 +811,7 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
         .await
         .unwrap();
     populate_nonportable_state(&store, &scope).await;
+    populate_nonportable_companion(&source_driver, &store, &scope).await;
     assert_eq!(source_settlements.0.load(Ordering::Relaxed), 1);
     let source_ids = world_ids(&store, &scope.world_id).await;
 
@@ -779,9 +836,42 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
             "{marker}"
         );
     }
+    let exported = decode(&source_bytes).unwrap();
+    assert_eq!(definitions_by_body(&exported.package), expected);
+    let mut archive = ZipArchive::new(Cursor::new(&source_bytes)).unwrap();
+    for index in 0..archive.len() {
+        let mut bytes = Vec::new();
+        archive
+            .by_index(index)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        for marker in [
+            "synthetic-companion-profile",
+            "synthetic-companion-diary",
+            "synthetic-companion-memo",
+            "synthetic-companion-approved",
+        ] {
+            assert!(
+                !bytes
+                    .windows(marker.len())
+                    .any(|window| window == marker.as_bytes()),
+                "{marker}"
+            );
+        }
+    }
     assert_eq!(
-        definitions_by_body(&decode(&source_bytes).unwrap().package),
-        expected
+        store
+            .companion_budget(&scope.world_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .held,
+        4096
+    );
+    assert_eq!(
+        store.companion_usage(&scope.world_id).await.unwrap().len(),
+        1
     );
     assert_eq!(source_settlements.0.load(Ordering::Relaxed), 1);
     assert_eq!(
@@ -820,6 +910,20 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
         .is_none());
     assert_empty_destination(&target).await;
     assert!(source_ids.is_disjoint(&world_ids(&target, &imported.world_id).await));
+    // Replay the real v67 world-set receipt through the companion migrations.
+    let (companion_schema, _) = include_str!("../tests/support/rewind_world_retirement.sql")
+        .split_once("-- Remove v67 world-set provenance")
+        .unwrap();
+    let mut v67 = target.resources().pool.begin().await.unwrap();
+    sqlx::raw_sql(companion_schema)
+        .execute(&mut *v67)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM resource_schema WHERE version>67")
+        .execute(&mut *v67)
+        .await
+        .unwrap();
+    v67.commit().await.unwrap();
     drop(native_target);
     drop(target_driver);
     drop(target);
@@ -830,6 +934,11 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
             .unwrap()
             .with_test_settlement_clock(target_settlements.clone()),
     );
+    let schema: i64 = sqlx::query_scalar("SELECT max(version) FROM resource_schema")
+        .fetch_one(&target.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(schema, 70);
     let target_driver = driver(target.clone(), FakeClock::default()).await;
     let native_target = WorldSetFiles::new(target_driver.clone());
     stopped_tick(&target_driver, &fake).await;

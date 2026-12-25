@@ -483,6 +483,7 @@ mod tests {
         let app = with_commands(test::mock_builder())
             .manage(ApplicationService {
                 driver: driver.clone(),
+                world_sets: crate::world_set::native::WorldSetFiles::new(driver.clone()),
                 native_inference_ready: false,
                 credential_storage_ready: true,
                 resident_files_enabled: true,

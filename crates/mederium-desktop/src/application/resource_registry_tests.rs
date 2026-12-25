@@ -119,6 +119,7 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
     let app = with_commands(tauri::test::mock_builder())
         .manage(ApplicationService {
             driver: driver.clone(),
+            world_sets: world_set_files::WorldSets::new(driver.clone()),
             native_inference_ready: true,
             resident_files_enabled: true,
             resident_import_previews: Default::default(),
@@ -211,6 +212,20 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         .unwrap();
     assert_eq!(profile["name"], "監視文鳥");
     assert!(invoke("observation_companion", companion, "https://remote.invalid").is_err());
+    let world_set = serde_json::json!({"previewId":"11111111-1111-4111-8111-111111111111"});
+    assert!(invoke("cancel_world_set_preview", world_set.clone(), local).is_ok());
+    assert!(invoke(
+        "cancel_world_set_preview",
+        world_set.clone(),
+        "https://remote.invalid"
+    )
+    .is_err());
+    let mut with_path = world_set;
+    with_path["path"] = serde_json::json!("C:/synthetic/outside");
+    assert_eq!(
+        invoke("cancel_world_set_preview", with_path, local).unwrap_err(),
+        serde_json::json!("InvalidInput")
+    );
     for input in [
         serde_json::json!({"action":"tree","sql":"SELECT * FROM agent_experiences"}),
         serde_json::json!({"action":"approve","reviewId":"11111111-1111-4111-8111-111111111111","connectionId":"forged"}),
@@ -412,6 +427,7 @@ fn actual_registry_keeps_browser_gate_and_sanitizes_json_and_binary_input_errors
     let app = with_commands(tauri::test::mock_builder())
         .manage(ApplicationService {
             driver: driver.clone(),
+            world_sets: world_set_files::WorldSets::new(driver.clone()),
             native_inference_ready: true,
             resident_files_enabled: false,
             resident_import_previews: Default::default(),
@@ -721,7 +737,8 @@ fn selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock() {
                 wire.clone(),
             )))
             .manage(ApplicationService {
-                driver,
+                driver: driver.clone(),
+                world_sets: world_set_files::WorldSets::new(driver.clone()),
                 native_inference_ready: true,
                 resident_files_enabled: false,
                 resident_import_previews: Default::default(),
@@ -893,7 +910,8 @@ fn comparison_ipc_rejects_stale_contract_and_route_and_stops_at_handoff() {
             let app = with_commands(tauri::test::mock_builder())
                 .manage(Some(evaluation))
                 .manage(ApplicationService {
-                    driver,
+                    driver: driver.clone(),
+                    world_sets: world_set_files::WorldSets::new(driver.clone()),
                     native_inference_ready: true,
                     resident_files_enabled: false,
                     resident_import_previews: Default::default(),
@@ -1072,6 +1090,7 @@ fn world_place_and_local_transfer_commands_use_the_main_window_and_current_nativ
     let app = with_commands(tauri::test::mock_builder())
         .manage(ApplicationService {
             driver: driver.clone(),
+            world_sets: world_set_files::WorldSets::new(driver.clone()),
             native_inference_ready: false,
             resident_files_enabled: false,
             resident_import_previews: Default::default(),

@@ -79,6 +79,7 @@ fn start(
     let app = with_commands(tauri::test::mock_builder())
         .manage(ApplicationService {
             driver: driver.clone(),
+            world_sets: crate::world_set::native::WorldSetFiles::new(driver.clone()),
             resident_files_enabled: false,
             resident_import_previews: Default::default(),
             native_inference_ready: enable_inference,
