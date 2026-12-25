@@ -117,6 +117,7 @@ async fn binding_in(
         return Err(Error::SendingDisabled);
     }
     let model = model_resource(tx, profile_id).await?;
+    account::check_model_contract_in(tx, &target.world_id, &model).await?;
     let profile = model.profile();
     let connection = model.connection();
     let guard = ResourceLedger::connection_ready_in(tx, &connection.id).await?;

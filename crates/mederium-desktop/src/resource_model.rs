@@ -479,12 +479,14 @@ impl Generation2Store {
             .execute(&mut *tx)
             .await
             .map_err(storage)?;
-        // Recovery is tied to a contract confirmed after the unsettled overrun,
-        // with the exact same connection and provider model identity.
+        // A live originating profile must confirm its own contract. A late
+        // correction to a retired profile can use a newly confirmed equivalent.
         sqlx::query(
-            "UPDATE companion_executions SET recovery_profile_id=?,recovery_contract_revision=?
-             WHERE connection_id=? AND model=? AND overrun=1 AND overrun_cleared=0
-               AND settlement='Settled'",
+            "UPDATE companion_executions SET recovery_profile_id=?1,recovery_contract_revision=?2
+             WHERE connection_id=?3 AND model=?4 AND overrun=1 AND overrun_cleared=0
+               AND settlement='Settled' AND (profile_id=?1 OR NOT EXISTS(
+                   SELECT 1 FROM active_model_profiles p WHERE p.id=companion_executions.profile_id
+               ))",
         )
         .bind(&profile.id)
         .bind(value.revision)

@@ -443,15 +443,15 @@ async fn search_in(
         }
         events.push(event);
     }
-    let diaries = if keyword.is_empty() {
-        Vec::new()
+    let (diaries, diaries_limited) = if keyword.is_empty() {
+        (Vec::new(), false)
     } else {
         reports::matching_diaries(tx, target, keyword, search.from, search.through).await?
     };
     Ok(SearchResults {
         events,
         diaries,
-        limited,
+        limited: limited || diaries_limited,
         missing_turns: missing_turns(tx, target, search.from, search.through).await?,
     })
 }

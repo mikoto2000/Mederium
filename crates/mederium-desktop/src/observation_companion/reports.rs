@@ -181,60 +181,91 @@ pub(super) async fn matching_diaries(
     keyword: &str,
     from: Option<i64>,
     through: Option<i64>,
-) -> Result<Vec<DiaryMatch>, Error> {
+) -> Result<(Vec<DiaryMatch>, bool), Error> {
+    const PAGE: i64 = 128;
+    const RESULTS: usize = 5;
     let range = SecondaryRange::from_bounds(from, through);
-    let entries: Vec<String> = sqlx::query_scalar(
-        "WITH recent AS (
-            SELECT sequence,receipt FROM companion_history
-            WHERE world_id=? AND place_id IS ? AND mode='Diary'
-            ORDER BY sequence DESC LIMIT 5000
-         )
-         SELECT receipt FROM recent WHERE EXISTS(
-            SELECT 1 FROM json_each(receipt,'$.claims') WHERE instr(value->>'text',?)>0
-         ) ORDER BY sequence DESC LIMIT ?",
-    )
-    .bind(&target.world_id)
-    .bind(&target.place_id)
-    .bind(keyword)
-    .bind(if range.is_some() { 5000 } else { 5 })
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(storage)?;
+    let mut cursor = i64::MAX;
+    let mut scanned = 0;
     let mut matched = Vec::new();
-    for body in entries {
-        let mut entry = decode_entry(body)?;
-        if let Some(range) = range {
-            entry.claims = range.project_claims(tx, target, entry.claims).await?;
-            if !entry
-                .claims
-                .iter()
-                .any(|claim| claim.text.contains(keyword))
-            {
-                continue;
+    loop {
+        // Bound the target index scan before inspecting JSON. Only text and
+        // position candidates cross into Rust, where live sources are checked.
+        let page = PAGE.min(CANDIDATE_LIMIT + 1 - scanned);
+        let rows: Vec<(i64, Option<String>)> = sqlx::query_as(
+            "WITH page AS MATERIALIZED (
+                SELECT sequence,receipt FROM companion_history
+                WHERE world_id=?1 AND place_id IS ?2 AND mode='Diary' AND sequence<?3
+                ORDER BY sequence DESC LIMIT ?4
+             )
+             SELECT sequence, CASE WHEN EXISTS(
+                SELECT 1 FROM json_each(receipt,'$.claims') AS claim
+                WHERE instr(claim.value->>'text',?5)>0
+                AND (?6 IS NULL OR (
+                    json_array_length(claim.value,'$.sources')>0
+                    AND NOT EXISTS(
+                        SELECT 1 FROM json_each(claim.value,'$.sources') AS source
+                        WHERE coalesce(source.value->>'position',0) NOT BETWEEN ?6 AND ?7
+                    )
+                ))
+             ) THEN receipt END
+             FROM page ORDER BY sequence DESC",
+        )
+        .bind(&target.world_id)
+        .bind(&target.place_id)
+        .bind(cursor)
+        .bind(page)
+        .bind(keyword)
+        .bind(range.map(|range| range.from))
+        .bind(range.map(|range| range.through))
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(storage)?;
+        let exhausted = (rows.len() as i64) < page;
+        for (sequence, candidate) in rows {
+            if scanned == CANDIDATE_LIMIT {
+                return Ok((matched, true));
             }
-            entry.coverage.retain(|position| {
-                entry.claims.iter().any(|claim| {
-                    claim.sources.iter().any(|source| {
-                        source.place_id == position.place_id && source.position == position.position
+            scanned += 1;
+            cursor = sequence;
+            let Some(body) = candidate else { continue };
+            let mut entry = decode_entry(body)?;
+            if let Some(range) = range {
+                entry.claims = range.project_claims(tx, target, entry.claims).await?;
+                if !entry
+                    .claims
+                    .iter()
+                    .any(|claim| claim.text.contains(keyword))
+                {
+                    continue;
+                }
+                entry.coverage.retain(|position| {
+                    entry.claims.iter().any(|claim| {
+                        claim.sources.iter().any(|source| {
+                            source.place_id == position.place_id
+                                && source.position == position.position
+                        })
                     })
-                })
+                });
+            }
+            if matched.len() == RESULTS {
+                return Ok((matched, true));
+            }
+            // Diary-wide counts have no position-level provenance in an excerpt.
+            matched.push(DiaryMatch {
+                operation_id: entry.operation_id,
+                saved_ms: entry.saved_ms,
+                speaker: entry.speaker,
+                claims: entry.claims,
+                coverage: entry.coverage,
+                missing_turns: range.is_none().then_some(entry.missing_turns),
+                remaining_turns: range.is_none().then_some(entry.remaining_turns),
             });
         }
-        // Diary-wide counts have no position-level provenance in an excerpt.
-        matched.push(DiaryMatch {
-            operation_id: entry.operation_id,
-            saved_ms: entry.saved_ms,
-            speaker: entry.speaker,
-            claims: entry.claims,
-            coverage: entry.coverage,
-            missing_turns: range.is_none().then_some(entry.missing_turns),
-            remaining_turns: range.is_none().then_some(entry.remaining_turns),
-        });
-        if matched.len() == 5 {
-            break;
+        if exhausted {
+            return Ok((matched, false));
         }
     }
-    Ok(matched)
 }
 
 pub(crate) async fn history_in(

@@ -241,7 +241,7 @@ export function CompanionBudgetPanel({
                   <details>
                     <summary>上限超過の保留を確認</summary>
                     <p>
-                      「設定」で同じ接続・モデルの上限情報を確認して保存し、専用口座の未精算を解消してください。設定を削除済みの場合は、同じ接続に同じモデルIDを登録してください。
+                      「設定」で送信時に使ったモデル設定の上限情報を確認して保存し、専用口座の未精算を解消してください。その設定を削除済みの場合は、同じ接続に同じモデルIDを登録してください。
                     </p>
                     <button
                       disabled={busy}
@@ -253,7 +253,7 @@ export function CompanionBudgetPanel({
                               worldId,
                               row.operationId,
                             ),
-                          "同じ接続・モデルの上限情報を更新し、残っている精算を確認してください。",
+                          "送信時のモデル設定を再確認し、残っている精算を確認してください。",
                         )
                       }
                     >

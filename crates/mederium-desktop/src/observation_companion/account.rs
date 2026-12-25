@@ -176,6 +176,29 @@ impl Generation2Store {
     }
 }
 
+pub(super) async fn check_model_contract_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    world: &str,
+    model: &crate::resource_model::LoadedTokenModel,
+) -> Result<(), Error> {
+    let stale: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM companion_stale_contracts
+         WHERE world_id=? AND profile_id=? AND connection_id=? AND model=? AND through_revision>=?)",
+    )
+    .bind(world)
+    .bind(&model.profile().id)
+    .bind(&model.connection().id)
+    .bind(&model.profile().model_id)
+    .bind(model.contract().revision())
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if stale {
+        return Err(Error::ModelContractChanged);
+    }
+    Ok(())
+}
+
 pub(crate) struct ClaimRecord<'a> {
     pub id: &'a str,
     pub target: &'a Target,
@@ -328,6 +351,23 @@ async fn settle_in(tx: &mut Transaction<'_, Sqlite>, id: &str) -> Result<bool, E
         .execute(&mut **tx)
         .await
         .map_err(storage)?;
+    if usage > upper && usage > accounted {
+        sqlx::query(
+            "INSERT INTO companion_stale_contracts(world_id,profile_id,connection_id,model,through_revision)
+             SELECT e.world_id,p.id,e.connection_id,e.model,max(v.revision)
+             FROM companion_executions e
+             JOIN active_model_profiles p ON p.connection_id=e.connection_id AND p.data->>'modelId'=e.model
+             JOIN resource_token_model_versions v ON v.profile_id=p.id
+             WHERE e.id=?
+             GROUP BY e.world_id,p.id,e.connection_id,e.model
+             ON CONFLICT(world_id,profile_id,connection_id,model) DO UPDATE
+             SET through_revision=max(companion_stale_contracts.through_revision,excluded.through_revision)",
+        )
+        .bind(id)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+    }
     let overrun = overrun || usage > upper;
     sqlx::query(
         "UPDATE companion_executions SET accounted=?1,settlement='Settled',overrun=?2,
@@ -494,7 +534,10 @@ impl Generation2Store {
             .await
             .map_err(storage)?;
         let (profile, connection, model_id, revision): (Option<String>, String, String, Option<i64>) = sqlx::query_as(
-            "SELECT recovery_profile_id,connection_id,model,recovery_contract_revision FROM companion_executions
+            "SELECT CASE WHEN recovery_profile_id=profile_id OR NOT EXISTS(
+                 SELECT 1 FROM active_model_profiles p WHERE p.id=companion_executions.profile_id
+             ) THEN recovery_profile_id END, connection_id,model,recovery_contract_revision
+             FROM companion_executions
              WHERE world_id=?1 AND id=?2 AND settlement='Settled' AND overrun=1 AND overrun_cleared=0
              AND NOT EXISTS(SELECT 1 FROM companion_executions e WHERE e.world_id=?1 AND e.settlement='Held')",
         )
@@ -508,6 +551,7 @@ impl Generation2Store {
         {
             return Err(Error::ModelContractChanged);
         }
+        check_model_contract_in(&mut tx, world, &updated).await?;
         sqlx::query("UPDATE companion_executions SET overrun_cleared=1 WHERE id=?")
             .bind(operation)
             .execute(&mut *tx)

@@ -126,6 +126,9 @@ for (const width of [410, 1182]) {
         search.getByText("報告範囲 1 ターン · 検索区間内の抜粋"),
       ).toBeVisible();
       await expect(search).not.toContainText("欠測");
+      await expect(search).toContainText(
+        "検索上限に達しました。語や区間を絞ってください。",
+      );
       expect(
         (await calls()).filter((call) => call.action === "approve"),
       ).toHaveLength(1);

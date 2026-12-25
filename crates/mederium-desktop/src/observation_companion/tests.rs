@@ -144,6 +144,109 @@ async fn public_search_is_scoped_by_ids_and_counts_only_confirmed_public_turns()
 }
 
 #[tokio::test]
+async fn long_companion_diary_search_reports_scan_and_result_limits() {
+    let store = Generation2Store::memory().await.unwrap();
+    let target = scope(&store, "diary search").await;
+    let place = target.place_id.as_deref().unwrap();
+    let mut sources = Vec::new();
+    for position in 1..=2 {
+        let id = turn(&store, &target, Some("spoken")).await;
+        sources.push(Source {
+            world_id: target.world_id.clone(),
+            place_id: place.into(),
+            position,
+            event_id: event(&store, &id, "Place", "ActivityChanged", "公開した庭の記録").await,
+        });
+    }
+    let pool = &store.resources().pool;
+    let fill = |text: &str, source: &Source| {
+        json!({
+            "operationId":"","target":target,"savedMs":1000,"speaker":"監視文鳥","question":null,
+            "claims":[{"kind":"Observed","text":text,"sources":[source]}],
+            "coverage":[],"missingTurns":0,"remainingTurns":0,"version":1
+        })
+        .to_string()
+    };
+    for (label, copies, sample) in [
+        ("outside-cap", 1, fill("完全に古い記録", &sources[0])),
+        ("old", 1, fill("二角取りの古い記録", &sources[0])),
+        ("distractor", 4999, fill("二角取りの区間外", &sources[1])),
+    ] {
+        sqlx::query(
+            "WITH RECURSIVE ids(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM ids WHERE n<?1)
+             INSERT INTO companion_history(operation_id,world_id,place_id,mode,receipt)
+             SELECT ?2||'-'||n,?3,?4,'Diary',json_set(?5,'$.operationId',?2||'-'||n) FROM ids",
+        )
+        .bind(copies)
+        .bind(label)
+        .bind(&target.world_id)
+        .bind(place)
+        .bind(sample)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    let query = |keyword: &str| Search {
+        keyword: keyword.into(),
+        from: Some(1),
+        through: Some(1),
+    };
+    let mut samples = Vec::new();
+    for _ in 0..10 {
+        let started = std::time::Instant::now();
+        let result = store
+            .companion_search(&target, query("二角取り"))
+            .await
+            .unwrap();
+        samples.push(started.elapsed().as_micros());
+        assert_eq!(result.diaries.len(), 1);
+        assert_eq!(result.diaries[0].operation_id, "old-1");
+        assert!(result.limited, "older candidate beyond scan cap");
+    }
+    samples.sort_unstable();
+    println!(
+        "companion-diaries fixture=5001 matches=1 search_samples=10 p50_us={} p95_us={}",
+        samples[4], samples[9]
+    );
+    let omitted = store
+        .companion_search(&target, query("完全に古い記録"))
+        .await
+        .unwrap();
+    assert!(omitted.diaries.is_empty() && omitted.limited);
+    let full = store
+        .companion_search(
+            &target,
+            Search {
+                keyword: "二角取り".into(),
+                ..Search::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(full.diaries.len(), 5);
+    assert!(full.limited, "more than five matching diaries");
+    sqlx::query(
+        "DELETE FROM companion_history WHERE operation_id LIKE 'distractor-%' AND sequence>6",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let exactly = store
+        .companion_search(
+            &target,
+            Search {
+                keyword: "二角取り".into(),
+                ..Search::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(exactly.diaries.len(), 5);
+    assert!(!exactly.limited);
+}
+
+#[tokio::test]
 async fn diary_save_is_atomic_and_uses_the_actual_set_of_frozen_public_turns() {
     use reports::{save_answer_in, Answer};
     let root = tempfile::tempdir().unwrap();
@@ -663,6 +766,32 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
         };
         let model = &catalog.profiles[0];
         let connection = &catalog.connections[0];
+        let same_provider_alias = if reply == Reply::Overrun {
+            let mut alias = model.clone();
+            alias.id = uuid::Uuid::new_v4().to_string();
+            alias.revision = 0;
+            store.save_profile(alias.clone()).await.unwrap();
+            let mut setting = crate::resource_model::TokenModelSetting {
+                profile_id: alias.id,
+                profile_revision: 1,
+                connection_revision: connection.revision,
+                revision: 0,
+                model_name: "Same provider fixture".into(),
+                adapter: "OpenAIChatCompletions".into(),
+                input_method: "Unavailable".into(),
+                total_output_confirmed: false,
+                evidence_source: "synthetic fixture".into(),
+                reasoning: Default::default(),
+            };
+            store
+                .save_token_model(&uuid::Uuid::new_v4().to_string(), setting.clone())
+                .await
+                .unwrap();
+            setting.revision = 1;
+            Some(setting)
+        } else {
+            None
+        };
         if matches!(reply, Reply::Overrun | Reply::Normal) {
             let mut unused = catalog.agents[0].clone();
             unused.model_profile_id = None;
@@ -1190,6 +1319,31 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
                 evidence_source: "synthetic corrected upper bound".into(),
                 reasoning: Default::default(),
             };
+            if let Some(alias) = &same_provider_alias {
+                store
+                    .save_token_model(&uuid::Uuid::new_v4().to_string(), alias.clone())
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    store
+                        .acknowledge_companion_overrun(&world, &review.id)
+                        .await,
+                    Err(Error::ModelContractChanged),
+                    "another registration of the same provider model cannot clear an active origin"
+                );
+                store
+                    .correct_companion_usage(Correction {
+                        world_id: world.clone(),
+                        operation_id: review.id.clone(),
+                        approval_id: uuid::Uuid::new_v4().to_string(),
+                        previously_known: Some(5000),
+                        previous_revision: 0,
+                        confirmed_total: 5001,
+                        provider_ended: true,
+                    })
+                    .await
+                    .unwrap();
+            }
             let mut unrelated = recovered_profile.clone();
             unrelated.id = uuid::Uuid::new_v4().to_string();
             unrelated.model_id = "different-fixture-model".into();
@@ -1226,9 +1380,58 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
                 .unwrap();
             assert_eq!(
                 (audited.accounted, audited.overrun, audited.overrun_cleared),
-                (5000, true, true)
+                (
+                    if reply == Reply::Overrun { 5001 } else { 5000 },
+                    true,
+                    true
+                )
             );
             assert_eq!(audited.period_id, period.period_id);
+            if let Some(mut alias) = same_provider_alias {
+                let signal = Arc::new(PermitSignal::new());
+                signal.activate();
+                assert!(store
+                    .prepare_companion(
+                        target.clone(),
+                        request(),
+                        &model.id,
+                        uuid::Uuid::new_v4(),
+                        1000,
+                        signal.permit(),
+                    )
+                    .await
+                    .is_ok());
+                assert_eq!(
+                    store
+                        .prepare_companion(
+                            target.clone(),
+                            request(),
+                            &alias.profile_id,
+                            uuid::Uuid::new_v4(),
+                            1000,
+                            signal.permit(),
+                        )
+                        .await
+                        .err(),
+                    Some(Error::ModelContractChanged)
+                );
+                alias.revision = 2;
+                store
+                    .save_token_model(&uuid::Uuid::new_v4().to_string(), alias.clone())
+                    .await
+                    .unwrap();
+                assert!(store
+                    .prepare_companion(
+                        target.clone(),
+                        request(),
+                        &alias.profile_id,
+                        uuid::Uuid::new_v4(),
+                        1000,
+                        signal.permit(),
+                    )
+                    .await
+                    .is_ok());
+            }
             assert!(
                 !store
                     .companion_budget(&world)
@@ -1245,7 +1448,7 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
                 store.delete_world(&world, 1, || Ok(())).await.unwrap();
                 assert_eq!(
                     store.companion_usage(&world).await.unwrap()[0].accounted,
-                    5000
+                    5001
                 );
             }
         }
