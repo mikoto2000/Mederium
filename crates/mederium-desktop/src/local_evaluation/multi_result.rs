@@ -18,11 +18,24 @@ pub(in crate::local_evaluation::selected) fn publish_checked(
     stem: &str,
     value: &Value,
 ) -> Result<String, Error> {
+    publish_result(store, stem, value, false)
+}
+
+pub(in crate::local_evaluation::selected) fn publish_result(
+    store: &TrialStorage,
+    stem: &str,
+    value: &Value,
+    recover: bool,
+) -> Result<String, Error> {
     let limit = document_limit(stem, value);
     if serde_json::to_vec(value).map_err(storage)?.len() as u64 >= limit {
         return Err(Error::Storage);
     }
-    store.publish(stem, value).map_err(storage)?;
+    if recover {
+        store.publish_recovered(stem, value).map_err(storage)?;
+    } else {
+        store.publish(stem, value).map_err(storage)?;
+    }
     verify_publication(store, stem, value)
 }
 
@@ -44,7 +57,9 @@ pub(super) fn verify_publication(
 }
 
 fn document_limit(stem: &str, value: &Value) -> u64 {
-    if stem == "selected-result" && value["formatVersion"] == 4 {
+    if (stem == "selected-result" || stem.starts_with("selected-result-g"))
+        && value["formatVersion"] == 4
+    {
         2 * 1024 * 1024
     } else {
         HEADER_LIMIT
@@ -56,6 +71,80 @@ pub(super) async fn write_events(
     files: &TrialStorage,
     residents: &BTreeMap<String, String>,
     observed: usize,
+) -> Result<(Value, Value), Error> {
+    write_event_generation(
+        store,
+        files,
+        residents,
+        observed,
+        "public-events",
+        None,
+        false,
+    )
+    .await
+}
+
+pub(super) async fn write_event_generation(
+    store: &Generation2Store,
+    files: &TrialStorage,
+    residents: &BTreeMap<String, String>,
+    observed: usize,
+    stem: &str,
+    previous: Option<&Value>,
+    recovery: bool,
+) -> Result<(Value, Value), Error> {
+    let mut contents = Vec::new();
+    let (turns, metadata) = project_events(store, residents, observed, previous, |line| {
+        contents.extend_from_slice(line);
+    })
+    .await?;
+    let generated = if stem == "public-events" {
+        &metadata
+    } else {
+        &metadata["delta"]
+    };
+    let present = match std::fs::symlink_metadata(files.directory.join(format!("{stem}.jsonl"))) {
+        Ok(_) if recovery => true,
+        Ok(_) => return Err(Error::Storage),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => return Err(storage(error)),
+    };
+    if !present {
+        let mut stage = files.stage_events(stem, recovery).map_err(storage)?;
+        stage.file.write_all(&contents).map_err(storage)?;
+        stage.publish().map_err(storage)?;
+    }
+    verify_event_file(&files.directory, stem, generated)?;
+    Ok((
+        turns,
+        if stem == "public-events" {
+            let mut metadata = metadata;
+            metadata
+                .as_object_mut()
+                .ok_or(Error::InvariantViolation)?
+                .remove("delta");
+            metadata
+        } else {
+            metadata
+        },
+    ))
+}
+
+pub(super) async fn verify_db_events(
+    store: &Generation2Store,
+    residents: &BTreeMap<String, String>,
+    observed: usize,
+    previous: Option<&Value>,
+) -> Result<(Value, Value), Error> {
+    project_events(store, residents, observed, previous, |_| {}).await
+}
+
+async fn project_events(
+    store: &Generation2Store,
+    residents: &BTreeMap<String, String>,
+    observed: usize,
+    previous: Option<&Value>,
+    mut append: impl FnMut(&[u8]) + Send,
 ) -> Result<(Value, Value), Error> {
     let mut tx = store.resources().pool.begin().await.map_err(storage)?;
     let rows = super::turn_boundary::read_in(&mut tx).await?;
@@ -95,7 +184,25 @@ pub(super) async fn write_events(
         return Err(Error::Storage);
     }
 
-    let mut stage = files.stage_events().map_err(storage)?;
+    let (previous_turns, previous_events, previous_count, previous_bytes) =
+        if let Some(prior) = previous {
+            let prior_turns = prior["turns"].as_array().ok_or(Error::InvariantViolation)?;
+            let events = &prior["events"];
+            let count = events["count"].as_u64().ok_or(Error::InvariantViolation)?;
+            let bytes = events["bytes"].as_u64().ok_or(Error::InvariantViolation)?;
+            if !turns.starts_with(prior_turns) {
+                return Err(Error::InvariantViolation);
+            }
+            (prior_turns.len() as i64, Some(events), count, bytes)
+        } else {
+            (0, None, 0, 0)
+        };
+    if previous_count > count as u64 {
+        return Err(Error::InvariantViolation);
+    }
+    let mut prefix = Sha256::new();
+    let mut suffix = Sha256::new();
+    let mut suffix_first = None;
     let mut ids = BTreeSet::new();
     let mut first = None;
     let mut after = 0;
@@ -163,7 +270,22 @@ pub(super) async fn write_events(
             if bytes > MAX_BYTES || ids.len() as i64 > count {
                 return Err(Error::Storage);
             }
-            stage.file.write_all(&line).map_err(storage)?;
+            if (*number <= previous_turns) != (ids.len() as u64 <= previous_count) {
+                return Err(Error::InvariantViolation);
+            }
+            if ids.len() as u64 <= previous_count {
+                prefix.update(&line);
+                if ids.len() as u64 == previous_count
+                    && (bytes != previous_bytes
+                        || previous_events.is_none_or(|meta| meta["lastSequence"] != sequence))
+                {
+                    return Err(Error::InvariantViolation);
+                }
+            } else {
+                append(&line);
+                suffix.update(&line);
+                suffix_first.get_or_insert(sequence);
+            }
             digest.update(line);
             first.get_or_insert(sequence);
             after = sequence;
@@ -173,20 +295,45 @@ pub(super) async fn write_events(
     if ids.len() as i64 != count || by_id.values().any(|(_, _, endings)| *endings != 1) {
         return Err(Error::InvariantViolation);
     }
+    if previous_events.is_some_and(|meta| meta["sha256"] != format!("{:x}", prefix.finalize()))
+        || previous_bytes > bytes
+    {
+        return Err(Error::InvariantViolation);
+    }
     tx.commit().await.map_err(storage)?;
     let expected = format!("{:x}", digest.finalize());
-    stage.publish().map_err(storage)?;
     let metadata = json!({
         "count": count, "bytes": bytes, "sha256": expected, "sequenceBoundary": boundary,
         "firstSequence": first, "lastSequence": first.map(|_| after),
+        "delta": {
+            "count": count as u64 - previous_count, "bytes": bytes - previous_bytes,
+            "sha256": format!("{:x}", suffix.finalize()), "sequenceBoundary": boundary,
+            "firstSequence": suffix_first, "lastSequence": suffix_first.map(|_| after),
+        },
     });
-    verify_public_events(files, &metadata)?;
     Ok((json!(turns), metadata))
 }
 
 pub(super) fn verify_public_events(files: &TrialStorage, metadata: &Value) -> Result<(), Error> {
+    verify_event_file(&files.directory, "public-events", metadata)
+}
+
+pub(super) fn verify_event_file(
+    directory: &std::path::Path,
+    stem: &str,
+    metadata: &Value,
+) -> Result<(), Error> {
+    verify_event_part(directory, stem, metadata, |_| {})
+}
+
+pub(super) fn verify_event_part(
+    directory: &std::path::Path,
+    stem: &str,
+    metadata: &Value,
+    mut append: impl FnMut(&[u8]),
+) -> Result<(), Error> {
     let actual = TrialStorage::read_published(
-        &files.directory.join("public-events.jsonl"),
+        &directory.join(format!("{stem}.jsonl")),
         MAX_BYTES,
         |file| {
             let mut hash = Sha256::new();
@@ -199,6 +346,7 @@ pub(super) fn verify_public_events(files: &TrialStorage, metadata: &Value) -> Re
                 }
                 total += length as u64;
                 hash.update(&buffer[..length]);
+                append(&buffer[..length]);
             }
             Ok((total, format!("{:x}", hash.finalize())))
         },

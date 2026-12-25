@@ -119,6 +119,26 @@ pub(super) async fn usage_in(
     })
 }
 
+pub(super) async fn resume_local_repair_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+) -> Result<bool, Error> {
+    // Only existing ledger recovery may classify an abandoned unclaimed ID
+    // or finalize reported usage with an already durable terminal result.
+    sqlx::query_scalar(evidence!(
+        "SELECT EXISTS(SELECT 1 FROM terminal WHERE NOT resolved)
+            AND NOT EXISTS(SELECT 1 FROM terminal
+                WHERE NOT resolved AND NOT ((reported_usage AND has_result)
+                OR (NOT claimed AND NOT responded AND NOT EXISTS(
+                    SELECT 1 FROM resource_header_facts h WHERE h.execution_id=terminal.id
+                ) AND NOT EXISTS(
+                    SELECT 1 FROM resource_communication_facts c WHERE c.execution_id=terminal.id
+                ))))"
+    ))
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| Error::Storage)
+}
+
 #[cfg(test)]
 pub(super) async fn handoff_settled(store: &Generation2Store) -> Result<bool, Error> {
     let mut tx = store
@@ -188,17 +208,22 @@ pub(crate) async fn retryable_attempt_in(
     .map_err(|_| Error::Storage)
 }
 
-/// Until a settled valid response arrives, a proven unsent transport failure
-/// can only be followed by the pending chain's own newly reserved execution.
+/// A live segment can only follow a proven unsent transport failure with
+/// that chain's retry. An older segment's settled failures remain evidence,
+/// while a new segment starts new logical work under the same trial limits.
 pub(super) async fn require_transport_chain_in(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     id: &str,
+    segment: u32,
 ) -> Result<(), Error> {
     let blocked: bool = sqlx::query_scalar(evidence!(
         ", pending AS (
            SELECT COALESCE(a.root_execution_id,u.execution_id) AS root
            FROM selected_evaluation_retryable_unsent u
-           LEFT JOIN selected_evaluation_retries a USING(execution_id)
+           JOIN selected_evaluation_intake i USING(execution_id)
+           JOIN terminal t ON t.id=u.execution_id
+           LEFT JOIN selected_evaluation_retries a ON a.execution_id=u.execution_id
+           WHERE i.segment>=?1 OR NOT t.resolved
          )
          SELECT EXISTS(
            SELECT 1 FROM pending p
@@ -208,10 +233,11 @@ pub(super) async fn require_transport_chain_in(
              JOIN resource_result_facts r ON r.execution_id=a.execution_id AND r.status='Valid'
              WHERE a.root_execution_id=p.root
            ) AND NOT EXISTS (
-             SELECT 1 FROM selected_evaluation_retries a WHERE a.execution_id=? AND a.root_execution_id=p.root
+             SELECT 1 FROM selected_evaluation_retries a WHERE a.execution_id=?2 AND a.root_execution_id=p.root
            )
          )"
     ))
+    .bind(segment)
     .bind(id)
     .fetch_one(&mut **tx)
     .await

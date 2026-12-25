@@ -245,6 +245,15 @@ pub(super) fn segment() -> Value {
 /// A settled rejection still ends its logical inference. Only successful chains
 /// and abandoned reservations with no claim can accompany normal completion.
 pub(super) fn completion_state(state: &'static str, retry_evidence: &Value) -> &'static str {
+    resumed_completion_state(state, retry_evidence, None)
+}
+
+pub(super) fn resumed_completion_state(
+    state: &'static str,
+    retry_evidence: &Value,
+    prior_result: Option<&Value>,
+) -> &'static str {
+    let historic = prior_result.and_then(|result| result["retryEvidence"]["chains"].as_array());
     if state == "completed"
         && !retry_evidence["chains"].as_array().is_some_and(|chains| {
             chains.iter().all(|chain| {
@@ -254,7 +263,13 @@ pub(super) fn completion_state(state: &'static str, retry_evidence: &Value) -> &
                     .is_some_and(|leaf| {
                         leaf["resolved"] == true
                             && (leaf["terminal"] == "valid"
-                                || (leaf["terminal"] == "unsent" && leaf["claimed"] == false))
+                                || (leaf["terminal"] == "unsent" && leaf["claimed"] == false)
+                                || (chain["normalTurn"].is_null()
+                                    && matches!(
+                                        chain["purpose"].as_str(),
+                                        Some("Decision" | "Utterance" | "Summary")
+                                    )
+                                    && historic.is_some_and(|prior| prior.contains(chain))))
                     })
             })
         })

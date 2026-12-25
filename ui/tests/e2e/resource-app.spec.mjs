@@ -584,9 +584,8 @@ test("selected Fresh UI requires review and confirmation without contacting its 
   await review.click();
   await expect(panel.getByText("登録したWORLD", { exact: true })).toBeVisible();
   await expect(panel.getByText("登録したSOUL", { exact: true })).toBeVisible();
-  await expect(
-    panel.getByText("3分間隔 · 開始から2時間21分20秒"),
-  ).toBeVisible();
+  await expect(panel.getByText("3分間隔 · 開始から9時間28分")).toBeVisible();
+  await expect(panel.getByText("最大3回 · 10 / 30 / 60秒")).toBeVisible();
   await expect(
     page.getByText("http://192.168.55.44:18743/v1", { exact: true }),
   ).toBeVisible();
@@ -671,7 +670,12 @@ test("comparison Fresh UI confirms two conditions, starts once and shows unstart
   await panel.getByRole("button", { name: "比較条件を確認" }).click();
   await expect(panel.getByText("A1 → B1 → A2 → B2 · 各2ターン")).toBeVisible();
   await expect(panel.getByText("http://192.168.55.44:18743/v1")).toBeVisible();
-  await expect(panel.getByText(/準備 6 · ターン 14 · 記憶 128/)).toBeVisible();
+  await expect(
+    panel.getByText(
+      "準備 24 · ターン 32 · 記憶 512 要求。2326528 tokens · 116742秒",
+    ),
+  ).toBeVisible();
+  await expect(panel.getByText("最大3回 · 10 / 30 / 60秒")).toBeVisible();
   await expect(panel.getByText("宣言した条件差分")).toBeVisible();
   await expect(
     panel.getByText("判断 default · 発話 low · 記憶 nonReasoning"),

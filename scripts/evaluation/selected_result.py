@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import re
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -91,10 +92,13 @@ def verify_header(header, directory):
         require(cost["currency"] is None and natural(cost["amountMicros"], 0, 0))
 
 
-def verify_result(payload, plan):
+def verify_result(payload, plan, prior_roots=frozenset()):
+    require(isinstance(payload, dict))
     v4 = "retryPolicy" in plan
-    require(shape(payload, "turns completion usage" + (
-        " retryEvidence normalBoundary segment stopReason" if v4 else "")))
+    v4_keys = " retryEvidence normalBoundary segment stopReason" if v4 else ""
+    if v4 and isinstance(payload.get("segment"), dict) and payload["segment"].get("generation") != 1:
+        v4_keys += " discardedNativeNumbers"
+    require(shape(payload, "turns completion usage" + v4_keys))
     completion, turns, usage = (payload[key] for key in ("completion", "turns", "usage"))
     target = plan["maxTurns"]
     require(shape(completion, "state normal missing") and completion["state"] in TERMINAL
@@ -121,7 +125,94 @@ def verify_result(payload, plan):
                      or (turn["outcome"] == "spoken" and isinstance(turn["speech"], str) and turn["speech"])))
 
     if v4:
-        retry_contract.verify_evidence(payload, plan["retryPolicy"])
+        retry_contract.verify_evidence(payload, plan["retryPolicy"], prior_roots=prior_roots)
+
+
+def is_publication_stage(suffix):
+    if suffix in {"pending", "recovery.pending"}:
+        return True
+    match = re.fullmatch(r"recovery-([0-9]{4})\.pending", suffix)
+    return match is not None and 2 <= int(match[1]) <= 64
+
+
+def staged(directory, stem):
+    prefix = f"{stem}."
+    return any(entry.name.startswith(prefix) and is_publication_stage(entry.name[len(prefix):])
+               for entry in directory.iterdir())
+
+
+def generation_inventory(directory, intent, result):
+    """Match the generation namespace checked by the Native resume service."""
+    files = {}
+    pattern = re.compile(rf"({intent}|{result})-g([0-9]{{4}})\.(.+)")
+    for entry in directory.iterdir():
+        if entry.name.lower().startswith((f"{intent}-g", f"{result}-g")):
+            match = pattern.fullmatch(entry.name)
+            require(match is not None and 2 <= int(match[2]) <= 64
+                    and (match[3] == "json" or is_publication_stage(match[3])))
+            files.setdefault(int(match[2]), set()).add((match[1], match[3]))
+    require(sorted(files) == list(range(2, 2 + len(files))))
+    return sorted(files.items())
+
+
+def read_generations(directory, start, primary, verify, result_digest):
+    """Read the contiguous public ledger for one trial without opening SQLite."""
+    generation_files = generation_inventory(directory, "resume", "selected-result")
+    ledgers = [] if primary is None else [primary]
+    pending = False
+    segment_number = 1
+    last_utc = start["window"]["startedAtUtcMs"]
+    for number, files in generation_files:
+        prior = ledgers[-1] if ledgers else None
+        prior_result = prior["result"] if prior else None
+        require(not pending and (not prior_result or prior_result["completion"]["state"] != "completed"))
+        if ("resume", "json") not in files:
+            require(all(stem == "resume" for stem, _ in files))
+            pending = True
+            continue
+        prior_count = len(prior_result["turns"]) if prior_result else 0
+        segment = read_document(directory / f"resume-g{number:04}.json", 4096)
+        require(shape(segment, "number generation previousResultSha256 atUtcMs normalBefore action")
+                and segment["action"] in {"resume", "publish"}
+                and natural(segment["number"], segment_number + int(segment["action"] == "resume"),
+                            segment_number + int(segment["action"] == "resume"))
+                and natural(segment["generation"], number, number)
+                and segment["previousResultSha256"] == (result_digest(prior) if prior else None)
+                and natural(segment["atUtcMs"], last_utc, 2**53 - 1)
+                and natural(segment["normalBefore"], prior_count, 100)
+                and (segment["action"] != "resume" or segment["atUtcMs"] < start["window"]["deadlineAtUtcMs"]))
+        if ("selected-result", "json") not in files:
+            pending = True
+            continue
+        payload = read_document(directory / f"selected-result-g{number:04}.json", RESULT_LIMIT)
+        prior_chains = {} if prior_result is None else {
+            chain["rootId"]: chain for chain in prior_result["retryEvidence"]["chains"]
+        }
+        verify(payload, frozenset(prior_chains))
+        result = payload["result"]
+        require(result["segment"] == segment)
+        require(len(result["turns"]) >= segment["normalBefore"]
+                and (segment["action"] != "publish" or len(result["turns"]) == segment["normalBefore"]))
+        if prior_result:
+            older_discarded = prior_result.get("discardedNativeNumbers", [])
+            require(result["usage"]["requests"] >= prior_result["usage"]["requests"]
+                    and all(result[key][:prior_count] == prior_result[key]
+                            for key in ("turns", "normalBoundary"))
+                    and result["discardedNativeNumbers"][:len(older_discarded)] == older_discarded)
+            current = {chain["rootId"]: chain for chain in result["retryEvidence"]["chains"]}
+            for root, old in prior_chains.items():
+                require(root in current)
+                new = current[root]
+                require(new["purpose"] == old["purpose"] and new["normalTurn"] == old["normalTurn"]
+                        and len(new["attempts"]) == len(old["attempts"]))
+                for before, after in zip(old["attempts"], new["attempts"]):
+                    require(all(after[key] == before[key] for key in
+                                ("requestId", "ordinal", "admitted", "claimed", "primary", "waitSeconds", "elapsedMs"))
+                            and (not before["resolved"] or after == before))
+        ledgers.append(payload)
+        segment_number = segment["number"]
+        last_utc = segment["atUtcMs"]
+    return ledgers, pending
 
 
 def read_selected_result(directory):
@@ -133,13 +224,29 @@ def read_selected_result(directory):
         try:
             result = read_document(directory / "selected-result.json", RESULT_LIMIT)
         except FileNotFoundError:
+            result = None
+        require(not staged(directory, "selected-started"))
+        if started["formatVersion"] != 4:
+            require(not staged(directory, "selected-result"))
+
+        def verify(value, prior_roots=frozenset()):
+            keys = set(started)
+            require(isinstance(value, dict) and set(value) == keys | {"result", "resultSha256"}
+                    and canonical({key: value[key] for key in keys}) == canonical(started)
+                    and digest(value["result"]) == value["resultSha256"])
+            verify_result(value["result"], started["plan"], prior_roots)
+
+        if result is not None:
+            verify(result)
+            if started["formatVersion"] == 4:
+                require(result["result"]["segment"]["generation"] == 1)
+        if started["formatVersion"] == 4:
+            ledgers, pending = read_generations(directory, started, result, verify, lambda payload: payload["resultSha256"])
+            if pending:
+                return {"trialId": started["trialId"], "state": "unconfirmed", "reason": "ResumeResultNotPublished"}, 3
+            result = ledgers[-1] if ledgers else None
+        if result is None:
             return {"trialId": started["trialId"], "state": "unconfirmed", "reason": "ResultNotPublished"}, 3
-        require(not any(os.path.lexists(directory / f"selected-{name}.pending") for name in ("started", "result")))
-        keys = set(started)
-        require(isinstance(result, dict) and set(result) == keys | {"result", "resultSha256"}
-                and canonical({key: result[key] for key in keys}) == canonical(started)
-                and digest(result["result"]) == result["resultSha256"])
-        verify_result(result["result"], started["plan"])
         return result, 0
 
 
@@ -148,7 +255,7 @@ def main():
     parser.add_argument("directory")
     try:
         value, code = read_selected_result(parser.parse_args().directory)
-    except (OSError, ValueError, TypeError, RecursionError, HarnessError) as error:
+    except (OSError, KeyError, ValueError, TypeError, RecursionError, HarnessError) as error:
         value, code = {"error": getattr(error, "code", "SelectedEvaluationResultInvalid")}, 3
     sys.stdout.buffer.write(canonical(value) + b"\n")
     return code

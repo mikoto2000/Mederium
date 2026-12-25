@@ -40,3 +40,44 @@ fn selected_database_refuses_junction_and_keeps_fresh_paths_pinned() {
     drop(trial);
     fs::remove_dir_all(scratch).unwrap();
 }
+
+#[test]
+fn resume_opens_only_original_database_pair_without_creating_files() {
+    let scratch = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    fs::create_dir(&scratch).unwrap();
+    let root = scratch.join("root");
+    assert!(RootStorage::lock_existing(&root).is_err());
+    assert!(!root.exists());
+
+    let id = uuid::Uuid::new_v4().to_string();
+    let trial = TrialStorage::new(&root, &id).unwrap();
+    let database = trial.allocate_database().unwrap();
+    let identity = database.identity().unwrap();
+    let journal = database.path.with_file_name("mederium.db-journal");
+    let path = database.path.clone();
+    drop(database);
+    drop(trial);
+
+    let owner = RootStorage::lock_existing(&root).unwrap();
+    assert!(owner.existing_trial("..").is_err());
+    assert!(owner
+        .existing_trial(&uuid::Uuid::new_v4().to_string())
+        .is_err());
+    let trial = owner.existing_trial(&id).unwrap();
+    let database = TrialDatabase::pin_existing(&trial.directory, identity).unwrap();
+    assert_eq!(database.identity().unwrap(), identity);
+    drop(database);
+
+    let original = journal.with_extension("preserved");
+    fs::rename(&journal, &original).unwrap();
+    assert!(TrialDatabase::pin_existing(&trial.directory, identity).is_err());
+    assert!(!journal.exists());
+    fs::write(&journal, b"replacement").unwrap();
+    assert!(TrialDatabase::pin_existing(&trial.directory, identity).is_err());
+    assert_eq!(fs::read(&journal).unwrap(), b"replacement");
+    assert!(path.exists());
+
+    drop(trial);
+    drop(owner);
+    fs::remove_dir_all(scratch).unwrap();
+}

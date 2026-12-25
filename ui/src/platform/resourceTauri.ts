@@ -90,8 +90,27 @@ class TauriResidentFiles implements ResidentFiles {
   }
 }
 
+import type {
+  EvaluationReference,
+  EvaluationResumeAction,
+  EvaluationResumePreview,
+} from "../EvaluationResumeControls.js";
+
 /** One explicit RPC per service operation. No local rules, inference or retry. */
 export class TauriResourceAdapter implements ResourceApplicationService {
+  evaluationHistory(offset: number) {
+    return this.call<
+      Awaited<ReturnType<ResourceApplicationService["evaluationHistory"]>>
+    >("evaluation_history", { offset });
+  }
+  previewEvaluationResume(reference: EvaluationReference) {
+    return this.call<EvaluationResumePreview>("preview_evaluation_resume", {
+      reference,
+    });
+  }
+  confirmEvaluationResume(action: EvaluationResumeAction) {
+    return this.call<void>("confirm_evaluation_resume", { ...action });
+  }
   previewSelectedEvaluation(selection: SelectedEvaluationSelection) {
     return this.call<SelectedEvaluationPreview>(
       "preview_selected_evaluation",

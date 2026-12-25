@@ -3,6 +3,12 @@ import {
   EvaluationRetryLimits,
   evaluationStopText,
 } from "./EvaluationRetryLimits.js";
+import {
+  EvaluationResumeControls,
+  type EvaluationReference,
+  type EvaluationResumeAction,
+  type EvaluationResumePreview,
+} from "./EvaluationResumeControls.js";
 import { ComparisonEvaluationControls } from "./ComparisonEvaluationControls.js";
 import type {
   Catalog,
@@ -57,6 +63,7 @@ export function SelectedEvaluationPanel({
 }) {
   const [open, setOpen] = useState(false);
   const [comparison, setComparison] = useState(false);
+  const [runRevision, setRunRevision] = useState(0);
   return (
     <section className="settings-card">
       <h3>
@@ -84,13 +91,107 @@ export function SelectedEvaluationPanel({
             </select>
           </label>
           {comparison ? (
-            <ComparisonEvaluationControls service={service} catalog={catalog} />
+            <ComparisonEvaluationControls
+              key={runRevision}
+              service={service}
+              catalog={catalog}
+            />
           ) : (
-            <Controls service={service} catalog={catalog} />
+            <Controls key={runRevision} service={service} catalog={catalog} />
           )}
+          <SavedEvaluationHistory
+            service={service}
+            onAccepted={(kind) => {
+              setComparison(kind === "comparison");
+              setRunRevision((revision) => revision + 1);
+            }}
+          />
         </div>
       )}
     </section>
+  );
+}
+
+function SavedEvaluationHistory({
+  service,
+  onAccepted,
+}: {
+  service: ResourceApplicationService;
+  onAccepted(kind: EvaluationReference["kind"]): void;
+}) {
+  const [page, setPage] =
+    useState<
+      Awaited<ReturnType<ResourceApplicationService["evaluationHistory"]>>
+    >();
+  const [preview, setPreview] = useState<EvaluationResumePreview | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  async function load(offset: number) {
+    setPending(true);
+    setError("");
+    try {
+      setPage(await service.evaluationHistory(offset));
+      setPreview(null);
+    } catch {
+      setError("評価履歴を読み込めませんでした。");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function inspect(reference: EvaluationReference) {
+    setPending(true);
+    setPreview(null);
+    setError("");
+    try {
+      setPreview(await service.previewEvaluationResume(reference));
+    } catch {
+      setError("再開条件を確認できませんでした。");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function confirm(action: EvaluationResumeAction) {
+    setPending(true);
+    setError("");
+    try {
+      await service.confirmEvaluationResume(action);
+      setPreview(null);
+      onAccepted(action.reference.kind);
+    } catch {
+      setPreview(null);
+      setError("再開条件を確認し直してください。");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <>
+      {error && <p role="alert">{error}</p>}
+      {page ? (
+        <EvaluationResumeControls
+          entries={page.entries}
+          previousPage={page.previous !== null}
+          nextPage={page.next !== null}
+          preview={preview}
+          pending={pending}
+          onPage={(direction) => {
+            const target = page[direction];
+            if (target !== null) void load(target);
+          }}
+          onPreview={(reference) => void inspect(reference)}
+          onCancel={() => setPreview(null)}
+          onAction={(action) => void confirm(action)}
+        />
+      ) : (
+        <button type="button" disabled={pending} onClick={() => void load(0)}>
+          保存済みの評価を見る
+        </button>
+      )}
+    </>
   );
 }
 

@@ -60,6 +60,10 @@ impl TrialLimits {
             .map(|i| self.primary[i])
             .ok_or(Error::SendingDisabled)
     }
+    pub(super) fn purpose_requests(self, purpose: TokenPurpose) -> Result<u32, Error> {
+        Ok(ATTEMPTS * self.primary(purpose)?)
+    }
+
     pub(super) fn requests(self) -> u32 {
         ATTEMPTS * self.primary_limit
     }

@@ -17,6 +17,7 @@ use uuid::Uuid;
 mod storage;
 use storage::TrialStorage;
 
+mod resume;
 pub(crate) mod selected;
 
 const FIXTURE: &str = "庭 v1";
@@ -162,6 +163,43 @@ impl LocalEvaluation {
                 &self.root,
                 selection,
                 confirmation,
+                confirmed_unmetered,
+            )
+            .await
+    }
+
+    pub(crate) fn evaluation_history(
+        &self,
+        offset: usize,
+    ) -> Result<Value, mederium_domain::Error> {
+        selected::resume_service::history(&self.root, offset)
+    }
+
+    pub(crate) async fn preview_evaluation_resume(
+        &self,
+        source: &crate::generation2::Generation2Store,
+        reference: selected::resume_service::Reference,
+    ) -> Result<Value, mederium_domain::Error> {
+        self.selected
+            .preview_resume(&self.root, source, reference)
+            .await
+    }
+
+    pub(crate) async fn confirm_evaluation_resume(
+        &self,
+        source: Arc<crate::generation2::Generation2Store>,
+        reference: selected::resume_service::Reference,
+        confirmation: &str,
+        mode: selected::resume_service::Mode,
+        confirmed_unmetered: bool,
+    ) -> Result<(), &'static str> {
+        self.selected
+            .confirm_resume(
+                &self.root,
+                source,
+                reference,
+                confirmation,
+                mode,
                 confirmed_unmetered,
             )
             .await

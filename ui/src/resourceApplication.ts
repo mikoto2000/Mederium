@@ -771,6 +771,17 @@ export interface ResidentFiles {
 }
 
 export interface ResourceApplicationService {
+  evaluationHistory(offset: number): Promise<{
+    entries: import("./EvaluationResumeControls.js").EvaluationHistoryEntry[];
+    previous: number | null;
+    next: number | null;
+  }>;
+  previewEvaluationResume(
+    reference: import("./EvaluationResumeControls.js").EvaluationReference,
+  ): Promise<import("./EvaluationResumeControls.js").EvaluationResumePreview>;
+  confirmEvaluationResume(
+    action: import("./EvaluationResumeControls.js").EvaluationResumeAction,
+  ): Promise<void>;
   residentFiles?: ResidentFiles;
   previewComparisonEvaluation(
     selection: ComparisonEvaluationSelection,

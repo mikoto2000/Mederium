@@ -13,6 +13,8 @@ mod limits;
 pub(crate) mod multi;
 #[path = "selected_plan.rs"]
 mod plan;
+#[path = "selected_resume.rs"]
+pub(crate) mod resume_service;
 #[path = "selected_turn_boundary.rs"]
 mod turn_boundary;
 pub(crate) use plan::{RequestBudget, Selection};
@@ -97,6 +99,7 @@ impl RandomSource for TrialRandom {
 
 #[derive(Default)]
 struct Lifecycle {
+    revision: u64,
     current: Option<ActiveRun>,
     suspended: bool,
     closing: bool,
@@ -111,6 +114,7 @@ struct ActiveRun {
 
 impl Lifecycle {
     fn stop(&mut self, interrupted: bool) -> Option<SelectedRun> {
+        self.revision = self.revision.saturating_add(1);
         self.current.as_mut().map(|run| {
             if run.view.state == "running" {
                 run.view.state = "stopping";
@@ -182,6 +186,17 @@ pub(crate) async fn preview(
 }
 
 impl SelectedEvaluation {
+    fn uses_fixture_clock(&self) -> bool {
+        #[cfg(test)]
+        {
+            self.fixture_ports
+        }
+        #[cfg(not(test))]
+        {
+            false
+        }
+    }
+
     pub(super) fn status(&self) -> Option<SelectedRun> {
         self.lifecycle
             .lock()
@@ -343,10 +358,19 @@ impl SelectedEvaluation {
         let state = match storage.open_database().await {
             Ok((store, database)) => {
                 let store = Arc::new(store);
-                let state = if intake::record_window(&store, &header, budget.window)
+                let initialized = async {
+                    intake::record_window(&store, &header, budget.window).await?;
+                    resume_service::record_binding(
+                        &storage,
+                        &database,
+                        &store,
+                        &header,
+                        &frozen.confirmation,
+                    )
                     .await
-                    .is_ok()
-                {
+                }
+                .await;
+                let state = if initialized.is_ok() {
                     Box::pin(self.cycle(
                         &store,
                         &frozen.setup,
@@ -354,6 +378,7 @@ impl SelectedEvaluation {
                         target,
                         stop,
                         &mut turns,
+                        false,
                         false,
                     ))
                     .await
@@ -445,17 +470,35 @@ impl SelectedEvaluation {
         mut stop: watch::Receiver<bool>,
         turns: &mut Vec<PublicTurn>,
         comparison: bool,
+        resumed: bool,
     ) -> &'static str {
+        #[cfg(test)]
+        let fixture_utc = if self.fixture_ports && resumed {
+            let watermark = sqlx::query_scalar::<_, Option<i64>>(
+                "SELECT high_water_ms FROM resource_clock WHERE singleton=1",
+            )
+            .fetch_one(&store.resources().pool)
+            .await;
+            match watermark {
+                Ok(value) => Some(value.unwrap_or(1_800_000_000_000).saturating_add(999) / 1000),
+                Err(_) => return "interrupted",
+            }
+        } else {
+            self.fixture_ports.then_some(1_800_000_000)
+        };
         let clock = TrialClock {
             clock: SystemClock::default(),
             #[cfg(test)]
-            fixture_utc: self.fixture_ports.then_some(1_800_000_000),
+            fixture_utc,
         };
         let random = TrialRandom {
             #[cfg(test)]
             fixture: self.fixture_ports,
         };
         let driver_setup = async {
+            if resumed {
+                return ResourceDriver::new(store.clone(), clock.clone(), random).await;
+            }
             setup.install(store).await?;
             store
                 .native_catalog()
@@ -493,11 +536,11 @@ impl SelectedEvaluation {
         let state = async {
             // The normal Native assessment and tick futures contain SQL and transport
             // state. Keep each operation out of the enclosing trial task's stack frame.
-            if let Err(error) = Box::pin(backend.start(&driver, &setup.residents, &stop)).await {
+            if let Err(error) = Box::pin(backend.start(&driver, &setup.residents, &stop, resumed)).await {
                 return terminal(error, &stop, budget);
             }
             #[cfg(test)]
-            if comparison && self.comparison_probe.as_ref().is_some_and(|probe| probe.small_memory) {
+            if comparison && !resumed && self.comparison_probe.as_ref().is_some_and(|probe| probe.small_memory) {
                 for resident in &setup.residents {
                     crate::resource_binding::tests::set_test_short_capacity(store, &resident.id, 1).await;
                 }
@@ -598,13 +641,11 @@ async fn public_turn(
     .map_err(|_| Error::Storage)?;
     let normal = turn_boundary::read_in(&mut tx).await?;
     tx.commit().await.map_err(|_| Error::Storage)?;
-    if normal.len() != expected
-        || !normal.last().is_some_and(|record| {
-            record.turn_id == receipt.turn_id
-                && record.number == receipt.number
-                && record.outcome == receipt.outcome
-        })
-    {
+    if !normal.get(expected - 1).is_some_and(|record| {
+        record.turn_id == receipt.turn_id
+            && record.number == receipt.number
+            && record.outcome == receipt.outcome
+    }) {
         return Err(Error::InvariantViolation);
     }
     let mut speech = None;

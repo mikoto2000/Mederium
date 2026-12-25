@@ -50,3 +50,30 @@ pub(super) async fn read_in(tx: &mut Transaction<'_, Sqlite>) -> Result<Vec<Turn
     }
     Ok(receipts)
 }
+
+// A resumed result explains Native-number gaps without exporting the discarded
+// turns' input, terminal error, memory, or private event data.
+pub(super) async fn discarded_numbers(
+    store: &crate::generation2::Generation2Store,
+) -> Result<Vec<i64>, Error> {
+    let rows: Vec<(i64, String, Option<String>)> = sqlx::query_as(
+        "SELECT number,outcome,json_extract(terminal_result,'$.outcome') FROM simulation_turns
+         ORDER BY number LIMIT 10001",
+    )
+    .fetch_all(&store.resources().pool)
+    .await
+    .map_err(|_| Error::Storage)?;
+    if rows.len() > 10000 {
+        return Err(Error::InvariantViolation);
+    }
+    let mut discarded = Vec::new();
+    for (index, (number, outcome, terminal)) in rows.into_iter().enumerate() {
+        if number != index as i64 + 1 || terminal.as_deref() != Some(outcome.as_str()) {
+            return Err(Error::InvariantViolation);
+        }
+        if !matches!(outcome.as_str(), "spoken" | "silent") {
+            discarded.push(number);
+        }
+    }
+    Ok(discarded)
+}

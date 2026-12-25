@@ -1,4 +1,5 @@
 //! The evaluation namespace contains only newly allocated, fixed-format files.
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     fs::{self, File, OpenOptions},
@@ -36,6 +37,17 @@ pub(super) struct RootStorage {
 }
 
 const OPEN_COMPARISON: &str = "comparison-open.json";
+const DATABASE_BYTES: u64 = 1024 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub(super) struct DatabaseIdentity {
+    database: (u32, u32, u32),
+    journal: (u32, u32, u32),
+}
+
+pub(super) fn evaluation_id(id: &str) -> bool {
+    uuid::Uuid::parse_str(id).is_ok_and(|value| !value.is_nil() && value.to_string() == id)
+}
 
 pub(super) struct TrialDatabase {
     path: PathBuf,
@@ -102,6 +114,14 @@ fn reject_managed_root(path: &Path) -> io::Result<()> {
 
 impl RootStorage {
     pub(super) fn lock(root: &Path) -> io::Result<Arc<Self>> {
+        Self::lock_directory(root, true)
+    }
+
+    pub(super) fn lock_existing(root: &Path) -> io::Result<Arc<Self>> {
+        Self::lock_directory(root, false)
+    }
+
+    fn lock_directory(root: &Path, create: bool) -> io::Result<Arc<Self>> {
         let parent = root.parent().ok_or_else(denied)?;
         let mut directories = pin_existing_path(parent)?;
         for ancestor in parent.ancestors() {
@@ -109,7 +129,7 @@ impl RootStorage {
         }
         let root_pin = match pin_directory(root) {
             Ok(pin) => pin,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            Err(error) if create && error.kind() == io::ErrorKind::NotFound => {
                 match fs::create_dir(root) {
                     Ok(()) => {}
                     Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
@@ -154,6 +174,50 @@ impl RootStorage {
         })
     }
 
+    pub(super) fn existing_trial(self: &Arc<Self>, id: &str) -> io::Result<TrialStorage> {
+        if !evaluation_id(id) {
+            return Err(denied());
+        }
+        let directory = self.root.join(id);
+        Ok(TrialStorage {
+            _directory: pin_directory(&directory)?,
+            directory,
+            _root: Arc::clone(self),
+        })
+    }
+
+    pub(super) fn with_existing_root<T>(
+        root: &Path,
+        read: impl FnOnce(&Path) -> io::Result<T>,
+    ) -> io::Result<T> {
+        let _pinned = pin_existing_path(root)?;
+        for ancestor in root.ancestors() {
+            reject_managed_root(ancestor)?;
+        }
+        read(root)
+    }
+
+    pub(super) fn with_existing_trial<T>(
+        root: &Path,
+        id: &str,
+        read: impl FnOnce(&Path) -> io::Result<T>,
+    ) -> io::Result<T> {
+        let (directory, _pins) = Self::pin_trial(root, id)?;
+        read(&directory)
+    }
+
+    pub(super) fn pin_trial(root: &Path, id: &str) -> io::Result<(PathBuf, Vec<File>)> {
+        if !evaluation_id(id) {
+            return Err(denied());
+        }
+        let directory = root.join(id);
+        let pins = pin_existing_path(&directory)?;
+        for ancestor in root.ancestors() {
+            reject_managed_root(ancestor)?;
+        }
+        Ok((directory, pins))
+    }
+
     pub(super) fn check_comparison(&self) -> io::Result<()> {
         for file in [OPEN_COMPARISON, "comparison-open.pending"] {
             match fs::symlink_metadata(self.root.join(file)) {
@@ -168,6 +232,32 @@ impl RootStorage {
             }
         }
         Ok(())
+    }
+
+    pub(super) fn resume_comparison(&self, expected: &Value) -> io::Result<OpenComparison> {
+        match fs::symlink_metadata(self.root.join("comparison-open.pending")) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+            Ok(_) => return Err(denied()),
+        }
+        let mut file = match OpenOptions::new()
+            .access_mode(windows_sys::Win32::Foundation::GENERIC_READ | DELETE)
+            .share_mode(0)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(self.root.join(OPEN_COMPARISON))
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return self.mark_comparison(expected)
+            }
+            Err(error) => return Err(error),
+        };
+        check_file(&file, 4096)?;
+        let stamp: Value = serde_json::from_reader(&mut file)?;
+        if stamp != *expected {
+            return Err(denied());
+        }
+        Ok(OpenComparison(file))
     }
 
     pub(super) fn mark_comparison(&self, stamp: &Value) -> io::Result<OpenComparison> {
@@ -255,13 +345,26 @@ impl TrialStorage {
         })
     }
 
-    pub(super) fn stage_events(&self) -> io::Result<PendingFile> {
-        PendingFile::new(&self.directory, "public-events", "jsonl")
+    pub(super) fn publish_recovered(&self, stem: &str, value: &Value) -> io::Result<PathBuf> {
+        let mut stage = PendingFile::recover(&self.directory, stem, "json")?;
+        serde_json::to_writer(&mut stage.file, value)?;
+        stage.file.write_all(b"\n")?;
+        stage.publish()
+    }
+
+    pub(super) fn stage_events(&self, stem: &str, recovery: bool) -> io::Result<PendingFile> {
+        if recovery {
+            PendingFile::recover(&self.directory, stem, "jsonl")
+        } else {
+            PendingFile::new(&self.directory, stem, "jsonl")
+        }
     }
 
     pub(super) fn read_document(directory: &Path, name: &str, limit: u64) -> io::Result<Value> {
         Self::read_published(&directory.join(name), limit, |file| {
-            serde_json::from_reader(file).map_err(io::Error::from)
+            serde_json::from_reader::<_, UniqueDocument>(file)
+                .map(|document| document.0)
+                .map_err(io::Error::from)
         })
     }
 
@@ -277,6 +380,73 @@ impl TrialStorage {
             .open(path)?;
         check_file(&file, limit)?;
         read(&mut file)
+    }
+}
+
+// Match the independent reader: a repeated key makes the document ambiguous.
+struct UniqueDocument(Value);
+
+impl<'de> Deserialize<'de> for UniqueDocument {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::{Error, MapAccess, SeqAccess, Visitor};
+        struct DocumentVisitor;
+
+        impl<'de> Visitor<'de> for DocumentVisitor {
+            type Value = UniqueDocument;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a JSON value with unique object keys")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut source: A) -> Result<Self::Value, A::Error> {
+                let mut values = serde_json::Map::new();
+                while let Some((name, UniqueDocument(value))) =
+                    source.next_entry::<String, UniqueDocument>()?
+                {
+                    if values.insert(name, value).is_some() {
+                        return Err(A::Error::custom("duplicate object key"));
+                    }
+                }
+                Ok(UniqueDocument(Value::Object(values)))
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut source: A) -> Result<Self::Value, A::Error> {
+                let mut values = Vec::new();
+                while let Some(UniqueDocument(value)) = source.next_element()? {
+                    values.push(value);
+                }
+                Ok(UniqueDocument(Value::Array(values)))
+            }
+
+            fn visit_bool<E: Error>(self, value: bool) -> Result<Self::Value, E> {
+                Ok(UniqueDocument(Value::from(value)))
+            }
+
+            fn visit_u64<E: Error>(self, value: u64) -> Result<Self::Value, E> {
+                Ok(UniqueDocument(Value::from(value)))
+            }
+
+            fn visit_i64<E: Error>(self, value: i64) -> Result<Self::Value, E> {
+                Ok(UniqueDocument(Value::from(value)))
+            }
+
+            fn visit_f64<E: Error>(self, value: f64) -> Result<Self::Value, E> {
+                serde_json::Number::from_f64(value)
+                    .map(Value::Number)
+                    .map(UniqueDocument)
+                    .ok_or_else(|| E::custom("non-finite JSON number"))
+            }
+
+            fn visit_str<E: Error>(self, value: &str) -> Result<Self::Value, E> {
+                Ok(UniqueDocument(Value::from(value)))
+            }
+
+            fn visit_unit<E: Error>(self) -> Result<Self::Value, E> {
+                Ok(UniqueDocument(Value::Null))
+            }
+        }
+
+        deserializer.deserialize_any(DocumentVisitor)
     }
 }
 
@@ -306,6 +476,24 @@ fn file_identity(file: &File, limit: u64) -> io::Result<(u32, u32, u32)> {
     ))
 }
 
+const MAX_RECOVERY_STAGES: u32 = 64;
+
+pub(super) fn is_publication_stage(suffix: &str) -> bool {
+    if matches!(suffix, "pending" | "recovery.pending") {
+        return true;
+    }
+    suffix
+        .strip_prefix("recovery-")
+        .and_then(|value| value.strip_suffix(".pending"))
+        .is_some_and(|number| {
+            number.len() == 4
+                && number.bytes().all(|byte| byte.is_ascii_digit())
+                && number
+                    .parse::<u32>()
+                    .is_ok_and(|number| (2..=MAX_RECOVERY_STAGES).contains(&number))
+        })
+}
+
 fn publish_file(
     directory: &Path,
     stem: &str,
@@ -324,6 +512,32 @@ pub(super) struct PendingFile {
 
 impl PendingFile {
     fn new(directory: &Path, stem: &str, extension: &str) -> io::Result<Self> {
+        Self::with_stage(directory, stem, extension, &format!("{stem}.pending"))
+    }
+
+    fn recover(directory: &Path, stem: &str, extension: &str) -> io::Result<Self> {
+        let initial = Self::new(directory, stem, extension);
+        if !matches!(&initial, Err(error) if error.kind() == io::ErrorKind::AlreadyExists) {
+            return initial;
+        }
+        for attempt in 1..=MAX_RECOVERY_STAGES {
+            let stage = if attempt == 1 {
+                format!("{stem}.recovery.pending")
+            } else {
+                format!("{stem}.recovery-{attempt:04}.pending")
+            };
+            match Self::with_stage(directory, stem, extension, &stage) {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                result => return result,
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "publication recovery stages exhausted",
+        ))
+    }
+
+    fn with_stage(directory: &Path, stem: &str, extension: &str, stage: &str) -> io::Result<Self> {
         let final_path = directory.join(format!("{stem}.{extension}"));
         let file = OpenOptions::new()
             .write(true)
@@ -331,7 +545,7 @@ impl PendingFile {
             .access_mode(GENERIC_WRITE | DELETE)
             .share_mode(0)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(directory.join(format!("{stem}.pending")))?;
+            .open(directory.join(stage))?;
         Ok(Self { file, final_path })
     }
 
@@ -383,6 +597,58 @@ impl PendingFile {
 }
 
 impl TrialDatabase {
+    pub(super) fn identity(&self) -> io::Result<DatabaseIdentity> {
+        Ok(DatabaseIdentity {
+            database: file_identity(&self._database, DATABASE_BYTES)?,
+            journal: file_identity(&self._journal, DATABASE_BYTES)?,
+        })
+    }
+
+    pub(super) fn pin_existing(directory: &Path, expected: DatabaseIdentity) -> io::Result<Self> {
+        let directory = directory.join("generation-2");
+        let directory_handle = open_directory(&directory, FILE_SHARE_READ)?;
+        let path = directory.join("mederium.db");
+        for sidecar in ["mederium.db-wal", "mederium.db-shm"] {
+            match fs::symlink_metadata(directory.join(sidecar)) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+                Ok(_) => return Err(denied()),
+            }
+        }
+        let pin = |path: &Path| {
+            OpenOptions::new()
+                .read(true)
+                .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+                .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+                .open(path)
+        };
+        let database = Self {
+            _directory: directory_handle,
+            _journal: pin(&path.with_file_name("mederium.db-journal"))?,
+            _database: pin(&path)?,
+            path,
+        };
+        if database.identity()? != expected {
+            return Err(denied());
+        }
+        Ok(database)
+    }
+
+    pub(super) async fn reopen(
+        &self,
+        expected_store: &str,
+        expected_window: &crate::generation2::TrialWindowIdentity,
+        read_only: bool,
+    ) -> Result<crate::generation2::Generation2Store, mederium_domain::Error> {
+        crate::generation2::Generation2Store::open_existing_trial(
+            &self.path,
+            expected_store,
+            expected_window,
+            read_only,
+        )
+        .await
+    }
+
     pub(super) async fn open(
         &self,
     ) -> Result<crate::generation2::Generation2Store, mederium_domain::Error> {

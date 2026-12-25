@@ -168,6 +168,71 @@ impl Generation2Store {
         Ok(store)
     }
 
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    pub(crate) async fn open_existing_trial(
+        path: &Path,
+        expected_store: &str,
+        expected_window: &TrialWindowIdentity,
+        read_only: bool,
+    ) -> Result<Self, Error> {
+        let resources =
+            ResourceLedger::open_existing_trial(path, expected_store, read_only).await?;
+        let result = async {
+            let marker: (i64, i64) = sqlx::query_as(
+                "SELECT generation,logical_version FROM product_generation WHERE singleton=1",
+            )
+            .fetch_one(&resources.pool)
+            .await
+            .map_err(storage)?;
+            let window: TrialWindowIdentity = sqlx::query_as(
+                "SELECT trial_id,plan_sha256,started_sha256,started_at_utc_ms,deadline_at_utc_ms
+                 FROM selected_evaluation_initial_window WHERE singleton=1",
+            )
+            .fetch_one(&resources.pool)
+            .await
+            .map_err(storage)?;
+            if marker != (2, 1) || &window != expected_window {
+                return Err(Error::Conflict);
+            }
+            if !read_only {
+                sqlx::query("PRAGMA journal_mode=PERSIST")
+                    .execute(&resources.pool)
+                    .await
+                    .map_err(storage)?;
+                sqlx::query("PRAGMA synchronous=FULL")
+                    .execute(&resources.pool)
+                    .await
+                    .map_err(storage)?;
+            }
+            Ok(())
+        }
+        .await;
+        if let Err(error) = result {
+            resources.close().await;
+            return Err(error);
+        }
+        let product = Self {
+            catalog: SqliteStore {
+                pool: resources.pool.clone(),
+            },
+            resources,
+            _lock: None,
+            legacy_data_present: false,
+            #[cfg(test)]
+            trial_preparations: std::sync::Mutex::new(None),
+        };
+        if !read_only {
+            if let Err(error) = product
+                .recover_runtime(StartupLifecycle::AlwaysPaused)
+                .await
+            {
+                product.resources.close().await;
+                return Err(error);
+            }
+        }
+        Ok(product)
+    }
+
     async fn compose(
         resources: ResourceLedger,
         lock: Option<DatastoreLock>,
@@ -1515,3 +1580,6 @@ mod management_tests {
         );
     }
 }
+
+#[cfg(all(windows, any(feature = "app-shell", test)))]
+pub(crate) type TrialWindowIdentity = (String, String, String, i64, i64);

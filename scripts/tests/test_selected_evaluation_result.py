@@ -68,6 +68,66 @@ class SelectedResultTests(unittest.TestCase):
                 header | {"result": payload, "resultSha256": digest(payload)}))
             self.assertEqual(read("scripts.evaluation.selected_result").returncode, 3)
 
+    def test_corrupt_resumed_result_returns_a_structured_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / str(uuid.uuid4())
+            root.mkdir()
+            limits = retry_contract.policy(1)
+            seconds = retry_contract.deadline_seconds(limits, 1, 1, 180)
+            plan = {
+                "definitions": {kind: {"id": str(uuid.uuid4()), "revision": 1,
+                                       "name": kind, "markdown": kind}
+                                for kind in ("world", "place", "resident")},
+                "model": {"id": str(uuid.uuid4()), "revision": 1, "name": "fixture",
+                          "connectionId": str(uuid.uuid4()), "connectionRevision": 1,
+                          "contractRevision": 1, "destination": "http://127.0.0.1:9000/v1",
+                          "contextLimit": 4096, "maxOutput": 512, "adapter": "OpenAIResponses",
+                          "generationTimeoutSeconds": 180},
+                "maxTurns": 1, "requestLimit": limits["requestLimit"],
+                "tokenLimit": limits["requestLimit"] * 4096, "retryPolicy": limits,
+                "turnIntervalSeconds": 1, "deadlineSeconds": seconds,
+                "costCeiling": {"currency": None, "amountMicros": 0},
+            }
+            start = 1_800_000_000_000
+            header = {"kind": "selectedFreshEvaluation", "formatVersion": 4,
+                      "trialId": root.name, "producer": {"name": "mederium-native", "version": "0.1.0"},
+                      "plan": plan, "planSha256": hashlib.sha256(canonical(plan)).hexdigest(),
+                      "window": {"startedAtUtcMs": start, "deadlineAtUtcMs": start + seconds * 1000}}
+            (root / "selected-started.json").write_bytes(canonical(header))
+            out_of_range = root / "resume-g0065.json"
+            out_of_range.write_bytes(b"{}")
+            rejected = subprocess.run([sys.executable, "-B", "-m", "scripts.evaluation.selected_result", str(root)],
+                                      capture_output=True, check=False, timeout=10)
+            self.assertEqual(rejected.returncode, 3, rejected.stderr)
+            self.assertEqual(json.loads(rejected.stdout), {"error": "SelectedEvaluationResultInvalid"})
+            self.assertEqual(out_of_range.read_bytes(), b"{}")
+            out_of_range.unlink()
+            (root / "resume-g0002.json").write_bytes(canonical({
+                "number": 2, "generation": 2, "previousResultSha256": None,
+                "atUtcMs": start + 1000, "normalBefore": 0, "action": "resume",
+            }))
+            def read():
+                return subprocess.run([sys.executable, "-B", "-m", "scripts.evaluation.selected_result", str(root)],
+                                      capture_output=True, check=False, timeout=10)
+            pending = read()
+            self.assertEqual(pending.returncode, 3)
+            self.assertEqual(json.loads(pending.stdout)["reason"], "ResumeResultNotPublished")
+            intent = root / "resume-g0002.json"
+            original = intent.read_bytes()
+            ambiguous = original.replace(b'"generation":2', b'"generation":2,"generation":2')
+            self.assertNotEqual(ambiguous, original)
+            intent.write_bytes(ambiguous)
+            rejected = read()
+            self.assertEqual(rejected.returncode, 3, rejected.stderr)
+            self.assertEqual(json.loads(rejected.stdout), {"error": "SelectedEvaluationResultInvalid"})
+            intent.write_bytes(original)
+            for bad in ({}, {"result": None}, {"result": {"segment": []}}, []):
+                with self.subTest(bad=bad):
+                    (root / "selected-result-g0002.json").write_bytes(canonical(bad))
+                    result = read()
+                    self.assertEqual(result.returncode, 3, result.stderr)
+                    self.assertEqual(json.loads(result.stdout), {"error": "SelectedEvaluationResultInvalid"})
+
     def test_v4_checks_usage_material_bounds_and_normal_ordinals(self):
         limits = retry_contract.policy(100, comparison=True)
         self.assertEqual(limits["primaryLimit"], 534)
