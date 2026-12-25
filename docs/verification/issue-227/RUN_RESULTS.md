@@ -90,3 +90,32 @@ GitHub の `main` を着手時と提出前に再取得し、基点は `743028baa
 | Windows 通常 IPC | `cargo test -p mederium-desktop --lib --features app-shell,custom-protocol,tauri/test --locked --offline application::tests::actual_registry -- --test-threads=1` の2件が成功。MockRuntime の既定アイコン警告あり。 `native-ipc-final.log`。 |
 | Rust workspace | `262e506` で `cargo test --workspace --locked --offline --no-fail-fast -j 3 -- --test-threads=2 --skip approved_unauthenticated_chat_registers_stamina_and_publishes_speech_without_input_count`。737件成功（デスクトップ単体464、デスクトップ統合199、ドメイン・エンジン74）、既定の除外31件、500ターン試験1件を指定除外。500ターン試験は前の直列実行で成功し、デスクトップ単体465件が通った。旧版を再構成する統合 fixture が新保存版を残したため、fixture の巻き戻しを修正して統合試験を再実行した。最終の予算表示差分は Native の関連6件、通常 IPC と Playwright 全83件を再実行した。 `workspace-rust-current.log`、`workspace-rust-serial.log`、`schema-replay.log`。 |
 | 構成と資料 | `check_docs.py`、`check_product.py`、台帳検査器の12件、`test_tauri_startup.py` の4件が成功。 `docs.log`、`product.log`、`backlog.log`、`startup.log`。 |
+
+
+## 独立レビュー指摘への修正
+
+2026-12-25 JST。独立レビュー `01a2ac0e-407e-7e62-b38b-6a4fc9a60256` は候補 `b1205b69f6ba1c1c611e2243c4b6f6f49e5b086e`、tree `7231e0b455f0a95166592a7a8d75ea04dd14ec0a` を NO-GO と判定した。修正と対照試験は同じ専用 worktree に記録した。main 基点は `743028baa3f9b7d4a12ef9ec1e74f92679948eb7`、tree `96fdba9c93b529172bc678f43ec28961d8023b4a`。 再検証したコードの HEAD は `5c7b5d28cb71fe8a481e5dea112e9a262c6cf4e5`、tree `c3f95872a122b7595ab2a830707a188780b218a2`。
+
+| 指摘と条件 | 修正・合成で確認した結果 |
+| --- | --- |
+| 1・AC148、AC151 | 明示区間のある検索・送信では、全出典が同じ対象・区間内の現存する公開イベントに対応する主張だけを日誌と MEMORY から採用した。出典なし、範囲内外が混在、公開出典が消失した合成主張は除外。検索結果と、通常の承認後に Fake が受け取ったチャット・日誌の本文を照合した。区間内の抜粋では元の日誌全体の欠測数・残件数を表示・送信せず、履歴から開く確定日誌には保存値を表示する。 |
+| 2・AC149、AC150 | 確認済みとして申告できる各場・位置を、観測または表明された予定として扱った公開出典と照合した。1位置の出典による範囲の水増しを拒否し、2位置に直接根拠のある部分報告は保存できた。報告しなかった位置は同じファイル DB を再び開いても未確認だった。 |
+| 3・AC152、AC153 | 送信前の資格情報バックエンド読取失敗を既存の共有接続隔離に記録した。Fake の送信0件、専用の使用・予約0、同じ接続の箱庭観察と観察仲間の準備停止を確認した。合成資格情報の読取りを復旧し、既存の明示承認付き接続応答確認を1件通して両用途の準備が回復した。 |
+| 4・AC152、AC153 | 使用量上界超過が未解除の間は元のモデル設定の退役と世界削除を拒否し、再起動後も元期間の実績を保持した。同じ接続・提供元モデル ID の契約を再確認してから明示解除し、設定と世界を削除しても実績5,000を保持した。設定退役後に明細で上界超過が判明する場合も、同じモデルの再登録・契約確認で復旧した。別モデルの契約確認では解除を拒否した。 |
+| AC152・稼働中の対照 | 操作なし、専用枯渇、応答完了かつ使用量 Unknown、送信開始前の中止を、固定時計・乱数、隔離 SQLite、同一の接続とモデルで比較した。各ケースで通常の観察入口から次ターンを受理・公開し、2回の抽選、2人の記憶・元気、公開観察ログ、箱庭の使用量96・予約0、残量4トークンのしきい値通知と停止通知0が一致した。通信終端が不明な場合は既存の共有隔離条件を適用する。 |
+
+[公開範囲・保存・共有隔離・復旧の試験原本](../../../crates/mederium-desktop/src/observation_companion/tests.rs) · [稼働中の対照試験原本](../../../crates/mederium-desktop/src/resource_driver/tests/registration_contracts/compatible_http/companion_observation.rs)
+
+| 実行 | 結果とログ |
+| --- | --- |
+| 再現 Red | 確認範囲の水増しを拒否できない失敗、明示区間の検索に範囲外の主張が残る失敗、資格情報読取後に共有隔離が保存されない失敗を確認した。 日誌検索の抜粋表示がない失敗は通常画面の2幅で確認した。 `review-coverage-red.log`、`review-scope-red.log`、`review-credential-red.log`、`review-excerpt-red.log`。 |
+| Native 関連 | 最終コードの workspace ビルドで生成したデスクトップ単体試験を `companion --test-threads=1 --nocapture` で実行し、8件が成功。承認済み Fake 本文、共有接続の復旧、稼働中の対照を含む。 `review-fixed-native-focused.log`。 |
+| Windows 通常 IPC | 最終コードの `app-shell,custom-protocol,tauri/test` で `application::tests::actual_registry` の2件が成功。MockRuntime の既定アイコン警告は発生した。 `review-fixed-native-ipc.log`。 |
+| Rust workspace | 最終コードで `cargo test --workspace --locked --offline --no-fail-fast -j 3 -- --test-threads=2` を実行し740件成功、0件失敗、既定の除外31件。既存500ターン試験も実行した。Windows の `RUST_MIN_STACK=67108864` を使用。 `review-fixed-workspace-rust.log`。 |
+| UI | `npm test` の68件、`npm run build`、Chrome の `npm run test:resources-e2e -- --workers=2` の83件が成功。2幅で確定日誌と区間内抜粋の表示を照合した。 `review-fixed-ui-unit.log`、`review-fixed-ui-build.log`、`review-fixed-ui-regression.log`。 |
+
+構成、文書、台帳検査器12件、起動検証4件、Rust 整形チェックも成功した。実差分は `review-fixes.patch` と `review-fixed-full.patch`、基点・候補 SHA と tree は `review-fixes-git.json` に記録した。
+
+AC146、AC147 はプロフィールと対象選択・未確認表示を通常の Fake IPC で再検証した。AC154 は既存の公開検索長期合成と実行証跡を更新した。 1,005ターンと別世界1ターンの合成 DB での公開検索30回は p50 18.196 ms、p95 23.459 ms。workspace 試験との並行実行中の参考値。
+
+ログは専用 worktree の `.workflow-state/issue-227/` に保存した。資格情報読取りと接続確認には合成バックエンドとローカル Fake を使用した。外部送信、実データ、実 LLM、有料 API、本番 DB の利用は0件。依存やライセンス、既存の操作承認と接続隔離の解除条件に変更はない。独立再レビュー、#258 の採番・移行順・Tauri IPC と CSP の統合検証、実機での競合・体験評価と実 LLM 評価が残る。
