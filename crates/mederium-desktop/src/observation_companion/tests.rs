@@ -892,6 +892,29 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
                 0
             );
         }
+        if reply == Reply::Normal {
+            for _ in 0..16 {
+                let id = turn(&store, &target, Some("spoken")).await;
+                event(
+                    &store,
+                    &id,
+                    "Place",
+                    "ActivityChanged",
+                    &"公開描写。".repeat(44),
+                )
+                .await;
+            }
+            let report = driver
+                .review_companion(target.clone(), request(), &model.id, true)
+                .await
+                .unwrap();
+            assert!(!report.events.is_empty());
+            assert_eq!(report.events.len() as i64 + report.remaining_turns, 16);
+            assert!(report.remaining_turns > 0);
+            assert_eq!(report.events[0].position, 2);
+            driver.cancel_companion(&report.id).await.unwrap();
+            assert_eq!(wire.calls.load(Ordering::Acquire), 2);
+        }
         if reply == Reply::SettlementFailure {
             assert_eq!(usage.known, Some(42));
             assert_eq!(usage.accounted, 0);

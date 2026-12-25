@@ -249,7 +249,8 @@ impl Generation2Store {
         let mut search_keyword = None;
         let mut search_matches = 0;
         let mut use_memory = true;
-        let (purpose, events, missing_turns, remaining_turns) = match request {
+        let mut protected_source = false;
+        let (purpose, mut events, missing_turns, mut remaining_turns) = match request {
             Request::Chat {
                 question: text,
                 mut search,
@@ -286,6 +287,7 @@ impl Generation2Store {
                 let mut events = results.events;
                 search_limited = results.limited;
                 if let Some(source) = source {
+                    protected_source = true;
                     if source.position < search.from.unwrap_or(1)
                         || source.position > search.through.unwrap_or(i64::MAX)
                         || source.world_id != target.world_id
@@ -331,6 +333,9 @@ impl Generation2Store {
                     count += 1;
                     remaining = next;
                 }
+                if protected_source && count == 0 {
+                    return Err(Error::RequestBodyTooLarge);
+                }
                 search_limited |= count < events.len();
                 events.truncate(count);
                 question = Some(text);
@@ -368,34 +373,64 @@ impl Generation2Store {
         }
         let model = model_resource(&mut tx, model_id).await?;
         let saved = model.profile();
-        let max_output = saved.max_output.min(2048);
-        let input = json!({
-            "mode": purpose, "name":profile.name,"soul":profile.soul,
-            "memory":if use_memory { memories(&mut tx,&target).await? } else { Vec::new() },
-            "keyword":search_keyword, "searchMatches":search_matches,
-            "question":question,"recentChat":chat,"confirmedDiaries":diaries,
-            "publicEvents":events,"missingTurns":missing_turns,
-            "coverage":report.as_ref().map(|report| &report.coverage),
-        })
-        .to_string();
-        let mut payload = ResponsesPayload::new(&saved.model_id, SYSTEM, &input, max_output)?;
         let endpoint = model.endpoint();
-        if endpoint == ModelEndpoint::ChatCompletions {
-            payload = payload.into_chat_completions()?;
-        }
-        let output = payload.max_output_tokens();
+        let output = saved.max_output.min(2048);
         // One request reserves its entire configured context, as the existing
         // compatible connection check does. No approximate tokenizer can
         // create an entitlement to a smaller reservation.
         let maximum_tokens = i64::from(saved.context_limit);
-        if i64::try_from(payload.generation_body().len())
-            .map_err(|_| Error::Overflow)?
-            .checked_add(i64::from(output))
-            .ok_or(Error::Overflow)?
-            > maximum_tokens
-        {
-            return Err(Error::ModelContextExceeded);
-        }
+        let mut memory = if use_memory {
+            memories(&mut tx, &target).await?
+        } else {
+            Vec::new()
+        };
+        let payload = loop {
+            let input = json!({
+                "mode": purpose, "name":profile.name,"soul":profile.soul,
+                "memory":memory, "keyword":search_keyword, "searchMatches":search_matches,
+                "question":question,"recentChat":chat,"confirmedDiaries":diaries,
+                "publicEvents":events,"missingTurns":missing_turns,
+                "coverage":report.as_ref().map(|report| &report.coverage),
+            })
+            .to_string();
+            let mut payload = ResponsesPayload::new(&saved.model_id, SYSTEM, &input, output)?;
+            if endpoint == ModelEndpoint::ChatCompletions {
+                payload = payload.into_chat_completions()?;
+            }
+            let bound = i64::try_from(payload.generation_body().len())
+                .map_err(|_| Error::Overflow)?
+                .checked_add(i64::from(output))
+                .ok_or(Error::Overflow)?;
+            if bound <= maximum_tokens {
+                break payload;
+            }
+            // Secondary material gives way first. Diary coverage always stays
+            // a prefix of whole public turns, even on models with a small context.
+            if memory.pop().is_some() || chat.pop().is_some() || diaries.pop().is_some() {
+                continue;
+            }
+            if let Some(frozen) = &mut report {
+                if frozen.coverage.len() <= 1 {
+                    return Err(Error::ModelContextExceeded);
+                }
+                let omitted = frozen.coverage.pop().ok_or(Error::InvariantViolation)?;
+                frozen.turn_ids.pop().ok_or(Error::InvariantViolation)?;
+                while events.last().is_some_and(|event| {
+                    event.source.place_id == omitted.place_id
+                        && event.source.position == omitted.position
+                }) {
+                    events.pop();
+                }
+                frozen.events.truncate(events.len());
+                remaining_turns += 1;
+                frozen.remaining_turns = remaining_turns;
+            } else if events.len() > usize::from(protected_source) {
+                events.pop();
+                search_limited = true;
+            } else {
+                return Err(Error::ModelContextExceeded);
+            }
+        };
         if budget
             .capacity
             .saturating_sub(budget.consumed)
