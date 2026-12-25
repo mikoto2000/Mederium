@@ -29,3 +29,26 @@
 Native が凍結済み入力、同じ住人と用途、連続した鎖、新規予約を拘束する。既存の送信許可・経路・peer・資格情報・予算・一度の claim・初回 transport poll のフェンスを使う。新規依存、ライセンス変更、IPC コマンド、権限付与、診断の公開項目追加は0件。表示へ投影する情報は回数・残り時間・固定理由。v53 の履歴と精算は読み続け、v66 は新しい観察鎖を記録する。再試行鎖の失敗と後続実行は報告利用量を使い、利用量が報告されなかった要求の結果が確定していても、その利用量は Unknown として保持する。
 
 独立レビューでは鎖の終端、設定・停止の競合、証明済み未送信だけの隔離例外、既知量の精算、旧履歴と世界削除、観察 DTO の公開範囲を照合する。独立レビュー、PR、CI、main 統合と統合後回帰は保留。実 API・macOS・Linux は未検証。
+
+## 独立レビュー指摘への修正
+
+初回候補 `72129918bc53a2f4f33ee91f947b1d5c7fb2b481` の必須2件を `ba5cd050b2b29e26c09cb6bf62274c032c8e2eba` で修正した。上段の Rust 724件・GUI 全体は初回候補の検証。以下が修正後の対象再検証。
+
+- **AC129・AC130**。Responses の計数範囲は既存のパーサーで決める。公式形式の合成応答を使い、キャッシュ書き込みの TTL 内訳が欠けた初回・追加試行について、報告総量 `1950` を実行 ID の原報告として保持し、有効な使用量は Unknown のままにした。完全な報告だけを World 口座へ精算し、期間グラフの確定値、保留表示、利用量照会、CSV まで照合した。保留中は世界削除が拒否されることを確認した。
+- **AC131**。通常観察の再試行はドライバーの同期境界を取得して、停止状態の再確認から初回 wire poll が戻るまで保持する。claim と送信 intent の記録後、Stop が先行した場合の追加送信は0件。未送信証拠を残し、使用量を追加しない。通信が先行した場合は初回 poll が同じ境界を所有し、応答待ちへ入る前に解放することを Fake wire 上で確認した。
+- v66 の証明済み未送信から復旧した世界を削除し、観察の再試行リンクを削除した後も、有効な精算と3件の隔離解消証拠を参照できることを確認した。
+
+| 確認 | 結果とログ原本 |
+| --- | --- |
+| 修正前の Red | `cargo test -p mederium-desktop --lib --locked --offline observation_retry_boundary -- --test-threads=1`。初回 poll の Stop 境界と部分報告の Unknown が失敗。claim 後の Stop の対照試験は成功。`issue-257-rereview-red.log`。 |
+| 修正後の Native | 44件成功、長期計測1件は既定除外。通常観察の再試行、世界削除、送信開始境界、会計・グラフと CSV、#253 の単一・比較評価の再試行、#254 の明示再開、記憶復旧を対象に実行。`issue-257-rereview-native.log`。 |
+| #242 の統合 | `cargo test -p mederium-desktop --test resource_execution_storage --locked --offline -- world_chart_reads_settlement_time_and_signed_corrections --test-threads=1`。精算時刻と訂正値の1件成功。`issue-257-rereview-chart.log`。 |
+| 静的検査 | `cargo fmt --all -- --check`、`git diff --check`、`python -B scripts/check_docs.py`、`python -B scripts/check_product.py`。 |
+
+Native の修正後に使ったフィルター。各ビルドは1ジョブとし、重い別ビルドと重ならない時点で開始した。
+
+```text
+cargo test -p mederium-desktop --lib --locked --offline -- observation_retry_boundary normal_observation_ generation2::turns::retry::tests world_deletion_tests world_usage_chart::tests usage_report::tests dispatch_order_covers_first_transport_poll official_cache_write_is_known selected_unknown_keeps_claim selected_stop_at_the_wire selected_retries_ selected_turn_retry comparison_retries_the_same_memory_step comparison_resume_finishes_a_before_b single_resume_reopens single_resume_after_process_exit resume_during_verified_unsent_retry_wait finite_recovery_keeps_candidates --test-threads=1
+```
+
+追加の Tauri 権限、依存、暗号化変更、計数規則の上書きは0件。修正版の全 workspace・WebView2・ブラウザー全体、macOS・Linux、v66 の予約直後と intent 直後を個別に注入する試験は未再検証。実利用データと実 API の操作は0件。独立再レビュー待ち。
