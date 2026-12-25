@@ -518,6 +518,7 @@ mod compatible_http {
         gateway
     }
 
+    mod companion_observation;
     mod model_format;
 
     struct Loopback;
