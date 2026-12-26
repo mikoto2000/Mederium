@@ -1,0 +1,185 @@
+# Issue #258 第2段階 観察状態バックアップ受入・復元の入口確認
+
+2026-12-26 22:02 JST 時点。受入・復元側の入口を限定検索で確認した。受入本体は未実装で、既存の入口は論理コンテナの読取・検証だけ。
+
+## 確認した入口（1件）
+
+- `observation_backup::read_backup`
+  - パス: `crates/mederium-desktop/src/observation_backup.rs`
+  - 版: `ac5be4f86880ba3241d0b37f85fa90316452b6afce0225a2feb1492ff07da0f7`
+  - 行: 149-213（`pub fn read_backup(bytes: &[u8]) -> Result<(BackupManifest, BTreeMap<String, Vec<u8>>), Error>`）
+  - 入力検証: 空・96 MiB 超（`MAX_BACKUP_BYTES` 29 行）を拒否。ZIP 項目は 1 以上 4097 以下（`MAX_ENTRIES` 34 行）。ディレクトリ・シンボリックリンク・Stored 以外の圧縮を拒否。正準相対パス（`is_canonical_path` 268 行。小文字英数と `_-.` のみ、`.`/`..`/空要素/先頭・末尾スラッシュを拒否）。大小文字を無視した重複を拒否。`manifest.json` 必須。manifest JSON は `deny_unknown_fields`。
+  - manifest 検証（`validate_manifest` 215 行）: format/formatVersion/scope の一致、packageId が UUID、source が 1..1024 文字・committedAt が 1..64 文字で空でないこと、files が 1..=4096、manifest 名の shadow 禁止、パス一意、records が件別・合計とも 1,000,000 以下（`MAX_RECORDS` 31 行）、sha256 が 64 桁の小文字 hex、bytes 合計が 96 MiB 以下。
+  - payload 検証: manifest 宣言数と ZIP 実項目数の一致、各ファイルの bytes・sha256・records の一致、未宣言項目なし。
+  - 委譲先: なし。`BackupManifest` と `BTreeMap<String, Vec<u8>>` を返すだけ。DB を認識しない。モジュール冒頭 5 行に「確定観察の捕捉・受入・表示は別の責務とし、ここではファイル形式と検証だけを扱う」と明記。
+
+## 参照した既存の捕捉側入口
+
+- `Generation2Store::capture_observation_backup`
+  - パス: `crates/mederium-desktop/src/generation2/observation_backup_capture.rs`
+  - 版: `eafec23b72f4db7654c64291859ea179c2c52ac974face579752dea29be87e5e`
+  - 行: 1154-1214。一つの読取トランザクションで停止境界を検証し、`observation_backup::manifest_for` と `build_backup` へ委譲する。ファイル選択・受入・UI は扱わない。
+
+## 類似の既存受入（受入実装の参照元）
+
+- `Generation2Store::accept_world_set`
+  - パス: `crates/mederium-desktop/src/generation2/world_set_storage.rs`、版 `003dcd79813044fac75bd8ee016c6bececfe11225e8dc78aa239b1c61e43dbc7`、194 行から。
+  - `BEGIN IMMEDIATE`、operation の receipt 再照合、`check_boundary`、`authorize()`、`first_receipt` による冪等、`fresh_id` 採番、受入 receipt の保存。
+- `accept_definition_package` / `accept_remembered_package`
+  - パス: `crates/mederium-desktop/src/generation2/resident_transfer.rs`、版 `fbbb6402b280a13a9792791bcd09ee84438f9e13370de6d5a2946b9a3de3aedd`、94 行 / 106 行。
+  - 入力検証: operation_id・package_id が非 nil、版が >0、`WorldId` / `PlaceId` の解析。
+
+## 未解決・次の作業
+
+- 観測バックアップの受入関数（例: `accept_observation_backup`）は未実装で、呼出し元も存在しない。
+- 受入 receipt と冪等性の保存先が未確定。`world_set_receipts` に倣う新規 schema migration が必要で、次番号は `resources_0071.sql` を想定。
+- 受入時の全件照合（帰属・可視性・欠番・H1 容量と本人位置）、参考会計の復元と新予算の分離、再開 gate の確認が未実装。
+- Native 入口・Tauri IPC・通常 UI の配線は未着手。
+- 独立レビュー、負荷測定、実機確認は未実施。
+
+
+## ターン履歴ブロックの確認（受入側が維持すべき項目・順序・終端結果）
+
+2026-12-26 23:27 JST 時点。`capture_snapshot_in` のターン取得・変換ブロックだけを対象に確認した。
+
+- 根拠コード: `crates/mederium-desktop/src/generation2/observation_backup_capture.rs`（版 `eafec23b72f4db7654c64291859ea179c2c52ac974face579752dea29be87e5e`）
+  - 取得ブロック: 824-850 行。`observation/history-turns.jsonl` へ `TurnRecord` を書く。
+  - レコード型: `TurnRecord`（161-169 行、`serde(rename_all = "camelCase", deny_unknown_fields)`）。列は `turnId`, `placeId`, `position`, `number`, `outcome`, `terminalReason: Option<String>`, `participants: Vec<String>`。
+  - 抽出条件: `observation_turn_origins o JOIN simulation_turns t ON t.id=o.turn_id JOIN observation_turn_positions p ON p.turn_id=o.turn_id WHERE o.world_id=?1 AND t.outcome IS NOT NULL ORDER BY p.place_id,p.position`。つまり確定済み（`outcome` 非 NULL）のターンのみで、進行中ターンは含まれない（停止境界チェック 351-356 行で別途拒否）。
+  - 順序: `(place_id, position)` の昇順。`position` は場ごとの 1 始まり連番（`resources_0061.sql` 版 `f1c227cae2e5c0ad5b989fae0c484b774d3d38da3cde8433cb5dd0e28aaf4041` 33-38 行: `position>0`、`UNIQUE(place_id,position)`、origin 挿入時に `max(position)+1` を自動採番）。設計文書 34-35 行は、受入時に新しいローカル ID を振りつつ場内の確定位置・順序・本人高水位を保つとしている。
+  - `outcome`: `resources_0015.sql` 版 `327d785aa38c789725f1ffb8b91e1a032abcbc1e13468e8d6680703e8d9b8500` 61-62 行の CHECK により `spoken` / `silent` / `failed` / `interrupted` のいずれか。
+  - `terminal_reason`: `terminal_result` の JSON から `reason` だけを抽出（`terminal_reason` 510-527 行）。`reason` は 1〜128 文字の文字列のとき採用し、欠落・NULL は `None`、それ以外の型・JSON 破損・129 文字超は `Error::Storage`。
+  - DB 側の `terminal_result` は、通常確定では `{"proposalHash":…,"outcome":…}`（`turns.rs` 版 `1d1be1a3d3dbc368ac41961984c81f37e390f799e3f21ce5dda74f83d8239b8f` 1089 行）、起動復旧では `{"outcome":"interrupted","reason":"restart"}`（`recovery.rs` 版 `cfd738fdfa6284cee872ac5e40e460ce669326f2b59ca0e021de161bbc1c8382` 44-45 行）。
+  - `participant_ids`: DB の TEXT（JSON 配列）を `Vec<String>` にパースし、JSON 配列の順序をそのまま保持（失敗は `Error::Storage`）。
+  - `observation_turn_origins`: `turn_id` PK、`world_id`、`place_id`（`resources_0058.sql` 版 `a9dc230f751e1b72ac405ca5f83bdddb7bbbf7ba77b910852d27a244c3525245` 59-66 行）。
+
+### 受入側で確認が必要な未確認点
+
+- `simulation_turns.number` は `NOT NULL UNIQUE CHECK(number>0)`（`resources_0015.sql` 59 行）で全場横断の一意制約、一方で場内順序の正本は `position`。復元時に新しいローカル `number` をどう採番して一意性と場内順序を両立させるかは未確認（設計文書は「場内の確定位置・順序・本人高水位を保つ」とだけ記載）。
+- `TurnRecord` に `snapshot` 列は含まれない。受入時に `simulation_turns.snapshot` をどう再構成するか（または空にできるか）は未確認。
+- `proposalHash` と `terminal_result` 内の `outcome` は捕捉されない。`turns.rs` 1058-1072 行の再コミット照合を復元後に再利用する必要があるかは未確認（復元ターンは終端済みの想定）。
+- `participant_ids` の各IDと、`simulation_events`・`experienced_turns`・`agent_experiences`・`memory_origins` の参照対応を新しいローカル ID へどう付け替えるかは、受入時の全件照合側で行う必要がある（未実装）。
+- `terminal_result.reason` は 1〜128 文字の文字列のみ捕捉可能。将来 `reason` に別型・長文が入ると捕捉エラーになる。
+- 捕捉クエリは `observation_turn_origins` と `observation_turn_positions` の存在を前提にしており、欠落は停止境界チェック（351-353 行）で拒否される。
+
+
+## 既存の復元書き込み関数の評価: `accept_world_set`
+
+2026-12-27 00:00 JST 時点。観測バックアップ受入の参照として、既存の世界セット受入関数 `Generation2Store::accept_world_set` を確認した。
+
+- 対象: `crates/mederium-desktop/src/generation2/world_set_storage.rs`
+- 版: `003dcd79813044fac75bd8ee016c6bececfe11225e8dc78aa239b1c61e43dbc7`
+- 位置: `accept_world_set` 194-331 行。補助根拠として `crates/mederium-desktop/schema/resources_0067.sql`（版 `054fb04a16d23b5900b5f274d47892396f9664470447c4bb748db81b343ccc27`、2-12 行と 49-53 行）および `resident_transfer.rs`（版 `fbbb6402b280a13a9792791bcd09ee84438f9e13370de6d5a2946b9a3de3aedd`、184-304 行の `accept_package_in`）を確認した。
+
+### トランザクション境界
+
+- 204 行で `BEGIN IMMEDIATE` を開始し、検証・採番・書き込み・receipt 保存を単一トランザクションで実行し、323 行で `commit()` する。早期 return 時はトランザクション破棄でロールバックされる（明示的な `ROLLBACK` はない）。
+- 処理順: operation receipt 再照合（208-215 行）→ `check_boundary`（217 行）→ `authorize()`（218 行）→ `first_receipt` による既受入確認（220-225 行）→ ID 採番と書き込み（237-320 行）→ `authorize()` 再確認（322 行）→ commit（323 行）。
+- 注意: operation の再照合は `check_boundary` より前にある。同じ operation の再送は停止境界が満たされていなくても既存 receipt を返す。
+
+### 世界・場所のスコープ
+
+- `check_boundary`（333-365 行、実装）は、`checkpoint` が `lifecycle='Stopped'` かつ `run_intent=0`、`simulation_turns` に `outcome IS NULL` がない、`pending_commands` に `status='Accepted'` がないことを要求する。
+- 350-362 行で `selected_observation_place` の `(world.id, world.revision, place.id, place.revision)` を `Scope` の4値と完全一致させる。`scope: None` は選択中 world が無い場合のみ通る。不一致は `Error::Conflict`。
+- 249 行で新 world を挿入し、276 行で `world_selected_places` を initial place に設定する。245-247 行のコメントどおり、受入後はレビューしたスコープ（空スコープを含む）に留まる。
+
+### ID 対応
+
+- `local_key`（367-371 行）は `Uuid::from_u128((0x4000 << 64) | (0x8000 << 48) | number)` でパッケージ内キーを作り、元 DB の ID を持ち込まない。
+- 受入時は `fresh_id`（373-398 行）が `new_id` クロージャの UUID を `worlds` / `places` / `agents` / `retired_world_entities` の既存 ID と受入内の確保済み ID に照合し、最大8回試行して失敗時は `Error::Conflict` を返す。
+- place はパッケージ内キーから新しい place_id への `HashMap` で対応付ける（`fresh_id` 呼出しは 258 行）。resident は `resident.place_key` から place_id を引いて `resident_placements` を更新する（`fresh_id` は 294 行、書込みは 310-314 行）。`world_set_receipts` に残すのは world_id と initial_place_id だけ（282-290 行）。
+- 汎用の source→new 対応表は永続化されない。観測バックアップのように payload 間参照を張り替える場合は、受入内で対応を保持し、必要なら永続化する設計が必要。
+
+### 再受入時の扱い
+
+- operation 単位（208-215 行、`world_set_receipts` の operation_id PK）: package_id・fingerprint・additional_copy が前回と一致すれば既存 receipt を返す。不一致は `Error::Conflict`。
+- package 単位（`first_receipt` 401-415 行）: `additional_copy=0` の receipt を `world_set_first_acceptance`（`resources_0067.sql` 11-12 行）で一意化する。fingerprint 不一致は `Error::Conflict`。
+- `additional_copy=false` で既存があれば既存 `Receipt` を返し（223 行）、`additional_copy=true` で既存がなければ Conflict（224 行）。`additional_copy=true` で正しい既存がある場合は複製を作り、`additional_copy=1` の receipt を保存する。
+- receipt は更新・削除不可（`resources_0067.sql` 49-53 行のトリガー `WorldSetReceiptImmutable`）。`receipt` は world が存在しない場合に `deleted: true` を返す（417-431 行）。
+
+### 観測バックアップ受入への含意と未解決点
+
+- `accept_world_set` は定義パッケージ用で、ターン・イベント・記憶参照・参考会計を扱わない。観測バックアップ受入は別関数が必要。
+- 踏襲できる点: 単一トランザクション、二段の `authorize`、`check_boundary`、receipt による operation 単位と package 単位の冪等化、`additional_copy` による明示的な複製。
+- 未解決点:
+  - 既存 world/place を完全一致スコープで受けるか、空スコープに新規 world を作るかの設計判断。
+  - 参照張替え（participant・turn・event など）のための永続的な source→local ID 対応と、再受入時の整合性確認。
+  - `simulation_turns.number` の全場一意性と場内 `position` の両立（前節の未確認点）。
+  - 失敗時の rollback はトランザクション破棄に依存しているため、大規模データや複数ファイルを扱う際の境界とメモリ・タイムアウトの扱い。
+  - world が削除済みの場合の再受入扱い（`receipt` は `deleted: true` を返す）。
+  - 同一バックアップの再取込を許すか、`additional_copy` 相当の明示指定を要求するか。
+
+
+## 受入経路に最も近い既存テストの確認（復元後履歴・失敗時状態）
+
+2026-12-27 00:52 JST 時点。観測バックアップの受入関数は未実装のため、受入経路で参照できる既存テストのうち最も近い1件を確認した。
+
+- 対象: `world_set_tests.rs::world_acceptance_rechecks_cancellation_and_serializes_confirmations`
+  - パス: `crates/mederium-desktop/src/world_set_tests.rs`
+  - 版: `f5ffdf2df1bbca24a883f97ba0c66253d11f1be00c0cbbd67209e2bd5a23087c`
+  - 行: 296-359（361 行から `#[cfg(windows)] mod interruption`）
+  - 選定理由: 観測バックアップ受入に最も近い一括受入 `Generation2Store::accept_world_set` の失敗巻戻し・冪等・複製を直接検証している唯一の系統のテストだから。
+
+### 実際に検証されている条件（根拠）
+
+- 途中失敗（停止境界の取消し）で全書込みが巻き戻る:
+  - 313-316 行: `if calls.fetch_add(1, Ordering::Relaxed) == 0` のとき2回目の呼出しで `Err(Error::GateClosed)` を返す。
+  - 321 行: `Error::GateClosed` を返すことを検証。
+  - 324 行: `.world_set_operation_receipt(operation)` が `is_none()`。
+  - 329-331 行: `SELECT (SELECT count(*) FROM worlds),(SELECT count(*) FROM places),(SELECT count(*) FROM agents)` の結果が `(0, 0, 0)`。
+  - つまり失敗時に receipt・world・place・agent が一切残らないことを確認している。
+- 同一 operation の並行受入と冪等性: 332-339 行で `tokio::join!` により operation と `fixture_id(201)` の2件を並行実行し、両方成功して同一 `Receipt` になる（`assert_eq!(first, second.unwrap())`）ことを確認。
+- 複製受入: 341-358 行で `additional_copy: true`・`name: Some("もう一つ")` を指定して別 world を作成し（`assert_ne!(first.world_id, copied.world_id)`）、最終的に `(2, 2, 2)` を確認する。
+
+### 復元後の履歴について（未確認）
+
+- 対象テストは `simulation_turns`・`observation_turn_origins`・`observation_turn_positions`・イベント・経験・記憶参照を扱わず、履歴の復元を検証していない。
+- 兄弟テスト `world_acceptance_commits_once_without_selecting_or_creating_runtime_state`（46 行〜）は、受入後に `SELECT count(*) FROM simulation_turns`・`agent_experiences`・`memory_heads`・`resource_executions` がすべて 0 であることを確認しており（120-130 行、`assert_eq!(count, 0, "{query}")`）、`accept_world_set` が履歴を復元しないことの裏付けになっている。
+- `accept_observation_backup` を名乗るシンボルは `crates` 内にまだ存在せず、観測バックアップ受入後の履歴・順序・終端結果・参照の張替えを検証する既存テストは見当たらない。よって「復元後の履歴」は未確認として扱う。
+
+### 失敗時の状態についての不足
+
+- receipt 書込み失敗時の巻戻しは `accept_world_set` のテストでは未確認。参考として `generation2/resident_transfer_tests.rs::accepting_definition_rolls_back_all_registration_writes_on_receipt_failure`（版 `8341c9edd80c71dac595d64bfaae7cf2340362f678d86ab1f4baa744c65a7074`、166-204 行）が、resident transfer では `resident_transfer_acceptances` への INSERT をトリガーで失敗させた場合に agents 数が 3 のまま（188 行）で巻き戻ることを確認し、再実行で 4 になる（203 行）ことを確認している。ただしこれは定義パッケージ受入のテストで、観測バックアップ受入には適用されない。
+- 強制終了の検証は Windows 限定の `world_set::tests::interruption::forced_exit_preserves_source_and_distinguishes_uncommitted_from_committed_import`（428-479 行、`#[cfg(windows)]` は 361-362 行）が `accept_world_set` について `before-commit` で receipt なし・world 0、`after-commit` で receipt あり・world 1 を確認しているが、観測バックアップ受入での強制終了・再起動後の状態は未確認。
+- 大容量データや複数ファイルにわたる失敗、タイムアウト、参照対応表の部分書込み時の巻戻しを検証するテストは見当たらない。
+
+### 結論（現在の検証範囲）
+
+- 受入の途中失敗で receipt を残さず巻き戻すこと、同一 operation の冪等性、`additional_copy` による複製は、既存の `accept_world_set` テストで確認されている。
+- 観測バックアップ受入の復元後履歴（ターン・イベント・記憶参照・順序・終端結果）と、receipt 書込み失敗・プロセス強制終了時の状態は、対応するテストが存在しないため未確認。
+
+
+## 受入側の最小実装単位: 受入 receipt と冪等照合（2026-12-27 01:30 JST）
+
+保存した評価で次に必要とされた受入 receipt と冪等性の保存先を実装した。復元本体（世界・場・住人・履歴・記憶・参考会計の書込み）と受入関数 `accept_observation_backup` はまだ実装していない。
+
+### 変更
+
+- `crates/mederium-desktop/schema/resources_0071.sql`（新規）
+  - `observation_backup_receipts(operation_id PK, package_id, source, fingerprint, world_id UNIQUE REFERENCES worlds(id), selected_place_id)` を追加。
+  - `package_id` の一意インデックス `observation_backup_first_acceptance` で初回受入を1件に限定（初版は複製なし）。
+  - 更新・削除を禁止するトリガー `observation_backup_receipt_no_update` / `observation_backup_receipt_no_delete`（`ObservationBackupReceiptImmutable`）。
+  - `source` は 1..1024 文字、`fingerprint` は 64 桁小文字 hex の CHECK。
+- `crates/mederium-desktop/src/resource_ledger.rs`
+  - `SCHEMAS` を 71 件に更新し `resources_0071.sql` を追加。
+- `crates/mederium-desktop/src/generation2/observation_backup_accept.rs`（新規、`#[cfg(any(test, all(windows, feature = "app-shell")))]`）
+  - `fingerprint(manifest)`: 検証済み manifest の正準 JSON の SHA-256。
+  - `Generation2Store::observation_backup_prior_acceptance(operation, manifest) -> Result<PriorAcceptance, Error>`
+    - 同一 operation の再送: package ID・source・fingerprint が一致すれば既存 receipt、相違は `Error::Conflict`
+    - 同一 package ID の再取込（別 operation）: source・fingerprint が一致すれば既存 receipt、相違は `Error::Conflict`
+    - どちらも無ければ `PriorAcceptance::New`
+  - `Receipt` は package_id / world_id / selected_place_id / world_name / deleted。`worlds` が墓標化された（`data->>'name'` が無い）場合は `deleted=true`。
+- `crates/mederium-desktop/src/generation2/observation_backup_accept/tests.rs`（新規）
+
+### 検証
+
+- `cargo test -p mederium-desktop --lib observation_backup`: 17 passed（`observation_backup` 9、`observation_backup_capture` 5、`observation_backup_accept` 3）。
+  - 追加 3 件: 初回受入の一意性と receipt の不変性、同一操作・同一 package の再送と内容差し替えの競合、削除済み世界の receipt が `deleted=true` を返すこと。
+- 既存の captured 境界・コンテナのテストも同じ実行で成功（17 passed）。
+
+### 残課題・未確認
+
+- `accept_observation_backup` の復元本体（世界・場・住人・履歴・記憶・参考会計の書込み）は未実装。前提として未確認の設計判断が残る（`simulation_turns.number` の全場一意性と場内 `position` の両立、`snapshot` の再構成、participant ID の張替え、対象スコープの扱い）。
+- 停止境界（`lifecycle='Stopped'`, `run_intent=0`, 進行中ターン・Accepted な pending command なし）の再照合は、受入本体を実装する際に `accept_world_set` の `check_boundary` 相当を別途用意する必要がある。
+- 受入時の全件照合（帰属・可視性・欠番・H1 容量と本人位置）、参考会計の復元と新予算の分離、再開 gate、Native 入口・Tauri IPC・UI 配線、独立レビュー・負荷・実機確認は未実施。
+- `fingerprint` は manifest の正準 JSON の SHA-256 と定義した。設計文書に具体式の記載はなく、この選択は実装上の決定として記録する。

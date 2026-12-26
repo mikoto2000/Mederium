@@ -1,0 +1,140 @@
+//! Issue #258 第2段階: 観察状態バックアップの受入（冪等照合と受入 receipt）。
+//!
+//! 設計は `docs/design/OBSERVATION_BACKUP.md` を参照する。ここでは、検証済みの
+//! 論理コンテナの manifest から照合値を作り、受入済みアーカイブを照合して
+//! 既存 receipt を返すか、未受入として受入本体へ進める判断だけを扱う。
+//! 世界・場・住人・履歴・記憶・参考会計を書き込む復元本体はまだ含めない。
+//! 受入の入口（Native・IPC・UI）もこの責務に含めない。
+
+use super::*;
+use crate::observation_backup::BackupManifest;
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use sqlx::{Sqlite, Transaction};
+use uuid::Uuid;
+
+/// 受入済みアーカイブの receipt。識別子と照合値だけを保持し、本文を含まない。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Receipt {
+    pub package_id: String,
+    pub world_id: String,
+    pub selected_place_id: String,
+    pub world_name: Option<String>,
+    pub deleted: bool,
+}
+
+/// 受入開始時の冪等判定。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum PriorAcceptance {
+    /// 未受入。受入本体へ進める。
+    New,
+    /// 受入済み。既存 receipt をそのまま返す。
+    Existing(Receipt),
+}
+
+/// 検証済み manifest の論理内容の指紋。
+/// manifest の正準 JSON（packageId・source・committedAt・宣言順のファイル一覧と
+/// 各ファイルの bytes・records・sha256）を SHA-256 で束ねる。
+pub(crate) fn fingerprint(manifest: &BackupManifest) -> Result<String, Error> {
+    let bytes = serde_json::to_vec(manifest).map_err(|_| Error::InvalidInput)?;
+    let digest = Sha256::digest(&bytes);
+    let mut text = String::with_capacity(digest.len() * 2);
+    use std::fmt::Write as _;
+    for byte in digest {
+        write!(text, "{byte:02x}").map_err(|_| Error::InvariantViolation)?;
+    }
+    Ok(text)
+}
+
+impl Generation2Store {
+    /// 操作と検証済み manifest の組で受入状態を照合する。
+    /// 同じ操作の再送、再起動、同一ファイルの再取込では既存 receipt を返す。
+    /// 同じ package ID で元ストアか内容指紋が違う場合は競合として拒否する。
+    pub(crate) async fn observation_backup_prior_acceptance(
+        &self,
+        operation: Uuid,
+        manifest: &BackupManifest,
+    ) -> Result<PriorAcceptance, Error> {
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        let decision = observation_backup_prior_acceptance_in(&mut tx, operation, manifest).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(decision)
+    }
+}
+
+async fn observation_backup_prior_acceptance_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    operation: Uuid,
+    manifest: &BackupManifest,
+) -> Result<PriorAcceptance, Error> {
+    let fingerprint = fingerprint(manifest)?;
+    let operation_id = operation.to_string();
+
+    // 同じ操作の再送: package ID・元ストア・内容指紋が前回と一致するときだけ既存 receipt を返す。
+    let by_operation: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT package_id,source,fingerprint FROM observation_backup_receipts WHERE operation_id=?",
+    )
+    .bind(&operation_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if let Some((package_id, source, stored)) = by_operation {
+        if package_id != manifest.package_id || source != manifest.source || stored != fingerprint {
+            return Err(Error::Conflict);
+        }
+        return Ok(PriorAcceptance::Existing(
+            receipt(tx, &operation_id)
+                .await?
+                .ok_or(Error::InvariantViolation)?,
+        ));
+    }
+
+    // 初回受入の再取込: 同じ package ID の受入が既にあれば、元ストアと内容指紋を照合する。
+    let by_package: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT operation_id,source,fingerprint FROM observation_backup_receipts WHERE package_id=?",
+    )
+    .bind(&manifest.package_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if let Some((existing_operation, source, stored)) = by_package {
+        if source != manifest.source || stored != fingerprint {
+            return Err(Error::Conflict);
+        }
+        return Ok(PriorAcceptance::Existing(
+            receipt(tx, &existing_operation)
+                .await?
+                .ok_or(Error::InvariantViolation)?,
+        ));
+    }
+
+    Ok(PriorAcceptance::New)
+}
+
+async fn receipt(
+    tx: &mut Transaction<'_, Sqlite>,
+    operation: &str,
+) -> Result<Option<Receipt>, Error> {
+    let row: Option<(String, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT r.package_id,r.world_id,r.selected_place_id,w.data->>'name'
+         FROM observation_backup_receipts r LEFT JOIN worlds w ON w.id=r.world_id
+         WHERE r.operation_id=?",
+    )
+    .bind(operation)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?;
+    Ok(row.map(
+        |(package_id, world_id, selected_place_id, world_name)| Receipt {
+            package_id,
+            world_id,
+            selected_place_id,
+            deleted: world_name.is_none(),
+            world_name,
+        },
+    ))
+}
+
+#[cfg(test)]
+mod tests;

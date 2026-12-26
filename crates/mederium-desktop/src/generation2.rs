@@ -14,6 +14,8 @@ mod management;
 mod memory_position_tests;
 pub mod observation_coordinator;
 #[cfg(any(test, all(windows, feature = "app-shell")))]
+pub(crate) mod observation_backup_accept;
+#[cfg(any(test, all(windows, feature = "app-shell")))]
 pub(crate) mod observation_backup_capture;
 #[cfg(test)]
 mod observation_scope_tests;
