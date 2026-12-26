@@ -330,7 +330,7 @@ impl Generation2Store {
     }
 }
 
-async fn check_boundary(
+pub(crate) async fn check_boundary(
     tx: &mut Transaction<'_, Sqlite>,
     scope: Option<&Scope>,
 ) -> Result<(), Error> {

@@ -63,6 +63,30 @@ impl Generation2Store {
     }
 }
 
+/// 受入を開始できる停止境界と確認済みスコープを再照合する。
+/// 受入本体の書込みトランザクション内では同じ検査をこの関数で行う。
+pub(crate) async fn check_acceptance_boundary(
+    tx: &mut Transaction<'_, Sqlite>,
+    scope: Option<&world_set_storage::Scope>,
+) -> Result<(), Error> {
+    world_set_storage::check_boundary(tx, scope).await
+}
+
+impl Generation2Store {
+    /// 受入（プレビュー以降・確定前）に停止境界と確認済みスコープが保たれているかを確認する。
+    /// 受入先の全体 checkpoint が Stopped・run_intent=0 で、未確定ターンと Accepted な
+    /// 管理コマンドが無く、選択中世界の版が確認済みスコープと一致するときだけ通る。
+    pub(crate) async fn observation_backup_acceptance_boundary(
+        &self,
+        scope: Option<&world_set_storage::Scope>,
+    ) -> Result<(), Error> {
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        check_acceptance_boundary(&mut tx, scope).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(())
+    }
+}
+
 async fn observation_backup_prior_acceptance_in(
     tx: &mut Transaction<'_, Sqlite>,
     operation: Uuid,

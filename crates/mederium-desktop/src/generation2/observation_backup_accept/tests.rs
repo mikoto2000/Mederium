@@ -206,3 +206,110 @@ async fn deleted_first_acceptance_reports_minimal_receipt_state() {
     assert!(receipt.deleted);
     assert!(receipt.world_name.is_none());
 }
+
+
+async fn current_scope(
+    store: &Generation2Store,
+    world_id: &str,
+    place_id: &str,
+) -> world_set_storage::Scope {
+    let world_revision: i64 = sqlx::query_scalar("SELECT revision FROM worlds WHERE id=?")
+        .bind(world_id)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    let place_revision: i64 = sqlx::query_scalar("SELECT revision FROM places WHERE id=?")
+        .bind(place_id)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    world_set_storage::Scope {
+        world_id: world_id.to_owned(),
+        world_revision,
+        place_id: place_id.to_owned(),
+        place_revision,
+    }
+}
+
+#[tokio::test]
+async fn acceptance_boundary_rechecks_stopped_state_revisions_and_scope() {
+    let (store, world_id, place_id) = world().await;
+    let scope = current_scope(&store, &world_id, &place_id).await;
+
+    // create_observation_world 直後の checkpoint は Paused のため、
+    // 受入の明示的な停止境界（Stopped）には達しない。
+    assert_eq!(
+        store
+            .observation_backup_acceptance_boundary(Some(&scope))
+            .await,
+        Err(Error::GateClosed)
+    );
+
+    sqlx::query("UPDATE checkpoint SET lifecycle='Stopped',run_intent=0 WHERE singleton=1")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .observation_backup_acceptance_boundary(Some(&scope))
+            .await,
+        Ok(())
+    );
+
+    // 選択中 world があるのに確認済みスコープが無い場合は拒否する。
+    assert_eq!(
+        store.observation_backup_acceptance_boundary(None).await,
+        Err(Error::Conflict)
+    );
+
+    // 確認済みスコープの版が現在と一致しない場合は拒否する。
+    let mut stale = scope.clone();
+    stale.world_revision += 1;
+    assert_eq!(
+        store
+            .observation_backup_acceptance_boundary(Some(&stale))
+            .await,
+        Err(Error::Conflict)
+    );
+
+    // 実行意図が立つと停止境界から外れる。
+    sqlx::query("UPDATE checkpoint SET run_intent=1 WHERE singleton=1")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .observation_backup_acceptance_boundary(Some(&scope))
+            .await,
+        Err(Error::GateClosed)
+    );
+    sqlx::query("UPDATE checkpoint SET run_intent=0 WHERE singleton=1")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+
+    // 未確定ターンが残っている場合も拒否する。
+    sqlx::query(
+        "INSERT INTO simulation_turns(id,number,snapshot,participant_ids) VALUES('accept-boundary-turn',1,'{}','[]')",
+    )
+    .execute(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        store
+            .observation_backup_acceptance_boundary(Some(&scope))
+            .await,
+        Err(Error::GateClosed)
+    );
+    sqlx::query("DELETE FROM simulation_turns WHERE id='accept-boundary-turn'")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        store
+            .observation_backup_acceptance_boundary(Some(&scope))
+            .await,
+        Ok(())
+    );
+}

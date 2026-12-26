@@ -183,3 +183,53 @@
 - 停止境界（`lifecycle='Stopped'`, `run_intent=0`, 進行中ターン・Accepted な pending command なし）の再照合は、受入本体を実装する際に `accept_world_set` の `check_boundary` 相当を別途用意する必要がある。
 - 受入時の全件照合（帰属・可視性・欠番・H1 容量と本人位置）、参考会計の復元と新予算の分離、再開 gate、Native 入口・Tauri IPC・UI 配線、独立レビュー・負荷・実機確認は未実施。
 - `fingerprint` は manifest の正準 JSON の SHA-256 と定義した。設計文書に具体式の記載はなく、この選択は実装上の決定として記録する。
+
+
+## 受入境界の再照合に向けた確認（2026-12-27 03:05 JST 時点）
+
+受入本体 `accept_observation_backup` の前提となる停止境界の再照合を次に実装するため、捕捉側の境界検査と既存 `accept_world_set` の境界検査を突き合わせた。
+
+- 捕捉側 `check_boundary_in`（`observation_backup_capture.rs` 306 行〜、版 `eafec23b72f4db7654c64291859ea179c2c52ac974face579752dea29be87e5e`）は、対象世界について次を順に検査する。
+  - world revision と選択場 revision の一致（捕捉側 `Scope`）と、`run_generation` の一致（`observation_runtime_details` を COALESCE 0）。
+  - 対象世界の全場が Stopped/Paused かつ run_intent=0、単一世界時は checkpoint も Stopped/Paused かつ run_intent=0。
+  - ターン・位置・公開待ち・経験の未整合が無いこと。
+  - Accepted な pending command、未完了の care_queue、未完了の memory_jobs、稼働中の recovery run、評価中の resident、h1 reset 待ち、stop_reason 等在り・recovery_turn_id 等在りが無いこと。
+  - 世界観察の保留・resource_clock の未確定が無いこと。
+  - World スコープ実行の未精算が無いこと。
+  - 失敗種別は、版・選択不一致が `Error::Conflict`、停止境界・未解決が `Error::GateClosed`、会計未確定が `Error::AccountingReviewRequired`。
+- 既存受入側 `world_set_storage::check_boundary`（333-365 行、版 `003dcd79813044fac75bd8ee016c6bececfe11225e8dc78aa239b1c61e43dbc7`）は、受入先の全体 checkpoint が Stopped かつ run_intent=0、未確定ターンなし、Accepted な pending command なしを要求し、確認済みスコープ `Option<&Scope>` と現在の `selected_observation_place`（world/place の id と revision）を完全一致させる。scope None は選択中 world が無いときだけ通る。
+
+### 採用した判断
+
+- 観測バックアップ受入の停止境界は、既存の世界セット受入と同じ全体停止境界（`world_set_storage::check_boundary`）を共有する。受入は新しい世界を作るため、捕捉側の `Scope`（元世界・run_generation を含む）は使わず、プレビュー時に確認した受入先スコープ（`world_set_storage::Scope` と同型）の一致だけを再照合する。
+- 受入先のスコープ外の世界（未選択・停止中の世界）は従来どおり書き換えない。
+
+### 未確認のまま残した点
+
+- `simulation_turns.snapshot` は NOT NULL だが捕捉されない。受入時の再構成値をどうするかは未決定。
+- `simulation_turns.number` は全場横断の UNIQUE だが、捕捉側は number と場内 position を両方持つ。受入時の再採番方法は未決定。
+- participant 等の ID 張替え表を永続化するかは未決定（現状は `accept_world_set` 同様、受入内のメモリ対応だけの案）。
+
+### 停止境界の再照合の実装（2026-12-27 03:10 JST）
+
+受入本体の前段として、受入先の停止境界と確認済みスコープを再照合する関数を追加した。
+
+- `crates/mederium-desktop/src/generation2/world_set_storage.rs`
+  - `check_boundary` を `pub(crate)` にして、観測バックアップ受入からも同じ停止境界検査を使えるようにした（ロジックは変更なし）。
+- `crates/mederium-desktop/src/generation2/observation_backup_accept.rs`
+  - `check_acceptance_boundary(tx, scope)` を追加し、`world_set_storage::check_boundary` に委譲。
+  - `Generation2Store::observation_backup_acceptance_boundary(scope)` を追加。読み取りトランザクションで停止境界とスコープを確認する。
+- `crates/mederium-desktop/src/generation2/observation_backup_accept/tests.rs`
+  - `acceptance_boundary_rechecks_stopped_state_revisions_and_scope` を追加。
+    - `create_observation_world` 直後の checkpoint は Paused のため `Error::GateClosed`。
+    - `checkpoint` を Stopped・run_intent=0 にすると `Ok(())`。
+    - 選択中 world があるのに `scope=None` は `Error::Conflict`。
+    - world revision 不一致は `Error::Conflict`。
+    - run_intent=1 で `Error::GateClosed`、戻すと Ok。
+    - 未確定ターンがあると `Error::GateClosed`、削除で Ok。
+
+### 検証結果（停止境界の再照合）
+
+- `cargo test -p mederium-desktop --lib observation_backup`: **18 passed / 0 failed**（観測バックアップのコンテナ 9、捕捉 5、受入 4）。
+  - 既存の捕捉側境界テスト `capture_revalidates_scope_and_stopped_boundary` も同じ実行で成功。
+- 未確認のまま残る点は前節と同じ（`snapshot` の再構成、`simulation_turns.number` の再採番、ID 張替え表の永続化）。受入本体 `accept_observation_backup`（世界・場・住人・履歴・記憶・参考会計の書込み）はまだ未実装。
