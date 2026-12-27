@@ -595,6 +595,12 @@ impl SelectedEvaluation {
         }
         let (previous, generation, pending) = read_parent(&directory, &header)?;
         let now = InitialDeadline::utc_now()?;
+        #[cfg(test)]
+        let now = self
+            .comparison_probe
+            .as_ref()
+            .and_then(|probe| probe.review_at_utc_ms)
+            .unwrap_or(now);
         let window = InitialDeadline::from_saved(&header["window"], now)?;
         let planned = header["trials"]
             .as_array()

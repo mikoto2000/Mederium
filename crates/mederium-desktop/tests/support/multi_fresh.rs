@@ -44,6 +44,7 @@ pub(crate) struct ComparisonProbe {
     pub(super) defer_parent_handoff: bool,
     pub(super) defer_child_result: bool,
     pub(super) defer_child_handoff: bool,
+    pub(super) review_at_utc_ms: Option<i64>,
     pub(in crate::local_evaluation) small_memory: bool,
     pub(super) memory_allowance: Option<u32>,
     audits: Mutex<Vec<TrialAudit>>,
@@ -2678,9 +2679,6 @@ async fn comparison_resume_rechecks_durable_child_completion_before_creating_han
         let (source, single) = fixture().await;
         let wire = Arc::new(Wire::default());
         let mut initial = service(&scratch, wire.clone());
-        if expired {
-            initial.selected.duration_override = Some(Duration::from_secs(4));
-        }
         initial.observe_comparison(Arc::new(ComparisonProbe {
             defer_child_handoff: true,
             ..Default::default()
@@ -2706,11 +2704,21 @@ async fn comparison_resume_rechecks_durable_child_completion_before_creating_han
         assert!(!b.exists());
         let sends = wire.seen.lock().unwrap().len();
         drop(initial);
+
+        let mut recovered = service(&scratch, wire.clone());
         if expired {
-            tokio::time::sleep(Duration::from_secs(4)).await;
+            let header = read(
+                &root
+                    .join(&started.comparison_id)
+                    .join("comparison-started.json"),
+            );
+            let deadline = header["window"]["deadlineAtUtcMs"].as_i64().unwrap();
+            recovered.observe_comparison(Arc::new(ComparisonProbe {
+                review_at_utc_ms: Some(deadline + 1),
+                ..Default::default()
+            }));
         }
 
-        let recovered = service(&scratch, wire.clone());
         let reference = || {
             serde_json::from_value(json!({"kind":"comparison","id":started.comparison_id})).unwrap()
         };
@@ -2719,6 +2727,7 @@ async fn comparison_resume_rechecks_durable_child_completion_before_creating_han
             .await
             .unwrap();
         if expired {
+            assert_eq!(preview["progress"]["normal"], 1, "{preview}");
             assert_eq!(
                 preview["decision"]["reason"], "handoffUnconfirmed",
                 "{preview}"
