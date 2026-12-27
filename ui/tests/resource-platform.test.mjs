@@ -519,3 +519,26 @@ test("world-set IPC carries only the selected scope and a Native confirmation to
     },
   ]);
 });
+
+test("saving or clearing the registration default sends only scoped local settings commands", async () => {
+  const operationContext = { sessionId: "native", epoch: "0" };
+  const calls = [];
+  const adapter = new TauriResourceAdapter(async (command, args) => {
+    calls.push({ command, args });
+    if (command === "snapshot")
+      return { operationContext, targets: [], memberships: [] };
+  });
+  await adapter.snapshot();
+  await adapter.saveDefaultResidentModel("profile", 3);
+  await adapter.saveDefaultResidentModel(null, 4);
+  assert.deepEqual(calls.slice(1), [
+    {
+      command: "save_default_resident_model",
+      args: { profileId: "profile", revision: 3, operationContext },
+    },
+    {
+      command: "save_default_resident_model",
+      args: { profileId: null, revision: 4, operationContext },
+    },
+  ]);
+});

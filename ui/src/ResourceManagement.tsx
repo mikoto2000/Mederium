@@ -160,6 +160,9 @@ export function ResourceManagement({
     if (openRecovery) recovery.current?.querySelector("h3")?.focus();
   }, [openRecovery]);
   const [samples, setSamples] = useState<SampleDraft | null>(null);
+  const [defaultAtRegistrationOpen, setDefaultAtRegistrationOpen] = useState<
+    string | null
+  >(null);
   const catalog = snapshot.editingCatalog;
   const world = catalog.world;
   const fileTarget =
@@ -612,13 +615,20 @@ export function ResourceManagement({
             )}
 
             <ActionDialog
+              key={world.id}
               title="新しい住人を登録"
               guideTarget="new-resident"
               busy={busy}
+              onOpened={() =>
+                setDefaultAtRegistrationOpen(
+                  snapshot.settings.defaultResidentModelProfileId,
+                )
+              }
             >
               <ResourceResidentEditor
                 key={world.id}
                 worldId={world.id}
+                defaultModelProfileId={defaultAtRegistrationOpen}
                 profiles={snapshot.catalog.profiles}
                 connections={snapshot.catalog.connections}
                 busy={busy}
@@ -776,6 +786,9 @@ export function ResourceManagement({
                       key={`${agent.id}:${agent.revision}`}
                       value={agent}
                       worldId={world.id}
+                      defaultModelProfileId={
+                        snapshot.settings.defaultResidentModelProfileId
+                      }
                       profiles={snapshot.catalog.profiles}
                       connections={snapshot.catalog.connections}
                       busy={busy}

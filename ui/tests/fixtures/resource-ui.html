@@ -79,6 +79,32 @@
         modelId: "selected-fixture-model",
         revision: 1,
       };
+      if (scene === "default-resident-model") {
+        catalog.connections = [
+          {
+            id: selectedProfile.connectionId,
+            name: "東",
+            url: "https://east.example.invalid/v1",
+          },
+          {
+            id: "77777777-7777-4777-8777-777777777777",
+            name: "西",
+            url: "https://west.example.invalid/v1",
+          },
+        ].map((connection) => ({
+          ...connection,
+          authMode: "none",
+          revision: 1,
+        }));
+        catalog.profiles = [
+          selectedProfile,
+          {
+            ...selectedProfile,
+            id: "88888888-8888-4888-8888-888888888888",
+            connectionId: catalog.connections[1].id,
+          },
+        ];
+      }
       if (scene === "selected-evaluation") {
         catalog.connections.push({
           id: selectedProfile.connectionId,
@@ -187,6 +213,8 @@
           tokenModels: [],
           nativeMode: false,
           modeRevision: 0,
+          defaultResidentModelProfileId: null,
+          defaultResidentModelRevision: 0,
           clockReview: null,
           clockRevision: 0,
         },
@@ -764,6 +792,22 @@
         errors = [];
       if (["navigation", "avatar-paste"].includes(scene))
         window.registrationCalls = [];
+      if (scene === "default-resident-model") {
+        window.residentDefaultFixture = {
+          calls,
+          snapshot,
+          retire(profileId) {
+            catalog.profiles = catalog.profiles.filter(
+              ({ id }) => id !== profileId,
+            );
+            if (snapshot.settings.defaultResidentModelProfileId === profileId) {
+              snapshot.settings.defaultResidentModelProfileId = null;
+              snapshot.settings.defaultResidentModelRevision++;
+            }
+            document.dispatchEvent(new Event("visibilitychange"));
+          },
+        };
+      }
       let probeProfileId, probeReviewId;
       const check = (ok, message) => {
         if (!ok) errors.push(message);
@@ -1861,6 +1905,31 @@
           }
           return structuredClone(localEvaluation);
         }
+        if (scene === "default-resident-model") {
+          if (command === "save_default_resident_model") {
+            if (
+              args.revision !== snapshot.settings.defaultResidentModelRevision
+            )
+              throw "Conflict";
+            if (
+              args.profileId !== null &&
+              !catalog.profiles.some(({ id }) => id === args.profileId)
+            )
+              throw "InvalidInput";
+            snapshot.settings.defaultResidentModelProfileId = args.profileId;
+            snapshot.settings.defaultResidentModelRevision++;
+            return;
+          }
+          if (command === "register_resident") {
+            catalog.agents.push({ ...args.value, revision: 1 });
+            return {
+              agentId: args.value.id,
+              replayed: false,
+              stamina: "NotSelected",
+              memoryTraits: "NotSelected",
+            };
+          }
+        }
         if (
           ["navigation", "avatar-paste"].includes(scene) &&
           ["review_resident_registration", "register_resident"].includes(
@@ -2666,6 +2735,7 @@
             "resident-files",
             "resident-definition",
             "world-sets",
+            "default-resident-model",
           ].includes(scene)
         ) {
           // Playwright operates this fixture after the first render.
