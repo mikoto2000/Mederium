@@ -3789,6 +3789,8 @@ main統合と採用範囲のFakeブラウザー回帰を完了。実LLM、他OS�
 
 - 2026-12-19: PR #180をmainへ統合し、観察画面内の過去閲覧、位置保持、最新位置への復帰と、独立履歴への入口がないことをFakeブラウザー回帰で確認した。
 
+- 2026-12-28: [#275](https://github.com/mikoto2000/Mederium/issues/275) で通常観察 O01 内の公開履歴検索を実装候補として追加した。独立画面 O02 の廃止の完了記録を継承し、検索の検証状況は [#275 の記録](../verification/issue-275/RUN_RESULTS.md)に記載する。
+
 - 2026-12-24: Issue #218 の別ブランチで同じO01内で公開会話を追加取得し、タブ復帰・新着後に読み位置と最新への導線を検証。 main 統合はレビュー後。 [関連検証](../verification/observation-paging/RUN_RESULTS.md)
 
 - 2026-12-24: Issue #218 の独立レビュー指摘に対応。リサイズ後も過去閲覧を維持し、Endキーで最下部へ移動したときに追従を再開することを確認。 専用ブランチの再レビュー待ち。 [関連検証](../verification/observation-paging/RUN_RESULTS.md#独立レビュー指摘の修正ac3)
