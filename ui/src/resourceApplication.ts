@@ -687,6 +687,18 @@ export type ComparisonEvaluationPreview = Omit<
     total: ComparisonLimits & { trials: number };
   };
 };
+export type ComparisonEvaluationImport = {
+  importId: string;
+  plannedEndAt: string;
+  plannedEndUtcMs: number;
+  mismatches: {
+    field: string;
+    expected: string | null;
+    actual: string | null;
+  }[];
+  preview: ComparisonEvaluationPreview;
+};
+
 export type ComparisonEvaluationRun = {
   comparisonId: string;
   state: SelectedEvaluationRun["state"] | "unconfirmed";
@@ -832,6 +844,11 @@ export interface ResourceApplicationService {
   previewComparisonEvaluation(
     selection: ComparisonEvaluationSelection,
   ): Promise<ComparisonEvaluationPreview>;
+  importComparisonEvaluationPlan(): Promise<ComparisonEvaluationImport | null>;
+  recheckComparisonEvaluationPlan(
+    importId: string,
+    selection: ComparisonEvaluationSelection,
+  ): Promise<ComparisonEvaluationImport>;
   startComparisonEvaluation(
     selection: ComparisonEvaluationSelection,
     confirmation: string,

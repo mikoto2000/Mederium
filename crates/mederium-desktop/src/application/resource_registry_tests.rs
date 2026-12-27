@@ -831,11 +831,40 @@ fn memory_recovery_reports_blocked_outcomes_as_errors_to_the_dialog() {
 #[cfg(not(feature = "diagnostic-dev"))]
 #[test]
 fn selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock() {
-    use crate::local_evaluation::selected::tests::{long_fixture, long_soul, Wire};
+    use crate::credential_commands::CredentialBackend;
+    use crate::local_evaluation::selected::{
+        multi::import::tests::{fixture, save, SECRET},
+        tests::{long_fixture, long_soul, Wire},
+    };
     use serde_json::{json, Value};
-    let scratch = std::env::temp_dir().join(format!("sel-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir(&scratch).unwrap();
-    let (source, selection) = tauri::async_runtime::block_on(long_fixture());
+    use std::path::PathBuf;
+    use std::sync::{atomic::AtomicUsize, Mutex};
+    use zeroize::Zeroizing;
+
+    #[derive(Default)]
+    struct SyntheticKeyStore(AtomicUsize);
+    impl CredentialBackend for SyntheticKeyStore {
+        fn read(&self, _: &str, _: i64) -> Result<Zeroizing<String>, Error> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Ok(Zeroizing::new(SECRET.into()))
+        }
+        fn store(&self, _: &str, _: i64, _: &str) -> Result<(), Error> {
+            panic!("comparison plan must never write the key store");
+        }
+        fn delete(&self, _: &str, _: i64) -> Result<(), Error> {
+            panic!("comparison plan must never delete a key");
+        }
+    }
+
+    let evidence = std::env::var_os("MEDERIUM_ISSUE_269_SYNTHETIC_EVIDENCE").map(PathBuf::from);
+    let scratch = evidence
+        .clone()
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("sel-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&scratch).unwrap();
+    let (mut source, selection) = tauri::async_runtime::block_on(long_fixture());
+    let credentials = Arc::new(SyntheticKeyStore::default());
+    Arc::get_mut(&mut source).unwrap().test_credential_backend = Some(credentials.clone());
     let soul = long_soul();
     let driver = tauri::async_runtime::block_on(ResourceDriver::new(
         source.clone(),
@@ -861,12 +890,13 @@ fn selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock() {
         assert_eq!(saved.as_bytes(), soul.as_bytes());
     };
     let wire = Arc::new(Wire::default());
+    let picked = Arc::new(Mutex::new(None::<PathBuf>));
     {
+        let mut evaluation = LocalEvaluation::with_selected_fixture(&scratch, wire.clone());
+        let dialog = picked.clone();
+        evaluation.comparison_plan_picker = Some(Arc::new(move || dialog.lock().unwrap().take()));
         let app = with_commands(tauri::test::mock_builder())
-            .manage(Some(LocalEvaluation::with_selected_fixture(
-                &scratch,
-                wire.clone(),
-            )))
+            .manage(Some(evaluation))
             .manage(ApplicationService {
                 driver: driver.clone(),
                 world_sets: world_set_files::WorldSets::new(driver.clone()),
@@ -898,6 +928,15 @@ fn selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock() {
             )
         };
         let local = "http://tauri.localhost";
+        assert_eq!(
+            invoke(
+                "import_comparison_evaluation_plan",
+                json!({"path": "refuse"}),
+                local
+            )
+            .unwrap_err(),
+            json!("InvalidInput")
+        );
         let selection = json!({"worldId": selection.world_id, "placeId": selection.place_id,
             "residentId": selection.resident_id, "profileId": selection.profile_id, "maxTurns": 1});
         let request = |confirmation: &str, approved: bool| {
@@ -1073,9 +1112,138 @@ fn selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock() {
             preview["plan"]["definition"]["residents"][0]["soul"]["markdown"],
             soul
         );
+        let read_ipc = |command, args| -> Value {
+            invoke(command, args, local).unwrap().deserialize().unwrap()
+        };
+        let import = |path: &std::path::Path| {
+            *picked.lock().unwrap() = Some(path.to_owned());
+            invoke("import_comparison_evaluation_plan", json!({}), local)
+        };
+        let catalog_before = read_ipc("snapshot", json!({}));
+        let result_entries = || {
+            std::fs::read_dir(scratch.join("local-evaluation"))
+                .unwrap()
+                .count()
+        };
+        let entries_before = result_entries();
+        assert!(read_ipc("import_comparison_evaluation_plan", json!({})).is_null());
+        assert!(invoke(
+            "import_comparison_evaluation_plan",
+            json!({}),
+            "https://remote.invalid"
+        )
+        .is_err());
+
+        let large_root = scratch.join("maximum-input");
+        let large_path = large_root.join("plan.json");
+        let mut large_file = fixture(&large_root, &full["plan"]);
+        save(&large_path, &large_file);
+        let imported_large: Value = import(&large_path).unwrap().deserialize().unwrap();
+        assert_eq!(imported_large["mismatches"], json!([]));
+        assert_eq!(imported_large["preview"], full);
+        assert_eq!(
+            imported_large["preview"]["plan"]["order"],
+            json!([
+                {"condition":"A","repetition":1},{"condition":"B","repetition":1},
+                {"condition":"A","repetition":2},{"condition":"B","repetition":2}
+            ])
+        );
+        use sha2::{Digest, Sha256};
+        let long_path = large_root.join("定義/soul-0.md");
+        let mut raw = std::fs::read(&long_path).unwrap();
+        let last = raw.last_mut().unwrap();
+        assert_eq!(*last, b's');
+        *last = b'"';
+        std::fs::write(&long_path, &raw).unwrap();
+        large_file["residents"][0]["soul"]["sha256"] = json!(format!("{:x}", Sha256::digest(&raw)));
+        save(&large_path, &large_file);
+        assert_eq!(
+            import(&large_path).unwrap_err(),
+            json!("EvaluationPlanTooLarge:8388609:8388608")
+        );
+
+        let input_root = scratch.join("plan-input");
+        let path = input_root.join("plan.json");
+        let plan_file = fixture(&input_root, &preview["plan"]);
+        let mut wrong = plan_file.clone();
+        wrong["model"]["profileId"] = json!(uuid::Uuid::new_v4());
+        save(&path, &wrong);
+        assert_eq!(
+            import(&path).unwrap_err(),
+            json!("ComparisonImport:model:ModelUnavailable")
+        );
+        wrong = plan_file.clone();
+        wrong["model"]["connectionId"] = json!(uuid::Uuid::new_v4());
+        wrong["model"]["modelId"] = json!(SECRET);
+        wrong["model"]["maxOutput"] = json!(1);
+        wrong["expectedLimits"]["totalRequests"] = json!(1);
+        wrong["expectedLimits"]["totalTokens"] = json!(1);
+        wrong["expectedLimits"]["deadlineSeconds"] = json!(1);
+        save(&path, &wrong);
+        let mismatched: Value = import(&path).unwrap().deserialize().unwrap();
+        let mismatches = mismatched["mismatches"].as_array().unwrap();
+        assert_eq!(
+            mismatches
+                .iter()
+                .map(|item| item["field"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            [
+                "model.connectionId",
+                "model.modelId",
+                "model.maxOutput",
+                "expectedLimits.totalRequests",
+                "expectedLimits.totalTokens",
+                "expectedLimits.deadlineSeconds"
+            ]
+        );
+        assert_eq!(mismatches[2]["expected"], "1");
+        assert_eq!(
+            mismatches[2]["actual"],
+            preview["plan"]["model"]["maxOutput"].to_string()
+        );
+        assert!(mismatches[1]["expected"].is_null());
+        assert_eq!(mismatched["preview"]["confirmation"], "");
+        assert!(!mismatched.to_string().contains(SECRET));
+        assert!(!mismatched.to_string().contains("plan-input"));
+
+        save(&path, &plan_file);
+        let imported: Value = import(&path).unwrap().deserialize().unwrap();
+        assert_eq!(imported["mismatches"], json!([]));
+        assert_eq!(imported["plannedEndAt"], "2026-12-28T21:34:56+09:00");
+        assert_eq!(imported["preview"], preview);
+        assert!(!std::fs::read_to_string(&path).unwrap().contains(SECRET));
+        let body = std::fs::read(input_root.join("定義/soul-0.md")).unwrap();
+        assert_eq!(body.len(), 37_142);
+        assert_eq!(body, soul.as_bytes());
+        std::fs::rename(&input_root, scratch.join("moved-input")).unwrap();
+
+        let recheck = |draft| json!({"importId": imported["importId"], "selection": draft});
+        let mut modified = comparison.clone();
+        modified["maxTurns"] = json!(2);
+        assert_eq!(
+            invoke(
+                "recheck_comparison_evaluation_plan",
+                recheck(modified),
+                local
+            )
+            .unwrap_err(),
+            json!("ComparisonImport:plan:DraftChanged")
+        );
+        let reviewed = read_ipc(
+            "recheck_comparison_evaluation_plan",
+            recheck(comparison.clone()),
+        );
+        assert_eq!(reviewed, imported);
+        assert_eq!(read_ipc("snapshot", json!({})), catalog_before);
+        assert_eq!(result_entries(), entries_before);
+        assert_eq!(wire.seen.lock().unwrap().len(), 4);
+        assert_eq!(credentials.0.load(Ordering::Relaxed), 0);
+
         let request = |approved| {
             json!({
-                "selection": comparison, "confirmation": preview["confirmation"], "confirmedUnmetered": approved,
+                "selection": reviewed["preview"]["plan"]["definition"],
+                "confirmation": reviewed["preview"]["confirmation"],
+                "confirmedUnmetered": approved,
             })
         };
         assert_eq!(
@@ -1137,8 +1305,142 @@ fn selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock() {
             report["plan"]["definition"]["residents"][0]["soul"]["markdown"],
             soul
         );
+        assert_eq!(report["plan"], reviewed["preview"]["plan"]);
+        assert!(!report.to_string().contains(SECRET));
+        assert_eq!(credentials.0.load(Ordering::Relaxed), 0);
     }
-    std::fs::remove_dir_all(scratch).unwrap();
+    if evidence.is_some() {
+        println!("Issue 269 synthetic evidence: {}", scratch.display());
+    } else {
+        std::fs::remove_dir_all(scratch).unwrap();
+    }
+}
+
+#[cfg(not(feature = "diagnostic-dev"))]
+#[test]
+#[ignore = "requires an interactive Windows desktop with WebView2"]
+fn comparison_import_maximum_round_trip_over_webview2() {
+    use crate::local_evaluation::{
+        definition_limits::{DEFINITION_LIMIT, PLAN_LIMIT},
+        selected::{
+            multi::{
+                import::tests::{fixture, save},
+                tests::selection,
+            },
+            tests::{long_fixture, Wire},
+        },
+    };
+    use serde_json::{json, Value};
+    use std::sync::Mutex;
+
+    let scratch = tempfile::tempdir().unwrap();
+    let (source, selected) = tauri::async_runtime::block_on(long_fixture());
+    let wire = Arc::new(Wire::default());
+    let mut evaluation = LocalEvaluation::with_selected_fixture(scratch.path(), wire.clone());
+    let mut draft = serde_json::to_value(selection(&selected.profile_id)).unwrap();
+    draft["repetitions"] = json!(2);
+    for entry in draft["conditions"].as_array_mut().unwrap() {
+        entry["world"]["markdown"] = json!("w".repeat(DEFINITION_LIMIT));
+        entry["place"]["markdown"] = json!("p".repeat(DEFINITION_LIMIT));
+    }
+    for entry in draft["residents"].as_array_mut().unwrap() {
+        entry["soul"]["markdown"] = json!("s".repeat(DEFINITION_LIMIT));
+    }
+    let native_preview = |draft: Value| {
+        serde_json::to_value(
+            tauri::async_runtime::block_on(
+                evaluation.preview_comparison(&source, serde_json::from_value(draft).unwrap()),
+            )
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    let plain = native_preview(draft.clone());
+    let extra = PLAN_LIMIT - serde_json::to_vec(&plain["plan"]).unwrap().len();
+    draft["residents"][0]["soul"]["markdown"] = json!(format!(
+        "{}{}",
+        "\"".repeat(extra),
+        "s".repeat(DEFINITION_LIMIT - extra)
+    ));
+    let full = native_preview(draft);
+    let root = scratch.path().join("plan-input");
+    let path = root.join("plan.json");
+    save(&path, &fixture(&root, &full["plan"]));
+    let picked = Mutex::new(Some(path));
+    evaluation.comparison_plan_picker = Some(Arc::new(move || picked.lock().unwrap().take()));
+    let driver = tauri::async_runtime::block_on(ResourceDriver::new(
+        source,
+        SystemClock::default(),
+        SystemRandom,
+    ))
+    .unwrap();
+    let completed = Arc::new(AtomicBool::new(false));
+    let reported = completed.clone();
+    let browser_data = scratch.path().join("browser");
+    let mut context = tauri::generate_context!();
+    context.config_mut().app.windows.clear();
+    let app = with_commands(tauri::Builder::default().any_thread())
+        .manage(Some(evaluation))
+        .manage(ApplicationService {
+            driver: driver.clone(),
+            world_sets: world_set_files::WorldSets::new(driver),
+            native_inference_ready: false,
+            resident_files_enabled: false,
+            resident_import_previews: Default::default(),
+            credential_storage_ready: false,
+            browser_storage_disabled: Arc::new(AtomicBool::new(false)),
+            observation_open: Default::default(),
+        })
+        .setup(move |app| {
+            let reported = reported.clone();
+            tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
+                .data_directory(browser_data)
+                .devtools(false)
+                .visible(false)
+                .initialization_script(r#"
+                            window.addEventListener("DOMContentLoaded", async () => {
+                              try {
+                                const invoke = window.__TAURI_INTERNALS__.invoke;
+                                const imported = await invoke("import_comparison_evaluation_plan");
+                                const { plan, confirmation } = imported.preview;
+                                const bytes = new TextEncoder().encode(JSON.stringify(plan)).byteLength;
+                                const reviewed = await invoke("recheck_comparison_evaluation_plan", {
+                                  importId: imported.importId, selection: plan.definition,
+                                });
+                                const cancelled = await invoke("import_comparison_evaluation_plan");
+                                const state = await invoke("comparison_evaluation_status");
+                                if (bytes !== 8388608 || !confirmation || imported.mismatches.length ||
+                                    reviewed.preview.confirmation !== confirmation || cancelled !== null || state !== null) {
+                                  throw 0;
+                                }
+                                document.title = "COMPARISON_IMPORT_PASS";
+                              } catch {
+                                document.title = "COMPARISON_IMPORT_FAIL";
+                              }
+                            }, { once: true });
+                        "#)
+                .on_document_title_changed(move |window, title| {
+                    if title == "COMPARISON_IMPORT_PASS" {
+                        reported.store(true, Ordering::Release);
+                        window.app_handle().exit(0);
+                    } else if title == "COMPARISON_IMPORT_FAIL" {
+                        window.app_handle().exit(1);
+                    }
+                })
+                .build()?;
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(45)).await;
+                handle.exit(2);
+            });
+            Ok(())
+        })
+        .build(context)
+        .unwrap();
+    assert_eq!(app.run_return(|_, _| {}), 0);
+    assert!(completed.load(Ordering::Acquire));
+    assert!(wire.seen.lock().unwrap().is_empty());
+    assert!(!scratch.path().join("local-evaluation").exists());
 }
 
 #[cfg(not(feature = "diagnostic-dev"))]

@@ -75,6 +75,8 @@ fn main() {
                 "selected_evaluation_status",
                 "stop_selected_evaluation",
                 "preview_comparison_evaluation",
+                "import_comparison_evaluation_plan",
+                "recheck_comparison_evaluation_plan",
                 "start_comparison_evaluation",
                 "comparison_evaluation_status",
                 "stop_comparison_evaluation",
