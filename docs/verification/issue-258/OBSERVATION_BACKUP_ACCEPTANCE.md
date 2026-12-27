@@ -317,3 +317,38 @@
 
 - `cargo test -p mederium-desktop --lib observation_backup`: **22 passed / 0 failed**（コンテナ 9、捕捉 5、受入 8）。
 - 受入本体の完全な `accept_observation_backup` はまだ未実装。停止境界・事前受入照合・定義復元・ターン復元の部品が揃った段階で、単一トランザクションにまとめて完全な receipt を保存する。
+
+
+## 受入スライス: 場の停止状態・運転世代・最終確定位置の復元（2026-12-27 06:05 JST）
+
+復元した場に、捕捉した停止境界の状態を戻すスライスを追加した。
+
+### 実装
+
+- `crates/mederium-desktop/src/generation2/observation_backup_accept.rs`
+  - `restore_place_states_in(tx, states, places, turn_ids)` を追加。
+    - 復元した全ての場にちょうど1件の状態レコードがあること、`placeId` が一意で復元先の場に対応することを検証する。
+    - 捕捉元の `lifecycle` は `Stopped` / `Paused` のみ、`runIntent` は `false`、`runGeneration` と `lastTurnPosition` は 0 以上であることを書込み前に検証する。
+    - `lastTurnId` がある場合は復元ターン対応表に存在すること、復元済みの `observation_turn_positions` の最大位置と最終ターン ID が `lastTurnPosition` / `lastTurnId` の対応値と一致することを検証する。不一致は書込み前に `Error::Conflict` とする。
+    - `observation_runtime_details` に `runGeneration` を保存し、`stopReason` と `recoveryTurnId` は NULL にする。
+    - 設計の停止規則に従い、`openedOnce` が真の場は `Paused`、未開始の場は `Stopped` とし、全場の `runIntent` を 0、`openedOnce` を捕捉値に設定する。トリガーが参照する運転世代を正しく記録するため、runtime details の保存後に checkpoint を更新する。
+
+### テスト
+
+- `restore_place_states_sets_paused_or_stopped_and_preserves_generation_and_last_turn`
+  - 開いた場が `Paused`、未開始の場が `Stopped` になり、全場の `runIntent` が 0 であること
+  - `runGeneration` が保存され、`stopReason` と `recoveryTurnId` が NULL であること
+  - 最後の確定位置とターン ID が復元ターンの位置と一致すること
+- `restore_place_states_rejects_wrong_last_turn_and_run_intent_before_writing`
+  - 最終位置が不一致の状態を `Error::Conflict` で拒否し、runtime details も checkpoint の変更も残らないこと
+  - `runIntent=true` の状態も書込み前に拒否されること
+
+### 検証
+
+- `cargo test -p mederium-desktop --lib observation_backup`: **24 passed / 0 failed**（コンテナ 9、捕捉 5、受入 10）。
+
+### 残課題
+
+- 住人状態（在席、配置、現在行動、資源状態、評価・記憶特性、元気）の復元
+- 公開イベント・公開待ち・記憶・参考会計の復元
+- 上記を単一トランザクションにまとめる `accept_observation_backup` 本体と receipt 保存

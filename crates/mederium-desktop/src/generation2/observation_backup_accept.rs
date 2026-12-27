@@ -8,7 +8,8 @@
 
 use super::*;
 use super::observation_backup_capture::{
-    PlaceRecord, ResidentDefinitionRecord, RetiredSpeakerRecord, TurnRecord, WorldRecord,
+    PlaceRecord, PlaceStateRecord, ResidentDefinitionRecord, RetiredSpeakerRecord, TurnRecord,
+    WorldRecord,
 };
 use crate::observation_backup::BackupManifest;
 use serde::Serialize;
@@ -267,6 +268,93 @@ pub(crate) async fn restore_turns_in(
         ids.insert(turn.turn_id.clone(), new_turn_id);
     }
     Ok(ids)
+}
+
+/// 場の停止状態・運転世代・最終確定位置を復元する。
+/// 開いたことのある場は一時停止、未開始の場は停止とし、全場の run_intent を 0 にする。
+/// 最後の確定位置とターン ID は復元済みのターン位置と一致することを検証する。
+pub(crate) async fn restore_place_states_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    states: &[PlaceStateRecord],
+    places: &HashMap<String, String>,
+    turn_ids: &HashMap<String, String>,
+) -> Result<(), Error> {
+    let mut seen: HashSet<&str> = HashSet::new();
+    for state in states {
+        if state.place_id.is_empty()
+            || !places.contains_key(&state.place_id)
+            || !seen.insert(state.place_id.as_str())
+            || !matches!(state.lifecycle.as_str(), "Stopped" | "Paused")
+            || state.run_intent
+            || state.run_generation < 0
+            || state.last_turn_position < 0
+        {
+            return Err(Error::Conflict);
+        }
+        if let Some(last_turn_id) = &state.last_turn_id {
+            if !turn_ids.contains_key(last_turn_id) {
+                return Err(Error::Conflict);
+            }
+        }
+    }
+    if seen.len() != places.len() {
+        return Err(Error::Conflict);
+    }
+
+    for state in states {
+        let place_id = places.get(&state.place_id).ok_or(Error::Conflict)?;
+        let last_position: i64 = sqlx::query_scalar(
+            "SELECT COALESCE((SELECT max(position) FROM observation_turn_positions WHERE place_id=?),0)",
+        )
+        .bind(place_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)?;
+        if last_position != state.last_turn_position {
+            return Err(Error::Conflict);
+        }
+        let actual_last: Option<String> = sqlx::query_scalar(
+            "SELECT turn_id FROM observation_turn_positions WHERE place_id=? ORDER BY position DESC LIMIT 1",
+        )
+        .bind(place_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(storage)?;
+        let expected_last = match &state.last_turn_id {
+            Some(old) => Some(turn_ids.get(old).cloned().ok_or(Error::Conflict)?),
+            None => None,
+        };
+        if actual_last != expected_last {
+            return Err(Error::Conflict);
+        }
+    }
+
+    for state in states {
+        let place_id = places.get(&state.place_id).ok_or(Error::Conflict)?;
+        sqlx::query(
+            "INSERT INTO observation_runtime_details(place_id,run_generation,stop_reason,recovery_turn_id) VALUES(?,?,NULL,NULL)",
+        )
+        .bind(place_id)
+        .bind(state.run_generation)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+        let lifecycle = if state.opened_once { "Paused" } else { "Stopped" };
+        let changed = sqlx::query(
+            "UPDATE place_checkpoints SET lifecycle=?,run_intent=0,opened_once=? WHERE place_id=?",
+        )
+        .bind(lifecycle)
+        .bind(i64::from(state.opened_once))
+        .bind(place_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?
+        .rows_affected();
+        if changed != 1 {
+            return Err(Error::InvariantViolation);
+        }
+    }
+    Ok(())
 }
 
 /// 復元した定義の旧ID→新ローカルID対応。対応表は受入処理のメモリ内だけに置く。

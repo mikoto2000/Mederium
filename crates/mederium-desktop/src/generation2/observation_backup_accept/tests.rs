@@ -707,3 +707,294 @@ async fn restore_definitions_rejects_invalid_references_and_id_reuse_before_writ
         .unwrap();
     assert_eq!(before, after);
 }
+
+
+#[tokio::test]
+async fn restore_place_states_sets_paused_or_stopped_and_preserves_generation_and_last_turn() {
+    let (store, _, _) = world().await;
+    let source_world = Uuid::new_v4().to_string();
+    let place_a = Uuid::new_v4().to_string();
+    let place_b = Uuid::new_v4().to_string();
+    let old_turn_one = Uuid::new_v4().to_string();
+    let old_turn_two = Uuid::new_v4().to_string();
+    let world_record = WorldRecord {
+        id: source_world.clone(),
+        name: "状態の元世界".into(),
+        markdown: "WORLD-BODY".into(),
+        interval_seconds: 9,
+        revision: 1,
+        selected_place_id: place_a.clone(),
+    };
+    let places = vec![
+        PlaceRecord {
+            id: place_a.clone(),
+            world_id: source_world.clone(),
+            name: "進んだ場".into(),
+            markdown: "A-BODY".into(),
+            revision: 1,
+        },
+        PlaceRecord {
+            id: place_b.clone(),
+            world_id: source_world.clone(),
+            name: "未開始の場".into(),
+            markdown: "B-BODY".into(),
+            revision: 1,
+        },
+    ];
+    let mut tx = store
+        .resources()
+        .pool
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .unwrap();
+    let definitions = restore_definitions_in(
+        &mut tx,
+        &world_record,
+        &places,
+        &[],
+        &[],
+        None,
+        Uuid::new_v4,
+    )
+    .await
+    .unwrap();
+    let turns = vec![
+        TurnRecord {
+            turn_id: old_turn_one,
+            place_id: place_a.clone(),
+            position: 1,
+            number: 1,
+            outcome: "spoken".into(),
+            terminal_reason: None,
+            participants: Vec::new(),
+        },
+        TurnRecord {
+            turn_id: old_turn_two.clone(),
+            place_id: place_a.clone(),
+            position: 2,
+            number: 2,
+            outcome: "silent".into(),
+            terminal_reason: None,
+            participants: Vec::new(),
+        },
+    ];
+    let turn_ids = restore_turns_in(
+        &mut tx,
+        &turns,
+        &definitions.world_id,
+        &definitions.places,
+        &HashMap::new(),
+        Uuid::new_v4,
+    )
+    .await
+    .unwrap();
+    let states = vec![
+        PlaceStateRecord {
+            place_id: place_a.clone(),
+            lifecycle: "Paused".into(),
+            run_intent: false,
+            opened_once: true,
+            run_generation: 7,
+            last_turn_position: 2,
+            last_turn_id: Some(old_turn_two),
+        },
+        PlaceStateRecord {
+            place_id: place_b.clone(),
+            lifecycle: "Stopped".into(),
+            run_intent: false,
+            opened_once: false,
+            run_generation: 0,
+            last_turn_position: 0,
+            last_turn_id: None,
+        },
+    ];
+    restore_place_states_in(&mut tx, &states, &definitions.places, &turn_ids)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let new_a = &definitions.places[&place_a];
+    let new_b = &definitions.places[&place_b];
+    let a_checkpoint: (String, i64, i64) = sqlx::query_as(
+        "SELECT lifecycle,run_intent,opened_once FROM place_checkpoints WHERE place_id=?",
+    )
+    .bind(new_a)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(a_checkpoint, ("Paused".into(), 0, 1));
+    let b_checkpoint: (String, i64, i64) = sqlx::query_as(
+        "SELECT lifecycle,run_intent,opened_once FROM place_checkpoints WHERE place_id=?",
+    )
+    .bind(new_b)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(b_checkpoint, ("Stopped".into(), 0, 0));
+
+    let a_runtime: (i64, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT run_generation,stop_reason,recovery_turn_id FROM observation_runtime_details WHERE place_id=?",
+    )
+    .bind(new_a)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(a_runtime, (7, None, None));
+    let b_runtime: (i64, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT run_generation,stop_reason,recovery_turn_id FROM observation_runtime_details WHERE place_id=?",
+    )
+    .bind(new_b)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(b_runtime, (0, None, None));
+}
+
+#[tokio::test]
+async fn restore_place_states_rejects_wrong_last_turn_and_run_intent_before_writing() {
+    let (store, _, _) = world().await;
+    let source_world = Uuid::new_v4().to_string();
+    let place_a = Uuid::new_v4().to_string();
+    let place_b = Uuid::new_v4().to_string();
+    let old_turn = Uuid::new_v4().to_string();
+    let world_record = WorldRecord {
+        id: source_world.clone(),
+        name: "状態検証の世界".into(),
+        markdown: "WORLD-BODY".into(),
+        interval_seconds: 9,
+        revision: 1,
+        selected_place_id: place_a.clone(),
+    };
+    let places = vec![
+        PlaceRecord {
+            id: place_a.clone(),
+            world_id: source_world.clone(),
+            name: "A".into(),
+            markdown: "A-BODY".into(),
+            revision: 1,
+        },
+        PlaceRecord {
+            id: place_b.clone(),
+            world_id: source_world.clone(),
+            name: "B".into(),
+            markdown: "B-BODY".into(),
+            revision: 1,
+        },
+    ];
+    let mut tx = store
+        .resources()
+        .pool
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .unwrap();
+    let definitions = restore_definitions_in(
+        &mut tx,
+        &world_record,
+        &places,
+        &[],
+        &[],
+        None,
+        Uuid::new_v4,
+    )
+    .await
+    .unwrap();
+    let turns = vec![TurnRecord {
+        turn_id: old_turn.clone(),
+        place_id: place_a.clone(),
+        position: 1,
+        number: 1,
+        outcome: "silent".into(),
+        terminal_reason: None,
+        participants: Vec::new(),
+    }];
+    let turn_ids = restore_turns_in(
+        &mut tx,
+        &turns,
+        &definitions.world_id,
+        &definitions.places,
+        &HashMap::new(),
+        Uuid::new_v4,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let new_a = definitions.places[&place_a].clone();
+    let bad_last = vec![
+        PlaceStateRecord {
+            place_id: place_a.clone(),
+            lifecycle: "Paused".into(),
+            run_intent: false,
+            opened_once: true,
+            run_generation: 1,
+            last_turn_position: 99,
+            last_turn_id: Some(old_turn.clone()),
+        },
+        PlaceStateRecord {
+            place_id: place_b.clone(),
+            lifecycle: "Stopped".into(),
+            run_intent: false,
+            opened_once: false,
+            run_generation: 0,
+            last_turn_position: 0,
+            last_turn_id: None,
+        },
+    ];
+    let mut tx = store.resources().pool.begin().await.unwrap();
+    assert!(matches!(
+        restore_place_states_in(&mut tx, &bad_last, &definitions.places, &turn_ids).await,
+        Err(Error::Conflict)
+    ));
+    tx.rollback().await.unwrap();
+
+    let details: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM observation_runtime_details WHERE place_id IN (SELECT id FROM places WHERE world_id=?)",
+    )
+    .bind(&definitions.world_id)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(details, 0);
+    let checkpoint: String =
+        sqlx::query_scalar("SELECT lifecycle FROM place_checkpoints WHERE place_id=?")
+            .bind(&new_a)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(checkpoint, "Stopped");
+
+    let bad_intent = vec![
+        PlaceStateRecord {
+            place_id: place_a.clone(),
+            lifecycle: "Paused".into(),
+            run_intent: true,
+            opened_once: true,
+            run_generation: 1,
+            last_turn_position: 1,
+            last_turn_id: Some(old_turn),
+        },
+        PlaceStateRecord {
+            place_id: place_b,
+            lifecycle: "Stopped".into(),
+            run_intent: false,
+            opened_once: false,
+            run_generation: 0,
+            last_turn_position: 0,
+            last_turn_id: None,
+        },
+    ];
+    let mut tx = store.resources().pool.begin().await.unwrap();
+    assert!(matches!(
+        restore_place_states_in(&mut tx, &bad_intent, &definitions.places, &turn_ids).await,
+        Err(Error::Conflict)
+    ));
+    tx.rollback().await.unwrap();
+    let details: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM observation_runtime_details WHERE place_id IN (SELECT id FROM places WHERE world_id=?)",
+    )
+    .bind(&definitions.world_id)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(details, 0);
+}
