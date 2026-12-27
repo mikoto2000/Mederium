@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 const definitionLimit = 1024 * 1024;
 const utf8 = new TextEncoder();
@@ -48,6 +48,21 @@ function difference(before: string, after: string) {
   };
 }
 
+function replaceSelection(markdown: string, range: Selection, text: string) {
+  const start = draftOffset(markdown, range.start);
+  const end = draftOffset(markdown, range.end);
+  return markdown.slice(0, start) + text + markdown.slice(end);
+}
+
+function editDisplay(markdown: string, display: string, next: string) {
+  const { start, removed, inserted } = difference(display, next);
+  const rawStart = draftOffset(markdown, start);
+  const rawEnd = draftOffset(markdown, start + removed.length);
+  const edited =
+    markdown.slice(0, rawStart) + inserted + markdown.slice(rawEnd);
+  return displayText(edited) === next ? edited : next;
+}
+
 type Edit = ReturnType<typeof difference> & {
   before: Selection;
   after: Selection;
@@ -67,6 +82,8 @@ export function ComparisonDefinitionBody({
 }) {
   const editor = useRef<HTMLTextAreaElement>(null);
   const history = useRef(emptyHistory(markdown));
+  const compositionSelection = useRef<Selection | null>(null);
+  const [preedit, setPreedit] = useState<string | null>(null);
   const beforeInput = useRef<Selection | null>(null);
   const restoreSelection = useRef<Selection | null>(null);
   const display = displayText(markdown);
@@ -127,6 +144,10 @@ export function ComparisonDefinitionBody({
     // A bulk catalog copy supplies a new draft outside this editor.
     if (history.current.markdown !== markdown) {
       history.current = emptyHistory(markdown);
+      if (compositionSelection.current) {
+        compositionSelection.current = null;
+        setPreedit(null);
+      }
       beforeInput.current = null;
       restoreSelection.current = null;
     }
@@ -136,6 +157,7 @@ export function ComparisonDefinitionBody({
       restoreSelection.current = null;
     }
     function beforeNativeInput(event: InputEvent) {
+      if (compositionSelection.current) return;
       if (
         event.inputType === "historyUndo" ||
         event.inputType === "historyRedo"
@@ -154,14 +176,15 @@ export function ComparisonDefinitionBody({
     <label>
       {title} の本文
       <textarea
-        value={display}
+        value={preedit ?? display}
         ref={editor}
         aria-invalid={bytes === null || bytes > definitionLimit}
         onKeyDown={(event) => {
           if (
             !(event.ctrlKey || event.metaKey) ||
             event.altKey ||
-            event.nativeEvent.isComposing
+            event.nativeEvent.isComposing ||
+            compositionSelection.current
           )
             return;
           const key = event.key.toLowerCase();
@@ -169,8 +192,36 @@ export function ComparisonDefinitionBody({
           event.preventDefault();
           replay(key === "y" || event.shiftKey);
         }}
+        onCompositionStart={(event) => {
+          compositionSelection.current = selection(event.currentTarget);
+          setPreedit(event.currentTarget.value);
+        }}
+        onCompositionEnd={(event) => {
+          const before = compositionSelection.current;
+          if (!before) return;
+          compositionSelection.current = null;
+          beforeInput.current = null;
+          setPreedit(null);
+
+          // Intermediate IME candidates only belong to the textarea. Commit once.
+          if (!event.data) {
+            restoreSelection.current = before;
+            return;
+          }
+          const field = event.currentTarget;
+          const inserted = replaceSelection(markdown, before, event.data);
+          const next =
+            displayText(inserted) === field.value
+              ? inserted
+              : editDisplay(markdown, display, field.value);
+          record(next, before, selection(field), true);
+        }}
         onChange={(event) => {
           const field = event.currentTarget;
+          if (compositionSelection.current) {
+            setPreedit(field.value);
+            return;
+          }
           const after = selection(field);
           const before = beforeInput.current ?? after;
           beforeInput.current = null;
@@ -181,19 +232,7 @@ export function ComparisonDefinitionBody({
           ) {
             replay(input.inputType === "historyRedo");
           } else if (field.value !== display) {
-            const { start, removed, inserted } = difference(
-              display,
-              field.value,
-            );
-            const rawStart = draftOffset(markdown, start);
-            const rawEnd = draftOffset(markdown, start + removed.length);
-            const edited =
-              markdown.slice(0, rawStart) + inserted + markdown.slice(rawEnd);
-            record(
-              displayText(edited) === field.value ? edited : field.value,
-              before,
-              after,
-            );
+            record(editDisplay(markdown, display, field.value), before, after);
           }
         }}
         onPaste={(event) => {
