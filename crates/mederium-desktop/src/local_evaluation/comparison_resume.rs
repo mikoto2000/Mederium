@@ -67,6 +67,28 @@ impl Child {
         shared::verify_setup(store, setup).await?;
         let now = InitialDeadline::utc_now()?;
         let fixture = service.uses_fixture_clock();
+        let before = shared::checkpoint(
+            store,
+            setup,
+            budget,
+            target,
+            &self.history,
+            now,
+            fixture,
+            true,
+        )
+        .await?;
+        if !(before.choice == Ok(self.mode)
+            || self.initial_publication && self.mode == Mode::Publish && before.choice.is_ok())
+            || before.boundaries != self.confirmed_checkpoint.boundaries
+            || before.usage.requests != self.confirmed_checkpoint.usage.requests
+            || before.usage.settled != self.confirmed_checkpoint.usage.settled
+            || before.usage.known != self.confirmed_checkpoint.usage.known
+            || before.stamina_interruption != self.confirmed_checkpoint.stamina_interruption
+        {
+            return Err(Error::Conflict);
+        }
+        store.recover_trial().await?;
         let current = shared::checkpoint(
             store,
             setup,
@@ -80,11 +102,31 @@ impl Child {
         .await?;
         let repaired =
             self.mode == Mode::Publish && self.confirmed_checkpoint.repair && current.usage.settled;
+        let repaired_stamina = self.mode == Mode::Publish
+            && current.usage.settled
+            && self
+                .confirmed_checkpoint
+                .stamina_interruption
+                .as_ref()
+                .is_some_and(|proof| proof.needs_recovery());
         let recover_initial =
             self.initial_publication && self.mode == Mode::Publish && current.choice.is_ok();
-        if (!repaired && !recover_initial && current.choice != Ok(self.mode))
+        let expected_stamina = self
+            .confirmed_checkpoint
+            .stamina_interruption
+            .as_ref()
+            .map(|proof| {
+                if self.mode == Mode::Publish {
+                    proof.after_recovery()
+                } else {
+                    Ok(proof.clone())
+                }
+            })
+            .transpose()?;
+        if (!repaired && !repaired_stamina && !recover_initial && current.choice != Ok(self.mode))
             || current.boundaries != self.confirmed_checkpoint.boundaries
             || current.usage.requests != self.confirmed_checkpoint.usage.requests
+            || current.stamina_interruption != expected_stamina
         {
             return Err(Error::Conflict);
         }
@@ -111,6 +153,10 @@ impl Child {
 
     pub(super) fn previous_result(&self) -> Option<&Value> {
         self.history.result.as_ref().map(|value| &value["result"])
+    }
+
+    pub(super) fn stamina_interruption(&self) -> Option<accounting::StaminaInterruption> {
+        self.confirmed_checkpoint.stamina_interruption.clone()
     }
 
     pub(super) fn verify_publication(
@@ -461,6 +507,9 @@ impl Review {
                 &child.header,
                 &child.confirmed_checkpoint.boundaries,
                 child.confirmed_checkpoint.usage.requests,
+                child.confirmed_checkpoint.usage.settled,
+                child.confirmed_checkpoint.usage.known,
+                &child.confirmed_checkpoint.stamina_interruption,
                 &child.segment.previous_result_sha256
             )),
             self.supplement,
@@ -546,6 +595,12 @@ impl SelectedEvaluation {
         }
         let (previous, generation, pending) = read_parent(&directory, &header)?;
         let now = InitialDeadline::utc_now()?;
+        #[cfg(test)]
+        let now = self
+            .comparison_probe
+            .as_ref()
+            .and_then(|probe| probe.review_at_utc_ms)
+            .unwrap_or(now);
         let window = InitialDeadline::from_saved(&header["window"], now)?;
         let planned = header["trials"]
             .as_array()
