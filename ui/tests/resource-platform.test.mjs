@@ -415,6 +415,41 @@ test("switching scope sends the confirmed place and prevents an older response f
   });
 });
 
+test("scene retry keeps the submitted identity and the scope confirmed in the envelope", async () => {
+  const calls = [];
+  const adapter = new TauriResourceAdapter(async (command, args) => {
+    calls.push([command, args]);
+    if (calls.length === 1) throw "Storage";
+  });
+  const operationContext = { sessionId: "native-a", epoch: "8" };
+  const scene = {
+    commandId: "scene-a",
+    worldId: "world-a",
+    placeId: "place-a",
+    operationContext,
+    text: "庭に霧が流れこんだ。",
+  };
+  await assert.rejects(
+    () => adapter.introduceScene(scene),
+    (error) => error === "Storage",
+  );
+  await adapter.introduceScene(scene);
+  const expected = [
+    "apply_change",
+    {
+      commandId: "scene-a",
+      value: {
+        kind: "Scene",
+        value: { worldId: "world-a", placeId: "place-a", text: scene.text },
+      },
+      expectedAccepted: 0,
+      expectedApplied: 0,
+      worldScope: { worldId: "world-a", operationContext },
+    },
+  ];
+  assert.deepEqual(calls, [expected, expected]);
+});
+
 test("evaluation history stays read-only until a specific confirmation is submitted", async () => {
   const calls = [];
   const adapter = new TauriResourceAdapter(async (...args) => calls.push(args));

@@ -885,6 +885,12 @@ export function ResourceApp({
                   "話題の種を受け付けました。住人には次の会話から届きます。",
                 )
               }
+              onScene={(scene) =>
+                command(
+                  () => service.introduceScene(scene),
+                  "情景を預かりました。",
+                )
+              }
             />
           )}
         </main>

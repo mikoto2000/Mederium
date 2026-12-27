@@ -211,6 +211,8 @@
       let observationFailure = false;
       let observationDelay = false;
       let observationSnapshotReads = 0;
+      const queuedScenes = new Map();
+      let loseSceneReceipt = false;
       let releaseObservationPage;
       const sequenceBase = 9007199254740993n;
       const indexForSequence = (sequence) =>
@@ -266,6 +268,25 @@
           snapshotReads: () => observationSnapshotReads,
           setOpenRequest: (request) =>
             (snapshot.observationOpenRequest = request),
+          advanceOperationEpoch: () => {
+            snapshot.operationContext.epoch = String(
+              Number(snapshot.operationContext.epoch) + 1,
+            );
+          },
+          loseSceneReceipt: () => (loseSceneReceipt = true),
+          publishScenes() {
+            for (const [id, value] of queuedScenes) {
+              if (value.placeId !== catalog.place.id) continue;
+              appendObservation(1);
+              Object.assign(observationHistory.at(-1), {
+                kind: "SceneIntroduced",
+                text: value.text,
+                speaker: null,
+                speakerId: null,
+              });
+              queuedScenes.delete(id);
+            }
+          },
           replacePlace() {
             catalog.place = { ...catalog.place, id: "replacement-place" };
             observationHistory.length = 0;
@@ -1120,6 +1141,26 @@
           return result;
         }
         calls.push({ command, args });
+        if (
+          scene === "observation-paging" &&
+          command === "apply_change" &&
+          args.value.kind === "Scene"
+        ) {
+          const value = args.value.value;
+          if (
+            value.worldId !== catalog.world.id ||
+            value.placeId !== catalog.place.id ||
+            args.worldScope.operationContext.epoch !==
+              snapshot.operationContext.epoch
+          )
+            throw "Conflict";
+          queuedScenes.set(args.commandId, value);
+          if (loseSceneReceipt) {
+            loseSceneReceipt = false;
+            throw "Storage";
+          }
+          return;
+        }
         if (scene === "garden-actions" && gardenActionGates.has(command))
           await gardenActionGates.get(command).pending;
         if (command === "observation_history") {

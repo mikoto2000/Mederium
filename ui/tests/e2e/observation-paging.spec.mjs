@@ -152,6 +152,65 @@ test("bounded silence window can reach the first event without dropping the focu
   ).toBe(4);
 });
 
+test("the envelope scopes scene submission and shows its text only after publication", async ({
+  page,
+}) => {
+  await open(page, "&history=3");
+  const envelope = page.getByRole("button", { name: "話題の種や情景を届ける" });
+  const dialog = page.getByRole("dialog", { name: "情景を届ける" });
+  const send = dialog.getByRole("button", { name: "届ける", exact: true });
+  const text = dialog.getByRole("textbox", { name: "情景", exact: true });
+  await envelope.press("Enter");
+  await page.getByLabel("届けるもの").selectOption("Scene");
+  await expect(dialog).toContainText("庭");
+  await expect(send).toBeDisabled();
+  await text.fill("  ");
+  await expect(send).toBeDisabled();
+  await text.fill("字".repeat(4001));
+  await expect(send).toBeDisabled();
+  const description = "淡い霧が庭に流れこんだ。";
+  await text.fill(description);
+
+  await page.evaluate(() => {
+    window.observationFixture.advanceOperationEpoch();
+    window.observationFixture.refresh();
+  });
+  await expect(dialog.getByRole("alert")).toContainText("封筒を開き直して");
+  await expect(send).toBeDisabled();
+  await dialog.getByRole("button", { name: "閉じる" }).click();
+  await expect(envelope).toBeFocused();
+  await envelope.press("Enter");
+  await page.evaluate(() => {
+    window.observationFixture.replacePlace();
+    window.observationFixture.refresh();
+  });
+  await expect(dialog).toBeHidden();
+  await envelope.press("Enter");
+  await page.getByLabel("届けるもの").selectOption("Scene");
+  await text.fill(description);
+  await page.evaluate(() => window.observationFixture.loseSceneReceipt());
+  await send.click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(page.locator(".timeline")).not.toContainText(description);
+  await send.click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("情景を預かりました。")).toBeVisible();
+  await expect(log(page)).not.toContainText(description);
+  const writes = await page.evaluate(() => window.observationFixture.writes());
+  expect(writes).toHaveLength(2);
+  expect(writes[1]).toEqual(writes[0]);
+  expect(writes[0].args.value.value.placeId).toBe("replacement-place");
+  await page.evaluate(() => {
+    window.observationFixture.publishScenes();
+    window.observationFixture.refresh();
+  });
+  const published = log(page)
+    .locator("article")
+    .filter({ hasText: description });
+  await expect(published).toHaveCount(1);
+  await expect(published).toContainText("· 情景");
+});
+
 test("a late history page cannot overwrite latest or a replacement world", async ({
   page,
 }) => {
