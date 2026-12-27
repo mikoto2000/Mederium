@@ -1143,6 +1143,56 @@ fn selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock() {
 
 #[cfg(not(feature = "diagnostic-dev"))]
 #[test]
+#[ignore = "interactive WebView2 fixture with an isolated synthetic data directory"]
+fn comparison_webview_fixture() {
+    use crate::local_evaluation::selected::tests::{fixture_on_disk, Wire};
+
+    let root =
+        std::path::PathBuf::from(std::env::var_os("MEDERIUM_COMPARISON_WEBVIEW_FIXTURE").unwrap());
+    assert!(root.is_absolute() && root.join("synthetic-fixture").is_file());
+    let has_store = root.join("generation-2/mederium.db").is_file();
+    let driver = tauri::async_runtime::block_on(async {
+        let store = Generation2Store::open(&root).await.unwrap();
+        let source = if has_store {
+            Arc::new(store)
+        } else {
+            fixture_on_disk(store, 131_072).await.0
+        };
+        ResourceDriver::new(source, SystemClock::default(), SystemRandom)
+            .await
+            .unwrap()
+    });
+    let evaluation = LocalEvaluation::with_selected_fixture(&root, Arc::new(Wire::default()));
+    let mut context = tauri::generate_context!();
+    context.config_mut().app.windows[0].data_directory = Some(root.join("webview"));
+    with_commands(tauri::Builder::<tauri::Wry>::default().any_thread())
+        .plugin(navigation_guard())
+        .manage(Some(evaluation))
+        .setup(move |app| {
+            let browser = Arc::new(AtomicBool::new(false));
+            crate::webview_security::install(
+                &app.get_webview_window("main").unwrap(),
+                browser.clone(),
+            )
+            .map_err(|_| std::io::Error::other("BrowserStorageGateClosed"))?;
+            app.manage(ApplicationService {
+                driver: driver.clone(),
+                world_sets: world_set_files::WorldSets::new(driver.clone()),
+                native_inference_ready: true,
+                resident_files_enabled: false,
+                resident_import_previews: Default::default(),
+                credential_storage_ready: true,
+                browser_storage_disabled: browser,
+                observation_open: Default::default(),
+            });
+            Ok(())
+        })
+        .run(context)
+        .unwrap();
+}
+
+#[cfg(not(feature = "diagnostic-dev"))]
+#[test]
 fn comparison_ipc_rejects_stale_contract_and_route_and_stops_at_handoff() {
     use crate::local_evaluation::selected::{
         multi::tests::{selection, ComparisonProbe, HandoffPhase},
