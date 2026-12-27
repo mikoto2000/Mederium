@@ -1,5 +1,7 @@
 # #269 比較計画 v1 の実装とローカル検証
 
+#269 の最新結果は [#271 統合後の再検証](#2026-12-28-271-統合後の再検証) を参照。
+
 2026-12-27 JST。Windows x64。実装ブランチ `codex/issue-269-plan-import`。基点 `48515686c0236761f8813dc7e93bcdae99258df8`（tree `0eed5165d11131ffc77a39697cfb9912033a47b7`、#268 統合済み）。独立設計は `4b93229d53e02a5a77a2776e9e171e34cd7e60c9` の `COMPARISON_PLAN_IMPORT_DESIGN.md`。製品コード・試験の固定先端は `20fac2bfeadf5a2c29f210a0982c64138d0d2921`（tree `07f67bf274f211a8f38c1f48aaddc59d61e10c0f`）。作業ディレクトリ `C:/Users/mikoto/.codex/worktrees/issue-269-plan-import/mederium`。実差分は `git diff 48515686...HEAD`。 [Issue #269](https://github.com/mikoto2000/Mederium/issues/269)
 
 ## 実装
@@ -44,3 +46,22 @@ WebView2 テストは非表示の通常コマンド登録を持つウィンド�
 自己レビューでは、Windows の固定ドライブと祖先を確認してディレクトリを固定し、同じファイルハンドルから読み取り専用で有界取得することを確認。再解析点・ハードリンク・読み取り中の差し替えを拒否する。UI は入力パスを IPC に渡さず、照合前のファイル名、期待文字列、本文をエラーに含めない。結果を持たない手続きで接続許可、設定、予算、キーストア、通常観察を変更するコマンドを呼ばない。
 
 独立レビュー、push、PR、通常 CI、main 統合と回帰、worktree の削除は保留。#271 が統合された後は、Windows の既定スタックの通常版で、予約直後の強制中断からの保存・再開、Unknown 保持、口座別精算、A 完了から B への移行を再確認してから #269 の統合可否を判断する。#271 の再開・スタック修正には着手していない。実データ、実 LLM、#243 実比較、#258 のワールドセット、Windows 以外は今回の検証対象外。 [Issue #271](https://github.com/mikoto2000/Mederium/issues/271)
+
+## 2026-12-28 #271 統合後の再検証
+
+独立レビューで保留となった #269 の受入3を再検証した。取り込んだ main は `97be0ee6be86c0864081e6f3f60f6bb8371eb8f5`（tree `72a7e8567d1869e009c30f6f80ea37dc4b2374e3`）。ソースを固定してビルドした候補は `93869d3ae5cb1df0fe48dda1b615853dc539d367`（tree `ea3c320964f0fe32bca7f6eb6db1fdf0a15ab236`）。#269 のレビュー対象は `git diff 97be0ee6...HEAD`。
+
+以前の `comparison_resume_rechecks_durable_child_completion_before_creating_handoff` は4秒の実時間に依存し、正常な A1 の確定と、保存後の期限切れを同じ短い時間枠で扱っていた。一括実行では判定が `publish` または `settlementPending` となった。main に含まれる `5f545012ae679f6c63130bd84509b98cfd838783` は A1 の確定後に保存済み期限を読み、テスト専用の時計入力を期限の1 ms 後に固定する。時間待ちを廃し、期限後に正常数1、`handoffUnconfirmed`、B1 未作成、追加送信0を照合する。今回 #269 側には再開ロジックやスタック設定の追加差分を設けていない。 [#271 の検証](../issue-271/RUN_RESULTS.md)
+
+| 検証 | 結果 |
+| --- | --- |
+| Native 対象一括 | 84件成功、失敗0、既定除外7。前回失敗した引渡し再確認、取込と手入力でのプレビュー一致、1 MiB／8 MiB 境界、モデルと経路の変更拒否、既存単一評価・再開、同じ比較と試行 ID での再開を含む。 |
+| Windows 既定スタック | Native 重点10件成功。予約直後、取消後・失敗完了前、ホットジャーナルからの復旧、claim 後の Unknown、World 未精算の保護、期限後の引渡し拒否、A1 完了後の B1、既存単一評価を確認。 |
+| 実 WebView2・既定スタック | 8 MiB の取込と再確認、通常画面の短文と37,142バイト長文、予約直後の強制終了からの保存・再開が成功。保存操作では旧 ID の解放・失敗完了を確認し、追加の生成と口座別精算は0件。承認後は A1 の新しい実行 ID で続行し、A1・B1 とも正常2、欠測0。公開結果は独立 reader でも受理。 |
+| Windows 実ファイル選択と再起動 | 所有する Win32 ダイアログで計画を2回選択し、1回取消。取消後に承認を破棄し、再確認で選択済み定義を使用。プロセス再起動後は取込下書き・既存確認なし、試行作成0件。再度取り込んだ実効定義は手入力プレビューと一致。元ファイルを移動してから明示開始し、A1・B1 とも正常2、37,142バイトの SOUL を含む v4 を独立 reader が受理。 |
+| 読取と資格情報 | 既存 reader・体験集計36件、今回の Native Fake が作成した v4 比較・単一結果も受理。元ファイルと公開計画の原文は37,142バイトで SHA-256 が一致。合成資格情報の識別値は隔離入力・SQLite・成果物46ファイルとログに出現しなかった。 |
+| ビルド・UI・境界 | Windows 通常版 Debug と React の本番ビルド、Chrome 8件、UI 単体69件、Rust 整形と製品境界検査が成功。 |
+
+証跡は専用 worktree の `.workflow-state/issue269-final/`。ログは `native-suite.log`、`native-default.log`、`webview2-max.log`、`webview2-{short,long,recovery}.log`、`native-dialog-result.log`、`reader.log`、`python.log`、`chrome.log`、`ui-unit.log`、`windows-build.log`。Native 一括は既存テスト用のスタック設定で実行し、重点と WebView2 は `RUST_MIN_STACK` を外して実行した。製品と同じ React・CSP・Tauri レジストリ・Wry を読み込む隔離テスト実行体を使用した。実ダイアログの検証スクリプトは同フォルダーの `native-dialog.mjs` と `native-dialog.ps1`。操作は合成プロセスが所有するウィンドウに限定した。
+
+再レビュー、GitHub CI、push、PR、マージは保留。今回の実行確認は Windows x64 Debug の合成環境で行い、Release 実行、実データ、実 LLM、実際の #243 比較は対象外。
