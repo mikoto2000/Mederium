@@ -19,9 +19,8 @@ jobs:
         run: cargo +1.99.1 fmt --all -- --check
       - name: Deterministic product tests (no real LLM)
         env:
-          RUST_MIN_STACK: '8388608'
-          RUST_TEST_THREADS: '1'
-        run: cargo +1.99.1 test --workspace --locked
+          RUST_MIN_STACK: '33554432'
+        run: cargo +1.99.1 test --workspace --locked -- --test-threads=1
       - name: Test the isolated native worker and checkpoint protocol
         env:
           RUST_MIN_STACK: '8388608'
@@ -65,9 +64,8 @@ jobs:
         run: npm run build
       - name: Actual product command registry with mock runtime
         env:
-          RUST_MIN_STACK: '8388608'
-          RUST_TEST_THREADS: '1'
-        run: cargo +1.99.1 test -p mederium-desktop --lib --features desktop-shell,custom-protocol,tauri/test --locked
+          RUST_MIN_STACK: '33554432'
+        run: cargo +1.99.1 test -p mederium-desktop --lib --features desktop-shell,custom-protocol,tauri/test --locked -- --test-threads=1
       - name: Windows Tauri compilation
         run: cargo +1.99.1 build -p mederium-desktop --features desktop-shell,custom-protocol --locked
       - name: Product boundaries and permissions
