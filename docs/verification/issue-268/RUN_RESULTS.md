@@ -6,6 +6,8 @@
 - [設計原本の写し](../../experiment-evaluation/DEFINITION_SIZE_DESIGN.md)は設計 commit `36870629a1864a17b9f7ec5fff564e2db43136e2` の worktree 上の原本とバイト一致。SHA-256 は `d10a399abac69850eab9343a3048315f60a6cc18d5a16a30a7cb5d138527226e`。
 - 実装先端は `5a5cd2e7947e3caccb014baf40de429da58f05d6`。独立 reader は `7cbb3ab9264d0d2b924744bd685706f1c423a6c1`、Native と検証 fixture は `c49e66299f5c358616b5f16a5db9becba2e23121`。レビュー対象の実差分は `git diff e09ec5ba885cee7c14ed48082eb03c5aedcbd1b7...HEAD`。
 
+独立レビューの必須指摘と後続の修正結果は[再確認記録](REREVIEW_FIXES.md)を参照。
+
 ## 受入条件別の証拠
 
 | #268 | ローカルで確認したこと |
