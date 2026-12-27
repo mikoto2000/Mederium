@@ -665,18 +665,44 @@ test("comparison Fresh UI confirms two conditions, starts once and shows unstart
   await panel.getByRole("button", { name: "比較条件を確認" }).click();
   await expect(panel.getByText("A1 → B1 → A2 → B2 · 各2ターン")).toBeVisible();
   const firstSoul = panel.getByLabel("住人 1 SOUL の本文");
-  await firstSoul.fill("");
-  await firstSoul.evaluate((field, text) => {
-    const clipboardData = new DataTransfer();
-    clipboardData.setData("text/plain", text);
-    field.dispatchEvent(
-      new ClipboardEvent("paste", {
-        bubbles: true,
-        cancelable: true,
-        clipboardData,
-      }),
-    );
-  }, longSoul);
+  const pasteOverField = async (text) => {
+    await firstSoul.press("ControlOrMeta+a");
+    await firstSoul.evaluate((field, contents) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", contents);
+      field.dispatchEvent(
+        new ClipboardEvent("paste", {
+          bubbles: true,
+          cancelable: true,
+          clipboardData,
+        }),
+      );
+    }, text);
+  };
+  const typed = "base text  ";
+  await firstSoul.fill(typed);
+  await firstSoul.press("End");
+  await firstSoul.press("x");
+  await expect(firstSoul).toHaveValue(typed + "x");
+  await firstSoul.press("ControlOrMeta+z");
+  await expect(firstSoul).toHaveValue(typed);
+
+  const prior = "元の文\r\n2行目\r末尾  ";
+  const content = (text) => text.replace(/\r\n?/g, "\n");
+  await pasteOverField(prior);
+  await expect(firstSoul).toHaveValue(content(prior));
+  await pasteOverField(longSoul);
+  await expect(firstSoul).toHaveValue(content(longSoul));
+  await firstSoul.press("ControlOrMeta+z");
+  await expect(firstSoul).toHaveValue(content(prior));
+  await panel.getByRole("button", { name: "比較条件を確認" }).click();
+  await expect(panel.getByText("A1 → B1 → A2 → B2 · 各2ターン")).toBeVisible();
+  await firstSoul.press("ControlOrMeta+Shift+z");
+  await expect(firstSoul).toHaveValue(content(longSoul));
+  await firstSoul.press("ControlOrMeta+z");
+  await expect(firstSoul).toHaveValue(content(prior));
+  await firstSoul.press("ControlOrMeta+y");
+  await expect(firstSoul).toHaveValue(content(longSoul));
   await expect(
     panel.getByText("37,142 / 1,048,576 UTF-8 バイト"),
   ).toBeVisible();
@@ -724,10 +750,10 @@ test("comparison Fresh UI confirms two conditions, starts once and shows unstart
   const previews = (await calls()).filter(
     ({ command }) => command === "preview_comparison_evaluation",
   );
-  expect(previews).toHaveLength(2);
-  for (const { args } of previews) {
-    expect(args.residents[0].soul.markdown === longSoul).toBe(true);
-  }
+  expect(
+    previews.map(({ args }) => args.residents[0].soul.markdown === longSoul),
+  ).toEqual([true, false, true]);
+  expect(previews[1].args.residents[0].soul.markdown).toBe(prior);
   expect(starts[0].args.selection.residents[0].soul.markdown === longSoul).toBe(
     true,
   );
