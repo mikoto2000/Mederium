@@ -192,6 +192,7 @@ export function ResourceApp({
     pending: null,
   });
   const observationScope = useRef("");
+  const observationScopeRevision = useRef(0);
   const loadObservationHistory = useCallback(
     (worldId: string, placeId: string, beforeSequence: string) =>
       service.observationHistory(worldId, placeId, beforeSequence),
@@ -217,6 +218,7 @@ export function ResourceApp({
         ]);
         if (observationScope.current !== scope) {
           observationScope.current = scope;
+          observationScopeRevision.current++;
           observationReading.current = {
             reading: null,
             anchor: null,
@@ -831,12 +833,10 @@ export function ResourceApp({
             </GuidedDialogContext.Provider>
           ) : (
             <ResourceObserver
-              key={JSON.stringify([
-                snapshot.catalog.world?.id,
-                snapshot.catalog.place?.id,
-              ])}
+              key={observationScopeRevision.current}
               snapshot={snapshot}
               loadHistory={loadObservationHistory}
+              historyService={service}
               timingObservedAt={pollError ? null : snapshotReceivedAt.current}
               readingSession={observationReading}
               busy={busy || interrupting}

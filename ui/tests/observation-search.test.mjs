@@ -9,12 +9,20 @@ test("observation search and context send exact scoped cursors without a write c
     return { events: [] };
   });
   const scope = { worldId: "world", placeId: "place" };
-  const criteria = { keyword: "お茶%_", agentId: "resident", firstTurn: "1", lastTurn: "4" };
+  const criteria = {
+    keyword: "お茶%_",
+    agentId: "resident",
+    firstTurn: "1",
+    lastTurn: "4",
+  };
   const key = "9007199254740993";
   await adapter.searchObservationHistory(scope, criteria, key);
   await adapter.observationContext({ ...scope, sequenceKey: key });
   assert.deepEqual(calls, [
-    { command: "search_observation_history", args: { ...scope, criteria, beforeSequence: key } },
+    {
+      command: "search_observation_history",
+      args: { ...scope, criteria, beforeSequence: key },
+    },
     { command: "observation_context", args: { ...scope, sequenceKey: key } },
   ]);
 });

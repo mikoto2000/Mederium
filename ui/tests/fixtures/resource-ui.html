@@ -204,8 +204,11 @@
         extraActivityKind: "PRIVATE_FIXTURE_KIND",
       };
 
+      import { createObservationSearchFixture } from "./observation-search.mjs";
+      const searchFixture = createObservationSearchFixture();
       const logParams = new URLSearchParams(location.search);
       const observationLimits = Number(logParams.get("limit") ?? 50);
+      const originalSearchPlace = catalog.place;
       const observationHistory = [];
       const observationPageRequests = [];
       let observationFailure = false;
@@ -254,7 +257,7 @@
         snapshot.timelineHasOlder =
           observationHistory.length > observationLimits;
       }
-      if (scene === "observation-paging") {
+      if (scene === "observation-paging" || scene === "observation-search") {
         appendObservation(Number(logParams.get("history") ?? 2042));
         window.observationFixture = {
           append: appendObservation,
@@ -1122,6 +1125,8 @@
         calls.push({ command, args });
         if (scene === "garden-actions" && gardenActionGates.has(command))
           await gardenActionGates.get(command).pending;
+        if (scene === "observation-search" && searchFixture.isRead(command))
+          return searchFixture.read(command, args, catalog, observationHistory);
         if (command === "observation_history") {
           observationPageRequests.push(args);
           if (scene === "multi-scope") {
@@ -2429,7 +2434,21 @@
             .join("|") === "観察|箱庭|住人|観察仲間|利用量|設定",
           "the six destinations are reachable in the agreed order",
         );
-        if (scene === "multi-scope") {
+        if (scene === "observation-search") {
+          stage = "observation search";
+          await searchFixture.verify({
+            button,
+            check,
+            wait,
+            calls,
+            changePlace(place) {
+              catalog.place = place
+                ? originalSearchPlace
+                : { ...originalSearchPlace, id: "other-search-place" };
+              window.observationFixture.refresh();
+            },
+          });
+        } else if (scene === "multi-scope") {
           const control = (label) =>
             document.querySelector(`select[aria-label="${label}"]`);
           const change = (select, value) => {

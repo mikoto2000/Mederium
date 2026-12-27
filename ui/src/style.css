@@ -1661,3 +1661,55 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
     overflow: auto;
   }
 }
+
+.observation-history-search {
+  width: min(620px, calc(100vw - 32px));
+}
+
+.observation-history-search form,
+.observation-history-search label {
+  display: grid;
+  gap: 8px;
+}
+
+.observation-history-search input,
+.observation-history-search select {
+  width: 100%;
+  min-width: 0;
+}
+
+.observation-history-search form > button {
+  justify-self: start;
+}
+
+.observation-search-turns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.observation-search-turns > label {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.observation-search-results {
+  list-style: none;
+  padding: 0;
+}
+
+.observation-search-results > li {
+  border-block-start: 1px solid #ddcfb8;
+  padding-block: 10px;
+}
+
+.observation-search-results p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  margin-block: 6px;
+}
+
+.timeline article[data-sequence]:focus {
+  outline: 2px solid #916b30;
+  outline-offset: -2px;
+}

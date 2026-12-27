@@ -27,7 +27,7 @@ expected = {
     "import-comparison-evaluation-plan", "recheck-comparison-evaluation-plan",
     "comparison-evaluation-status", "stop-comparison-evaluation",
     "evaluation-history", "preview-evaluation-resume", "confirm-evaluation-resume",
-    "snapshot", "observation-history", "observation-companion", "sample-definitions", "load-samples", "apply-change",
+    "snapshot", "observation-history", "search-observation-history", "observation-context", "observation-companion", "sample-definitions", "load-samples", "apply-change",
     "delete-profile", "delete-world", "correct-definition", "review-resident-registration", "register-resident",
     "export-resident-file", "preview-resident-file", "cancel-resident-file-preview", "accept-resident-file",
     "preview-world-set-export", "export-world-set", "preview-world-set-import",
