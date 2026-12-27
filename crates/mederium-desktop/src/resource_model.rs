@@ -314,6 +314,45 @@ pub(crate) async fn load_in(
     })
 }
 impl Generation2Store {
+    pub(crate) async fn save_default_resident_model(
+        &self,
+        profile_id: Option<&str>,
+        revision: i64,
+    ) -> Result<(), Error> {
+        let mut tx = self
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        crate::storage::ensure_stopped_in(&mut tx).await?;
+        if let Some(profile_id) = profile_id {
+            ModelProfileId::parse(profile_id)?;
+            let active: bool =
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM active_model_profiles WHERE id=?)")
+                    .bind(profile_id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(storage)?;
+            if !active {
+                return Err(Error::InvalidInput);
+            }
+        }
+        let updated = sqlx::query(
+            "UPDATE default_resident_model SET profile_id=?, revision=revision+1
+             WHERE singleton=1 AND revision=?",
+        )
+        .bind(profile_id)
+        .bind(revision)
+        .execute(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if updated.rows_affected() != 1 {
+            return Err(Error::Conflict);
+        }
+        tx.commit().await.map_err(storage)
+    }
+
     pub(crate) async fn delete_profile(&self, id: &str, revision: i64) -> Result<(), Error> {
         ModelProfileId::parse(id)?;
         let mut tx = self
@@ -519,3 +558,99 @@ impl Generation2Store {
 #[cfg(test)]
 #[path = "../tests/support/token_model_contracts.rs"]
 mod product_contracts;
+
+#[cfg(test)]
+mod resident_default_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn default_resident_model_uses_active_profile_and_clears_only_on_retirement() {
+        let store = Generation2Store::memory().await.unwrap();
+        let pool = &store.resources().pool;
+        let connection = uuid::Uuid::new_v4().to_string();
+        let profile = uuid::Uuid::new_v4().to_string();
+        let other = uuid::Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO connections VALUES(?,1,?)")
+            .bind(&connection)
+            .bind(json!({"id":connection,"revision":1}).to_string())
+            .execute(pool)
+            .await
+            .unwrap();
+        for id in [&profile, &other] {
+            sqlx::query("INSERT INTO model_profiles VALUES(?,1,?,?)")
+                .bind(id)
+                .bind(&connection)
+                .bind(json!({"id":id,"revision":1,"connectionId":connection}).to_string())
+                .execute(pool)
+                .await
+                .unwrap();
+        }
+        let initial = store.player_settings().await.unwrap();
+        assert_eq!(initial.default_resident_model_profile_id, None);
+        assert_eq!(initial.default_resident_model_revision, 0);
+        store
+            .save_default_resident_model(Some(&profile), 0)
+            .await
+            .unwrap();
+        assert_eq!(
+            store.save_default_resident_model(Some(&other), 0).await,
+            Err(Error::Conflict)
+        );
+        let world = uuid::Uuid::new_v4().to_string();
+        let resident = uuid::Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO worlds VALUES(?,1,1,?)")
+            .bind(&world)
+            .bind(json!({"id":world,"revision":1,"markdown":"WORLD"}).to_string())
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO agents VALUES(?,1,?,?,?)")
+            .bind(&resident)
+            .bind(&world)
+            .bind(&profile)
+            .bind(json!({"id":resident,"worldId":world,"revision":1,"markdown":"SOUL","modelProfileId":profile}).to_string())
+            .execute(pool).await.unwrap();
+        assert_eq!(
+            store.delete_profile(&profile, 1).await,
+            Err(Error::ModelInUse)
+        );
+        store.delete_profile(&other, 1).await.unwrap();
+        let selected = store.player_settings().await.unwrap();
+        assert_eq!(
+            selected.default_resident_model_profile_id.as_deref(),
+            Some(profile.as_str())
+        );
+        assert_eq!(selected.default_resident_model_revision, 1);
+
+        store.save_default_resident_model(None, 1).await.unwrap();
+        let assigned: String = sqlx::query_scalar("SELECT model_profile_id FROM agents WHERE id=?")
+            .bind(&resident)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert_eq!(assigned, profile);
+        store
+            .save_default_resident_model(Some(&profile), 2)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE agents SET model_profile_id=NULL WHERE id=?")
+            .bind(&resident)
+            .execute(pool)
+            .await
+            .unwrap();
+        store.delete_profile(&profile, 1).await.unwrap();
+        let cleared = store.player_settings().await.unwrap();
+        assert_eq!(cleared.default_resident_model_profile_id, None);
+        assert_eq!(cleared.default_resident_model_revision, 4);
+        assert_eq!(
+            store.save_default_resident_model(Some(&profile), 4).await,
+            Err(Error::InvalidInput)
+        );
+        let executions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM resource_executions")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert_eq!(executions, 0);
+    }
+}

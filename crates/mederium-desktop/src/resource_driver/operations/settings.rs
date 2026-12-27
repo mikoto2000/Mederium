@@ -165,6 +165,25 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         self.wake.notify_one();
         Ok(receipt)
     }
+    pub async fn save_default_resident_model(
+        &self,
+        profile_id: Option<&str>,
+        revision: i64,
+        context: &OperationContext,
+    ) -> Result<(), Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        self.check_context(context, &lease)?;
+        require_stopped(&state)?;
+        if self.suspended.load(Ordering::Acquire) || self.closing.load(Ordering::Acquire) {
+            return Err(Error::GateClosed);
+        }
+        self.store
+            .save_default_resident_model(profile_id, revision)
+            .await
+    }
+
     pub async fn delete_profile(
         &self,
         id: &str,

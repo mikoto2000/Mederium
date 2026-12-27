@@ -156,6 +156,37 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
     assert!(value["operationContext"]["sessionId"].is_string());
     assert_eq!(value["operationContext"]["epoch"], "0");
     assert!(value["settings"]["worldTokens"].is_null());
+    assert_eq!(
+        value["settings"]["defaultResidentModelProfileId"],
+        serde_json::Value::Null
+    );
+    assert_eq!(value["settings"]["defaultResidentModelRevision"], 0);
+    let default_model_args = serde_json::json!({
+        "profileId": null,
+        "revision": 0,
+        "operationContext": value["operationContext"],
+    });
+    assert!(invoke(
+        "save_default_resident_model",
+        default_model_args.clone(),
+        "https://remote.invalid",
+    )
+    .is_err());
+    invoke(
+        "save_default_resident_model",
+        default_model_args.clone(),
+        local,
+    )
+    .unwrap();
+    assert_eq!(
+        invoke(
+            "save_default_resident_model",
+            default_model_args.clone(),
+            local
+        )
+        .unwrap_err(),
+        serde_json::json!("Conflict")
+    );
     assert_eq!(value["accountingExecutions"], serde_json::json!([]));
     assert!(value.get("budgets").is_none());
     assert!(value.get("moneyPolicy").is_none());
@@ -174,6 +205,10 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
     )
     .unwrap_err();
     assert_eq!(rejected, serde_json::json!("GateClosed"));
+    assert_eq!(
+        invoke("save_default_resident_model", default_model_args, local).unwrap_err(),
+        serde_json::json!("GateClosed")
+    );
     let stopped = invoke("snapshot", serde_json::json!({}), local)
         .unwrap()
         .deserialize::<serde_json::Value>()

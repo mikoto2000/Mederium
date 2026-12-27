@@ -90,6 +90,7 @@ fn main() {
                 "select_observation_scope",
                 "transfer_local_resident",
                 "delete_profile",
+                "save_default_resident_model",
                 "delete_world",
                 "correct_definition",
                 "review_resident_registration",
