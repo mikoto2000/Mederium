@@ -1388,3 +1388,386 @@ async fn restore_resident_states_accepts_pending_provisional_without_origin() {
     assert_eq!(traits.3, "table-v1");
     assert_eq!(traits.4, None);
 }
+
+
+#[tokio::test]
+async fn restore_public_events_maps_turns_subjects_and_preserves_place_order() {
+    let (store, _, _) = world().await;
+    let source_world = Uuid::new_v4().to_string();
+    let source_place = Uuid::new_v4().to_string();
+    let active_resident = Uuid::new_v4().to_string();
+    let retired_speaker = Uuid::new_v4().to_string();
+    let old_turn_one = Uuid::new_v4().to_string();
+    let old_turn_two = Uuid::new_v4().to_string();
+    let old_turn_three = Uuid::new_v4().to_string();
+    let old_event_one = Uuid::new_v4().to_string();
+    let old_event_two = Uuid::new_v4().to_string();
+    let old_event_three = Uuid::new_v4().to_string();
+    let old_event_four = Uuid::new_v4().to_string();
+    let old_event_five = Uuid::new_v4().to_string();
+    let world_record = WorldRecord {
+        id: source_world.clone(),
+        name: "イベントの世界".into(),
+        markdown: "WORLD-BODY".into(),
+        interval_seconds: 5,
+        revision: 1,
+        selected_place_id: source_place.clone(),
+    };
+    let places = vec![PlaceRecord {
+        id: source_place.clone(),
+        world_id: source_world.clone(),
+        name: "広場".into(),
+        markdown: "PLACE-BODY".into(),
+        revision: 1,
+    }];
+    let residents = vec![ResidentDefinitionRecord {
+        id: active_resident.clone(),
+        world_id: source_world.clone(),
+        name: "復元住人".into(),
+        soul: "EVENT-SOUL".into(),
+        icon_png_base64: None,
+        revision: 1,
+    }];
+    let retired = vec![RetiredSpeakerRecord {
+        id: retired_speaker.clone(),
+        world_id: source_world.clone(),
+        name: "過去の話者".into(),
+    }];
+    let mut tx = store
+        .resources()
+        .pool
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .unwrap();
+    let definitions = restore_definitions_in(
+        &mut tx,
+        &world_record,
+        &places,
+        &residents,
+        &retired,
+        None,
+        Uuid::new_v4,
+    )
+    .await
+    .unwrap();
+    let turns = vec![
+        TurnRecord {
+            turn_id: old_turn_one.clone(),
+            place_id: source_place.clone(),
+            position: 1,
+            number: 1,
+            outcome: "spoken".into(),
+            terminal_reason: None,
+            participants: Vec::new(),
+        },
+        TurnRecord {
+            turn_id: old_turn_two.clone(),
+            place_id: source_place.clone(),
+            position: 2,
+            number: 2,
+            outcome: "spoken".into(),
+            terminal_reason: None,
+            participants: Vec::new(),
+        },
+        TurnRecord {
+            turn_id: old_turn_three.clone(),
+            place_id: source_place.clone(),
+            position: 3,
+            number: 3,
+            outcome: "spoken".into(),
+            terminal_reason: None,
+            participants: Vec::new(),
+        },
+    ];
+    let turn_ids = restore_turns_in(
+        &mut tx,
+        &turns,
+        &definitions.world_id,
+        &definitions.places,
+        &HashMap::new(),
+        Uuid::new_v4,
+    )
+    .await
+    .unwrap();
+    let events = vec![
+        PublicEventRecord {
+            event_id: old_event_five.clone(),
+            turn_id: old_turn_three.clone(),
+            place_id: source_place.clone(),
+            position: 3,
+            sequence: 50,
+            kind: "UtterancePublished".into(),
+            subject_agent_id: Some(retired_speaker.clone()),
+            payload: serde_json::json!({"speaker":"過去の話者","text":"昔の言葉"}),
+        },
+        PublicEventRecord {
+            event_id: old_event_one.clone(),
+            turn_id: old_turn_one.clone(),
+            place_id: source_place.clone(),
+            position: 1,
+            sequence: 10,
+            kind: "ActivityChanged".into(),
+            subject_agent_id: Some(active_resident.clone()),
+            payload: serde_json::json!({"speaker":"復元住人","text":"散歩"}),
+        },
+        PublicEventRecord {
+            event_id: old_event_three.clone(),
+            turn_id: old_turn_two.clone(),
+            place_id: source_place.clone(),
+            position: 2,
+            sequence: 30,
+            kind: "UtterancePublished".into(),
+            subject_agent_id: Some(active_resident.clone()),
+            payload: serde_json::json!({"speaker":"復元住人","text":"今の言葉"}),
+        },
+        PublicEventRecord {
+            event_id: old_event_two.clone(),
+            turn_id: old_turn_one.clone(),
+            place_id: source_place.clone(),
+            position: 1,
+            sequence: 20,
+            kind: "ThemeIntroduced".into(),
+            subject_agent_id: None,
+            payload: serde_json::json!({"text":"始まり"}),
+        },
+        PublicEventRecord {
+            event_id: old_event_four.clone(),
+            turn_id: old_turn_two.clone(),
+            place_id: source_place.clone(),
+            position: 2,
+            sequence: 35,
+            kind: "AgentLeft".into(),
+            subject_agent_id: Some(retired_speaker.clone()),
+            payload: serde_json::json!({"speaker":"過去の話者","text":"去った"}),
+        },
+    ];
+    let event_ids = restore_public_events_in(
+        &mut tx,
+        &events,
+        &definitions.places,
+        &turn_ids,
+        &definitions.residents,
+        &definitions.retired_speakers,
+        Uuid::new_v4,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    assert_eq!(event_ids.len(), 5);
+    let rows: Vec<(String, String, Option<String>, String, String, String)> = sqlx::query_as(
+        "SELECT id,turn_id,subject_agent_id,visibility,kind,payload FROM simulation_events WHERE turn_id IN (SELECT turn_id FROM observation_turn_origins WHERE world_id=?) ORDER BY sequence",
+    )
+    .bind(&definitions.world_id)
+    .fetch_all(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 5);
+    let kinds: Vec<&str> = rows.iter().map(|row| row.4.as_str()).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            "ActivityChanged",
+            "ThemeIntroduced",
+            "UtterancePublished",
+            "AgentLeft",
+            "UtterancePublished"
+        ]
+    );
+    let new_active = &definitions.residents[&active_resident];
+    assert_eq!(rows[0].0, event_ids[&old_event_one]);
+    assert_eq!(rows[1].0, event_ids[&old_event_two]);
+    assert_eq!(rows[2].0, event_ids[&old_event_three]);
+    assert_eq!(rows[3].0, event_ids[&old_event_four]);
+    assert_eq!(rows[4].0, event_ids[&old_event_five]);
+    assert_eq!(rows[0].1, turn_ids[&old_turn_one]);
+    assert_eq!(rows[1].1, turn_ids[&old_turn_one]);
+    assert_eq!(rows[2].1, turn_ids[&old_turn_two]);
+    assert_eq!(rows[3].1, turn_ids[&old_turn_two]);
+    assert_eq!(rows[4].1, turn_ids[&old_turn_three]);
+    assert_eq!(rows[0].2.as_deref(), Some(new_active.as_str()));
+    assert_eq!(rows[1].2, None);
+    assert_eq!(rows[2].2.as_deref(), Some(new_active.as_str()));
+    assert_eq!(rows[3].2, None);
+    assert_eq!(rows[4].2, None);
+    assert!(rows.iter().all(|row| row.3 == "Place"));
+    let first_payload: serde_json::Value = serde_json::from_str(&rows[0].5).unwrap();
+    assert_eq!(first_payload["text"].as_str(), Some("散歩"));
+    let theme_payload: serde_json::Value = serde_json::from_str(&rows[1].5).unwrap();
+    assert_eq!(theme_payload["text"].as_str(), Some("始まり"));
+}
+
+#[tokio::test]
+async fn restore_pending_publications_keeps_captured_place_and_world_owned_receipts() {
+    let (store, old_world, old_place) = world().await;
+    let source_world = Uuid::new_v4().to_string();
+    let place_a = Uuid::new_v4().to_string();
+    let place_b = Uuid::new_v4().to_string();
+    let resident = Uuid::new_v4().to_string();
+    let retired_speaker = Uuid::new_v4().to_string();
+    let world_record = WorldRecord {
+        id: source_world.clone(),
+        name: "公開待ちの世界".into(),
+        markdown: "WORLD-BODY".into(),
+        interval_seconds: 5,
+        revision: 1,
+        selected_place_id: place_b.clone(),
+    };
+    let places = vec![
+        PlaceRecord {
+            id: place_a.clone(),
+            world_id: source_world.clone(),
+            name: "Aの場".into(),
+            markdown: "A-BODY".into(),
+            revision: 1,
+        },
+        PlaceRecord {
+            id: place_b.clone(),
+            world_id: source_world.clone(),
+            name: "Bの場".into(),
+            markdown: "B-BODY".into(),
+            revision: 1,
+        },
+    ];
+    let residents = vec![ResidentDefinitionRecord {
+        id: resident.clone(),
+        world_id: source_world.clone(),
+        name: "公開する住人".into(),
+        soul: "PUBLICATION-SOUL".into(),
+        icon_png_base64: None,
+        revision: 1,
+    }];
+    let retired = vec![RetiredSpeakerRecord {
+        id: retired_speaker.clone(),
+        world_id: source_world.clone(),
+        name: "過去の話者".into(),
+    }];
+    let mut tx = store
+        .resources()
+        .pool
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .unwrap();
+    let definitions = restore_definitions_in(
+        &mut tx,
+        &world_record,
+        &places,
+        &residents,
+        &retired,
+        None,
+        Uuid::new_v4,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let operation = Uuid::new_v4();
+    let publications = vec![
+        PublicationRecord {
+            place_id: place_a.clone(),
+            sequence: 41,
+            kind: "AgentJoined".into(),
+            text: "仲間が加わった".into(),
+            subject_agent_id: Some(resident.clone()),
+        },
+        PublicationRecord {
+            place_id: place_a.clone(),
+            sequence: 40,
+            kind: "ThemeIntroduced".into(),
+            text: "新しい話題".into(),
+            subject_agent_id: None,
+        },
+        PublicationRecord {
+            place_id: place_b.clone(),
+            sequence: 55,
+            kind: "AgentLeft".into(),
+            text: "過去の話者が去った".into(),
+            subject_agent_id: Some(retired_speaker.clone()),
+        },
+    ];
+    let mut tx = store.resources().pool.begin().await.unwrap();
+    let sequences = restore_publications_in(
+        &mut tx,
+        &publications,
+        &definitions.places,
+        &definitions.residents,
+        &definitions.retired_speakers,
+        &definitions.world_id,
+        operation,
+        Uuid::new_v4,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    assert_eq!(sequences.len(), 3);
+    assert!(sequences[&40] < sequences[&41]);
+    let rows: Vec<(i64, String, String, String, Option<String>, String, String)> = sqlx::query_as(
+        "SELECT q.sequence,q.command_id,q.kind,q.text,q.subject_agent_id,pp.place_id,s.world_id FROM publication_pending q JOIN publication_places pp ON pp.sequence=q.sequence JOIN management_receipt_scopes s ON s.command_id=q.command_id WHERE q.sequence IN (?,?,?)",
+    )
+    .bind(sequences[&40])
+    .bind(sequences[&41])
+    .bind(sequences[&55])
+    .fetch_all(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 3);
+    let by_sequence: HashMap<i64, _> = rows.into_iter().map(|row| (row.0, row)).collect();
+    let theme = &by_sequence[&sequences[&40]];
+    assert_eq!(theme.2, "ThemeIntroduced");
+    assert_eq!(theme.3, "新しい話題");
+    assert_eq!(theme.4, None);
+    assert_eq!(theme.5, definitions.places[&place_a]);
+    assert_eq!(theme.6, definitions.world_id);
+
+    let new_resident = &definitions.residents[&resident];
+    let joined = &by_sequence[&sequences[&41]];
+    assert_eq!(joined.2, "AgentJoined");
+    assert_eq!(joined.3, "仲間が加わった");
+    assert_eq!(joined.4.as_deref(), Some(new_resident.as_str()));
+    assert_eq!(joined.5, definitions.places[&place_a]);
+    assert_eq!(joined.6, definitions.world_id);
+
+    let left = &by_sequence[&sequences[&55]];
+    assert_eq!(left.2, "AgentLeft");
+    assert_eq!(left.3, "過去の話者が去った");
+    assert_eq!(left.4, None);
+    assert_eq!(left.5, definitions.places[&place_b]);
+    assert_eq!(left.6, definitions.world_id);
+
+    for row in by_sequence.values() {
+        let fingerprint: String =
+            sqlx::query_scalar("SELECT fingerprint FROM management_receipts WHERE id=?")
+                .bind(&row.1)
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap();
+        assert_eq!(fingerprint.len(), 64);
+        assert!(fingerprint
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')));
+    }
+    let correct_places: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM publication_places WHERE sequence IN (?,?,?)",
+    )
+    .bind(sequences[&40])
+    .bind(sequences[&41])
+    .bind(sequences[&55])
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(correct_places, 3);
+    let wrong_scopes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM management_receipt_scopes WHERE command_id IN (?,?,?) AND world_id<>?",
+    )
+    .bind(&by_sequence[&sequences[&40]].1)
+    .bind(&by_sequence[&sequences[&41]].1)
+    .bind(&by_sequence[&sequences[&55]].1)
+    .bind(&definitions.world_id)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(wrong_scopes, 0);
+    assert_ne!(definitions.world_id, old_world);
+    assert_ne!(definitions.places[&place_a], old_place);
+}

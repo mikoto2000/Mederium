@@ -8,8 +8,9 @@
 
 use super::*;
 use super::observation_backup_capture::{
-    PlaceRecord, PlaceStateRecord, ResidentDefinitionRecord, ResidentStateRecord,
-    RetiredSpeakerRecord, TurnRecord, WorldRecord,
+    PlaceRecord, PlaceStateRecord, PublicEventRecord, PublicationRecord,
+    ResidentDefinitionRecord, ResidentStateRecord, RetiredSpeakerRecord, TurnRecord,
+    WorldRecord,
 };
 use crate::observation_backup::BackupManifest;
 use serde::Serialize;
@@ -795,6 +796,281 @@ pub(crate) async fn restore_definitions_in(
         residents: resident_map,
         retired_speakers: retired_map,
     })
+}
+
+fn mapped_acceptance_subject(
+    source: &Option<String>,
+    residents: &HashMap<String, String>,
+    retired_speakers: &HashMap<String, String>,
+) -> Result<Option<String>, Error> {
+    match source {
+        None => Ok(None),
+        Some(id) => {
+            if let Some(mapped) = residents.get(id) {
+                Ok(Some(mapped.clone()))
+            } else if retired_speakers.contains_key(id) {
+                Ok(None)
+            } else {
+                Err(Error::Conflict)
+            }
+        }
+    }
+}
+
+async fn fresh_acceptance_id(
+    tx: &mut Transaction<'_, Sqlite>,
+    new_id: &mut impl FnMut() -> Uuid,
+    allocated: &mut HashSet<String>,
+) -> Result<String, Error> {
+    for _ in 0..32 {
+        let id = new_id().to_string();
+        if !allocated.insert(id.clone()) {
+            continue;
+        }
+        let used: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM simulation_events WHERE id=?) OR EXISTS(SELECT 1 FROM management_receipts WHERE id=?) OR EXISTS(SELECT 1 FROM publication_pending WHERE command_id=?)",
+        )
+        .bind(&id)
+        .bind(&id)
+        .bind(&id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)?;
+        if !used {
+            return Ok(id);
+        }
+        allocated.remove(&id);
+    }
+    Err(Error::InvariantViolation)
+}
+
+/// 公開イベントを新しいローカル ID とターン位置へ対応付けて復元する。
+/// 可視性は Place のみを扱い、project で表示・記憶投影の形状を捕捉時と同じ規則で検証する。
+pub(crate) async fn restore_public_events_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    events: &[PublicEventRecord],
+    places: &HashMap<String, String>,
+    turn_ids: &HashMap<String, String>,
+    residents: &HashMap<String, String>,
+    retired_speakers: &HashMap<String, String>,
+    mut new_id: impl FnMut() -> Uuid,
+) -> Result<HashMap<String, String>, Error> {
+    let mut seen_ids: HashSet<&str> = HashSet::new();
+    let mut seen_sequences: HashSet<i64> = HashSet::new();
+    let mut utterance_turns: HashSet<&str> = HashSet::new();
+    let mut turn_cache: HashMap<String, (String, i64)> = HashMap::new();
+
+    for event in events {
+        if event.event_id.is_empty()
+            || !seen_ids.insert(event.event_id.as_str())
+            || event.sequence <= 0
+            || !seen_sequences.insert(event.sequence)
+            || event.position <= 0
+            || !matches!(
+                event.kind.as_str(),
+                "ThemeIntroduced"
+                    | "AgentJoined"
+                    | "AgentLeft"
+                    | "UtterancePublished"
+                    | "SilenceRecorded"
+                    | "ActivityChanged"
+            )
+        {
+            return Err(Error::Conflict);
+        }
+        let new_place = places.get(&event.place_id).ok_or(Error::Conflict)?;
+        let new_turn = turn_ids.get(&event.turn_id).ok_or(Error::Conflict)?;
+        if !turn_cache.contains_key(new_turn) {
+            let row: Option<(String, i64)> = sqlx::query_as(
+                "SELECT o.place_id,p.position FROM observation_turn_origins o JOIN observation_turn_positions p ON p.turn_id=o.turn_id WHERE o.turn_id=?",
+            )
+            .bind(new_turn)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(storage)?;
+            let row = row.ok_or(Error::Conflict)?;
+            turn_cache.insert(new_turn.clone(), row);
+        }
+        let (turn_place, turn_position) = turn_cache.get(new_turn).ok_or(Error::Conflict)?;
+        if turn_place != new_place || *turn_position != event.position {
+            return Err(Error::Conflict);
+        }
+        if event.kind == "UtterancePublished"
+            && !utterance_turns.insert(event.turn_id.as_str())
+        {
+            return Err(Error::Conflict);
+        }
+        let payload_text =
+            serde_json::to_string(&event.payload).map_err(|_| Error::InvalidInput)?;
+        if crate::memory::snapshot::project("Place", &event.kind, &payload_text).is_err() {
+            return Err(Error::Conflict);
+        }
+        mapped_acceptance_subject(&event.subject_agent_id, residents, retired_speakers)?;
+    }
+
+    let mut ordered: Vec<&PublicEventRecord> = events.iter().collect();
+    ordered.sort_by(|left, right| {
+        left.place_id
+            .cmp(&right.place_id)
+            .then(left.position.cmp(&right.position))
+            .then(left.sequence.cmp(&right.sequence))
+    });
+
+    let mut allocated: HashSet<String> = places
+        .iter()
+        .chain(turn_ids.iter())
+        .chain(residents.iter())
+        .chain(retired_speakers.iter())
+        .flat_map(|(key, value)| [key.clone(), value.clone()])
+        .collect();
+    allocated.extend(events.iter().map(|event| event.event_id.clone()));
+
+    let mut event_ids = HashMap::new();
+    for event in ordered {
+        let new_event_id = fresh_acceptance_id(tx, &mut new_id, &mut allocated).await?;
+        let new_turn = turn_ids.get(&event.turn_id).ok_or(Error::Conflict)?;
+        let subject =
+            mapped_acceptance_subject(&event.subject_agent_id, residents, retired_speakers)?;
+        let payload_text =
+            serde_json::to_string(&event.payload).map_err(|_| Error::InvalidInput)?;
+        sqlx::query(
+            "INSERT INTO simulation_events(id,turn_id,subject_agent_id,visibility,kind,payload) VALUES(?,?,?, 'Place', ?,?)",
+        )
+        .bind(&new_event_id)
+        .bind(new_turn)
+        .bind(subject.as_deref())
+        .bind(&event.kind)
+        .bind(&payload_text)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+        event_ids.insert(event.event_id.clone(), new_event_id);
+    }
+    Ok(event_ids)
+}
+
+/// 適用済みの公開待ちを、新しいローカル受付と捕捉済みの場へ復元する。
+/// 既存トリガーが選択中世界へ付ける scope / 配置を、復元先 world と場へ明示的に付け替える。
+pub(crate) async fn restore_publications_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    publications: &[PublicationRecord],
+    places: &HashMap<String, String>,
+    residents: &HashMap<String, String>,
+    retired_speakers: &HashMap<String, String>,
+    world_id: &str,
+    operation: Uuid,
+    mut new_id: impl FnMut() -> Uuid,
+) -> Result<HashMap<i64, i64>, Error> {
+    let mut seen_sequences: HashSet<i64> = HashSet::new();
+    for publication in publications {
+        if publication.sequence <= 0
+            || !seen_sequences.insert(publication.sequence)
+            || !matches!(
+                publication.kind.as_str(),
+                "ThemeIntroduced" | "AgentJoined" | "AgentLeft"
+            )
+            || !places.contains_key(&publication.place_id)
+        {
+            return Err(Error::Conflict);
+        }
+        mapped_acceptance_subject(&publication.subject_agent_id, residents, retired_speakers)?;
+    }
+    let world_exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM worlds WHERE id=?)")
+        .bind(world_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)?;
+    if !world_exists {
+        return Err(Error::Conflict);
+    }
+
+    let mut ordered: Vec<&PublicationRecord> = publications.iter().collect();
+    ordered.sort_by(|left, right| {
+        left.place_id
+            .cmp(&right.place_id)
+            .then(left.sequence.cmp(&right.sequence))
+    });
+
+    let mut allocated: HashSet<String> = places
+        .iter()
+        .chain(residents.iter())
+        .chain(retired_speakers.iter())
+        .flat_map(|(key, value)| [key.clone(), value.clone()])
+        .collect();
+    allocated.insert(world_id.to_owned());
+    allocated.insert(operation.to_string());
+
+    let operation_id = operation.to_string();
+    let mut sequences = HashMap::new();
+    for publication in ordered {
+        let new_command_id = fresh_acceptance_id(tx, &mut new_id, &mut allocated).await?;
+        let new_place = places
+            .get(&publication.place_id)
+            .ok_or(Error::Conflict)?;
+        let subject =
+            mapped_acceptance_subject(&publication.subject_agent_id, residents, retired_speakers)?;
+        let fingerprint_material = serde_json::json!({
+            "observationBackup": true,
+            "operation": &operation_id,
+            "worldId": world_id,
+            "kind": &publication.kind,
+            "text": &publication.text,
+            "placeId": new_place,
+            "subjectAgentId": subject.as_deref(),
+        });
+        let fingerprint_bytes =
+            serde_json::to_vec(&fingerprint_material).map_err(|_| Error::InvalidInput)?;
+        let fingerprint = format!("{:x}", Sha256::digest(&fingerprint_bytes));
+
+        sqlx::query("INSERT INTO management_receipts(id,fingerprint) VALUES(?,?)")
+            .bind(&new_command_id)
+            .bind(&fingerprint)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
+        sqlx::query("DELETE FROM management_receipt_scopes WHERE command_id=?")
+            .bind(&new_command_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
+        sqlx::query("INSERT INTO management_receipt_scopes(command_id,world_id) VALUES(?,?)")
+            .bind(&new_command_id)
+            .bind(world_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
+
+        sqlx::query(
+            "INSERT INTO publication_pending(command_id,kind,text,subject_agent_id) VALUES(?,?,?,?)",
+        )
+        .bind(&new_command_id)
+        .bind(&publication.kind)
+        .bind(&publication.text)
+        .bind(subject.as_deref())
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+
+        let new_sequence: i64 =
+            sqlx::query_scalar("SELECT sequence FROM publication_pending WHERE command_id=?")
+                .bind(&new_command_id)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(storage)?;
+        sqlx::query("DELETE FROM publication_places WHERE sequence=?")
+            .bind(new_sequence)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
+        sqlx::query("INSERT INTO publication_places(sequence,place_id) VALUES(?,?)")
+            .bind(new_sequence)
+            .bind(new_place)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
+        sequences.insert(publication.sequence, new_sequence);
+    }
+    Ok(sequences)
 }
 
 #[cfg(test)]

@@ -397,3 +397,50 @@
 
 - 公開イベント・公開待ち・記憶・参考会計の復元
 - 上記すべてを単一トランザクションにまとめる `accept_observation_backup` 本体と receipt 保存
+
+
+## 受入スライス: 公開イベント・公開待ちの復元（2026-12-27 13:20 JST）
+
+復元したターンに属する公開イベントと、捕捉した適用済み公開待ちを復元するスライスを追加した。
+
+### 実装
+
+- `crates/mederium-desktop/src/generation2/observation_backup_accept.rs`
+  - `mapped_acceptance_subject(...)` を追加。イベントや公開待ちの subject が現役住人なら新ローカル agent ID へ対応し、退役話者なら履歴専用参照として `None` にする。どちらにも存在しない ID は `Error::Conflict` とする。
+  - `fresh_acceptance_id(...)` を追加。イベント ID・管理 receipt ID・公開待ち command ID について、処理内で重複せず、既存の `simulation_events`・`management_receipts`・`publication_pending` とも衝突しない新しいローカル ID を割り当てる。
+  - `restore_public_events_in(...)` を追加。
+    - イベント ID の非空・一意、`sequence` の正・一意、`position` の正、許可された kind、復元先の場とターン、ターンが同じ場に属し `position` が `observation_turn_positions` と一致することを書込み前に検証する。
+    - `UtterancePublished` はターンごとに1件であることを検証する。
+    - payload を文字列化し、既存の `memory::snapshot::project("Place", kind, payload)` で投影できることを検証する。
+    - 捕捉順（場・位置・元 sequence）に並べ、新しいイベント ID と新しいターン ID へ対応付けて `simulation_events` に `visibility='Place'` で保存する。
+    - 旧→新イベント ID 対応表を返す。
+  - `restore_publications_in(...)` を追加。
+    - `sequence` の正・一意、kind が `ThemeIntroduced` / `AgentJoined` / `AgentLeft` のいずれかであること、場と subject の対応、受入先 world の存在を検証する。
+    - 捕捉順（場・元 sequence）に並べて新しいローカル command ID を割り当て、operation・world・kind・本文・復元先 place・subject を含む正準 JSON の SHA-256 を fingerprint として `management_receipts` に保存する。
+    - 受入先 world と無関係な選択中世界のトリガーが付けた `management_receipt_scopes` を削除し、新しい world の scope に明示的に付け替える。
+    - `publication_pending` を挿入したあと、トリガーが選択中世界基準で作った `publication_places` を削除し、捕捉先の場に対応する新ローカル place ID で1件だけ付け直す。
+    - 旧→新 sequence 対応表を返す。実行・送信・再起動の記録は作らない。
+
+### テスト
+
+- `restore_public_events_maps_turns_subjects_and_preserves_place_order`
+  - 入力順がばらけていても場・位置・元 sequence の順で復元されること
+  - 新しいイベント ID・ターン ID へ対応付き、`visibility='Place'` になること
+  - 現役住人の subject は新ローカル agent ID、退役話者の subject は `None` になること
+  - projection を通過した payload が保持されること
+- `restore_pending_publications_keeps_captured_place_and_world_owned_receipts`
+  - 適用済み公開待ちが、捕捉先の場（選択中世界ではなく元の公開先）へ復元されること
+  - subject が現役住人は新ローカル ID、退役話者は `None` になり、旧 subject へ紐づかないこと
+  - 管理 receipt の fingerprint が 64 桁小文字 hex であること
+  - `management_receipt_scopes` が新しい world にだけ結び付き、選択中世界の scope が残らないこと
+  - `publication_places` が 1 sequence につき1件だけになること
+
+### 検証
+
+- `cargo test -p mederium-desktop --lib observation_backup`: **28 passed / 0 failed**（コンテナ 9、捕捉 5、受入 14）。
+
+### 残課題
+
+- 本人記憶（H1 本文・候補範囲・出典・カーソル・評価）の復元
+- 参考会計の復元
+- 全スライスを単一トランザクションにまとめる `accept_observation_backup` 本体と receipt 保存
