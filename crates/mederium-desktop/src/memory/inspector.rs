@@ -192,7 +192,7 @@ impl MemoryInspector {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(storage)?;
-        let rows=sqlx::query("SELECT e.sequence,e.observation_number,e.visibility,e.kind,e.payload FROM resident_memory_events e WHERE e.agent_id=? AND e.position>? AND e.sequence>? AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied'))) ORDER BY e.sequence LIMIT 101")
+        let rows=sqlx::query("SELECT e.sequence,e.observation_number,e.visibility,e.kind,e.payload FROM resident_memory_events e WHERE e.agent_id=? AND e.position>? AND e.sequence>? AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','SceneIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied'))) ORDER BY e.sequence LIMIT 101")
             .bind(agent).bind(head.compacted_through).bind(experience_after).bind(agent).fetch_all(&mut *tx).await.map_err(storage)?;
         let more_experiences = rows.len() > 100;
         let experiences = rows

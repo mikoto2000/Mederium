@@ -448,7 +448,130 @@ async fn selected_snapshot_keeps_legacy_events_and_excludes_other_world_resident
 }
 
 #[tokio::test]
-async fn selecting_another_scene_preserves_checkpoint_theme_and_world_after_restart() {
+async fn scene_receipt_requires_the_confirmed_place_and_survives_selecting_another_place() {
+    use crate::{
+        resident_transfer::DestinationGuard,
+        resource_driver::{ResourceControl, ResourceDriver, WorldWriteScope},
+        resource_management::ResourceChange,
+        runtime::{SystemClock, SystemRandom},
+    };
+    use std::sync::Arc;
+
+    let store = Arc::new(Generation2Store::memory().await.unwrap());
+    store
+        .register_samples(crate::catalog::sample_draft())
+        .await
+        .unwrap();
+    let catalog = store.catalog().await.unwrap();
+    let world = catalog.world.unwrap();
+    let place = catalog.place.unwrap();
+    let other = Uuid::new_v4().to_string();
+    store
+        .save_place(PlaceDto {
+            id: other.clone(),
+            revision: 0,
+            ..place.clone()
+        })
+        .await
+        .unwrap();
+    let driver = ResourceDriver::new(store.clone(), SystemClock::default(), SystemRandom)
+        .await
+        .unwrap();
+    driver.control(ResourceControl::Stop, false).await.unwrap();
+    let original = driver.operation_context();
+    let scope = |context| -> WorldWriteScope {
+        serde_json::from_value(serde_json::json!({
+            "worldId": world.id, "operationContext": context,
+        }))
+        .unwrap()
+    };
+    let scene = |place_id: &str| ResourceChange::Scene {
+        world_id: world.id.clone(),
+        place_id: place_id.into(),
+        text: "A lantern lit up.".into(),
+    };
+    driver
+        .accept_change_scoped(
+            "accepted-scene",
+            scene(&place.id),
+            0,
+            0,
+            Some(scope(original.clone())),
+        )
+        .await
+        .unwrap();
+    driver
+        .select_observation_scope(
+            &DestinationGuard {
+                world_id: world.id.clone(),
+                world_revision: world.revision,
+                place_id: other.clone(),
+                place_revision: 1,
+            },
+            &original,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        driver
+            .accept_change_scoped("stale-epoch", scene(&other), 0, 0, Some(scope(original)))
+            .await,
+        Err(Error::Conflict),
+    );
+    assert_eq!(
+        driver
+            .accept_change_scoped(
+                "other-place",
+                scene(&place.id),
+                0,
+                0,
+                Some(scope(driver.operation_context()))
+            )
+            .await,
+        Err(Error::Conflict),
+    );
+    assert_eq!(
+        driver
+            .accept_change_scoped(
+                "accepted-scene",
+                scene(&other),
+                0,
+                0,
+                Some(scope(driver.operation_context()))
+            )
+            .await,
+        Err(Error::Conflict),
+    );
+    let ownership: Vec<(String, String)> = sqlx::query_as(
+        "SELECT s.world_id,p.place_id FROM publication_pending q JOIN publication_places p USING(sequence)
+         JOIN management_receipt_scopes s ON s.command_id=q.command_id WHERE q.kind='SceneIntroduced'",
+    ).fetch_all(&store.resources().pool).await.unwrap();
+    assert_eq!(ownership, [(world.id.clone(), place.id)]);
+    let view = store.player_snapshot().await.unwrap();
+    assert_eq!(view.catalog.place.unwrap().id, other);
+    assert!(view.timeline.is_empty() && view.themes.is_empty());
+    driver
+        .delete_world_scoped(
+            &world.id,
+            world.revision,
+            &world.name,
+            &driver.operation_context(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM publication_pending WHERE kind='SceneIntroduced'"
+        )
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap(),
+        0
+    );
+}
+
+#[tokio::test]
+async fn selecting_another_place_preserves_checkpoint_and_publications_after_restart() {
     let root = std::env::temp_dir().join(format!("mederium-observation-scope-{}", Uuid::new_v4()));
     let store = Generation2Store::open(&root).await.unwrap();
     store
@@ -504,6 +627,19 @@ async fn selecting_another_scene_preserves_checkpoint_theme_and_world_after_rest
             &Uuid::new_v4().to_string(),
             crate::resource_management::ResourceChange::Theme {
                 text: "Aだけのテーマ".into(),
+            },
+            0,
+            0,
+        )
+        .await
+        .unwrap();
+    store
+        .accept_resource_change(
+            "scene-a",
+            crate::resource_management::ResourceChange::Scene {
+                world_id: a.world_id.clone(),
+                place_id: a.place_id.clone(),
+                text: "Aの灯台が点灯した。".into(),
             },
             0,
             0,
@@ -599,6 +735,14 @@ async fn selecting_another_scene_preserves_checkpoint_theme_and_world_after_rest
     assert_eq!(a_view.catalog.place.unwrap().id, a.place_id);
     assert_eq!(a_view.themes[0].text, "Aだけのテーマ");
     assert_eq!(a_view.catalog.agents.len(), 3);
+    assert!(a_view.timeline.is_empty());
+    let pending_scenes: Vec<String> = sqlx::query_scalar(
+        "SELECT text FROM selected_publication_pending WHERE kind='SceneIntroduced'",
+    )
+    .fetch_all(&reopened.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(pending_scenes, ["Aの灯台が点灯した。".to_owned()]);
     reopened.close().await;
     std::fs::remove_dir_all(root).unwrap();
 }
