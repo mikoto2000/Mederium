@@ -35,6 +35,9 @@
           "permissions": [
             "allow-snapshot",
             "allow-observation-history",
+            "allow-observation-bookmarks",
+            "allow-observation-turn-records",
+            "allow-set-observation-bookmark",
             "allow-observation-companion",
             "allow-sample-definitions",
             "allow-load-samples",

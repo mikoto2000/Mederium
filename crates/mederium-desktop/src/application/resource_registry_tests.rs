@@ -245,6 +245,36 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         "beforeSequence": "9007199254740993"
     });
     let context_after_stop = driver.operation_context();
+    for (command, body) in [
+        (
+            "observation_bookmarks",
+            serde_json::json!({"worldId":"world","placeId":"place","beforeSequence":null}),
+        ),
+        (
+            "observation_turn_records",
+            serde_json::json!({"worldId":"world","placeId":"place","turnNumber":1}),
+        ),
+        (
+            "set_observation_bookmark",
+            serde_json::json!({"worldId":"world","placeId":"place","sequenceKey":"9007199254740993","saved":true}),
+        ),
+    ] {
+        assert_eq!(
+            invoke(command, body.clone(), local).unwrap_err(),
+            serde_json::json!("Conflict")
+        );
+        assert!(invoke(command, body.clone(), "https://remote.invalid").is_err());
+        let mut extra = body;
+        extra["text"] = serde_json::json!("RENDERER_PAYLOAD");
+        assert_eq!(
+            invoke(command, extra, local).unwrap_err(),
+            serde_json::json!("InvalidInput")
+        );
+    }
+    assert_eq!(
+        invoke("set_observation_bookmark", serde_json::json!({"worldId":"world","placeId":"place","sequenceKey":9007199254740993_u64,"saved":true}), local).unwrap_err(),
+        serde_json::json!("InvalidInput")
+    );
     assert_eq!(
         invoke("observation_history", history.clone(), local).unwrap_err(),
         serde_json::json!("Conflict"),

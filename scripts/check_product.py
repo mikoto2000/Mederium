@@ -28,6 +28,7 @@ expected = {
     "comparison-evaluation-status", "stop-comparison-evaluation",
     "evaluation-history", "preview-evaluation-resume", "confirm-evaluation-resume",
     "snapshot", "observation-history", "observation-companion", "sample-definitions", "load-samples", "apply-change",
+    "observation-bookmarks", "observation-turn-records", "set-observation-bookmark",
     "delete-profile", "delete-world", "correct-definition", "review-resident-registration", "register-resident",
     "export-resident-file", "preview-resident-file", "cancel-resident-file-preview", "accept-resident-file",
     "preview-world-set-export", "export-world-set", "preview-world-set-import",

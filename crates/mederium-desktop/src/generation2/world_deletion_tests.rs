@@ -314,7 +314,9 @@ async fn scoped_purge_preserves_another_worlds_resident_memory_events_budget_and
     use mederium_domain::resources::world::{Cycle, Policy};
     let store = Generation2Store::memory().await.unwrap();
     store.register_samples(sample_draft()).await.unwrap();
-    let world_a = store.catalog().await.unwrap().world.unwrap();
+    let selected = store.catalog().await.unwrap();
+    let world_a = selected.world.unwrap();
+    let place_a = selected.place.unwrap();
     let world_b = WorldDto {
         id: uuid::Uuid::new_v4().to_string(),
         name: "世界B".into(),
@@ -353,6 +355,30 @@ async fn scoped_purge_preserves_another_worlds_resident_memory_events_budget_and
         .execute(&mut *tx).await.unwrap();
     sqlx::query("INSERT INTO simulation_events(id,turn_id,subject_agent_id,visibility,kind,payload) VALUES('b-event','b-turn',?,'Place','UtterancePublished','{\"text\":\"場Bの発話\"}')")
         .bind(&agent_b.id).execute(&mut *tx).await.unwrap();
+    sqlx::query(
+        "INSERT INTO observation_bookmarks(event_sequence,place_id)
+         SELECT sequence,? FROM simulation_events WHERE id='b-event'",
+    )
+    .bind(&place_b.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome)
+         VALUES('a-turn',2,json_object('worldId',?,'placeId',?),'[]','silent')",
+    )
+    .bind(&world_a.id)
+    .bind(&place_a.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let sequence_a: i64 = sqlx::query_scalar(
+        "INSERT INTO simulation_events(id,turn_id,visibility,kind,payload)
+         VALUES('a-event','a-turn','Place','SilenceRecorded','{}') RETURNING sequence",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
     sqlx::query("INSERT INTO experienced_turns VALUES(?,'b-turn')")
         .bind(&agent_b.id)
         .execute(&mut *tx)
@@ -372,6 +398,10 @@ async fn scoped_purge_preserves_another_worlds_resident_memory_events_budget_and
     .await
     .unwrap();
     tx.commit().await.unwrap();
+    store
+        .set_observation_bookmark(&world_a.id, &place_a.id, &sequence_a.to_string(), true)
+        .await
+        .unwrap();
 
     store
         .resources()
@@ -422,12 +452,27 @@ async fn scoped_purge_preserves_another_worlds_resident_memory_events_budget_and
     );
     assert_eq!(read(agent_b.id.clone()).await, before);
     assert_eq!(store.catalog().await.unwrap().world.unwrap().id, world_a.id);
+    assert_eq!(
+        store
+            .observation_bookmarks(&world_a.id, &place_a.id, None)
+            .await
+            .unwrap()
+            .records
+            .len(),
+        1
+    );
 
     store
         .delete_world(&world_a.id, world_a.revision, || Ok(()))
         .await
         .unwrap();
     assert_eq!(read(agent_b.id).await, before);
+    let bookmark_places =
+        sqlx::query_scalar::<_, String>("SELECT place_id FROM observation_bookmarks")
+            .fetch_all(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(bookmark_places, [place_b.id]);
     let retired: String = sqlx::query_scalar("SELECT id FROM retired_worlds")
         .fetch_one(&store.resources().pool)
         .await

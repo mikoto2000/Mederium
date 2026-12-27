@@ -400,3 +400,154 @@ async fn observer_limits_latest_history_after_filtering_private_events() {
     store.close().await;
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[tokio::test]
+async fn observation_bookmarks_keep_exact_public_references_after_reopen() {
+    use mederium_desktop::{catalog::sample_draft, generation2::Generation2Store};
+    use mederium_domain::Error;
+    let dir = std::env::temp_dir().join(format!("mederium-bookmarks-{}", uuid::Uuid::new_v4()));
+    let store = Generation2Store::open(&dir).await.unwrap();
+    store.register_samples(sample_draft()).await.unwrap();
+    let selected = store.player_snapshot().await.unwrap().catalog;
+    let world = selected.world.unwrap();
+    let place = selected.place.unwrap();
+    let other = mederium_desktop::catalog::PlaceDto {
+        id: uuid::Uuid::new_v4().to_string(),
+        revision: 0,
+        ..place.clone()
+    };
+    store.save_place(other.clone()).await.unwrap();
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(dir.join("generation-2/mederium.db"))
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome)
+         VALUES('public',1,json_object('worldId',?1,'placeId',?2),'[]','spoken'),
+               ('foreign',2,json_object('worldId',?1,'placeId',?3),'[]','silent'),
+               ('pending',3,json_object('worldId',?1,'placeId',?2),'[]',NULL),
+               ('failed',4,json_object('worldId',?1,'placeId',?2),'[]','failed')",
+    )
+    .bind(&world.id)
+    .bind(&place.id)
+    .bind(&other.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    const BASE: i64 = 9_007_199_254_740_993;
+    sqlx::query(
+        "INSERT INTO simulation_events(sequence,id,turn_id,visibility,kind,payload)
+         VALUES
+         (?1,'speech','public','Place','UtterancePublished',json_object('text','公開本文','speaker','住人','private','EXTRA_MARKER')),
+         (?1+1,'activity','public','Place','ActivityChanged',json_object('currentActivity','庭を歩く','private','EXTRA_MARKER')),
+         (?1+2,'private','public','Self','ThemeIntroduced',json_object('text','PRIVATE_MARKER')),
+         (?1+3,'other','foreign','Place','SilenceRecorded','{}'),
+         (?1+4,'pending','pending','Place','ThemeIntroduced',json_object('text','PENDING_MARKER')),
+         (?1+5,'failed','failed','Place','SilenceRecorded','{}')",
+    )
+    .bind(BASE)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (VALUES(6) UNION ALL SELECT i+1 FROM n WHERE i<56)
+         INSERT INTO simulation_events(sequence,id,turn_id,visibility,kind,payload)
+         SELECT ?+i,'entry-'||i,'public','Place','ThemeIntroduced',json_object('text','隣の記録') FROM n",
+    )
+    .bind(BASE)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let detail = store
+        .observation_turn_records(&world.id, &place.id, 1)
+        .await
+        .unwrap();
+    assert_eq!(detail.len(), 53);
+    assert_eq!(detail[0].text, "公開本文");
+    assert_eq!(detail[0].sequence_key, BASE.to_string());
+    assert_eq!(detail[1].text, "庭を歩く");
+    assert!(detail.iter().all(|entry| !entry.saved));
+    let serialized = serde_json::to_string(&detail).unwrap();
+    assert!(!serialized.contains("_MARKER"));
+    for offset in 2..=5 {
+        assert!(matches!(
+            store
+                .set_observation_bookmark(&world.id, &place.id, &(BASE + offset).to_string(), true)
+                .await,
+            Err(Error::Conflict)
+        ));
+    }
+    assert!(matches!(
+        store
+            .observation_bookmarks(&world.id, &other.id, None)
+            .await,
+        Err(Error::Conflict)
+    ));
+    assert!(matches!(
+        store
+            .observation_bookmarks(&world.id, &place.id, Some("+1"))
+            .await,
+        Err(Error::InvalidInput)
+    ));
+    for entry in &detail {
+        store
+            .set_observation_bookmark(&world.id, &place.id, &entry.sequence_key, true)
+            .await
+            .unwrap();
+    }
+    store
+        .set_observation_bookmark(&world.id, &place.id, &BASE.to_string(), true)
+        .await
+        .unwrap();
+    store.close().await;
+
+    let reopened = Generation2Store::open(&dir).await.unwrap();
+    let latest = reopened
+        .observation_bookmarks(&world.id, &place.id, None)
+        .await
+        .unwrap();
+    assert_eq!(latest.records.len(), 50);
+    assert_eq!(latest.records[0].sequence_key, (BASE + 56).to_string());
+    let older = reopened
+        .observation_bookmarks(&world.id, &place.id, latest.next_before_sequence.as_deref())
+        .await
+        .unwrap();
+    assert!(older.next_before_sequence.is_none());
+    assert_eq!(older.records.len(), 3);
+    assert_eq!(older.records[1].text, "庭を歩く");
+    assert_eq!(older.records[2].text, "公開本文");
+    assert!(older.records.iter().all(|entry| entry.saved));
+    for _ in 0..2 {
+        reopened
+            .set_observation_bookmark(&world.id, &place.id, &BASE.to_string(), false)
+            .await
+            .unwrap();
+    }
+    sqlx::query("DELETE FROM simulation_events WHERE id='activity'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        reopened
+            .observation_bookmarks(&world.id, &place.id, latest.next_before_sequence.as_deref())
+            .await
+            .unwrap()
+            .records
+            .len(),
+        1
+    );
+    let bookmarks: i64 = sqlx::query_scalar("SELECT count(*) FROM observation_bookmarks")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(bookmarks, 51);
+    pool.close().await;
+    reopened.close().await;
+    std::fs::remove_dir_all(dir).unwrap();
+}
