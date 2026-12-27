@@ -21,6 +21,10 @@ import type {
   ComparisonEvaluationRun,
   Snapshot,
   ObservationPage,
+  ObservationBookmarkPage,
+  ObservationEventTarget,
+  ObservationScope,
+  ObservationTurnRecord,
   ObservationDestination,
   LocalTransferKind,
   LocalTransferSource,
@@ -301,6 +305,40 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       placeId,
       beforeSequence,
     });
+  }
+  observationBookmarks(
+    { worldId, placeId }: ObservationScope,
+    beforeSequence: string | null,
+  ) {
+    return this.call<ObservationBookmarkPage>("observation_bookmarks", {
+      worldId,
+      placeId,
+      beforeSequence,
+    });
+  }
+  observationTurnRecords(
+    { worldId, placeId }: ObservationScope,
+    turnNumber: number,
+  ) {
+    return this.call<ObservationTurnRecord[]>("observation_turn_records", {
+      worldId,
+      placeId,
+      turnNumber,
+    });
+  }
+  setObservationBookmark(
+    { worldId, placeId, sequenceKey }: ObservationEventTarget,
+    saved: boolean,
+  ) {
+    return this.call<void>("set_observation_bookmark", {
+      worldId,
+      placeId,
+      sequenceKey,
+      saved,
+    });
+  }
+  async copyObservationText(text: string) {
+    await navigator.clipboard.writeText(text);
   }
   private context() {
     if (

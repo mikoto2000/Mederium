@@ -365,6 +365,47 @@ test("observation paging uses exact string cursors and cannot restore a pre-Stop
   );
 });
 
+test("bookmarks use scoped public records and write only the selected body to the clipboard", async () => {
+  const calls = [];
+  const adapter = new TauriResourceAdapter(async (...args) => calls.push(args));
+  const scope = { worldId: "world", placeId: "place" };
+  const target = { ...scope, sequenceKey: "9007199254740993" };
+  const body = "公開本文\n次の行";
+  const clipboardWrites = [];
+  const previous = Object.getOwnPropertyDescriptor(
+    globalThis.navigator,
+    "clipboard",
+  );
+  Object.defineProperty(globalThis.navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: async (text) => clipboardWrites.push(text) },
+  });
+  try {
+    await adapter.observationBookmarks(scope, null);
+    await adapter.observationBookmarks(scope, target.sequenceKey);
+    await adapter.observationTurnRecords(scope, 7);
+    await adapter.setObservationBookmark(target, true);
+    await adapter.setObservationBookmark(target, false);
+    assert.deepEqual(clipboardWrites, []);
+    await adapter.copyObservationText(body);
+    assert.deepEqual(clipboardWrites, [body]);
+    assert.deepEqual(calls, [
+      ["observation_bookmarks", { ...scope, beforeSequence: null }],
+      [
+        "observation_bookmarks",
+        { ...scope, beforeSequence: target.sequenceKey },
+      ],
+      ["observation_turn_records", { ...scope, turnNumber: 7 }],
+      ["set_observation_bookmark", { ...target, saved: true }],
+      ["set_observation_bookmark", { ...target, saved: false }],
+    ]);
+  } finally {
+    if (previous)
+      Object.defineProperty(globalThis.navigator, "clipboard", previous);
+    else delete globalThis.navigator.clipboard;
+  }
+});
+
 test("switching scope sends the confirmed place and prevents an older response from rearming the former world", async () => {
   const a = { sessionId: "native", epoch: "5" };
   const b = { sessionId: "native", epoch: "6" };

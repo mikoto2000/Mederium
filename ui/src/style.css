@@ -791,6 +791,27 @@ nav {
 .action-dialog input[type="password"] {
   width: 100%;
 }
+.observation-bookmark-records {
+  list-style: none;
+  padding: 0;
+}
+.observation-bookmark-records li {
+  border-top: 1px solid #ddcfb8;
+  padding: 12px 0;
+}
+.observation-bookmark-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.observation-bookmark-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.observation-bookmark-dialog textarea {
+  display: block;
+  width: 100%;
+}
 .config-group {
   margin: 16px 0;
   padding: 16px;

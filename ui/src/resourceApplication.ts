@@ -746,6 +746,20 @@ export type PublishedEvent = {
 };
 
 export type ObservationPage = { events: PublishedEvent[]; hasOlder: boolean };
+export type ObservationScope = { worldId: string; placeId: string };
+export type ObservationEventTarget = ObservationScope & { sequenceKey: string };
+export type ObservationTurnRecord = {
+  sequenceKey: string;
+  turnNumber: number;
+  kind: string;
+  text: string;
+  speaker: string | null;
+  saved: boolean;
+};
+export type ObservationBookmarkPage = {
+  records: ObservationTurnRecord[];
+  nextBeforeSequence: string | null;
+};
 export type ResidentFileKind = "definition" | "copy";
 export type ResidentFileTarget = {
   worldId: string;
@@ -880,6 +894,19 @@ export interface ResourceApplicationService {
     placeId: string,
     beforeSequence: string,
   ): Promise<ObservationPage>;
+  observationBookmarks(
+    scope: ObservationScope,
+    beforeSequence: string | null,
+  ): Promise<ObservationBookmarkPage>;
+  observationTurnRecords(
+    scope: ObservationScope,
+    turnNumber: number,
+  ): Promise<ObservationTurnRecord[]>;
+  setObservationBookmark(
+    target: ObservationEventTarget,
+    saved: boolean,
+  ): Promise<void>;
+  copyObservationText(text: string): Promise<void>;
   sampleDefinitions(): Promise<SampleDraft>;
   loadSamples(value: SampleDraft): Promise<void>;
   transferLocalResident(

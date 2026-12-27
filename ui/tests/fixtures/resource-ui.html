@@ -254,6 +254,8 @@
         snapshot.timelineHasOlder =
           observationHistory.length > observationLimits;
       }
+      const observationBookmarkKeys = new Set();
+      let bookmarkPageGate;
       if (scene === "observation-paging") {
         appendObservation(Number(logParams.get("history") ?? 2042));
         window.observationFixture = {
@@ -264,6 +266,14 @@
           release: () => releaseObservationPage?.(),
           refresh: () => document.dispatchEvent(new Event("visibilitychange")),
           snapshotReads: () => observationSnapshotReads,
+          holdBookmarks: () => {
+            let release;
+            const pending = new Promise((resolve) => (release = resolve));
+            bookmarkPageGate = { pending, release };
+          },
+          releaseBookmarks: () => bookmarkPageGate?.release(),
+          bookmarkCalls: () =>
+            calls.filter(({ command }) => command.includes("bookmark")),
           setOpenRequest: (request) =>
             (snapshot.observationOpenRequest = request),
           replacePlace() {
@@ -1167,6 +1177,65 @@
             });
           }
           return page;
+        }
+        if (
+          scene === "observation-paging" &&
+          [
+            "observation_bookmarks",
+            "observation_turn_records",
+            "set_observation_bookmark",
+          ].includes(command)
+        ) {
+          if (
+            args.worldId !== catalog.world.id ||
+            args.placeId !== catalog.place.id
+          )
+            throw "Conflict";
+          const keyFor = (key) =>
+            JSON.stringify([args.worldId, args.placeId, key]);
+          const view = ({ sequenceKey, turnNumber, kind, text, speaker }) => ({
+            sequenceKey,
+            turnNumber,
+            kind,
+            text,
+            speaker,
+            saved: observationBookmarkKeys.has(keyFor(sequenceKey)),
+          });
+          if (command === "observation_turn_records")
+            return observationHistory
+              .filter(({ turnNumber }) => args.turnNumber === turnNumber)
+              .map(view);
+          if (command === "set_observation_bookmark") {
+            if (
+              !observationHistory.some(
+                (e) => e.sequenceKey === args.sequenceKey,
+              )
+            )
+              throw "Conflict";
+            const key = keyFor(args.sequenceKey);
+            if (args.saved) observationBookmarkKeys.add(key);
+            else observationBookmarkKeys.delete(key);
+            return;
+          }
+          const saved = observationHistory
+            .slice(
+              0,
+              args.beforeSequence
+                ? indexForSequence(args.beforeSequence)
+                : undefined,
+            )
+            .map(view)
+            .filter((record) => record.saved)
+            .reverse();
+          if (bookmarkPageGate) {
+            await bookmarkPageGate.pending;
+            bookmarkPageGate = undefined;
+          }
+          return {
+            records: saved.slice(0, 50),
+            nextBeforeSequence:
+              saved.length > 50 ? saved[49].sequenceKey : null,
+          };
         }
         if (scene === "onboarding-discovery") {
           if (command === "review_connection_route") {
