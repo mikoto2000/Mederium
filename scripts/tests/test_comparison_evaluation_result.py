@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 import hashlib
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -10,9 +11,10 @@ import unittest
 from uuid import uuid4
 
 from scripts.evaluation import retry_contract
-from scripts.experiment_harness.core import canonical, digest
+from scripts.experiment_harness.core import canonical, digest, read_json
 
 
+SIZES = json.loads(Path(__file__).with_name("evaluation_size_cases.json").read_text(encoding="utf-8"))
 KINDS = ["UtterancePublished", "ActivityChanged", "AgentJoined", "AgentLeft", "SilenceRecorded"]
 
 
@@ -20,7 +22,7 @@ def write_json(path, data):
     path.write_bytes(canonical(data) + b"\n")
 
 
-def fixture(root, fault, *, v4=False):
+def fixture(root, fault, *, v4=False, soul=None, plan_bytes=None):
     comparison_id = str(uuid4())
     collection = root / comparison_id
     collection.mkdir()
@@ -38,6 +40,8 @@ def fixture(root, fault, *, v4=False):
         "conditions": [{"world": dict(world), "place": {"name": c, "markdown": c}} for c in ("A", "B")],
         "residents": [{"residentKey": key, "soul": {"name": key, "markdown": key}} for key in resident_keys],
     }
+    if soul is not None:
+        definition["residents"][0]["soul"]["markdown"] = soul
     if fault == "undeclared":
         definition["conditions"][1]["world"]["markdown"] = "Undeclared world"
     per_trial = {
@@ -84,6 +88,16 @@ def fixture(root, fault, *, v4=False):
                          requests=requests, tokens=requests * 4096, deadlineSeconds=seconds)
         plan["retryPolicy"] = policy
         plan["total"].update({key: 2 * per_trial[key] for key in ("requests", "tokens", "deadlineSeconds")})
+    if plan_bytes is not None:
+        for condition in definition["conditions"]:
+            condition["world"]["markdown"] = "w" * 1048576
+            condition["place"]["markdown"] = "p" * 1048576
+        for resident in definition["residents"]:
+            resident["soul"]["markdown"] = "x" * 1048576
+        escaped = plan_bytes - len(canonical(plan))
+        definition["residents"][0]["soul"]["markdown"] = '"' * escaped + "x" * (1048576 - escaped)
+        plan["definitionId"] = digest(definition)
+        assert len(canonical(plan)) == plan_bytes
     start = 1_800_000_000_000
     started = []
     completed = []
@@ -184,6 +198,75 @@ class ComparisonReaderTests(unittest.TestCase):
                     capture_output=True, check=False,
                 )
                 self.assertEqual(result.returncode, expected, result.stdout[:300])
+
+    def test_long_soul_reaches_the_v4_cli_unchanged(self):
+        for length in (37142, 180002, *SIZES["definition"]):
+            with self.subTest(length=length), tempfile.TemporaryDirectory() as scratch:
+                suffix = "😀e\u0301\r\n\r \\"
+                remaining = length - len(suffix.encode("utf-8"))
+                soul = "あ" * (remaining // 3) + "x" * (remaining % 3) + suffix
+                path = fixture(Path(scratch), None, v4=True, soul=soul)
+                result = subprocess.run(
+                    [sys.executable, "-B", "-m", "scripts.evaluation.comparison_result", str(path)],
+                    capture_output=True, check=False, timeout=30,
+                )
+                self.assertEqual(result.returncode, 3 if length > 1048576 else 0, result.stdout[:100])
+                if result.returncode == 0:
+                    actual = read_json(result.stdout)["manifest"]["plan"]["definition"]["residents"][0]["soul"]["markdown"]
+                    self.assertEqual(actual.encode("utf-8"), soul.encode("utf-8"))
+
+    def test_plan_and_parent_document_byte_boundaries(self):
+        from scripts.evaluation.comparison_result import read_comparison_result
+        from scripts.experiment_harness.core import HarnessError
+
+        for size in SIZES["plan"]:
+            with self.subTest(plan_bytes=size), tempfile.TemporaryDirectory() as scratch:
+                path = fixture(Path(scratch), None, v4=True, plan_bytes=size)
+                if size > SIZES["plan"][1]:
+                    with self.assertRaises(HarnessError):
+                        read_comparison_result(path)
+                else:
+                    report, status = read_comparison_result(path)
+                    self.assertEqual(status, 0)
+                    self.assertEqual(len(canonical(report["manifest"]["plan"])), size)
+        with tempfile.TemporaryDirectory() as scratch:
+            path = fixture(Path(scratch), None, v4=True, plan_bytes=SIZES["plan"][1])
+            result = path / "comparison-result.json"
+            initial = result.read_bytes()
+            for size in SIZES["parent"]:
+                with self.subTest(document_bytes=size):
+                    result.write_bytes(initial + b" " * (size - len(initial)))
+                    if size > SIZES["parent"][1]:
+                        with self.assertRaises(HarnessError):
+                            read_comparison_result(path)
+                    else:
+                        _, status = read_comparison_result(path)
+                        self.assertEqual(status, 0)
+
+    def test_long_v4_parent_is_read_by_the_experience_entry_point(self):
+        from scripts.tests.test_experience_evaluation import run_cli
+
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            output = root / "output"
+            output.mkdir()
+            source = root / "source"
+            source.mkdir()
+            path = fixture(source, None, v4=True, soul="あ" * 60000)
+            initial = (path / "comparison-started.json").read_bytes()
+            header = read_json(initial)
+            self.assertGreater(len(initial), 128 * 1024)
+            write_json(root / "request.json", {
+                "formatVersion": 1, "comparisonId": path.name,
+                "planSha256": header["planSha256"], "material": "synthetic",
+                "approvalRef": "issue-268-synthetic", "publicScope": sorted(KINDS),
+                "trials": [{"trialId": row["trialId"], "first": 1, "last": 2}
+                           for row in header["trials"]],
+                "rules": [{"id": "silence", "version": 1}],
+            })
+            result = run_cli(path, root, output / "report")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((path / "comparison-started.json").read_bytes(), initial)
 
     def test_v4_parent_cannot_complete_with_an_unrecovered_failure(self):
         for terminal in ("rejected", "format", "capacityExceeded", "retryableUnsent", "cancelled"):

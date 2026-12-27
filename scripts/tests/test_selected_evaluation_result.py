@@ -128,6 +128,65 @@ class SelectedResultTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 3, result.stderr)
                     self.assertEqual(json.loads(result.stdout), {"error": "SelectedEvaluationResultInvalid"})
 
+    def test_v4_single_result_physical_limit_and_evidence_limit(self):
+        from scripts.evaluation.selected_result import read_selected_result
+        from scripts.experiment_harness.core import digest
+        from scripts.tests.test_comparison_evaluation_result import SIZES
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / str(uuid.uuid4())
+            root.mkdir()
+            limits = retry_contract.policy(1)
+            seconds = retry_contract.deadline_seconds(limits, 1, 1, 180)
+            definitions = {
+                kind: {"id": str(uuid.uuid4()), "revision": 1, "name": kind, "markdown": "界" * 48000}
+                for kind in ("world", "place", "resident")
+            }
+            plan = {
+                "definitions": definitions,
+                "model": {"id": str(uuid.uuid4()), "revision": 1, "name": "fixture",
+                          "connectionId": str(uuid.uuid4()), "connectionRevision": 1,
+                          "contractRevision": 1, "destination": "http://127.0.0.1:9000/v1",
+                          "contextLimit": 4096, "maxOutput": 512, "adapter": "OpenAIResponses",
+                          "generationTimeoutSeconds": 180},
+                "retryPolicy": limits, "maxTurns": 1, "requestLimit": limits["requestLimit"],
+                "tokenLimit": limits["requestLimit"] * 4096, "turnIntervalSeconds": 1,
+                "deadlineSeconds": seconds, "costCeiling": {"currency": None, "amountMicros": 0},
+            }
+            start = 1_800_000_000_000
+            header = {"kind": "selectedFreshEvaluation", "formatVersion": 4,
+                      "trialId": root.name, "producer": {"name": "mederium-native", "version": "0.1.0"},
+                      "plan": plan, "planSha256": digest(plan),
+                      "window": {"startedAtUtcMs": start, "deadlineAtUtcMs": start + seconds * 1000}}
+            result = {
+                "turns": [], "normalBoundary": [],
+                "completion": {"state": "stopped", "normal": 0, "missing": 1},
+                "usage": {"requests": 0, "unknown": 0, "knownTokens": 0,
+                          "unconfirmedReportedUsage": 0, "settled": True},
+                "stopReason": "stopped",
+                "segment": {"number": 1, "generation": 1, "previousResultSha256": None},
+                "retryEvidence": {"admittedByPurpose": {
+                    purpose: {"requests": 0, "primary": 0} for purpose in retry_contract.PURPOSES
+                }, "chains": []},
+            }
+            (root / "selected-started.json").write_bytes(canonical(header) + b"\n")
+            path = root / "selected-result.json"
+            raw = canonical(header | {"result": result, "resultSha256": digest(result)})
+            for size in SIZES["singleResult"]:
+                with self.subTest(result_bytes=size):
+                    path.write_bytes(raw + b" " * (size - len(raw) - 1) + b"\n")
+                    if size > SIZES["singleResult"][1]:
+                        with self.assertRaises(HarnessError):
+                            read_selected_result(root)
+                    else:
+                        report, status = read_selected_result(root)
+                        self.assertEqual(status, 0)
+                        self.assertEqual(report["plan"]["definitions"], definitions)
+            result["stopReason"] = "x" * (2 * 1024 * 1024)
+            path.write_bytes(canonical(header | {"result": result, "resultSha256": digest(result)}) + b"\n")
+            with self.assertRaises(HarnessError):
+                read_selected_result(root)
+
     def test_v4_checks_usage_material_bounds_and_normal_ordinals(self):
         limits = retry_contract.policy(100, comparison=True)
         self.assertEqual(limits["primaryLimit"], 534)
