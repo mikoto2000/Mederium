@@ -247,8 +247,7 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
         context: OperationContext,
         select: impl Future<Output = Result<Option<PathBuf>, Error>>,
     ) -> Result<Option<Preview>, FileError> {
-        self.driver.check_world_set_context(&context)?;
-        *self.previews.lock().await = None;
+        self.clear_import_slot(&context).await?;
         let Some(path) = select.await? else {
             return Ok(None);
         };
@@ -267,6 +266,34 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
         })
         .await
         .map_err(|_| Error::Storage)??;
+        Ok(Some(
+            self.preview_checked_import(scope, context, package).await?,
+        ))
+    }
+
+    pub(crate) async fn preview_sample(
+        &self,
+        scope: Option<Scope>,
+        context: OperationContext,
+        sample_id: &str,
+    ) -> Result<Preview, FileError> {
+        self.clear_import_slot(&context).await?;
+        let package = world_set::samples::package(sample_id)?;
+        self.preview_checked_import(scope, context, package).await
+    }
+
+    async fn clear_import_slot(&self, context: &OperationContext) -> Result<(), FileError> {
+        self.driver.check_world_set_context(context)?;
+        *self.previews.lock().await = None;
+        Ok(())
+    }
+
+    async fn preview_checked_import(
+        &self,
+        scope: Option<Scope>,
+        context: OperationContext,
+        package: CheckedPackage,
+    ) -> Result<Preview, FileError> {
         let (same_name, existing) = self
             .driver
             .inspect_world_set(&package, scope.as_ref(), &context)
@@ -285,7 +312,7 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
             },
         )
         .await?;
-        Ok(Some(preview))
+        Ok(preview)
     }
 
     pub(crate) async fn accept(
