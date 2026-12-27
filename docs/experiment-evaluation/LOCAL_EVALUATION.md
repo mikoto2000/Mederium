@@ -59,6 +59,30 @@ python -B -m scripts.evaluation.selected_result 'C:\path\to\local-evaluation\tri
 4. この接続と転送先で課金されないことを確認し、**この条件で比較評価を開始** を押します。2反復なら A1 → B1 → A2 → B2。試行ごとに新規 DB・rollback journal・公開出力を持ち、正常数の上限に達した試行は次のターンを開始せず停止します。
 5. **比較評価を停止** を押すと後続の試行は未開始に留まります。期限・電源イベント・Unknown・終端または精算・保存の確認不能でも同様です。既に許可した送信の状態は台帳に残ります。再起動すると保留中の比較と未開始の試行を参照できます。その比較の自動継続・同一 execution の自動再送はありません。通信・使用量の報告・精算・保存が未解決の比較がある間は別の比較も開始を拒否します。
 
+### 比較計画をファイルから読み込む
+
+2条件の比較評価で **計画ファイルを読み込む** を押し、登録済みモデルに合わせて用意した JSON を選びます。比較の下書きと開始確認に実効条件が表示されます。定義を編集する場合は **手入力として編集** を押し、改めて比較条件と非課金を確認します。**取込条件を再確認** では、読み込んだ本文を使って現在の登録設定との照合を行います。定義ファイルを修正した場合は JSON を読み込み直します。
+
+読込と確認はローカル処理です。接続許可、モデルの応答確認、非課金確認、実行開始はそれぞれ個別の操作です。計画の終了予定は運用の確認用で、実行は画面に併記した製品期限に従います。計画や定義本文に API キー、アクセストークン、認証ヘッダーなどの資格情報を書かないでください。定義本文は、実行を承認したときに既存の送信範囲に従って選択した接続先へ送られます。
+
+#### 比較計画 JSON v1
+
+計画は BOM なしの UTF-8 JSON で 64 KiB までです。必須項目と型を守ってください。キーの重複、未対応の項目や版は読込時に拒否されます。
+
+| キー | 値 |
+| --- | --- |
+| `kind`, `formatVersion` | `"selectedFreshComparisonImport"`, `1` |
+| `model` | 登録済みの `profileId`、`connectionId` と、期待する `modelId`、`destination`、`adapter`、`contextLimit`、`maxOutput`、`generationTimeoutSeconds`。API 形式は登録値の `OpenAIChatCompletions` または `OpenAIResponses`。送信先は公開の API ベース URL。 |
+| `conditions`, `differences` | 条件順に A、B の2件。各条件は `world` と `place` の定義参照を持ちます。実際に異なる定義のキー `"world"`、`"place"` の一方または両方を `differences` の配列に指定します。 |
+| `residents` | 共通の3人を `residentKey` と `soul` の定義参照で指定。一意の住人キーは小文字の ASCII 英数字とハイフンを使用し、最大32文字。 |
+| `repetitions`, `maxTurns`, `turnIntervalSeconds` | 条件ごとの反復 1〜2、各試行の正常ターン数 1〜100、間隔 1〜86,400秒を整数で指定。 |
+| `expectedLimits` | 比較全体の `totalRequests`、`totalTokens`、`deadlineSeconds` と `costCeiling`。すべて整数。費用上限には `0` を指定し、現在の設定でも確認できる必要があります。 |
+| `plannedEndAt` | タイムゾーン付き RFC 3339。例えば `"2026-12-28T21:00:00+09:00"`。 |
+
+定義参照は、例えば `{ "name": "静かな温室", "path": "places/greenhouse.md", "formatVersion": 1, "sha256": "…" }` の形です。`sha256` は UTF-8 Markdown ファイルの生バイトに対する小文字64桁の値を指定します。PowerShell なら `(Get-FileHash -LiteralPath 'places/greenhouse.md' -Algorithm SHA256).Hash.ToLowerInvariant()` で取得できます。パスは計画を置くフォルダーからの `/` 区切りの相対パスで、同じ定義を A/B で参照できます。ファイルは Windows の固定ローカルドライブ上に置きます。本文は改行、BOM、末尾空白を含む原文で照合します。
+
+既存の比較開始記録があれば、`plan.model.id` と `plan.model.connectionId` から登録 ID を確認できます。`plan.model.name` が `modelId`、`plan.total` の要求・トークン・期限が全体の期待上限に対応します。現在の設定と期待値が異なる場合、開始確認にその項目が表示されます。
+
 ### 単一・比較評価で使える定義サイズ
 
 単一・比較とも、WORLD・PLACE・SOUL は各 1 MiB（1,048,576 UTF-8 バイト）までです。原文を含む計画の上限はコンパクト JSON で 8 MiB（8,388,608 バイト）です。比較では A/B の世界と場を別々に数え、共有する3人の SOUL を加えます。改行・引用符・バックスラッシュなどは JSON 内でサイズが増えるため、各本文が上限内でも計画が上限を超える場合があります。
