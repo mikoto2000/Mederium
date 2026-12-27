@@ -55,6 +55,31 @@ test("resource setup starts with local samples and has no legacy migration actio
   );
   assert.deepEqual(calls, []);
 });
+test("the garden advertises both bundled worlds without reading or importing one", () => {
+  const calls = [];
+  const html = renderToStaticMarkup(
+    React.createElement(ResourceManagement, {
+      page: "garden",
+      snapshot: {
+        ...empty(),
+        localEvaluationAvailable: false,
+        lifecycle: "Stopped",
+        runIntent: false,
+      },
+      service: { worldSets: { previewImport: (...args) => calls.push(args) } },
+      busy: false,
+      command: () => {},
+    }),
+  );
+  assert.match(html, /サンプルワールドを選ぶ/);
+  assert.match(html, /雨窓の休憩室/);
+  assert.match(html, /窓辺の談話室.*初期表示場.*スズ、ナギ.*共同台所.*ツムギ/);
+  assert.match(html, /灯籠坂の見回り/);
+  assert.match(html, /灯籠小屋.*初期表示場.*コハク、アリ.*霧の石段.*トワ/);
+  assert.match(html, /ワールドセットを取り込む/);
+  assert.match(html, /サンプルを確認/);
+  assert.deepEqual(calls, []);
+});
 test("resource management presents native balances and current pending state without raw energy", () => {
   const snapshot = empty();
   const world = {

@@ -464,12 +464,17 @@ test("world-set IPC carries only the selected scope and a Native confirmation to
   });
   await adapter.snapshot();
   await adapter.worldSets.previewImport(scope);
+  await adapter.worldSets.previewImport(null, "rain-window");
   await adapter.worldSets.cancel("preview-a");
   await adapter.worldSets.previewExport(scope);
   await adapter.worldSets.save("preview-b");
   await adapter.worldSets.accept("preview-c", false, "合成世界");
   assert.deepEqual(calls.slice(1), [
     { command: "preview_world_set_import", args: { scope, operationContext } },
+    {
+      command: "preview_world_set_import",
+      args: { scope: null, operationContext, sampleId: "rain-window" },
+    },
     { command: "cancel_world_set_preview", args: { previewId: "preview-a" } },
     { command: "preview_world_set_export", args: { scope, operationContext } },
     { command: "export_world_set", args: { previewId: "preview-b" } },

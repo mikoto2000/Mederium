@@ -218,36 +218,44 @@ export function ResourceManagement({
             </>
           )}
           {!world && preparation}
-          {worldSets && !guideTarget && (
-            <WorldSetImport
-              scope={worldSetScope}
-              service={worldSets}
-              busy={busy}
-              disabled={worldSetDisabled}
-              command={command}
-              openWorld={(receipt) => {
-                const next = snapshot.observationWorlds?.find(
-                  (item) => item.id === receipt.worldId,
-                );
-                const place = next?.places.find(
-                  (item) => item.id === next.selectedPlaceId,
-                );
-                if (next && place)
-                  void command(
-                    () =>
-                      service.selectObservationScope({
-                        worldId: next.id,
-                        worldRevision: next.revision,
-                        placeId: place.id,
-                        placeRevision: place.revision,
-                      }),
-                    "世界を開きました。",
-                    "箱庭に追加した世界を開けませんでした。",
-                    false,
+          {worldSets &&
+            (!guideTarget || guideTarget === "world-set-samples") &&
+            (guideTarget
+              ? (["samples"] as const)
+              : (["samples", "file"] as const)
+            ).map((source) => (
+              <WorldSetImport
+                key={source}
+                source={source}
+                fromPreparation={guideTarget === "world-set-samples"}
+                scope={worldSetScope}
+                service={worldSets}
+                busy={busy}
+                disabled={worldSetDisabled}
+                command={command}
+                openWorld={(receipt) => {
+                  const next = snapshot.observationWorlds?.find(
+                    (item) => item.id === receipt.worldId,
                   );
-              }}
-            />
-          )}
+                  const place = next?.places.find(
+                    (item) => item.id === next.selectedPlaceId,
+                  );
+                  if (next && place)
+                    void command(
+                      () =>
+                        service.selectObservationScope({
+                          worldId: next.id,
+                          worldRevision: next.revision,
+                          placeId: place.id,
+                          placeRevision: place.revision,
+                        }),
+                      "世界を開きました。",
+                      "箱庭に追加した世界を開けませんでした。",
+                      guideTarget === "world-set-samples",
+                    );
+                }}
+              />
+            ))}
           {world && !guideTarget && snapshot.observationWorlds && (
             <ObservationCreation
               world={world}
