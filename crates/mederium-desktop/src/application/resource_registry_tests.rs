@@ -159,6 +159,29 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
     assert_eq!(value["accountingExecutions"], serde_json::json!([]));
     assert!(value.get("budgets").is_none());
     assert!(value.get("moneyPolicy").is_none());
+    assert_eq!(value["worldSetAvailable"], true);
+    let sample = |sample_id| {
+        serde_json::json!({
+            "scope": null, "operationContext": value["operationContext"], "sampleId": sample_id
+        })
+    };
+    assert_eq!(
+        invoke("preview_world_set_import", sample("../WORLD.txt"), local).unwrap_err(),
+        serde_json::json!("InvalidInput")
+    );
+    let preview = invoke("preview_world_set_import", sample("rain-window"), local)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(preview["name"], "雨窓の休憩室");
+    assert_eq!(preview["places"][0]["initial"], true);
+    assert_eq!(preview["places"][0]["residents"][0]["name"], "スズ");
+    invoke(
+        "cancel_world_set_preview",
+        serde_json::json!({"previewId": preview["id"]}),
+        local,
+    )
+    .unwrap();
     let old = value["operationContext"].clone();
     invoke(
         "simulation_control",

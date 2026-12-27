@@ -260,7 +260,8 @@ async fn bundled_samples_use_the_stopped_definition_import_and_keep_the_current_
         .unwrap();
     assert_eq!(budget_count, 0);
     assert_empty_destination(&store).await;
-    stopped_tick(&driver(store.clone(), FakeClock::default()).await, &wire).await;
+    let reopened_driver = driver(store, FakeClock::default()).await;
+    stopped_tick(&reopened_driver, &wire).await;
 }
 
 #[test]
@@ -1030,6 +1031,51 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
             .consumed,
         137
     );
+
+    let local_facts = || {
+        sqlx::query_scalar::<_, String>(
+            "SELECT json_object(
+               'history',(SELECT json_group_array(payload)
+                          FROM (SELECT payload FROM simulation_events ORDER BY id)),
+               'memory',(SELECT json_group_array(text)
+                         FROM (SELECT text FROM memory_sources ORDER BY id)),
+               'usage',(SELECT json_group_array(json_array(execution_id,status,total,evidence))
+                        FROM (SELECT execution_id,status,total,evidence
+                              FROM resource_usage_facts ORDER BY execution_id)),
+               'profiles',(SELECT json_group_array(data)
+                           FROM (SELECT data FROM model_profiles ORDER BY id)))",
+        )
+        .fetch_one(&store.resources().pool)
+    };
+    let source_before = existing_state(&store, &scope, &scope).await;
+    let facts_before = local_facts().await.unwrap();
+    let bundled = native_source
+        .preview_sample(
+            Some(scope.clone()),
+            source_driver.operation_context(),
+            "rain-window",
+        )
+        .await
+        .unwrap();
+    let bundled = native_source.accept(bundled.id, false, None).await.unwrap();
+    stopped_tick(&source_driver, &fake).await;
+    assert_eq!(source_before, existing_state(&store, &scope, &scope).await);
+    assert_eq!(facts_before, local_facts().await.unwrap());
+    let bundled_model_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM agents WHERE world_id=? AND model_profile_id IS NOT NULL",
+    )
+    .bind(&bundled.world_id)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(bundled_model_count, 0);
+    assert!(store
+        .resources()
+        .world(&bundled.world_id)
+        .await
+        .unwrap()
+        .is_none());
+    assert_eq!(source_settlements.0.load(Ordering::Relaxed), 1);
 
     let target = Arc::new(
         Generation2Store::open(target_root.path())
