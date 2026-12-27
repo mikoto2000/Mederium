@@ -18,6 +18,74 @@ pub(crate) async fn fixture() -> (Arc<Generation2Store>, Selection) {
     fixture_for(URL, "192.168.55.44:18743", PlaintextConsent::BodyOnly).await
 }
 
+pub(crate) fn long_soul() -> String {
+    let suffix = "😀e\u{301}\r\n\r\\  ";
+    let remain = 37_142 - suffix.len();
+    format!(
+        "{}{}{suffix}",
+        "あ".repeat(remain / 3),
+        "x".repeat(remain % 3)
+    )
+}
+
+pub(crate) async fn long_fixture() -> (Arc<Generation2Store>, Selection) {
+    let (source, selected) = fixture_on(
+        Generation2Store::memory().await.unwrap(),
+        URL,
+        "192.168.55.44:18743",
+        PlaintextConsent::BodyOnly,
+        131_072,
+    )
+    .await;
+    let catalog = source.catalog().await.unwrap();
+    let body = long_soul();
+    let resident = catalog
+        .agents
+        .iter()
+        .find(|agent| agent.id == selected.resident_id)
+        .unwrap();
+    source
+        .correct_definition(
+            DefinitionTarget::Soul,
+            &resident.id,
+            resident.revision,
+            &body,
+        )
+        .await
+        .unwrap();
+    let world = catalog.world.unwrap();
+    source
+        .correct_definition(
+            DefinitionTarget::World,
+            &world.id,
+            world.revision,
+            &"w".repeat(49_000),
+        )
+        .await
+        .unwrap();
+    source
+        .save_place(PlaceDto {
+            markdown: "p".repeat(49_000),
+            ..catalog.place.unwrap()
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        source
+            .catalog()
+            .await
+            .unwrap()
+            .agents
+            .iter()
+            .find(|agent| agent.id == selected.resident_id)
+            .unwrap()
+            .markdown
+            .as_bytes(),
+        body.as_bytes(),
+    );
+    (source, selected)
+}
+
 async fn fixture_for(
     url: &str,
     address: &str,
@@ -28,6 +96,7 @@ async fn fixture_for(
         url,
         address,
         plaintext,
+        4096,
     )
     .await
 }
@@ -40,6 +109,7 @@ pub(in crate::local_evaluation::selected) async fn fixture_on_disk(
         URL,
         "192.168.55.44:18743",
         PlaintextConsent::BodyOnly,
+        4096,
     )
     .await
 }
@@ -49,8 +119,10 @@ async fn fixture_on(
     url: &str,
     address: &str,
     plaintext: PlaintextConsent,
+    context_limit: u32,
 ) -> (Arc<Generation2Store>, Selection) {
-    let (store, _) = crate::resource_binding::tests::fixture_with_url(source, url).await;
+    let (store, _) =
+        crate::resource_binding::tests::fixture_with_context(source, url, context_limit).await;
     let catalog = store.catalog().await.unwrap();
     let world = catalog.world.unwrap();
     let agent = &catalog.agents[0];
@@ -317,7 +389,7 @@ async fn selected_fresh_reconfirms_and_projects_two_distinct_trials() {
                 false
             )
             .await,
-        Err("EvaluationCostConfirmationRequired")
+        Err(error) if error == "EvaluationCostConfirmationRequired"
     ));
     let _ = service
         .start_selected(
@@ -395,7 +467,7 @@ async fn selected_fresh_reconfirms_and_projects_two_distinct_trials() {
                 true
             )
             .await,
-        Err("EvaluationConfirmationChanged")
+        Err(error) if error == "EvaluationConfirmationChanged"
     ));
     assert!(wire.seen.lock().unwrap().is_empty());
     let mut model = source
@@ -663,7 +735,7 @@ async fn selected_metered_or_unverified_route_refuses_before_storage_or_wire() {
         service
             .start_selected(source, selection, &preview.confirmation, true)
             .await,
-        Err("EvaluationPriceEvidenceRequired")
+        Err(error) if error == "EvaluationPriceEvidenceRequired"
     ));
     assert!(!service.root.exists());
     assert!(wire.seen.lock().unwrap().is_empty());
@@ -853,7 +925,7 @@ async fn selected_stop_at_the_wire_boundary_distinguishes_unsent_from_unknown() 
                 service
                     .start_selected(source, selection, &preview.confirmation, true)
                     .await,
-                Err("EvaluationUnavailable")
+                Err(error) if error == "EvaluationUnavailable"
             ));
         }
     }
@@ -1228,13 +1300,18 @@ async fn selected_finalizes_only_successful_chains_and_keeps_usage_separate() {
 #[tokio::test]
 async fn single_resume_reopens_the_same_trial_without_repeating_confirmed_work() {
     let scratch = Scratch::new();
-    let (source, mut selection) = fixture().await;
+    let (source, mut selection) = long_fixture().await;
     selection.max_turns = 3;
     let wire = Arc::new(Wire::default());
     let root = scratch.0.join("local-evaluation");
     let mut service = LocalEvaluation::in_product_data(&scratch.0);
     service.selected.wire = Some(wire.clone());
     let preview = service.preview_selected(&source, &selection).await.unwrap();
+    let original_body = long_soul();
+    assert_eq!(
+        preview.plan["definitions"]["resident"]["markdown"],
+        original_body
+    );
     let original = service
         .start_selected(source.clone(), selection, &preview.confirmation, true)
         .await
@@ -1255,6 +1332,19 @@ async fn single_resume_reopens_the_same_trial_without_repeating_confirmed_work()
     service.stop_selected().unwrap();
     let stopped = terminal_run(&service).await;
     let first = payload(&stopped);
+    let start_path = Path::new(&original.directory).join("selected-started.json");
+    let started_bytes = std::fs::read(&start_path).unwrap();
+    assert!(started_bytes.len() > 128 * 1024);
+    assert_eq!(
+        first["plan"]["definitions"]["resident"]["markdown"],
+        original_body
+    );
+    assert!(wire
+        .seen
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|call| call["soul"] == original_body));
     assert_eq!(first["result"]["completion"]["normal"], 1);
     let sends = wire.seen.lock().unwrap().len();
     let reference = json!({"kind":"single","id":original.trial_id});
@@ -1392,10 +1482,15 @@ async fn single_resume_reopens_the_same_trial_without_repeating_confirmed_work()
         b"partial result after resumed turns"
     );
     assert_eq!(wire.seen.lock().unwrap().len(), sends + 2);
-    multi::tests::read_with_python(
+    let independent = multi::tests::read_with_python(
         "scripts.evaluation.selected_result",
         Path::new(&recovered.directory),
     );
+    assert_eq!(
+        independent["plan"]["definitions"]["resident"]["markdown"],
+        original_body
+    );
+    assert_eq!(std::fs::read(start_path).unwrap(), started_bytes);
     let preview = restarted
         .selected
         .preview_resume(&root, &source, serde_json::from_value(reference).unwrap())

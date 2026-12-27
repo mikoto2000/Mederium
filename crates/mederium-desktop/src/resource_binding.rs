@@ -2077,6 +2077,14 @@ pub(crate) mod tests {
         store: Generation2Store,
         url: &str,
     ) -> (Generation2Store, Arc<PermitSignal>) {
+        fixture_with_context(store, url, 4096).await
+    }
+
+    pub(crate) async fn fixture_with_context(
+        store: Generation2Store,
+        url: &str,
+        context_limit: u32,
+    ) -> (Generation2Store, Arc<PermitSignal>) {
         store
             .save_world(WorldDto {
                 id: WORLD.into(),
@@ -2102,7 +2110,7 @@ pub(crate) mod tests {
                 id: PROFILE.into(),
                 connection_id: CONNECTION.into(),
                 model_id: "fixture-2026-01-01".into(),
-                context_limit: 4096,
+                context_limit,
                 max_output: 512,
                 count_towards_world_budget: true,
                 verification: "Manual".into(),

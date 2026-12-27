@@ -1,5 +1,6 @@
 //! Freeze the applied definition and the selected connection configuration.
 use super::{initial_deadline::InitialDeadline, TrialLimits};
+use crate::local_evaluation::definition_limits::{check_body, check_plan};
 use crate::{
     catalog::{AgentDto, ConnectionDto, PlaceDto, ProfileDto, WorldDto},
     generation2::Generation2Store,
@@ -380,14 +381,35 @@ impl Frozen {
             &selection.place_id,
         )
         .await?;
-        let resident: AgentDto = definition(
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct ResidentDefinition {
+            id: String,
+            world_id: String,
+            revision: i64,
+            name: String,
+            markdown: String,
+        }
+        let selected: ResidentDefinition = definition(
             tx,
             "SELECT data FROM agents WHERE id=?",
             &selection.resident_id,
         )
         .await?;
+        let resident = AgentDto {
+            id: selected.id,
+            world_id: selected.world_id,
+            revision: selected.revision,
+            name: selected.name,
+            markdown: selected.markdown,
+            model_profile_id: None,
+            icon_data_url: None,
+        };
         if place.world_id != world.id || resident.world_id != world.id {
             return Err(Error::InvalidInput);
+        }
+        for markdown in [&world.markdown, &place.markdown, &resident.markdown] {
+            check_body(markdown)?;
         }
         let model = FrozenModel::read_in(tx, &selection.profile_id).await?;
         let limits = TrialLimits::single(selection.max_turns, model.profile.context_limit)?;
@@ -408,9 +430,7 @@ impl Frozen {
             "turnIntervalSeconds": world.interval_seconds, "deadlineSeconds": duration.as_secs(),
             "costCeiling": {"currency": null, "amountMicros": if model.problem.is_none() { Some(0u32) } else { None }},
         });
-        if serde_json::to_vec(&plan).map_err(|_| Error::Storage)?.len() > 120 * 1024 {
-            return Err(Error::InvalidInput);
-        }
+        check_plan(&plan)?;
         // Only the digest crosses IPC. Credential metadata never enters the artifact.
         let confirmation = value_digest(&json!({
             "plan": plan, "route": model.route,

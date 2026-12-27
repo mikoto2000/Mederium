@@ -268,6 +268,26 @@ class ComparisonReaderTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual((path / "comparison-started.json").read_bytes(), initial)
 
+    def test_long_parent_rejects_one_byte_tampering_and_invalid_unicode(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            path = fixture(Path(scratch), None, v4=True, soul="あ" * 60000 + "end")
+            initial = path / "comparison-started.json"
+            raw = initial.read_bytes()
+            faults = (
+                raw.replace(b"end\"", b"ena\"", 1),
+                raw.replace("あ".encode(), b"\xff", 1),
+                raw.replace("あ".encode(), rb"\ud800", 1),
+            )
+            for fault in faults:
+                self.assertNotEqual(fault, raw)
+                initial.write_bytes(fault)
+                result = subprocess.run(
+                    [sys.executable, "-B", "-m", "scripts.evaluation.comparison_result", str(path)],
+                    capture_output=True, check=False, timeout=10,
+                )
+                self.assertEqual(result.returncode, 3)
+                self.assertEqual(initial.read_bytes(), fault)
+
     def test_v4_parent_cannot_complete_with_an_unrecovered_failure(self):
         for terminal in ("rejected", "format", "capacityExceeded", "retryableUnsent", "cancelled"):
             with self.subTest(terminal=terminal), tempfile.TemporaryDirectory() as scratch:
