@@ -66,6 +66,8 @@ struct Snapshot {
     observation_open_request: String,
     #[cfg(not(feature = "diagnostic-dev"))]
     observation_open_target: Option<crate::resource_driver::ObservationStopTarget>,
+    #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+    observation_window_mode: observation_window::WindowMode,
     app_version: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     resident_file_support: Option<&'static str>,
@@ -442,13 +444,14 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
                 return Err(Error::Conflict);
             }
             #[cfg(not(feature = "diagnostic-dev"))]
-            let (observation_open_request, observation_open_target) =
-                state.observation_open.request();
+            let observation_open = state.observation_open.request();
             Ok::<_, Error>(Snapshot {
                 #[cfg(not(feature = "diagnostic-dev"))]
-                observation_open_request: observation_open_request.to_string(),
+                observation_open_request: observation_open.number.to_string(),
                 #[cfg(not(feature = "diagnostic-dev"))]
-                observation_open_target,
+                observation_open_target: observation_open.target,
+                #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+                observation_window_mode: observation_open.window_mode,
                 turn_timing: status.turn_timing,
                 app_version: env!("CARGO_PKG_VERSION"),
                 resident_file_support: state.resident_files_enabled.then_some("memory"),
@@ -688,6 +691,45 @@ async fn query_usage(
     let query: crate::resource_ledger::usage_report::UsageQuery = arguments(&request)?;
     output(state.driver.query_usage(&query).await)
 }
+#[tauri::command]
+async fn set_observation_window_mode<R: tauri::Runtime>(
+    state: State<'_, ApplicationService>,
+    window: tauri::WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+    {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Input {
+            mode: observation_window::WindowMode,
+        }
+        if window.label() != "main" {
+            return Err(safe(Error::InvalidInput));
+        }
+        let Input { mode } = arguments(&request)?;
+        let open = state.observation_open.clone();
+        let target = window.clone();
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        let unavailable = || "ObservationWindowModeUnavailable".to_string();
+        window
+            .run_on_main_thread(move || {
+                let _ = sender.send(open.set_window_mode(&target, mode).is_ok());
+            })
+            .map_err(|_| unavailable())?;
+        if receiver.await.map_err(|_| unavailable())? {
+            Ok(())
+        } else {
+            Err(unavailable())
+        }
+    }
+    #[cfg(not(all(windows, not(feature = "diagnostic-dev"))))]
+    {
+        let _ = (state, window, request);
+        Err("ObservationWindowModeUnavailable".into())
+    }
+}
+
 #[tauri::command]
 async fn export_usage<R: tauri::Runtime>(
     state: State<'_, ApplicationService>,
@@ -1378,6 +1420,7 @@ fn application_context<R: tauri::Runtime>(
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
         snapshot,
+        set_observation_window_mode,
         observation_history,
         search_observation_history,
         observation_context,

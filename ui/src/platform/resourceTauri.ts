@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { TauriCompanionAdapter } from "./companionTauri.js";
 import type {
   ResourceApplicationService,
+  ObservationWindowMode,
   ResidentFiles,
   WorldSetPreview,
   WorldSetReceipt,
@@ -104,6 +105,9 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       disposed = true;
       void subscription.then((unlisten) => unlisten()).catch(() => {});
     };
+  }
+  setObservationWindowMode(mode: ObservationWindowMode) {
+    return this.call<void>("set_observation_window_mode", { mode });
   }
   repairKnownUsage(executionId: string, usageRevision: number) {
     return this.call<void>("repair_known_usage", {

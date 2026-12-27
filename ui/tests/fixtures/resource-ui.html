@@ -184,6 +184,8 @@
       import { createObservationSearchFixture } from "./observation-search.mjs";
       const searchFixture = createObservationSearchFixture();
       const logParams = new URLSearchParams(location.search);
+      const compactObservation =
+        scene === "observation-paging" && logParams.has("compact");
       const observationLimits = Number(logParams.get("limit") ?? 50);
       const originalSearchPlace = catalog.place;
       const observationHistory = [];
@@ -776,6 +778,32 @@
       let failSnapshot = false;
       const calls = [],
         errors = [];
+      let failWindowSwitch = false;
+      if (compactObservation) {
+        snapshot.observationWindowMode = "Normal";
+        snapshot.observationGeneration = "1";
+        window.compactFixture = {
+          calls,
+          failNextSwitch: () => (failWindowSwitch = true),
+          openFromTray() {
+            snapshot.observationOpenRequest = "1";
+            window.observationFixture.refresh();
+          },
+          openStopNotice(stale = false) {
+            snapshot.observationOpenRequest = "2";
+            snapshot.observationOpenTarget = {
+              worldId: stale ? "older-world" : catalog.world.id,
+              placeId: catalog.place.id,
+              runGeneration: "1",
+            };
+            snapshot.observationWindowMode = "Normal";
+            snapshot.lifecycle = "Error";
+            snapshot.runIntent = false;
+            snapshot.lastError = "ConnectionTimedOut";
+            window.observationFixture.refresh();
+          },
+        };
+      }
       if (["navigation", "avatar-paste"].includes(scene))
         window.registrationCalls = [];
       let probeProfileId, probeReviewId;
@@ -1166,6 +1194,14 @@
             loseSceneReceipt = false;
             throw "Storage";
           }
+          return;
+        }
+        if (compactObservation && command === "set_observation_window_mode") {
+          if (failWindowSwitch) {
+            failWindowSwitch = false;
+            throw "ObservationWindowModeUnavailable";
+          }
+          snapshot.observationWindowMode = args.mode;
           return;
         }
         if (scene === "garden-actions" && gardenActionGates.has(command))
@@ -2330,6 +2366,9 @@
             ),
           ]
             .map((tab) => tab.textContent.trim())
+            .filter(
+              (label) => !compactObservation || label !== "コンパクト表示",
+            )
             .join("|") === "観察|箱庭|住人|観察仲間|利用量|設定",
           "the six destinations are reachable in the agreed order",
         );
