@@ -25,3 +25,5 @@ cargo +1.99.1 test --offline --locked -p mederium-desktop --lib --features deskt
 ```
 
 再レビュー、GitHub 通常 CI、main 統合と統合後の回帰は未実施。WebView2 実機の最大 IPC 往復も未確認。試験には合成データと一時 SQLite、Fake、または既存のループバック試験を使用した。実利用 DB、実 LLM、#243 の比較試行は今回の対象外。
+
+後続の独立再レビューで見つかった日本語 IME の指摘は、[追加修正と検証記録](IME_REVIEW_FIX.md)を参照。
