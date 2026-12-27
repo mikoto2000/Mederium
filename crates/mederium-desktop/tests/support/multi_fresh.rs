@@ -44,6 +44,7 @@ pub(crate) struct ComparisonProbe {
     pub(super) defer_parent_handoff: bool,
     pub(super) defer_child_result: bool,
     pub(super) defer_child_handoff: bool,
+    pub(super) review_at_utc_ms: Option<i64>,
     pub(in crate::local_evaluation) small_memory: bool,
     pub(super) memory_allowance: Option<u32>,
     audits: Mutex<Vec<TrialAudit>>,
@@ -1689,7 +1690,7 @@ async fn comparison_account_failure_or_held_database_cannot_handoff() {
         assert_eq!(fs::read(&report).unwrap(), original);
         assert_eq!(
             reopened
-                .start_comparison(source, draft, &plan.confirmation, true)
+                .start_comparison(source.clone(), draft, &plan.confirmation, true)
                 .await
                 .as_ref()
                 .err()
@@ -1697,6 +1698,60 @@ async fn comparison_account_failure_or_held_database_cannot_handoff() {
             Some("EvaluationComparisonUnresolved")
         );
         assert_eq!(wire.seen.lock().unwrap().len(), sends);
+        if fail_account {
+            use super::super::resume_service::Mode;
+            let path = root
+                .join(&view.trials[0].trial_id)
+                .join("generation-2/mederium.db");
+            let db = sqlx::SqlitePool::connect_with(
+                sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(path)
+                    .journal_mode(sqlx::sqlite::SqliteJournalMode::Persist),
+            )
+            .await
+            .unwrap();
+            sqlx::query(
+                "CREATE TRIGGER test_fail_recovery BEFORE INSERT ON resource_account_receipts
+                 WHEN NEW.account='World' BEGIN SELECT RAISE(ABORT,'SyntheticAccountFailure'); END",
+            )
+            .execute(&db)
+            .await
+            .unwrap();
+            db.close().await;
+            let reference = || {
+                serde_json::from_value(json!({"kind":"comparison", "id":view.comparison_id}))
+                    .unwrap()
+            };
+            let preview = reopened
+                .preview_evaluation_resume(&source, reference())
+                .await
+                .unwrap();
+            assert_eq!(preview["decision"]["kind"], "publish", "{preview}");
+            let approval = preview["decision"]["confirmationId"].as_str().unwrap();
+            assert!(reopened
+                .confirm_evaluation_resume(
+                    source.clone(),
+                    reference(),
+                    approval,
+                    Mode::Resume,
+                    true
+                )
+                .await
+                .is_err());
+            reopened
+                .confirm_evaluation_resume(source, reference(), approval, Mode::Publish, false)
+                .await
+                .unwrap();
+            assert_eq!(finished(&reopened).await.state, "storageFailed");
+            assert_eq!(wire.seen.lock().unwrap().len(), sends);
+            let db = comparison_ledger(&root.join(&view.trials[0].trial_id));
+            let (usage, settled, cancelled): (i64, i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM resource_usage_facts WHERE status='Known'),
+                 (SELECT count(*) FROM resource_account_versions), (SELECT count(*) FROM resource_unsent_receipts)",
+            ).fetch_one(&db).await.unwrap();
+            assert_eq!((usage, settled, cancelled), (1, 0, 0));
+            db.close().await;
+        }
     }
 }
 
@@ -2012,7 +2067,7 @@ async fn single_resume_process_fixture() {
     };
     let path = PathBuf::from(path);
     let origin = Generation2Store::open(&path).await.unwrap();
-    let (source, mut selection) = super::super::tests::fixture_on_disk(origin).await;
+    let (source, mut selection) = super::super::tests::fixture_on_disk(origin, 4096).await;
     let mut world = source.catalog().await.unwrap().world.unwrap();
     world.interval_seconds = 60;
     source.save_world(world).await.unwrap();
@@ -2046,6 +2101,261 @@ impl Drop for FixtureChild {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
+}
+
+#[tokio::test]
+#[ignore = "spawned with an isolated comparison root by the interruption test"]
+async fn comparison_crash_process_fixture() {
+    let Some(path) = std::env::var_os("MEDERIUM_COMPARISON_CRASH_FIXTURE") else {
+        return;
+    };
+    let path = PathBuf::from(path);
+    let origin = Generation2Store::open(&path).await.unwrap();
+    let (source, single) = super::super::tests::fixture_on_disk(origin, 4096).await;
+    let mut service = LocalEvaluation::in_product_data(&path);
+    service.selected.wire = Some(Arc::new(Wire::default()));
+    service.selected.fixture_ports = true;
+    let mut draft = selection(&single.profile_id);
+    draft.repetitions = 1;
+    let preview = service
+        .preview_comparison(&source, draft.clone())
+        .await
+        .unwrap();
+    let started = service
+        .start_comparison(source, draft, &preview.confirmation, true)
+        .await
+        .unwrap();
+    fs::write(
+        path.join("comparison-ready"),
+        serde_json::to_vec(&started).unwrap(),
+    )
+    .unwrap();
+    std::future::pending::<()>().await;
+}
+
+async fn crash_comparison(scratch: &Scratch, stage: &str) -> (Value, String) {
+    let mut child = FixtureChild(
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "local_evaluation::selected::multi::tests::comparison_crash_process_fixture",
+                "--exact",
+                "--ignored",
+            ])
+            .env("MEDERIUM_COMPARISON_CRASH_FIXTURE", &scratch.0)
+            .env("MEDERIUM_COMPARISON_CRASH_STAGE", stage)
+            .spawn()
+            .unwrap(),
+    );
+    let (started, old) = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            if let (Ok(started), Ok(old)) = (
+                fs::read(scratch.0.join("comparison-ready")),
+                fs::read_to_string(scratch.0.join("execution-ready")),
+            ) {
+                if let Ok(started) = serde_json::from_slice::<Value>(&started) {
+                    if Uuid::parse_str(&old).is_ok() {
+                        break (started, old);
+                    }
+                }
+            }
+            assert!(child.0.try_wait().unwrap().is_none());
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    child.0.kill().unwrap();
+    assert!(!child.0.wait().unwrap().success());
+
+    (started, old)
+}
+
+fn comparison_ledger(path: &Path) -> sqlx::SqlitePool {
+    sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_lazy_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(path.join("generation-2/mederium.db"))
+                .read_only(true),
+        )
+}
+
+#[tokio::test]
+async fn comparison_recovers_stamina_reserved_before_intake_after_process_exit() {
+    assert_comparison_reservation_recovery("reserved", false).await;
+}
+
+#[tokio::test]
+async fn comparison_finishes_a_previously_cancelled_stamina_reservation_once() {
+    assert_comparison_reservation_recovery("reserved", true).await;
+}
+
+#[tokio::test]
+async fn comparison_preview_rolls_back_hot_sqlite_journal_without_cancelling() {
+    assert_comparison_reservation_recovery("hotJournal", false).await;
+}
+
+async fn assert_comparison_reservation_recovery(stage: &str, cancel_before_restart: bool) {
+    use super::super::resume_service::Mode;
+
+    let scratch = Scratch::new();
+    let (started, old) = crash_comparison(&scratch, stage).await;
+    let id = started["comparisonId"].as_str().unwrap();
+    let root = scratch.0.join("local-evaluation");
+    let a = root.join(started["trials"][0]["trialId"].as_str().unwrap());
+    let b = root.join(started["trials"][1]["trialId"].as_str().unwrap());
+    if stage == "hotJournal" {
+        let journal = fs::read(a.join("generation-2/mederium.db-journal")).unwrap();
+        assert_eq!(
+            &journal[..8],
+            &[0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7]
+        );
+    }
+    assert!(!b.exists());
+
+    if cancel_before_restart {
+        let db = comparison_ledger(&a);
+        let store_id: String = sqlx::query_scalar("SELECT id FROM resource_store_identity")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        db.close().await;
+        let ledger = crate::resource_ledger::ResourceLedger::open_existing_trial(
+            &a.join("generation-2/mederium.db"),
+            &store_id,
+            false,
+        )
+        .await
+        .unwrap();
+        ledger.cancel_unclaimed(&old).await.unwrap();
+        ledger.close().await;
+    }
+
+    let source = Arc::new(Generation2Store::open(&scratch.0).await.unwrap());
+    let wire = Arc::new(Wire::default());
+    let restarted = service(&scratch, wire.clone());
+    let reference = || serde_json::from_value(json!({"kind":"comparison","id":id})).unwrap();
+    let preview = restarted
+        .preview_evaluation_resume(&source, reference())
+        .await
+        .unwrap();
+    assert_eq!(preview["decision"]["kind"], "publish", "{preview}");
+    let db = comparison_ledger(&a);
+    assert_eq!(sqlx::query_as::<_, (i64, i64, i64, i64, i64, i64, i64)>(
+        "SELECT (SELECT count(*) FROM resource_executions WHERE id=?),
+        (SELECT count(*) FROM selected_evaluation_intake), (SELECT count(*) FROM resource_send_intents),
+        (SELECT count(*) FROM resource_dispatch_claims), (SELECT count(*) FROM resource_usage_facts),
+        (SELECT count(*) FROM simulation_turns), (SELECT count(*) FROM sqlite_schema WHERE name='test_hot_rollback')",
+    ).bind(&old).fetch_one(&db).await.unwrap(), (1, 0, 0, 0, 0, 0, 0));
+    let before_saving: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM resource_unsent_receipts), (SELECT count(*) FROM stamina_completions)",
+    ).fetch_one(&db).await.unwrap();
+    assert_eq!(before_saving, (i64::from(cancel_before_restart), 0));
+    db.close().await;
+    let save = preview["decision"]["confirmationId"].as_str().unwrap();
+    restarted
+        .confirm_evaluation_resume(source.clone(), reference(), save, Mode::Publish, false)
+        .await
+        .unwrap();
+    let partial = finished(&restarted).await;
+    assert_eq!(partial.state, "interrupted", "{}", json!(partial));
+    assert!(wire.seen.lock().unwrap().is_empty());
+    assert!(!b.exists());
+    assert!(restarted
+        .confirm_evaluation_resume(source.clone(), reference(), save, Mode::Publish, false)
+        .await
+        .is_err());
+    let db = comparison_ledger(&a);
+    assert_eq!(sqlx::query_as::<_, (i64, i64, i64)>(
+        "SELECT (SELECT count(*) FROM resource_unsent_receipts WHERE execution_id=?1 AND released=0),
+         (SELECT count(*) FROM stamina_completions WHERE execution_id=?1 AND successful=0),
+         (SELECT count(*) FROM resource_account_versions WHERE execution_id=?1)",
+    ).bind(&old).fetch_one(&db).await.unwrap(), (1, 1, 0));
+    db.close().await;
+    let preview = restarted
+        .preview_evaluation_resume(&source, reference())
+        .await
+        .unwrap();
+    assert_eq!(preview["decision"]["kind"], "resume", "{preview}");
+    let approve = preview["decision"]["confirmationId"].as_str().unwrap();
+    assert!(restarted
+        .confirm_evaluation_resume(source.clone(), reference(), approve, Mode::Resume, false)
+        .await
+        .is_err());
+    assert!(wire.seen.lock().unwrap().is_empty());
+    restarted
+        .confirm_evaluation_resume(source.clone(), reference(), approve, Mode::Resume, true)
+        .await
+        .unwrap();
+    let complete = finished(&restarted).await;
+    assert_eq!(complete.comparison_id, id);
+    assert_eq!(complete.state, "completed", "{}", json!(complete));
+    for (index, trial) in complete.trials.iter().enumerate() {
+        assert_eq!(
+            trial.trial_id,
+            started["trials"][index]["trialId"].as_str().unwrap()
+        );
+    }
+    let db = comparison_ledger(&a);
+    assert_eq!(sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM stamina_attempts a JOIN selected_evaluation_intake i USING(execution_id)
+         WHERE a.execution_id<>? AND i.segment=2 AND i.primary_request=1",
+    ).bind(&old).fetch_one(&db).await.unwrap(), 3);
+    db.close().await;
+    let bundle = read_with_python("scripts.evaluation.comparison_result", &root.join(id));
+    for child in bundle["public"].as_array().unwrap() {
+        assert_eq!(child["report"]["result"]["completion"]["missing"], 0);
+    }
+    source.resources().close().await;
+}
+
+#[tokio::test]
+async fn comparison_claimed_stamina_after_process_exit_blocks_new_generation() {
+    use super::super::resume_service::Mode;
+
+    let scratch = Scratch::new();
+    let (started, old) = crash_comparison(&scratch, "claimed").await;
+    let id = started["comparisonId"].as_str().unwrap();
+    let root = scratch.0.join("local-evaluation");
+    let a = root.join(started["trials"][0]["trialId"].as_str().unwrap());
+    let b = root.join(started["trials"][1]["trialId"].as_str().unwrap());
+    let db = comparison_ledger(&a);
+    let counts = || {
+        sqlx::query_as::<_, (i64, i64, i64, i64, i64, i64)>(
+            "SELECT (SELECT count(*) FROM selected_evaluation_intake WHERE execution_id=?1),
+         (SELECT count(*) FROM resource_send_intents WHERE execution_id=?1),
+         (SELECT count(*) FROM resource_dispatch_claims WHERE execution_id=?1),
+         (SELECT count(*) FROM resource_communication_facts),
+         (SELECT count(*) FROM resource_usage_facts),
+         (SELECT count(*) FROM resource_unsent_receipts)",
+        )
+        .bind(&old)
+        .fetch_one(&db)
+    };
+    assert_eq!(counts().await.unwrap(), (1, 1, 1, 0, 0, 0));
+    let source = Arc::new(Generation2Store::open(&scratch.0).await.unwrap());
+    let wire = Arc::new(Wire::default());
+    let restarted = service(&scratch, wire.clone());
+    let reference = || serde_json::from_value(json!({"kind":"comparison","id":id})).unwrap();
+    let preview = restarted
+        .preview_evaluation_resume(&source, reference())
+        .await
+        .unwrap();
+    assert_eq!(
+        preview["decision"],
+        json!({"kind":"blocked", "reason":"terminalUnconfirmed"})
+    );
+    for mode in [Mode::Publish, Mode::Resume] {
+        assert!(restarted
+            .confirm_evaluation_resume(source.clone(), reference(), "", mode, true)
+            .await
+            .is_err());
+    }
+    assert_eq!(counts().await.unwrap(), (1, 1, 1, 0, 0, 0));
+    assert!(wire.seen.lock().unwrap().is_empty());
+    assert!(!b.exists());
+    db.close().await;
+    source.resources().close().await;
 }
 
 #[tokio::test]
@@ -2369,9 +2679,6 @@ async fn comparison_resume_rechecks_durable_child_completion_before_creating_han
         let (source, single) = fixture().await;
         let wire = Arc::new(Wire::default());
         let mut initial = service(&scratch, wire.clone());
-        if expired {
-            initial.selected.duration_override = Some(Duration::from_secs(4));
-        }
         initial.observe_comparison(Arc::new(ComparisonProbe {
             defer_child_handoff: true,
             ..Default::default()
@@ -2397,11 +2704,21 @@ async fn comparison_resume_rechecks_durable_child_completion_before_creating_han
         assert!(!b.exists());
         let sends = wire.seen.lock().unwrap().len();
         drop(initial);
+
+        let mut recovered = service(&scratch, wire.clone());
         if expired {
-            tokio::time::sleep(Duration::from_secs(4)).await;
+            let header = read(
+                &root
+                    .join(&started.comparison_id)
+                    .join("comparison-started.json"),
+            );
+            let deadline = header["window"]["deadlineAtUtcMs"].as_i64().unwrap();
+            recovered.observe_comparison(Arc::new(ComparisonProbe {
+                review_at_utc_ms: Some(deadline + 1),
+                ..Default::default()
+            }));
         }
 
-        let recovered = service(&scratch, wire.clone());
         let reference = || {
             serde_json::from_value(json!({"kind":"comparison","id":started.comparison_id})).unwrap()
         };
@@ -2410,6 +2727,7 @@ async fn comparison_resume_rechecks_durable_child_completion_before_creating_han
             .await
             .unwrap();
         if expired {
+            assert_eq!(preview["progress"]["normal"], 1, "{preview}");
             assert_eq!(
                 preview["decision"]["reason"], "handoffUnconfirmed",
                 "{preview}"

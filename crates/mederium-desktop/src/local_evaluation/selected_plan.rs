@@ -90,6 +90,7 @@ pub(crate) struct RequestBudget {
     segment: u32,
     stop: Option<watch::Receiver<bool>>,
     origin: Option<RequestOrigin>,
+    pub(crate) stamina_interruption: Option<super::accounting::StaminaInterruption>,
     #[cfg(test)]
     mock_retry_clock: bool,
     pub(crate) denied: std::sync::atomic::AtomicBool,
@@ -108,6 +109,7 @@ impl RequestBudget {
             segment: 1,
             stop: None,
             origin: None,
+            stamina_interruption: None,
             #[cfg(test)]
             mock_retry_clock: false,
             denied: false.into(),
@@ -182,6 +184,50 @@ impl RequestBudget {
         written?;
         self.check_active()?;
         tx.commit().await.map_err(storage)
+    }
+
+    pub(crate) async fn reserve_recovered_stamina(
+        &self,
+        store: &Generation2Store,
+        proof: &super::accounting::StaminaInterruption,
+        preparation: crate::resource_ledger::StaminaPreparation,
+        clock: &crate::resource_ledger::ResourceClockSession,
+        utc_ms: i64,
+    ) -> Result<crate::resource_ledger::ReservedResourceRequest, Error> {
+        use crate::resource_ledger::TokenPurpose;
+        if self.segment <= 1
+            || !matches!(self.origin, Some(RequestOrigin::Comparison(..)))
+            || self.stamina_interruption.as_ref() != Some(proof)
+            || proof.needs_recovery()
+            || !proof.matches_window(self.window)
+        {
+            return Err(Error::GateClosed);
+        }
+        let _origin = self.origin_dispatch_guard().await?;
+        let mut tx = store
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        proof.verify_in(&mut tx).await?;
+        let usage = super::accounting::usage_in(&mut tx, self.ceiling()).await?;
+        if !usage.settled
+            || usage.overran
+            || u64::try_from(usage.known).map_err(|_| Error::Storage)? >= self.allowance()
+        {
+            return Err(Error::AccountingReviewRequired);
+        }
+        super::intake::require_capacity_in(&mut tx, TokenPurpose::Stamina, self.limits, true)
+            .await?;
+        self.check_active()?;
+        let reserved = store
+            .resources()
+            .reserve_evaluation_stamina_in(&mut tx, preparation, clock, utc_ms)
+            .await?;
+        self.check_active()?;
+        tx.commit().await.map_err(storage)?;
+        Ok(reserved)
     }
 
     pub(crate) async fn revalidate(&self) -> Result<(), Error> {

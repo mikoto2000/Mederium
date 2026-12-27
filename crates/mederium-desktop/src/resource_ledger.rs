@@ -318,18 +318,26 @@ impl ResourceLedger {
         expected_store: &str,
         read_only: bool,
     ) -> Result<Self, Error> {
+        let options = SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(false)
+            .read_only(read_only)
+            .foreign_keys(true)
+            .busy_timeout(Duration::from_secs(5));
+        // Both files are pinned by the trial binding. A hot journal must be
+        // rolled back in place before the first schema or identity query.
+        let options = if read_only {
+            options
+        } else {
+            options
+                .locking_mode(sqlx::sqlite::SqliteLockingMode::Exclusive)
+                .journal_mode(sqlx::sqlite::SqliteJournalMode::Persist)
+        };
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .max_lifetime(None)
             .idle_timeout(None)
-            .connect_with(
-                SqliteConnectOptions::new()
-                    .filename(path)
-                    .create_if_missing(false)
-                    .read_only(read_only)
-                    .foreign_keys(true)
-                    .busy_timeout(Duration::from_secs(5)),
-            )
+            .connect_with(options)
             .await
             .map_err(storage)?;
         let result = async {

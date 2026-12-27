@@ -209,10 +209,6 @@ impl Generation2Store {
                 return Err(Error::Conflict);
             }
             if !read_only {
-                sqlx::query("PRAGMA journal_mode=PERSIST")
-                    .execute(&resources.pool)
-                    .await
-                    .map_err(storage)?;
                 sqlx::query("PRAGMA synchronous=FULL")
                     .execute(&resources.pool)
                     .await
@@ -225,7 +221,7 @@ impl Generation2Store {
             resources.close().await;
             return Err(error);
         }
-        let product = Self {
+        Ok(Self {
             catalog: SqliteStore {
                 pool: resources.pool.clone(),
             },
@@ -236,17 +232,12 @@ impl Generation2Store {
             trial_preparations: std::sync::Mutex::new(None),
             #[cfg(test)]
             test_credential_backend: None,
-        };
-        if !read_only {
-            if let Err(error) = product
-                .recover_runtime(StartupLifecycle::AlwaysPaused)
-                .await
-            {
-                product.resources.close().await;
-                return Err(error);
-            }
-        }
-        Ok(product)
+        })
+    }
+
+    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    pub(crate) async fn recover_trial(&self) -> Result<(), Error> {
+        self.recover_runtime(StartupLifecycle::AlwaysPaused).await
     }
 
     async fn compose(

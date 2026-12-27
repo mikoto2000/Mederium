@@ -21,6 +21,13 @@ jobs:
         env:
           RUST_MIN_STACK: '33554432'
         run: cargo +1.99.1 test --workspace --locked -- --test-threads=1
+      - name: Fresh comparison at the Windows default stack size
+        shell: pwsh
+        run: |
+          Remove-Item Env:RUST_MIN_STACK -ErrorAction SilentlyContinue
+          cargo +1.99.1 test --locked -p mederium-desktop --lib comparison_resume_finishes_a_before_b_then_keeps_a_untouched
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +1.99.1 test --locked -p mederium-desktop --lib comparison_recovers_stamina_reserved_before_intake_after_process_exit
       - name: Test the isolated native worker and checkpoint protocol
         env:
           RUST_MIN_STACK: '8388608'

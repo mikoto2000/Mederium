@@ -101,15 +101,16 @@ async fn fixture_for(
     .await
 }
 
-pub(in crate::local_evaluation::selected) async fn fixture_on_disk(
+pub(crate) async fn fixture_on_disk(
     source: Generation2Store,
+    context_limit: u32,
 ) -> (Arc<Generation2Store>, Selection) {
     fixture_on(
         source,
         URL,
         "192.168.55.44:18743",
         PlaintextConsent::BodyOnly,
-        4096,
+        context_limit,
     )
     .await
 }
