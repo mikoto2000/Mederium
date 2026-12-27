@@ -7,10 +7,12 @@
 //! 受入の入口（Native・IPC・UI）もこの責務に含めない。
 
 use super::*;
+use super::observation_backup_capture::TurnRecord;
 use crate::observation_backup::BackupManifest;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::{Sqlite, Transaction};
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 /// 受入済みアーカイブの receipt。識別子と照合値だけを保持し、本文を含まない。
@@ -158,6 +160,111 @@ async fn receipt(
             world_name,
         },
     ))
+}
+
+/// 捕捉した確定ターンを、復元先の新しい世界・場・住人 ID に対応付けて書き込む。
+/// 元の `number` 順（観察順序）を保ち、新しいローカル `number` を割り当てる。
+/// 場内 `position` は既存の最大位置から連番になることを検証し、snapshot には
+/// 観察元の復元に必要な `worldId` と `placeId` だけを保存する。
+pub(crate) async fn restore_turns_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    turns: &[TurnRecord],
+    world_id: &str,
+    places: &HashMap<String, String>,
+    people: &HashMap<String, String>,
+    mut new_id: impl FnMut() -> Uuid,
+) -> Result<HashMap<String, String>, Error> {
+    let mut ordered: Vec<&TurnRecord> = turns.iter().collect();
+    ordered.sort_by_key(|turn| turn.number);
+
+    let mut seen_turn_ids: HashSet<&str> = HashSet::new();
+    let mut seen_numbers: HashSet<i64> = HashSet::new();
+    let mut next_position: HashMap<&str, i64> = HashMap::new();
+    for turn in &ordered {
+        if turn.turn_id.is_empty()
+            || turn.number <= 0
+            || !seen_turn_ids.insert(turn.turn_id.as_str())
+            || !seen_numbers.insert(turn.number)
+        {
+            return Err(Error::Conflict);
+        }
+        let Some(place_id) = places.get(&turn.place_id) else {
+            return Err(Error::Conflict);
+        };
+        let expected = match next_position.get(turn.place_id.as_str()) {
+            Some(position) => *position,
+            None => {
+                let first: i64 = sqlx::query_scalar(
+                    "SELECT COALESCE((SELECT max(position) FROM observation_turn_positions WHERE place_id=?),0)+1",
+                )
+                .bind(place_id)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(storage)?;
+                next_position.insert(turn.place_id.as_str(), first);
+                first
+            }
+        };
+        if turn.position != expected {
+            return Err(Error::Conflict);
+        }
+        next_position.insert(turn.place_id.as_str(), expected + 1);
+        if !matches!(
+            turn.outcome.as_str(),
+            "spoken" | "silent" | "failed" | "interrupted"
+        ) {
+            return Err(Error::Conflict);
+        }
+        for participant in &turn.participants {
+            if !people.contains_key(participant) {
+                return Err(Error::Conflict);
+            }
+        }
+    }
+
+    let base: i64 = sqlx::query_scalar("SELECT COALESCE(max(number),0) FROM simulation_turns")
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)?;
+    let mut ids = HashMap::new();
+    for (index, turn) in ordered.iter().enumerate() {
+        let step = i64::try_from(index).map_err(|_| Error::Overflow)? + 1;
+        let new_turn_id = new_id().to_string();
+        let new_number = base.checked_add(step).ok_or(Error::Overflow)?;
+        let place_id = places.get(&turn.place_id).ok_or(Error::Conflict)?;
+        let snapshot = serde_json::json!({
+            "worldId": world_id,
+            "placeId": place_id,
+        })
+        .to_string();
+        let participants = turn
+            .participants
+            .iter()
+            .map(|participant| people.get(participant).cloned().ok_or(Error::Conflict))
+            .collect::<Result<Vec<_>, _>>()?;
+        let terminal_result = match &turn.terminal_reason {
+            Some(reason) => serde_json::json!({
+                "outcome": turn.outcome,
+                "reason": reason,
+            }),
+            None => serde_json::json!({"outcome": turn.outcome}),
+        }
+        .to_string();
+        sqlx::query(
+            "INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome,terminal_result) VALUES(?,?,?,?,?,?)",
+        )
+        .bind(&new_turn_id)
+        .bind(new_number)
+        .bind(&snapshot)
+        .bind(serde_json::to_string(&participants).map_err(|_| Error::Storage)?)
+        .bind(&turn.outcome)
+        .bind(&terminal_result)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+        ids.insert(turn.turn_id.clone(), new_turn_id);
+    }
+    Ok(ids)
 }
 
 #[cfg(test)]

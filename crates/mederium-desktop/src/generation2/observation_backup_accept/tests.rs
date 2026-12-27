@@ -313,3 +313,155 @@ async fn acceptance_boundary_rechecks_stopped_state_revisions_and_scope() {
         Ok(())
     );
 }
+
+
+#[tokio::test]
+async fn restore_turns_keeps_order_positions_and_minimal_snapshot() {
+    let (store, world_id, place_id) = world().await;
+    let old_place = Uuid::new_v4().to_string();
+    let old_turn_one = Uuid::new_v4().to_string();
+    let old_turn_two = Uuid::new_v4().to_string();
+    let old_person = Uuid::new_v4().to_string();
+    let new_person = Uuid::new_v4().to_string();
+    let mut places = HashMap::new();
+    places.insert(old_place.clone(), place_id.clone());
+    let mut people = HashMap::new();
+    people.insert(old_person.clone(), new_person.clone());
+    let turns = vec![
+        TurnRecord {
+            turn_id: old_turn_one.clone(),
+            place_id: old_place.clone(),
+            position: 1,
+            number: 20,
+            outcome: "spoken".into(),
+            terminal_reason: None,
+            participants: vec![old_person],
+        },
+        TurnRecord {
+            turn_id: old_turn_two.clone(),
+            place_id: old_place,
+            position: 2,
+            number: 21,
+            outcome: "interrupted".into(),
+            terminal_reason: Some("restart".into()),
+            participants: Vec::new(),
+        },
+    ];
+    let mut tx = store.resources().pool.begin().await.unwrap();
+    let ids = restore_turns_in(&mut tx, &turns, &world_id, &places, &people, Uuid::new_v4)
+        .await
+        .unwrap();
+    assert_eq!(ids.len(), 2);
+    let first = ids[&old_turn_one].clone();
+    let second = ids[&old_turn_two].clone();
+    assert_ne!(first, old_turn_one);
+    assert_ne!(second, old_turn_two);
+    assert_ne!(first, second);
+    tx.commit().await.unwrap();
+
+    let rows: Vec<(String, i64, String, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT id,number,snapshot,participant_ids,outcome,terminal_result FROM simulation_turns ORDER BY number",
+    )
+    .fetch_all(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].0, first);
+    assert_eq!(rows[1].0, second);
+    assert_eq!(rows[0].1, 1);
+    assert_eq!(rows[1].1, 2);
+
+    let snapshot: serde_json::Value = serde_json::from_str(&rows[0].2).unwrap();
+    assert_eq!(snapshot["worldId"].as_str(), Some(world_id.as_str()));
+    assert_eq!(snapshot["placeId"].as_str(), Some(place_id.as_str()));
+    assert_eq!(snapshot.as_object().unwrap().len(), 2);
+
+    let participants: Vec<String> = serde_json::from_str(&rows[0].3).unwrap();
+    assert_eq!(participants, vec![new_person]);
+    assert_eq!(rows[0].4, "spoken");
+    assert!(rows[1].5.is_some());
+    let terminal: serde_json::Value =
+        serde_json::from_str(rows[1].5.as_deref().unwrap()).unwrap();
+    assert_eq!(terminal["outcome"], "interrupted");
+    assert_eq!(terminal["reason"], "restart");
+    assert!(terminal.get("proposalHash").is_none());
+
+    let positions: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT turn_id,position FROM observation_turn_positions ORDER BY position",
+    )
+    .fetch_all(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(positions, vec![(first.clone(), 1), (second, 2)]);
+    let origins: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT turn_id,world_id,place_id FROM observation_turn_origins ORDER BY turn_id",
+    )
+    .fetch_all(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(origins.len(), 2);
+    assert!(origins
+        .iter()
+        .all(|(_, world, place)| world == &world_id && place == &place_id));
+}
+
+#[tokio::test]
+async fn restore_turns_rejects_broken_order_or_missing_references_before_writing() {
+    let (store, world_id, place_id) = world().await;
+    let old_place = Uuid::new_v4().to_string();
+    let mut places = HashMap::new();
+    places.insert(old_place.clone(), place_id);
+    let people: HashMap<String, String> = HashMap::new();
+    let turns = vec![
+        TurnRecord {
+            turn_id: "turns-late".into(),
+            place_id: old_place.clone(),
+            position: 2,
+            number: 1,
+            outcome: "silent".into(),
+            terminal_reason: None,
+            participants: Vec::new(),
+        },
+        TurnRecord {
+            turn_id: "turns-early".into(),
+            place_id: old_place,
+            position: 1,
+            number: 2,
+            outcome: "silent".into(),
+            terminal_reason: None,
+            participants: Vec::new(),
+        },
+    ];
+    let mut tx = store.resources().pool.begin().await.unwrap();
+    assert!(matches!(
+        restore_turns_in(&mut tx, &turns, &world_id, &places, &people, Uuid::new_v4).await,
+        Err(Error::Conflict)
+    ));
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM simulation_turns")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+    tx.rollback().await.unwrap();
+
+    let turns = vec![TurnRecord {
+        turn_id: "turns-unknown-participant".into(),
+        place_id: Uuid::new_v4().to_string(),
+        position: 1,
+        number: 1,
+        outcome: "spoken".into(),
+        terminal_reason: None,
+        participants: vec!["missing".into()],
+    }];
+    let mut tx = store.resources().pool.begin().await.unwrap();
+    assert!(matches!(
+        restore_turns_in(&mut tx, &turns, &world_id, &places, &people, Uuid::new_v4).await,
+        Err(Error::Conflict)
+    ));
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM simulation_turns")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+    tx.rollback().await.unwrap();
+}

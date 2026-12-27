@@ -233,3 +233,52 @@
 - `cargo test -p mederium-desktop --lib observation_backup`: **18 passed / 0 failed**（観測バックアップのコンテナ 9、捕捉 5、受入 4）。
   - 既存の捕捉側境界テスト `capture_revalidates_scope_and_stopped_boundary` も同じ実行で成功。
 - 未確認のまま残る点は前節と同じ（`snapshot` の再構成、`simulation_turns.number` の再採番、ID 張替え表の永続化）。受入本体 `accept_observation_backup`（世界・場・住人・履歴・記憶・参考会計の書込み）はまだ未実装。
+
+
+## ターン復元の snapshot・番号・ID 対応（2026-12-27 01:10 JST）
+
+受入本体のターン復元に先立って、方針の3点を既存コードに照らして確認し、最初の復元ヘルパを追加した。
+
+### snapshot の既存利用箇所
+
+- `resources_0058.sql` の `record_observation_turn_origin` トリガーは `json_extract(NEW.snapshot,'$.worldId')` と `'$.placeId'` を使い、`observation_turn_origins` を作る。
+- `resources_0058.sql` の部分一意インデックス `simulation_one_active_per_place` は `outcome IS NULL` の行だけ `json_extract(snapshot,'$.placeId')` を見る（復元対象のターンはすべて確定済みなので影響しない）。
+- `resources_0061.sql` の移行検証は snapshot の `worldId`/`placeId` が `observation_turn_origins` と一致することを確認する。
+- `resource_binding.rs` のテストが snapshot の `worldId`/`placeId` を読む。
+- 上記以外に snapshot の内容を読む箇所は確認できなかった。`sourceHash` や `agents` は捕捉されず、復元にも不要なため新規に生成しない。
+
+**採用:** 復元時の `simulation_turns.snapshot` は `{"worldId": <新しい世界ID>, "placeId": <新しい場ID>}` だけを保存する。
+
+### ターン番号と場内位置
+
+- `simulation_turns.number` は全場横断で UNIQUE のため、捕捉した `number` の昇順（元の観察順序）に並べ、`COALESCE(max(number),0)+1` から順に新しいローカル番号を割り当てる。
+- `observation_turn_positions.position` は既存の最大値+1から連番になる前提なので、場ごとに元の `position` がその連番と一致するかを検証し、一致しない場合は書き込まずに `Error::Conflict` を返す。
+- 新しいローカル `turn_id` を採番し、`participant_ids` は渡された旧ID→新IDのメモリ内対応表で順序を保ったまま置き換える。
+- `terminal_result` は既知の `outcome` と、捕捉されていれば `reason` だけを保存する。捕捉されない `proposalHash` などは作らない。
+
+### ID 張替え表
+
+- 世界・場・住人・ターンの旧ID→新ID対応は復元トランザクション内の `HashMap` に限定する。
+- 再試行のための永続化は `observation_backup_receipts`（operation/package/source/fingerprint/world/selected_place）だけで、エンティティごとの対応表は永続化しない。同一アーカイブの再試行は receipt で完結する。
+
+### 実装と検証
+
+- `crates/mederium-desktop/src/generation2/observation_backup_accept.rs`
+  - `restore_turns_in(tx, turns, world_id, places, people, new_id)` を追加。上記の順序・位置・snapshot・participant 置換・terminal_result を行い、旧 turn_id → 新 turn_id の対応を返す。
+- `crates/mederium-desktop/src/generation2/observation_backup_accept/tests.rs`
+  - `restore_turns_keeps_order_positions_and_minimal_snapshot` を追加。
+    - 元の `number` 順に新しいローカル番号 1,2 が割り当てられること
+    - snapshot が `worldId` と `placeId` の2項目だけであること
+    - participant が新IDへ置き換わること
+    - `observation_turn_origins` と `observation_turn_positions` が新しい世界・場・位置で生成されること
+    - `terminal_result` に既知の outcome/reason だけが入り proposalHash を含まないこと
+  - `restore_turns_rejects_broken_order_or_missing_references_before_writing` を追加。
+    - 場所内 position が number 順で連番でない場合に `Error::Conflict` となり、行が書かれないこと
+    - 参照の無い participant が拒否されること
+- `cargo test -p mederium-desktop --lib observation_backup`: **20 passed / 0 failed**（コンテナ 9、捕捉 5、受入 6）。
+
+### 残課題
+
+- 受入本体 `accept_observation_backup` からこのヘルパを呼ぶ全体配線はまだない。
+- 世界・場・住人定義、住人状態、イベント・公開待ち、記憶、参考会計の復元は引き続き未実装。
+- 停止境界・受入スコープ・receipt・冪等性は実装済み。
