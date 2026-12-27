@@ -783,7 +783,10 @@ pub(super) async fn checkpoint(
             "SELECT EXISTS(SELECT 1 FROM resource_executions e
            WHERE e.purpose='Stamina'
              AND NOT EXISTS(SELECT 1 FROM selected_evaluation_intake WHERE execution_id=e.id)
-             AND NOT EXISTS(SELECT 1 FROM resource_dispatch_claims WHERE execution_id=e.id))",
+             AND NOT EXISTS(SELECT 1 FROM resource_dispatch_claims WHERE execution_id=e.id)
+             AND NOT EXISTS(SELECT 1 FROM stamina_completions c
+                 JOIN resource_unsent_receipts n USING(execution_id)
+                 WHERE c.execution_id=e.id AND c.successful=0))",
         )
         .fetch_one(&mut *tx)
         .await

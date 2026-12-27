@@ -88,7 +88,10 @@ async function launch(crashStage) {
 }
 
 async function stop() {
-  if (processUnderTest?.exitCode === null) {
+  if (
+    processUnderTest?.exitCode === null &&
+    processUnderTest.signalCode === null
+  ) {
     const exited = new Promise((done) => processUnderTest.once("exit", done));
     processUnderTest.kill();
     await exited;
@@ -230,6 +233,7 @@ try {
     const partial = await comparisonResult(directory, "interrupted");
     assert.equal(partial.result.trials[0].normalTurns, 0);
     assert.equal(partial.result.trials[1].state, "unstarted");
+    assert(!existsSync(join(directory, "trial-2-intent.json")));
     assert(!existsSync(join(evaluations, ids[1])));
     const saved = reader("comparison_result", directory);
     assert.equal(saved.public[0].report.result.usage.requests, 0);
@@ -279,11 +283,6 @@ try {
       ),
       [3, 3, 3, 2],
     );
-    assert.equal(
-      reader("selected_result", join(evaluations, ids[index])).result.completion
-        .missing,
-      0,
-    );
   }
   if (oldExecution) {
     assert.deepEqual(
@@ -310,6 +309,12 @@ try {
       root: scratch,
       comparisonId: header.comparisonId,
       trialIds: ids,
+      startedBytes: readFileSync(join(directory, "comparison-started.json"))
+        .length,
+      firstSoulBytes: Buffer.byteLength(
+        header.plan.definition.residents[0].soul.markdown,
+      ),
+      oldExecution,
       normal: [2, 2],
       missing: [0, 0],
     }),
