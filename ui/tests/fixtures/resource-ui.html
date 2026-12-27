@@ -56,6 +56,21 @@
           : [],
         profiles: [],
       };
+      if (new URLSearchParams(location.search).get("longComparison") === "1") {
+        catalog.agents = [
+          {
+            ...agent,
+            name: "合成 1",
+            markdown: "あ".repeat(12_376) + "x😀e\u0301\r\n\r\\  ",
+          },
+          ...[2, 3].map((number) => ({
+            ...agent,
+            id: "33333333-3333-4333-8333-33333333334" + number,
+            name: "合成 " + number,
+            markdown: "住人の本文 " + number,
+          })),
+        ];
+      }
       const selectedProfile = {
         id: "66666666-6666-4666-8666-666666666666",
         connectionId: "55555555-5555-4555-8555-555555555555",

@@ -198,6 +198,133 @@ fn comparison_definition_requires_the_declared_difference_and_distinct_shared_re
 }
 
 #[tokio::test]
+async fn comparison_preview_accepts_long_utf8_definitions() {
+    let scratch = Scratch::new();
+    let (source, selection) = fixture().await;
+    let service = service(&scratch, Arc::new(Wire::default()));
+    let mut draft = self::selection(&selection.profile_id);
+    let body = format!("{}xx", "あ".repeat(12_380));
+    assert_eq!(body.len(), 37_142);
+    draft.residents[0].soul.markdown = body.clone();
+    let preview = service.preview_comparison(&source, draft).await.unwrap();
+    assert_eq!(
+        preview.plan["definition"]["residents"][0]["soul"]["markdown"],
+        body
+    );
+}
+
+#[tokio::test]
+async fn comparison_preview_and_start_bound_utf8_and_escaped_plan_separately() {
+    use crate::local_evaluation::definition_limits::{json_size, DEFINITION_LIMIT, PLAN_LIMIT};
+
+    let sizes: Value = serde_json::from_str(include_str!(
+        "../../../../scripts/tests/evaluation_size_cases.json"
+    ))
+    .unwrap();
+    let scratch = Scratch::new();
+    let (source, single) = fixture().await;
+    let wire = Arc::new(Wire::default());
+    let service = service(&scratch, wire.clone());
+    let baseline = selection(&single.profile_id);
+    for key in ["world", "place", "soul"] {
+        for bytes in sizes["definition"].as_array().unwrap() {
+            let bytes = bytes.as_u64().unwrap() as usize;
+            let mut draft = baseline.clone();
+            let raw = format!("{}{}", "あ".repeat(bytes / 3), "x".repeat(bytes % 3));
+            match key {
+                "world" => {
+                    for condition in &mut draft.conditions {
+                        condition.world.markdown = raw.clone();
+                    }
+                }
+                "place" => draft.conditions[0].place.markdown = raw,
+                _ => draft.residents[0].soul.markdown = raw,
+            }
+            match service.preview_comparison(&source, draft).await {
+                Ok(_) => assert!(bytes <= DEFINITION_LIMIT),
+                Err(error) => {
+                    assert!(bytes > DEFINITION_LIMIT);
+                    assert_eq!(error, Error::EvaluationDefinitionTooLarge(bytes));
+                }
+            }
+        }
+    }
+
+    let mut draft = baseline;
+    for condition in &mut draft.conditions {
+        condition.world.markdown = "w".repeat(DEFINITION_LIMIT);
+        condition.place.markdown = "p".repeat(DEFINITION_LIMIT);
+    }
+    for resident in &mut draft.residents {
+        resident.soul.markdown = "x".repeat(DEFINITION_LIMIT);
+    }
+    let plain = service
+        .preview_comparison(&source, draft.clone())
+        .await
+        .unwrap();
+    let plain_bytes = json_size(&plain.plan).unwrap();
+    assert!(plain_bytes > 7 * DEFINITION_LIMIT);
+
+    for bytes in sizes["plan"].as_array().unwrap() {
+        let bytes = bytes.as_u64().unwrap() as usize;
+        let escaped = bytes - plain_bytes;
+        draft.residents[0].soul.markdown = format!(
+            "{}{}",
+            "\"".repeat(escaped),
+            "x".repeat(DEFINITION_LIMIT - escaped)
+        );
+        let preview = service.preview_comparison(&source, draft.clone()).await;
+        if bytes <= PLAN_LIMIT {
+            let preview = preview.unwrap();
+            assert_eq!(json_size(&preview.plan).unwrap(), bytes);
+            assert_eq!(
+                service
+                    .start_comparison(source.clone(), draft.clone(), &preview.confirmation, false)
+                    .await
+                    .err()
+                    .as_deref(),
+                Some("EvaluationCostConfirmationRequired")
+            );
+        } else {
+            assert_eq!(preview.err(), Some(Error::EvaluationPlanTooLarge(bytes)));
+            assert_eq!(
+                service
+                    .start_comparison(source.clone(), draft.clone(), &plain.confirmation, true)
+                    .await
+                    .err()
+                    .as_deref(),
+                Some("EvaluationPlanTooLarge:8388609:8388608")
+            );
+        }
+    }
+    assert!(!scratch.0.join("local-evaluation").exists());
+    assert!(wire.seen.lock().unwrap().is_empty());
+}
+
+#[test]
+#[ignore = "requires the #268 synthetic maximum-generation fixture"]
+fn comparison_large_history_profile() {
+    let root = PathBuf::from(std::env::var_os("MEDERIUM_ISSUE_268_SYNTHETIC_ROOT").unwrap());
+    let start = Instant::now();
+    let page = super::super::resume_service::history(&root, 0).unwrap();
+    let entries = page["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    let generations: BTreeSet<_> = entries
+        .iter()
+        .map(|entry| {
+            assert_eq!(entry["kind"], "comparison");
+            assert_eq!(entry["status"], "stopped");
+            entry["generation"].as_u64().unwrap()
+        })
+        .collect();
+    assert_eq!(generations, BTreeSet::from([2, 64]));
+    println!(
+        "comparison_history_elapsed_ms={}",
+        start.elapsed().as_millis()
+    );
+}
+
+#[tokio::test]
 async fn comparison_native_matrix_uses_fresh_storage_and_three_disjoint_souls() {
     let scratch = Scratch::new();
     let (source, previous) = fixture().await;
@@ -217,14 +344,18 @@ async fn comparison_native_matrix_uses_fresh_storage_and_three_disjoint_souls() 
         service
             .start_comparison(source.clone(), changed, &preview.confirmation, true)
             .await
-            .err(),
+            .as_ref()
+            .err()
+            .map(String::as_str),
         Some("EvaluationConfirmationChanged")
     );
     assert_eq!(
         service
             .start_comparison(source.clone(), draft.clone(), &preview.confirmation, false)
             .await
-            .err(),
+            .as_ref()
+            .err()
+            .map(String::as_str),
         Some("EvaluationCostConfirmationRequired")
     );
     assert!(wire.seen.lock().unwrap().is_empty());
@@ -409,7 +540,9 @@ async fn comparison_unknown_blocks_next_trial_and_restart() {
         restarted
             .start_comparison(source, draft, &preview.confirmation, true)
             .await
-            .err(),
+            .as_ref()
+            .err()
+            .map(String::as_str),
         Some("EvaluationComparisonUnresolved")
     );
     assert_eq!(wire.seen.lock().unwrap().len(), 1);
@@ -1558,7 +1691,9 @@ async fn comparison_account_failure_or_held_database_cannot_handoff() {
             reopened
                 .start_comparison(source, draft, &plan.confirmation, true)
                 .await
-                .err(),
+                .as_ref()
+                .err()
+                .map(String::as_str),
             Some("EvaluationComparisonUnresolved")
         );
         assert_eq!(wire.seen.lock().unwrap().len(), sends);
@@ -1694,11 +1829,16 @@ async fn comparison_resume_finishes_a_before_b_then_keeps_a_untouched() {
     use super::super::resume_service::Mode;
 
     let scratch = Scratch::new();
-    let (source, single) = fixture().await;
+    let (source, single) = super::super::tests::long_fixture().await;
     let wire = Arc::new(Wire::default());
     let initial = service(&scratch, wire.clone());
     let mut draft = selection(&single.profile_id);
     draft.repetitions = 1;
+    let soul = super::super::tests::long_soul();
+    draft.residents[0].soul.markdown = soul.clone();
+    for condition in &mut draft.conditions {
+        condition.world.markdown = "w".repeat(49_000);
+    }
     let preview = initial
         .preview_comparison(&source, draft.clone())
         .await
@@ -1713,6 +1853,11 @@ async fn comparison_resume_finishes_a_before_b_then_keeps_a_untouched() {
     let b_path = root.join(&started.trials[1].trial_id);
     assert_eq!(a_stopped.trials[1].state, "unstarted");
     assert!(!b_path.exists());
+    let manifest = root
+        .join(&started.comparison_id)
+        .join("comparison-started.json");
+    let initial_manifest = fs::read(&manifest).unwrap();
+    assert!(initial_manifest.len() > 128 * 1024);
     let a_first = fs::read(a_path.join("selected-result.json")).unwrap();
     let a_events = fs::read(a_path.join("public-events.jsonl")).unwrap();
     drop(initial);
@@ -1816,6 +1961,21 @@ async fn comparison_resume_finishes_a_before_b_then_keeps_a_untouched() {
         &root.join(&started.comparison_id),
     );
     assert_eq!(bundle["manifest"]["result"]["state"], "completed");
+    assert_eq!(
+        bundle["manifest"]["plan"]["definition"]["residents"][0]["soul"]["markdown"],
+        soul
+    );
+    assert_eq!(fs::read(manifest).unwrap(), initial_manifest);
+    let seen = wire.seen.lock().unwrap();
+    for condition in ["ONLY-PLACE-A", "ONLY-PLACE-B"] {
+        assert!(seen
+            .iter()
+            .any(|call| call["soul"] == soul && call.to_string().contains(condition)));
+    }
+    assert!(seen
+        .iter()
+        .filter_map(|call| call["soul"].as_str())
+        .all(|body| body.starts_with("SOUL-ONLY-") || body.as_bytes() == soul.as_bytes()));
     assert_eq!(
         bundle["public"][0]["report"]["result"]["completion"]["normal"],
         2

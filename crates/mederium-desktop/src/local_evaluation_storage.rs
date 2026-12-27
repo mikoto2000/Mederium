@@ -1,9 +1,10 @@
 //! The evaluation namespace contains only newly allocated, fixed-format files.
+use super::definition_limits::PlanDocument;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, Write},
+    io::{self, BufReader, Read, Write},
     os::windows::{
         ffi::OsStrExt,
         fs::{MetadataExt, OpenOptionsExt},
@@ -270,7 +271,7 @@ impl RootStorage {
     pub(super) fn read_comparison_started(root: &Path, id: &str) -> io::Result<Value> {
         let directory = root.join(id);
         let _pinned = pin_existing_path(&directory)?;
-        TrialStorage::read_document(&directory, "comparison-started.json", 128 * 1024)
+        TrialStorage::read_plan_document(&directory, "comparison-started", PlanDocument::Comparison)
     }
 
     pub(super) fn prior_comparison(root: &Path) -> io::Result<Option<Value>> {
@@ -362,10 +363,36 @@ impl TrialStorage {
 
     pub(super) fn read_document(directory: &Path, name: &str, limit: u64) -> io::Result<Value> {
         Self::read_published(&directory.join(name), limit, |file| {
-            serde_json::from_reader::<_, UniqueDocument>(file)
+            serde_json::from_reader::<_, UniqueDocument>(BufReader::new(file))
                 .map(|document| document.0)
                 .map_err(io::Error::from)
         })
+    }
+
+    pub(super) fn read_plan_document(
+        directory: &Path,
+        stem: &str,
+        kind: PlanDocument,
+    ) -> io::Result<Value> {
+        Self::read_published(
+            &directory.join(format!("{stem}.json")),
+            kind.limit(),
+            |file| {
+                let mut contents = Vec::with_capacity(file.metadata()?.len() as usize);
+                file.take(kind.limit() + 1).read_to_end(&mut contents)?;
+                let bytes = contents.len() as u64;
+                if bytes > kind.limit() {
+                    return Err(denied());
+                }
+                let document = serde_json::from_slice::<UniqueDocument>(&contents)?.0;
+                if kind.applies(&document) {
+                    kind.check(&document).map_err(|_| denied())?;
+                } else if bytes > kind.legacy_limit() {
+                    return Err(denied());
+                }
+                Ok(document)
+            },
+        )
     }
 
     pub(super) fn read_published<T>(

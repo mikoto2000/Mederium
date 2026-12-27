@@ -96,6 +96,9 @@ struct Snapshot {
     simulation: PlayerStoreSnapshot,
 }
 fn safe(error: Error) -> String {
+    if let Some(problem) = crate::local_evaluation::definition_limits::size_problem(error) {
+        return problem;
+    }
     match error {
         Error::InvalidInput => "InvalidInput",
         Error::Conflict => "Conflict",
@@ -1237,7 +1240,6 @@ async fn start_selected_evaluation<R: tauri::Runtime>(
             command.confirmed_unmetered,
         )
         .await
-        .map_err(str::to_owned)
 }
 
 #[tauri::command]
@@ -1298,7 +1300,6 @@ async fn start_comparison_evaluation<R: tauri::Runtime>(
             command.confirmed_unmetered,
         )
         .await
-        .map_err(str::to_owned)
 }
 
 #[tauri::command]

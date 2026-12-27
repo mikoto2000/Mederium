@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { ComparisonDefinitionBody } from "./ComparisonDefinitionBody.js";
+import { evaluationSizeProblem } from "./evaluationDefinitionSize.js";
 import {
   EvaluationRetryLimits,
   evaluationStopText,
@@ -92,14 +94,11 @@ function DefinitionEditor({
           onChange={(e) => change({ ...value, name: e.target.value })}
         />
       </label>
-      <label>
-        {title} の本文
-        <textarea
-          value={value.markdown}
-          maxLength={16384}
-          onChange={(e) => change({ ...value, markdown: e.target.value })}
-        />
-      </label>
+      <ComparisonDefinitionBody
+        title={title}
+        markdown={value.markdown}
+        change={(markdown) => change({ ...value, markdown })}
+      />
     </fieldset>
   );
 }
@@ -199,7 +198,11 @@ export function ComparisonEvaluationControls({
       }
     } catch (failure) {
       if (failure === "EvaluationConfirmationChanged") clearConfirmation();
-      setError(problems[String(failure)] ?? "比較評価を操作できませんでした。");
+      setError(
+        evaluationSizeProblem(failure) ??
+          problems[String(failure)] ??
+          "比較評価を操作できませんでした。",
+      );
     } finally {
       setPending(false);
     }

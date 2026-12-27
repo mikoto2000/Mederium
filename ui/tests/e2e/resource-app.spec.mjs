@@ -638,12 +638,13 @@ test("comparison Fresh UI confirms two conditions, starts once and shows unstart
     return route.abort();
   });
   await page.goto(
-    "/ui/tests/fixtures/resource-ui.html?scene=selected-evaluation",
+    "/ui/tests/fixtures/resource-ui.html?scene=selected-evaluation&longComparison=1",
   );
   await page.getByRole("button", { name: "箱庭", exact: true }).click();
   await page.getByRole("button", { name: "設定済みの箱庭で評価" }).click();
   const panel = page.locator("#selected-evaluation-content");
   await panel.getByLabel("評価方法").selectOption("comparison");
+  await panel.getByRole("button", { name: "現在の定義を転記" }).click();
 
   for (const condition of ["A", "B"]) {
     await panel.getByText("条件 " + condition + " の世界と場").click();
@@ -655,18 +656,56 @@ test("comparison Fresh UI confirms two conditions, starts once and shows unstart
       .fill("場の本文 " + condition);
   }
   await panel.getByText("共通の3住人", { exact: true }).click();
-  for (const resident of [1, 2, 3]) {
-    await panel
-      .getByLabel("住人 " + resident + " SOUL の名前")
-      .fill("合成 " + resident);
-    await panel
-      .getByLabel("住人 " + resident + " SOUL の本文")
-      .fill("住人の本文 " + resident);
-  }
+  const longSoul = "あ".repeat(12_376) + "x😀e\u0301\r\n\r\\  ";
+  expect(Buffer.byteLength(longSoul)).toBe(37142);
   await panel
     .getByLabel("比較で使う共通モデル")
     .selectOption({ label: "selected-fixture-model" });
   await panel.getByLabel("条件ごとの反復").selectOption("2");
+  await panel.getByRole("button", { name: "比較条件を確認" }).click();
+  await expect(panel.getByText("A1 → B1 → A2 → B2 · 各2ターン")).toBeVisible();
+  const firstSoul = panel.getByLabel("住人 1 SOUL の本文");
+  const pasteOverField = async (text) => {
+    await firstSoul.press("ControlOrMeta+a");
+    await firstSoul.evaluate((field, contents) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", contents);
+      field.dispatchEvent(
+        new ClipboardEvent("paste", {
+          bubbles: true,
+          cancelable: true,
+          clipboardData,
+        }),
+      );
+    }, text);
+  };
+  const typed = "base text  ";
+  await firstSoul.fill(typed);
+  await firstSoul.press("End");
+  await firstSoul.press("x");
+  await expect(firstSoul).toHaveValue(typed + "x");
+  await firstSoul.press("ControlOrMeta+z");
+  await expect(firstSoul).toHaveValue(typed);
+
+  const prior = "元の文\r\n2行目\r末尾  ";
+  const content = (text) => text.replace(/\r\n?/g, "\n");
+  await pasteOverField(prior);
+  await expect(firstSoul).toHaveValue(content(prior));
+  await pasteOverField(longSoul);
+  await expect(firstSoul).toHaveValue(content(longSoul));
+  await firstSoul.press("ControlOrMeta+z");
+  await expect(firstSoul).toHaveValue(content(prior));
+  await panel.getByRole("button", { name: "比較条件を確認" }).click();
+  await expect(panel.getByText("A1 → B1 → A2 → B2 · 各2ターン")).toBeVisible();
+  await firstSoul.press("ControlOrMeta+Shift+z");
+  await expect(firstSoul).toHaveValue(content(longSoul));
+  await firstSoul.press("ControlOrMeta+z");
+  await expect(firstSoul).toHaveValue(content(prior));
+  await firstSoul.press("ControlOrMeta+y");
+  await expect(firstSoul).toHaveValue(content(longSoul));
+  await expect(
+    panel.getByText("37,142 / 1,048,576 UTF-8 バイト"),
+  ).toBeVisible();
   await panel.getByRole("button", { name: "比較条件を確認" }).click();
   await expect(panel.getByText("A1 → B1 → A2 → B2 · 各2ターン")).toBeVisible();
   await expect(panel.getByText("http://192.168.55.44:18743/v1")).toBeVisible();
@@ -708,6 +747,16 @@ test("comparison Fresh UI confirms two conditions, starts once and shows unstart
     ({ command }) => command === "start_comparison_evaluation",
   );
   expect(starts).toHaveLength(1);
+  const previews = (await calls()).filter(
+    ({ command }) => command === "preview_comparison_evaluation",
+  );
+  expect(
+    previews.map(({ args }) => args.residents[0].soul.markdown === longSoul),
+  ).toEqual([true, false, true]);
+  expect(previews[1].args.residents[0].soul.markdown).toBe(prior);
+  expect(starts[0].args.selection.residents[0].soul.markdown === longSoul).toBe(
+    true,
+  );
   expect(
     starts[0].args.selection.residents.map(({ soul }) => soul.name),
   ).toEqual(["合成 1", "合成 2", "合成 3"]);
@@ -716,6 +765,101 @@ test("comparison Fresh UI confirms two conditions, starts once and shows unstart
     confirmedUnmetered: true,
   });
   expect(external).toEqual([]);
+});
+
+test("comparison IME commit and cancellation preserve the raw draft and undo selection", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await context.route("**/*", (route) =>
+    new URL(route.request().url()).origin === baseURL
+      ? route.continue()
+      : route.abort(),
+  );
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=selected-evaluation&longComparison=1",
+  );
+  await page.getByRole("button", { name: "箱庭", exact: true }).click();
+  await page.getByRole("button", { name: "設定済みの箱庭で評価" }).click();
+  const panel = page.locator("#selected-evaluation-content");
+  await panel.getByLabel("評価方法").selectOption("comparison");
+  await panel.getByRole("button", { name: "現在の定義を転記" }).click();
+  await panel
+    .getByLabel("比較で使う共通モデル")
+    .selectOption({ label: "selected-fixture-model" });
+  await panel.getByText("共通の3住人", { exact: true }).click();
+  const editor = panel.getByLabel("住人 1 SOUL の本文");
+  const cdp = await context.newCDPSession(page);
+  const selectedRange = () =>
+    editor.evaluate((field) => [
+      field.selectionStart,
+      field.selectionEnd,
+      field.selectionDirection,
+    ]);
+  const compose = (text) =>
+    cdp.send("Input.imeSetComposition", {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    });
+  const recordedBody = async () => {
+    await panel.getByRole("button", { name: "比較条件を確認" }).click();
+    return page.evaluate(
+      () =>
+        window.selectedEvaluationCalls
+          .filter(({ command }) => command === "preview_comparison_evaluation")
+          .at(-1).args.residents[0].soul.markdown,
+    );
+  };
+
+  await editor.fill("base ");
+  await editor.press("End");
+  await compose("k");
+  await expect(editor).toHaveValue("base k");
+  await compose("か");
+  await expect(editor).toHaveValue("base か");
+  await cdp.send("Input.insertText", { text: "仮名" });
+  await expect(editor).toHaveValue("base 仮名");
+  await editor.press("ControlOrMeta+z");
+  expect(await recordedBody()).toBe("base ");
+  await expect(editor).toHaveValue("base ");
+  await editor.press("ControlOrMeta+Shift+z");
+  await expect(editor).toHaveValue("base 仮名");
+
+  const prior = "先頭\r\n\r座席\r後ろ  ";
+  await editor.press("ControlOrMeta+a");
+  await editor.evaluate((field, text) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", text);
+    field.dispatchEvent(
+      new ClipboardEvent("paste", {
+        bubbles: true,
+        cancelable: true,
+        clipboardData,
+      }),
+    );
+  }, prior);
+  await expect(editor).toHaveValue("先頭\n\n座席\n後ろ  ");
+  await editor.evaluate((field) => field.setSelectionRange(4, 6, "backward"));
+  await compose("k");
+  await expect(editor).toHaveValue("先頭\n\nk\n後ろ  ");
+  await compose("かな");
+  await cdp.send("Input.insertText", { text: "仮名" });
+  expect(await recordedBody()).toBe("先頭\r\n\r仮名\r後ろ  ");
+  await editor.press("ControlOrMeta+z");
+  await expect(editor).toHaveValue("先頭\n\n座席\n後ろ  ");
+  expect(await selectedRange()).toEqual([4, 6, "backward"]);
+
+  await compose("x");
+  await compose("取消");
+  await expect(editor).toHaveValue("先頭\n\n取消\n後ろ  ");
+  await compose("");
+  await expect(editor).toHaveValue("先頭\n\n座席\n後ろ  ");
+  expect(await selectedRange()).toEqual([4, 6, "backward"]);
+  expect(await recordedBody()).toBe(prior);
+  await editor.press("ControlOrMeta+y");
+  expect(await recordedBody()).toBe("先頭\r\n\r仮名\r後ろ  ");
 });
 
 test("usage recovery identifies both owning worlds before confirming either kind of record", async ({

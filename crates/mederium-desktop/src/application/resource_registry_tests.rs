@@ -831,17 +831,35 @@ fn memory_recovery_reports_blocked_outcomes_as_errors_to_the_dialog() {
 #[cfg(not(feature = "diagnostic-dev"))]
 #[test]
 fn selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock() {
-    use crate::local_evaluation::selected::tests::{fixture, Wire};
+    use crate::local_evaluation::selected::tests::{long_fixture, long_soul, Wire};
     use serde_json::{json, Value};
     let scratch = std::env::temp_dir().join(format!("sel-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&scratch).unwrap();
-    let (source, selection) = tauri::async_runtime::block_on(fixture());
+    let (source, selection) = tauri::async_runtime::block_on(long_fixture());
+    let soul = long_soul();
     let driver = tauri::async_runtime::block_on(ResourceDriver::new(
-        source,
+        source.clone(),
         SystemClock::default(),
         SystemRandom,
     ))
     .unwrap();
+    let verify_db = |path: &std::path::Path, name: &str| {
+        let options = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(path.join("generation-2/mederium.db"))
+            .read_only(true);
+        let saved: String = tauri::async_runtime::block_on(async {
+            let pool = sqlx::sqlite::SqlitePoolOptions::new()
+                .connect_with(options)
+                .await
+                .unwrap();
+            let saved = sqlx::query_scalar(
+                "SELECT json_extract(data,'$.markdown') FROM agents WHERE json_extract(data,'$.name')=?"
+            ).bind(name).fetch_one(&pool).await.unwrap();
+            pool.close().await;
+            saved
+        });
+        assert_eq!(saved.as_bytes(), soul.as_bytes());
+    };
     let wire = Arc::new(Wire::default());
     {
         let app = with_commands(tauri::test::mock_builder())
@@ -893,11 +911,58 @@ fn selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock() {
             invoke("preview_selected_evaluation", extra, local).unwrap_err(),
             json!("InvalidInput")
         );
+        let change_soul = |body: &str| {
+            tauri::async_runtime::block_on(async {
+                let id = selection["residentId"].as_str().unwrap();
+                let current = source
+                    .catalog()
+                    .await
+                    .unwrap()
+                    .agents
+                    .into_iter()
+                    .find(|agent| agent.id == id)
+                    .unwrap();
+                source
+                    .correct_definition(
+                        crate::generation2::DefinitionTarget::Soul,
+                        id,
+                        current.revision,
+                        body,
+                    )
+                    .await
+                    .unwrap();
+                let registered = source
+                    .catalog()
+                    .await
+                    .unwrap()
+                    .agents
+                    .into_iter()
+                    .find(|agent| agent.id == id)
+                    .unwrap();
+                assert_eq!(registered.markdown.as_bytes(), body.as_bytes());
+            });
+        };
+        let over = "x".repeat(1_048_577);
+        change_soul(&over);
+        for (command, args) in [
+            ("preview_selected_evaluation", selection.clone()),
+            ("start_selected_evaluation", request("unapproved", true)),
+        ] {
+            assert_eq!(
+                invoke(command, args, local).unwrap_err(),
+                json!("EvaluationDefinitionTooLarge:1048577:1048576")
+            );
+        }
+        assert!(!scratch.join("local-evaluation").exists());
+        assert!(wire.seen.lock().unwrap().is_empty());
+        change_soul(&soul);
+
         let preview: Value = invoke("preview_selected_evaluation", selection.clone(), local)
             .unwrap()
             .deserialize()
             .unwrap();
         assert!(preview["problem"].is_null(), "{preview}");
+        assert_eq!(preview["plan"]["definitions"]["resident"]["markdown"], soul);
         let token = preview["confirmation"].as_str().unwrap();
         assert_eq!(
             invoke("start_selected_evaluation", request(token, false), local).unwrap_err(),
@@ -934,6 +999,17 @@ fn selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock() {
         let result: Value = serde_json::from_slice(&std::fs::read(done.1).unwrap()).unwrap();
         assert_eq!(result["trialId"], started["trialId"]);
         assert_eq!(result["kind"], "selectedFreshEvaluation");
+        assert_eq!(result["plan"]["definitions"]["resident"]["markdown"], soul);
+        let directory = std::path::Path::new(started["directory"].as_str().unwrap());
+        assert!(
+            directory
+                .join("selected-started.json")
+                .metadata()
+                .unwrap()
+                .len()
+                > 128 * 1024
+        );
+        verify_db(directory, "resident");
         assert_eq!(wire.seen.lock().unwrap().len(), 4);
 
         let profile = selection["profileId"].as_str().unwrap();
@@ -943,17 +1019,60 @@ fn selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock() {
         .unwrap();
         comparison["repetitions"] = json!(1);
         comparison["maxTurns"] = json!(1);
+        comparison["residents"][0]["soul"]["markdown"] = json!(soul);
+        for condition in comparison["conditions"].as_array_mut().unwrap() {
+            condition["world"]["markdown"] = json!("w".repeat(49_000));
+        }
         let mut extra = comparison.clone();
         extra["storagePath"] = json!("refuse");
         assert_eq!(
             invoke("preview_comparison_evaluation", extra, local).unwrap_err(),
             json!("InvalidInput")
         );
+        let mut largest = comparison.clone();
+        largest["repetitions"] = json!(2);
+        for condition in largest["conditions"].as_array_mut().unwrap() {
+            condition["world"]["markdown"] = json!("w".repeat(1024 * 1024));
+            condition["place"]["markdown"] = json!("p".repeat(1024 * 1024));
+        }
+        for resident in largest["residents"].as_array_mut().unwrap() {
+            resident["soul"]["markdown"] = json!("s".repeat(1024 * 1024));
+        }
+        let preview_large = |definition| -> Value {
+            invoke("preview_comparison_evaluation", definition, local)
+                .unwrap()
+                .deserialize()
+                .unwrap()
+        };
+        let plain = preview_large(largest.clone());
+        let extra = 8 * 1024 * 1024 - serde_json::to_vec(&plain["plan"]).unwrap().len();
+        largest["residents"][0]["soul"]["markdown"] = json!(format!(
+            "{}{}",
+            "\"".repeat(extra),
+            "s".repeat(1024 * 1024 - extra)
+        ));
+        let full = preview_large(largest.clone());
+        assert_eq!(
+            serde_json::to_vec(&full["plan"]).unwrap().len(),
+            8 * 1024 * 1024
+        );
+        assert_eq!(
+            invoke("start_comparison_evaluation", json!({
+                "selection": largest, "confirmation": full["confirmation"], "confirmedUnmetered": false,
+            }), local).unwrap_err(),
+            json!("EvaluationCostConfirmationRequired")
+        );
+        assert_eq!(wire.seen.lock().unwrap().len(), 4);
+
         let preview: Value = invoke("preview_comparison_evaluation", comparison.clone(), local)
             .unwrap()
             .deserialize()
             .unwrap();
         assert!(preview["problem"].is_null(), "{preview}");
+        assert_eq!(
+            preview["plan"]["definition"]["residents"][0]["soul"]["markdown"],
+            soul
+        );
         let request = |approved| {
             json!({
                 "selection": comparison, "confirmation": preview["confirmation"], "confirmedUnmetered": approved,
@@ -992,7 +1111,32 @@ fn selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock() {
         assert_eq!(settled["state"], "completed", "{settled}");
         assert_eq!(settled["trials"][0]["normalTurns"], 1);
         assert_eq!(settled["trials"][1]["normalTurns"], 1);
-        assert_eq!(wire.seen.lock().unwrap().len(), 24);
+        let seen = wire.seen.lock().unwrap();
+        assert_eq!(seen.len(), 24);
+        assert!(seen[..4].iter().all(|call| call["soul"] == soul));
+        for (index, condition) in ["ONLY-PLACE-A", "ONLY-PLACE-B"].iter().enumerate() {
+            let segment = &seen[4 + index * 10..14 + index * 10];
+            assert_eq!(
+                segment[..6]
+                    .iter()
+                    .filter(|call| call["soul"] == soul)
+                    .count(),
+                2
+            );
+            assert!(segment[6..]
+                .iter()
+                .any(|call| call["soul"] == soul && call.to_string().contains(condition)));
+            let trial = settled["trials"][index]["trialId"].as_str().unwrap();
+            verify_db(&scratch.join("local-evaluation").join(trial), "Resident 1");
+        }
+        let directory = std::path::Path::new(start["directory"].as_str().unwrap());
+        let published = std::fs::read(directory.join("comparison-result.json")).unwrap();
+        assert!(published.len() > 128 * 1024);
+        let report: Value = serde_json::from_slice(&published).unwrap();
+        assert_eq!(
+            report["plan"]["definition"]["residents"][0]["soul"]["markdown"],
+            soul
+        );
     }
     std::fs::remove_dir_all(scratch).unwrap();
 }

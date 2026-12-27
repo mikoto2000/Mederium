@@ -13,6 +13,8 @@ use std::{
 use tokio::sync::watch;
 use uuid::Uuid;
 
+#[path = "local_evaluation/definition_limits.rs"]
+pub(crate) mod definition_limits;
 #[path = "local_evaluation_storage.rs"]
 mod storage;
 use storage::TrialStorage;
@@ -120,7 +122,7 @@ impl LocalEvaluation {
         selection: selected::Selection,
         confirmation: &str,
         confirmed_unmetered: bool,
-    ) -> Result<selected::SelectedRun, &'static str> {
+    ) -> Result<selected::SelectedRun, String> {
         self.selected
             .start(
                 store,
@@ -156,7 +158,7 @@ impl LocalEvaluation {
         selection: selected::multi::ComparisonSelection,
         confirmation: &str,
         confirmed_unmetered: bool,
-    ) -> Result<selected::multi::ComparisonRun, &'static str> {
+    ) -> Result<selected::multi::ComparisonRun, String> {
         self.selected
             .start_comparison(
                 store,
