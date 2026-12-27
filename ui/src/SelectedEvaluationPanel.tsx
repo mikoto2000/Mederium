@@ -1,3 +1,4 @@
+import { evaluationSizeProblem } from "./evaluationDefinitionSize.js";
 import { useEffect, useState } from "react";
 import {
   EvaluationRetryLimits,
@@ -298,7 +299,11 @@ function Controls({
       }
     } catch (failure) {
       if (failure === "EvaluationConfirmationChanged") clearPreview();
-      setError(problemText[String(failure)] ?? "評価を操作できませんでした。");
+      setError(
+        evaluationSizeProblem(failure) ??
+          problemText[String(failure)] ??
+          "評価を操作できませんでした。",
+      );
     } finally {
       setPending(false);
     }

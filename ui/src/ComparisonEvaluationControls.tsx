@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { evaluationSizeProblem } from "./evaluationDefinitionSize.js";
 import {
   EvaluationRetryLimits,
   evaluationStopText,
@@ -72,6 +73,18 @@ function initialDraft(): ComparisonEvaluationSelection {
   };
 }
 
+const definitionLimit = 1024 * 1024;
+const utf8 = new TextEncoder();
+
+// The DOM counts CRLF as one code unit in a textarea. Drafts preserve both bytes.
+function draftOffset(text: string, offset: number) {
+  let raw = 0;
+  for (let display = 0; display < offset; display++, raw++) {
+    if (text[raw] === "\r" && text[raw + 1] === "\n") raw++;
+  }
+  return raw;
+}
+
 function DefinitionEditor({
   title,
   value,
@@ -81,6 +94,18 @@ function DefinitionEditor({
   value: EvaluationDefinition;
   change(value: EvaluationDefinition): void;
 }) {
+  const display = value.markdown.replace(/\r\n?/g, "\n");
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const nextCursor = useRef<number | null>(null);
+  const valid = !/[\ud800-\udfff]/u.test(value.markdown);
+  const bytes = valid ? utf8.encode(value.markdown).byteLength : null;
+  useLayoutEffect(() => {
+    if (nextCursor.current !== null) {
+      editor.current?.setSelectionRange(nextCursor.current, nextCursor.current);
+      nextCursor.current = null;
+    }
+  }, [value.markdown]);
+
   return (
     <fieldset>
       <legend>{title}</legend>
@@ -95,10 +120,41 @@ function DefinitionEditor({
       <label>
         {title} の本文
         <textarea
-          value={value.markdown}
-          maxLength={16384}
-          onChange={(e) => change({ ...value, markdown: e.target.value })}
+          value={display}
+          ref={editor}
+          aria-invalid={bytes === null || bytes > definitionLimit}
+          onChange={(e) => {
+            if (e.target.value !== display)
+              change({ ...value, markdown: e.target.value });
+          }}
+          onPaste={(e) => {
+            if (!e.clipboardData.types.includes("text/plain")) return;
+            e.preventDefault();
+            const pasted = e.clipboardData.getData("text/plain");
+            const { selectionStart, selectionEnd } = e.currentTarget;
+            const start = draftOffset(value.markdown, selectionStart);
+            const end = draftOffset(value.markdown, selectionEnd);
+            const markdown =
+              value.markdown.slice(0, start) +
+              pasted +
+              value.markdown.slice(end);
+            const cursor = markdown
+              .slice(0, start + pasted.length)
+              .replace(/\r\n?/g, "\n").length;
+            if (markdown === value.markdown) {
+              e.currentTarget.setSelectionRange(cursor, cursor);
+            } else {
+              nextCursor.current = cursor;
+              change({ ...value, markdown });
+            }
+          }}
         />
+        <small>
+          {bytes === null
+            ? "本文に無効な Unicode が含まれています。"
+            : `${bytes.toLocaleString()} / ${definitionLimit.toLocaleString()} UTF-8 バイト`}
+          {bytes !== null && bytes > definitionLimit && "（上限超過）"}
+        </small>
       </label>
     </fieldset>
   );
@@ -199,7 +255,11 @@ export function ComparisonEvaluationControls({
       }
     } catch (failure) {
       if (failure === "EvaluationConfirmationChanged") clearConfirmation();
-      setError(problems[String(failure)] ?? "比較評価を操作できませんでした。");
+      setError(
+        evaluationSizeProblem(failure) ??
+          problems[String(failure)] ??
+          "比較評価を操作できませんでした。",
+      );
     } finally {
       setPending(false);
     }

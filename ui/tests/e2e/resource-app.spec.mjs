@@ -638,12 +638,13 @@ test("comparison Fresh UI confirms two conditions, starts once and shows unstart
     return route.abort();
   });
   await page.goto(
-    "/ui/tests/fixtures/resource-ui.html?scene=selected-evaluation",
+    "/ui/tests/fixtures/resource-ui.html?scene=selected-evaluation&longComparison=1",
   );
   await page.getByRole("button", { name: "箱庭", exact: true }).click();
   await page.getByRole("button", { name: "設定済みの箱庭で評価" }).click();
   const panel = page.locator("#selected-evaluation-content");
   await panel.getByLabel("評価方法").selectOption("comparison");
+  await panel.getByRole("button", { name: "現在の定義を転記" }).click();
 
   for (const condition of ["A", "B"]) {
     await panel.getByText("条件 " + condition + " の世界と場").click();
@@ -655,18 +656,30 @@ test("comparison Fresh UI confirms two conditions, starts once and shows unstart
       .fill("場の本文 " + condition);
   }
   await panel.getByText("共通の3住人", { exact: true }).click();
-  for (const resident of [1, 2, 3]) {
-    await panel
-      .getByLabel("住人 " + resident + " SOUL の名前")
-      .fill("合成 " + resident);
-    await panel
-      .getByLabel("住人 " + resident + " SOUL の本文")
-      .fill("住人の本文 " + resident);
-  }
+  const longSoul = "あ".repeat(12_376) + "x😀e\u0301\r\n\r\\  ";
+  expect(Buffer.byteLength(longSoul)).toBe(37142);
   await panel
     .getByLabel("比較で使う共通モデル")
     .selectOption({ label: "selected-fixture-model" });
   await panel.getByLabel("条件ごとの反復").selectOption("2");
+  await panel.getByRole("button", { name: "比較条件を確認" }).click();
+  await expect(panel.getByText("A1 → B1 → A2 → B2 · 各2ターン")).toBeVisible();
+  const firstSoul = panel.getByLabel("住人 1 SOUL の本文");
+  await firstSoul.fill("");
+  await firstSoul.evaluate((field, text) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", text);
+    field.dispatchEvent(
+      new ClipboardEvent("paste", {
+        bubbles: true,
+        cancelable: true,
+        clipboardData,
+      }),
+    );
+  }, longSoul);
+  await expect(
+    panel.getByText("37,142 / 1,048,576 UTF-8 バイト"),
+  ).toBeVisible();
   await panel.getByRole("button", { name: "比較条件を確認" }).click();
   await expect(panel.getByText("A1 → B1 → A2 → B2 · 各2ターン")).toBeVisible();
   await expect(panel.getByText("http://192.168.55.44:18743/v1")).toBeVisible();
@@ -708,6 +721,16 @@ test("comparison Fresh UI confirms two conditions, starts once and shows unstart
     ({ command }) => command === "start_comparison_evaluation",
   );
   expect(starts).toHaveLength(1);
+  const previews = (await calls()).filter(
+    ({ command }) => command === "preview_comparison_evaluation",
+  );
+  expect(previews).toHaveLength(2);
+  for (const { args } of previews) {
+    expect(args.residents[0].soul.markdown === longSoul).toBe(true);
+  }
+  expect(starts[0].args.selection.residents[0].soul.markdown === longSoul).toBe(
+    true,
+  );
   expect(
     starts[0].args.selection.residents.map(({ soul }) => soul.name),
   ).toEqual(["合成 1", "合成 2", "合成 3"]);
