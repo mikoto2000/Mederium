@@ -1,5 +1,8 @@
 use super::*;
 use crate::catalog::{PlaceDto, WorldDto};
+use crate::generation2::observation_backup_capture::{
+    ActivityRecord, EnergyRecord, MemoryTraitsRecord, StaminaRecord,
+};
 use crate::observation_backup::{self, BackupKind};
 
 const COMMITTED: &str = "2026-12-27T00:00:00Z";
@@ -997,4 +1000,391 @@ async fn restore_place_states_rejects_wrong_last_turn_and_run_intent_before_writ
     .await
     .unwrap();
     assert_eq!(details, 0);
+}
+
+
+#[tokio::test]
+async fn restore_resident_states_restores_assessed_energy_memory_and_receipt_origin() {
+    use sha2::{Digest, Sha256};
+
+    let (store, _, _) = world().await;
+    let source_world = Uuid::new_v4().to_string();
+    let source_place = Uuid::new_v4().to_string();
+    let old_resident = Uuid::new_v4().to_string();
+    let old_turn = Uuid::new_v4().to_string();
+    let soul = "SOUL-BODY";
+    let soul_hash = format!("{:x}", Sha256::digest(soul.as_bytes()));
+    let world_record = WorldRecord {
+        id: source_world.clone(),
+        name: "状態の世界".into(),
+        markdown: "WORLD-BODY".into(),
+        interval_seconds: 5,
+        revision: 1,
+        selected_place_id: source_place.clone(),
+    };
+    let places = vec![PlaceRecord {
+        id: source_place.clone(),
+        world_id: source_world.clone(),
+        name: "広場".into(),
+        markdown: "PLACE-BODY".into(),
+        revision: 1,
+    }];
+    let residents = vec![ResidentDefinitionRecord {
+        id: old_resident.clone(),
+        world_id: source_world.clone(),
+        name: "復元住人".into(),
+        soul: soul.into(),
+        icon_png_base64: None,
+        revision: 1,
+    }];
+
+    let mut tx = store
+        .resources()
+        .pool
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .unwrap();
+    let definitions = restore_definitions_in(
+        &mut tx,
+        &world_record,
+        &places,
+        &residents,
+        &[],
+        None,
+        Uuid::new_v4,
+    )
+    .await
+    .unwrap();
+    let turns = vec![TurnRecord {
+        turn_id: old_turn.clone(),
+        place_id: source_place.clone(),
+        position: 1,
+        number: 1,
+        outcome: "spoken".into(),
+        terminal_reason: None,
+        participants: Vec::new(),
+    }];
+    let turn_ids = restore_turns_in(
+        &mut tx,
+        &turns,
+        &definitions.world_id,
+        &definitions.places,
+        &HashMap::new(),
+        Uuid::new_v4,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let package_id = Uuid::new_v4().to_string();
+    let backup_manifest = manifest(&package_id, b"{\"synthetic\":true}\n");
+    let operation = Uuid::new_v4();
+    record_receipt(
+        &store,
+        &operation.to_string(),
+        &backup_manifest,
+        &definitions.world_id,
+        &definitions.selected_place_id,
+    )
+    .await;
+
+    let states = vec![ResidentStateRecord {
+        resident_id: old_resident.clone(),
+        place_id: source_place.clone(),
+        membership_present: true,
+        membership_revision: 4,
+        activity: Some(ActivityRecord {
+            text: "休憩中".into(),
+            kind: "REST".into(),
+            turn_id: old_turn.clone(),
+        }),
+        resource_state: "Assessed".into(),
+        resource_revision: 3,
+        stamina: Some(StaminaRecord {
+            level: 2,
+            capacity: 1000,
+            policy_version: 1,
+        }),
+        energy: Some(EnergyRecord {
+            capacity: 1000,
+            raw: -5,
+            held: 0,
+            revision: 2,
+        }),
+        memory_traits: Some(MemoryTraitsRecord {
+            revision: 2,
+            origin: "Assessed".into(),
+            short_capacity: 100,
+            long_capacity: 200,
+            short_level: Some(3),
+            long_level: Some(3),
+            short_basis: Some("InsufficientEvidence".into()),
+            long_basis: Some("Indeterminate".into()),
+            soul_hash: Some(soul_hash.clone()),
+            evaluation_version: Some("eval-v1".into()),
+            table_version: "table-v1".into(),
+        }),
+    }];
+    let mut tx = store.resources().pool.begin().await.unwrap();
+    restore_resident_states_in(
+        &mut tx,
+        &states,
+        &definitions.residents,
+        &definitions.places,
+        &turn_ids,
+        &definitions.world_id,
+        operation,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let agent_id = &definitions.residents[&old_resident];
+    let membership: (i64, i64) =
+        sqlx::query_as("SELECT present,revision FROM memberships WHERE agent_id=?")
+            .bind(agent_id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(membership, (1, 4));
+
+    let placement: String =
+        sqlx::query_scalar("SELECT place_id FROM resident_placements WHERE agent_id=?")
+            .bind(agent_id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(placement, definitions.places[&source_place]);
+
+    let activity: (String, String) =
+        sqlx::query_as("SELECT text,turn_id FROM current_activities WHERE agent_id=?")
+            .bind(agent_id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(activity.0, "休憩中");
+    assert_eq!(activity.1, turn_ids[&old_turn]);
+    let activity_kind: (String, String) =
+        sqlx::query_as("SELECT kind,turn_id FROM current_activity_kinds WHERE agent_id=?")
+            .bind(agent_id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(activity_kind.0, "REST");
+    assert_eq!(activity_kind.1, turn_ids[&old_turn]);
+
+    let resource: (String, i64, Option<String>) = sqlx::query_as(
+        "SELECT state,revision,active_execution FROM resource_residents WHERE agent_id=?",
+    )
+    .bind(agent_id)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(resource, ("Assessed".into(), 3, None));
+
+    let assessment: (Option<String>, i64, i64, i64, Option<String>) = sqlx::query_as(
+        "SELECT execution_id,stamina_level,capacity,policy_version,reason FROM resident_assessments WHERE agent_id=?",
+    )
+    .bind(agent_id)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(assessment, (None, 2, 1000, 1, None));
+
+    let energy: (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT capacity,raw,held,revision FROM resident_energy WHERE agent_id=?",
+    )
+    .bind(agent_id)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(energy, (1000, -5, 0, 2));
+
+    let traits: (
+        i64,
+        String,
+        i64,
+        i64,
+        Option<i64>,
+        Option<i64>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        String,
+        Option<String>,
+    ) = sqlx::query_as(
+        "SELECT revision,origin,short_capacity,long_capacity,short_level,long_level,short_basis,long_basis,soul_hash,evaluation_version,table_version,execution_id FROM resident_memory_traits WHERE agent_id=?",
+    )
+    .bind(agent_id)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(traits.0, 2);
+    assert_eq!(traits.1, "Assessed");
+    assert_eq!((traits.2, traits.3), (100, 200));
+    assert_eq!((traits.4, traits.5), (Some(3), Some(3)));
+    assert_eq!(traits.6.as_deref(), Some("InsufficientEvidence"));
+    assert_eq!(traits.7.as_deref(), Some("Indeterminate"));
+    assert_eq!(traits.8.as_deref(), Some(soul_hash.as_str()));
+    assert_eq!(traits.9.as_deref(), Some("eval-v1"));
+    assert_eq!(traits.10, "table-v1");
+    assert_eq!(traits.11, None);
+
+    let origin: (String, String, String, i64, i64) = sqlx::query_as(
+        "SELECT operation_id,world_id,soul_sha256,stamina_assessed,traits_assessed FROM observation_backup_profile_origins WHERE agent_id=?",
+    )
+    .bind(agent_id)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(origin.0, operation.to_string());
+    assert_eq!(origin.1, definitions.world_id);
+    assert_eq!(origin.2, soul_hash);
+    assert_eq!((origin.3, origin.4), (1, 1));
+}
+
+#[tokio::test]
+async fn restore_resident_states_accepts_pending_provisional_without_origin() {
+    let (store, _, _) = world().await;
+    let source_world = Uuid::new_v4().to_string();
+    let source_place = Uuid::new_v4().to_string();
+    let old_resident = Uuid::new_v4().to_string();
+    let world_record = WorldRecord {
+        id: source_world.clone(),
+        name: "待機の世界".into(),
+        markdown: "WORLD-BODY".into(),
+        interval_seconds: 5,
+        revision: 1,
+        selected_place_id: source_place.clone(),
+    };
+    let places = vec![PlaceRecord {
+        id: source_place.clone(),
+        world_id: source_world.clone(),
+        name: "広場".into(),
+        markdown: "PLACE-BODY".into(),
+        revision: 1,
+    }];
+    let residents = vec![ResidentDefinitionRecord {
+        id: old_resident.clone(),
+        world_id: source_world.clone(),
+        name: "未評価住人".into(),
+        soul: "PENDING-SOUL".into(),
+        icon_png_base64: None,
+        revision: 1,
+    }];
+    let mut tx = store
+        .resources()
+        .pool
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .unwrap();
+    let definitions = restore_definitions_in(
+        &mut tx,
+        &world_record,
+        &places,
+        &residents,
+        &[],
+        None,
+        Uuid::new_v4,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let states = vec![ResidentStateRecord {
+        resident_id: old_resident.clone(),
+        place_id: source_place.clone(),
+        membership_present: false,
+        membership_revision: 1,
+        activity: None,
+        resource_state: "Pending".into(),
+        resource_revision: 1,
+        stamina: None,
+        energy: None,
+        memory_traits: Some(MemoryTraitsRecord {
+            revision: 1,
+            origin: "Provisional".into(),
+            short_capacity: 64,
+            long_capacity: 128,
+            short_level: None,
+            long_level: None,
+            short_basis: None,
+            long_basis: None,
+            soul_hash: None,
+            evaluation_version: None,
+            table_version: "table-v1".into(),
+        }),
+    }];
+    let mut tx = store.resources().pool.begin().await.unwrap();
+    restore_resident_states_in(
+        &mut tx,
+        &states,
+        &definitions.residents,
+        &definitions.places,
+        &HashMap::new(),
+        &definitions.world_id,
+        Uuid::new_v4(),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let agent_id = &definitions.residents[&old_resident];
+    let membership: (i64, i64) =
+        sqlx::query_as("SELECT present,revision FROM memberships WHERE agent_id=?")
+            .bind(agent_id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(membership, (0, 1));
+    let resource: (String, i64, Option<String>) = sqlx::query_as(
+        "SELECT state,revision,active_execution FROM resource_residents WHERE agent_id=?",
+    )
+    .bind(agent_id)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(resource, ("Pending".into(), 1, None));
+    let activity_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM current_activities WHERE agent_id=?")
+            .bind(agent_id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(activity_count, 0);
+    let assessment_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM resident_assessments WHERE agent_id=?")
+            .bind(agent_id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(assessment_count, 0);
+    let energy_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM resident_energy WHERE agent_id=?")
+            .bind(agent_id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(energy_count, 0);
+    let origin_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM observation_backup_profile_origins WHERE agent_id=?",
+    )
+    .bind(agent_id)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(origin_count, 0);
+    let traits: (String, Option<i64>, Option<String>, String, Option<String>) = sqlx::query_as(
+        "SELECT origin,short_level,soul_hash,table_version,execution_id FROM resident_memory_traits WHERE agent_id=?",
+    )
+    .bind(agent_id)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(traits.0, "Provisional");
+    assert_eq!(traits.1, None);
+    assert_eq!(traits.2, None);
+    assert_eq!(traits.3, "table-v1");
+    assert_eq!(traits.4, None);
 }

@@ -8,8 +8,8 @@
 
 use super::*;
 use super::observation_backup_capture::{
-    PlaceRecord, PlaceStateRecord, ResidentDefinitionRecord, RetiredSpeakerRecord, TurnRecord,
-    WorldRecord,
+    PlaceRecord, PlaceStateRecord, ResidentDefinitionRecord, ResidentStateRecord,
+    RetiredSpeakerRecord, TurnRecord, WorldRecord,
 };
 use crate::observation_backup::BackupManifest;
 use serde::Serialize;
@@ -346,6 +346,294 @@ pub(crate) async fn restore_place_states_in(
         .bind(lifecycle)
         .bind(i64::from(state.opened_once))
         .bind(place_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?
+        .rows_affected();
+        if changed != 1 {
+            return Err(Error::InvariantViolation);
+        }
+    }
+    Ok(())
+}
+
+/// 住人の在席・配置・現在行動・資源状態・評価・記憶特性・元気を復元する。
+/// 評価や記憶特性には受入 receipt に結び付く profile origin を作り、元の実行を模造しない。
+pub(crate) async fn restore_resident_states_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    states: &[ResidentStateRecord],
+    residents: &HashMap<String, String>,
+    places: &HashMap<String, String>,
+    turn_ids: &HashMap<String, String>,
+    world_id: &str,
+    operation: Uuid,
+) -> Result<(), Error> {
+    if states.len() != residents.len() {
+        return Err(Error::Conflict);
+    }
+
+    let mut seen: HashSet<&str> = HashSet::new();
+    for state in states {
+        if state.resident_id.is_empty()
+            || !residents.contains_key(&state.resident_id)
+            || !places.contains_key(&state.place_id)
+            || !seen.insert(state.resident_id.as_str())
+            || state.membership_revision <= 0
+            || state.resource_revision <= 0
+            || !matches!(state.resource_state.as_str(), "Pending" | "Assessed")
+        {
+            return Err(Error::Conflict);
+        }
+        if let Some(activity) = &state.activity {
+            if !turn_ids.contains_key(&activity.turn_id)
+                || !matches!(activity.kind.as_str(), "NORMAL" | "REST" | "MAINTENANCE")
+                || activity.text.is_empty()
+                || activity.text.chars().count() > 64
+                || activity.text.len() > 256
+            {
+                return Err(Error::Conflict);
+            }
+        }
+        if let Some(stamina) = &state.stamina {
+            if !(1..=5).contains(&stamina.level)
+                || stamina.capacity <= 0
+                || stamina.policy_version != 1
+            {
+                return Err(Error::Conflict);
+            }
+        }
+        if let Some(energy) = &state.energy {
+            let Some(stamina) = &state.stamina else {
+                return Err(Error::Conflict);
+            };
+            if energy.capacity != stamina.capacity
+                || energy.held != 0
+                || energy.revision <= 0
+                || energy.raw > energy.capacity
+            {
+                return Err(Error::Conflict);
+            }
+        }
+        if let Some(traits) = &state.memory_traits {
+            if traits.revision <= 0
+                || traits.short_capacity <= 0
+                || traits.long_capacity <= 0
+                || traits.table_version.is_empty()
+            {
+                return Err(Error::Conflict);
+            }
+            match traits.origin.as_str() {
+                "Provisional" => {
+                    if traits.short_level.is_some()
+                        || traits.long_level.is_some()
+                        || traits.short_basis.is_some()
+                        || traits.long_basis.is_some()
+                        || traits.soul_hash.is_some()
+                        || traits.evaluation_version.is_some()
+                    {
+                        return Err(Error::Conflict);
+                    }
+                }
+                "Assessed" => {
+                    let (
+                        Some(short_level),
+                        Some(long_level),
+                        Some(short_basis),
+                        Some(long_basis),
+                        Some(soul_hash),
+                        Some(_evaluation_version),
+                    ) = (
+                        traits.short_level,
+                        traits.long_level,
+                        traits.short_basis.as_deref(),
+                        traits.long_basis.as_deref(),
+                        traits.soul_hash.as_deref(),
+                        traits.evaluation_version.as_deref(),
+                    )
+                    else {
+                        return Err(Error::Conflict);
+                    };
+                    if !(1..=5).contains(&short_level)
+                        || !(1..=5).contains(&long_level)
+                        || !matches!(
+                            short_basis,
+                            "Supported" | "InsufficientEvidence" | "Indeterminate"
+                        )
+                        || !matches!(
+                            long_basis,
+                            "Supported" | "InsufficientEvidence" | "Indeterminate"
+                        )
+                        || (short_basis != "Supported" && short_level != 3)
+                        || (long_basis != "Supported" && long_level != 3)
+                        || soul_hash.len() != 64
+                        || !soul_hash
+                            .bytes()
+                            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+                    {
+                        return Err(Error::Conflict);
+                    }
+                    let agent_id = residents
+                        .get(&state.resident_id)
+                        .ok_or(Error::Conflict)?;
+                    let actual: String = sqlx::query_scalar(
+                        "SELECT soul_sha256 FROM resource_residents WHERE agent_id=? AND world_id=?",
+                    )
+                    .bind(agent_id)
+                    .bind(world_id)
+                    .fetch_one(&mut **tx)
+                    .await
+                    .map_err(storage)?;
+                    if soul_hash != actual.as_str() {
+                        return Err(Error::Conflict);
+                    }
+                }
+                _ => return Err(Error::Conflict),
+            }
+        }
+    }
+    if seen.len() != residents.len() {
+        return Err(Error::Conflict);
+    }
+
+    let operation_id = operation.to_string();
+    for state in states {
+        let agent_id = residents
+            .get(&state.resident_id)
+            .ok_or(Error::Conflict)?;
+        let place_id = places.get(&state.place_id).ok_or(Error::Conflict)?;
+
+        let changed = sqlx::query(
+            "UPDATE memberships SET present=?,revision=? WHERE agent_id=?",
+        )
+        .bind(i64::from(state.membership_present))
+        .bind(state.membership_revision)
+        .bind(agent_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?
+        .rows_affected();
+        if changed != 1 {
+            return Err(Error::InvariantViolation);
+        }
+
+        let changed = sqlx::query("UPDATE resident_placements SET place_id=? WHERE agent_id=?")
+            .bind(place_id)
+            .bind(agent_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?
+            .rows_affected();
+        if changed != 1 {
+            return Err(Error::InvariantViolation);
+        }
+
+        if let Some(activity) = &state.activity {
+            let turn_id = turn_ids
+                .get(&activity.turn_id)
+                .ok_or(Error::Conflict)?;
+            sqlx::query(
+                "INSERT INTO current_activities(agent_id,text,turn_id) VALUES(?,?,?)",
+            )
+            .bind(agent_id)
+            .bind(&activity.text)
+            .bind(turn_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
+            sqlx::query(
+                "INSERT INTO current_activity_kinds(agent_id,kind,turn_id) VALUES(?,?,?)",
+            )
+            .bind(agent_id)
+            .bind(&activity.kind)
+            .bind(turn_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
+        }
+
+        let stamina_assessed = state.stamina.is_some();
+        let traits_assessed = state
+            .memory_traits
+            .as_ref()
+            .is_some_and(|traits| traits.origin == "Assessed");
+        if stamina_assessed || traits_assessed {
+            let soul_hash: String = sqlx::query_scalar(
+                "SELECT soul_sha256 FROM resource_residents WHERE agent_id=? AND world_id=?",
+            )
+            .bind(agent_id)
+            .bind(world_id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(storage)?;
+            sqlx::query(
+                "INSERT INTO observation_backup_profile_origins(agent_id,operation_id,world_id,soul_sha256,stamina_assessed,traits_assessed) VALUES(?,?,?,?,?,?)",
+            )
+            .bind(agent_id)
+            .bind(&operation_id)
+            .bind(world_id)
+            .bind(&soul_hash)
+            .bind(i64::from(stamina_assessed))
+            .bind(i64::from(traits_assessed))
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
+        }
+
+        if let Some(stamina) = &state.stamina {
+            sqlx::query(
+                "INSERT INTO resident_assessments(agent_id,execution_id,stamina_level,capacity,policy_version,reason) VALUES(?,NULL,?,?,?,NULL)",
+            )
+            .bind(agent_id)
+            .bind(i64::from(stamina.level))
+            .bind(stamina.capacity)
+            .bind(i64::from(stamina.policy_version))
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
+        }
+
+        if let Some(energy) = &state.energy {
+            sqlx::query(
+                "INSERT INTO resident_energy(agent_id,capacity,raw,held,revision) VALUES(?,?,?,?,?)",
+            )
+            .bind(agent_id)
+            .bind(energy.capacity)
+            .bind(energy.raw)
+            .bind(energy.held)
+            .bind(energy.revision)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
+        }
+
+        if let Some(traits) = &state.memory_traits {
+            sqlx::query(
+                "INSERT INTO resident_memory_traits(agent_id,revision,origin,short_capacity,long_capacity,short_level,long_level,short_basis,long_basis,soul_hash,evaluation_version,table_version,execution_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NULL)",
+            )
+            .bind(agent_id)
+            .bind(traits.revision)
+            .bind(&traits.origin)
+            .bind(traits.short_capacity)
+            .bind(traits.long_capacity)
+            .bind(traits.short_level.map(i64::from))
+            .bind(traits.long_level.map(i64::from))
+            .bind(traits.short_basis.as_deref())
+            .bind(traits.long_basis.as_deref())
+            .bind(traits.soul_hash.as_deref())
+            .bind(traits.evaluation_version.as_deref())
+            .bind(&traits.table_version)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
+        }
+
+        let changed = sqlx::query(
+            "UPDATE resource_residents SET state=?,revision=? WHERE agent_id=? AND world_id=?",
+        )
+        .bind(&state.resource_state)
+        .bind(state.resource_revision)
+        .bind(agent_id)
+        .bind(world_id)
         .execute(&mut **tx)
         .await
         .map_err(storage)?

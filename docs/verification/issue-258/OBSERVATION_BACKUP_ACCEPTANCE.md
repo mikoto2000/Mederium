@@ -352,3 +352,48 @@
 - 住人状態（在席、配置、現在行動、資源状態、評価・記憶特性、元気）の復元
 - 公開イベント・公開待ち・記憶・参考会計の復元
 - 上記を単一トランザクションにまとめる `accept_observation_backup` 本体と receipt 保存
+
+
+## 受入スライス: 住人状態・評価・記憶特性・元気の復元（2026-12-27 07:50 JST）
+
+復元した住人に、在席・配置・現在行動・資源状態・評価・記憶特性・元気を戻すスライスを追加した。
+
+### スキーマ追加
+
+- `crates/mederium-desktop/schema/resources_0072.sql`
+  - `observation_backup_profile_origins(agent_id, operation_id, world_id, soul_sha256, stamina_assessed, traits_assessed)` を追加し、`observation_backup_receipts(operation_id, world_id)` への外部キーで受入 operation に結び付ける。
+  - `observation_backup_receipt_world_pair` 一意インデックスを追加して複合外部キーを可能にする。
+  - `observation_backup_profile_origin_owner` トリガーで、同じ world の `resource_residents.soul_sha256` と一致しない origin を拒否する。
+  - `observation_backup_profile_origin_no_update` で origin を不変にする。
+  - 既存の `resident_transfer_stamina_requires_origin` と `resident_transfer_memory_traits_requires_origin` を再定義し、`observation_backup_profile_origins` の対応フラグ（記憶特性は soul_hash も一致）で評価行・記憶特性行を許可する。元の世界セット受入と住人転送の許可条件は維持する。
+- `crates/mederium-desktop/src/resource_ledger.rs` の `SCHEMAS` 配列長を 72 に更新し、`resources_0072.sql` を登録した。
+
+### 復元処理
+
+- `crates/mederium-desktop/src/generation2/observation_backup_accept.rs`
+  - `restore_resident_states_in(tx, states, residents, places, turn_ids, world_id, operation)` を追加。
+    - 住人ごとにちょうど1件の状態レコードがあること、在席版と資源版が正であること、資源状態が `Pending` / `Assessed` であることを書込み前に検証する。
+    - 現在行動の `turnId` が復元ターン対応表に存在すること、kind が `NORMAL` / `REST` / `MAINTENANCE` であること、本文が長さ・バイト上限内であることを検証する。
+    - 評価は level 1〜5・容量正・policy version 1、元気は対応する評価が必要で、容量一致・held=0・revision 正・raw<=capacity を検証する。
+    - 記憶特性は Provisional の NULL 条件、Assessed の level/basis 条件、soul_hash の形式と復元住人の `resource_residents.soul_sha256` 一致を検証する。
+    - 書込みでは membership の present/revision と resident_placements を更新し、current_activities と current_activity_kinds を新ターン ID で作る。
+    - 評価または Assessed 記憶特性があるときだけ、受入 receipt に結び付く `observation_backup_profile_origins` を作る。実行 ID・評価理由・送信記録は作らない。
+    - `resident_assessments` と `resident_memory_traits` は `execution_id=NULL` で保存し、`resident_energy` と `resource_residents.state/revision` を復元する。
+
+### テスト
+
+- `restore_resident_states_restores_assessed_energy_memory_and_receipt_origin`
+  - membership・配置・現在行動・資源状態・評価・負の元気・記憶特性が復元されること
+  - profile origin が受入 operation/world/soul hash と対応し、stamina_assessed=1・traits_assessed=1 になること
+  - execution_id、stop_reason、recovery など実行痕跡を作らないこと
+- `restore_resident_states_accepts_pending_provisional_without_origin`
+  - Pending の住人と Provisional 記憶特性を復元でき、評価・元気・profile origin を作らないこと
+
+### 検証
+
+- `cargo test -p mederium-desktop --lib observation_backup`: **26 passed / 0 failed**（コンテナ 9、捕捉 5、受入 12）。
+
+### 残課題
+
+- 公開イベント・公開待ち・記憶・参考会計の復元
+- 上記すべてを単一トランザクションにまとめる `accept_observation_backup` 本体と receipt 保存
