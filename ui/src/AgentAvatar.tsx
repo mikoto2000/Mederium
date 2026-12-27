@@ -1,4 +1,10 @@
-import { useEffect, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 export function AgentAvatar({
   name,
@@ -97,48 +103,109 @@ export async function importAvatar(file: File): Promise<string> {
 export function AvatarPicker({
   name,
   value,
+  disabled,
   onChange,
   onBusy,
+  onCancel,
 }: {
   name: string;
   value: string | null;
+  disabled: boolean;
   onChange: (icon: string | null) => void;
   onBusy: (busy: boolean) => void;
+  onCancel: () => void;
 }) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const picker = useRef<HTMLDivElement>(null);
+  const flight = useRef<symbol | null>(null);
+  const cancel = useEffectEvent(() => {
+    flight.current = null;
+    setLoading(false);
+    setError("");
+    onBusy(false);
+    onCancel();
+  });
+
+  useLayoutEffect(() => {
+    // Invalidate the draft before the dialog can open again. The close
+    // event itself is queued and can arrive after the next open.
+    const dialog = picker.current?.closest("dialog");
+    const beforeToggle = (event: ToggleEvent) => {
+      if (event.newState === "closed") cancel();
+    };
+    dialog?.addEventListener("beforetoggle", beforeToggle);
+    return () => {
+      dialog?.removeEventListener("beforetoggle", beforeToggle);
+      flight.current = null;
+    };
+  }, []);
+
+  async function load(file: File) {
+    const dialog = picker.current?.closest("dialog");
+    const isOpen = () => dialog?.open ?? true;
+    if (disabled || flight.current || !isOpen()) return;
+    const operation = Symbol();
+    flight.current = operation;
+    setLoading(true);
+    onBusy(true);
+    setError("");
+    try {
+      const icon = await importAvatar(file);
+      if (flight.current === operation && isOpen()) onChange(icon);
+    } catch (error) {
+      if (flight.current === operation && isOpen()) {
+        setError(
+          error instanceof Error &&
+            /^(PNG・JPEG|画像の縦・横)/.test(error.message)
+            ? error.message
+            : "画像を読み込めませんでした。別のPNG・JPEGを選んでください。",
+        );
+      }
+    } finally {
+      if (flight.current === operation) {
+        flight.current = null;
+        setLoading(false);
+        onBusy(false);
+      }
+    }
+  }
+
   return (
-    <div className="avatar-picker">
+    <div className="avatar-picker" ref={picker}>
       <AgentAvatar name={name || "住人"} iconDataUrl={value} />
       <label className="field">
         <span>住人のアイコン</span>
         <input
           type="file"
           accept="image/png,image/jpeg"
-          disabled={loading}
-          onChange={async (event) => {
+          disabled={disabled || loading}
+          onChange={(event) => {
             const file = event.currentTarget.files?.[0];
             event.currentTarget.value = "";
-            if (!file) return;
-            setLoading(true);
-            onBusy(true);
-            setError("");
-            try {
-              onChange(await importAvatar(file));
-            } catch (error) {
-              setError(
-                error instanceof Error &&
-                  /^(PNG・JPEG|画像の縦・横)/.test(error.message)
-                  ? error.message
-                  : "画像を読み込めませんでした。別のPNG・JPEGを選んでください。",
-              );
-            } finally {
-              setLoading(false);
-              onBusy(false);
-            }
+            if (file) void load(file);
           }}
         />
       </label>
+      <div
+        className="avatar-paste"
+        tabIndex={disabled ? -1 : 0}
+        aria-disabled={disabled || loading}
+        onPaste={(event) => {
+          event.preventDefault();
+          if (disabled || flight.current) return;
+          const file = Array.from(event.clipboardData.files).find(
+            ({ type }) => type === "image/png" || type === "image/jpeg",
+          );
+          if (file) void load(file);
+          else
+            setError(
+              "貼り付けられる画像がありません。PNG・JPEGの画像をコピーしてください。",
+            );
+        }}
+      >
+        ここを選んで Ctrl+V で画像を貼り付け
+      </div>
       <p>
         PNG・JPEG、5MB以内、縦・横4,096px以内。中央を正方形に切り取り、128pxのアイコンとしてこのアプリに保存します。
       </p>
@@ -147,8 +214,9 @@ export function AvatarPicker({
       {value && (
         <button
           type="button"
-          disabled={loading}
+          disabled={disabled || loading}
           onClick={() => {
+            if (flight.current) return;
             onChange(null);
             setError("");
           }}

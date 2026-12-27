@@ -739,7 +739,8 @@
       let failSnapshot = false;
       const calls = [],
         errors = [];
-      if (scene === "navigation") window.registrationCalls = [];
+      if (["navigation", "avatar-paste"].includes(scene))
+        window.registrationCalls = [];
       let probeProfileId, probeReviewId;
       const check = (ok, message) => {
         if (!ok) errors.push(message);
@@ -1708,7 +1709,7 @@
           return structuredClone(localEvaluation);
         }
         if (
-          scene === "navigation" &&
+          ["navigation", "avatar-paste"].includes(scene) &&
           ["review_resident_registration", "register_resident"].includes(
             command,
           )
@@ -2546,6 +2547,10 @@
               release: () => releaseJourneySnapshot?.(),
             };
           }
+        } else if (scene === "avatar-paste") {
+          stage = "avatar-paste";
+          const { verifyAvatarPaste } = await import("./avatar-paste.mjs");
+          await verifyAvatarPaste({ visit, button, wait, check, calls });
         } else if (scene === "navigation") {
           observed = { viewport: [innerWidth, innerHeight] };
           await document.fonts.ready;
