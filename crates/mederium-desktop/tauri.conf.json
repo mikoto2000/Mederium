@@ -46,6 +46,8 @@
             "allow-selected-evaluation-status",
             "allow-stop-selected-evaluation",
             "allow-preview-comparison-evaluation",
+            "allow-import-comparison-evaluation-plan",
+            "allow-recheck-comparison-evaluation-plan",
             "allow-start-comparison-evaluation",
             "allow-comparison-evaluation-status",
             "allow-stop-comparison-evaluation",

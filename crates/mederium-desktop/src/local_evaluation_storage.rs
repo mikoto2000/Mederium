@@ -20,8 +20,8 @@ use windows_sys::Win32::{
         FileDispositionInfo, FileRenameInfo, GetDriveTypeW, GetFileInformationByHandle,
         SetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, DELETE,
         FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS,
-        FILE_FLAG_DELETE_ON_CLOSE, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
-        FILE_SHARE_READ, FILE_SHARE_WRITE,
+        FILE_FLAG_DELETE_ON_CLOSE, FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY,
+        FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
     },
 };
 
@@ -69,8 +69,24 @@ fn pin_directory(path: &Path) -> io::Result<File> {
 }
 
 fn open_directory(path: &Path, share: u32) -> io::Result<File> {
+    open_directory_with_access(path, FILE_READ_ATTRIBUTES, share)
+}
+
+pub(super) fn pin_input_directory(path: &Path) -> io::Result<File> {
+    open_directory_with_access(
+        path,
+        FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY,
+        FILE_SHARE_READ,
+    )
+}
+
+pub(super) fn pin_input_root(path: &Path) -> io::Result<Vec<File>> {
+    pin_path_with(path, pin_input_directory)
+}
+
+fn open_directory_with_access(path: &Path, access: u32, share: u32) -> io::Result<File> {
     let file = OpenOptions::new()
-        .access_mode(FILE_READ_ATTRIBUTES)
+        .access_mode(access)
         .share_mode(share)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
         .open(path)?;
@@ -82,6 +98,10 @@ fn open_directory(path: &Path, share: u32) -> io::Result<File> {
 }
 
 fn pin_existing_path(path: &Path) -> io::Result<Vec<File>> {
+    pin_path_with(path, pin_directory)
+}
+
+fn pin_path_with(path: &Path, pin: fn(&Path) -> io::Result<File>) -> io::Result<Vec<File>> {
     let mut components = path.components();
     let Some(Component::Prefix(prefix)) = components.next() else {
         return Err(denied());
@@ -100,7 +120,7 @@ fn pin_existing_path(path: &Path) -> io::Result<Vec<File>> {
         return Err(denied());
     }
     let ancestors: Vec<_> = path.ancestors().filter(|part| part.is_absolute()).collect();
-    ancestors.into_iter().rev().map(pin_directory).collect()
+    ancestors.into_iter().rev().map(pin).collect()
 }
 
 fn reject_managed_root(path: &Path) -> io::Result<()> {

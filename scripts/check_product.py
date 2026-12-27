@@ -24,6 +24,7 @@ expected = {
     "preview-selected-evaluation", "start-selected-evaluation",
     "selected-evaluation-status", "stop-selected-evaluation",
     "preview-comparison-evaluation", "start-comparison-evaluation",
+    "import-comparison-evaluation-plan", "recheck-comparison-evaluation-plan",
     "comparison-evaluation-status", "stop-comparison-evaluation",
     "evaluation-history", "preview-evaluation-resume", "confirm-evaluation-resume",
     "snapshot", "observation-history", "observation-companion", "sample-definitions", "load-samples", "apply-change",

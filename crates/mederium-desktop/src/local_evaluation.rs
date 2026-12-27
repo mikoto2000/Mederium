@@ -30,6 +30,9 @@ const TURN_INTERVAL: Duration = Duration::from_secs(1);
 pub(super) struct LocalEvaluation {
     root: PathBuf,
     selected: selected::SelectedEvaluation,
+    comparison_import: Arc<selected::multi::import::Session>,
+    #[cfg(all(test, feature = "app-shell"))]
+    pub(super) comparison_plan_picker: Option<Arc<dyn Fn() -> Option<PathBuf> + Send + Sync>>,
     current: Arc<Mutex<Option<Session>>>,
 }
 
@@ -104,6 +107,9 @@ impl LocalEvaluation {
         Self {
             root,
             selected: selected::SelectedEvaluation::default(),
+            comparison_import: Default::default(),
+            #[cfg(all(test, feature = "app-shell"))]
+            comparison_plan_picker: None,
             current: Arc::new(Mutex::new(None)),
         }
     }
@@ -149,6 +155,30 @@ impl LocalEvaluation {
     ) -> Result<selected::Preview, mederium_domain::Error> {
         self.selected
             .preview_comparison(store, &self.root, selection)
+            .await
+    }
+
+    pub(crate) async fn import_comparison_plan(
+        &self,
+        store: &crate::generation2::Generation2Store,
+        path: PathBuf,
+    ) -> Result<selected::multi::import::ImportedPreview, String> {
+        let loaded = tokio::task::spawn_blocking(move || selected::multi::import::read(&path))
+            .await
+            .map_err(|_| "ComparisonImport:plan:UnsafeOrUnreadable".to_owned())??;
+        self.comparison_import
+            .import(&self.selected, store, &self.root, loaded)
+            .await
+    }
+
+    pub(crate) async fn recheck_comparison_plan(
+        &self,
+        store: &crate::generation2::Generation2Store,
+        import_id: Uuid,
+        selection: selected::multi::ComparisonSelection,
+    ) -> Result<selected::multi::import::ImportedPreview, String> {
+        self.comparison_import
+            .recheck(&self.selected, store, &self.root, import_id, selection)
             .await
     }
 

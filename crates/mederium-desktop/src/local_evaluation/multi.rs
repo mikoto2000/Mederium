@@ -11,6 +11,9 @@ use std::{
     time::Instant,
 };
 
+#[path = "comparison_import.rs"]
+pub(crate) mod import;
+
 #[path = "multi_result.rs"]
 pub(super) mod result;
 #[path = "comparison_resume.rs"]

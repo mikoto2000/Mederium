@@ -1,6 +1,6 @@
 use crate::local_evaluation::{
     selected::{
-        multi::{ComparisonRun, ComparisonSelection},
+        multi::{import::ImportedPreview, ComparisonRun, ComparisonSelection},
         Preview as SelectedPreview, SelectedRun, Selection,
     },
     EvaluationView, LocalEvaluation,
@@ -1281,6 +1281,57 @@ async fn preview_comparison_evaluation<R: tauri::Runtime>(
 }
 
 #[tauri::command]
+async fn import_comparison_evaluation_plan<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+    evaluation: State<'_, Option<LocalEvaluation>>,
+    state: State<'_, ApplicationService>,
+) -> Result<Option<ImportedPreview>, String> {
+    use crate::resident_portability::dialogs::{choose_file, Selection};
+    let service = local_evaluation_request(&window, &request, evaluation.inner())?;
+    let _dialog = crate::usage_export::ExportGuard::acquire().map_err(safe)?;
+    let choose = || {
+        resident_files::native_dialog(&window, |owner| {
+            choose_file(owner, Selection::OpenComparisonPlan)
+        })
+    };
+    #[cfg(test)]
+    let path = if let Some(picker) = &service.comparison_plan_picker {
+        picker()
+    } else {
+        choose().await?
+    };
+    #[cfg(not(test))]
+    let path = choose().await?;
+    match path {
+        Some(path) => service
+            .import_comparison_plan(state.driver.store(), path)
+            .await
+            .map(Some),
+        None => Ok(None),
+    }
+}
+
+args!(RecheckComparisonEvaluationPlan {
+    import_id: uuid::Uuid,
+    selection: ComparisonSelection
+});
+
+#[tauri::command]
+async fn recheck_comparison_evaluation_plan<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+    evaluation: State<'_, Option<LocalEvaluation>>,
+    state: State<'_, ApplicationService>,
+) -> Result<ImportedPreview, String> {
+    let service = selected_evaluation(&window, evaluation.inner())?;
+    let args: RecheckComparisonEvaluationPlan = arguments(&request)?;
+    service
+        .recheck_comparison_plan(state.driver.store(), args.import_id, args.selection)
+        .await
+}
+
+#[tauri::command]
 async fn start_comparison_evaluation<R: tauri::Runtime>(
     window: tauri::WebviewWindow<R>,
     request: tauri::ipc::Request<'_>,
@@ -1622,6 +1673,8 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         selected_evaluation_status,
         stop_selected_evaluation,
         preview_comparison_evaluation,
+        import_comparison_evaluation_plan,
+        recheck_comparison_evaluation_plan,
         start_comparison_evaluation,
         comparison_evaluation_status,
         stop_comparison_evaluation,
