@@ -15,6 +15,7 @@ import type {
   SelectedEvaluationPreview,
   SelectedEvaluationSelection,
   SelectedEvaluationRun,
+  ComparisonEvaluationImport,
   ComparisonEvaluationSelection,
   ComparisonEvaluationPreview,
   ComparisonEvaluationRun,
@@ -149,6 +150,21 @@ export class TauriResourceAdapter implements ResourceApplicationService {
     return this.call<ComparisonEvaluationPreview>(
       "preview_comparison_evaluation",
       selection,
+    );
+  }
+  importComparisonEvaluationPlan() {
+    return this.call<ComparisonEvaluationImport | null>(
+      "import_comparison_evaluation_plan",
+      {},
+    );
+  }
+  recheckComparisonEvaluationPlan(
+    importId: string,
+    selection: ComparisonEvaluationSelection,
+  ) {
+    return this.call<ComparisonEvaluationImport>(
+      "recheck_comparison_evaluation_plan",
+      { importId, selection },
     );
   }
   startComparisonEvaluation(

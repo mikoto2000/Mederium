@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ComparisonDefinitionBody } from "./ComparisonDefinitionBody.js";
 import { evaluationSizeProblem } from "./evaluationDefinitionSize.js";
 import {
@@ -7,6 +7,7 @@ import {
 } from "./EvaluationRetryLimits.js";
 import type {
   Catalog,
+  ComparisonEvaluationImport,
   ComparisonEvaluationPreview,
   ComparisonEvaluationRun,
   ComparisonEvaluationSelection,
@@ -49,6 +50,65 @@ const problems: Record<string, string> = {
   CheckResponse: "接続設定で応答確認を済ませてください。",
   EnableSending: "設定で通常の送信を有効にしてください。",
 };
+
+const planFields: Record<string, string> = {
+  plan: "計画ファイル",
+  model: "登録モデル",
+  "model.connectionId": "登録接続 ID",
+  "model.modelId": "モデル ID",
+  "model.destination": "送信先",
+  "model.adapter": "API 形式",
+  "model.contextLimit": "文脈上限",
+  "model.maxOutput": "出力上限",
+  "model.generationTimeoutSeconds": "生成タイムアウト",
+  "expectedLimits.totalRequests": "比較全体の要求数",
+  "expectedLimits.totalTokens": "比較全体のトークン上限",
+  "expectedLimits.deadlineSeconds": "比較全体の製品期限",
+  "expectedLimits.costCeiling": "費用上限",
+  plannedEndAt: "運用上の終了予定",
+  "A.world": "条件 A の WORLD",
+  "A.place": "条件 A の PLACE",
+  "B.world": "条件 B の WORLD",
+  "B.place": "条件 B の PLACE",
+  "residents[0].soul": "住人 1 の SOUL",
+  "residents[1].soul": "住人 2 の SOUL",
+  "residents[2].soul": "住人 3 の SOUL",
+};
+const planErrors: Record<string, string> = {
+  Missing: "ファイルが見つかりません。",
+  UnsafeOrUnreadable: "安全なローカルファイルとして開けません。",
+  UnknownVersion: "種類または版に対応していません。",
+  InvalidFormat: "必須項目、値の型、重複項目や未対応の項目を確認してください。",
+  InvalidUtf8: "UTF-8 で保存してください。",
+  TooLarge:
+    "読込上限を超えています。計画は 64 KiB、定義本文は各 1 MiB までです。",
+  InvalidDigest: "照合値は小文字の SHA-256（64 桁）で指定してください。",
+  DigestMismatch: "本文と照合値が一致しません。",
+  UnsafeReference: "計画フォルダー内の相対パスで指定してください。",
+  InvalidDefinition: "名前と本文を確認してください。",
+  InvalidTimestamp: "タイムゾーン付きの日時を指定してください。",
+  InvalidDestination:
+    "認証情報やクエリを含まない API ベース URL を指定してください。",
+  InvalidCost: "費用上限には 0 を指定してください。",
+  ModelUnavailable: "指定された登録モデルまたはモデル設定を利用できません。",
+  InvalidSelection: problems.InvalidInput,
+  PreviewUnavailable: "現在の設定からプレビューを作成できません。",
+  Expired: "計画ファイルを読み込み直してください。",
+  DraftChanged:
+    "確認した実効定義と一致しません。計画ファイルを読み込み直してください。",
+};
+
+function planError(failure: unknown): string | undefined {
+  if (typeof failure !== "string") return;
+  const [prefix, field, reason] = failure.split(":");
+  if (
+    prefix === "ComparisonImport" &&
+    Object.hasOwn(planFields, field) &&
+    Object.hasOwn(planErrors, reason)
+  ) {
+    return planFields[field] + " — " + planErrors[reason];
+  }
+}
 
 function blank(): EvaluationDefinition {
   return { name: "", markdown: "" };
@@ -114,6 +174,11 @@ export function ComparisonEvaluationControls({
   const [preview, setPreview] = useState<ComparisonEvaluationPreview | null>(
     null,
   );
+  const [imported, setImported] = useState<Omit<
+    ComparisonEvaluationImport,
+    "preview"
+  > | null>(null);
+  const requestVersion = useRef(0);
   const [run, setRun] = useState<ComparisonEvaluationRun | null>(null);
   const [approved, setApproved] = useState(false);
   const [pending, setPending] = useState(false);
@@ -121,6 +186,22 @@ export function ComparisonEvaluationControls({
   const [error, setError] = useState("");
   const active = run?.state === "running" || run?.state === "stopping";
   const blocked = run?.state === "unconfirmed";
+  const mismatches = imported?.mismatches ?? [];
+  const canApprove = preview && !preview.problem && mismatches.length === 0;
+  const latestEnd =
+    imported && preview
+      ? new Date(Date.now() + preview.plan.total.deadlineSeconds * 1_000)
+      : null;
+
+  useEffect(() => {
+    setPending(false);
+    setPreview(null);
+    setApproved(false);
+    setImported(null);
+    return () => {
+      requestVersion.current += 1;
+    };
+  }, [service]);
 
   useEffect(() => {
     if (loaded && !active) return;
@@ -176,35 +257,60 @@ export function ComparisonEvaluationControls({
       ],
     });
   }
-  async function action(kind: "preview" | "start" | "stop") {
+  function applyImportedPreview(result: ComparisonEvaluationImport) {
+    const { preview: confirmed, ...details } = result;
+    setDraft(confirmed.plan.definition);
+    setImported(details);
+    setPreview(confirmed);
+  }
+
+  async function action(kind: "import" | "preview" | "start" | "stop") {
     if (pending) return;
+    const version = ++requestVersion.current;
+    const current = () => version === requestVersion.current;
     setPending(true);
     setError("");
+    if (kind === "import" || kind === "preview") clearConfirmation();
     try {
-      if (kind === "preview") {
-        clearConfirmation();
-        setPreview(await service.previewComparisonEvaluation(draft));
-      } else if (kind === "start" && preview && approved) {
-        setRun(
-          await service.startComparisonEvaluation(
+      if (kind === "import") {
+        const result = await service.importComparisonEvaluationPlan();
+        if (current() && result) applyImportedPreview(result);
+      } else if (kind === "preview") {
+        if (imported) {
+          const result = await service.recheckComparisonEvaluationPlan(
+            imported.importId,
             draft,
-            preview.confirmation,
-            approved,
-          ),
+          );
+          if (current()) applyImportedPreview(result);
+        } else {
+          const result = await service.previewComparisonEvaluation(draft);
+          if (current()) setPreview(result);
+        }
+      } else if (kind === "start" && preview && canApprove && approved) {
+        const started = await service.startComparisonEvaluation(
+          draft,
+          preview.confirmation,
+          approved,
         );
-        clearConfirmation();
+        if (current()) {
+          setRun(started);
+          clearConfirmation();
+        }
       } else if (kind === "stop") {
-        setRun(await service.stopComparisonEvaluation());
+        const stopped = await service.stopComparisonEvaluation();
+        if (current()) setRun(stopped);
       }
     } catch (failure) {
+      if (!current()) return;
       if (failure === "EvaluationConfirmationChanged") clearConfirmation();
       setError(
         evaluationSizeProblem(failure) ??
+          planError(failure) ??
           problems[String(failure)] ??
           "比較評価を操作できませんでした。",
       );
     } finally {
-      setPending(false);
+      if (current()) setPending(false);
     }
   }
 
@@ -212,7 +318,26 @@ export function ComparisonEvaluationControls({
     <div>
       {error && <p role="alert">{error}</p>}
       {!active && !blocked && (
-        <fieldset disabled={pending || !loaded}>
+        <fieldset disabled={pending || !loaded} aria-label="比較計画ファイル">
+          <button type="button" onClick={() => void action("import")}>
+            計画ファイルを読み込む
+          </button>
+          {imported && (
+            <button
+              type="button"
+              onClick={() => {
+                setImported(null);
+                clearConfirmation();
+                setError("");
+              }}
+            >
+              手入力として編集
+            </button>
+          )}
+        </fieldset>
+      )}
+      {!active && !blocked && (
+        <fieldset disabled={pending || !loaded || !!imported}>
           <legend>比較評価の定義</legend>
           {catalog.world && catalog.place && catalog.agents.length === 3 && (
             <button type="button" onClick={copyCatalog}>
@@ -330,6 +455,7 @@ export function ComparisonEvaluationControls({
           </label>
           <button
             type="button"
+            hidden={!!imported}
             disabled={!draft.profileId}
             onClick={() => void action("preview")}
           >
@@ -337,7 +463,16 @@ export function ComparisonEvaluationControls({
           </button>
         </fieldset>
       )}
-      {preview && !active && (
+      {imported && !active && !blocked && (
+        <button
+          type="button"
+          disabled={pending || !loaded}
+          onClick={() => void action("preview")}
+        >
+          取込条件を再確認
+        </button>
+      )}
+      {preview && !active && !blocked && (
         <section aria-label="比較の開始確認">
           <dl>
             <dt>実行順と正常ターン数</dt>
@@ -399,6 +534,23 @@ export function ComparisonEvaluationControls({
               {preview.plan.total.requests} 要求 · {preview.plan.total.tokens}{" "}
               tokens · {preview.plan.total.deadlineSeconds}秒
             </dd>
+            {imported && latestEnd && (
+              <>
+                <dt>運用上の終了予定</dt>
+                <dd>
+                  <time dateTime={imported.plannedEndAt}>
+                    {imported.plannedEndAt}
+                  </time>
+                  。自動停止には製品期限を使います。
+                  {latestEnd.getTime() > imported.plannedEndUtcMs && (
+                    <p>
+                      今開始した場合、上限まで実行すると予定の終了時刻を過ぎます
+                      （最長 {latestEnd.toLocaleString("ja-JP")}）。
+                    </p>
+                  )}
+                </dd>
+              </>
+            )}
             <dt>成果物</dt>
             <dd>
               実効定義と、発話・行動・参加・退出・沈黙の公開イベントを保存。{" "}
@@ -429,12 +581,30 @@ export function ComparisonEvaluationControls({
               </p>
             ))}
           </details>
-          {preview.problem ? (
+          {mismatches.length > 0 && (
+            <div role="alert">
+              <p>計画の期待値と現在の条件が一致しません。</p>
+              <ul>
+                {mismatches.map(({ field, expected, actual }) => (
+                  <li key={field}>
+                    {planFields[field]}
+                    {expected !== null && (
+                      <>
+                        （計画 {expected}、実効 {actual ?? "算定不可"}）
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {preview.problem && (
             <p role="alert">
               {problems[preview.problem] ??
                 "モデルと接続の設定を確認してください。"}
             </p>
-          ) : (
+          )}
+          {canApprove && (
             <label>
               <input
                 type="checkbox"
@@ -450,7 +620,7 @@ export function ComparisonEvaluationControls({
           </button>
           <button
             type="button"
-            disabled={pending || !!preview.problem || !approved}
+            disabled={pending || !canApprove || !approved}
             onClick={() => void action("start")}
           >
             この条件で比較評価を開始

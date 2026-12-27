@@ -839,6 +839,8 @@
       }
       let selectedRun = null;
       let comparisonRun = null;
+      const comparisonImport = { mode: "valid", hold: false, release: null };
+      window.comparisonImport = comparisonImport;
       if (scene === "selected-evaluation")
         window.selectedEvaluationCalls = calls;
       const gardenActionGates = new Map();
@@ -1396,16 +1398,70 @@
             return selectedRun;
           }
           if (command === "comparison_evaluation_status") return comparisonRun;
-          if (command === "preview_comparison_evaluation") {
-            const order = Array.from({ length: args.repetitions }, (_, index) =>
-              ["A", "B"].map((condition) => ({
-                condition,
-                repetition: index + 1,
-              })),
+          if (
+            command === "preview_comparison_evaluation" ||
+            command === "import_comparison_evaluation_plan" ||
+            command === "recheck_comparison_evaluation_plan"
+          ) {
+            const picking = command === "import_comparison_evaluation_plan";
+            const importing = command !== "preview_comparison_evaluation";
+            if (picking && comparisonImport.hold) {
+              await new Promise((resolve) => {
+                comparisonImport.release = resolve;
+              });
+              comparisonImport.hold = false;
+            }
+            if (picking && comparisonImport.mode === "cancel") return null;
+            if (picking && comparisonImport.mode === "bad-digest") {
+              throw "ComparisonImport:B.place:DigestMismatch";
+            }
+            const longSoul = "あ".repeat(12_376) + "x😀e\u0301\r\n\r\\  ";
+            const definition = picking
+              ? {
+                  formatVersion: 1,
+                  conditions: ["A", "B"].map((condition) => ({
+                    world: { name: "合成世界", markdown: "世界の本文" },
+                    place: {
+                      name: "取込 " + condition,
+                      markdown: "場の本文 " + condition,
+                    },
+                  })),
+                  residents: [1, 2, 3].map((i) => ({
+                    residentKey: "fixture-" + i,
+                    soul: {
+                      name: "合成住人 " + i,
+                      markdown: i === 1 ? longSoul : "住人の本文",
+                    },
+                  })),
+                  differences: ["place"],
+                  profileId: selectedProfile.id,
+                  repetitions: 2,
+                  maxTurns: 2,
+                  turnIntervalSeconds: 1,
+                }
+              : (args.selection ?? args);
+            const order = Array.from(
+              { length: definition.repetitions },
+              (_, index) =>
+                ["A", "B"].map((condition) => ({
+                  condition,
+                  repetition: index + 1,
+                })),
             ).flat();
-            return {
+            const mismatches =
+              importing && comparisonImport.mode === "mismatch"
+                ? [
+                    { field: "model.maxOutput", expected: "1", actual: "512" },
+                    {
+                      field: "expectedLimits.totalTokens",
+                      expected: "1",
+                      actual: "9306112",
+                    },
+                  ]
+                : [];
+            const preview = {
               plan: {
-                definition: args,
+                definition,
                 definitionId: "fixture-definition",
                 model: {
                   name: selectedProfile.modelId,
@@ -1454,11 +1510,20 @@
                 order,
                 costCeiling: 0,
               },
-              confirmation: "fixture-comparison",
+              confirmation: mismatches.length ? "" : "fixture-comparison",
               problem: null,
               storageRoot: "C:/selected-fixture",
               dataScope: ["合成条件のWORLD・PLACE・SOUL"],
             };
+            return importing
+              ? {
+                  importId: "plan-fixture",
+                  plannedEndAt: "2000-01-01T12:00:00+09:00",
+                  plannedEndUtcMs: 946695600000,
+                  mismatches,
+                  preview,
+                }
+              : preview;
           }
           if (command === "start_comparison_evaluation") {
             if (

@@ -767,6 +767,118 @@ test("comparison Fresh UI confirms two conditions, starts once and shows unstart
   expect(external).toEqual([]);
 });
 
+test("comparison plan import requires a fresh matching preview and explicit approval", async ({
+  page,
+}) => {
+  const open = async () => {
+    await page.getByRole("button", { name: "箱庭", exact: true }).click();
+    await page.getByRole("button", { name: "設定済みの箱庭で評価" }).click();
+    const panel = page.locator("#selected-evaluation-content");
+    await panel.getByLabel("評価方法").selectOption("comparison");
+    return panel;
+  };
+  const setMode = (mode) =>
+    page.evaluate((mode) => {
+      window.comparisonImport.mode = mode;
+    }, mode);
+
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=selected-evaluation",
+  );
+  let panel = await open();
+  const load = panel.getByRole("button", { name: "計画ファイルを読み込む" });
+  const check = panel.getByRole("button", { name: "取込条件を再確認" });
+  const confirmation = panel.getByRole("region", { name: "比較の開始確認" });
+  const approval = confirmation.getByRole("checkbox");
+  const start = confirmation.getByRole("button", {
+    name: "この条件で比較評価を開始",
+  });
+  await load.click();
+  await expect(
+    confirmation.getByText("A1 → B1 → A2 → B2 · 各2ターン"),
+  ).toBeVisible();
+  await expect(
+    confirmation.getByText("2000-01-01T12:00:00+09:00"),
+  ).toBeVisible();
+  await expect(
+    confirmation.getByText(/予定の終了時刻を過ぎます/),
+  ).toBeVisible();
+  await panel.getByText("条件 B の世界と場", { exact: true }).click();
+  await expect(panel.getByLabel("B PLACE の名前")).toHaveValue("取込 B");
+  await expect(panel.getByLabel("B PLACE の名前")).toBeDisabled();
+  await approval.check();
+  await expect(start).toBeEnabled();
+
+  await setMode("cancel");
+  await load.click();
+  await expect(confirmation).toHaveCount(0);
+  await expect(panel.getByLabel("B PLACE の名前")).toHaveValue("取込 B");
+  await setMode("mismatch");
+  await check.click();
+  await expect(confirmation.getByRole("alert")).toContainText(
+    "出力上限（計画 1、実効 512）",
+  );
+  await expect(confirmation.getByRole("alert")).toContainText(
+    "比較全体のトークン上限",
+  );
+  await expect(start).toBeDisabled();
+  await expect(approval).toHaveCount(0);
+
+  await setMode("bad-digest");
+  await load.click();
+  await expect(
+    panel.getByRole("alert").filter({ hasText: "照合値" }),
+  ).toContainText("条件 B の PLACE");
+  await expect(panel.getByLabel("B PLACE の名前")).toHaveValue("取込 B");
+
+  await setMode("valid");
+  await check.click();
+  await expect(approval).not.toBeChecked();
+  await panel.getByRole("button", { name: "手入力として編集" }).click();
+  await expect(confirmation).toHaveCount(0);
+  await expect(panel.getByLabel("B PLACE の名前")).toBeEnabled();
+
+  await page.evaluate(() => {
+    window.comparisonImport.hold = true;
+  });
+  await load.click();
+  await expect
+    .poll(() => page.evaluate(() => !!window.comparisonImport.release))
+    .toBe(true);
+  await panel.getByLabel("評価方法").selectOption("single");
+  await panel.getByLabel("評価方法").selectOption("comparison");
+  await page.evaluate(() => window.comparisonImport.release());
+  await expect(
+    panel.getByRole("button", { name: "手入力として編集" }),
+  ).toHaveCount(0);
+  await expect(confirmation).toHaveCount(0);
+  expect(
+    await page.evaluate(() =>
+      window.selectedEvaluationCalls.filter(({ command }) =>
+        /^(start_|approve_|execute_)/.test(command),
+      ),
+    ),
+  ).toEqual([]);
+
+  await page.reload();
+  panel = await open();
+  await expect(confirmation).toHaveCount(0);
+  await load.click();
+  await expect(start).toBeDisabled();
+  await approval.check();
+  await start.click();
+  const starts = await page.evaluate(() =>
+    window.selectedEvaluationCalls.filter(
+      ({ command }) => command === "start_comparison_evaluation",
+    ),
+  );
+  expect(starts).toHaveLength(1);
+  expect(starts[0].args.confirmedUnmetered).toBe(true);
+  expect(starts[0].args.selection.residents[0].soul.markdown).toBe(
+    "あ".repeat(12_376) + "x😀e\u0301\r\n\r\\  ",
+  );
+});
+
 test("comparison IME commit and cancellation preserve the raw draft and undo selection", async ({
   page,
   context,
