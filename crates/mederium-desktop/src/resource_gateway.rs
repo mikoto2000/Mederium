@@ -25,7 +25,7 @@ use mederium_domain::{
     budget::{ClockReading, ClockStatus},
     Error,
 };
-use std::{future::Future, time::Duration};
+use std::{future::Future, pin::Pin, time::Duration};
 use tokio::sync::watch;
 // Release the admission lock after initiating transport, even if the first
 // poll has to wait. Holding it until headers would serialize in-flight work.
@@ -856,7 +856,9 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             }
             Ok(None::<sqlx::Transaction<'static, sqlx::Sqlite>>)
         };
-        let response = Box::pin(self.wait_http(
+        // Check Send here instead of making the comparison task's future
+        // carry the full HTTP implementation type through its callers.
+        let wire: Pin<Box<dyn Future<Output = Result<TransportResponse, TransportError>> + Send>> =
             Box::pin(ordered_transport_start(
                 order,
                 transport.post_chat_with_start_check(
@@ -867,10 +869,8 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                     &authorize_start,
                     acquire_start_guard,
                 ),
-            )),
-            clock,
-        ))
-        .await;
+            ));
+        let response = Box::pin(self.wait_http(wire, clock)).await;
         if timeout.is_some() {
             let _ = self
                 .store
