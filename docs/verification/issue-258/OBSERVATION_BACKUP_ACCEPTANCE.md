@@ -282,3 +282,38 @@
 - 受入本体 `accept_observation_backup` からこのヘルパを呼ぶ全体配線はまだない。
 - 世界・場・住人定義、住人状態、イベント・公開待ち、記憶、参考会計の復元は引き続き未実装。
 - 停止境界・受入スコープ・receipt・冪等性は実装済み。
+
+
+## 受入スライス: 世界・場・住人定義の復元（2026-12-27 04:35 JST）
+
+バックアップの定義レコードから、独立した新しい世界・場・住人を作る最初の受入スライスを追加した。
+
+### 実装
+
+- `crates/mederium-desktop/src/generation2/observation_backup_accept.rs`
+  - `restore_definitions_in(...)` を追加。
+    - 元世界・場・住人・退役話者の ID が空でないこと、版が正であること、`worldId` が元世界と一致すること、同一種別内で ID が重複しないこと、選択場が場一覧に存在することを、書込み前に検証する。
+    - 新しいローカル ID は `world_set_storage::fresh_id` を再利用して割り当てる。既存の世界・場・住人・退役エンティティ ID と衝突せず、かつ元の全 ID（世界・場・住人・退役話者）とも一致しないことを確認する。
+    - 世界は `catalog::normalize_world` で検証し、`singleton=NULL`・版 1 で保存する。受入後の世界を勝手に選択しない。
+    - 場は `catalog::normalize_place` と `Table::Place` の通常書込みで保存する。`initialize_place_observation` トリガーが選択場・場 checkpoint を初期化する。全場の保存後、選択場を元の `selectedPlaceId` に対応する新ローカル ID へ更新する。
+    - 住人は `catalog::normalize_agent` で検証して `Table::Agent` に保存し、`management::register_agent` で Pending の `resource_residents` と membership（不参加・版 1）を初期化する。アイコンの PNG は data URL に変換し、既存の画像正規化経路で検証する。
+    - 退役話者は `agents` に作成せず、履歴専用参照のためだけに新しいローカル ID を割り当ててメモリ内の対応表へ入れる。招待可能な住人にも送信記録にもしない。
+    - 戻り値 `RestoredDefinitions` は新しい世界 ID・世界名・選択場 IDと、旧→新の場・住人・退役話者対応表（すべて処理内メモリ）を返す。対応表を永続化する追加テーブルは作らない。
+  - `world_set_storage::fresh_id` を同一クレート内の再利用のため `pub(crate)` にした。
+
+### テスト
+
+- `restore_definitions_makes_new_local_ids_without_making_retired_speakers_agents`
+  - 新しい世界が `singleton=NULL`・版 1・指定名で作られ、選択場が元の選択場へ対応すること
+  - 場が 2 つ、住人が 1 人作られ、membership は不参加・版 1、`resource_residents` は Pending、初期配置が選択場になること
+  - 退役話者はローカル ID を持つだけで `agents` 行が作られないこと
+  - 元の世界・場・住人・退役話者 ID がローカル ID として再利用されないこと
+  - 既存の選択中世界が勝手に差し替わらないこと
+- `restore_definitions_rejects_invalid_references_and_id_reuse_before_writing`
+  - 存在しない選択場を参照した場合に `Error::Conflict` となり、世界が増えないこと
+  - 生成元が元の ID を返し続けた場合に `Error::Conflict` となり、世界が増えないこと
+
+### 検証
+
+- `cargo test -p mederium-desktop --lib observation_backup`: **22 passed / 0 failed**（コンテナ 9、捕捉 5、受入 8）。
+- 受入本体の完全な `accept_observation_backup` はまだ未実装。停止境界・事前受入照合・定義復元・ターン復元の部品が揃った段階で、単一トランザクションにまとめて完全な receipt を保存する。

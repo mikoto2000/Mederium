@@ -7,7 +7,9 @@
 //! 受入の入口（Native・IPC・UI）もこの責務に含めない。
 
 use super::*;
-use super::observation_backup_capture::TurnRecord;
+use super::observation_backup_capture::{
+    PlaceRecord, ResidentDefinitionRecord, RetiredSpeakerRecord, TurnRecord, WorldRecord,
+};
 use crate::observation_backup::BackupManifest;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -265,6 +267,158 @@ pub(crate) async fn restore_turns_in(
         ids.insert(turn.turn_id.clone(), new_turn_id);
     }
     Ok(ids)
+}
+
+/// 復元した定義の旧ID→新ローカルID対応。対応表は受入処理のメモリ内だけに置く。
+pub(crate) struct RestoredDefinitions {
+    pub world_id: String,
+    pub world_name: String,
+    pub selected_place_id: String,
+    pub places: HashMap<String, String>,
+    pub residents: HashMap<String, String>,
+    pub retired_speakers: HashMap<String, String>,
+}
+
+/// バックアップの定義レコードから新しい世界・場・住人を作る。
+/// 元のIDは再利用せず、既存IDや退役IDと衝突しないローカルIDを割り当てる。
+/// 退役話者は履歴専用の参照なので、招待可能な住人（agents）としては作らない。
+pub(crate) async fn restore_definitions_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    world: &WorldRecord,
+    places: &[PlaceRecord],
+    residents: &[ResidentDefinitionRecord],
+    retired_speakers: &[RetiredSpeakerRecord],
+    name: Option<&str>,
+    mut new_id: impl FnMut() -> Uuid + Send,
+) -> Result<RestoredDefinitions, Error> {
+    if world.id.is_empty()
+        || world.selected_place_id.is_empty()
+        || places.is_empty()
+        || world.revision <= 0
+    {
+        return Err(Error::InvalidInput);
+    }
+    let source_world = world.id.as_str();
+    let mut allocated: HashSet<String> = HashSet::from([world.id.clone()]);
+    let mut source_places: HashSet<&str> = HashSet::new();
+    for place in places {
+        if place.id.is_empty()
+            || place.revision <= 0
+            || place.world_id != source_world
+            || !source_places.insert(place.id.as_str())
+            || !allocated.insert(place.id.clone())
+        {
+            return Err(Error::Conflict);
+        }
+    }
+    if !source_places.contains(world.selected_place_id.as_str()) {
+        return Err(Error::Conflict);
+    }
+    let mut source_residents: HashSet<&str> = HashSet::new();
+    for resident in residents {
+        if resident.id.is_empty()
+            || resident.revision <= 0
+            || resident.world_id != source_world
+            || !source_residents.insert(resident.id.as_str())
+            || !allocated.insert(resident.id.clone())
+        {
+            return Err(Error::Conflict);
+        }
+    }
+    let mut source_retired: HashSet<&str> = HashSet::new();
+    for speaker in retired_speakers {
+        if speaker.id.is_empty()
+            || speaker.name.is_empty()
+            || speaker.world_id != source_world
+            || !source_retired.insert(speaker.id.as_str())
+            || !allocated.insert(speaker.id.clone())
+        {
+            return Err(Error::Conflict);
+        }
+    }
+
+    let world_id = world_set_storage::fresh_id(tx, &mut new_id, &mut allocated).await?;
+    let normalized = catalog::normalize_world(WorldDto {
+        id: world_id.clone(),
+        name: name.unwrap_or(&world.name).to_owned(),
+        markdown: world.markdown.clone(),
+        revision: 0,
+        interval_seconds: world.interval_seconds,
+    })?;
+    let world_name = normalized.name.clone();
+    let mut data = serde_json::to_value(&normalized).map_err(|_| Error::Storage)?;
+    data["revision"] = 1.into();
+    sqlx::query("INSERT INTO worlds(id,revision,singleton,data) VALUES(?,1,NULL,?)")
+        .bind(&world_id)
+        .bind(data.to_string())
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+
+    let mut place_map = HashMap::new();
+    for place in places {
+        let id = world_set_storage::fresh_id(tx, &mut new_id, &mut allocated).await?;
+        let normalized = catalog::normalize_place(PlaceDto {
+            id: id.clone(),
+            world_id: world_id.clone(),
+            name: place.name.clone(),
+            markdown: place.markdown.clone(),
+            revision: 0,
+        })?;
+        catalog::write_record(tx, Table::Place, &normalized).await?;
+        place_map.insert(place.id.clone(), id);
+    }
+    let selected_place_id = place_map
+        .get(&world.selected_place_id)
+        .cloned()
+        .ok_or(Error::InvariantViolation)?;
+    let updated = sqlx::query("UPDATE world_selected_places SET place_id=? WHERE world_id=?")
+        .bind(&selected_place_id)
+        .bind(&world_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?
+        .rows_affected();
+    if updated != 1 {
+        return Err(Error::InvariantViolation);
+    }
+
+    let mut resident_map = HashMap::new();
+    for resident in residents {
+        let id = world_set_storage::fresh_id(tx, &mut new_id, &mut allocated).await?;
+        let icon_data_url = resident
+            .icon_png_base64
+            .as_ref()
+            .map(|encoded| format!("data:image/png;base64,{encoded}"));
+        let agent = catalog::normalize_agent(AgentDto {
+            icon_data_url,
+            id: id.clone(),
+            world_id: world_id.clone(),
+            name: resident.name.clone(),
+            markdown: resident.soul.clone(),
+            revision: 0,
+            model_profile_id: None,
+        })?;
+        catalog::write_record(tx, Table::Agent, &agent).await?;
+        super::management::register_agent(tx, &agent).await?;
+        resident_map.insert(resident.id.clone(), id);
+    }
+
+    // 履歴専用話者はローカルIDだけを対応付け、agents には入れない。
+    let mut retired_map = HashMap::new();
+    for speaker in retired_speakers {
+        let id = world_set_storage::fresh_id(tx, &mut new_id, &mut allocated).await?;
+        retired_map.insert(speaker.id.clone(), id);
+    }
+
+    Ok(RestoredDefinitions {
+        world_id,
+        world_name,
+        selected_place_id,
+        places: place_map,
+        residents: resident_map,
+        retired_speakers: retired_map,
+    })
 }
 
 #[cfg(test)]

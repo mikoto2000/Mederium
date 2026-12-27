@@ -465,3 +465,245 @@ async fn restore_turns_rejects_broken_order_or_missing_references_before_writing
     assert_eq!(count, 0);
     tx.rollback().await.unwrap();
 }
+
+
+#[tokio::test]
+async fn restore_definitions_makes_new_local_ids_without_making_retired_speakers_agents() {
+    let (store, _, _) = world().await;
+    let source_world = Uuid::new_v4().to_string();
+    let first_place = Uuid::new_v4().to_string();
+    let selected_place = Uuid::new_v4().to_string();
+    let resident = Uuid::new_v4().to_string();
+    let retired = Uuid::new_v4().to_string();
+    let world_record = WorldRecord {
+        id: source_world.clone(),
+        name: "元の世界".into(),
+        markdown: "WORLD-BODY".into(),
+        interval_seconds: 11,
+        revision: 3,
+        selected_place_id: selected_place.clone(),
+    };
+    let places = vec![
+        PlaceRecord {
+            id: first_place.clone(),
+            world_id: source_world.clone(),
+            name: "控えの場".into(),
+            markdown: "FIRST-BODY".into(),
+            revision: 1,
+        },
+        PlaceRecord {
+            id: selected_place.clone(),
+            world_id: source_world.clone(),
+            name: "選ばれた場".into(),
+            markdown: "SELECTED-BODY".into(),
+            revision: 2,
+        },
+    ];
+    let residents = vec![ResidentDefinitionRecord {
+        id: resident.clone(),
+        world_id: source_world.clone(),
+        name: "復元住人".into(),
+        soul: "SOUL-BODY".into(),
+        icon_png_base64: None,
+        revision: 5,
+    }];
+    let retired_speakers = vec![RetiredSpeakerRecord {
+        id: retired.clone(),
+        world_id: source_world.clone(),
+        name: "過去の話者".into(),
+    }];
+
+    let mut tx = store
+        .resources()
+        .pool
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .unwrap();
+    let restored = restore_definitions_in(
+        &mut tx,
+        &world_record,
+        &places,
+        &residents,
+        &retired_speakers,
+        Some("新しい世界名"),
+        Uuid::new_v4,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    assert_ne!(restored.world_id, source_world);
+    assert_eq!(restored.world_name, "新しい世界名");
+    assert_eq!(restored.places.len(), 2);
+    assert_eq!(
+        restored.selected_place_id,
+        restored.places[&selected_place]
+    );
+    assert_ne!(
+        restored.places[&first_place],
+        restored.places[&selected_place]
+    );
+    let agent_id = restored.residents[&resident].clone();
+    assert_ne!(agent_id, resident);
+    assert_eq!(restored.retired_speakers.len(), 1);
+    assert_ne!(restored.retired_speakers[&retired], retired);
+
+    let (name, singleton, revision, markdown): (String, Option<i64>, i64, String) =
+        sqlx::query_as(
+            "SELECT data->>'name',singleton,revision,data->>'markdown' FROM worlds WHERE id=?",
+        )
+        .bind(&restored.world_id)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(name, "新しい世界名");
+    assert_eq!(singleton, None);
+    assert_eq!(revision, 1);
+    assert_eq!(markdown, "WORLD-BODY");
+
+    let selected: String =
+        sqlx::query_scalar("SELECT place_id FROM world_selected_places WHERE world_id=?")
+            .bind(&restored.world_id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(selected, restored.selected_place_id);
+
+    let place_count: i64 = sqlx::query_scalar("SELECT count(*) FROM places WHERE world_id=?")
+        .bind(&restored.world_id)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(place_count, 2);
+
+    let (agent_name, agent_revision): (String, i64) =
+        sqlx::query_as("SELECT data->>'name',revision FROM agents WHERE id=?")
+            .bind(&agent_id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(agent_name, "復元住人");
+    assert_eq!(agent_revision, 1);
+
+    let membership: (i64, i64) =
+        sqlx::query_as("SELECT present,revision FROM memberships WHERE agent_id=?")
+            .bind(&agent_id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(membership, (0, 1));
+
+    let resource_state: String =
+        sqlx::query_scalar("SELECT state FROM resource_residents WHERE agent_id=?")
+            .bind(&agent_id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(resource_state, "Pending");
+
+    let placement: String =
+        sqlx::query_scalar("SELECT place_id FROM resident_placements WHERE agent_id=?")
+            .bind(&agent_id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(placement, restored.selected_place_id);
+
+    let retired_as_agent: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agents WHERE id=?)")
+            .bind(&restored.retired_speakers[&retired])
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert!(!retired_as_agent);
+
+    let selected_world: String = sqlx::query_scalar("SELECT id FROM worlds WHERE singleton=1")
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_ne!(selected_world, restored.world_id);
+
+    for id in [&source_world, &first_place, &selected_place, &resident, &retired] {
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM worlds WHERE id=?1) OR EXISTS(SELECT 1 FROM places WHERE id=?1) OR EXISTS(SELECT 1 FROM agents WHERE id=?1)",
+        )
+        .bind(id)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+        assert!(!exists, "the source id must not be reused as a local id");
+    }
+}
+
+#[tokio::test]
+async fn restore_definitions_rejects_invalid_references_and_id_reuse_before_writing() {
+    let (store, _, _) = world().await;
+    let before: i64 = sqlx::query_scalar("SELECT count(*) FROM worlds")
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+
+    let source_world = Uuid::new_v4().to_string();
+    let place_id = Uuid::new_v4().to_string();
+    let world_record = WorldRecord {
+        id: source_world.clone(),
+        name: "W".into(),
+        markdown: "WORLD-BODY".into(),
+        interval_seconds: 1,
+        revision: 1,
+        selected_place_id: Uuid::new_v4().to_string(),
+    };
+    let places = vec![PlaceRecord {
+        id: place_id.clone(),
+        world_id: source_world.clone(),
+        name: "P".into(),
+        markdown: "PLACE-BODY".into(),
+        revision: 1,
+    }];
+    let mut tx = store.resources().pool.begin().await.unwrap();
+    assert!(matches!(
+        restore_definitions_in(
+            &mut tx,
+            &world_record,
+            &places,
+            &[],
+            &[],
+            None,
+            Uuid::new_v4
+        )
+        .await,
+        Err(Error::Conflict)
+    ));
+    tx.rollback().await.unwrap();
+    let after: i64 = sqlx::query_scalar("SELECT count(*) FROM worlds")
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(before, after);
+
+    let world_record = WorldRecord {
+        selected_place_id: place_id,
+        ..world_record
+    };
+    let mut tx = store.resources().pool.begin().await.unwrap();
+    let source_for_id = source_world.clone();
+    assert!(matches!(
+        restore_definitions_in(
+            &mut tx,
+            &world_record,
+            &places,
+            &[],
+            &[],
+            None,
+            move || Uuid::parse_str(&source_for_id).unwrap(),
+        )
+        .await,
+        Err(Error::Conflict)
+    ));
+    tx.rollback().await.unwrap();
+    let after: i64 = sqlx::query_scalar("SELECT count(*) FROM worlds")
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(before, after);
+}

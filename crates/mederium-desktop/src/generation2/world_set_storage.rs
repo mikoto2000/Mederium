@@ -370,7 +370,7 @@ fn local_key(number: usize) -> String {
     Uuid::from_u128((0x4000_u128 << 64) | (0x8000_u128 << 48) | number as u128).to_string()
 }
 
-async fn fresh_id(
+pub(crate) async fn fresh_id(
     tx: &mut Transaction<'_, Sqlite>,
     random: &mut (impl FnMut() -> Uuid + Send),
     allocated: &mut HashSet<String>,
