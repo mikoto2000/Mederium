@@ -829,7 +829,7 @@ impl SelectedEvaluation {
         db: super::super::storage::TrialDatabase,
         mut header: Value,
         frozen: TrialSetup,
-        budget: RequestBudget,
+        mut budget: RequestBudget,
         target: u16,
         keys: &BTreeMap<String, String>,
         confirmation: &str,
@@ -866,6 +866,9 @@ impl SelectedEvaluation {
             store.resources().close().await;
             return ("storageFailed", 0, None, false, None);
         };
+        budget.stamina_interruption = resumed
+            .as_ref()
+            .and_then(resumed::Child::stamina_interruption);
         #[cfg(test)]
         let _held_database = match &self.comparison_probe {
             Some(probe) => probe.before_run(&store, &child.directory).await,

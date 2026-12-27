@@ -692,7 +692,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         inference_enabled: bool,
     ) -> Result<B::Output, ResourceGatewayFailure> {
         let lease = self.lease()?;
-        self.run_stopped_leased(backend, session, admission, inference_enabled, &lease)
+        Box::pin(self.run_stopped_leased(backend, session, admission, inference_enabled, &lease))
             .await
     }
     async fn run_stopped_leased<B: ResourceStoppedBackend>(
@@ -729,9 +729,8 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         let (cancel, receive) = watch::channel(false);
         *self.cancellation.lock().unwrap_or_else(|p| p.into_inner()) = Some(cancel);
         drop(state);
-        let result = backend
-            .execute(&self.store, &mut clock, admission, flight, receive)
-            .await;
+        let result =
+            Box::pin(backend.execute(&self.store, &mut clock, admission, flight, receive)).await;
         let boundary = self.care_boundary().await;
         let mut state = self.state.lock().await;
         state.clock = Some(clock);

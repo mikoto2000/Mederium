@@ -1116,7 +1116,17 @@ impl Generation2Store {
             return Err(Error::GateClosed);
         }
         tx.commit().await.map_err(storage)?;
-        let draft = self.prepare_stamina_draft(agent, signal).await?;
+        Box::pin(self.prepare_pending_stamina_draft(agent, signal)).await
+    }
+
+    // Also used after a confirmed comparison interruption. Its reservation
+    // rechecks the proof and the resident revision in the write transaction.
+    pub(crate) async fn prepare_pending_stamina_draft(
+        &self,
+        agent: &str,
+        signal: SignalPermit,
+    ) -> Result<NativeResourceDraft, Error> {
+        let draft = Box::pin(self.prepare_stamina_draft(agent, signal)).await?;
         let world = self
             .resources()
             .world(draft.world_id())
@@ -1167,7 +1177,7 @@ impl Generation2Store {
         }
         let generation = uuid::Uuid::new_v4().to_string();
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
-        let source = source_in(&mut tx, agent, &generation, purpose).await?;
+        let source = Box::pin(source_in(&mut tx, agent, &generation, purpose)).await?;
         let profile = source.model.profile();
         let (payload, kind) = if purpose == SourcePurpose::MemoryTraits {
             let revision = memory_trait_revision_in(&mut tx, agent).await?;

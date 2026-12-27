@@ -138,6 +138,26 @@ pub(super) async fn write(
             return Err(Error::GateClosed);
         }
     }
+    require_capacity_in(tx, purpose, limits, primary_request).await?;
+
+    sqlx::query("INSERT INTO selected_evaluation_intake VALUES(?,?,?,?,?)")
+        .bind(id)
+        .bind(purpose.value())
+        .bind(now)
+        .bind(primary_request)
+        .bind(segment)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+    Ok(())
+}
+
+pub(super) async fn require_capacity_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    purpose: TokenPurpose,
+    limits: TrialLimits,
+    primary_request: bool,
+) -> Result<(), Error> {
     let (used, primary_used, purpose_used, purpose_primary): (i64, i64, i64, i64) = sqlx::query_as(
         "SELECT count(*), count(*) FILTER (WHERE primary_request=1),
              count(*) FILTER (WHERE purpose=?1),
@@ -158,15 +178,6 @@ pub(super) async fn write(
         return Err(Error::BudgetInsufficient);
     }
 
-    sqlx::query("INSERT INTO selected_evaluation_intake VALUES(?,?,?,?,?)")
-        .bind(id)
-        .bind(purpose.value())
-        .bind(now)
-        .bind(primary_request)
-        .bind(segment)
-        .execute(&mut **tx)
-        .await
-        .map_err(storage)?;
     Ok(())
 }
 

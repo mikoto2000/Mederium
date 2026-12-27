@@ -732,6 +732,7 @@ pub(super) struct Checkpoint {
     pub(super) choice: Result<Mode, ResumeBlocked>,
     pub(super) repair: bool,
     pub(super) preparation: Preparation<'static>,
+    pub(super) stamina_interruption: Option<accounting::StaminaInterruption>,
 }
 
 pub(super) async fn checkpoint(
@@ -776,6 +777,17 @@ pub(super) async fn checkpoint(
     .await
     .map_err(|_| Error::Storage)?;
     let repair = !usage.settled && accounting::resume_local_repair_in(&mut tx).await?;
+    let check_unadmitted_stamina = comparison
+        && repair
+        && sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM resource_executions e
+           WHERE e.purpose='Stamina'
+             AND NOT EXISTS(SELECT 1 FROM selected_evaluation_intake WHERE execution_id=e.id)
+             AND NOT EXISTS(SELECT 1 FROM resource_dispatch_claims WHERE execution_id=e.id))",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| Error::Storage)?;
     tx.commit().await.map_err(|_| Error::Storage)?;
     if rows.len() > 10000 || world.0 != setup.tokens as i64 || world.1 != world.0 || world.2 < 0 {
         return Err(Error::InvariantViolation);
@@ -844,13 +856,29 @@ pub(super) async fn checkpoint(
         .as_ref()
         .is_some_and(|value| value["result"]["completion"]["state"] == "completed");
     let mut next_preparation = Preparation::Ready;
+    let mut stamina_interruption = None;
+    let mut progress = None;
+    if comparison && (usage.settled || check_unadmitted_stamina) && !completed && !memory_pending {
+        let (steps, proof) =
+            crate::resource_driver::selected::preparation_progress(store, &setup.residents, true)
+                .await?;
+        progress = Some(steps);
+        stamina_interruption = proof;
+    }
+    let save_stamina = stamina_interruption.as_ref().is_some_and(|proof| {
+        proof.needs_recovery()
+            || history
+                .result
+                .as_ref()
+                .is_none_or(|result| result["result"]["usage"]["settled"] != true)
+    });
     let choice = if completed {
         Err(ResumeBlocked::AlreadyComplete)
     } else if usage.unreported != 0 {
         Err(ResumeBlocked::UsageUnreported)
     } else if memory_pending {
         Err(ResumeBlocked::MemoryRecoveryPending)
-    } else if repair {
+    } else if repair || (usage.settled && save_stamina) {
         Ok(Mode::Publish)
     } else if usage.unknown != 0 {
         Err(ResumeBlocked::TerminalUnconfirmed)
@@ -858,8 +886,18 @@ pub(super) async fn checkpoint(
         Err(ResumeBlocked::SettlementPending)
     } else {
         use crate::resource_ledger::TokenPurpose;
-        let progress =
-            crate::resource_driver::selected::preparation_progress(store, &setup.residents).await?;
+        let progress = match progress {
+            Some(progress) => progress,
+            None => {
+                crate::resource_driver::selected::preparation_progress(
+                    store,
+                    &setup.residents,
+                    false,
+                )
+                .await?
+                .0
+            }
+        };
         let step = progress.iter().find(|done| **done != 3);
         let preparation = match step {
             Some(0) => Preparation::NextUnstarted {
@@ -966,6 +1004,7 @@ pub(super) async fn checkpoint(
         choice,
         repair,
         preparation: next_preparation,
+        stamina_interruption,
     })
 }
 
@@ -1144,6 +1183,9 @@ impl SelectedEvaluation {
             )
             .await?;
         let result = async {
+            if !read_only {
+                store.recover_trial().await?;
+            }
             verify_setup(&store, &frozen.setup).await?;
             let budget = RequestBudget::new(frozen.limits, window);
             let fixture_clock = self.uses_fixture_clock();
