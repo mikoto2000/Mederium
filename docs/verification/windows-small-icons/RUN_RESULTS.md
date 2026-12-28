@@ -71,6 +71,20 @@ cargo test --offline --locked -p mederium-desktop --lib --features small-icon-wi
 
 最後のコマンドが出力する `mederium_desktop-*.exe` に対して `python -B verification/issue-284/run_private_desktop.py <試験EXE>` を実行する。製品 EXE を渡した場合は起動前に拒否する。ログは専用 worktree の `.workflow-state/issue-284/` に保存した。隔離ウィンドウは `native-window.log`、対象 Rust 回帰は `native-related-final.log` と `native-registry-recovery-final.log`、最終ビルドと照合は `windows-build-debug-final.log`、`windows-build-release-final.log`、`windows-pe-final.log` を参照。
 
+## 独立レビュー対応
+
+ランナーは `--ignored --exact --list` で対象名を1件確認してから一時プロファイルを作る。実行後も終了コードに加え、通過1件・失敗0件・除外0件の集計を必須にした。修正前は実際の試験 EXE が存在しない名前に対して `0 passed` と終了コード0を返した。修正後の Python 回帰3件は、存在しない名前の拒否、列挙後の0件拒否、指定1件の通過を確認した。ビルド済みの同じ Native 試験 EXE でも、正しい名前は1件通過し、存在しない名前はプロファイル作成前に終了コード1となった。ログは `.workflow-state/issue-284/native-window-review.log` と `native-window-missing-review.log`。
+
+ランナーの変更は既存の `05c1fb4` ベースの成果物を再利用して検証した。調査時点の GitHub `main` は `bf9f078`（#295）。#280／#290 の統合を待って基点を更新し、通常・コンパクトの往復とトレイ／通知の復帰、確認 OK・取消・省略の永続化と再有効化を回帰する。実行中タスクバーの表示判定と `ICON_BIG` の採否も保留。[Windows API と所有権の検証案](../../design/WINDOWS_OBSERVATION_TRAY.md#実行中ボタンの判定と-icon_big-の候補)
+
+### 手動確認用の隔離候補
+
+着手用には、上記 SHA-256 の通常版 Release EXE を読み取り元として使える。新規ビルドは #280／#290 統合後の候補、または `ICON_BIG` 比較候補が必要になった段階で行う。Windows の使い捨て VM へ対象 EXE だけをコピーし、同じ Windows ビルドで、Explorer が動くゲストの新規ユーザーを使う。ネットワークとホストの共有プロファイル・資格情報を外した状態で、接続先や API キーを登録せず、世界を作らずに表示確認を行う。実アプリと同じ PE・Tauri ウィンドウを確認でき、ゲストの初期状態に戻せる。
+
+1. ゲストの未固定状態で EXE を起動し、ウィンドウ左上・タスクバー実行中ボタン・トレイ・Alt+Tab を同一の倍率で個別に撮影する。ウィンドウを閉じたときは「タスクトレイに格納」の案内に従い、試験プロセスの終了はトレイから行う。OS ビルド、DPI、明暗、起動経路と EXE の SHA-256 を記録する。
+2. 未固定の実行中ボタンが既存イラストを選ぶ場合は、同じゲスト設定と倍率で `ICON_BIG` 追加候補と比較する。固定済みの条件は別のゲスト状態で旧版からの固定、新規固定を用意し、起動前・実行中・終了後をそれぞれ採点する。
+3. この手動検証に進むまでは、既存成果物の配置と照合結果を記録に残す。ゲスト環境と目視結果の用意が必要であり、この対応でホストの Explorer、利用者ピン、キャッシュ、データにはアクセスしていない。
+
 ## 次の隔離検証
 
 1. 隔離 Windows プロファイルで、明暗と100/125/150/200%を切り替え、混在 DPI で窓を往復移動する。所有 HWND の `WM_GETICON` を画面表示と照らし合わせ、実際に表示されたタイトルバー、タスクバー、トレイの通常域・オーバーフローは個別に撮影する。
