@@ -5699,7 +5699,7 @@ Windows 通常版の実装ブランチで、トレイ格納・復帰、状態と
 - 関連する改善項目: [IMP-096](#imp-096)、[IMP-094](#imp-094)
 - 関連ADR: なし
 - 関連Issue: [#284](https://github.com/mikoto2000/Mederium/issues/284)
-- 関連PR: なし
+- 関連PR: [#299](https://github.com/mikoto2000/Mederium/pull/299)
 
 ### 背景・問題
 
@@ -5721,7 +5721,7 @@ Windows 通常版の実装ブランチで、トレイ格納・復帰、状態と
 
 ### 現在の実装状況
 
-専用ブランチで通常版の既存ウィンドウ左上とトレイに小サイズ資産を接続。タスクバー表示は Explorer での確認後に判定する。main への統合前。
+専用ブランチで通常版の既存ウィンドウ左上とトレイに小サイズ資産を接続。タスクバー表示は Explorer での確認後に判定する。main への反映は [#299](https://github.com/mikoto2000/Mederium/pull/299) で追跡する。
 
 ### 実装・検証の根拠
 

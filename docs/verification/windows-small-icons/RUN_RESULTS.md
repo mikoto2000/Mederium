@@ -1,6 +1,6 @@
 # Windows の小サイズアイコン検証（IMP-101 / Issue #284）
 
-2026-12-28 JST。GitHub `main` とローカル `origin/main` を照合した基点は `eaeccbc26b333a17b0cc6ee5e0cb2a405bed4cc8`。初回の軽量検証対象は資産 `1b83a82` と Windows 接続 `1e6b12a`。通常版の既存 `main` ウィンドウとトレイが対象。[Issue #284](https://github.com/mikoto2000/Mederium/issues/284)・[IMP-101](../../product/IMPROVEMENT_BACKLOG.md#imp-101)
+2026-12-28 JST。GitHub `main` とローカル `origin/main` を照合した基点は `eaeccbc26b333a17b0cc6ee5e0cb2a405bed4cc8`。初回の軽量検証対象は資産 `1b83a82` と Windows 接続 `1e6b12a`。通常版の既存 `main` ウィンドウとトレイが対象。[Issue #284](https://github.com/mikoto2000/Mederium/issues/284)・[PR #299](https://github.com/mikoto2000/Mederium/pull/299)・[IMP-101](../../product/IMPROVEMENT_BACKLOG.md#imp-101)
 
 ## 受け入れ条件ごとの結果
 
