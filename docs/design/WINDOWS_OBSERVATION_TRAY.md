@@ -45,6 +45,16 @@ Native の停止事象は現在の停止と対応する場合に使う。IMP-094
 
 ツールチップは世界表示名・固定の状態文言・採番済みターン（例「ターン 12」）。Windows の長さ制約を実機で確認し、状態・番号を優先して世界名を短縮する。制御文字・方向制御文字を除き、日本語と絵文字を途中で壊さない。アイコンは観察中の再生印、一時停止／停止の休止印、休眠の月、異常／復旧の警告輪郭など形の異なる小さな印を使う。Windows の明暗テーマと高 DPI で文字と形の両方を確認する。公開名以外の任意テキスト、資格情報、プロンプト、応答本文、非公開記憶、実行ID、精算額はトレイ・通知・イベントへ渡さない。
 
+## 小サイズ専用アイコン（IMP-101）
+
+Windows 通常版では、ウィンドウ左上に深緑の角丸地・アイボリーのガラスドームと双葉を設定する。ターゲットサイズは 16・20・24・32 px。起動時と `ScaleFactorChanged` で、同じ `main` ウィンドウに倍率に応じた資産を設定する。Tauri v2.12.7 の `set_icon` は固定依存の tauri-runtime-wry 2.12.5 と Tao 0.37.3 を通じて `ICON_SMALL` に届く。Explorer の実行中ボタンは隔離実機で確認し、必要なら同じ HWND の `ICON_BIG` を検討する。[WM_SETICON](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-seticon)
+
+トレイの初回登録と状態変更は、共通のドームに再生・一時停止・三日月・警告を描いた32 px の資産を使う。復旧必要・異常停止・一時取得失敗の画像は警告形状を共有し、ツールチップの状態文言で区別する。倍率に応じた Explorer の縮小結果を確認する。投影、格納・復帰・終了、一時停止、通知の各操作は R45 と R43 の既存契約に従う。
+
+`icons/icon.ico` と `icons/icon.png` は EXE・配布・ショートカット向けの既存イラスト資産として保持する。固定済みボタンはショートカットや AppUserModelID に紐づく起動用アイコンを使う場合がある。旧ピン、新規ピン、未固定を隔離プロファイルで比較し、分離できない条件では既存ピンのイラストを残す案を評価する。[Windows の固定ボタンのアイコン選択](https://learn.microsoft.com/en-us/windows/win32/properties/props-system-appusermodel-relaunchiconresource)
+
+[原本と再生成手順](../../crates/mederium-desktop/icons/small/README.md)・[検証記録](../verification/windows-small-icons/RUN_RESULTS.md)
+
 ## Windows 隔離 Fake の証拠計画
 
 専用デスクトップ試験の入口から、通常版と同じ Tauri トレイ・イベント・終了経路と本物の ResourceDriver / SQLite を組み立てる。既存の `run_background_using` / Fake バックエンドと [IMP-094 の Windows スモーク](../verification/observation-stop-notification/RUN_RESULTS.md) を再利用する。通信を模したゲート付き Fake、単調時刻と乱数、架空の世界で操作順を固定する。通知は送信結果を制御できる Fake と、専用 AppUserModelID の実機テストで確認する。
