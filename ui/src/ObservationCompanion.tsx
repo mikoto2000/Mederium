@@ -17,6 +17,12 @@ import type {
 import { CompanionBudgetPanel } from "./CompanionBudgetPanel.js";
 
 type Panel = "chat" | "diary" | "usage";
+type TreeState = {
+  status: "loading" | "ready" | "error";
+  worlds: CompanionWorld[];
+};
+
+const loadingTree: TreeState = { status: "loading", worlds: [] };
 
 const labels = {
   Observed: "観測",
@@ -56,14 +62,16 @@ export function companionError(error: unknown) {
 }
 
 function TargetTree({
-  worlds,
+  tree,
   target,
   choose,
 }: {
-  worlds: CompanionWorld[];
+  tree: TreeState;
   target: CompanionTarget | null;
   choose: (target: CompanionTarget) => void;
 }) {
+  const { status, worlds } = tree;
+
   function item(
     world: CompanionWorld,
     place: CompanionWorld["places"][number] | null,
@@ -91,20 +99,33 @@ function TargetTree({
   }
   return (
     <nav aria-label="観察仲間の世界と場">
-      <ul className="companion-tree">
-        {worlds.map((world) => (
-          <li key={world.id}>
-            {item(world, null)}
-            {world.places.length > 0 && (
-              <ul>
-                {world.places.map((place) => (
-                  <li key={place.id}>{item(world, place)}</li>
-                ))}
-              </ul>
-            )}
-          </li>
-        ))}
-      </ul>
+      {status === "loading" && <p role="status">世界と場を読み込んでいます…</p>}
+      {status === "ready" && worlds.length === 0 && (
+        <p role="status">
+          まだ世界がありません。箱庭画面で世界を登録できます。
+        </p>
+      )}
+      {status === "error" && (
+        <p className="error" role="alert">
+          世界と場を読み込めませんでした。
+        </p>
+      )}
+      {worlds.length > 0 && (
+        <ul className="companion-tree">
+          {worlds.map((world) => (
+            <li key={world.id}>
+              {item(world, null)}
+              {world.places.length > 0 && (
+                <ul>
+                  {world.places.map((place) => (
+                    <li key={place.id}>{item(world, place)}</li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </nav>
   );
 }
@@ -122,7 +143,7 @@ export function ObservationCompanion({
   initialPanel: Panel;
   visible: boolean;
 }) {
-  const [worlds, setWorlds] = useState<CompanionWorld[] | null>(null);
+  const [tree, setTree] = useState(loadingTree);
   const [profile, setProfile] = useState<CompanionProfile | null>(null);
   const [target, setTarget] = useState<CompanionTarget | null>(null);
   const [panel, setPanel] = useState<Panel>(initialPanel);
@@ -154,8 +175,11 @@ export function ObservationCompanion({
   }, [service]);
 
   useEffect(() => {
+    if (!visible) {
+      setTree((current) => (current.worlds.length ? current : loadingTree));
+      return;
+    }
     let active = true;
-    if (!visible) return;
     let pending = false;
     const load = async () => {
       if (pending) return;
@@ -163,7 +187,7 @@ export function ObservationCompanion({
       try {
         const next = await service.tree();
         if (active) {
-          setWorlds(next);
+          setTree({ status: "ready", worlds: next });
           setTarget((current) => {
             if (current && next.some((w) => w.id === current.worldId))
               return current;
@@ -171,7 +195,12 @@ export function ObservationCompanion({
           });
         }
       } catch {
-        if (active) setError("世界と場を読み込めませんでした。");
+        if (active)
+          setTree((current) =>
+            current.status === "error"
+              ? current
+              : { ...current, status: "error" },
+          );
       } finally {
         pending = false;
       }
@@ -184,10 +213,11 @@ export function ObservationCompanion({
     };
   }, [service, revision, visible]);
 
-  const world = worlds?.find((node) => node.id === target?.worldId);
+  const { worlds } = tree;
+  const world = worlds.find((node) => node.id === target?.worldId);
   const place = world?.places.find((node) => node.id === target?.placeId);
   const scopeLabel = (item: CompanionTarget) => {
-    const owner = worlds?.find((node) => node.id === item.worldId);
+    const owner = worlds.find((node) => node.id === item.worldId);
     return [
       owner?.name ?? item.worldId,
       item.placeId
@@ -227,7 +257,7 @@ export function ObservationCompanion({
 
   return (
     <section className="companion" aria-label="観察仲間">
-      <TargetTree worlds={worlds ?? []} target={target} choose={setTarget} />
+      <TargetTree tree={tree} target={target} choose={setTarget} />
       <div className="companion-pane">
         <header className="companion-heading">
           <div>
@@ -344,7 +374,7 @@ export function ObservationCompanion({
         {target && panel !== "usage" && !canSend && (
           <p>外部送信を有効にすると、承認した質問や日誌を生成できます。</p>
         )}
-        {panel === "usage" ? (
+        {worlds.length === 0 ? null : panel === "usage" ? (
           <CompanionBudgetPanel
             key={target?.worldId}
             service={service}
@@ -380,11 +410,7 @@ export function ObservationCompanion({
             }
           />
         ) : (
-          <p>
-            {worlds === null
-              ? "対象を読み込んでいます…"
-              : "観察できる世界・場を選んでください。"}
-          </p>
+          <p>観察できる世界・場を選んでください。</p>
         )}
       </div>
     </section>
