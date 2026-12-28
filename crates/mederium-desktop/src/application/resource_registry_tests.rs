@@ -132,20 +132,30 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         .unwrap();
     assert_eq!(profile["name"], "監視文鳥");
     assert!(invoke("observation_companion", companion, "https://remote.invalid").is_err());
-    let world_set = serde_json::json!({"previewId":"11111111-1111-4111-8111-111111111111"});
-    assert!(invoke("cancel_world_set_preview", world_set.clone(), local).is_ok());
+    #[cfg(not(feature = "diagnostic-dev"))]
+    {
+        let world_set = serde_json::json!({"previewId":"11111111-1111-4111-8111-111111111111"});
+        assert!(invoke("cancel_world_set_preview", world_set.clone(), local).is_ok());
+        assert!(invoke(
+            "cancel_world_set_preview",
+            world_set.clone(),
+            "https://remote.invalid"
+        )
+        .is_err());
+        let mut with_path = world_set;
+        with_path["path"] = serde_json::json!("C:/synthetic/outside");
+        assert_eq!(
+            invoke("cancel_world_set_preview", with_path, local).unwrap_err(),
+            serde_json::json!("InvalidInput")
+        );
+    }
+    #[cfg(feature = "diagnostic-dev")]
     assert!(invoke(
         "cancel_world_set_preview",
-        world_set.clone(),
-        "https://remote.invalid"
+        serde_json::json!({"previewId":"11111111-1111-4111-8111-111111111111"}),
+        local
     )
     .is_err());
-    let mut with_path = world_set;
-    with_path["path"] = serde_json::json!("C:/synthetic/outside");
-    assert_eq!(
-        invoke("cancel_world_set_preview", with_path, local).unwrap_err(),
-        serde_json::json!("InvalidInput")
-    );
     for input in [
         serde_json::json!({"action":"tree","sql":"SELECT * FROM agent_experiences"}),
         serde_json::json!({"action":"approve","reviewId":"11111111-1111-4111-8111-111111111111","connectionId":"forged"}),
