@@ -300,6 +300,17 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
             serde_json::json!("InvalidInput")
         );
     }
+    #[cfg(feature = "diagnostic-dev")]
+    for command in ["preview_resident_file", "export_resident_file"] {
+        let error = invoke(command, serde_json::json!({}), local).unwrap_err();
+        assert!(
+            error
+                .as_str()
+                .is_some_and(|value| value.starts_with(&format!("{command} not allowed."))),
+            "{command}: {error}"
+        );
+    }
+    #[cfg(not(feature = "diagnostic-dev"))]
     for command in ["preview_resident_file", "export_resident_file"] {
         let mut request = serde_json::json!({
             "target": {
