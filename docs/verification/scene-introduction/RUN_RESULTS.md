@@ -2,6 +2,8 @@
 
 [#278](https://github.com/mikoto2000/Mederium/issues/278) の AOD-R04 / AOD-C15（IMP-029）。実装ブランチは `codex/issue-278-experience`、基点は `6b6c9452203c7f7c651f34415ed8c06ac0ff4d52`。
 
+再開検証のテスト差分は `0661f93`。当初の実装差分に対し、合成 fixture と受入検査を更新した。
+
 ## 通常版での使い方
 
 観察画面の封筒を開き、「届けるもの」で「情景」を選ぶ。世界と場の名前を確認して、そこで起きた出来事を書き「届ける」を押す。前後の空白を除いて1〜4,000文字まで入力できる。「情景を預かりました。」が受付の表示。
@@ -14,34 +16,43 @@
 
 | Issue 本文の順 | このブランチでの証拠 | 残りの確認 |
 |---|---|---|
-| AC1 封筒から投入 | UI の表示と Tauri アダプターの型・送信を機械検証。合成ブラウザー手順を追加。 | 通常版で対象表示、空白と上限、キーボード操作、受付メッセージを確認。 |
-| AC2 履歴と経験 | 合成 SQLite で新種別と場の帰属を検証。Native テストは入力、話者なしの最新・過去履歴、在席者の経験、不在者の除外、観察仲間の出典を照合する。 | Native テストを実行し、別世界・別場と発話抽選から外れた在席者を含めて確認。 |
-| AC3 自律性 | 既存の判断・発話入力を通る。Native テストは沈黙・任意の行動・予算消費・定義本文と revision を照合する。 | 通常判断の発話あり・なしと、行動継続・変更の組合せを Fake で確認。 |
-| AC4 停止・再開・重複 | 同じ操作 ID と確認済みの場で再試行するアダプターを機械検証。Native テストを追加し、古い操作世代、場切替、受付・確定の再試行、保存ロールバックを確認できる。 | Native テストを実行し、進行中の受付、失敗・中断、再起動前後の保留と再開を確認。 |
-| AC5 関連回帰 | UI 70件。合成 SQLite で旧話題キュー、場の帰属、連番、削除連鎖、外部キー整合を確認。 | 通常 IPC、話題、記憶整理・転送、場切替・世界削除、全体と main の回帰。 |
+| AC1 封筒から投入 | 合成 Playwright でキーボードによる開閉、対象場表示、空白と上限超過、受付通知、公開前の履歴非表示を確認。Native でも空白と上限超過を拒否。Tauri の登録済み IPC から受付と同一 ID の再試行を確認。 | Windows 通常アプリの手動操作。 |
+| AC2 履歴と経験 | Native で話者なしの最新・過去履歴に各1件。在席者と発話抽選に外れた在席者に各1件。不在者に付与せず、別の場の出来事は対象場に残る。観察仲間の公開根拠ビューでも1件を確認。 | #258 第2段階との往復。 |
+| AC3 自律性 | 合成判断で沈黙と発話の正常終了を確認。判断と発話の両入力に情景が入り、次の判断には保存済みの経験が1件入る。利用量は既存の判断2件で14、発話を伴う場合は合計25。WORLD・PLACE の本文と revision を照合。 | 実モデルの会話・反応品質。 |
+| AC4 停止・再開・重複 | 停止中の受付、古い操作世代と旧対象場の拒否、受付済み ID の再試行と変更時の競合、進行中に届いた情景、失敗・中断、保存ロールバックを確認。再起動しても元の世界・場の公開待ちを保持。中断後の新しいターンで各1件が確定した。 | Windows 通常アプリでの再起動と開始操作。 |
+| AC5 関連回帰 | UI 70件、Playwright 全89件、Native 関連3スイート17件、通常 IPC 2件、定義 ZIP Native 1件。Native で新規ストアと合成 v70 の移行、旧話題キュー、場帰属、連番と外部キー整合を確認。 | マージ後の main 回帰。 |
 
 UI の新規テストは実装前に履歴ラベルと送信メソッドの不足で失敗し、実装後に通過した。旧 SQLite スキーマでは新種別の挿入を CHECK が拒否し、`0071` 適用後に合成データで通過した。
 
-実行済みは `npm test`、`npm run build`、`npm run format:check`、`cargo fmt --all -- --check`、`python scripts/test_scene_migration.py`、`python scripts/check_docs.py`、`python scripts/check_product.py`、台帳検査器の回帰12件、起動設定とアイコンの静的確認2件。起動検査の全体実行は、スクリプトがオフラインの `cargo check` を開始した段階で停止した。Native のコンパイルと実行結果は後続で確認する。
+軽量検査は `npm test`、`npm run build`、`npm run format:check`、`cargo fmt --all -- --check`、`python scripts/test_scene_migration.py`、`python scripts/check_docs.py`、`python scripts/check_product.py`、台帳検査器の回帰12件、起動設定とアイコンの静的確認2件。
+
+Native の初回再開では、サンドボックス内で既存の比較評価の保存テストが失敗したため停止した。専用ポートのブラウザーもループバック接続で `EACCES` になった。合成データだけを使う再検証を許可済みの環境で実行した。Playwright の受付通知は通知と閉じたダイアログの両方に含まれていたため、テストの照合先を画面上部の通知に限定した。中断後の Native テストは、旧ターンの固定 ID で精算していた合成ヘルパーを、新ターンが予約した ID を使うよう修正して通過した。製品コードの変更は生じていない。
+
+全体回帰の初回では、定義 ZIP の再移行テストの固定値 `70` と、500ターン合成テストの458ターン目のループバック接続に失敗した。定義 ZIP テストは、登録されている現行スキーマ番号を比較し、公開済み・公開待ちの情景と本人の経験が定義 ZIP から復元されないことも確認するよう修正した。500ターンの最初の直列実行は478ターン目で同じ接続エラーとなった。隔離した `origin/main` の `17a973b` では同じ試験が100.78秒で通過した。
+
+分割したワークスペース回帰は47スイート763件通過、失敗0件、既定の ignored は34件。500ターン合成テストは対照試験後に #278 で再実行し、91.86秒で通過した。分割実行の合計は764件。接続エラーの原因は特定していない。通常 Tauri IPC は2件通過し、登録済みの `apply_change` を通じた情景受付と公開前の本文非投影を確認した。
 
 ## 連携とレビュー
 
 - 公開イベントは `SceneIntroduced`、可視性は `Place`。話者なしで本文は `{"text":"…"}`。帰属は既存の世界・場・ターン識別子を使う。#275 と #276 はこの公開種別を参照する。
 - 定義専用 ZIP v1 から作る世界は情景履歴・経験・公開待ちが空。#258 の観察状態バックアップでは、確定済みの公開履歴と本人経験、および元の場に帰属する公開待ちの捕捉と復元を確認する。公開待ちは復元先の対応する場で次の正常ターンまで待つ。
-- DB 移行番号は `0071` を仮使用。#258 や並行案件との連番は統合時に照合する。適用済み移行のソースは保持する。
+- `origin/main` の `17a973b` は `0070` まで。基点 `6b6c945` 以降の IMP-101 登録と #281 について読み取り専用の3方向差分を確認した。テスト2ファイルと改善台帳に両側の変更があり、競合マーカーはなかった。#258 第2段階の `a540502` は `0071` と `0072` を使用しており、統合時に番号を調整する。現時点の #258 は公開履歴の捕捉 SQL と、公開済み・公開待ちそれぞれの復元許可リストに `SceneIntroduced` がない。照合には Git の参照を使い、外部ブランチの移行やコードを変更していない。
 - 静的な安全境界を確認した。入力は閉じた型と長さ検証を通り、受付時の Native 操作世代と選択中の世界・場を照合する。本文は SQL にバインドし、表示は React のテキストノードを使う。通常画面への本文投影は正常確定した公開履歴に限定した。既存の外部送信条件と実行 ID の再送防止を通る。追加依存なし。実 API・利用者データ・資格情報を使った確認は未実施。
 
-## 未実施の検証手順
+## 再現手順と証跡
 
 ```powershell
 $env:RUST_MIN_STACK = '16777216'
-cargo test -p mederium-desktop --offline --locked -j 2 --test generation2_turn --test generation2_recovery --test resource_player
-cargo test -p mederium-desktop --offline --locked -j 2 --lib observation_scope_tests
-cargo test --workspace --offline --locked -j 2 -- --test-threads=2
-cargo test -p mederium-desktop --offline --locked -j 2 --lib --features app-shell,tauri/test application::tests -- --test-threads=2
-npm run test:resources-e2e -- ui/tests/e2e/observation-paging.spec.mjs
+$env:CARGO_BUILD_JOBS = '4'
+$env:CARGO_TARGET_DIR = (Join-Path (Get-Location) 'target')
+cargo test -p mederium-desktop --offline --locked --test generation2_turn --test generation2_recovery --test resource_player -- --test-threads=2
+$sceneChat = 'resource_driver::tests::registration_contracts::compatible_http::approved_unauthenticated_chat_registers_stamina_and_publishes_speech_without_input_count'
+cargo test --workspace --offline --locked --no-fail-fast -- --test-threads=2 --skip $sceneChat
+cargo test -p mederium-desktop --offline --locked --lib $sceneChat -- --exact --test-threads=1
+cargo test -p mederium-desktop --offline --locked --lib --features app-shell,tauri/test application::tests::actual_registry -- --test-threads=2
+node node_modules/@playwright/test/cli.js test --config=.workflow-state/issue-278/playwright.config.mjs observation-paging.spec.mjs
 ```
 
-固定ポート `4175` の Playwright は案件間で順番に実行する。Windows の通常 Debug 版は専用 worktree の保存先と合成データを使う。封筒から受付後、停止・再起動・対象場の再選択を行い、Fake の正常・異常ターンで履歴件数と在席経験を確認する。実運用中の箱庭は開かない。
+Playwright 1.66.1 は既存の Chrome を起動し、作業用設定で Vite を `127.0.0.1:42879` に束縛した。通常設定のポート `4175` は使用していない。専用 worktree の `.workflow-state/issue-278/` に設定と、`playwright-final.log`、`playwright-workspace.log`、`native-targeted-final.log`、`native-workspace.log`、`native-workspace-final.log`、`native-chat-serial.log`、`native-chat-main.log`、`native-chat-control-rerun.log`、`native-ipc.log`、`native-world-set.log`、`main-dry-merge.log`、`ui-unit.log` を保管する。
 
-依存とブラウザーが揃った環境で、初回 Rust・Tauri ビルドと回帰は30〜60分、作業領域は30〜60 GiBを見込む。Playwright と隔離した Windows 手動確認は別枠で15〜25分。いずれも計画値。
+Windows 通常版の手動確認は、専用 worktree の保存先と合成データで封筒、停止・再起動、対象場の再選択、明示再開を操作し、正常・異常ターンで履歴件数と在席経験を照合する。本検証で実ユーザー DB、実アプリ、実 LLM を使用した回数は0件。
