@@ -5,7 +5,7 @@ use mederium_engine::{
 };
 use serde::Serialize;
 use serde_json::{json, Value};
-#[cfg(any(feature = "app-shell", test))]
+#[cfg(test)]
 use std::path::Path;
 use std::{
     path::PathBuf,
@@ -34,10 +34,6 @@ const TURN_INTERVAL: Duration = Duration::from_secs(1);
 pub(super) struct LocalEvaluation {
     root: PathBuf,
     selected: selected::SelectedEvaluation,
-    #[cfg(any(feature = "app-shell", test))]
-    comparison_import: Arc<selected::multi::import::Session>,
-    #[cfg(all(test, feature = "app-shell"))]
-    pub(super) comparison_plan_picker: Option<Arc<dyn Fn() -> Option<PathBuf> + Send + Sync>>,
     current: Arc<Mutex<Option<Session>>>,
 }
 
@@ -93,30 +89,16 @@ struct TurnView {
 }
 
 impl LocalEvaluation {
-    #[cfg(any(feature = "app-shell", test))]
+    #[cfg(test)]
     pub(super) fn in_product_data(app_data: &Path) -> Self {
         // The managed worker already excludes the product and development data trees.
         Self::new(app_data.join("local-evaluation"))
-    }
-
-    #[cfg(all(test, feature = "app-shell"))]
-    pub(crate) fn with_selected_fixture(
-        app_data: &Path,
-        wire: Arc<dyn crate::transport::RawWire>,
-    ) -> Self {
-        let mut evaluation = Self::in_product_data(app_data);
-        evaluation.selected.wire = Some(wire);
-        evaluation
     }
 
     fn new(root: PathBuf) -> Self {
         Self {
             root,
             selected: selected::SelectedEvaluation::default(),
-            #[cfg(any(feature = "app-shell", test))]
-            comparison_import: Default::default(),
-            #[cfg(all(test, feature = "app-shell"))]
-            comparison_plan_picker: None,
             current: Arc::new(Mutex::new(None)),
         }
     }
@@ -155,7 +137,7 @@ impl LocalEvaluation {
         self.selected.comparison_probe = Some(probe);
     }
 
-    #[cfg(any(feature = "app-shell", test))]
+    #[cfg(test)]
     pub(crate) async fn preview_comparison(
         &self,
         store: &crate::generation2::Generation2Store,
@@ -163,32 +145,6 @@ impl LocalEvaluation {
     ) -> Result<selected::Preview, mederium_domain::Error> {
         self.selected
             .preview_comparison(store, &self.root, selection)
-            .await
-    }
-
-    #[cfg(any(feature = "app-shell", test))]
-    pub(crate) async fn import_comparison_plan(
-        &self,
-        store: &crate::generation2::Generation2Store,
-        path: PathBuf,
-    ) -> Result<selected::multi::import::ImportedPreview, String> {
-        let loaded = tokio::task::spawn_blocking(move || selected::multi::import::read(&path))
-            .await
-            .map_err(|_| "ComparisonImport:plan:UnsafeOrUnreadable".to_owned())??;
-        self.comparison_import
-            .import(&self.selected, store, &self.root, loaded)
-            .await
-    }
-
-    #[cfg(any(feature = "app-shell", test))]
-    pub(crate) async fn recheck_comparison_plan(
-        &self,
-        store: &crate::generation2::Generation2Store,
-        import_id: Uuid,
-        selection: selected::multi::ComparisonSelection,
-    ) -> Result<selected::multi::import::ImportedPreview, String> {
-        self.comparison_import
-            .recheck(&self.selected, store, &self.root, import_id, selection)
             .await
     }
 
@@ -269,7 +225,7 @@ impl LocalEvaluation {
         self.selected.notify_power(suspended);
     }
 
-    #[cfg(any(feature = "app-shell", test))]
+    #[cfg(test)]
     pub(super) fn shutdown_selected(&self) {
         self.selected.request_shutdown();
     }

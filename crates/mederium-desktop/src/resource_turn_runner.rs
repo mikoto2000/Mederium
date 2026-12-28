@@ -144,10 +144,7 @@ fn retry_format_failure(error: ResourceGatewayFailure) -> bool {
     )
 }
 
-#[cfg(all(
-    windows,
-    any(feature = "app-shell", feature = "local-evaluation-cli", test)
-))]
+#[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
 fn evaluation_transport_failure(error: ResourceGatewayFailure) -> bool {
     matches!(error, ResourceGatewayFailure::Transport(kind)
         if crate::local_evaluation::selected::accounting::possibly_transient_transport(kind))
@@ -248,10 +245,7 @@ where
                 .await
                 .map_err(ResourceGatewayFailure::from)?
         } else {
-            #[cfg(all(
-                windows,
-                any(feature = "app-shell", feature = "local-evaluation-cli", test)
-            ))]
+            #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
             {
                 use crate::local_evaluation::selected::accounting;
                 let Some(seconds) = seconds else {
@@ -296,10 +290,7 @@ where
                 };
                 attempt
             }
-            #[cfg(not(all(
-                windows,
-                any(feature = "app-shell", feature = "local-evaluation-cli", test)
-            )))]
+            #[cfg(not(all(windows, any(feature = "local-evaluation-cli", test))))]
             {
                 let _ = confirmed;
                 return Err(failure.into());
@@ -495,10 +486,7 @@ where
     };
     let advance = async {
         let mut corrections: Vec<(NativeResourceDraft, DecisionCorrection)> = Vec::new();
-        #[cfg(all(
-            windows,
-            any(feature = "app-shell", feature = "local-evaluation-cli", test)
-        ))]
+        #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
         let mut evaluation_failures = Vec::new();
         for (agent, draft) in decisions {
             // Energy-skipped residents have no reservation, request or draw.
@@ -536,10 +524,7 @@ where
                     };
                     record_decision(store, &mut turn, &agent, &execution, decision).await?;
                 }
-                #[cfg(all(
-                    windows,
-                    any(feature = "app-shell", feature = "local-evaluation-cli", test)
-                ))]
+                #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
                 Err(error)
                     if gateway.selected_budget.is_some() && evaluation_transport_failure(error) =>
                 {
@@ -561,10 +546,7 @@ where
                     };
                     record_decision(store, &mut turn, &agent, &execution, decision).await?;
                 }
-                #[cfg(all(
-                    windows,
-                    any(feature = "app-shell", feature = "local-evaluation-cli", test)
-                ))]
+                #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
                 Err(error) if gateway.selected_budget.is_some() && retry_format_failure(error) => {
                     evaluation_failures.push((agent, draft, error, tokio::time::Instant::now()));
                 }
@@ -577,10 +559,7 @@ where
                 Err(error) => return Err(error.into()),
             }
         }
-        #[cfg(all(
-            windows,
-            any(feature = "app-shell", feature = "local-evaluation-cli", test)
-        ))]
+        #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
         for (agent, draft, error, confirmed) in evaluation_failures {
             let retried = Box::pin(retry_turn_generation(
                 store,
@@ -745,10 +724,7 @@ where
                     };
                     text
                 }
-                #[cfg(all(
-                    windows,
-                    any(feature = "app-shell", feature = "local-evaluation-cli", test)
-                ))]
+                #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
                 Err(error)
                     if gateway.selected_budget.is_some()
                         && (retry_format_failure(error) || evaluation_transport_failure(error)) =>

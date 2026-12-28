@@ -18,10 +18,7 @@ pub mod credentials;
 mod development_storage;
 #[cfg(feature = "diagnostic-dev")]
 mod diagnostic;
-#[cfg(all(
-    windows,
-    any(feature = "app-shell", feature = "local-evaluation-cli", test)
-))]
+#[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
 mod local_evaluation;
 #[cfg(all(
     feature = "local-evaluation-cli",

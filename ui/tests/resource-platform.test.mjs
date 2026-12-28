@@ -2,19 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { TauriResourceAdapter } from "../../.test-build/platform/resourceTauri.js";
 
-test("local evaluation delegates only fixed start, status and stop operations", async () => {
-  const calls = [];
-  const adapter = new TauriResourceAdapter(async (...args) => calls.push(args));
-  await adapter.localEvaluationStatus();
-  await adapter.startLocalEvaluation();
-  await adapter.stopLocalEvaluation();
-  assert.deepEqual(calls, [
-    ["local_evaluation_status", {}],
-    ["start_local_evaluation", {}],
-    ["stop_local_evaluation", {}],
-  ]);
-});
-
 const world = {
   id: "world",
   revision: 1,
@@ -298,31 +285,6 @@ test("memory trait approval sends one dedicated request with the approved revisi
   ]);
 });
 
-test("selected evaluation sends only configured IDs and an explicit confirmation", async () => {
-  const calls = [];
-  const adapter = new TauriResourceAdapter(async (...args) => calls.push(args));
-  const selection = {
-    worldId: "world",
-    placeId: "place",
-    residentId: "agent",
-    profileId: "profile",
-    maxTurns: 2,
-  };
-  await adapter.previewSelectedEvaluation(selection);
-  await adapter.selectedEvaluationStatus();
-  await adapter.startSelectedEvaluation(selection, "preview-digest", true);
-  await adapter.stopSelectedEvaluation();
-  assert.deepEqual(calls, [
-    ["preview_selected_evaluation", selection],
-    ["selected_evaluation_status", {}],
-    [
-      "start_selected_evaluation",
-      { selection, confirmation: "preview-digest", confirmedUnmetered: true },
-    ],
-    ["stop_selected_evaluation", {}],
-  ]);
-});
-
 test("observation paging uses exact string cursors and cannot restore a pre-Stop operation context", async () => {
   const calls = [];
   let resolveHistory;
@@ -413,33 +375,6 @@ test("switching scope sends the confirmed place and prevents an older response f
     worldId: "world-b",
     operationContext: b,
   });
-});
-
-test("evaluation history stays read-only until a specific confirmation is submitted", async () => {
-  const calls = [];
-  const adapter = new TauriResourceAdapter(async (...args) => calls.push(args));
-  const reference = { kind: "comparison", id: "synthetic-comparison" };
-  await adapter.evaluationHistory(0);
-  await adapter.previewEvaluationResume(reference);
-  assert.deepEqual(calls, [
-    ["evaluation_history", { offset: 0 }],
-    ["preview_evaluation_resume", { reference }],
-  ]);
-  await adapter.confirmEvaluationResume({
-    reference,
-    confirmationId: "synthetic-preview",
-    kind: "resume",
-    confirmedUnmetered: true,
-  });
-  assert.deepEqual(calls.at(-1), [
-    "confirm_evaluation_resume",
-    {
-      reference,
-      confirmationId: "synthetic-preview",
-      kind: "resume",
-      confirmedUnmetered: true,
-    },
-  ]);
 });
 
 test("world-set IPC carries only the selected scope and a Native confirmation token", async () => {

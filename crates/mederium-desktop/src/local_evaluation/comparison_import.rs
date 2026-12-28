@@ -9,7 +9,7 @@ use crate::local_evaluation::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-#[cfg(any(feature = "app-shell", test))]
+#[cfg(test)]
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
@@ -111,7 +111,7 @@ pub(in crate::local_evaluation) struct Session {
 #[derive(Clone)]
 struct Review {
     id: Uuid,
-    #[cfg(any(feature = "app-shell", test))]
+    #[cfg(test)]
     definition_id: Value,
     expected: Expectations,
 }
@@ -144,7 +144,7 @@ impl Session {
         let preview = preview(evaluation, store, root, loaded.selection).await?;
         let review = Review {
             id: Uuid::new_v4(),
-            #[cfg(any(feature = "app-shell", test))]
+            #[cfg(test)]
             definition_id: preview.plan["definitionId"].clone(),
             expected: loaded.expected,
         };
@@ -153,7 +153,7 @@ impl Session {
         Ok(response)
     }
 
-    #[cfg(any(feature = "app-shell", test))]
+    #[cfg(test)]
     pub(in crate::local_evaluation) async fn recheck(
         &self,
         evaluation: &SelectedEvaluation,
@@ -444,7 +444,7 @@ pub(in crate::local_evaluation) fn with_plan_text<T>(
     read(root, text)
 }
 
-#[cfg(any(feature = "app-shell", test))]
+#[cfg(test)]
 pub(in crate::local_evaluation) fn read(path: &Path) -> Result<Loaded, String> {
     with_plan_text(path, decode_comparison)
 }

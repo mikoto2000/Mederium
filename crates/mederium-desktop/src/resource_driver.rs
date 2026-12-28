@@ -35,10 +35,7 @@ mod observation_runtime;
 mod operation_context;
 mod operations;
 mod scheduler;
-#[cfg(all(
-    windows,
-    any(feature = "app-shell", feature = "local-evaluation-cli", test)
-))]
+#[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
 pub(crate) mod selected;
 mod stop_notification;
 #[cfg(any(

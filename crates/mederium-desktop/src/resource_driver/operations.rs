@@ -686,7 +686,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     #[cfg(any(
         test,
         feature = "experiment-dev",
-        all(windows, any(feature = "app-shell", feature = "local-evaluation-cli"))
+        all(windows, feature = "local-evaluation-cli")
     ))]
     pub(super) async fn run_stopped<B: ResourceStoppedBackend>(
         &self,

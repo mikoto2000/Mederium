@@ -12,7 +12,7 @@ Mederium は、個性を持つ住人たちが暮らす小さな世界を育て�
 
 ## 固定サンプルを試す
 
-「箱庭 → 合成評価」から、同梱の「庭 v1」をオフラインで最大2ターン試せます。世界の登録前でも利用でき、結果は専用フォルダーに保存します。[使い方と結果の読み方](docs/experiment-evaluation/LOCAL_EVALUATION.md)
+評価専用 CLI から、同梱の「庭 v1」をオフラインで2ターン試せます。単一 Fresh と A/B 比較の計画、監視、再開、結果の照合にも同じ CLI を使います。 [CLI でローカル評価する](docs/experiment-evaluation/CLI_EVALUATION.md)
 
 ## 観察をはじめる準備
 
@@ -34,10 +34,6 @@ Mederium は、個性を持つ住人たちが暮らす小さな世界を育て�
 ## ライセンス
 
 [MIT License](LICENSE)
-
-## CLI でローカル評価する
-
-固定合成と Fresh 評価の準備、計画 JSON、監視、再開、結果照合は [CLI でローカル評価する](docs/experiment-evaluation/CLI_EVALUATION.md) を参照してください。
 
 ## ワールドセット
 

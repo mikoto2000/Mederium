@@ -225,7 +225,7 @@ impl SelectedEvaluation {
         lifecycle.stop(true);
     }
 
-    #[cfg(any(feature = "app-shell", test))]
+    #[cfg(test)]
     pub(super) fn request_shutdown(&self) {
         let mut lifecycle = self.lifecycle.lock().unwrap();
         lifecycle.closing = true;

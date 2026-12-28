@@ -177,10 +177,7 @@ impl Generation2Store {
             ResourceLedger::open_with_startup(&directory.join("mederium.db"), startup).await?;
         Self::compose(resources, Some(lock), old, startup).await
     }
-    #[cfg(all(
-        windows,
-        any(feature = "app-shell", feature = "local-evaluation-cli", test)
-    ))]
+    #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
     pub(crate) async fn open_fresh_trial(path: &Path) -> Result<Self, Error> {
         let store = Self::compose(
             ResourceLedger::open_fresh_trial(path).await?,
@@ -196,10 +193,7 @@ impl Generation2Store {
         Ok(store)
     }
 
-    #[cfg(all(
-        windows,
-        any(feature = "app-shell", feature = "local-evaluation-cli", test)
-    ))]
+    #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
     pub(crate) async fn open_existing_trial(
         path: &Path,
         expected_store: &str,
@@ -252,10 +246,7 @@ impl Generation2Store {
         })
     }
 
-    #[cfg(all(
-        windows,
-        any(feature = "app-shell", feature = "local-evaluation-cli", test)
-    ))]
+    #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
     pub(crate) async fn recover_trial(&self) -> Result<(), Error> {
         self.recover_runtime(StartupLifecycle::AlwaysPaused).await
     }
@@ -1610,8 +1601,5 @@ mod management_tests {
     }
 }
 
-#[cfg(all(
-    windows,
-    any(feature = "app-shell", feature = "local-evaluation-cli", test)
-))]
+#[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
 pub(crate) type TrialWindowIdentity = (String, String, String, i64, i64);

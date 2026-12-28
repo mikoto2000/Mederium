@@ -56,37 +56,6 @@
           : [],
         profiles: [],
       };
-      if (new URLSearchParams(location.search).get("longComparison") === "1") {
-        catalog.agents = [
-          {
-            ...agent,
-            name: "合成 1",
-            markdown: "あ".repeat(12_376) + "x😀e\u0301\r\n\r\\  ",
-          },
-          ...[2, 3].map((number) => ({
-            ...agent,
-            id: "33333333-3333-4333-8333-33333333334" + number,
-            name: "合成 " + number,
-            markdown: "住人の本文 " + number,
-          })),
-        ];
-      }
-      const selectedProfile = {
-        id: "66666666-6666-4666-8666-666666666666",
-        connectionId: "55555555-5555-4555-8555-555555555555",
-        modelId: "selected-fixture-model",
-        revision: 1,
-      };
-      if (scene === "selected-evaluation") {
-        catalog.connections.push({
-          id: selectedProfile.connectionId,
-          name: "合成 LAN",
-          url: "http://192.168.55.44:18743/v1",
-          authMode: "none",
-          revision: 1,
-        });
-        catalog.profiles.push(selectedProfile);
-      }
       if (scene === "models" && matchMedia("(min-width: 900px)").matches) {
         catalog.connections.push({
           ...catalog.connections[0],
@@ -559,7 +528,6 @@
           "onboarding-read-error",
           "onboarding-ready",
           "onboarding-discovery",
-          "local-evaluation",
         ].includes(scene)
       ) {
         Object.assign(catalog, {
@@ -745,39 +713,6 @@
       const check = (ok, message) => {
         if (!ok) errors.push(message);
       };
-      const localEvaluation = {
-        fixture: "庭 v1",
-        resident: "庭番",
-        maxTurns: 2,
-        cost: 0,
-        destination: null,
-        storageRoot: "C:/local-evaluation-fixture",
-        run: null,
-      };
-      const gardenTurns = [
-        {
-          number: 1,
-          outcome: "spoken",
-          speech: "芽が出ました。",
-          activity: "花壇に水をやる",
-        },
-        {
-          number: 2,
-          outcome: "silent",
-          speech: null,
-          activity: "花壇のそばで休む",
-        },
-      ];
-      if (scene === "local-evaluation") {
-        window.localEvaluationCalls = calls;
-        window.finishLocalEvaluation = () => {
-          localEvaluation.run.state = "completed";
-          localEvaluation.run.turns = gardenTurns;
-          localEvaluation.run.resultPath =
-            localEvaluation.run.directory + "/result.json";
-        };
-      }
-
       let worldSetPreview = 0;
       let worldSetReceipt = null;
       const worldSetPlaces = [
@@ -838,12 +773,6 @@
         snapshot.busy = false;
         window.residentFileCalls = calls;
       }
-      let selectedRun = null;
-      let comparisonRun = null;
-      const comparisonImport = { mode: "valid", hold: false, release: null };
-      window.comparisonImport = comparisonImport;
-      if (scene === "selected-evaluation")
-        window.selectedEvaluationCalls = calls;
       const gardenActionGates = new Map();
       let chartHold = false;
       let chartRelease;
@@ -1341,223 +1270,6 @@
           }
           throw new Error("Unexpected multi-scope command");
         }
-        if (scene === "selected-evaluation") {
-          if (command === "selected_evaluation_status") return selectedRun;
-          if (command === "preview_selected_evaluation") {
-            return {
-              plan: {
-                definitions: {
-                  world: catalog.world,
-                  place: catalog.place,
-                  resident: catalog.agents[0],
-                },
-                model: {
-                  name: selectedProfile.modelId,
-                  destination: catalog.connections[0].url,
-                  adapter: "OpenAIChatCompletions",
-                  generationTimeoutSeconds: 500,
-                },
-                maxTurns: args.maxTurns,
-                requestLimit: 64,
-                tokenLimit: 262144,
-                turnIntervalSeconds: 180,
-                deadlineSeconds: 34080,
-                retryPolicy: {
-                  maxRetries: 3,
-                  waitSeconds: [10, 30, 60],
-                  primaryLimit: 16,
-                  requestLimit: 64,
-                  purposes: {
-                    Stamina: { primaryLimit: 1, requestLimit: 4 },
-                    MemoryTraits: { primaryLimit: 1, requestLimit: 4 },
-                    Decision: { primaryLimit: 2, requestLimit: 8 },
-                    Utterance: { primaryLimit: 2, requestLimit: 8 },
-                    Summary: { primaryLimit: 14, requestLimit: 56 },
-                  },
-                },
-                costCeiling: { currency: null, amountMicros: 0 },
-              },
-              confirmation: "fixture-confirmation",
-              problem: null,
-              storageRoot: "C:/selected-fixture",
-              dataScope: ["合成スコープ"],
-            };
-          }
-          if (command === "start_selected_evaluation") {
-            if (
-              args.confirmation !== "fixture-confirmation" ||
-              !args.confirmedUnmetered
-            )
-              throw "InvalidInput";
-            selectedRun = {
-              trialId: "selected-trial",
-              state: "completed",
-              maxTurns: args.selection.maxTurns,
-              turns: gardenTurns,
-              resultPath: "C:/selected-fixture/selected-result.json",
-            };
-            return selectedRun;
-          }
-          if (command === "comparison_evaluation_status") return comparisonRun;
-          if (
-            command === "preview_comparison_evaluation" ||
-            command === "import_comparison_evaluation_plan" ||
-            command === "recheck_comparison_evaluation_plan"
-          ) {
-            const picking = command === "import_comparison_evaluation_plan";
-            const importing = command !== "preview_comparison_evaluation";
-            if (picking && comparisonImport.hold) {
-              await new Promise((resolve) => {
-                comparisonImport.release = resolve;
-              });
-              comparisonImport.hold = false;
-            }
-            if (picking && comparisonImport.mode === "cancel") return null;
-            if (picking && comparisonImport.mode === "bad-digest") {
-              throw "ComparisonImport:B.place:DigestMismatch";
-            }
-            const longSoul = "あ".repeat(12_376) + "x😀e\u0301\r\n\r\\  ";
-            const definition = picking
-              ? {
-                  formatVersion: 1,
-                  conditions: ["A", "B"].map((condition) => ({
-                    world: { name: "合成世界", markdown: "世界の本文" },
-                    place: {
-                      name: "取込 " + condition,
-                      markdown: "場の本文 " + condition,
-                    },
-                  })),
-                  residents: [1, 2, 3].map((i) => ({
-                    residentKey: "fixture-" + i,
-                    soul: {
-                      name: "合成住人 " + i,
-                      markdown: i === 1 ? longSoul : "住人の本文",
-                    },
-                  })),
-                  differences: ["place"],
-                  profileId: selectedProfile.id,
-                  repetitions: 2,
-                  maxTurns: 2,
-                  turnIntervalSeconds: 1,
-                }
-              : (args.selection ?? args);
-            const order = Array.from(
-              { length: definition.repetitions },
-              (_, index) =>
-                ["A", "B"].map((condition) => ({
-                  condition,
-                  repetition: index + 1,
-                })),
-            ).flat();
-            const mismatches =
-              importing && comparisonImport.mode === "mismatch"
-                ? [
-                    { field: "model.maxOutput", expected: "1", actual: "512" },
-                    {
-                      field: "expectedLimits.totalTokens",
-                      expected: "1",
-                      actual: "9306112",
-                    },
-                  ]
-                : [];
-            const preview = {
-              plan: {
-                definition,
-                definitionId: "fixture-definition",
-                model: {
-                  name: selectedProfile.modelId,
-                  destination: catalog.connections[0].url,
-                  revision: 1,
-                  connectionRevision: 2,
-                  contractRevision: 3,
-                  adapter: "OpenAIChatCompletions",
-                  contextLimit: 4096,
-                  maxOutput: 512,
-                  generationTimeoutSeconds: 180,
-                },
-                reasoning: {
-                  decision: "default",
-                  utterance: "low",
-                  summary: "nonReasoning",
-                },
-                measurementMethod: "LocalApproximation",
-                retryPolicy: {
-                  maxRetries: 3,
-                  waitSeconds: [10, 30, 60],
-                  primaryLimit: 142,
-                  requestLimit: 568,
-                  purposes: {
-                    Stamina: { primaryLimit: 3, requestLimit: 12 },
-                    MemoryTraits: { primaryLimit: 3, requestLimit: 12 },
-                    Decision: { primaryLimit: 6, requestLimit: 24 },
-                    Utterance: { primaryLimit: 2, requestLimit: 8 },
-                    Summary: { primaryLimit: 128, requestLimit: 512 },
-                  },
-                },
-                perTrial: {
-                  preparationRequests: 24,
-                  turnRequests: 32,
-                  memoryRequests: 512,
-                  requests: 568,
-                  tokens: 2326528,
-                  deadlineSeconds: 116742,
-                },
-                total: {
-                  trials: 4,
-                  requests: 2272,
-                  tokens: 9306112,
-                  deadlineSeconds: 466968,
-                },
-                order,
-                costCeiling: 0,
-              },
-              confirmation: mismatches.length ? "" : "fixture-comparison",
-              problem: null,
-              storageRoot: "C:/selected-fixture",
-              dataScope: ["合成条件のWORLD・PLACE・SOUL"],
-            };
-            return importing
-              ? {
-                  importId: "plan-fixture",
-                  plannedEndAt: "2000-01-01T12:00:00+09:00",
-                  plannedEndUtcMs: 946695600000,
-                  mismatches,
-                  preview,
-                }
-              : preview;
-          }
-          if (command === "start_comparison_evaluation") {
-            if (
-              args.confirmation !== "fixture-comparison" ||
-              !args.confirmedUnmetered
-            )
-              throw "InvalidInput";
-            comparisonRun = {
-              comparisonId: "comparison-fixture",
-              state: "running",
-              directory: "C:/selected-fixture/comparison",
-              resultPath: null,
-              trials: ["A1", "B1", "A2", "B2"].map((trialId, index) => ({
-                trialId,
-                condition: trialId[0],
-                repetition: Number(trialId[1]),
-                state: index === 0 ? "running" : "unstarted",
-                normalTurns: 0,
-                maxTurns: 2,
-              })),
-            };
-            return structuredClone(comparisonRun);
-          }
-          if (command === "stop_comparison_evaluation") {
-            comparisonRun.state = "stopped";
-            comparisonRun.trials[0].state = "stopped";
-            comparisonRun.resultPath =
-              comparisonRun.directory + "/comparison-result.json";
-            return structuredClone(comparisonRun);
-          }
-          throw new Error("Unexpected selected evaluation command");
-        }
-
         if (scene === "world-sets") {
           switch (command) {
             case "preview_world_set_export":
@@ -1686,27 +1398,6 @@
             default:
               throw new Error("Unexpected resident file command");
           }
-        }
-        if (scene === "local-evaluation") {
-          if (Object.keys(args ?? {}).length !== 0) throw "InvalidInput";
-          if (command === "start_local_evaluation") {
-            if (localEvaluation.run?.state === "running")
-              throw "EvaluationAlreadyRunning";
-            localEvaluation.run = {
-              trialId: "fixture-run",
-              state: "running",
-              directory: localEvaluation.storageRoot + "/fixture-run",
-              resultPath: null,
-              turns: gardenTurns.slice(0, 1),
-            };
-          } else if (command === "stop_local_evaluation") {
-            localEvaluation.run.state = "stopped";
-            localEvaluation.run.resultPath =
-              localEvaluation.run.directory + "/result.json";
-          } else if (command !== "local_evaluation_status") {
-            throw new Error("Unexpected local evaluation command");
-          }
-          return structuredClone(localEvaluation);
         }
         if (
           ["navigation", "avatar-paste"].includes(scene) &&
@@ -2505,8 +2196,6 @@
           );
         } else if (
           [
-            "local-evaluation",
-            "selected-evaluation",
             "observation-paging",
             "accounting-owners",
             "usage-chart",
@@ -2517,7 +2206,6 @@
         ) {
           // Playwright operates this fixture after the first render.
         } else if (scene === "garden-actions") {
-          snapshot.localEvaluationAvailable = false;
           window.gardenActions = {
             calls,
             snapshot,

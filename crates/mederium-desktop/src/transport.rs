@@ -445,10 +445,7 @@ pub struct PinnedTransport {
     test_wire: Option<std::sync::Arc<dyn RawWire>>,
 }
 impl PinnedTransport {
-    #[cfg(all(
-        windows,
-        any(feature = "app-shell", feature = "local-evaluation-cli", test)
-    ))]
+    #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
     pub(crate) fn with_dispatch_window(mut self, window: DispatchWindow) -> Self {
         self.dispatch_window = Some(window);
         self

@@ -1,7 +1,7 @@
 
 # CLI でローカル評価する
 
-Windows x64 の評価専用 CLI から固定合成、単一 Fresh、2条件 Fresh 比較を実行します。通常版で用いる評価サービスと v4 の成果物形式を共有します。切替前の検証状況は [#283 検証記録](../verification/issue-283/RUN_RESULTS.md) にあります。
+Windows x64 の評価専用 CLI から固定合成、単一 Fresh、2条件 Fresh 比較を実行します。切替前の通常版と同じ評価サービスと v4 の成果物形式を使います。検証状況は [#283 検証記録](../verification/issue-283/RUN_RESULTS.md) にあります。
 
 ## 固定合成を実行する
 
@@ -120,7 +120,7 @@ python -B -m scripts.evaluation.comparison_result '<比較の progress.directory
 python -B -m scripts.evaluation.experience '<比較の progress.directory>' --request '<request.json>' --settings '<evaluator-settings.json>' --ballot '<ballot.json>' --output '<未作成の採点出力先>'
 ~~~
 
-採点の JSON と公開データの例は [体験評価の仕様](EXPERIENCE_EVALUATOR.md) と [合成比較結果の読取](COMPARISON_TUTORIAL.md#5-合成の比較結果を読む) を参照してください。旧成果物も元の場所から対応する reader で読めます。
+採点の JSON と公開データの例は [体験評価の仕様](EXPERIENCE_EVALUATOR.md) と [合成比較結果の読取](COMPARISON_TUTORIAL.md#5-合成の比較結果を読む) を参照してください。旧成果物も元の場所から対応する reader で読めます。旧通常版の未完試行の内部 DB を調べる場合は、切替前の該当ビルドと当時の保存先を使います。CLI のワークスペースには新しい試行を作成してください。
 
 ## 開発時に合成だけで照合する
 
