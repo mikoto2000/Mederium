@@ -11,14 +11,6 @@ import type {
   ResidentFileTarget,
   ResidentFileRegistration,
   ResidentImportPreview,
-  LocalEvaluationView,
-  SelectedEvaluationPreview,
-  SelectedEvaluationSelection,
-  SelectedEvaluationRun,
-  ComparisonEvaluationImport,
-  ComparisonEvaluationSelection,
-  ComparisonEvaluationPreview,
-  ComparisonEvaluationRun,
   Snapshot,
   ObservationHistoryDestination,
   ObservationPage,
@@ -100,112 +92,8 @@ class TauriResidentFiles implements ResidentFiles {
   }
 }
 
-import type {
-  EvaluationReference,
-  EvaluationResumeAction,
-  EvaluationResumePreview,
-} from "../EvaluationResumeControls.js";
-
 /** One explicit RPC per service operation. No local rules, inference or retry. */
 export class TauriResourceAdapter implements ResourceApplicationService {
-  evaluationHistory(offset: number) {
-    return this.call<
-      Awaited<ReturnType<ResourceApplicationService["evaluationHistory"]>>
-    >("evaluation_history", { offset });
-  }
-  previewEvaluationResume(reference: EvaluationReference) {
-    return this.call<EvaluationResumePreview>("preview_evaluation_resume", {
-      reference,
-    });
-  }
-  confirmEvaluationResume(action: EvaluationResumeAction) {
-    return this.call<void>("confirm_evaluation_resume", { ...action });
-  }
-  previewSelectedEvaluation(selection: SelectedEvaluationSelection) {
-    return this.call<SelectedEvaluationPreview>(
-      "preview_selected_evaluation",
-      selection,
-    );
-  }
-  startSelectedEvaluation(
-    selection: SelectedEvaluationSelection,
-    confirmation: string,
-    confirmedUnmetered: boolean,
-  ) {
-    return this.call<SelectedEvaluationRun>("start_selected_evaluation", {
-      selection,
-      confirmation,
-      confirmedUnmetered,
-    });
-  }
-  selectedEvaluationStatus() {
-    return this.call<SelectedEvaluationRun | null>(
-      "selected_evaluation_status",
-      {},
-    );
-  }
-  stopSelectedEvaluation() {
-    return this.call<SelectedEvaluationRun | null>(
-      "stop_selected_evaluation",
-      {},
-    );
-  }
-
-  previewComparisonEvaluation(selection: ComparisonEvaluationSelection) {
-    return this.call<ComparisonEvaluationPreview>(
-      "preview_comparison_evaluation",
-      selection,
-    );
-  }
-  importComparisonEvaluationPlan() {
-    return this.call<ComparisonEvaluationImport | null>(
-      "import_comparison_evaluation_plan",
-      {},
-    );
-  }
-  recheckComparisonEvaluationPlan(
-    importId: string,
-    selection: ComparisonEvaluationSelection,
-  ) {
-    return this.call<ComparisonEvaluationImport>(
-      "recheck_comparison_evaluation_plan",
-      { importId, selection },
-    );
-  }
-  startComparisonEvaluation(
-    selection: ComparisonEvaluationSelection,
-    confirmation: string,
-    confirmedUnmetered: boolean,
-  ) {
-    return this.call<ComparisonEvaluationRun>("start_comparison_evaluation", {
-      selection,
-      confirmation,
-      confirmedUnmetered,
-    });
-  }
-  comparisonEvaluationStatus() {
-    return this.call<ComparisonEvaluationRun | null>(
-      "comparison_evaluation_status",
-      {},
-    );
-  }
-  stopComparisonEvaluation() {
-    return this.call<ComparisonEvaluationRun | null>(
-      "stop_comparison_evaluation",
-      {},
-    );
-  }
-
-  localEvaluationStatus() {
-    return this.call<LocalEvaluationView>("local_evaluation_status", {});
-  }
-  startLocalEvaluation() {
-    return this.call<LocalEvaluationView>("start_local_evaluation", {});
-  }
-  stopLocalEvaluation() {
-    return this.call<LocalEvaluationView>("stop_local_evaluation", {});
-  }
-
   onObservationOpened(open: () => void) {
     let disposed = false;
     const subscription = listen<void>("observation-stop-opened", () => {

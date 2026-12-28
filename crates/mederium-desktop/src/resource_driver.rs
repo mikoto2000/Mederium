@@ -35,7 +35,7 @@ mod observation_runtime;
 mod operation_context;
 mod operations;
 mod scheduler;
-#[cfg(all(windows, any(feature = "app-shell", test)))]
+#[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
 pub(crate) mod selected;
 mod stop_notification;
 #[cfg(any(
@@ -119,7 +119,7 @@ pub struct ResourceNetworkSession {
 }
 impl ResourceNetworkSession {
     fn native() -> Result<Self, Error> {
-        #[cfg(windows)]
+        #[cfg(all(windows, not(feature = "local-evaluation-fixture")))]
         {
             let watch =
                 crate::network_watch::NetworkWatch::start().map_err(|_| Error::GateClosed)?;
@@ -128,12 +128,12 @@ impl ResourceNetworkSession {
                 _watch: Some(watch),
             })
         }
-        #[cfg(not(windows))]
+        #[cfg(any(not(windows), feature = "local-evaluation-fixture"))]
         {
             Err(Error::GateClosed)
         }
     }
-    #[cfg(any(test, feature = "experiment-dev"))]
+    #[cfg(any(test, feature = "experiment-dev", feature = "local-evaluation-fixture"))]
     fn fixture(permit: SignalPermit) -> Self {
         Self {
             permit,

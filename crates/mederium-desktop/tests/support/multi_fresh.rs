@@ -63,14 +63,6 @@ struct TrialAudit {
 }
 
 impl ComparisonProbe {
-    #[cfg(feature = "app-shell")]
-    pub(crate) fn at(phase: HandoffPhase) -> Self {
-        Self {
-            phase: Some(phase),
-            ..Default::default()
-        }
-    }
-
     pub(super) async fn pause(&self, phase: HandoffPhase) {
         if self.phase == Some(phase) && !self.paused.swap(true, Ordering::AcqRel) {
             self.arrived.notify_one();

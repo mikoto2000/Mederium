@@ -1489,10 +1489,6 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
   margin-inline-start: 0.5rem;
 }
 
-.local-evaluation code {
-  overflow-wrap: anywhere;
-}
-
 .world-usage-history {
   min-width: 0;
   margin-block: 1rem;

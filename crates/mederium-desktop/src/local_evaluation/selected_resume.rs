@@ -63,13 +63,13 @@ pub(super) const MAX_GENERATIONS: u32 = 64;
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Reference {
-    pub(super) kind: Scope,
-    pub(super) id: String,
+    pub(in crate::local_evaluation) kind: Scope,
+    pub(in crate::local_evaluation) id: String,
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) enum Scope {
+pub(in crate::local_evaluation) enum Scope {
     Single,
     Comparison,
 }

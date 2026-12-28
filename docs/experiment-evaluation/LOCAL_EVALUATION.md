@@ -1,4 +1,6 @@
-# 製品版のローカル合成評価
+# ローカル評価の保存・計画・再開契約
+
+現在の操作は [CLI でローカル評価する](CLI_EVALUATION.md) を参照してください。以下の通常版画面と保存先は #283 の切替前の記録です。比較計画 v1 と公開成果物の形式は CLI が引き継ぎます。
 
 通常版の **箱庭 → 合成評価** を開くと、同梱の「庭 v1」、住人「庭番」、固定の模擬応答、最大2ターン、費用0、送信先なし、保存先が表示されます。箱庭の世界を登録していない状態でも利用できます。画面を開くと条件と状態を読み込みます。
 
@@ -110,10 +112,9 @@ reader は試行の SQL を開かず、集合と試行の対応、チェック�
 合成モデルの Native 経路を再現するには以下を実行します。隔離した一時領域、固定した会計時刻の起点 `1800000000`、一定の抽選入力 `4294967296`、注入した `RawWire` を使用します。公開イベント1,000件超は別の専用 fixture で exporter と別の Python プロセスを照合します。
 
 ~~~powershell
-$env:RUST_MIN_STACK = '8388608'
-cargo test -p mederium-desktop --lib --locked --offline comparison_
-npm run build
-cargo test -p mederium-desktop --lib --features app-shell,custom-protocol,tauri/test --locked --offline selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock
+cargo test -p mederium-desktop --lib --no-default-features --features local-evaluation-cli --locked --offline comparison_
 ~~~
+
+Windows の実行ファイルで固定合成、単一 Fresh、比較の停止・再開、v4 の照合を通すには [CLI の合成検証手順](CLI_EVALUATION.md#開発時に合成だけで照合する) を使います。
 
 [#221 の現行 AC・実行範囲](https://github.com/mikoto2000/Mederium/issues/221) · [設計履歴](MULTI_FRESH_DESIGN.md)
