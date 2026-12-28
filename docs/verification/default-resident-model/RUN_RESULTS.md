@@ -81,13 +81,19 @@ UI 単体69件、製品 UI ビルド、UI/Rust 書式、起動設定とアイコ
 
 最新候補のログ原本は同じ F: 専用ターゲットの `evidence/review-cd1328d`。対象ソースは `tested-source.txt`、各試験は `native-targeted.log`、`native-integration.log`、`tauri-regular.log`、`tauri-diagnostic.log`。
 
+### #289 取り込み後の最終候補
+
+最終基点は GitHub main とローカル `origin/main` が一致した [`05c1fb4`](https://github.com/mikoto2000/Mederium/commit/05c1fb4c06f43fece9486963d51a100e5f35d6a2)。[#289](https://github.com/mikoto2000/Mederium/issues/289) を取り込んだ `afd6510`（tree `146ff2e9b05a1038a41542a342e810e53d84cbc2`）で、Native 検証済み `8a6edf5` と Rust ソース、Tauri 構成、Cargo 設定、移行 SQL に差分がないことを確認した。
+
+最終候補の UI 単体70件、Playwright 全93件、履歴検索と複数世界・住人複製の合成 fixture 各2画面幅、UI ビルド、書式、製品・文書・台帳の静的検査が成功した。ブラウザー原本は専用 worktree の `.workflow-state/issue-279-05c1fb4-playwright.log` と `.workflow-state/issue-279-05c1fb4-related-ui.log`。Native の関連59件と通常版5件・診断版6件の IPC 原本は上記の F: ログに保持した。
+
 ## 安全性の点検
 
 既定が持つのは登録 ID と更新版。Native の停止時排他とセッション・epoch、SQLite の状態を照合する。資格情報、推論、予約、使用量の操作経路を呼ばない。有効な登録 ID と更新版の確認は一つのトランザクションで行い、モデル退役が失敗した場合は既定も維持される。評価確認に進んだ登録要求と確認結果を一組で保持し、既存の送信条件の照合を使う。追加依存なし。実データ、資格情報、実LLM、有料APIの使用なし。
 
 ## 未実施の検証
 
-- #288・#275 追加統合後の Rust ワークスペース全体。#283 統合時点で全件を実行し、最新候補では関連範囲を選んで実行した。
+- 最終候補の Rust ワークスペース全体。#283 統合時点で全件を実行し、最新候補では関連範囲を選んで実行した。
 - 隔離した開発データと Fake を使う Windows WebView2 実機で、設定保存、連続登録、再起動表示、#281 との組み合わせを確認する。
 - PR、独立レビュー、CI、main への統合と回帰確認を後続工程で行う。
 
