@@ -13,6 +13,7 @@ import type {
   TokenModelSetting,
 } from "./resourceApplication.js";
 import { ActionDialog } from "./ActionDialog.js";
+import { residentModelLabel } from "./ResourceEditors.js";
 import { ModelFormatCheck } from "./ModelFormatCheck.js";
 import { modelPreparation } from "./ResourcePreparation.js";
 import { ModelResponseCheck } from "./ResourceRecovery.js";
@@ -865,6 +866,12 @@ function ConnectionCard({
                 {connection.name} から {profile.modelId}{" "}
                 の登録を削除します。過去の利用実績は保存されます。
               </p>
+              {profile.id ===
+                snapshot.settings.defaultResidentModelProfileId && (
+                <p>
+                  削除が完了すると、新規住人の登録時に使うモデルは「未設定」になります。
+                </p>
+              )}
               {assigned.length > 0 && (
                 <p>
                   {assigned.map((agent) => agent.name).join("、")}{" "}
@@ -1395,6 +1402,105 @@ function ModelTransportEditor({
     </>
   );
 }
+function DefaultResidentModel({ snapshot, service, busy, command }: Props) {
+  const { profiles, connections } = snapshot.catalog;
+  const { defaultResidentModelProfileId, defaultResidentModelRevision } =
+    snapshot.settings;
+  const current = profiles.find(
+    ({ id }) => id === defaultResidentModelProfileId,
+  );
+  const [draft, setDraft] = useState({
+    profileId: defaultResidentModelProfileId ?? "",
+    revision: defaultResidentModelRevision,
+  });
+  const stopped =
+    (snapshot.lifecycle === "Stopped" || snapshot.lifecycle === "Paused") &&
+    !snapshot.runIntent;
+  const stale = draft.revision !== defaultResidentModelRevision;
+  const unavailable =
+    draft.profileId !== "" &&
+    !profiles.some(({ id }) => id === draft.profileId);
+  const canSave =
+    !busy &&
+    stopped &&
+    !stale &&
+    !unavailable &&
+    draft.profileId !== (defaultResidentModelProfileId ?? "");
+
+  return (
+    <>
+      <p>
+        新規住人の登録時に使うモデル：
+        {current ? residentModelLabel(current, connections) : "未設定"}
+      </p>
+      <ActionDialog
+        title="新規住人の既定モデル"
+        buttonLabel="登録時の既定モデルを変更"
+        busy={busy}
+        onOpened={() =>
+          setDraft({
+            profileId: defaultResidentModelProfileId ?? "",
+            revision: defaultResidentModelRevision,
+          })
+        }
+      >
+        <p>
+          新しい住人を登録するときに初期選択されます。登録画面で別のモデルや「あとで設定する」を選べます。
+        </p>
+        {!stopped && <p>会話を停止してから設定を保存してください。</p>}
+        {stale && (
+          <p role="alert">
+            設定が更新されました。画面を開き直して選んでください。
+          </p>
+        )}
+        {!stale && unavailable && (
+          <p role="alert">
+            選んだモデルは利用できなくなりました。別のモデルか「未設定」を選んでください。
+          </p>
+        )}
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!canSave) return;
+            void command(
+              () =>
+                service.saveDefaultResidentModel(
+                  draft.profileId || null,
+                  draft.revision,
+                ),
+              "登録時の既定モデルを保存しました。",
+            );
+          }}
+        >
+          <label>
+            新規住人の登録時に使うモデル
+            <select
+              value={draft.profileId}
+              disabled={busy || stale}
+              onChange={(event) =>
+                setDraft({ ...draft, profileId: event.target.value })
+              }
+            >
+              <option value="">未設定</option>
+              {unavailable && (
+                <option value={draft.profileId} disabled>
+                  利用できなくなったモデル
+                </option>
+              )}
+              {profiles.map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {residentModelLabel(profile, connections)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button disabled={!canSave}>既定モデルを保存</button>
+        </form>
+      </ActionDialog>
+    </>
+  );
+}
+
 export function ResourceConnections(props: Props) {
   const { snapshot, service, busy, command } = props;
   return (
@@ -1404,6 +1510,7 @@ export function ResourceConnections(props: Props) {
         外部送信にはAPI利用料金がかかる場合があります。料金や料金上限は接続先で管理してください。外部送信には接続経路の承認が必要です。
       </p>
 
+      <DefaultResidentModel {...props} />
       <ActionDialog title="接続先を追加" guideTarget="connection" busy={busy}>
         <ConnectionEditor
           busy={busy}

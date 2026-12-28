@@ -2,14 +2,40 @@ use super::*;
 use crate::{generation2::Generation2Store, resource_driver::ResourceDriver};
 #[test]
 fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands() {
+    use crate::catalog::{ConnectionDto, ProfileDto};
+
+    let profile_id = uuid::Uuid::new_v4().to_string();
     let driver = tauri::async_runtime::block_on(async {
-        ResourceDriver::new(
-            Arc::new(Generation2Store::memory().await.unwrap()),
-            SystemClock::default(),
-            SystemRandom,
-        )
-        .await
-        .unwrap()
+        let store = Generation2Store::memory().await.unwrap();
+        let connection_id = uuid::Uuid::new_v4().to_string();
+        store
+            .save_connection(ConnectionDto {
+                id: connection_id.clone(),
+                name: "Synthetic connection".into(),
+                url: "https://fixture.invalid/v1".into(),
+                auth_mode: "none".into(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+        store
+            .save_profile(ProfileDto {
+                id: profile_id.clone(),
+                connection_id,
+                model_id: "synthetic-default".into(),
+                context_limit: 4096,
+                max_output: 512,
+                count_towards_world_budget: true,
+                verification: "Manual".into(),
+                source: "Synthetic fixture".into(),
+                confirmed_at: String::new(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+        ResourceDriver::new(Arc::new(store), SystemClock::default(), SystemRandom)
+            .await
+            .unwrap()
     });
     let app = with_commands(tauri::test::mock_builder())
         .manage(ApplicationService {
@@ -51,6 +77,32 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
     assert!(value["operationContext"]["sessionId"].is_string());
     assert_eq!(value["operationContext"]["epoch"], "0");
     assert!(value["settings"]["worldTokens"].is_null());
+    assert_eq!(
+        value["settings"]["defaultResidentModelProfileId"],
+        serde_json::Value::Null
+    );
+    assert_eq!(value["settings"]["defaultResidentModelRevision"], 0);
+    let default_model_args = serde_json::json!({
+        "profileId": profile_id,
+        "revision": 0,
+        "operationContext": value["operationContext"],
+    });
+    assert!(invoke(
+        "save_default_resident_model",
+        default_model_args.clone(),
+        "https://remote.invalid",
+    )
+    .is_err());
+    invoke(
+        "save_default_resident_model",
+        default_model_args.clone(),
+        local,
+    )
+    .unwrap();
+    assert_eq!(
+        invoke("save_default_resident_model", default_model_args, local).unwrap_err(),
+        serde_json::json!("Conflict")
+    );
     assert_eq!(value["accountingExecutions"], serde_json::json!([]));
     assert!(value.get("budgets").is_none());
     assert!(value.get("moneyPolicy").is_none());
@@ -69,12 +121,22 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
     )
     .unwrap_err();
     assert_eq!(rejected, serde_json::json!("GateClosed"));
+    let old_clear = serde_json::json!({"profileId": null, "revision": 1, "operationContext": old});
+    assert_eq!(
+        invoke("save_default_resident_model", old_clear, local).unwrap_err(),
+        serde_json::json!("GateClosed")
+    );
+    let stopped = invoke("snapshot", serde_json::json!({}), local)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(
+        stopped["settings"]["defaultResidentModelProfileId"],
+        profile_id.as_str()
+    );
+    assert_eq!(stopped["settings"]["defaultResidentModelRevision"], 1);
     #[cfg(not(feature = "diagnostic-dev"))]
     {
-        let stopped = invoke("snapshot", serde_json::json!({}), local)
-            .unwrap()
-            .deserialize::<serde_json::Value>()
-            .unwrap();
         assert_eq!(stopped["lifecycle"], "Stopped");
         let sample = |sample_id| {
             serde_json::json!({

@@ -71,9 +71,9 @@
 | IMP-017 | 初期設定体験 | UX | 好意的評価案・2026-12-17ユーザー体験評価・登録依頼 | P1 | 保留 | 検証中 | Alpha設定改善 | R08/R16/R17/NFR02 | AC46/AC111/AC112 |
 | IMP-018 | キャラクターアイコンの任意設定 | FEATURE/UX | AI将来提案・2026-11-30ユーザー要望 | P1 | 未決定 | 設計中 | 未定 | R16 | 未採番（候補） |
 | IMP-019 | WORLDの背景・一般常識契約 | SPEC | AI提案・役割明確化依頼 | P1 | 採用 | 一部実装済み | 4.5C | R01 | AC43 |
-| IMP-020 | app default LLM | FEATURE | ユーザー要望 | P1 | 未決定 | 設計中 | 4.5B | R17 | AC40 |
+| IMP-020 | app default LLM | FEATURE | ユーザー要望 | P1 | 採用 | 検証中 | 登録体験 #279 | R17 | AC40 |
 | IMP-021 | 新住人default活動予算 | FEATURE | ユーザー提案 | P1 | 未決定 | 設計中 | 4.5B | R18 | AC40 |
-| IMP-022 | default利用による作成簡素化 | UX | AI提案 | P1 | 未決定 | 設計中 | 4.5B/5 | R17 | AC40 |
+| IMP-022 | default利用による作成簡素化 | UX | AI提案 | P1 | 採用 | 検証中 | 登録体験 #279 | R17 | AC40 |
 | IMP-023 | 実推論接続能力確認 | FEATURE | 合意方向 | P0 | 採用 | 完了 | 4.5B | R17/R22 | AC41/AC50/AC53 |
 | IMP-024 | 活動予算方式判定と理由 | UX | 合意方向 | P0 | 採用 | 完了 | 4.5B | R17/R22 | AC41/AC50/AC53 |
 | IMP-025 | モデル網羅Capability保守回避 | SPEC | 設計方向 | P1 | 採用 | 完了 | 4.5B | R17/R22 | AC41/AC50/AC53 |
@@ -1131,11 +1131,11 @@ WORLD/PLACEを判断・発話・記憶圧縮に背景データとして投影し
 - 発生元: ユーザー要望
 - 登録日: 2026-11-29
 - 優先度: P1
-- 採否: 未決定
-- 対応状況: 設計中
-- 対応フェーズ: 4.5B（当初予定。前倒し実績は下記）
+- 採否: 採用
+- 対応状況: 検証中
+- 対応フェーズ: 登録体験 #279（当初 4.5B）
 - 関連要求: R17
-- 関連受け入れ条件: AC40
+- 関連受け入れ条件: AC40（R17 の登録時初期選択のみ）
 - 関連する改善項目: [IMP-021](#imp-021)、[IMP-022](#imp-022)、[IMP-026](#imp-026)、[IMP-028](#imp-028)
 - 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
 - 関連Issue: [#279](https://github.com/mikoto2000/Mederium/issues/279)
@@ -1151,25 +1151,33 @@ app一式の動的継承/個別一式。旧agent個別保持、ターンrevision
 
 ### 採否・判断根拠
 
-[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.2/6は要望と第一候補を区別。[ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)はProposed、Q42/44は未決。[活動・金銭分離依頼](../development/BUDGET_SEPARATION_TASK.md)は影響更新を求めたが継承全体を承認しない。
+2026-12-28 の #279 実装依頼で、登録済みの利用プロファイル ID を新規フォームの初期選択に使う方式を採用。既定はアプリ共通。動的継承は [Q42/Q44](OPEN_ISSUES.md) で別途扱う。
 
 ### 現在の実装状況
 
-個別model_profile_idだけ。app default binding・継承解決・一括影響preview・保存契約なし。
+専用ブランチで設定画面、更新版付き保存、DB 移行、モデル退役と既定の同時解除を実装。
 
 ### 実装・検証の根拠
 
-[`crates/mederium-desktop/src/catalog.rs`](../../crates/mederium-desktop/src/catalog.rs) `AgentDto`、[`ui/src/App.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/App.tsx) `AgentEditor`、[`crates/mederium-desktop/migrations/0036_budget_separation.sql`](https://github.com/mikoto2000/Mederium/blob/e802a335a778d7279db96fba53ef196107ddab91/crates/mederium-desktop/migrations/0036_budget_separation.sql)。R22追補は方式互換/確認計画だけ。
+[実行記録](../verification/default-resident-model/RUN_RESULTS.md) に、R17/AC40 の適用範囲と軽量検証・安全性の点検を記録。
 
 ### 残作業・未検証事項
 
-機能採否、Q42/44、migration/portable版/既存agent保持、AC40/53を確定してから実装。
+最新候補の Rust ワークスペース全体、通常 Windows WebView2、独立再レビューと main 統合後の回帰。
 
 ### 更新履歴
 
 2026-11-29: 登録。2026-11-30: main `b66f593`（当初c368e5c、並行更新も反映）を棚卸し、採否「未決定」/対応状況「設計中」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
 
 - 2026-12-28: IMP-022と統合して既定LLM設定による登録簡素化を起票。実装着手は別途。
+- 2026-12-28: #279 の限定方式を採用し、専用ブランチに実装。軽量検証を行い、対応状況を検証中へ更新。
+- 2026-12-28: #281 統合後の main へ再ベース。移行 `0071` の競合なし。貼付・取消・既定モデル付きの連続登録を合成ブラウザーで確認。
+- 2026-12-28: #277・#278 統合後の main へ再ベースし、既定の移行を `0072` に繰り下げ。サンプルの住人のモデル未設定と手動登録の既定・個別指定を合成ブラウザーで確認。
+- 2026-12-28: 専用ターゲットで Native と Tauri モックの対象試験を実行。サンプル取り込みと手動登録前後の既存割当・実行・dispatch・usage、旧 SQLite スキーマからの移行を確認。
+- 2026-12-28: #283・#288・#275 を取り込み競合を解消。`cd1328d` 上で関連 Native と通常版・診断版の IPC を確認。#289 統合後の最終基点 `05c1fb4` で Native 資材の同一性を照合し、Playwright 全93件を確認。採否は採用、対応状況は検証中。
+
+- 当初の採否・判断根拠。 [設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.2/6は要望と第一候補を区別。[ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)はProposed、Q42/44は未決。[活動・金銭分離依頼](../development/BUDGET_SEPARATION_TASK.md)は影響更新を求めたが継承全体を承認しない。
+- 当初の実装・検証の根拠。 [`crates/mederium-desktop/src/catalog.rs`](../../crates/mederium-desktop/src/catalog.rs) `AgentDto`、[`ui/src/App.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/App.tsx) `AgentEditor`、[`crates/mederium-desktop/migrations/0036_budget_separation.sql`](https://github.com/mikoto2000/Mederium/blob/e802a335a778d7279db96fba53ef196107ddab91/crates/mederium-desktop/migrations/0036_budget_separation.sql)。R22追補は方式互換/確認計画だけ。
 
 <a id="imp-021"></a>
 
@@ -1227,11 +1235,11 @@ template採否、適用範囲/未設定/draft・コピー契約、AC40検証。
 - 発生元: AI提案
 - 登録日: 2026-11-29
 - 優先度: P1
-- 採否: 未決定
-- 対応状況: 設計中
-- 対応フェーズ: 4.5B/5（当初予定。前倒し実績は下記）
+- 採否: 採用
+- 対応状況: 検証中
+- 対応フェーズ: 登録体験 #279（当初 4.5B/5）
 - 関連要求: R17
-- 関連受け入れ条件: AC40
+- 関連受け入れ条件: AC40（R17 の登録時初期選択のみ）
 - 関連する改善項目: [IMP-016](#imp-016)、[IMP-017](#imp-017)、[IMP-020](#imp-020)、[IMP-021](#imp-021)、[IMP-026](#imp-026)
 - 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
 - 関連Issue: [#279](https://github.com/mikoto2000/Mederium/issues/279)
@@ -1247,25 +1255,33 @@ default有効値要約と個別選択、非互換/draft不足を明示。登録�
 
 ### 採否・判断根拠
 
-[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.3/16と旧台帳はAI提案。新住人v3/設定v2の表示例や好意的評価を正式採用にしない。Q52の参加初期値も未決。
+2026-12-28 の #279 実装依頼で、新規フォームに既定を表示し、個別変更や未設定も選べる導線を採用。旧活動予算テンプレートや参加初期値は各項目で扱う。
 
 ### 現在の実装状況
 
-基本作成dialogは存在するがdefault継承も予算templateもないため、defaultを利用する簡素化経路は未実装。
+専用ブランチで既定の初期表示、登録済み住人の個別値、入力中の選択保持、退役時の選び直しを実装。
 
 ### 実装・検証の根拠
 
-[`ui/src/App.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/App.tsx) `AgentEditor`、[`ui/src/application.ts`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/application.ts) `Agent`、[参照画像の適用範囲](../ui/references/LATEST_REFERENCE.md)。モックのradio/要約は製品機能ではない。
+[実行記録](../verification/default-resident-model/RUN_RESULTS.md) に、R17/AC40 の適用範囲と軽量検証・安全性の点検を記録。
 
 ### 残作業・未検証事項
 
-親候補採否、IMP-020/021とQ52、実効設定表示/互換/draft/AC40検証。
+最新候補の Rust ワークスペース全体、通常 Windows WebView2、独立再レビューと main 統合後の回帰。
 
 ### 更新履歴
 
 2026-11-29: 登録。2026-11-30: main `b66f593`（当初c368e5c、並行更新も反映）を棚卸し、採否「未決定」/対応状況「設計中」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
 
 - 2026-12-28: IMP-020と統合して起票。旧活動予算テンプレートは対象外。実装着手は別途。
+- 2026-12-28: #279 の限定方式を採用し、専用ブランチに実装。軽量検証を行い、対応状況を検証中へ更新。
+- 2026-12-28: #281 統合後の main へ再ベース。移行 `0071` の競合なし。貼付・取消・既定モデル付きの連続登録を合成ブラウザーで確認。
+- 2026-12-28: #277・#278 統合後の main へ再ベースし、既定の移行を `0072` に繰り下げ。サンプルの住人のモデル未設定と手動登録の既定・個別指定を合成ブラウザーで確認。
+- 2026-12-28: 専用ターゲットで Native と Tauri モックの対象試験を実行。サンプル取り込みと手動登録前後の既存割当・実行・dispatch・usage、旧 SQLite スキーマからの移行を確認。
+- 2026-12-28: #283・#288・#275 を取り込み競合を解消。`cd1328d` 上で関連 Native と通常版・診断版の IPC を確認。#289 統合後の最終基点 `05c1fb4` で Native 資材の同一性を照合し、Playwright 全93件を確認。採否は採用、対応状況は検証中。
+
+- 当初の採否・判断根拠。 [設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.3/16と旧台帳はAI提案。新住人v3/設定v2の表示例や好意的評価を正式採用にしない。Q52の参加初期値も未決。
+- 当初の実装・検証の根拠。 [`ui/src/App.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/App.tsx) `AgentEditor`、[`ui/src/application.ts`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/application.ts) `Agent`、[参照画像の適用範囲](../ui/references/LATEST_REFERENCE.md)。モックのradio/要約は製品機能ではない。
 
 <a id="imp-023"></a>
 
