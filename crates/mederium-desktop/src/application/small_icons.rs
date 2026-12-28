@@ -1,5 +1,5 @@
 //! Small Windows icons for the existing normal window and observation tray.
-use tauri::{image::Image, WebviewWindow, WindowEvent};
+use tauri::{image::Image, Window, WindowEvent};
 
 macro_rules! icon {
     ($name:literal, $size:literal) => {{
@@ -36,13 +36,13 @@ fn window_icon(scale_factor: f64) -> Image<'static> {
     }
 }
 
-fn apply_window_icon(window: &WebviewWindow, scale_factor: f64) {
+fn apply_window_icon(window: &Window, scale_factor: f64) {
     if window.set_icon(window_icon(scale_factor)).is_err() {
         eprintln!("Mederium could not set the small window icon.");
     }
 }
 
-pub(super) fn install_window_icon(window: &WebviewWindow) {
+pub(super) fn install_window_icon(window: &Window) {
     apply_window_icon(window, window.scale_factor().unwrap_or(1.0));
     let window_with_icon = window.clone();
     window.on_window_event(move |event| {
@@ -65,3 +65,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(test, feature = "custom-protocol", feature = "small-icon-window-proof"))]
+mod windows_test;

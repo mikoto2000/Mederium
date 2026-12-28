@@ -1294,7 +1294,7 @@ pub fn run() {
                 .get_webview_window("main")
                 .ok_or_else(|| std::io::Error::other("MainWindowMissing"))?;
             #[cfg(all(windows, not(feature = "diagnostic-dev")))]
-            small_icons::install_window_icon(&window);
+            small_icons::install_window_icon(&window.as_ref().window());
             let browser = Arc::new(AtomicBool::new(false));
             #[cfg(windows)]
             crate::webview_security::install(&window, browser.clone())
