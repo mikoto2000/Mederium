@@ -1121,6 +1121,30 @@ export function ResourceManagement({
       )}
       {page === "settings" && (
         <>
+          {typeof snapshot.trayConfirmationSuppressed === "boolean" && (
+            <section className="settings-card">
+              <h3>タスクトレイ</h3>
+              {snapshot.trayConfirmationSuppressed ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void command(
+                      () => service.restoreTrayConfirmation(),
+                      "次回から格納前に確認を表示します。",
+                      () =>
+                        "確認の再表示を保存できませんでした。もう一度お試しください。",
+                      false,
+                    )
+                  }
+                >
+                  トレイ格納の確認を再表示する
+                </button>
+              ) : (
+                <p>格納前に確認を表示します。</p>
+              )}
+            </section>
+          )}
           <ResourceConnections
             snapshot={snapshot}
             service={service}

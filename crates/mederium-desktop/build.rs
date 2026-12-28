@@ -66,6 +66,7 @@ fn main() {
             &[
                 "snapshot",
                 "set_observation_window_mode",
+                "restore_tray_confirmation",
                 "observation_history",
                 "search_observation_history",
                 "observation_context",

@@ -1252,7 +1252,24 @@
             throw new Error("Unexpected companion fixture action");
         }
       }
+      if (scene === "tray-confirmation") {
+        snapshot.trayConfirmationSuppressed = true;
+        window.trayConfirmationCalls = 0;
+      }
       const nativeCall = async (command, args) => {
+        if (
+          scene === "tray-confirmation" &&
+          command === "restore_tray_confirmation"
+        ) {
+          window.trayConfirmationCalls++;
+          if (
+            location.search.includes("fail-save") &&
+            window.trayConfirmationCalls === 1
+          )
+            throw "TrayConfirmationSaveFailed";
+          snapshot.trayConfirmationSuppressed = false;
+          return;
+        }
         if (command === "observation_companion" && scene === "companion")
           return callCompanion(args);
         if (command === "snapshot") {
@@ -2677,6 +2694,7 @@
             "resident-definition",
             "world-sets",
             "default-resident-model",
+            "tray-confirmation",
           ].includes(scene)
         ) {
           // Playwright operates this fixture after the first render.

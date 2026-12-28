@@ -24,9 +24,22 @@ class DiagnosticBuildTests(unittest.TestCase):
         self.assertIn("DEV", config["app"]["windows"][0]["title"])
         normal_security = normal["app"]["security"]
         permissions = normal_security["capabilities"][0]["permissions"]
-        for permission in ("core:event:allow-listen", "core:event:allow-unlisten"):
+        for permission in (
+            "core:event:allow-listen",
+            "core:event:allow-unlisten",
+            "allow-restore-tray-confirmation",
+        ):
             permissions.remove(permission)
         self.assertEqual(config["app"]["security"], normal_security)
         self.assertFalse(config["app"]["windows"][0]["devtools"])
         self.assertNotIn("diagnostic-dev", normal["build"]["features"])
+
+    def test_tray_confirmation_restore_is_only_allowed_in_the_normal_main_window(self):
+        permission = "allow-restore-tray-confirmation"
+        for filename in ("tauri.conf.json", "tauri.diagnostic-dev.conf.json", "tauri.memory-dev.conf.json"):
+            with self.subTest(filename=filename):
+                config = json.loads((DESKTOP / filename).read_text(encoding="utf-8"))
+                capabilities = config["app"]["security"]["capabilities"]
+                windows = [cap["windows"] for cap in capabilities if permission in cap["permissions"]]
+                self.assertEqual(windows, [["main"]] if filename == "tauri.conf.json" else [])
 if __name__ == "__main__": unittest.main()

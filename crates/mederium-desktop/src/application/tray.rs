@@ -1,10 +1,12 @@
 //! Windows-only observation controls on the existing owner window.
 use super::observation_window::{reveal, ObservationOpen};
+use super::tray_confirmation::{dialog, stash, ConfirmationPreference, Decision};
 use crate::resource_driver::{
     ObservationStopNotice, ResourceDriver, TrayPause, TrayProjection, TrayStatus,
 };
 use mederium_engine::{Clock, RandomSource};
 use std::{
+    path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -54,19 +56,19 @@ struct TrayUi {
 
 pub(super) struct TraySession {
     available: AtomicBool,
-    prompted: AtomicBool,
-    prompting: AtomicBool,
+    confirmation: ConfirmationPreference,
+    close_pending: AtomicBool,
     ui: Mutex<TrayUi>,
     #[cfg(all(test, feature = "custom-protocol"))]
     smoke_menu: std::sync::atomic::AtomicIsize,
 }
 
 impl TraySession {
-    fn new() -> Self {
+    fn new(data_dir: &Path) -> Self {
         Self {
             available: AtomicBool::new(false),
-            prompted: AtomicBool::new(false),
-            prompting: AtomicBool::new(false),
+            confirmation: ConfirmationPreference::load(data_dir),
+            close_pending: AtomicBool::new(false),
             #[cfg(all(test, feature = "custom-protocol"))]
             smoke_menu: std::sync::atomic::AtomicIsize::new(0),
             ui: Mutex::new(TrayUi {
@@ -85,10 +87,27 @@ impl TraySession {
     fn ui(&self) -> std::sync::MutexGuard<'_, TrayUi> {
         self.ui.lock().unwrap_or_else(|p| p.into_inner())
     }
+
+    pub(super) fn confirmation_suppressed(&self) -> bool {
+        self.confirmation.suppressed()
+    }
+
+    pub(super) fn restore_confirmation(&self) -> std::io::Result<()> {
+        self.confirmation.restore()
+    }
+}
+
+struct PendingClose(Arc<TraySession>);
+
+impl Drop for PendingClose {
+    fn drop(&mut self) {
+        self.0.close_pending.store(false, Ordering::Release);
+    }
 }
 
 pub(super) fn install<C, D>(
     window: &WebviewWindow,
+    data_dir: &Path,
     driver: Arc<ResourceDriver<C, D>>,
     observation_open: ObservationOpen,
     shutdown: Arc<dyn Fn() + Send + Sync>,
@@ -97,7 +116,7 @@ where
     C: Clock + Send + Sync + 'static,
     D: RandomSource + Send + Sync + 'static,
 {
-    let tray = Arc::new(TraySession::new());
+    let tray = Arc::new(TraySession::new(data_dir));
     let close_window = window.clone();
     let close_state = tray.clone();
     let close_driver = driver.clone();
@@ -105,21 +124,24 @@ where
     window.on_window_event(move |event| {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
             api.prevent_close();
-            if close_driver.shutdown_started() {
+            if close_driver.shutdown_started()
+                || close_state.close_pending.swap(true, Ordering::AcqRel)
+            {
                 return;
             }
+            let pending = PendingClose(close_state.clone());
             // This comes before all evaluation stopping, cancellation and DB
             // work. A successful hide leaves the existing HWND and run alone.
             if close_state.available.load(Ordering::Acquire) {
                 let window = close_window.clone();
-                let tray = close_state.clone();
                 let driver = close_driver.clone();
                 // Return the CloseRequested response before entering the
                 // native confirmation dialog's nested message loop.
                 tauri::async_runtime::spawn(async move {
                     let target = window.clone();
                     let _ = window.run_on_main_thread(move || {
-                        hide_window(&target, &tray, || driver.shutdown_started());
+                        hide_window(&target, &pending.0, || driver.shutdown_started());
+                        drop(pending);
                     });
                 });
             } else {
@@ -279,22 +301,41 @@ where
 }
 
 fn hide_window(window: &WebviewWindow, tray: &TraySession, closing: impl Fn() -> bool) {
-    if closing()
-        || !tray.available.load(Ordering::Acquire)
-        || !window.is_visible().unwrap_or(true)
-        || tray.prompting.swap(true, Ordering::AcqRel)
+    if closing() || !tray.available.load(Ordering::Acquire) || !window.is_visible().unwrap_or(true)
     {
         return;
     }
-    let confirmed = tray.prompted.load(Ordering::Acquire)
-        || message(
+    let saved = stash(
+        &tray.confirmation,
+        || confirm_hide(window),
+        || hide_with_tray(window, tray, &closing),
+    );
+    if saved.is_err() && !closing() {
+        let _ = reveal(window);
+        message(
             window,
-            "ウィンドウを閉じても観察は続きます。終了するにはタスクトレイから「終了」を選んでください。\nタスクトレイに格納しますか？",
-            MB_OKCANCEL | MB_ICONINFORMATION,
-        ) == IDOK;
-    tray.prompting.store(false, Ordering::Release);
-    if !confirmed || closing() || !tray.available.load(Ordering::Acquire) {
-        return;
+            "確認を省略する設定を保存できませんでした。",
+            MB_OK | MB_ICONWARNING,
+        );
+    }
+}
+
+fn confirm_hide(window: &WebviewWindow) -> Decision {
+    let Ok(hwnd) = window.hwnd() else {
+        return Decision::Cancel;
+    };
+    dialog::ask(hwnd.0.cast()).unwrap_or_else(|| {
+        if message(window, dialog::PROMPT, MB_OKCANCEL | MB_ICONINFORMATION) == IDOK {
+            Decision::Stash
+        } else {
+            Decision::Cancel
+        }
+    })
+}
+
+fn hide_with_tray(window: &WebviewWindow, tray: &TraySession, closing: impl Fn() -> bool) -> bool {
+    if closing() || !tray.available.load(Ordering::Acquire) {
+        return false;
     }
     // Recheck immediately before hide in case Explorer restarted during the
     // confirmation dialog. The tooltip check also works in icon overflow.
@@ -305,18 +346,21 @@ fn hide_window(window: &WebviewWindow, tray: &TraySession, closing: impl Fn() ->
         .is_some_and(|icon| icon.set_tooltip(Some(tooltip)).is_ok())
     {
         lose_tray(window, tray);
-        return;
+        return false;
+    }
+    if closing() {
+        return false;
     }
     if window.hide().is_ok() {
-        tray.prompted.store(true, Ordering::Release);
-    } else {
-        let _ = reveal(window);
-        message(
-            window,
-            "タスクトレイに格納できませんでした。ウィンドウから観察を続けられます。",
-            MB_OK | MB_ICONWARNING,
-        );
+        return true;
     }
+    let _ = reveal(window);
+    message(
+        window,
+        "タスクトレイに格納できませんでした。ウィンドウから観察を続けられます。",
+        MB_OK | MB_ICONWARNING,
+    );
+    false
 }
 
 fn lose_tray(window: &WebviewWindow, tray: &TraySession) {
@@ -334,12 +378,11 @@ fn lose_tray(window: &WebviewWindow, tray: &TraySession) {
 }
 
 fn message(window: &WebviewWindow, text: &str, flags: u32) -> i32 {
-    let wide = |value: &str| value.encode_utf16().chain(Some(0)).collect::<Vec<_>>();
     let Ok(hwnd) = window.hwnd() else {
         return IDCANCEL;
     };
-    let text = wide(text);
-    let title = wide("Mederium");
+    let text = dialog::wide(text);
+    let title = dialog::wide("Mederium");
     // SAFETY: the window is owned by this UI thread and both buffers are
     // NUL-terminated and live for the synchronous dialog call.
     unsafe { MessageBoxW(hwnd.0.cast(), text.as_ptr(), title.as_ptr(), flags) }

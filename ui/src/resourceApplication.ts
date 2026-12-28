@@ -474,6 +474,7 @@ export type Snapshot = {
   observationWindowMode?: ObservationWindowMode;
   observationOpenRequest?: string;
   observationOpenTarget?: ObservationStopTarget | null;
+  trayConfirmationSuppressed?: boolean;
   residentFileSupport?: "definition" | "memory";
   worldSetAvailable?: boolean;
   observationWorlds?: ObservationWorld[];
@@ -699,6 +700,7 @@ export interface ResourceApplicationService {
   exportUsage(query: UsageQuery): Promise<boolean>;
   repairKnownUsage(executionId: string, usageRevision: number): Promise<void>;
   snapshot(): Promise<Snapshot>;
+  restoreTrayConfirmation(): Promise<void>;
   observationHistory(
     worldId: string,
     placeId: string,
