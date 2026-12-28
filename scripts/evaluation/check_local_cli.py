@@ -184,15 +184,19 @@ def verify_settings(binary, root):
     assert apply(invalid, code=1)["error"] == "InvalidInput"
     assert snapshot() == empty, "invalid registration changed the catalog"
 
+    # Seed a prior mode command in this synthetic database. Mode activation
+    # then fails after the catalog, model contract and timeout have been staged.
     with closing(sqlite3.connect(database)) as db:
-        db.execute("""CREATE TRIGGER reject_fixture_receipt BEFORE INSERT ON resource_commands
-                      WHEN NEW.operation = 'ApplyLocalEvaluationSettings'
-                      BEGIN SELECT RAISE(ABORT, 'synthetic receipt failure'); END""")
+        db.execute("PRAGMA journal_mode=PERSIST").fetchone()
+        db.execute("INSERT INTO inference_mode_commands VALUES(?, 0, 'Disabled')", (command_id,))
         db.commit()
-    assert apply(original, code=1)["error"] == "Storage"
-    assert snapshot() == empty, "failed receipt published part of the configuration"
+    prior_mode = snapshot()
+    denied = apply({**original, "generationTimeoutSeconds": 400}, code=1)
+    assert denied["error"] == "Conflict", denied
+    assert snapshot() == prior_mode, "failed mode activation published part of the configuration"
     with closing(sqlite3.connect(database)) as db:
-        db.execute("DROP TRIGGER reject_fixture_receipt")
+        db.execute("PRAGMA journal_mode=PERSIST").fetchone()
+        db.execute("DELETE FROM inference_mode_commands WHERE command_id=?", (command_id,))
         db.commit()
 
     receipt = apply(original)
