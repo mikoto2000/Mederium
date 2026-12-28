@@ -273,6 +273,8 @@ export type Settings = {
   retiredUsageWorldIds?: string[];
   worldTokens: WorldTokens | null;
   tokenModels: TokenModelSetting[];
+  defaultResidentModelProfileId: string | null;
+  defaultResidentModelRevision: number;
   nativeMode: boolean;
   modeRevision: number;
   clockReview: string | null;
@@ -727,6 +729,10 @@ export interface ResourceApplicationService {
     seconds: number,
   ): Promise<void>;
   deleteProfile(id: string, revision: number): Promise<void>;
+  saveDefaultResidentModel(
+    profileId: string | null,
+    revision: number,
+  ): Promise<void>;
   deleteWorld(
     id: string,
     revision: number,

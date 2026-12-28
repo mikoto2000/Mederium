@@ -366,6 +366,13 @@ export class TauriResourceAdapter implements ResourceApplicationService {
     this.operationContext = null;
     this.currentWorldId = null;
   }
+  saveDefaultResidentModel(profileId: string | null, revision: number) {
+    return this.call<void>("save_default_resident_model", {
+      profileId,
+      revision,
+      operationContext: this.context(),
+    });
+  }
   deleteProfile(id: string, revision: number) {
     return this.call<void>("delete_profile", {
       id,

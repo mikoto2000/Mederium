@@ -153,3 +153,41 @@ test("world vigor exposes three qualitative choices without energy capacity or r
   );
   assert.equal(calls, 0);
 });
+
+test("registration selects the configured model and saved residents keep their own preference", () => {
+  const props = {
+    worldId: "w",
+    defaultModelProfileId: "default",
+    profiles: [
+      { id: "default", connectionId: "local", modelId: "same-model" },
+      { id: "individual", connectionId: "remote", modelId: "same-model" },
+    ],
+    connections: [
+      { id: "local", name: "Local", url: "http://127.0.0.1:8000/v1" },
+      { id: "remote", name: "Remote", url: "https://example.invalid/v1" },
+    ],
+    busy: false,
+  };
+  const draft = render(ResourceResidentEditor, props);
+  assert.match(draft, /value="default" selected="">Local.*same-model/);
+  assert.match(draft, /value="individual">Remote.*same-model/);
+  assert.doesNotMatch(
+    draft,
+    /name="assess(?:WhenReady|MemoryTraits)"[^>]*checked/,
+  );
+  const value = { id: "a", name: "A", markdown: "", revision: 1 };
+  assert.match(
+    render(ResourceResidentEditor, {
+      ...props,
+      value: { ...value, modelProfileId: "individual" },
+    }),
+    /value="individual" selected=""/,
+  );
+  assert.match(
+    render(ResourceResidentEditor, { ...props, value }),
+    /value="" selected=""/,
+  );
+  const retired = render(ResourceResidentEditor, { ...props, profiles: [] });
+  assert.match(retired, /role="alert">選んだモデルは利用できなくなりました/);
+  assert.match(retired, /<button disabled="">住人を登録確定/);
+});
