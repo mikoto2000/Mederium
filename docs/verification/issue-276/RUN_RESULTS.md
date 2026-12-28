@@ -1,6 +1,6 @@
 # 観察ログのしおり
 
-2026-12-28、#275 が入った `cd1328d` と、#289 が入った `05c1fb4` を順に取り込んだ #276 の実装候補。O01 の閲覧を拡張し、R11・R14〜16・R46、AC69・AC109、IMP-065 と関連する。新規要件・台帳番号、独立レビュー、main への統合は後続。 [#276](https://github.com/mikoto2000/Mederium/issues/276) · [観察画面](../../ui/UI_SPECIFICATION.md#o01-場の観察) · [IMP-065](../../product/IMPROVEMENT_BACKLOG.md#imp-065)
+2026-12-28。#275・#278・#289・#279 に続き、#280 を含む main `0217ba4` を取り込んだ候補 `9e0395e` と、後続のテスト fixture 修正を検証した。O01 の閲覧を拡張し、R11・R14〜16・R46、AC69・AC109、IMP-065 と関連する。新規要件・台帳番号、独立レビュー、main への統合は後続。 [#276](https://github.com/mikoto2000/Mederium/issues/276) · [観察画面](../../ui/UI_SPECIFICATION.md#o01-場の観察) · [IMP-065](../../product/IMPROVEMENT_BACKLOG.md#imp-065)
 
 ## 操作と保存
 
@@ -19,24 +19,28 @@
 | --- | --- | --- |
 | AC1 登録・解除・一覧・移動・再起動 | Native の新規・旧 DB で移行、重複登録、ページ継続、再オープンを確認。合成画面で2,000件以上前の公開情景を検索から登録し、しおり一覧から元の情景へ移動してフォーカスと最新への復帰を確認。 | Windows 通常版の再起動。 |
 | AC2 帰属と削除 | 隔離 Native で別の場のイベントを拒否し、しおりの登録・解除前後で全イベント行を比較。既存の世界削除入口と元イベントの削除後に、対象だけが削除されることを確認。Playwright で場切替後に旧一覧の遅延応答を破棄。 | 住人移住後のしおりからの移動を通常版で確認。 |
-| AC3 コピーの情報境界 | 型・アダプターと合成画面で、明示コピーまで書込みが発生せず、選んだ公開情景の本文だけが渡ることを確認。拒否時は同じ本文全体を選択。SQL で追加の payload フィールド、非公開イベント、未確定ターン、異常沈黙を除外。 | 実 IPC の許可範囲、Windows WebView2 の実クリップボード、他 OS。 |
-| AC4 関連回帰 | UI テスト69件、Vite ビルド、Rust と UI の書式検査。専用プロファイル・自動割当ポートのヘッドレス Chrome でしおり・検索を各2幅、場切替と通常観察を各1ケース確認。対象のしおり20,001件に対し索引で51件を読み、一覧の SQL 中央値は0.872 ms（15回）。公開情景 `0071` の既存 SQLite テストも成功。 | 固定ポートの Playwright、観察仲間とワールドセット取込の製品回帰、履歴・記憶・会計の前後比較、Native を含む性能。 |
+| AC3 コピーの情報境界 | 型・アダプターと合成画面で、明示コピーまで書込みが発生せず、選んだ公開情景の本文だけが渡ることを確認。拒否時は同じ本文全体を選択。SQL と Tauri モック IPC で非公開フィールドの除外、別ウィンドウ・リモート origin・不正な引数の拒否を確認。 | Windows WebView2 の実クリップボードと他 OS。 |
+| AC4 関連回帰 | UI テスト75件と Playwright 全103件が成功。共通ナビゲーション、しおりで開いた元記録のコンパクト表示往復、情景、観察仲間、既定モデルとワールドセットを含む。Vite ビルド、製品・文書・書式、公開情景 `0071` の SQLite テストも成功。 | Native 全体回帰、実データ相当の長期性能。 |
 
-`check_product.py` と `check_docs.py` は成功。最初のヘッドレス回帰は推論設定の広幅ケースで HTML の結果を回収できず、`05c1fb4` 単体でも同じ症状を確認した。#279 統合候補では Playwright 1.66.1 を自動割当のループバックポートで実行し、しおり・履歴ページング・公開情景・観察仲間・ワールドセット・既定モデルの20件が成功した。実行ログは専用 worktree の `.workflow-state/issue-276-playwright-related.log`。
+Playwright 1.66.1 は自動割当のループバックポート、1 worker、専用プロファイルのヘッドレス Chrome で実行した。データベースとクリップボードは隔離 fixture を使った。実行ログは専用 worktree の `.workflow-state/issue-276-final-playwright.log`。先行した SQLite 3.49.1 の計測では、対象のしおり20,001件から索引で51件を読み、一覧 SQL の中央値は0.872 ms（15回）。
+
+診断版の構成比較は通常版との権限差分で1件失敗した。しおりの3権限を除いた各構成が main `0217ba4` の各構成と一致することを確認した。しおりの3権限は両構成のローカル `main` に限る。
 
 ## 情報境界の確認
 
-しおりは #275 と同じ確定公開レコードの投影と選択中の場の照合を使い、DTO には公開本文・種別・発話者・場内ターン番号・十進連番・登録状態を入れる。書込みは SQLite の即時トランザクション内で元イベントの帰属・公開範囲を照合する。IPC は通常観察 UI を持つローカル `main` ウィンドウに許可する。コピーは選択操作から WebView 内で実行する。独立セキュリティレビューと実 IPC および実 WebView の検証は後続。 [情報境界](../../adr/0013-observer-and-developer-builds.md)
+しおりは #275 と同じ確定公開レコードの投影と選択中の場の照合を使い、DTO には公開本文・種別・発話者・場内ターン番号・十進連番・登録状態を入れる。書込みは SQLite の即時トランザクション内で元イベントの帰属・公開範囲を照合する。IPC は通常観察 UI を持つローカル `main` ウィンドウに許可する。コピーは選択操作から WebView 内で実行する。独立セキュリティレビューと実 WebView の検証は後続。 [情報境界](../../adr/0013-observer-and-developer-builds.md)
 
-## 次の検証
+## Native と IPC の再現
+
+関連 Native 50件、通常版 Tauri モック IPC 5件、Compact の配置計算5件が成功。旧ワールドセットの移行再生で、試験用の巻き戻し SQL が `0073` のテーブルを残していたため一度失敗した。巻き戻しを修正後、ワールドセット関連13件と同じ fixture を使う旧定義・旧承認各1件が成功した。ワールドセットの子プロセス専用テスト1件は親テスト経由で実行した。定義 ZIP の出力後に元のしおり参照が同じであることと、取込先のしおりが空であることも確認した。
 
 ```powershell
-cargo test --locked -p mederium-desktop --test resource_player
+cargo test --locked -p mederium-desktop --test resource_player --test generation2_storage --test generation2_turn --test resource_registration
 cargo test --locked -p mederium-desktop --lib observation_scope_tests
 cargo test --locked -p mederium-desktop --lib world_deletion_tests
-cargo test --locked -p mederium-desktop --features app-shell,custom-protocol,tauri/test --lib actual_registry
-npm run test:resources-e2e -- observation-bookmarks observation-paging observation-companion --workers=1
-cargo test --workspace --locked
+cargo test --locked -p mederium-desktop --lib world_set
+cargo test --locked -p mederium-desktop --features app-shell,custom-protocol,tauri/test --lib application::tests::
+cargo test --locked -p mederium-desktop --features app-shell,custom-protocol,tauri/test --lib compact::geometry::tests
 ```
 
-Playwright のケースは狭幅の O01 で発話の登録・一覧・コピー拒否時の選択・解除、沈黙のターン選択、切替後の旧一覧の破棄を扱う。実ウィンドウでの受け入れは、専用 worktree の開発 DB に合成の公開履歴を用意して実施する。 [開発保存先の分離](../DEVELOPMENT_STORAGE.md)
+Native の追加ログは専用 worktree の `.workflow-state/issue-276-final-*.log`。実ウィンドウでの受け入れでは、専用 worktree の開発 DB に合成の公開履歴を用意する。 [開発保存先の分離](../DEVELOPMENT_STORAGE.md)

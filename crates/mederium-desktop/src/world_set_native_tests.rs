@@ -950,11 +950,12 @@ async fn assert_empty_destination(store: &Generation2Store) {
            (SELECT count(*) FROM companion_periods), (SELECT count(*) FROM companion_executions),
            (SELECT count(*) FROM companion_history), (SELECT count(*) FROM companion_memos),
            (SELECT count(*) FROM companion_reviewed), (SELECT count(*) FROM companion_cancelled),
-           (SELECT count(*) FROM companion_stale_contracts), (SELECT count(*) FROM publication_pending))")
+           (SELECT count(*) FROM companion_stale_contracts), (SELECT count(*) FROM publication_pending),
+           (SELECT count(*) FROM observation_bookmarks))")
         .fetch_one(pool).await.unwrap();
     assert_eq!(
         serde_json::from_str::<Vec<i64>>(&facts).unwrap(),
-        vec![0; 22]
+        vec![0; 23]
     );
     assert_eq!(store.companion_profile().await.unwrap().name, "監視文鳥");
 }
@@ -1160,6 +1161,17 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
         .unwrap();
     populate_nonportable_state(&store, &scope).await;
     populate_nonportable_companion(&source_driver, &store, &scope).await;
+    let scene = store
+        .observation_turn_records(&scope.world_id, &scope.place_id, 1)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|record| record.kind == "SceneIntroduced")
+        .unwrap();
+    store
+        .set_observation_bookmark(&scope.world_id, &scope.place_id, &scene.sequence_key, true)
+        .await
+        .unwrap();
     assert_eq!(source_settlements.0.load(Ordering::Relaxed), 1);
     let source_ids = world_ids(&store, &scope.world_id).await;
 
@@ -1186,6 +1198,12 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
     }
     let exported = decode(&source_bytes).unwrap();
     assert_eq!(definitions_by_body(&exported.package), expected);
+    let saved = store
+        .observation_bookmarks(&scope.world_id, &scope.place_id, None)
+        .await
+        .unwrap();
+    assert_eq!(saved.records.len(), 1);
+    assert_eq!(saved.records[0].sequence_key, scene.sequence_key);
     let mut archive = ZipArchive::new(Cursor::new(&source_bytes)).unwrap();
     for index in 0..archive.len() {
         let mut bytes = Vec::new();
@@ -1257,6 +1275,8 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
                'profiles',(SELECT json_group_array(data)
                            FROM (SELECT data FROM model_profiles ORDER BY id)),
                'executions',(SELECT count(*) FROM resource_executions),
+               'bookmarks',(SELECT json_group_array(json_array(event_sequence,place_id))
+                            FROM (SELECT event_sequence,place_id FROM observation_bookmarks ORDER BY event_sequence)),
                'default',(SELECT json_array(profile_id,revision) FROM default_resident_model WHERE singleton=1))",
         )
         .fetch_one(&store.resources().pool)
