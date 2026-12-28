@@ -198,6 +198,11 @@ impl LoadedTokenModel {
     pub(crate) fn supports_counted_probe(&self) -> bool {
         self.setting.input_method == "OpenAIExactInputTokens" && self.setting.total_output_confirmed
     }
+    #[cfg(feature = "local-evaluation-cli")]
+    pub(crate) fn evaluation_reasoning(&self) -> &PurposeReasoning {
+        &self.setting.reasoning
+    }
+
     pub fn model_name(&self) -> &str {
         &self.setting.model_name
     }
@@ -214,7 +219,7 @@ impl LoadedTokenModel {
 pub(crate) fn supports_official_input_count(connection: &ConnectionDto) -> bool {
     crate::resource_gateway::COUNTED_PROVIDER_READY && connection.url == "https://api.openai.com/v1"
 }
-fn validate(value: &TokenModelSetting) -> Result<(), Error> {
+pub(crate) fn validate(value: &TokenModelSetting) -> Result<(), Error> {
     ModelProfileId::parse(&value.profile_id)?;
     let bounded = |text: &str, max: usize| {
         !text.is_empty()
@@ -397,7 +402,7 @@ impl Generation2Store {
     pub(crate) async fn save_token_model_with_candidate(
         &self,
         command: &str,
-        mut value: TokenModelSetting,
+        value: TokenModelSetting,
         candidate: Option<&crate::resource_probe::ModelFormatCandidate>,
     ) -> Result<TokenModelReceipt, Error> {
         let command_id = uuid::Uuid::parse_str(command).map_err(|_| Error::InvalidInput)?;
@@ -429,17 +434,34 @@ impl Generation2Store {
                 Err(Error::Conflict)
             };
         }
-        let stopped:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM checkpoint WHERE singleton=1 AND lifecycle IN ('Stopped','Paused') AND run_intent=0 AND NOT EXISTS(SELECT 1 FROM simulation_turns WHERE outcome IS NULL))").fetch_one(&mut *tx).await.map_err(storage)?;
+        let receipt = Self::save_token_model_in(&mut tx, value, candidate).await?;
+        sqlx::query("INSERT INTO resource_commands VALUES(?,'SaveTokenModel',?,?)")
+            .bind(command)
+            .bind(semantic)
+            .bind(serde_json::to_string(&receipt).map_err(|_| Error::Storage)?)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+        Ok(receipt)
+    }
+
+    pub(crate) async fn save_token_model_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        mut value: TokenModelSetting,
+        candidate: Option<&crate::resource_probe::ModelFormatCandidate>,
+    ) -> Result<TokenModelReceipt, Error> {
+        let stopped:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM checkpoint WHERE singleton=1 AND lifecycle IN ('Stopped','Paused') AND run_intent=0 AND NOT EXISTS(SELECT 1 FROM simulation_turns WHERE outcome IS NULL))").fetch_one(&mut **tx).await.map_err(storage)?;
         if !stopped {
             return Err(Error::GateClosed);
         }
-        let (profile, connection) = sources_in(&mut tx, &value).await?;
-        let revision:i64=sqlx::query_scalar("SELECT COALESCE(max(revision),0) FROM resource_token_model_versions WHERE profile_id=?").bind(&value.profile_id).fetch_one(&mut *tx).await.map_err(storage)?;
+        let (profile, connection) = sources_in(tx, &value).await?;
+        let revision:i64=sqlx::query_scalar("SELECT COALESCE(max(revision),0) FROM resource_token_model_versions WHERE profile_id=?").bind(&value.profile_id).fetch_one(&mut **tx).await.map_err(storage)?;
         if revision != value.revision {
             return Err(Error::Conflict);
         }
         if let Some(candidate) = candidate {
-            candidate.validate_save(&mut tx, &value).await?;
+            candidate.validate_save(tx, &value).await?;
         } else if let Some(evidence) = value
             .reasoning
             .confirmed
@@ -451,7 +473,7 @@ impl Generation2Store {
             )
             .bind(&value.profile_id)
             .bind(revision)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await
             .map_err(storage)?;
             let previous: Option<TokenModelSetting> = previous
@@ -476,7 +498,7 @@ impl Generation2Store {
             .bind(value.profile_revision)
             .bind(value.connection_revision)
             .bind(data)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(storage)?;
         // A live originating profile must confirm its own contract. A late
@@ -492,21 +514,12 @@ impl Generation2Store {
         .bind(value.revision)
         .bind(&connection.id)
         .bind(&profile.model_id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(storage)?;
-        let receipt = TokenModelReceipt {
+        Ok(TokenModelReceipt {
             revision: value.revision,
-        };
-        sqlx::query("INSERT INTO resource_commands VALUES(?,'SaveTokenModel',?,?)")
-            .bind(command)
-            .bind(semantic)
-            .bind(serde_json::to_string(&receipt).map_err(|_| Error::Storage)?)
-            .execute(&mut *tx)
-            .await
-            .map_err(storage)?;
-        tx.commit().await.map_err(storage)?;
-        Ok(receipt)
+        })
     }
     pub async fn load_token_model(&self, profile: &str) -> Result<LoadedTokenModel, Error> {
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;

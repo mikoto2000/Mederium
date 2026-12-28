@@ -1,5 +1,7 @@
 use mederium_domain::{configuration::ConnectionId, Error};
 use zeroize::Zeroizing;
+#[cfg(feature = "local-evaluation-cli")]
+const GENERATION2_NAMESPACE: &str = "Mederium.LocalEvaluationCli.Generation2";
 #[cfg(feature = "experiment-dev")]
 const GENERATION2_NAMESPACE: &str = "Mederium.Experiment.Generation2";
 #[cfg(all(feature = "diagnostic-dev", not(debug_assertions)))]
@@ -12,6 +14,7 @@ const GENERATION2_NAMESPACE: &str = concat!(
 
 #[cfg(all(
     not(feature = "experiment-dev"),
+    not(feature = "local-evaluation-cli"),
     not(feature = "diagnostic-dev"),
     feature = "memory-inspector",
     not(debug_assertions)
@@ -19,6 +22,7 @@ const GENERATION2_NAMESPACE: &str = concat!(
 const GENERATION2_NAMESPACE: &str = "Mederium.MemoryInspector.Generation2";
 #[cfg(all(
     not(feature = "experiment-dev"),
+    not(feature = "local-evaluation-cli"),
     not(feature = "diagnostic-dev"),
     not(feature = "memory-inspector"),
     not(debug_assertions)
@@ -26,6 +30,7 @@ const GENERATION2_NAMESPACE: &str = "Mederium.MemoryInspector.Generation2";
 const GENERATION2_NAMESPACE: &str = "Mederium.Desktop.Generation2";
 #[cfg(all(
     not(feature = "experiment-dev"),
+    not(feature = "local-evaluation-cli"),
     not(feature = "diagnostic-dev"),
     feature = "memory-inspector",
     debug_assertions
@@ -36,6 +41,7 @@ const GENERATION2_NAMESPACE: &str = concat!(
 );
 #[cfg(all(
     not(feature = "experiment-dev"),
+    not(feature = "local-evaluation-cli"),
     not(feature = "diagnostic-dev"),
     not(feature = "memory-inspector"),
     debug_assertions
@@ -46,7 +52,9 @@ const GENERATION2_NAMESPACE: &str = concat!(
 );
 #[test]
 fn credential_namespace_is_fixed_by_the_build_and_never_selected_at_runtime() {
-    let base = if cfg!(feature = "experiment-dev") {
+    let base = if cfg!(feature = "local-evaluation-cli") {
+        "Mederium.LocalEvaluationCli.Generation2"
+    } else if cfg!(feature = "experiment-dev") {
         "Mederium.Experiment.Generation2"
     } else if cfg!(feature = "diagnostic-dev") {
         "Mederium.Simulation.Generation2"
@@ -61,7 +69,12 @@ fn credential_namespace_is_fixed_by_the_build_and_never_selected_at_runtime() {
         Generation2CredentialVault::NAMESPACE,
         "Mederium.MemoryInspector"
     );
-    if cfg!(debug_assertions) && !cfg!(feature = "experiment-dev") {
+    if cfg!(debug_assertions)
+        && !cfg!(any(
+            feature = "experiment-dev",
+            feature = "local-evaluation-cli"
+        ))
+    {
         let id = env!("MEDERIUM_WORKTREE_ID");
         assert_eq!(id.len(), 64);
         assert_eq!(
@@ -138,6 +151,18 @@ pub(crate) fn bind_experiment_trial(
     TRIAL.set((experiment, trial)).map_err(|_| Error::Conflict)
 }
 
+#[cfg(all(windows, feature = "local-evaluation-cli"))]
+static CLI_WORKSPACE: std::sync::OnceLock<uuid::Uuid> = std::sync::OnceLock::new();
+
+#[cfg(all(windows, feature = "local-evaluation-cli"))]
+pub(crate) fn bind_evaluation_workspace(workspace: &str) -> Result<(), Error> {
+    let id = uuid::Uuid::parse_str(workspace).map_err(|_| Error::InvalidInput)?;
+    if id.is_nil() || id.to_string() != workspace {
+        return Err(Error::InvalidInput);
+    }
+    CLI_WORKSPACE.set(id).map_err(|_| Error::Conflict)
+}
+
 #[cfg(windows)]
 fn entry(
     namespace: &'static str,
@@ -153,6 +178,11 @@ fn entry(
         Some((experiment, trial)) => format!("{target}.{experiment}.{trial}"),
         None if cfg!(test) => target,
         None => return Err(Error::CredentialUnavailable),
+    };
+    #[cfg(feature = "local-evaluation-cli")]
+    let target = {
+        let workspace = CLI_WORKSPACE.get().ok_or(Error::CredentialUnavailable)?;
+        format!("{target}.{workspace}")
     };
     let modifiers =
         std::collections::HashMap::from([("target", target.as_str()), ("persistence", "Local")]);

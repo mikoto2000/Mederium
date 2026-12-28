@@ -13,7 +13,7 @@ pub(crate) struct SelectedBackend<'a> {
     pub(crate) store: &'a Arc<Generation2Store>,
     pub(crate) time: &'a (dyn Clock + Sync),
     pub(crate) budget: &'a RequestBudget,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "local-evaluation-fixture"))]
     pub(crate) wire: Option<Arc<dyn crate::transport::RawWire>>,
 }
 
@@ -44,7 +44,7 @@ impl SelectedBackend<'_> {
         let mut gateway =
             ResourceGateway::new_product(self.store, resolver, network, clock, native::limits());
         gateway.selected_budget = Some(self.budget);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "local-evaluation-fixture"))]
         {
             gateway.test_wire = self.wire.clone();
         }
@@ -55,7 +55,7 @@ impl SelectedBackend<'_> {
         &self,
         signal: &Arc<crate::dispatch_permit::PermitSignal>,
     ) -> Result<ResourceNetworkSession, Error> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "local-evaluation-fixture"))]
         if self.wire.is_some() {
             return Ok(ResourceNetworkSession::fixture(signal.permit()));
         }
@@ -237,7 +237,7 @@ impl ResourceCycleBackend for SelectedBackend<'_> {
         cancel: watch::Receiver<bool>,
     ) -> Result<ResourceTurnOutcome, Error> {
         let read = || self.clock();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "local-evaluation-fixture"))]
         if self.wire.is_some() {
             let gateway = self.gateway(&test_port::Network, &test_port::Network, &read);
             return Box::pin(native::run_cycle_with_gateway(
@@ -446,7 +446,7 @@ impl ResourceStoppedBackend for AssessmentWork<'_> {
     ) -> Result<(), ResourceGatewayFailure> {
         let backend = self.backend;
         let read = || backend.clock();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "local-evaluation-fixture"))]
         if backend.wire.is_some() {
             let gateway = backend.gateway(&test_port::Network, &test_port::Network, &read);
             return Box::pin(self.evaluate(&gateway, clock, admission, flight, cancel)).await;
@@ -456,7 +456,7 @@ impl ResourceStoppedBackend for AssessmentWork<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "local-evaluation-fixture"))]
 pub(crate) mod test_port {
     use crate::network_observation::{
         AddressResolver, NetworkSource, ObservationFailure, ObservedNetwork,
@@ -465,6 +465,7 @@ pub(crate) mod test_port {
 
     pub(crate) struct Network;
 
+    #[cfg(test)]
     pub(super) async fn pause_before_intake(
         store: &crate::generation2::Generation2Store,
         id: &str,
@@ -492,6 +493,7 @@ pub(crate) mod test_port {
         pause_for_process_exit("reserved", id).await;
     }
 
+    #[cfg(test)]
     pub(crate) async fn pause_for_process_exit(stage: &str, id: &str) {
         if let Some(path) = std::env::var_os("MEDERIUM_COMPARISON_CRASH_FIXTURE") {
             if std::env::var("MEDERIUM_COMPARISON_CRASH_STAGE").as_deref() == Ok(stage) {
