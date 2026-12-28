@@ -109,7 +109,11 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
     assert_eq!(value["worldSetAvailable"], true);
     #[cfg(all(windows, not(feature = "diagnostic-dev")))]
     {
-        assert_eq!(value["observationWindowMode"], "Normal");
+        let before_window_switch = invoke("snapshot", serde_json::json!({}), local)
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap();
+        assert_eq!(before_window_switch["observationWindowMode"], "Normal");
         for invalid in [
             serde_json::json!({"mode":"Large"}),
             serde_json::json!({"mode":"Compact","width":420}),
@@ -136,7 +140,7 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
                 .unwrap()
                 .deserialize::<serde_json::Value>()
                 .unwrap(),
-            value
+            before_window_switch
         );
     }
     let old = value["operationContext"].clone();
