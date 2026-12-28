@@ -160,9 +160,28 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
     assert!(value.get("budgets").is_none());
     assert!(value.get("moneyPolicy").is_none());
     assert_eq!(value["worldSetAvailable"], true);
+    let old = value["operationContext"].clone();
+    invoke(
+        "simulation_control",
+        serde_json::json!({"action":"Stop"}),
+        local,
+    )
+    .unwrap();
+    let rejected = invoke(
+        "simulation_control",
+        serde_json::json!({"action":"Start","operationContext":old}),
+        local,
+    )
+    .unwrap_err();
+    assert_eq!(rejected, serde_json::json!("GateClosed"));
+    let stopped = invoke("snapshot", serde_json::json!({}), local)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(stopped["lifecycle"], "Stopped");
     let sample = |sample_id| {
         serde_json::json!({
-            "scope": null, "operationContext": value["operationContext"], "sampleId": sample_id
+            "scope": null, "operationContext": stopped["operationContext"], "sampleId": sample_id
         })
     };
     assert_eq!(
@@ -182,20 +201,6 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         local,
     )
     .unwrap();
-    let old = value["operationContext"].clone();
-    invoke(
-        "simulation_control",
-        serde_json::json!({"action":"Stop"}),
-        local,
-    )
-    .unwrap();
-    let rejected = invoke(
-        "simulation_control",
-        serde_json::json!({"action":"Start","operationContext":old}),
-        local,
-    )
-    .unwrap_err();
-    assert_eq!(rejected, serde_json::json!("GateClosed"));
     let mut malformed = old.clone();
     malformed["epoch"] = serde_json::json!("00");
     assert_eq!(
