@@ -574,7 +574,10 @@ impl ResourceLedger {
             .await
     }
 
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(
+        windows,
+        any(feature = "app-shell", feature = "local-evaluation-cli", test)
+    ))]
     pub(crate) async fn claim_evaluation_dispatch(
         &self,
         reserved: &ReservedResourceRequest,
@@ -642,7 +645,10 @@ impl ResourceLedger {
             }
             draft.validate_dispatch_source_in(store, &mut tx).await?;
             Self::postpaid_guard_in(&mut tx, &reserved.world).await?;
-            #[cfg(all(windows, any(feature = "app-shell", test)))]
+            #[cfg(all(
+                windows,
+                any(feature = "app-shell", feature = "local-evaluation-cli", test)
+            ))]
             if evaluation {
                 crate::local_evaluation::selected::intake::verify_claim_in(
                     &mut tx,

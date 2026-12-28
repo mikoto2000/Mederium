@@ -5,7 +5,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     #[cfg(feature = "experiment-dev")]
     experiment_build_id();
-    #[cfg(feature = "app-shell")]
+    #[cfg(any(feature = "app-shell", feature = "local-evaluation-cli"))]
     evaluation_source_revision();
     // Headless native debug builds also need their own credential namespace.
     // Only the digest is embedded; no executable needs its source path later.
@@ -155,7 +155,7 @@ fn main() {
     }
 }
 
-#[cfg(feature = "app-shell")]
+#[cfg(any(feature = "app-shell", feature = "local-evaluation-cli"))]
 fn evaluation_source_revision() {
     use std::{path::Path, process::Command};
 

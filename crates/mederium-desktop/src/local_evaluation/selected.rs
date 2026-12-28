@@ -49,7 +49,7 @@ use uuid::Uuid;
 pub(super) struct SelectedEvaluation {
     lifecycle: Arc<Mutex<Lifecycle>>,
     idle: Arc<Notify>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "local-evaluation-fixture"))]
     pub(super) wire: Option<Arc<dyn crate::transport::RawWire>>,
     #[cfg(test)]
     duration_override: Option<Duration>,
@@ -225,6 +225,7 @@ impl SelectedEvaluation {
         lifecycle.stop(true);
     }
 
+    #[cfg(any(feature = "app-shell", test))]
     pub(super) fn request_shutdown(&self) {
         let mut lifecycle = self.lifecycle.lock().unwrap();
         lifecycle.closing = true;
@@ -525,7 +526,7 @@ impl SelectedEvaluation {
             store,
             time: &clock,
             budget,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "local-evaluation-fixture"))]
             wire: self.wire.clone(),
         };
         let state = async {

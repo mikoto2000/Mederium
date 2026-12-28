@@ -1,9 +1,15 @@
 //! Atomic normal publication and autonomous recovery. No HTTP/renderer source.
-#[cfg(all(windows, any(feature = "app-shell", test)))]
+#[cfg(all(
+    windows,
+    any(feature = "app-shell", feature = "local-evaluation-cli", test)
+))]
 mod evaluation_retry;
 mod retry;
 pub(crate) use retry::ObservationRetryEvidence;
-#[cfg(all(windows, any(feature = "app-shell", test)))]
+#[cfg(all(
+    windows,
+    any(feature = "app-shell", feature = "local-evaluation-cli", test)
+))]
 use retry::TurnRetry;
 
 use super::{
@@ -978,7 +984,10 @@ impl Generation2Store {
         if decisions.into_iter().collect::<BTreeSet<_>>() != turn.selected {
             return Err(Error::InvariantViolation);
         }
-        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        #[cfg(all(
+            windows,
+            any(feature = "app-shell", feature = "local-evaluation-cli", test)
+        ))]
         if turn.evaluation_retries {
             return Self::verify_evaluation_turn_leaves(tx, turn).await;
         }

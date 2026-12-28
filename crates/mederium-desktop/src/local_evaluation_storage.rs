@@ -64,7 +64,7 @@ fn denied() -> io::Error {
     )
 }
 
-fn pin_directory(path: &Path) -> io::Result<File> {
+pub(super) fn pin_directory(path: &Path) -> io::Result<File> {
     open_directory(path, FILE_SHARE_READ | FILE_SHARE_WRITE)
 }
 
@@ -97,7 +97,7 @@ fn open_directory_with_access(path: &Path, access: u32, share: u32) -> io::Resul
     Ok(file)
 }
 
-fn pin_existing_path(path: &Path) -> io::Result<Vec<File>> {
+pub(super) fn pin_existing_path(path: &Path) -> io::Result<Vec<File>> {
     pin_path_with(path, pin_directory)
 }
 
@@ -123,7 +123,7 @@ fn pin_path_with(path: &Path, pin: fn(&Path) -> io::Result<File>) -> io::Result<
     ancestors.into_iter().rev().map(pin).collect()
 }
 
-fn reject_managed_root(path: &Path) -> io::Result<()> {
+pub(super) fn reject_managed_root(path: &Path) -> io::Result<()> {
     // This is the existing managed storage-root record. Its presence is enough
     // to refuse the path, even if the record is malformed or is itself a link.
     match fs::symlink_metadata(path.join(".mederium-evaluation-root.json")) {
@@ -501,14 +501,9 @@ fn check_file(file: &File, limit: u64) -> io::Result<()> {
     file_identity(file, limit).map(|_| ())
 }
 
-fn file_identity(file: &File, limit: u64) -> io::Result<(u32, u32, u32)> {
+pub(super) fn file_identity(file: &File, limit: u64) -> io::Result<(u32, u32, u32)> {
     let metadata = file.metadata()?;
-    let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
-    // The API writes a handle identity record only on success.
-    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), info.as_mut_ptr()) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let info = unsafe { info.assume_init() };
+    let info = handle_information(file)?;
     if !metadata.is_file()
         || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
         || metadata.len() > limit
@@ -516,11 +511,32 @@ fn file_identity(file: &File, limit: u64) -> io::Result<(u32, u32, u32)> {
     {
         return Err(denied());
     }
-    Ok((
+    Ok(identity(&info))
+}
+
+fn handle_information(file: &File) -> io::Result<BY_HANDLE_FILE_INFORMATION> {
+    let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
+    // The API writes a handle identity record only on success.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), info.as_mut_ptr()) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(unsafe { info.assume_init() })
+}
+
+fn identity(info: &BY_HANDLE_FILE_INFORMATION) -> (u32, u32, u32) {
+    (
         info.dwVolumeSerialNumber,
         info.nFileIndexHigh,
         info.nFileIndexLow,
-    ))
+    )
+}
+
+#[cfg(feature = "local-evaluation-cli")]
+pub(super) fn directory_identity(file: &File) -> io::Result<(u32, u32, u32)> {
+    if !file.metadata()?.is_dir() {
+        return Err(denied());
+    }
+    Ok(identity(&handle_information(file)?))
 }
 
 const MAX_RECOVERY_STAGES: u32 = 64;
@@ -696,6 +712,13 @@ impl TrialDatabase {
         .await
     }
 
+    #[cfg(feature = "local-evaluation-cli")]
+    pub(super) async fn open_catalog(
+        &self,
+    ) -> Result<crate::generation2::Generation2Store, mederium_domain::Error> {
+        crate::generation2::Generation2Store::open_local_evaluation_catalog(&self.path).await
+    }
+
     pub(super) async fn open(
         &self,
     ) -> Result<crate::generation2::Generation2Store, mederium_domain::Error> {
@@ -755,7 +778,7 @@ impl TrialDatabase {
         Ok(())
     }
 
-    fn pin_fresh(directory: &Path) -> io::Result<Self> {
+    pub(super) fn pin_fresh(directory: &Path) -> io::Result<Self> {
         let directory_handle = open_directory(directory, FILE_SHARE_READ)?;
         let path = directory.join("mederium.db");
         let database = Self::create_pinned_file(&path)?;

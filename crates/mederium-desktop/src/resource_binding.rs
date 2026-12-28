@@ -1405,7 +1405,10 @@ impl NativeResourceDraft {
         Ok(reserved)
     }
 
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(
+        windows,
+        any(feature = "app-shell", feature = "local-evaluation-cli", test)
+    ))]
     pub(crate) async fn reserve_evaluation_preparation_retry(
         &self,
         store: &Generation2Store,

@@ -198,6 +198,11 @@ impl LoadedTokenModel {
     pub(crate) fn supports_counted_probe(&self) -> bool {
         self.setting.input_method == "OpenAIExactInputTokens" && self.setting.total_output_confirmed
     }
+    #[cfg(feature = "local-evaluation-cli")]
+    pub(crate) fn evaluation_reasoning(&self) -> &PurposeReasoning {
+        &self.setting.reasoning
+    }
+
     pub fn model_name(&self) -> &str {
         &self.setting.model_name
     }

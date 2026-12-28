@@ -123,7 +123,10 @@ impl ResourceLedger {
         Ok(result)
     }
 
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(
+        windows,
+        any(feature = "app-shell", feature = "local-evaluation-cli", test)
+    ))]
     pub(crate) async fn reserve_evaluation_stamina_in(
         &self,
         tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,

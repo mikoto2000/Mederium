@@ -8,7 +8,9 @@ use crate::local_evaluation::{
     storage::{pin_input_directory, pin_input_root, TrialStorage},
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::json;
+#[cfg(any(feature = "app-shell", test))]
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     fs::File,
@@ -22,9 +24,9 @@ const KIND: &str = "selectedFreshComparisonImport";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Header {
-    kind: String,
-    format_version: u64,
+pub(in crate::local_evaluation) struct Header {
+    pub(in crate::local_evaluation) kind: String,
+    pub(in crate::local_evaluation) format_version: u64,
 }
 
 #[derive(Deserialize)]
@@ -57,35 +59,35 @@ struct ResidentReference {
     soul: DefinitionReference,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct DefinitionReference {
-    name: String,
-    path: String,
-    format_version: u64,
-    sha256: String,
+pub(in crate::local_evaluation) struct DefinitionReference {
+    pub(in crate::local_evaluation) name: String,
+    pub(in crate::local_evaluation) path: String,
+    pub(in crate::local_evaluation) format_version: u64,
+    pub(in crate::local_evaluation) sha256: String,
 }
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ExpectedModel {
-    profile_id: String,
-    connection_id: String,
-    model_id: String,
-    destination: String,
-    adapter: String,
-    context_limit: u32,
-    max_output: u32,
-    generation_timeout_seconds: u16,
+pub(in crate::local_evaluation) struct ExpectedModel {
+    pub(in crate::local_evaluation) profile_id: String,
+    pub(in crate::local_evaluation) connection_id: String,
+    pub(in crate::local_evaluation) model_id: String,
+    pub(in crate::local_evaluation) destination: String,
+    pub(in crate::local_evaluation) adapter: String,
+    pub(in crate::local_evaluation) context_limit: u32,
+    pub(in crate::local_evaluation) max_output: u32,
+    pub(in crate::local_evaluation) generation_timeout_seconds: u16,
 }
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ExpectedLimits {
-    total_requests: u32,
-    total_tokens: u64,
-    deadline_seconds: u64,
-    cost_ceiling: u64,
+pub(in crate::local_evaluation) struct ExpectedLimits {
+    pub(in crate::local_evaluation) total_requests: u32,
+    pub(in crate::local_evaluation) total_tokens: u64,
+    pub(in crate::local_evaluation) deadline_seconds: u64,
+    pub(in crate::local_evaluation) cost_ceiling: u64,
 }
 
 #[derive(Clone)]
@@ -97,7 +99,7 @@ struct Expectations {
 }
 
 pub(in crate::local_evaluation) struct Loaded {
-    selection: ComparisonSelection,
+    pub(in crate::local_evaluation) selection: ComparisonSelection,
     expected: Expectations,
 }
 
@@ -109,6 +111,7 @@ pub(in crate::local_evaluation) struct Session {
 #[derive(Clone)]
 struct Review {
     id: Uuid,
+    #[cfg(any(feature = "app-shell", test))]
     definition_id: Value,
     expected: Expectations,
 }
@@ -141,6 +144,7 @@ impl Session {
         let preview = preview(evaluation, store, root, loaded.selection).await?;
         let review = Review {
             id: Uuid::new_v4(),
+            #[cfg(any(feature = "app-shell", test))]
             definition_id: preview.plan["definitionId"].clone(),
             expected: loaded.expected,
         };
@@ -149,6 +153,7 @@ impl Session {
         Ok(response)
     }
 
+    #[cfg(any(feature = "app-shell", test))]
     pub(in crate::local_evaluation) async fn recheck(
         &self,
         evaluation: &SelectedEvaluation,
@@ -283,7 +288,7 @@ fn open_problem(item: &'static str, error: io::Error) -> String {
 }
 
 /// Win32 aliases, alternate data streams and separators cannot form a component.
-fn safe_component(component: &str) -> bool {
+pub(in crate::local_evaluation) fn safe_component(component: &str) -> bool {
     if component.is_empty()
         || component.ends_with(['.', ' '])
         || component
@@ -312,7 +317,11 @@ fn safe_component(component: &str) -> bool {
         })
 }
 
-fn read_bytes(path: &Path, item: &'static str, limit: usize) -> Result<Vec<u8>, String> {
+pub(in crate::local_evaluation) fn read_bytes(
+    path: &Path,
+    item: &'static str,
+    limit: usize,
+) -> Result<Vec<u8>, String> {
     // read_published opens the leaf without traversing reparse points, checks
     // the same handle and denies writers and replacement while it is open.
     let bytes = TrialStorage::read_published(path, u64::MAX, |file| {
@@ -327,7 +336,7 @@ fn read_bytes(path: &Path, item: &'static str, limit: usize) -> Result<Vec<u8>, 
     Ok(bytes)
 }
 
-fn read_definition(
+pub(in crate::local_evaluation) fn read_definition(
     root: &Path,
     reference: DefinitionReference,
     item: &'static str,
@@ -371,7 +380,7 @@ fn read_definition(
     Ok(definition)
 }
 
-fn planned_end(value: &str) -> Result<i64, String> {
+pub(in crate::local_evaluation) fn planned_end(value: &str) -> Result<i64, String> {
     let invalid = || problem("plannedEndAt", "InvalidTimestamp");
     let bytes = value.as_bytes();
     // Timestamp accepts ISO 8601 forms beyond RFC 3339. Keep the extended
@@ -415,7 +424,10 @@ fn planned_end(value: &str) -> Result<i64, String> {
         .map_err(|_| invalid())
 }
 
-pub(in crate::local_evaluation) fn read(path: &Path) -> Result<Loaded, String> {
+pub(in crate::local_evaluation) fn with_plan_text<T>(
+    path: &Path,
+    read: impl FnOnce(&Path, &str) -> Result<T, String>,
+) -> Result<T, String> {
     let root = path
         .parent()
         .ok_or_else(|| problem("plan", "UnsafeReference"))?;
@@ -429,6 +441,18 @@ pub(in crate::local_evaluation) fn read(path: &Path) -> Result<Loaded, String> {
     let _directories = pin_input_root(root).map_err(|error| open_problem("plan", error))?;
     let raw = read_bytes(path, "plan", PLAN_FILE_LIMIT)?;
     let text = std::str::from_utf8(&raw).map_err(|_| problem("plan", "InvalidUtf8"))?;
+    read(root, text)
+}
+
+#[cfg(any(feature = "app-shell", test))]
+pub(in crate::local_evaluation) fn read(path: &Path) -> Result<Loaded, String> {
+    with_plan_text(path, decode_comparison)
+}
+
+pub(in crate::local_evaluation) fn decode_comparison(
+    root: &Path,
+    text: &str,
+) -> Result<Loaded, String> {
     let format = |_| problem("plan", "InvalidFormat");
     let header: Header = serde_json::from_str(text).map_err(format)?;
     if header.kind != KIND || header.format_version != 1 {

@@ -1,6 +1,9 @@
 //! Native Memory execution. Finite planner workers yield count requests and
 //! generation proposals; one coordinator funds a whole wave before any send.
-#[cfg(all(windows, any(feature = "app-shell", test)))]
+#[cfg(all(
+    windows,
+    any(feature = "app-shell", feature = "local-evaluation-cli", test)
+))]
 use super::resource::EvaluationCapacityRetry;
 use super::{
     resource::PreparedMemoryWaveDraft, MemoryAttempt, MemoryBackend, MemoryCountPreparation,
@@ -49,12 +52,18 @@ pub(crate) trait MemoryNetwork {
         &mut self,
         attempt: &super::ResourceMemoryWaveAttempt,
     ) -> Result<String, MemoryWorkError>;
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(
+        windows,
+        any(feature = "app-shell", feature = "local-evaluation-cli", test)
+    ))]
     fn evaluation_retries(&self) -> bool {
         false
     }
 
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(
+        windows,
+        any(feature = "app-shell", feature = "local-evaluation-cli", test)
+    ))]
     async fn wait_for_capacity_retry(
         &mut self,
         _store: &Generation2Store,
@@ -158,12 +167,18 @@ impl<
             .await
             .map_err(network_error)
     }
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(
+        windows,
+        any(feature = "app-shell", feature = "local-evaluation-cli", test)
+    ))]
     fn evaluation_retries(&self) -> bool {
         self.gateway.selected_budget.is_some()
     }
 
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(
+        windows,
+        any(feature = "app-shell", feature = "local-evaluation-cli", test)
+    ))]
     async fn wait_for_capacity_retry(
         &mut self,
         store: &Generation2Store,
@@ -213,7 +228,10 @@ impl<
         })
     }
 
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(
+        windows,
+        any(feature = "app-shell", feature = "local-evaluation-cli", test)
+    ))]
     async fn generate_for_step(
         &mut self,
         store: &Generation2Store,
@@ -338,7 +356,10 @@ type CountReply = Result<(Box<NativeResourceDraft>, CountedResourceInput), Memor
 struct Proposal {
     draft: Box<NativeResourceDraft>,
     lease: MemoryAttempt,
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(
+        windows,
+        any(feature = "app-shell", feature = "local-evaluation-cli", test)
+    ))]
     capacity_retry: Option<EvaluationCapacityRetry>,
     reply: oneshot::Sender<(MemoryAttempt, Result<String, MemoryWorkError>)>,
 }
@@ -351,7 +372,10 @@ enum Event {
         index: usize,
         proposal: Proposal,
     },
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(
+        windows,
+        any(feature = "app-shell", feature = "local-evaluation-cli", test)
+    ))]
     CapacityRetry {
         previous: MemoryAttempt,
         reply: oneshot::Sender<Result<EvaluationCapacityRetry, Error>>,
@@ -365,9 +389,15 @@ struct QueuedBackend<F> {
     events: mpsc::Sender<Event>,
     aborted: Arc<AtomicBool>,
     index: usize,
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(
+        windows,
+        any(feature = "app-shell", feature = "local-evaluation-cli", test)
+    ))]
     evaluation_retries: bool,
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(
+        windows,
+        any(feature = "app-shell", feature = "local-evaluation-cli", test)
+    ))]
     capacity_retry: Option<EvaluationCapacityRetry>,
 }
 impl<F: DispatchPermit> QueuedBackend<F> {
@@ -445,7 +475,10 @@ impl<F: DispatchPermit> MemoryBackend for QueuedBackend<F> {
         let total = u128::from(measured.tokens()) + u128::from(request.max_output);
         Ok(total <= u128::from(job.options().context_limit))
     }
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(
+        windows,
+        any(feature = "app-shell", feature = "local-evaluation-cli", test)
+    ))]
     async fn before_capacity_retry(&mut self, previous: &MemoryAttempt) -> Result<(), Error> {
         if !self.evaluation_retries {
             return Ok(());
@@ -491,7 +524,10 @@ impl<F: DispatchPermit> MemoryBackend for QueuedBackend<F> {
                     proposal: Proposal {
                         draft: Box::new(draft),
                         lease: lease.clone(),
-                        #[cfg(all(windows, any(feature = "app-shell", test)))]
+                        #[cfg(all(
+                            windows,
+                            any(feature = "app-shell", feature = "local-evaluation-cli", test)
+                        ))]
                         capacity_retry: self.capacity_retry.take(),
                         reply,
                     },
@@ -518,7 +554,10 @@ struct WorkerInputs<F> {
     cancel: watch::Receiver<bool>,
     events: mpsc::Sender<Event>,
     aborted: Arc<AtomicBool>,
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(
+        windows,
+        any(feature = "app-shell", feature = "local-evaluation-cli", test)
+    ))]
     evaluation_retries: bool,
 }
 impl<F: DispatchPermit + Clone + 'static> WorkerInputs<F> {
@@ -531,9 +570,15 @@ impl<F: DispatchPermit + Clone + 'static> WorkerInputs<F> {
             events: self.events.clone(),
             aborted: self.aborted.clone(),
             index,
-            #[cfg(all(windows, any(feature = "app-shell", test)))]
+            #[cfg(all(
+                windows,
+                any(feature = "app-shell", feature = "local-evaluation-cli", test)
+            ))]
             evaluation_retries: self.evaluation_retries,
-            #[cfg(all(windows, any(feature = "app-shell", test)))]
+            #[cfg(all(
+                windows,
+                any(feature = "app-shell", feature = "local-evaluation-cli", test)
+            ))]
             capacity_retry: None,
         };
         let store = backend.store.clone();
@@ -604,7 +649,10 @@ pub(crate) async fn run_with_network<P: MemoryNetwork, F: DispatchPermit + Clone
         cancel,
         events,
         aborted: Arc::new(AtomicBool::new(false)),
-        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        #[cfg(all(
+            windows,
+            any(feature = "app-shell", feature = "local-evaluation-cli", test)
+        ))]
         evaluation_retries: network.evaluation_retries(),
     };
     let mut workers = tokio::task::JoinSet::new();
@@ -654,7 +702,7 @@ pub(crate) async fn run_with_network<P: MemoryNetwork, F: DispatchPermit + Clone
                 drafts.push(PreparedMemoryWaveDraft {
                     draft: *proposal.draft,
                     counted: None,
-                    #[cfg(all(windows, any(feature = "app-shell", test)))]
+                    #[cfg(all(windows, any(feature = "app-shell", feature = "local-evaluation-cli", test)))]
                     capacity_retry: proposal.capacity_retry,
                 });
             }
@@ -754,7 +802,7 @@ pub(crate) async fn run_with_network<P: MemoryNetwork, F: DispatchPermit + Clone
                     return Err(Error::Conflict);
                 }
             }
-            #[cfg(all(windows, any(feature = "app-shell", test)))]
+            #[cfg(all(windows, any(feature = "app-shell", feature = "local-evaluation-cli", test)))]
             Next::Event(Event::CapacityRetry { previous, reply }) => {
                 let result = if stop.is_some() || !inputs.signal.is_current() {
                     Err(Error::GateClosed)

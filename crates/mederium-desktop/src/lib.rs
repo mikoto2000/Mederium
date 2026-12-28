@@ -18,8 +18,28 @@ pub mod credentials;
 mod development_storage;
 #[cfg(feature = "diagnostic-dev")]
 mod diagnostic;
-#[cfg(all(windows, any(feature = "app-shell", test)))]
+#[cfg(all(
+    windows,
+    any(feature = "app-shell", feature = "local-evaluation-cli", test)
+))]
 mod local_evaluation;
+#[cfg(all(
+    feature = "local-evaluation-cli",
+    not(all(windows, target_arch = "x86_64"))
+))]
+compile_error!("The local evaluation CLI requires Windows x64");
+#[cfg(all(
+    feature = "local-evaluation-cli",
+    any(
+        feature = "app-shell",
+        feature = "experiment-dev",
+        feature = "memory-inspector",
+        feature = "decision-measurement"
+    )
+))]
+compile_error!("Build the local evaluation CLI separately from the desktop and DEV binaries");
+#[cfg(all(windows, feature = "local-evaluation-cli"))]
+pub use local_evaluation::cli::run as run_local_evaluation_cli;
 #[cfg(all(feature = "decision-measurement", feature = "app-shell"))]
 compile_error!("Build the offline decision measurement tool separately from the product");
 #[cfg(feature = "decision-measurement")]
