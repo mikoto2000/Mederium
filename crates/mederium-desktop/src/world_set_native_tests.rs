@@ -416,6 +416,8 @@ const NON_PORTABLE_MARKERS: &[&str] = &[
     "https://world-set-source.example.invalid/v1",
     "SYNTHETIC_MODEL_ONLY",
     "OTHER_WORLD",
+    "SYNTHETIC_PUBLISHED_SCENE",
+    "SYNTHETIC_PENDING_SCENE",
 ];
 
 async fn populate_nonportable_state(store: &Generation2Store, scope: &Scope) {
@@ -499,6 +501,23 @@ async fn populate_nonportable_state(store: &Generation2Store, scope: &Scope) {
         .execute(&mut *tx)
         .await
         .unwrap();
+    let scene = fixture_id(609).to_string();
+    sqlx::query(
+        "INSERT INTO simulation_events(id,turn_id,visibility,kind,payload)
+         VALUES(?,?,'Place','SceneIntroduced',json_object('text',?))",
+    )
+    .bind(&scene)
+    .bind(&turn)
+    .bind(NON_PORTABLE_MARKERS[6])
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO agent_experiences VALUES(?,?)")
+        .bind(&agent.id)
+        .bind(&scene)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     sqlx::query("INSERT INTO memory_jobs(id,agent_id,expected_head_revision,source_turn_count,compacted_through,context_json,snapshot_hash,status)
                  VALUES(?,?,0,1,1,'{}','fixture','Committed')")
         .bind(&job).bind(&agent.id).execute(&mut *tx).await.unwrap();
@@ -565,6 +584,20 @@ async fn populate_nonportable_state(store: &Generation2Store, scope: &Scope) {
         .unwrap()
         .unwrap();
     assert_eq!((budget.consumed, budget.held), (137, 0));
+    store
+        .accept_resource_change(
+            "pending-scene",
+            crate::resource_management::ResourceChange::Scene {
+                world_id: scope.world_id.clone(),
+                place_id: scope.place_id.clone(),
+                text: NON_PORTABLE_MARKERS[7].into(),
+            },
+            0,
+            0,
+        )
+        .await
+        .unwrap();
+    store.apply_resource_management_boundary().await.unwrap();
 }
 
 fn fixture_definitions() -> Package {
@@ -770,11 +803,11 @@ async fn assert_empty_destination(store: &Generation2Store) {
            (SELECT count(*) FROM companion_periods), (SELECT count(*) FROM companion_executions),
            (SELECT count(*) FROM companion_history), (SELECT count(*) FROM companion_memos),
            (SELECT count(*) FROM companion_reviewed), (SELECT count(*) FROM companion_cancelled),
-           (SELECT count(*) FROM companion_stale_contracts))")
+           (SELECT count(*) FROM companion_stale_contracts), (SELECT count(*) FROM publication_pending))")
         .fetch_one(pool).await.unwrap();
     assert_eq!(
         serde_json::from_str::<Vec<i64>>(&facts).unwrap(),
-        vec![0; 21]
+        vec![0; 22]
     );
     assert_eq!(store.companion_profile().await.unwrap().name, "監視文鳥");
 }
@@ -910,7 +943,7 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
         .is_none());
     assert_empty_destination(&target).await;
     assert!(source_ids.is_disjoint(&world_ids(&target, &imported.world_id).await));
-    // Replay the real v67 world-set receipt through the companion migrations.
+    // Replay the v67 world-set receipt through the current migrations.
     let (companion_schema, _) = include_str!("../tests/support/rewind_world_retirement.sql")
         .split_once("-- Remove v67 world-set provenance")
         .unwrap();
@@ -938,7 +971,7 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
         .fetch_one(&target.resources().pool)
         .await
         .unwrap();
-    assert_eq!(schema, 70);
+    assert_eq!(schema, crate::resource_ledger::SCHEMAS.len() as i64);
     let target_driver = driver(target.clone(), FakeClock::default()).await;
     let native_target = WorldSetFiles::new(target_driver.clone());
     stopped_tick(&target_driver, &fake).await;

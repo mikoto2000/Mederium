@@ -322,12 +322,12 @@ async fn captures_only_the_confirmed_residents_h1_and_owned_short_experience() {
         .execute(&store.resources().pool)
         .await
         .unwrap();
-    for (id, text) in [
-        (&event, "当人が体験した内容"),
-        (&unexperienced, "当人が未体験の内容"),
+    for (id, kind, text) in [
+        (&event, "SceneIntroduced", "当人が体験した情景"),
+        (&unexperienced, "ThemeIntroduced", "当人が未体験の内容"),
     ] {
-        sqlx::query("INSERT INTO simulation_events(id,turn_id,visibility,kind,payload) VALUES(?,?,'Place','ThemeIntroduced',?)")
-            .bind(id).bind(&turn).bind(serde_json::json!({"text":text}).to_string())
+        sqlx::query("INSERT INTO simulation_events(id,turn_id,visibility,kind,payload) VALUES(?,?,'Place',?,?)")
+            .bind(id).bind(&turn).bind(kind).bind(serde_json::json!({"text":text}).to_string())
             .execute(&store.resources().pool).await.unwrap();
     }
     sqlx::query("INSERT INTO agent_experiences VALUES(?,?)")
@@ -351,7 +351,7 @@ async fn captures_only_the_confirmed_residents_h1_and_owned_short_experience() {
     let experience = &captured.resident.memory.recent[0];
     assert_eq!(experience.origin.turn_id.to_string(), turn);
     assert_eq!(experience.events.len(), 1);
-    assert_eq!(experience.events[0].text, "当人が体験した内容");
+    assert_eq!(experience.events[0].text, "当人が体験した情景");
     assert_eq!(experience.events[0].origin.event_id.to_string(), event);
     assert!(captured.resident.validate_assessment_and_memory().is_ok());
     let same = store.capture_remembered(&guard).await.unwrap();

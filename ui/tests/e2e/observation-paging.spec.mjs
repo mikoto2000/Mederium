@@ -194,7 +194,9 @@ test("the envelope scopes scene submission and shows its text only after publica
   await expect(page.locator(".timeline")).not.toContainText(description);
   await send.click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText("情景を預かりました。")).toBeVisible();
+  await expect(page.locator("main > .notice")).toHaveText(
+    "情景を預かりました。",
+  );
   await expect(log(page)).not.toContainText(description);
   const writes = await page.evaluate(() => window.observationFixture.writes());
   expect(writes).toHaveLength(2);

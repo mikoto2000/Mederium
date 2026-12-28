@@ -579,6 +579,13 @@ mod capacity_meter_tests {
                 r#"{"text":"あ🙂\n"}"#,
             ),
             (
+                "scene",
+                None,
+                "Place",
+                "SceneIntroduced",
+                r#"{"text":"庭に霧が出た。"}"#,
+            ),
+            (
                 "own",
                 Some(agent.as_str()),
                 "Self",
@@ -602,7 +609,7 @@ mod capacity_meter_tests {
                 .await
                 .unwrap();
         }
-        let expected = MemoryUnits::from_text("あ🙂\n私は話す機会を得た。");
+        let expected = MemoryUnits::from_text("あ🙂\n庭に霧が出た。私は話す機会を得た。");
         assert_eq!(
             measure_turn_in(&mut tx, &agent, "measured-turn")
                 .await
