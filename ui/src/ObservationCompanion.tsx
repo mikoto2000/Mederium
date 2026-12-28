@@ -294,6 +294,7 @@ export function ObservationCompanion({
             <button
               type="button"
               key={id}
+              className={id === "usage" ? "companion-tab-usage" : undefined}
               aria-pressed={panel === id}
               onClick={() => setPanel(id)}
             >

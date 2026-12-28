@@ -1,5 +1,181 @@
 import { expect, test } from "@playwright/test";
 
+async function expectBudgetAtRightEdge(tabs) {
+  const { chat, diary, usage, left, right, gap } = await tabs.evaluate(
+    (nav) => {
+      const navBox = nav.getBoundingClientRect();
+      const style = getComputedStyle(nav);
+      const [chat, diary, usage] = [...nav.querySelectorAll("button")].map(
+        (button) => {
+          const { left, right, top } = button.getBoundingClientRect();
+          const { marginLeft, marginRight } = getComputedStyle(button);
+          return {
+            left: left - parseFloat(marginLeft),
+            right: right + parseFloat(marginRight),
+            top,
+          };
+        },
+      );
+      return {
+        chat,
+        diary,
+        usage,
+        left: navBox.left + parseFloat(style.paddingLeft),
+        right: navBox.right - parseFloat(style.paddingRight),
+        gap: parseFloat(style.columnGap),
+      };
+    },
+  );
+  expect(chat.left).toBeCloseTo(left, 0);
+  expect(diary.left).toBeCloseTo(chat.right + gap, 0);
+  expect(diary.top).toBeCloseTo(chat.top, 0);
+  expect(usage.top).toBeCloseTo(chat.top, 0);
+  expect(usage.right).toBeCloseTo(right, 0);
+}
+
+test("companion puts budget and usage at the right edge of its tab row", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const externalRequests = [];
+  await context.route("**/*", (route) => {
+    if (new URL(route.request().url()).origin === baseURL)
+      return route.continue();
+    externalRequests.push(route.request().url());
+    return route.abort();
+  });
+  await page.setViewportSize({ width: 1182, height: 835 });
+  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=companion");
+  await page
+    .getByRole("navigation", { name: "画面の切り替え" })
+    .getByRole("button", { name: "観察仲間" })
+    .press("Enter");
+  const companion = page.getByRole("region", {
+    name: "観察仲間",
+    exact: true,
+  });
+  const tabs = companion.getByRole("navigation", { name: "観察仲間の表示" });
+  const chat = tabs.getByRole("button", { name: "チャット" });
+  const diary = tabs.getByRole("button", { name: "観察日誌" });
+  const usage = tabs.getByRole("button", { name: "予算・利用実績" });
+
+  await expect(
+    companion.getByText("この対象のチャットはまだありません。"),
+  ).toBeVisible();
+
+  await expectBudgetAtRightEdge(tabs);
+
+  for (const width of [681, 680, 679, 410, 320]) {
+    await page.setViewportSize({ width, height: 835 });
+    const bounds = await tabs.boundingBox();
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+    const boxes = await Promise.all(
+      [chat, diary, usage].map((tab) => tab.boundingBox()),
+    );
+    for (const box of boxes) {
+      expect(box.x).toBeGreaterThanOrEqual(bounds.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+    }
+    for (const [index, box] of boxes.slice(1).entries()) {
+      const previous = boxes[index];
+      if (box.y === previous.y) {
+        expect(box.x).toBeGreaterThanOrEqual(previous.x + previous.width);
+      } else {
+        expect(box.y).toBeGreaterThanOrEqual(previous.y + previous.height);
+      }
+    }
+  }
+
+  await expect(chat).toHaveAttribute("aria-pressed", "true");
+  await companion.getByRole("button", { name: "観察仲間の設定" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(chat).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(diary).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(diary).toHaveAttribute("aria-pressed", "true");
+  await expect(chat).toHaveAttribute("aria-pressed", "false");
+  await expect(
+    companion.getByText("保存された日誌はありません。"),
+  ).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(usage).toBeFocused();
+  await expect(usage).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Space");
+  await expect(usage).toHaveAttribute("aria-pressed", "true");
+  await expect(diary).toHaveAttribute("aria-pressed", "false");
+  await expect(
+    companion.getByRole("heading", { name: "観察仲間の利用実績" }),
+  ).toBeVisible();
+  await expect(
+    companion.getByRole("heading", { name: "窓辺の箱庭の観察仲間予算" }),
+  ).toBeVisible();
+  await expect(companion.getByText("10,000 トークン").first()).toBeVisible();
+  await expect(
+    companion.getByText("記録された利用はありません。"),
+  ).toBeVisible();
+  await page.keyboard.press("Shift+Tab");
+  await expect(diary).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(chat).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(chat).toHaveAttribute("aria-pressed", "true");
+  await expect(usage).toHaveAttribute("aria-pressed", "false");
+  await expect(
+    companion.getByText("この対象のチャットはまだありません。"),
+  ).toBeVisible();
+
+  const actions = await page.evaluate(() =>
+    window.companionFixture.calls.map(({ action }) => action),
+  );
+  expect(new Set(actions)).toEqual(
+    new Set(["profile", "tree", "history", "budget", "usage"]),
+  );
+  expect(externalRequests).toEqual([]);
+});
+
+test("companion keeps budget and usage at the right edge without a registered world", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1182, height: 835 });
+  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=companion");
+  await page.evaluate(() => window.companionFixture.setTree(() => []));
+  await page
+    .getByRole("navigation", { name: "画面の切り替え" })
+    .getByRole("button", { name: "観察仲間" })
+    .press("Enter");
+  const companion = page.getByRole("region", {
+    name: "観察仲間",
+    exact: true,
+  });
+  const tree = companion.getByRole("navigation", {
+    name: "観察仲間の世界と場",
+  });
+  const emptyState = tree.getByText(
+    "まだ世界がありません。箱庭画面で世界を登録できます。",
+    { exact: true },
+  );
+  await expect(emptyState).toBeVisible();
+  const tabs = companion.getByRole("navigation", { name: "観察仲間の表示" });
+  await expectBudgetAtRightEdge(tabs);
+  const usage = tabs.getByRole("button", { name: "予算・利用実績" });
+  await usage.click();
+  await expect(usage).toHaveAttribute("aria-pressed", "true");
+  await expect(emptyState).toBeVisible();
+  await expect(
+    companion.getByRole("region", { name: "観察仲間の利用実績" }),
+  ).toHaveCount(0);
+  await expect(
+    companion.getByText("予算と利用実績を確認する世界を選んでください。"),
+  ).toHaveCount(0);
+  const actions = await page.evaluate(() =>
+    window.companionFixture.calls.map(({ action }) => action),
+  );
+  expect(new Set(actions)).toEqual(new Set(["profile", "tree"]));
+});
+
 for (const width of [410, 1182]) {
   test(
     "companion keeps a confirmed diary in the original target at " +
