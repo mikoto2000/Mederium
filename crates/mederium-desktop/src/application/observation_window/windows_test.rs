@@ -90,25 +90,21 @@ fn compact_owned_window_on_private_desktop() {
 fn exercise_window(window: &Window) {
     let open = ObservationOpen::default();
     let hwnd = window.hwnd().unwrap();
-    let normal_size = window.inner_size().unwrap();
-    let normal_position = window.outer_position().unwrap();
-    let normal_outer = window.outer_size().unwrap();
     let monitor = window.current_monitor().unwrap().unwrap();
     let area = monitor.work_area();
+    window
+        .set_size(tauri::LogicalSize::new(860.0, 620.0))
+        .unwrap();
+    let normal_size = window.inner_size().unwrap();
+    let normal_outer = window.outer_size().unwrap();
+    assert!(normal_outer.width <= area.size.width);
+    assert!(normal_outer.height <= area.size.height);
+    let normal_position = tauri::PhysicalPosition::new(area.position.x - 24, area.position.y);
+    window.set_position(normal_position).unwrap();
+    assert_eq!(window.outer_position().unwrap(), normal_position);
     let fits = |x: i32, span: u32, start: i32, available: u32| {
         x >= start && i64::from(x) + i64::from(span) <= i64::from(start) + i64::from(available)
     };
-    let saved_fits = fits(
-        normal_position.x,
-        normal_outer.width,
-        area.position.x,
-        area.size.width,
-    ) && fits(
-        normal_position.y,
-        normal_outer.height,
-        area.position.y,
-        area.size.height,
-    );
 
     open.set_window_mode(window, WindowMode::Compact).unwrap();
     let compact_size = window
@@ -121,6 +117,20 @@ fn exercise_window(window: &Window) {
         "{compact_size:?}"
     );
     assert_eq!(window.hwnd().unwrap(), hwnd);
+    let compact_position = window.outer_position().unwrap();
+    let compact_outer = window.outer_size().unwrap();
+    assert!(fits(
+        compact_position.x,
+        compact_outer.width,
+        area.position.x,
+        area.size.width
+    ));
+    assert!(fits(
+        compact_position.y,
+        compact_outer.height,
+        area.position.y,
+        area.size.height
+    ));
     println!("same HWND, compact logical content {compact_size:?}");
 
     window.hide().unwrap();
@@ -135,26 +145,10 @@ fn exercise_window(window: &Window) {
     println!("tray reveal handler preserved compact mode and the HWND");
 
     open.set_window_mode(window, WindowMode::Normal).unwrap();
-    let restored_position = window.outer_position().unwrap();
-    if saved_fits {
-        assert_eq!(window.inner_size().unwrap(), normal_size);
-        assert_eq!(restored_position, normal_position);
-    } else {
-        let restored_outer = window.outer_size().unwrap();
-        assert!(fits(
-            restored_position.x,
-            restored_outer.width,
-            area.position.x,
-            area.size.width
-        ));
-        assert!(fits(
-            restored_position.y,
-            restored_outer.height,
-            area.position.y,
-            area.size.height
-        ));
-    }
+    assert_eq!(window.inner_size().unwrap(), normal_size);
+    assert_eq!(window.outer_position().unwrap(), normal_position);
     assert_eq!(window.hwnd().unwrap(), hwnd);
+    println!("unchanged monitor restored the normal bounds 24 px left of the work area");
 
     window.maximize().unwrap();
     assert!(window.is_maximized().unwrap());

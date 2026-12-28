@@ -6,7 +6,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 mod geometry;
-use geometry::{fit_axis, fit_position};
+use geometry::{fit_axis, DisplayGeometry};
 
 const COMPACT_SIZE: LogicalSize<f64> = LogicalSize::new(420.0, 340.0);
 const COMPACT_MINIMUM: LogicalSize<f64> = LogicalSize::new(360.0, 280.0);
@@ -44,7 +44,7 @@ impl CompactWindow {
                 let switched = (|| {
                     window.set_min_size(None::<LogicalSize<f64>>)?;
                     window.unmaximize()?;
-                    fit_work_area(window, COMPACT_MINIMUM, Some(COMPACT_SIZE))
+                    fit_work_area(window, COMPACT_MINIMUM, Some(COMPACT_SIZE), None)
                 })();
                 if let Err(error) = switched {
                     let _ = normal.restore(window, normal_minimum);
@@ -67,7 +67,11 @@ impl CompactWindow {
     }
 }
 
-struct Placement(WINDOWPLACEMENT);
+struct Placement {
+    native: WINDOWPLACEMENT,
+    display: DisplayGeometry,
+    normal_position: Option<PhysicalPosition<i32>>,
+}
 
 impl Placement {
     fn capture<R: Runtime>(window: &Window<R>) -> tauri::Result<Self> {
@@ -81,8 +85,17 @@ impl Placement {
         if unsafe { GetWindowPlacement(handle, &mut native) } == 0 {
             return Err(io::Error::last_os_error().into());
         }
-        // Win32 preserves the restored bounds even when the window is maximized.
-        Ok(Self(native))
+        // A maximized window's normal bounds are in the native placement.
+        let normal_position = if native.showCmd == SW_SHOWMAXIMIZED as u32 {
+            None
+        } else {
+            Some(window.outer_position()?)
+        };
+        Ok(Self {
+            native,
+            display: display_geometry(&current_monitor(window)?),
+            normal_position,
+        })
     }
 
     fn restore<R: Runtime>(
@@ -93,7 +106,7 @@ impl Placement {
         // Apply the saved restore bounds with the previous minimum released.
         // Resolve the destination monitor before applying its effective minimum.
         window.set_min_size(None::<LogicalSize<f64>>)?;
-        let mut native = self.0;
+        let mut native = self.native;
         let maximized = native.showCmd == SW_SHOWMAXIMIZED as u32;
         if maximized {
             native.showCmd = SW_SHOWNORMAL as u32;
@@ -104,7 +117,7 @@ impl Placement {
         if unsafe { SetWindowPlacement(handle, &native) } == 0 {
             return Err(io::Error::last_os_error().into());
         }
-        fit_work_area(window, minimum, None)?;
+        fit_work_area(window, minimum, None, Some(self))?;
         if maximized {
             window.maximize()?;
         }
@@ -136,42 +149,63 @@ fn current_monitor<R: Runtime>(window: &Window<R>) -> tauri::Result<Monitor> {
         .ok_or_else(|| io::Error::other("Observation monitor unavailable").into())
 }
 
+fn display_geometry(monitor: &Monitor) -> DisplayGeometry {
+    let origin = monitor.position();
+    let resolution = monitor.size();
+    let area = monitor.work_area();
+    DisplayGeometry {
+        name: monitor.name().cloned(),
+        origin: [origin.x, origin.y],
+        resolution: [resolution.width, resolution.height],
+        scale: monitor.scale_factor(),
+        work_origin: [area.position.x, area.position.y],
+        work_size: [area.size.width, area.size.height],
+    }
+}
+
 fn fit_work_area<R: Runtime>(
     window: &Window<R>,
     minimum: LogicalSize<f64>,
     preferred: Option<LogicalSize<f64>>,
+    saved: Option<&Placement>,
 ) -> tauri::Result<()> {
-    let monitor = current_monitor(window)?;
-    let area = monitor.work_area();
+    let display = display_geometry(&current_monitor(window)?);
     let scale = window.scale_factor()?;
     let inner = window.inner_size()?;
     let outer = window.outer_size()?;
     let requested = preferred.map_or(inner, |size| size.to_physical::<u32>(scale));
     let minimum = minimum.to_physical::<u32>(scale);
-    let (min_width, width) = fit_axis(
-        area.size.width,
+    let width = fit_axis(
+        display.work_size[0],
         outer.width.saturating_sub(inner.width),
         minimum.width,
         requested.width,
     );
-    let (min_height, height) = fit_axis(
-        area.size.height,
+    let height = fit_axis(
+        display.work_size[1],
         outer.height.saturating_sub(inner.height),
         minimum.height,
         requested.height,
     );
-    let minimum = PhysicalSize::new(min_width, min_height).to_logical::<f64>(scale);
+    let minimum = PhysicalSize::new(width.minimum, height.minimum).to_logical::<f64>(scale);
     window.set_min_size(Some(minimum))?;
-    let fitted = PhysicalSize::new(width, height);
+    let fitted = PhysicalSize::new(width.size, height.size);
     if fitted != window.inner_size()? {
         window.set_size(fitted)?;
     }
     let outer = window.outer_size()?;
     let current = window.outer_position()?;
-    let fitted = PhysicalPosition::new(
-        fit_position(area.position.x, area.size.width, outer.width, current.x),
-        fit_position(area.position.y, area.size.height, outer.height, current.y),
+    let saved = saved.map(|placement| {
+        let position = placement.normal_position.unwrap_or(current);
+        (&placement.display, [position.x, position.y])
+    });
+    let [x, y] = display.fit_position(
+        [current.x, current.y],
+        [outer.width, outer.height],
+        saved,
+        width.has_room && height.has_room,
     );
+    let fitted = PhysicalPosition::new(x, y);
     if fitted != current {
         window.set_position(fitted)?;
     }
