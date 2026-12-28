@@ -275,7 +275,17 @@ export function ResourceResidentEditor({
           <AvatarPicker
             name={value?.name ?? "新しい住人"}
             value={icon}
+            disabled={busy || review !== null}
             onChange={setIcon}
+            onCancel={() => {
+              const savedIcon = value?.iconDataUrl ?? null;
+              setIcon(savedIcon);
+              setReview((current) =>
+                current?.request.value.iconDataUrl === savedIcon
+                  ? current
+                  : null,
+              );
+            }}
             onBusy={(loading) => {
               iconBusy.current = loading;
               setIconLoading(loading);
