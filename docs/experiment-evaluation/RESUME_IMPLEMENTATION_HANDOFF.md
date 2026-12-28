@@ -7,7 +7,7 @@
 
 - [単一再開サービス](../../crates/mederium-desktop/src/local_evaluation/selected_resume.rs) は、初回の凍結計画・DB ID とファイル実体、絶対期限、正規の正常ターン、報告 usage・口座別精算・記憶を照合する。Windows の既存評価 DB と journal に限定し、自動移行や Fresh 初期化を呼ばない。通常の Native 経路を確定済み境界から使い、準備済み評価・参加を繰り返さない。受付の一次・用途・累計枠を同じ DB で継続し、セグメントをまたぐ旧 retry 鎖の継続を拒否する。
 - [比較再開サービス](../../crates/mederium-desktop/src/local_evaluation/comparison_resume.rs) は正規順の最初の未完了を選び、引渡し済みの子は保存結果を参照する。期限内の子の証拠があり、親参照だけが未発行の場合は送信なしで補記する。再開した子の公開イベントは既存範囲を照合し、追加範囲だけを JSONL に発行する。正常序数と中断行を含む Native 番号を [reader](../../scripts/evaluation/comparison_result.py) が別々に検証する。
-- [履歴・確認 UI](../../ui/src/EvaluationResumeControls.tsx) とアプリケーションサービスを main ウィンドウの既存権限に接続した。選択と確認は推論を始めず、明示承認後に OS ロック下で記録と設定を再照合する。正常数が目標で公開だけが不足した場合は生成なしで確定する。旧固定 Garden v1、単一 v1/v2、比較 v1/v3 は従来の reader を維持する。[利用手順](LOCAL_EVALUATION.md#保存した試行を再開する)
+- [切替前の履歴・確認 UI](https://github.com/mikoto2000/Mederium/blob/6b6c9452203c7f7c651f34415ed8c06ac0ff4d52/ui/src/EvaluationResumeControls.tsx) とアプリケーションサービスを main ウィンドウの既存権限に接続した。選択と確認は推論を始めず、明示承認後に OS ロック下で記録と設定を再照合する。正常数が目標で公開だけが不足した場合は生成なしで確定する。旧固定 Garden v1、単一 v1/v2、比較 v1/v3 は従来の reader を維持する。[利用手順](LOCAL_EVALUATION.md#保存した試行を再開する)
 
 関連は #254 AC-1〜3、[#224](https://github.com/mikoto2000/Mederium/issues/224) AC-01〜07、[#221](https://github.com/mikoto2000/Mederium/issues/221) AC-01〜08、[#230](https://github.com/mikoto2000/Mederium/issues/230) AC1〜4、[R29〜31、R33、R35、R36、R39・R40、R44](../product/REQUIREMENTS.md)、[AC128〜131](../quality/ACCEPTANCE_CRITERIA.md)。IMP-067・IMP-099 は両項目の受け入れ条件に従い現行の状態を維持。依存・ライセンス変更は0件。
 

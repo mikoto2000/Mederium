@@ -146,6 +146,8 @@ A/Bともまだ製品に採用しない。どちらであってもモデルの�
 
 ## 9. 情景イベント案（IMP-029）
 
+2026-12-28 のワンショット採用と #278 の実装・受入手順は、[情景イベントの検証記録](../verification/scene-introduction/RUN_RESULTS.md)を参照。以下の開始時公開方式は PR #27 時点の提案として保全する。
+
 既存のTheme受理/管理境界/publication_pending/在席投影を再利用するが、kindはSceneIntroduced等の閉じた新種別に分ける。publication_pendingの現行CHECKは3種限定なのでmigrationが必要。自由なkindや命令実行系にはしない。
 
 封筒ダイアログで「話題の種 / 情景描写」を選ぶ候補。情景は周りで起きた自然言語の出来事であり、発話・他者の行動・所有権を強制するcommandではない。既存同様のUTF-8/文字数/trim/冪等command制約で保存し、投入自体の推論0。次の実ターン開始transactionで一度だけPlace eventへ公開し、その時点の在席者の共通経験へ投影した後に判断入力を再読込する。

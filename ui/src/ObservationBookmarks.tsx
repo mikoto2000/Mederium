@@ -1,5 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type {
+  ObservationHistoryDestination,
+  ObservationPage,
   ObservationScope,
   ObservationTurnRecord,
   ResourceApplicationService,
@@ -8,6 +10,14 @@ import { observationKindLabel } from "./observationTimeline.js";
 
 export type BookmarkDialogTarget =
   "list" | { firstTurn: number; lastTurn: number };
+export type BookmarkService = Pick<
+  ResourceApplicationService,
+  | "observationBookmarks"
+  | "observationTurnRecords"
+  | "setObservationBookmark"
+  | "copyObservationText"
+  | "observationContext"
+>;
 
 export function ObservationBookmarks({
   target,
@@ -15,12 +25,17 @@ export function ObservationBookmarks({
   scopeName,
   service,
   close,
+  showContext,
 }: {
   target: BookmarkDialogTarget;
   scope: ObservationScope;
   scopeName: string;
-  service: ResourceApplicationService;
+  service: BookmarkService;
   close: () => void;
+  showContext: (
+    destination: ObservationHistoryDestination,
+    page: ObservationPage,
+  ) => boolean;
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -85,6 +100,11 @@ export function ObservationBookmarks({
     setMessage("");
   }
 
+  function dismiss() {
+    dialog.current?.close();
+    close();
+  }
+
   async function loadMore() {
     if (nextBefore === null || working) return;
     setWorking(true);
@@ -145,23 +165,41 @@ export function ObservationBookmarks({
     }
   }
 
+  async function openOrigin(sequenceKey: string) {
+    const current = () => dialog.current?.open === true;
+    const destination: ObservationHistoryDestination = {
+      ...scope,
+      sequenceKey,
+    };
+    setWorking(true);
+    setCopyFallback(null);
+    setMessage("");
+    try {
+      const page = await service.observationContext(destination);
+      if (!current()) return;
+      if (showContext(destination, page)) dismiss();
+      else setMessage("この場の元の記録を表示できませんでした。");
+    } catch {
+      if (current()) setMessage("元の記録を開けませんでした。");
+    } finally {
+      if (current()) setWorking(false);
+    }
+  }
+
   const title = list ? "しおり" : "ターンの公開記録";
   return (
     <dialog
       ref={dialog}
       className="action-dialog observation-bookmark-dialog"
       aria-labelledby={id}
-      onClose={(event) => {
-        if (!event.currentTarget.open) close();
+      onCancel={(event) => {
+        event.preventDefault();
+        dismiss();
       }}
     >
       <div className="dialog-heading">
         <h2 id={id}>{title}</h2>
-        <button
-          type="button"
-          ref={closeButton}
-          onClick={() => dialog.current?.close()}
-        >
+        <button type="button" ref={closeButton} onClick={dismiss}>
           閉じる
         </button>
       </div>
@@ -227,13 +265,22 @@ export function ObservationBookmarks({
                 {record.saved ? "しおりを解除" : "しおりに追加"}
               </button>
               {list && (
-                <button
-                  type="button"
-                  disabled={working}
-                  onClick={() => void copy(record)}
-                >
-                  本文をコピー
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={working}
+                    onClick={() => void openOrigin(record.sequenceKey)}
+                  >
+                    元のターンへ
+                  </button>
+                  <button
+                    type="button"
+                    disabled={working}
+                    onClick={() => void copy(record)}
+                  >
+                    本文をコピー
+                  </button>
+                </>
               )}
             </div>
             {copyFallback?.sequenceKey === record.sequenceKey && (

@@ -14,8 +14,6 @@ import type {
   Snapshot,
 } from "./resourceApplication.js";
 import { ActionDialog } from "./ActionDialog.js";
-import { LocalEvaluationPanel } from "./LocalEvaluationPanel.js";
-import { SelectedEvaluationPanel } from "./SelectedEvaluationPanel.js";
 import { AgentAvatar } from "./AgentAvatar.js";
 import { ResourceGauge } from "./ResourceObserver.js";
 import { ResourceConnections } from "./ResourceConnections.js";
@@ -208,46 +206,45 @@ export function ResourceManagement({
       {page === "settings" && <p className="scope-caption">アプリ共通設定</p>}
       {page === "garden" && (
         <>
-          {!guideTarget && snapshot.localEvaluationAvailable !== false && (
-            <>
-              <LocalEvaluationPanel service={service} />
-              <SelectedEvaluationPanel
-                service={service}
-                catalog={snapshot.catalog}
-              />
-            </>
-          )}
           {!world && preparation}
-          {worldSets && !guideTarget && (
-            <WorldSetImport
-              scope={worldSetScope}
-              service={worldSets}
-              busy={busy}
-              disabled={worldSetDisabled}
-              command={command}
-              openWorld={(receipt) => {
-                const next = snapshot.observationWorlds?.find(
-                  (item) => item.id === receipt.worldId,
-                );
-                const place = next?.places.find(
-                  (item) => item.id === next.selectedPlaceId,
-                );
-                if (next && place)
-                  void command(
-                    () =>
-                      service.selectObservationScope({
-                        worldId: next.id,
-                        worldRevision: next.revision,
-                        placeId: place.id,
-                        placeRevision: place.revision,
-                      }),
-                    "世界を開きました。",
-                    "箱庭に追加した世界を開けませんでした。",
-                    false,
+          {worldSets &&
+            (!guideTarget || guideTarget === "world-set-samples") &&
+            (guideTarget
+              ? (["samples"] as const)
+              : (["samples", "file"] as const)
+            ).map((source) => (
+              <WorldSetImport
+                key={source}
+                source={source}
+                fromPreparation={guideTarget === "world-set-samples"}
+                scope={worldSetScope}
+                service={worldSets}
+                busy={busy}
+                disabled={worldSetDisabled}
+                command={command}
+                openWorld={(receipt) => {
+                  const next = snapshot.observationWorlds?.find(
+                    (item) => item.id === receipt.worldId,
                   );
-              }}
-            />
-          )}
+                  const place = next?.places.find(
+                    (item) => item.id === next.selectedPlaceId,
+                  );
+                  if (next && place)
+                    void command(
+                      () =>
+                        service.selectObservationScope({
+                          worldId: next.id,
+                          worldRevision: next.revision,
+                          placeId: place.id,
+                          placeRevision: place.revision,
+                        }),
+                      "世界を開きました。",
+                      "箱庭に追加した世界を開けませんでした。",
+                      guideTarget === "world-set-samples",
+                    );
+                }}
+              />
+            ))}
           {world && !guideTarget && snapshot.observationWorlds && (
             <ObservationCreation
               world={world}
@@ -609,6 +606,7 @@ export function ResourceManagement({
               busy={busy}
             >
               <ResourceResidentEditor
+                key={world.id}
                 worldId={world.id}
                 profiles={snapshot.catalog.profiles}
                 connections={snapshot.catalog.connections}

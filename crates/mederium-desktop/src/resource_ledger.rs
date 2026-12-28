@@ -22,6 +22,8 @@ mod connection_holds;
 mod executions;
 mod generation_timeout;
 pub(crate) use generation_timeout::DEFAULT_GENERATION_TIMEOUT_SECONDS;
+#[cfg(all(windows, feature = "local-evaluation-cli"))]
+pub(crate) use generation_timeout::GENERATION_TIMEOUT_RANGE;
 mod metadata_count;
 mod outcomes;
 mod result_failure;
@@ -297,7 +299,7 @@ impl ResourceLedger {
         )
         .await
     }
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
     pub(crate) async fn open_fresh_trial(path: &Path) -> Result<Self, Error> {
         // The isolated caller has already exclusively created and pinned both
         // files. Persistent rollback mode keeps journaling on disk and reuses
@@ -313,7 +315,7 @@ impl ResourceLedger {
         .await
     }
 
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
     pub(crate) async fn open_existing_trial(
         path: &Path,
         expected_store: &str,

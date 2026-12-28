@@ -4,6 +4,7 @@ import type {
   Gauge,
   Profile,
   ResourceApplicationService,
+  SceneDraft,
   Snapshot,
 } from "./resourceApplication.js";
 import { useObservationReading } from "./useObservationReading.js";
@@ -13,9 +14,13 @@ import {
   observationTimeline,
 } from "./observationTimeline.js";
 import { ObservationBookmarks } from "./ObservationBookmarks.js";
-import type { BookmarkDialogTarget } from "./ObservationBookmarks.js";
+import type {
+  BookmarkDialogTarget,
+  BookmarkService,
+} from "./ObservationBookmarks.js";
 import { ActionDialog, CommandFeedbackContext } from "./ActionDialog.js";
 import { AgentAvatar } from "./AgentAvatar.js";
+import { ObservationHistorySearch } from "./ObservationHistorySearch.js";
 
 export function ResourceGauge({ name, gauge }: { name: string; gauge: Gauge }) {
   return (
@@ -135,13 +140,14 @@ export function ResourceObserver({
   snapshot,
   readingSession,
   loadHistory,
-  service,
+  historyService,
   timingObservedAt,
   busy,
   onControl,
   stopping,
   onStop,
   onTheme,
+  onScene,
   onCare,
   onManage,
   onPreparation,
@@ -154,13 +160,15 @@ export function ResourceObserver({
   snapshot: Snapshot;
   readingSession?: RefObject<ObservationReadingSession>;
   loadHistory?: ResourceApplicationService["observationHistory"];
-  service: ResourceApplicationService;
+  historyService?: BookmarkService &
+    Pick<ResourceApplicationService, "searchObservationHistory">;
   timingObservedAt?: number | null;
   busy: boolean;
   onControl: (action: "Start" | "Pause") => Promise<unknown>;
   stopping: boolean;
   onStop: () => Promise<boolean>;
   onTheme: (text: string) => Promise<boolean>;
+  onScene: (scene: SceneDraft) => Promise<boolean>;
   onCare: () => Promise<unknown>;
   onManage: () => void;
   onPreparation?: () => void;
@@ -174,14 +182,37 @@ export function ResourceObserver({
   const rows = useMemo(() => observationTimeline(log.events), [log.events]);
   const [bookmarkTarget, setBookmarkTarget] =
     useState<BookmarkDialogTarget | null>(null);
-  const { world, place } = snapshot.catalog;
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const feedback = useContext(CommandFeedbackContext);
   const [openedAt, setOpenedAt] = useState(0);
-  const [themeLength, setThemeLength] = useState(0);
+  const [mailKind, setMailKind] = useState<"Theme" | "Scene">("Theme");
+  const [mailText, setMailText] = useState("");
+  const [sceneTarget, setSceneTarget] = useState<
+    | (Omit<SceneDraft, "text"> & {
+        worldName: string;
+        placeName: string;
+      })
+    | null
+  >(null);
   const [sending, setSending] = useState(false);
   const submission = useRef(false);
+  const { world, place } = snapshot.catalog;
+  const sceneSelected = mailKind === "Scene";
+  const targetChanged =
+    sceneTarget !== null &&
+    (world?.id !== sceneTarget.worldId ||
+      place?.id !== sceneTarget.placeId ||
+      snapshot.operationContext?.sessionId !==
+        sceneTarget.operationContext.sessionId ||
+      snapshot.operationContext?.epoch !== sceneTarget.operationContext.epoch);
+  const sceneText = mailText.trim();
+  const mailLength = sceneSelected
+    ? Array.from(sceneText).length
+    : mailText.length;
+  const sceneInvalid =
+    sceneSelected &&
+    (!sceneTarget || targetChanged || !sceneText || mailLength > 4000);
   const present = new Set(
     snapshot.memberships.filter((m) => m.present).map((m) => m.agentId),
   );
@@ -380,6 +411,28 @@ export function ResourceObserver({
             復旧を確認する
           </button>
         )}
+        {historyService && snapshot.catalog.world && snapshot.catalog.place && (
+          <ObservationHistorySearch
+            service={historyService}
+            scope={{
+              worldId: snapshot.catalog.world.id,
+              placeId: snapshot.catalog.place.id,
+            }}
+            placeName={snapshot.catalog.place.name}
+            showContext={log.showContext}
+            followLatest={log.followLatest}
+            labelForKind={observationKindLabel}
+          />
+        )}
+        {historyService && world && place && (
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => setBookmarkTarget("list")}
+          >
+            しおり
+          </button>
+        )}
       </div>
       <ul className="observer-participants" aria-label="参加中の住人">
         {participants.map((agent) => {
@@ -401,22 +454,11 @@ export function ResourceObserver({
       {participants.length === 0 && (
         <p>「住人」から住人を場に招いてください。</p>
       )}
-      {world && place && (
-        <div className="observation-bookmark-actions">
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            onClick={() => setBookmarkTarget("list")}
-          >
-            しおり
-          </button>
-        </div>
-      )}
       <div className="simulation-workspace">
         <div
           className="timeline"
           role="log"
-          aria-label="場の出来事"
+          aria-label={log.contextKey ? "履歴の前後の記録" : "場の出来事"}
           tabIndex={0}
           ref={log.history}
           aria-live={log.reading ? "off" : "polite"}
@@ -446,6 +488,7 @@ export function ResourceObserver({
               key={event.sequenceKey}
               data-sequence={event.sequenceKey}
               data-last-sequence={event.lastSequenceKey}
+              tabIndex={log.contextKey ? -1 : undefined}
               className={
                 event.kind === "UtterancePublished"
                   ? "utterance"
@@ -474,7 +517,7 @@ export function ResourceObserver({
                 </small>
                 {event.speaker && <strong>{event.speaker}</strong>}
                 <p>{event.text}</p>
-                {world && place && (
+                {historyService && world && place && (
                   <button
                     type="button"
                     aria-haspopup="dialog"
@@ -634,11 +677,24 @@ export function ResourceObserver({
           <button
             ref={opener}
             className="envelope-button"
-            aria-label="話題の種を届ける"
-            title="話題の種を届ける"
+            aria-label="話題の種や情景を届ける"
+            title="話題の種や情景を届ける"
             disabled={busy || sending}
             onClick={() => {
               setOpenedAt(feedback.version);
+              const operationContext = snapshot.operationContext;
+              setSceneTarget(
+                world && place && operationContext
+                  ? {
+                      worldId: world.id,
+                      placeId: place.id,
+                      worldName: world.name,
+                      placeName: place.name,
+                      operationContext: { ...operationContext },
+                    }
+                  : null,
+              );
+              if (!world || !place || !operationContext) setMailKind("Theme");
               dialog.current?.showModal();
             }}
           >
@@ -649,46 +705,75 @@ export function ResourceObserver({
           </button>
         </div>
       </div>
-      {world && place && bookmarkTarget && (
+      {historyService && world && place && bookmarkTarget && (
         <ObservationBookmarks
           target={bookmarkTarget}
           scope={{ worldId: world.id, placeId: place.id }}
           scopeName={`${world.name} / ${place.name}`}
-          service={service}
+          service={historyService}
           close={() => setBookmarkTarget(null)}
+          showContext={log.showContext}
         />
       )}
       <dialog
         ref={dialog}
         className="theme-dialog"
-        aria-label="話題の種を届ける"
+        aria-labelledby="observer-mail-title"
         onCancel={(event) => {
           if (sending) event.preventDefault();
         }}
         onClose={() => opener.current?.focus()}
       >
-        <h2>話題の種を届ける</h2>
+        <h2 id="observer-mail-title">
+          {sceneSelected ? "情景を届ける" : "話題の種を届ける"}
+        </h2>
         {feedback.error && feedback.version > openedAt && (
           <p role="alert" className="error">
             {feedback.error}
           </p>
         )}
-        <p>
-          受け付けた話題はすぐに記録に表示され、住人には次の会話から届きます。
-        </p>
+        {sceneSelected ? (
+          <>
+            <p>
+              届け先 {sceneTarget?.worldName} ／ {sceneTarget?.placeName}
+            </p>
+            <p>次のターンで住人に届き、正常に終わると記録に表示されます。</p>
+            {targetChanged && (
+              <p role="alert" className="error">
+                観察先または実行状態が変わりました。封筒を開き直して届け先を確認してください。
+              </p>
+            )}
+          </>
+        ) : (
+          <p>
+            受け付けた話題はすぐに記録に表示され、住人には次の会話から届きます。
+          </p>
+        )}
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            if (submission.current) return;
+            if (busy || submission.current || sceneInvalid) return;
+            const text = String(
+              new FormData(event.currentTarget).get("theme") ?? "",
+            );
             submission.current = true;
-            const form = event.currentTarget;
-            const text = String(new FormData(form).get("theme") ?? "");
             setSending(true);
-            void onTheme(text)
+            let work: Promise<boolean>;
+            if (sceneSelected && sceneTarget) {
+              const { worldId, placeId, operationContext } = sceneTarget;
+              work = onScene({
+                worldId,
+                placeId,
+                operationContext,
+                text: text.trim(),
+              });
+            } else {
+              work = onTheme(text);
+            }
+            void work
               .then((ok) => {
                 if (ok) {
-                  form.reset();
-                  setThemeLength(0);
+                  setMailText("");
                   dialog.current?.close();
                 }
               })
@@ -699,20 +784,36 @@ export function ResourceObserver({
           }}
         >
           <label>
-            話題
+            届けるもの
+            <select
+              value={mailKind}
+              disabled={busy || sending}
+              onChange={(event) =>
+                setMailKind(
+                  event.currentTarget.value === "Scene" ? "Scene" : "Theme",
+                )
+              }
+            >
+              <option value="Theme">話題の種</option>
+              <option value="Scene" disabled={!sceneTarget}>
+                情景
+              </option>
+            </select>
+          </label>
+          <label>
+            {sceneSelected ? "情景" : "話題"}
             <textarea
               name="theme"
               required
-              maxLength={4000}
+              maxLength={sceneSelected ? undefined : 4000}
               aria-describedby="theme-length"
-              onChange={(event) =>
-                setThemeLength(event.currentTarget.value.length)
-              }
+              value={mailText}
+              onChange={(event) => setMailText(event.currentTarget.value)}
               disabled={busy || sending}
             />
           </label>
-          <small id="theme-length">{themeLength} / 4000 文字</small>
-          <button type="submit" disabled={busy || sending}>
+          <small id="theme-length">{mailLength} / 4000 文字</small>
+          <button type="submit" disabled={busy || sending || sceneInvalid}>
             届ける
           </button>
           <button

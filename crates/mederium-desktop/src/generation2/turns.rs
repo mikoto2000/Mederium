@@ -1,9 +1,9 @@
 //! Atomic normal publication and autonomous recovery. No HTTP/renderer source.
-#[cfg(all(windows, any(feature = "app-shell", test)))]
+#[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
 mod evaluation_retry;
 mod retry;
 pub(crate) use retry::ObservationRetryEvidence;
-#[cfg(all(windows, any(feature = "app-shell", test)))]
+#[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
 use retry::TurnRetry;
 
 use super::{
@@ -978,7 +978,7 @@ impl Generation2Store {
         if decisions.into_iter().collect::<BTreeSet<_>>() != turn.selected {
             return Err(Error::InvariantViolation);
         }
-        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
         if turn.evaluation_retries {
             return Self::verify_evaluation_turn_leaves(tx, turn).await;
         }
@@ -1167,7 +1167,15 @@ impl Generation2Store {
                 .map_err(storage)?;
         }
         for publication in &turn.publications {
-            let actual:Option<(String,String,String,Option<String>)>=sqlx::query_as("SELECT command_id,kind,text,subject_agent_id FROM publication_pending WHERE sequence=?").bind(publication.sequence).fetch_optional(&mut **tx).await.map_err(storage)?;
+            let actual: Option<(String, String, String, Option<String>)> = sqlx::query_as(
+                "SELECT command_id,kind,text,subject_agent_id FROM publication_pending q
+                 JOIN publication_places p USING(sequence) WHERE q.sequence=? AND p.place_id=?",
+            )
+            .bind(publication.sequence)
+            .bind(turn.scope.place_id.as_str())
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(storage)?;
             if actual
                 != Some((
                     publication.command.clone(),

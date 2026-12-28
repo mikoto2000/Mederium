@@ -13,7 +13,10 @@ const ACCEPT_DEFINITION: &str = "AcceptResidentDefinition";
 const ACCEPT_REMEMBERED: &str = "AcceptRememberedResident";
 
 impl Generation2Store {
-    #[cfg(any(feature = "app-shell", all(windows, test)))]
+    #[cfg(any(
+        feature = "app-shell",
+        all(windows, any(feature = "local-evaluation-cli", test))
+    ))]
     pub(crate) async fn definition_file_store_id(&self) -> Result<String, Error> {
         sqlx::query_scalar("SELECT id FROM resource_store_identity WHERE singleton=1")
             .fetch_one(&self.resources().pool)

@@ -2,19 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { TauriResourceAdapter } from "../../.test-build/platform/resourceTauri.js";
 
-test("local evaluation delegates only fixed start, status and stop operations", async () => {
-  const calls = [];
-  const adapter = new TauriResourceAdapter(async (...args) => calls.push(args));
-  await adapter.localEvaluationStatus();
-  await adapter.startLocalEvaluation();
-  await adapter.stopLocalEvaluation();
-  assert.deepEqual(calls, [
-    ["local_evaluation_status", {}],
-    ["start_local_evaluation", {}],
-    ["stop_local_evaluation", {}],
-  ]);
-});
-
 const world = {
   id: "world",
   revision: 1,
@@ -298,31 +285,6 @@ test("memory trait approval sends one dedicated request with the approved revisi
   ]);
 });
 
-test("selected evaluation sends only configured IDs and an explicit confirmation", async () => {
-  const calls = [];
-  const adapter = new TauriResourceAdapter(async (...args) => calls.push(args));
-  const selection = {
-    worldId: "world",
-    placeId: "place",
-    residentId: "agent",
-    profileId: "profile",
-    maxTurns: 2,
-  };
-  await adapter.previewSelectedEvaluation(selection);
-  await adapter.selectedEvaluationStatus();
-  await adapter.startSelectedEvaluation(selection, "preview-digest", true);
-  await adapter.stopSelectedEvaluation();
-  assert.deepEqual(calls, [
-    ["preview_selected_evaluation", selection],
-    ["selected_evaluation_status", {}],
-    [
-      "start_selected_evaluation",
-      { selection, confirmation: "preview-digest", confirmedUnmetered: true },
-    ],
-    ["stop_selected_evaluation", {}],
-  ]);
-});
-
 test("observation paging uses exact string cursors and cannot restore a pre-Stop operation context", async () => {
   const calls = [];
   let resolveHistory;
@@ -456,31 +418,39 @@ test("switching scope sends the confirmed place and prevents an older response f
   });
 });
 
-test("evaluation history stays read-only until a specific confirmation is submitted", async () => {
+test("scene retry keeps the submitted identity and the scope confirmed in the envelope", async () => {
   const calls = [];
-  const adapter = new TauriResourceAdapter(async (...args) => calls.push(args));
-  const reference = { kind: "comparison", id: "synthetic-comparison" };
-  await adapter.evaluationHistory(0);
-  await adapter.previewEvaluationResume(reference);
-  assert.deepEqual(calls, [
-    ["evaluation_history", { offset: 0 }],
-    ["preview_evaluation_resume", { reference }],
-  ]);
-  await adapter.confirmEvaluationResume({
-    reference,
-    confirmationId: "synthetic-preview",
-    kind: "resume",
-    confirmedUnmetered: true,
+  const adapter = new TauriResourceAdapter(async (command, args) => {
+    calls.push([command, args]);
+    if (calls.length === 1) throw "Storage";
   });
-  assert.deepEqual(calls.at(-1), [
-    "confirm_evaluation_resume",
+  const operationContext = { sessionId: "native-a", epoch: "8" };
+  const scene = {
+    commandId: "scene-a",
+    worldId: "world-a",
+    placeId: "place-a",
+    operationContext,
+    text: "庭に霧が流れこんだ。",
+  };
+  await assert.rejects(
+    () => adapter.introduceScene(scene),
+    (error) => error === "Storage",
+  );
+  await adapter.introduceScene(scene);
+  const expected = [
+    "apply_change",
     {
-      reference,
-      confirmationId: "synthetic-preview",
-      kind: "resume",
-      confirmedUnmetered: true,
+      commandId: "scene-a",
+      value: {
+        kind: "Scene",
+        value: { worldId: "world-a", placeId: "place-a", text: scene.text },
+      },
+      expectedAccepted: 0,
+      expectedApplied: 0,
+      worldScope: { worldId: "world-a", operationContext },
     },
-  ]);
+  ];
+  assert.deepEqual(calls, [expected, expected]);
 });
 
 test("world-set IPC carries only the selected scope and a Native confirmation token", async () => {
@@ -505,12 +475,17 @@ test("world-set IPC carries only the selected scope and a Native confirmation to
   });
   await adapter.snapshot();
   await adapter.worldSets.previewImport(scope);
+  await adapter.worldSets.previewImport(null, "rain-window");
   await adapter.worldSets.cancel("preview-a");
   await adapter.worldSets.previewExport(scope);
   await adapter.worldSets.save("preview-b");
   await adapter.worldSets.accept("preview-c", false, "合成世界");
   assert.deepEqual(calls.slice(1), [
     { command: "preview_world_set_import", args: { scope, operationContext } },
+    {
+      command: "preview_world_set_import",
+      args: { scope: null, operationContext, sampleId: "rain-window" },
+    },
     { command: "cancel_world_set_preview", args: { previewId: "preview-a" } },
     { command: "preview_world_set_export", args: { scope, operationContext } },
     { command: "export_world_set", args: { previewId: "preview-b" } },

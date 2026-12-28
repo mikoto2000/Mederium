@@ -1,5 +1,9 @@
 //! Observer projections are an allowlist. Private resource state is never serialized.
 pub(crate) mod administration;
+mod history;
+pub use history::{
+    ObservationHistoryDestination, ObservationSearchCriteria, ObservationSearchPage,
+};
 mod bookmarks;
 mod management;
 pub use administration::{PlayerAccountingExecution, PlayerCredentialState, PlayerMemoryNotice};
@@ -65,6 +69,7 @@ async fn observation_page_in(
          JOIN selected_observation_place s ON s.id=p.place_id
          WHERE e.sequence <= ? AND e.visibility='Place'
            AND (e.kind IN ('UtterancePublished','ThemeIntroduced','AgentJoined','AgentLeft')
+                OR (e.kind='SceneIntroduced' AND t.outcome IN ('spoken','silent'))
                 OR (e.kind='SilenceRecorded' AND t.outcome='silent'))
          ORDER BY e.sequence DESC LIMIT ?",
     )

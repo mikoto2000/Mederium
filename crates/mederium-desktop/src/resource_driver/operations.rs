@@ -213,6 +213,16 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .fetch_one(&mut *tx)
             .await
             .map_err(storage)?,
+            ResourceChange::Scene {
+                world_id, place_id, ..
+            } => sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM selected_observation_place WHERE world_id=? AND id=?)",
+            )
+            .bind(world_id)
+            .bind(place_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(storage)?,
             ResourceChange::World(world) if world.revision != 0 => {
                 current.as_deref() == Some(world.id.as_str())
             }
@@ -683,7 +693,11 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         .await
     }
 
-    #[cfg(any(test, feature = "experiment-dev", all(windows, feature = "app-shell")))]
+    #[cfg(any(
+        test,
+        feature = "experiment-dev",
+        all(windows, feature = "local-evaluation-cli")
+    ))]
     pub(super) async fn run_stopped<B: ResourceStoppedBackend>(
         &self,
         backend: B,

@@ -56,13 +56,21 @@ pub struct Membership {
     pub revision: i64,
 }
 
+pub(crate) fn publication_input(text: &str) -> Result<&str, Error> {
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > 4000 || text.len() > 16384 {
+        return Err(Error::InvalidInput);
+    }
+    Ok(text)
+}
+
 pub(crate) async fn apply_theme(
     tx: &mut Transaction<'_, Sqlite>,
     command: &str,
     text: &str,
 ) -> Result<(), Error> {
-    let text = text.trim();
-    if command.is_empty() || text.is_empty() || text.chars().count() > 4000 || text.len() > 16384 {
+    let text = publication_input(text)?;
+    if command.is_empty() {
         return Err(Error::InvalidInput);
     }
     let fingerprint = encoded(&json!({"theme":text}))?;
@@ -79,6 +87,58 @@ pub(crate) async fn apply_theme(
     .execute(&mut **tx)
     .await
     .map_err(storage)?;
+    Ok(())
+}
+
+pub(crate) async fn apply_scene(
+    tx: &mut Transaction<'_, Sqlite>,
+    command: &str,
+    world_id: &str,
+    place_id: &str,
+    text: &str,
+) -> Result<(), Error> {
+    let text = publication_input(text)?;
+    let fingerprint = encoded(&json!({"scene":text,"worldId":world_id,"placeId":place_id}))?;
+    if receipt_exists(tx, command, &fingerprint).await? {
+        return Ok(());
+    }
+    let owns_place: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM places p WHERE p.id=? AND p.world_id=?
+         AND NOT EXISTS(SELECT 1 FROM retired_worlds r WHERE r.id=p.world_id))",
+    )
+    .bind(place_id)
+    .bind(world_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if !owns_place {
+        return Err(Error::Conflict);
+    }
+    save_receipt(tx, command, &fingerprint).await?;
+    sqlx::query(
+        "INSERT INTO management_receipt_scopes(command_id,world_id) VALUES(?,?)
+         ON CONFLICT(command_id) DO UPDATE SET world_id=excluded.world_id",
+    )
+    .bind(command)
+    .bind(world_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(storage)?;
+    let sequence: i64 = sqlx::query_scalar(
+        "INSERT INTO publication_pending(command_id,kind,text) VALUES(?,'SceneIntroduced',?)
+         RETURNING sequence",
+    )
+    .bind(command)
+    .bind(text)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    sqlx::query("INSERT INTO publication_places(sequence,place_id) VALUES(?,?)")
+        .bind(sequence)
+        .bind(place_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
     Ok(())
 }
 

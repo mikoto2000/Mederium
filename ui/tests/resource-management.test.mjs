@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { evaluationStopText } from "../../.test-build/EvaluationRetryLimits.js";
 import { ResourceManagement } from "../../.test-build/ResourceManagement.js";
 const empty = () => ({
   catalog: {
@@ -51,8 +50,33 @@ test("resource setup starts with local samples and has no legacy migration actio
   assert.match(html, /ローカル/);
   assert.doesNotMatch(
     html,
-    /旧DBを移行|マイグレーション|Requests|住人別予算|MEMORY本文/,
+    /旧DBを移行|マイグレーション|Requests|住人別予算|MEMORY本文|合成評価|設定済みの箱庭で評価/,
   );
+  assert.deepEqual(calls, []);
+});
+test("the garden advertises both bundled worlds without reading or importing one", () => {
+  const calls = [];
+  const html = renderToStaticMarkup(
+    React.createElement(ResourceManagement, {
+      page: "garden",
+      snapshot: {
+        ...empty(),
+        localEvaluationAvailable: false,
+        lifecycle: "Stopped",
+        runIntent: false,
+      },
+      service: { worldSets: { previewImport: (...args) => calls.push(args) } },
+      busy: false,
+      command: () => {},
+    }),
+  );
+  assert.match(html, /サンプルワールドを選ぶ/);
+  assert.match(html, /雨窓の休憩室/);
+  assert.match(html, /窓辺の談話室.*初期表示場.*スズ、ナギ.*共同台所.*ツムギ/);
+  assert.match(html, /灯籠坂の見回り/);
+  assert.match(html, /灯籠小屋.*初期表示場.*コハク、アリ.*霧の石段.*トワ/);
+  assert.match(html, /ワールドセットを取り込む/);
+  assert.match(html, /サンプルを確認/);
   assert.deepEqual(calls, []);
 });
 test("resource management presents native balances and current pending state without raw energy", () => {
@@ -242,10 +266,4 @@ test("garden renders definitions as named text, including literal angle brackets
   assert.match(html, /世界の定義 — WORLD<\/h4>/);
   assert.match(html, /&lt;b&gt;ただの文字&lt;\/b&gt;/);
   assert.doesNotMatch(html, /(?:WORLD|PLACE|SOUL)\.md/);
-});
-
-test("evaluation retry exhaustion has its own stop message", () => {
-  assert.equal(evaluationStopText("retryExhausted"), "再試行の上限で停止");
-  assert.equal(evaluationStopText("limitOrDeadline"), "使用枠または期限で停止");
-  assert.equal(evaluationStopText("stopped"), undefined);
 });

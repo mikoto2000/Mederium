@@ -1,8 +1,11 @@
-//! Current seven-command acceptance. No financial/mocking vocabulary or grants.
+//! Typed resource command acceptance.
 //! This prepares durable work only; the G2 boundary applies it separately.
 use super::*;
 use crate::generation2::Generation2Store;
-use mederium_domain::{configuration::AgentId, Error};
+use mederium_domain::{
+    configuration::{AgentId, ObservationScope},
+    Error,
+};
 use serde_json::{json, Value};
 use sqlx::{Sqlite, Transaction};
 
@@ -36,11 +39,20 @@ impl ResourceChange {
                 }
             }
             Self::Theme { text } => {
-                let text = text.trim().to_owned();
-                if text.is_empty() || text.chars().count() > 4000 || text.len() > 16384 {
-                    return Err(Error::InvalidInput);
-                }
+                let text = crate::scene_storage::publication_input(&text)?.to_owned();
                 Self::Theme { text }
+            }
+            Self::Scene {
+                world_id,
+                place_id,
+                text,
+            } => {
+                ObservationScope::parse(&world_id, &place_id)?;
+                Self::Scene {
+                    world_id,
+                    place_id,
+                    text: crate::scene_storage::publication_input(&text)?.to_owned(),
+                }
             }
         })
     }
@@ -56,7 +68,7 @@ impl ResourceChange {
                 present,
                 revision,
             } => Ok(json!({"id":agent_id,"present":present,"revision":revision})),
-            Self::Theme { text } => Ok(json!({"id":"append","text":text,"revision":0})),
+            Self::Theme { .. } | Self::Scene { .. } => Ok(json!({"id":"append","revision":0})),
         }
         .map_err(|_| Error::InvalidInput)
     }
@@ -69,6 +81,7 @@ impl ResourceChange {
             Self::Profile(_) => format!("profile:{id}"),
             Self::Member { .. } => format!("membership:{id}"),
             Self::Theme { .. } => format!("theme:{command}"),
+            Self::Scene { .. } => format!("scene:{command}"),
         }
     }
     pub(crate) fn with_revision(&self, next: i64) -> Self {
@@ -80,7 +93,7 @@ impl ResourceChange {
             Self::Connection(v) => v.revision = next,
             Self::Profile(v) => v.revision = next,
             Self::Member { revision, .. } => *revision = next,
-            Self::Theme { .. } => {}
+            Self::Theme { .. } | Self::Scene { .. } => {}
         }
         copy
     }
@@ -122,7 +135,7 @@ impl ResourceChange {
                     })?,
                 ));
             }
-            Self::Theme { .. } => return Ok((0, encode(self)?)),
+            Self::Theme { .. } | Self::Scene { .. } => return Ok((0, encode(self)?)),
             _ => {}
         }
         let query = match self {
@@ -238,6 +251,21 @@ impl Generation2Store {
                     .await
                     .map_err(storage)?
             }
+            ResourceChange::Scene {
+                world_id, place_id, ..
+            } => Some(
+                sqlx::query_as(
+                    "SELECT p.world_id,p.id FROM places p
+                    WHERE p.world_id=? AND p.id=?
+                      AND NOT EXISTS(SELECT 1 FROM retired_worlds r WHERE r.id=p.world_id)",
+                )
+                .bind(world_id)
+                .bind(place_id)
+                .fetch_optional(&mut **tx)
+                .await
+                .map_err(storage)?
+                .ok_or(Error::Conflict)?,
+            ),
             _ => None,
         };
         if let Some((world, place)) = scope {

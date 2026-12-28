@@ -23,6 +23,11 @@ pub enum ResourceChange {
     Theme {
         text: String,
     },
+    Scene {
+        world_id: String,
+        place_id: String,
+        text: String,
+    },
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

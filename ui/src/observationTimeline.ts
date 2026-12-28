@@ -4,6 +4,7 @@ type TimelineRow<T> = T & { lastTurnNumber: number; lastSequenceKey: string };
 const kinds: Record<string, string> = {
   UtterancePublished: "会話",
   ThemeIntroduced: "話題の種",
+  SceneIntroduced: "情景",
   AgentJoined: "参加",
   AgentLeft: "退出",
   SilenceRecorded: "静かな時間",

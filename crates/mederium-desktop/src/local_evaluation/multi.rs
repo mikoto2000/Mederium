@@ -11,6 +11,7 @@ use std::{
     time::Instant,
 };
 
+#[cfg(feature = "local-evaluation-cli")]
 #[path = "comparison_import.rs"]
 pub(crate) mod import;
 
@@ -45,9 +46,9 @@ struct Condition {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct TextDefinition {
-    name: String,
-    markdown: String,
+pub(in crate::local_evaluation) struct TextDefinition {
+    pub(in crate::local_evaluation) name: String,
+    pub(in crate::local_evaluation) markdown: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]

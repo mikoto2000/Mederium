@@ -317,6 +317,67 @@ async fn observer_limits_latest_history_after_filtering_private_events() {
         ));
     }
 
+    // Search can reach records outside the current 50 and uses exact event keys.
+    use mederium_desktop::resource_player::{
+        ObservationHistoryDestination, ObservationSearchCriteria,
+    };
+    let criteria = || ObservationSearchCriteria {
+        keyword: Some("theme-".into()),
+        agent_id: None,
+        first_turn: Some("1".into()),
+        last_turn: Some("1".into()),
+    };
+    let first = store
+        .search_observation_history(world_id, place_id, Some(criteria()), None)
+        .await
+        .unwrap();
+    assert_eq!(first.events.len(), 50);
+    assert!(first.has_older);
+    assert_eq!(first.events[0].sequence_key, key(201));
+    let next = store
+        .search_observation_history(
+            world_id,
+            place_id,
+            Some(criteria()),
+            Some(&first.events[49].sequence_key),
+        )
+        .await
+        .unwrap();
+    assert_eq!(next.events.len(), 50);
+    assert_eq!(next.events[0].sequence_key, key(151));
+
+    let destination = |sequence_key: String| ObservationHistoryDestination {
+        world_id: world_id.clone(),
+        place_id: place_id.clone(),
+        sequence_key,
+    };
+    let context = store
+        .observation_context(destination(key(40)))
+        .await
+        .unwrap();
+    assert_eq!(context.events.len(), 51);
+    assert!(context.has_older);
+    assert_eq!(context.events[0].sequence_key, key(15));
+    assert_eq!(context.events[25].sequence_key, key(40));
+    assert_eq!(context.events[50].sequence_key, key(65));
+    assert!(!serde_json::to_string(&context)
+        .unwrap()
+        .contains("PRIVATE_"));
+
+    let hidden_key = (BASE + 40 * 3 + 1).to_string();
+    assert!(matches!(
+        store
+            .observation_context(destination(hidden_key.clone()))
+            .await,
+        Err(mederium_domain::Error::Conflict)
+    ));
+    assert!(matches!(
+        store
+            .search_observation_history(world_id, place_id, Some(criteria()), Some(&hidden_key))
+            .await,
+        Err(mederium_domain::Error::Conflict)
+    ));
+
     // A new event after the initial snapshot cannot enter the fixed old range.
     sqlx::query(
         "INSERT INTO simulation_events(sequence,id,turn_id,visibility,kind,payload)
@@ -403,7 +464,10 @@ async fn observer_limits_latest_history_after_filtering_private_events() {
 
 #[tokio::test]
 async fn observation_bookmarks_keep_exact_public_references_after_reopen() {
-    use mederium_desktop::{catalog::sample_draft, generation2::Generation2Store};
+    use mederium_desktop::{
+        catalog::sample_draft, generation2::Generation2Store,
+        resource_player::ObservationHistoryDestination,
+    };
     use mederium_domain::Error;
     let dir = std::env::temp_dir().join(format!("mederium-bookmarks-{}", uuid::Uuid::new_v4()));
     let store = Generation2Store::open(&dir).await.unwrap();
@@ -444,7 +508,7 @@ async fn observation_bookmarks_keep_exact_public_references_after_reopen() {
         "INSERT INTO simulation_events(sequence,id,turn_id,visibility,kind,payload)
          VALUES
          (?1,'speech','public','Place','UtterancePublished',json_object('text','公開本文','speaker','住人','private','EXTRA_MARKER')),
-         (?1+1,'activity','public','Place','ActivityChanged',json_object('currentActivity','庭を歩く','private','EXTRA_MARKER')),
+         (?1+1,'activity','public','Place','ActivityChanged',json_object('currentActivity','庭を歩く','text','住人: 庭を歩く','private','EXTRA_MARKER')),
          (?1+2,'private','public','Self','ThemeIntroduced',json_object('text','PRIVATE_MARKER')),
          (?1+3,'other','foreign','Place','SilenceRecorded','{}'),
          (?1+4,'pending','pending','Place','ThemeIntroduced',json_object('text','PENDING_MARKER')),
@@ -457,7 +521,10 @@ async fn observation_bookmarks_keep_exact_public_references_after_reopen() {
     sqlx::query(
         "WITH RECURSIVE n(i) AS (VALUES(6) UNION ALL SELECT i+1 FROM n WHERE i<56)
          INSERT INTO simulation_events(sequence,id,turn_id,visibility,kind,payload)
-         SELECT ?+i,'entry-'||i,'public','Place','ThemeIntroduced',json_object('text','隣の記録') FROM n",
+         SELECT ?+i,'entry-'||i,'public','Place',
+                CASE WHEN i=56 THEN 'SceneIntroduced' ELSE 'ThemeIntroduced' END,
+                json_object('text',CASE WHEN i=56 THEN '窓辺の情景' ELSE '隣の記録' END)
+         FROM n",
     )
     .bind(BASE)
     .execute(&pool)
@@ -471,7 +538,7 @@ async fn observation_bookmarks_keep_exact_public_references_after_reopen() {
     assert_eq!(detail.len(), 53);
     assert_eq!(detail[0].text, "公開本文");
     assert_eq!(detail[0].sequence_key, BASE.to_string());
-    assert_eq!(detail[1].text, "庭を歩く");
+    assert_eq!(detail[1].text, "住人: 庭を歩く");
     assert!(detail.iter().all(|entry| !entry.saved));
     let serialized = serde_json::to_string(&detail).unwrap();
     assert!(!serialized.contains("_MARKER"));
@@ -514,13 +581,31 @@ async fn observation_bookmarks_keep_exact_public_references_after_reopen() {
         .unwrap();
     assert_eq!(latest.records.len(), 50);
     assert_eq!(latest.records[0].sequence_key, (BASE + 56).to_string());
+    let scene = &latest.records[0];
+    assert_eq!(scene.kind, "SceneIntroduced");
+    assert_eq!(scene.text, "窓辺の情景");
+    let context = reopened
+        .observation_context(ObservationHistoryDestination {
+            world_id: world.id.clone(),
+            place_id: place.id.clone(),
+            sequence_key: scene.sequence_key.clone(),
+        })
+        .await
+        .unwrap();
+    let origin = context
+        .events
+        .iter()
+        .find(|event| event.sequence_key == scene.sequence_key)
+        .unwrap();
+    assert_eq!(origin.text, scene.text);
+    assert_eq!(origin.turn_number, scene.turn_number);
     let older = reopened
         .observation_bookmarks(&world.id, &place.id, latest.next_before_sequence.as_deref())
         .await
         .unwrap();
     assert!(older.next_before_sequence.is_none());
     assert_eq!(older.records.len(), 3);
-    assert_eq!(older.records[1].text, "庭を歩く");
+    assert_eq!(older.records[1].text, "住人: 庭を歩く");
     assert_eq!(older.records[2].text, "公開本文");
     assert!(older.records.iter().all(|entry| entry.saved));
     for _ in 0..2 {

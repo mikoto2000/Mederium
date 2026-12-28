@@ -44,6 +44,7 @@ pub(super) struct NativeScene {
 pub(super) fn publication_text(p: &Publication) -> Result<String, Error> {
     match p.kind.as_str() {
         "ThemeIntroduced" => Ok(format!("テーマ: {}", p.text)),
+        "SceneIntroduced" => Ok(p.text.clone()),
         "AgentJoined" => Ok(format!("{}が場に加わった。", p.text)),
         "AgentLeft" => Ok(format!("{}が場を離れた。", p.text)),
         _ => Err(Error::Storage),

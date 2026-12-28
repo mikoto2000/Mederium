@@ -11,25 +11,20 @@ import type {
   ResidentFileTarget,
   ResidentFileRegistration,
   ResidentImportPreview,
-  LocalEvaluationView,
-  SelectedEvaluationPreview,
-  SelectedEvaluationSelection,
-  SelectedEvaluationRun,
-  ComparisonEvaluationImport,
-  ComparisonEvaluationSelection,
-  ComparisonEvaluationPreview,
-  ComparisonEvaluationRun,
   Snapshot,
+  ObservationHistoryDestination,
   ObservationPage,
-  ObservationBookmarkPage,
-  ObservationEventTarget,
   ObservationScope,
+  ObservationSearchCriteria,
+  ObservationSearchPage,
+  ObservationBookmarkPage,
   ObservationTurnRecord,
   ObservationDestination,
   LocalTransferKind,
   LocalTransferSource,
   TargetVersion,
   ResourceChange,
+  SceneSubmission,
   World,
   Place,
   Agent,
@@ -99,112 +94,8 @@ class TauriResidentFiles implements ResidentFiles {
   }
 }
 
-import type {
-  EvaluationReference,
-  EvaluationResumeAction,
-  EvaluationResumePreview,
-} from "../EvaluationResumeControls.js";
-
 /** One explicit RPC per service operation. No local rules, inference or retry. */
 export class TauriResourceAdapter implements ResourceApplicationService {
-  evaluationHistory(offset: number) {
-    return this.call<
-      Awaited<ReturnType<ResourceApplicationService["evaluationHistory"]>>
-    >("evaluation_history", { offset });
-  }
-  previewEvaluationResume(reference: EvaluationReference) {
-    return this.call<EvaluationResumePreview>("preview_evaluation_resume", {
-      reference,
-    });
-  }
-  confirmEvaluationResume(action: EvaluationResumeAction) {
-    return this.call<void>("confirm_evaluation_resume", { ...action });
-  }
-  previewSelectedEvaluation(selection: SelectedEvaluationSelection) {
-    return this.call<SelectedEvaluationPreview>(
-      "preview_selected_evaluation",
-      selection,
-    );
-  }
-  startSelectedEvaluation(
-    selection: SelectedEvaluationSelection,
-    confirmation: string,
-    confirmedUnmetered: boolean,
-  ) {
-    return this.call<SelectedEvaluationRun>("start_selected_evaluation", {
-      selection,
-      confirmation,
-      confirmedUnmetered,
-    });
-  }
-  selectedEvaluationStatus() {
-    return this.call<SelectedEvaluationRun | null>(
-      "selected_evaluation_status",
-      {},
-    );
-  }
-  stopSelectedEvaluation() {
-    return this.call<SelectedEvaluationRun | null>(
-      "stop_selected_evaluation",
-      {},
-    );
-  }
-
-  previewComparisonEvaluation(selection: ComparisonEvaluationSelection) {
-    return this.call<ComparisonEvaluationPreview>(
-      "preview_comparison_evaluation",
-      selection,
-    );
-  }
-  importComparisonEvaluationPlan() {
-    return this.call<ComparisonEvaluationImport | null>(
-      "import_comparison_evaluation_plan",
-      {},
-    );
-  }
-  recheckComparisonEvaluationPlan(
-    importId: string,
-    selection: ComparisonEvaluationSelection,
-  ) {
-    return this.call<ComparisonEvaluationImport>(
-      "recheck_comparison_evaluation_plan",
-      { importId, selection },
-    );
-  }
-  startComparisonEvaluation(
-    selection: ComparisonEvaluationSelection,
-    confirmation: string,
-    confirmedUnmetered: boolean,
-  ) {
-    return this.call<ComparisonEvaluationRun>("start_comparison_evaluation", {
-      selection,
-      confirmation,
-      confirmedUnmetered,
-    });
-  }
-  comparisonEvaluationStatus() {
-    return this.call<ComparisonEvaluationRun | null>(
-      "comparison_evaluation_status",
-      {},
-    );
-  }
-  stopComparisonEvaluation() {
-    return this.call<ComparisonEvaluationRun | null>(
-      "stop_comparison_evaluation",
-      {},
-    );
-  }
-
-  localEvaluationStatus() {
-    return this.call<LocalEvaluationView>("local_evaluation_status", {});
-  }
-  startLocalEvaluation() {
-    return this.call<LocalEvaluationView>("start_local_evaluation", {});
-  }
-  stopLocalEvaluation() {
-    return this.call<LocalEvaluationView>("stop_local_evaluation", {});
-  }
-
   onObservationOpened(open: () => void) {
     let disposed = false;
     const subscription = listen<void>("observation-stop-opened", () => {
@@ -249,10 +140,11 @@ export class TauriResourceAdapter implements ResourceApplicationService {
         operationContext: this.context(),
       }),
     save: (previewId) => this.call<boolean>("export_world_set", { previewId }),
-    previewImport: (scope) =>
+    previewImport: (scope, sampleId) =>
       this.call<WorldSetPreview | null>("preview_world_set_import", {
         scope,
         operationContext: this.context(),
+        ...(sampleId !== undefined && { sampleId }),
       }),
     cancel: (previewId) =>
       this.call<void>("cancel_world_set_preview", { previewId }),
@@ -306,6 +198,20 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       beforeSequence,
     });
   }
+  searchObservationHistory(
+    scope: ObservationScope,
+    criteria: ObservationSearchCriteria | null,
+    beforeSequence?: string,
+  ) {
+    return this.call<ObservationSearchPage>("search_observation_history", {
+      ...scope,
+      criteria,
+      beforeSequence,
+    });
+  }
+  observationContext(destination: ObservationHistoryDestination) {
+    return this.call<ObservationPage>("observation_context", destination);
+  }
   observationBookmarks(
     { worldId, placeId }: ObservationScope,
     beforeSequence: string | null,
@@ -327,7 +233,7 @@ export class TauriResourceAdapter implements ResourceApplicationService {
     });
   }
   setObservationBookmark(
-    { worldId, placeId, sequenceKey }: ObservationEventTarget,
+    { worldId, placeId, sequenceKey }: ObservationHistoryDestination,
     saved: boolean,
   ) {
     return this.call<void>("set_observation_bookmark", {
@@ -543,6 +449,21 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       expectedAccepted: 0,
       expectedApplied: 0,
       worldScope: this.worldScope(),
+    });
+  }
+  async introduceScene({
+    commandId,
+    worldId,
+    placeId,
+    operationContext,
+    text,
+  }: SceneSubmission) {
+    return this.call<void>("apply_change", {
+      commandId,
+      value: { kind: "Scene", value: { worldId, placeId, text } },
+      expectedAccepted: 0,
+      expectedApplied: 0,
+      worldScope: { worldId, operationContext },
     });
   }
   async control(action: "Start" | "Pause" | "Stop") {

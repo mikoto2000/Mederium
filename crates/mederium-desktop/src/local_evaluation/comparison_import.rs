@@ -1,20 +1,21 @@
 //! Read-only input for a normal two-condition Fresh comparison.
 use super::{
     ChangedDefinition, ComparisonSelection, Condition, Generation2Store, Preview, Resident,
-    SelectedEvaluation, TextDefinition, Uuid,
+    SelectedEvaluation, TextDefinition,
 };
 use crate::local_evaluation::{
     definition_limits::DEFINITION_LIMIT,
     storage::{pin_input_directory, pin_input_root, TrialStorage},
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::json;
+#[cfg(test)]
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     fs::File,
     io::{self, Read},
     path::Path,
-    sync::Mutex,
 };
 
 const PLAN_FILE_LIMIT: usize = 64 * 1024;
@@ -22,9 +23,9 @@ const KIND: &str = "selectedFreshComparisonImport";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Header {
-    kind: String,
-    format_version: u64,
+pub(in crate::local_evaluation) struct Header {
+    pub(in crate::local_evaluation) kind: String,
+    pub(in crate::local_evaluation) format_version: u64,
 }
 
 #[derive(Deserialize)]
@@ -57,35 +58,35 @@ struct ResidentReference {
     soul: DefinitionReference,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct DefinitionReference {
-    name: String,
-    path: String,
-    format_version: u64,
-    sha256: String,
+pub(in crate::local_evaluation) struct DefinitionReference {
+    pub(in crate::local_evaluation) name: String,
+    pub(in crate::local_evaluation) path: String,
+    pub(in crate::local_evaluation) format_version: u64,
+    pub(in crate::local_evaluation) sha256: String,
 }
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ExpectedModel {
-    profile_id: String,
-    connection_id: String,
-    model_id: String,
-    destination: String,
-    adapter: String,
-    context_limit: u32,
-    max_output: u32,
-    generation_timeout_seconds: u16,
+pub(in crate::local_evaluation) struct ExpectedModel {
+    pub(in crate::local_evaluation) profile_id: String,
+    pub(in crate::local_evaluation) connection_id: String,
+    pub(in crate::local_evaluation) model_id: String,
+    pub(in crate::local_evaluation) destination: String,
+    pub(in crate::local_evaluation) adapter: String,
+    pub(in crate::local_evaluation) context_limit: u32,
+    pub(in crate::local_evaluation) max_output: u32,
+    pub(in crate::local_evaluation) generation_timeout_seconds: u16,
 }
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ExpectedLimits {
-    total_requests: u32,
-    total_tokens: u64,
-    deadline_seconds: u64,
-    cost_ceiling: u64,
+pub(in crate::local_evaluation) struct ExpectedLimits {
+    pub(in crate::local_evaluation) total_requests: u32,
+    pub(in crate::local_evaluation) total_tokens: u64,
+    pub(in crate::local_evaluation) deadline_seconds: u64,
+    pub(in crate::local_evaluation) cost_ceiling: u64,
 }
 
 #[derive(Clone)]
@@ -97,26 +98,13 @@ struct Expectations {
 }
 
 pub(in crate::local_evaluation) struct Loaded {
-    selection: ComparisonSelection,
-    expected: Expectations,
-}
-
-#[derive(Default)]
-pub(in crate::local_evaluation) struct Session {
-    current: Mutex<Option<Review>>,
-}
-
-#[derive(Clone)]
-struct Review {
-    id: Uuid,
-    definition_id: Value,
+    pub(in crate::local_evaluation) selection: ComparisonSelection,
     expected: Expectations,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ImportedPreview {
-    import_id: Uuid,
     planned_end_at: String,
     planned_end_utc_ms: i64,
     mismatches: Vec<Mismatch>,
@@ -130,47 +118,14 @@ struct Mismatch {
     actual: Option<String>,
 }
 
-impl Session {
-    pub(in crate::local_evaluation) async fn import(
-        &self,
-        evaluation: &SelectedEvaluation,
-        store: &Generation2Store,
-        root: &Path,
-        loaded: Loaded,
-    ) -> Result<ImportedPreview, String> {
-        let preview = preview(evaluation, store, root, loaded.selection).await?;
-        let review = Review {
-            id: Uuid::new_v4(),
-            definition_id: preview.plan["definitionId"].clone(),
-            expected: loaded.expected,
-        };
-        let response = review.response(preview);
-        *self.current.lock().unwrap() = Some(review);
-        Ok(response)
-    }
-
-    pub(in crate::local_evaluation) async fn recheck(
-        &self,
-        evaluation: &SelectedEvaluation,
-        store: &Generation2Store,
-        root: &Path,
-        id: Uuid,
-        selection: ComparisonSelection,
-    ) -> Result<ImportedPreview, String> {
-        let review = self
-            .current
-            .lock()
-            .unwrap()
-            .as_ref()
-            .filter(|review| review.id == id)
-            .cloned()
-            .ok_or_else(|| problem("plan", "Expired"))?;
-        let preview = preview(evaluation, store, root, selection).await?;
-        if preview.plan["definitionId"] != review.definition_id {
-            return Err(problem("plan", "DraftChanged"));
-        }
-        Ok(review.response(preview))
-    }
+pub(in crate::local_evaluation) async fn review(
+    evaluation: &SelectedEvaluation,
+    store: &Generation2Store,
+    root: &Path,
+    loaded: Loaded,
+) -> Result<ImportedPreview, String> {
+    let preview = preview(evaluation, store, root, loaded.selection).await?;
+    Ok(loaded.expected.response(preview))
 }
 
 async fn preview(
@@ -191,10 +146,10 @@ async fn preview(
         })
 }
 
-impl Review {
+impl Expectations {
     fn response(&self, mut preview: Preview) -> ImportedPreview {
-        let model = &self.expected.model;
-        let limits = &self.expected.limits;
+        let model = &self.model;
+        let limits = &self.limits;
         let actual = &preview.plan["model"];
         let total = &preview.plan["total"];
         let mismatches: Vec<_> = [
@@ -258,9 +213,8 @@ impl Review {
             preview.confirmation.clear();
         }
         ImportedPreview {
-            import_id: self.id,
-            planned_end_at: self.expected.planned_end_at.clone(),
-            planned_end_utc_ms: self.expected.planned_end_utc_ms,
+            planned_end_at: self.planned_end_at.clone(),
+            planned_end_utc_ms: self.planned_end_utc_ms,
             mismatches,
             preview,
         }
@@ -283,7 +237,7 @@ fn open_problem(item: &'static str, error: io::Error) -> String {
 }
 
 /// Win32 aliases, alternate data streams and separators cannot form a component.
-fn safe_component(component: &str) -> bool {
+pub(in crate::local_evaluation) fn safe_component(component: &str) -> bool {
     if component.is_empty()
         || component.ends_with(['.', ' '])
         || component
@@ -312,7 +266,11 @@ fn safe_component(component: &str) -> bool {
         })
 }
 
-fn read_bytes(path: &Path, item: &'static str, limit: usize) -> Result<Vec<u8>, String> {
+pub(in crate::local_evaluation) fn read_bytes(
+    path: &Path,
+    item: &'static str,
+    limit: usize,
+) -> Result<Vec<u8>, String> {
     // read_published opens the leaf without traversing reparse points, checks
     // the same handle and denies writers and replacement while it is open.
     let bytes = TrialStorage::read_published(path, u64::MAX, |file| {
@@ -327,7 +285,7 @@ fn read_bytes(path: &Path, item: &'static str, limit: usize) -> Result<Vec<u8>, 
     Ok(bytes)
 }
 
-fn read_definition(
+pub(in crate::local_evaluation) fn read_definition(
     root: &Path,
     reference: DefinitionReference,
     item: &'static str,
@@ -371,7 +329,7 @@ fn read_definition(
     Ok(definition)
 }
 
-fn planned_end(value: &str) -> Result<i64, String> {
+pub(in crate::local_evaluation) fn planned_end(value: &str) -> Result<i64, String> {
     let invalid = || problem("plannedEndAt", "InvalidTimestamp");
     let bytes = value.as_bytes();
     // Timestamp accepts ISO 8601 forms beyond RFC 3339. Keep the extended
@@ -415,7 +373,10 @@ fn planned_end(value: &str) -> Result<i64, String> {
         .map_err(|_| invalid())
 }
 
-pub(in crate::local_evaluation) fn read(path: &Path) -> Result<Loaded, String> {
+pub(in crate::local_evaluation) fn with_plan_text<T>(
+    path: &Path,
+    read: impl FnOnce(&Path, &str) -> Result<T, String>,
+) -> Result<T, String> {
     let root = path
         .parent()
         .ok_or_else(|| problem("plan", "UnsafeReference"))?;
@@ -429,6 +390,18 @@ pub(in crate::local_evaluation) fn read(path: &Path) -> Result<Loaded, String> {
     let _directories = pin_input_root(root).map_err(|error| open_problem("plan", error))?;
     let raw = read_bytes(path, "plan", PLAN_FILE_LIMIT)?;
     let text = std::str::from_utf8(&raw).map_err(|_| problem("plan", "InvalidUtf8"))?;
+    read(root, text)
+}
+
+#[cfg(test)]
+pub(in crate::local_evaluation) fn read(path: &Path) -> Result<Loaded, String> {
+    with_plan_text(path, decode_comparison)
+}
+
+pub(in crate::local_evaluation) fn decode_comparison(
+    root: &Path,
+    text: &str,
+) -> Result<Loaded, String> {
     let format = |_| problem("plan", "InvalidFormat");
     let header: Header = serde_json::from_str(text).map_err(format)?;
     if header.kind != KIND || header.format_version != 1 {
