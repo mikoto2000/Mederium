@@ -65,6 +65,7 @@ fn main() {
         } else {
             &[
                 "snapshot",
+                "set_observation_window_mode",
                 "observation_history",
                 "search_observation_history",
                 "observation_context",

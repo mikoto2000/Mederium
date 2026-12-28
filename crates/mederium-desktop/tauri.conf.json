@@ -36,6 +36,7 @@
             "core:event:allow-listen",
             "core:event:allow-unlisten",
             "allow-snapshot",
+            "allow-set-observation-window-mode",
             "allow-observation-history",
             "allow-search-observation-history",
             "allow-observation-context",

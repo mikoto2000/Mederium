@@ -2,6 +2,23 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { TauriResourceAdapter } from "../../.test-build/platform/resourceTauri.js";
 
+test("observation display switching only requests the fixed native window modes", async () => {
+  const calls = [];
+  const adapter = new TauriResourceAdapter(async (command, args) => {
+    calls.push([command, args]);
+    if (args.mode === "Compact") throw new Error("resize failed");
+  });
+  await assert.rejects(
+    adapter.setObservationWindowMode("Compact"),
+    /resize failed/,
+  );
+  await adapter.setObservationWindowMode("Normal");
+  assert.deepEqual(calls, [
+    ["set_observation_window_mode", { mode: "Compact" }],
+    ["set_observation_window_mode", { mode: "Normal" }],
+  ]);
+});
+
 const world = {
   id: "world",
   revision: 1,

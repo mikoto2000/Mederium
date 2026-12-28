@@ -17,6 +17,46 @@ test("検索で見つけた古い公開情景を保存し、しおりから元�
   );
 });
 
+test("しおりで開いた履歴窓はコンパクト表示から通常表示に戻っても保持される", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=observation-bookmarks&compact",
+  );
+  await page.getByRole("button", { name: "履歴を検索", exact: true }).click();
+  const search = page.getByRole("dialog");
+  await search.getByLabel("キーワード").fill("窓辺の情景");
+  await search.getByRole("button", { name: "検索", exact: true }).click();
+  await search.getByRole("button", { name: "元の記録を開く" }).click();
+  const history = page.getByRole("log", { name: "履歴の前後の記録" });
+  const scene = history.locator('[data-sequence="9007199254740999"]');
+  await scene.getByRole("button", { name: "ターンの公開記録" }).click();
+  const detail = page.getByRole("dialog", { name: "ターンの公開記録" });
+  await detail.getByRole("button", { name: "しおりに追加" }).click();
+  await expect(detail.getByText("しおりに追加しました。")).toBeVisible();
+  await detail.getByRole("button", { name: "閉じる" }).click();
+  await page.getByRole("button", { name: "最新に戻る", exact: true }).click();
+  await listButton(page).click();
+  await page.getByRole("button", { name: "元のターンへ" }).click();
+  await expect(scene).toBeFocused();
+
+  await page
+    .getByRole("button", { name: "コンパクト表示", exact: true })
+    .click();
+  await expect(listButton(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "通常表示に戻る" }).click();
+  await expect(scene).toContainText("窓辺の情景");
+  await expect(listButton(page)).toBeVisible();
+  const requests = await page.evaluate(() =>
+    window.compactFixture.calls.filter(
+      ({ command }) => command === "observation_context",
+    ),
+  );
+  expect(requests).toHaveLength(2);
+  expect(requests[1].args).toEqual(requests[0].args);
+});
+
 test("観察から公開記録を登録し、選んだ本文だけをコピーして解除できる", async ({
   page,
 }) => {
