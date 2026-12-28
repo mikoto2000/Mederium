@@ -95,3 +95,55 @@ test("a stale stop notification restores the normal window at the garden", async
   ).toHaveAttribute("aria-current", "page");
   await expect(page.locator("#observation-stop-reason")).toHaveCount(0);
 });
+
+test("a scene retry survives compact mode and its publication stays in the normal history", async ({
+  page,
+}) => {
+  await open(page);
+  const envelope = page.getByRole("button", { name: "話題の種や情景を届ける" });
+  const dialog = page.getByRole("dialog", { name: "情景を届ける" });
+  const description = "霧が庭の下から流れこんだ。";
+  async function sendScene() {
+    await envelope.press("Enter");
+    await page.getByLabel("届けるもの").selectOption("Scene");
+    await dialog
+      .getByRole("textbox", { name: "情景", exact: true })
+      .fill(description);
+    await dialog.getByRole("button", { name: "届ける", exact: true }).click();
+  }
+
+  await page.evaluate(() => window.observationFixture.loseSceneReceipt());
+  await sendScene();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await dialog.getByRole("button", { name: "閉じる" }).click();
+  await enter(page).click();
+  await restore(page).click();
+  await sendScene();
+  await expect(dialog).toBeHidden();
+  await expect(log(page)).not.toContainText(description);
+  const writes = await page.evaluate(() => window.observationFixture.writes());
+  expect(writes.map(({ command }) => command)).toEqual([
+    "apply_change",
+    "set_observation_window_mode",
+    "set_observation_window_mode",
+    "apply_change",
+  ]);
+  expect(writes[3]).toEqual(writes[0]);
+
+  await enter(page).click();
+  await expect(restore(page)).toBeEnabled();
+  await page.evaluate(() => {
+    window.observationFixture.append(1);
+    window.observationFixture.publishScenes();
+    window.observationFixture.refresh();
+  });
+  const compact = page.getByRole("region", { name: "観察の内容" });
+  await expect(compact).toContainText("記録 2043");
+  await expect(compact).not.toContainText(description);
+  await restore(page).click();
+  const published = log(page)
+    .locator("article")
+    .filter({ hasText: description });
+  await expect(published).toHaveCount(1);
+  await expect(published).toContainText("· 情景");
+});
