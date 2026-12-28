@@ -29,6 +29,8 @@ Red の出力は `.workflow-state/issue-290-review-red.stdout.log` と `issue-29
 
 独立再レビューは `72a85c5395aee2caa5d26e416dd6f09a2858eff1` を確認し、技術判定 GO、必須修正0件。再レビューのコードは試験 SHA `9b4f6dd46fbb7ee507d19086383a248619b429b1` と一致する。利用者は 2026-12-28 13:39 JST に、この関連ローカル検証を CI の代替として受け入れ、通常マージを承認した。承認時の GitHub `main` に必須チェック・必須承認は設定されておらず、Documentation と Product Foundation の Actions は手動無効化されていた。
 
+承認時の実装を [PR #298](https://github.com/mikoto2000/Mederium/pull/298) で追跡する。
+
 実デスクトップの WebView2、Explorer、実トレイ・タスクバー操作、OS 通知バナーのクリック、混在 DPI は未確認。しおり操作は合成画面と隔離データを使った。実利用 GUI・DB・LLM は使用していない。
 
 ## #280 統合後の受け入れ結果

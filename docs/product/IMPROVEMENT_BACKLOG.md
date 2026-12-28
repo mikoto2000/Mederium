@@ -5645,7 +5645,7 @@ Windows 通常版の実装ブランチで、トレイ格納・復帰、状態と
 - 関連する改善項目: [IMP-096](#imp-096)
 - 関連ADR: なし
 - 関連Issue: [#290](https://github.com/mikoto2000/Mederium/issues/290)、[格納・復帰 #220](https://github.com/mikoto2000/Mederium/issues/220)、[コンパクト表示 #280](https://github.com/mikoto2000/Mederium/issues/280)
-- 関連PR: なし
+- 関連PR: [#298](https://github.com/mikoto2000/Mederium/pull/298)
 
 ### 背景・問題
 
