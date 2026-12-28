@@ -153,6 +153,17 @@ export function ResourcePreparation({
   );
   const worldActions: PreparationAction[] = !editing.world
     ? [
+        ...(snapshot.worldSetAvailable
+          ? ([
+              {
+                page: "garden",
+                target: "world-set-samples",
+                label: "サンプルワールドを選ぶ",
+                unavailable:
+                  snapshot.lifecycle !== "Stopped" || snapshot.runIntent,
+              },
+            ] satisfies PreparationAction[])
+          : []),
         { page: "garden", target: "samples", label: "サンプルを確認" },
         { page: "garden", target: "world", label: "自分で世界を登録" },
       ]

@@ -139,6 +139,153 @@ fn budget() -> crate::resource_player::PlayerWorldConfiguration {
 }
 
 #[tokio::test]
+async fn bundled_samples_use_the_stopped_definition_import_and_keep_the_current_world() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = Arc::new(Generation2Store::open(directory.path()).await.unwrap());
+    let native_driver = driver(store.clone(), FakeClock::default()).await;
+    let native = WorldSetFiles::new(native_driver.clone());
+    let context = || native_driver.operation_context();
+    assert!(matches!(
+        native.preview_sample(None, context(), "../WORLD.txt").await,
+        Err(FileError::Domain(Error::InvalidInput))
+    ));
+
+    let rain = native
+        .preview_sample(None, context(), "rain-window")
+        .await
+        .unwrap();
+    assert_eq!(count_receipts(&store).await, 0);
+    let rain = native.accept(rain.id, false, None).await.unwrap();
+    assert!(store.catalog().await.unwrap().world.is_none());
+    let scope = Scope {
+        world_id: rain.world_id.clone(),
+        world_revision: 1,
+        place_id: rain.place_id.clone(),
+        place_revision: 1,
+    };
+    native_driver
+        .select_observation_scope(&destination(&scope), &context())
+        .await
+        .unwrap();
+    let before = existing_state(&store, &scope, &scope).await;
+
+    let cancelled = native
+        .preview_sample(Some(scope.clone()), context(), "lantern-slope")
+        .await
+        .unwrap();
+    native.cancel(cancelled.id).await;
+    assert!(matches!(
+        native.accept(cancelled.id, false, None).await,
+        Err(FileError::Expired)
+    ));
+    let lantern = native
+        .preview_sample(Some(scope.clone()), context(), "lantern-slope")
+        .await
+        .unwrap();
+    let added = native.accept(lantern.id, false, None).await.unwrap();
+    assert_ne!(added.world_id, rain.world_id);
+    assert_eq!(native.accept(lantern.id, false, None).await.unwrap(), added);
+
+    let repeat = native
+        .preview_sample(Some(scope.clone()), context(), "rain-window")
+        .await
+        .unwrap();
+    let dto = serde_json::to_value(&repeat).unwrap();
+    assert_eq!(dto["existing"]["worldId"], rain.world_id);
+    assert_eq!(dto["sameName"], true);
+    assert!(matches!(
+        native.accept(repeat.id, false, None).await,
+        Err(FileError::Domain(Error::Conflict))
+    ));
+    let repeat = native
+        .preview_sample(Some(scope.clone()), context(), "rain-window")
+        .await
+        .unwrap();
+    let copy = native
+        .accept(repeat.id, true, Some("雨の日の別室"))
+        .await
+        .unwrap();
+    assert_ne!(copy.world_id, rain.world_id);
+    assert_eq!(count_receipts(&store).await, 3);
+    assert_eq!(before, existing_state(&store, &scope, &scope).await);
+
+    let wire = Arc::new(CountedWire::default());
+    stopped_tick(&native_driver, &wire).await;
+    drop(native);
+    drop(native_driver);
+    drop(store);
+
+    let store = Arc::new(Generation2Store::open(directory.path()).await.unwrap());
+    let pool = &store.resources().pool;
+    for (receipt, first, second) in [
+        (
+            &rain,
+            ("窓辺の談話室", ["スズ", "ナギ"]),
+            ("共同台所", "ツムギ"),
+        ),
+        (
+            &added,
+            ("灯籠小屋", ["コハク", "アリ"]),
+            ("霧の石段", "トワ"),
+        ),
+        (
+            &copy,
+            ("窓辺の談話室", ["スズ", "ナギ"]),
+            ("共同台所", "ツムギ"),
+        ),
+    ] {
+        let placements: Vec<(String, String, bool)> = sqlx::query_as(
+            "SELECT p.data->>'name',a.data->>'name',p.id=s.place_id
+             FROM agents a JOIN resident_placements r ON r.agent_id=a.id
+             JOIN places p ON p.id=r.place_id AND p.world_id=a.world_id
+             JOIN world_selected_places s ON s.world_id=p.world_id
+             WHERE a.world_id=?",
+        )
+        .bind(&receipt.world_id)
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        assert_eq!(placements.len(), 3);
+        for (place, resident, initial) in [
+            (first.0, first.1[0], true),
+            (first.0, first.1[1], true),
+            (second.0, second.1, false),
+        ] {
+            assert!(placements.contains(&(place.into(), resident.into(), initial)));
+        }
+    }
+    let budget_count: i64 = sqlx::query_scalar("SELECT count(*) FROM world_token_settings")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(budget_count, 0);
+    assert_empty_destination(&store).await;
+    let reopened_driver = driver(store, FakeClock::default()).await;
+    stopped_tick(&reopened_driver, &wire).await;
+}
+
+#[test]
+fn bundled_sample_definitions_match_the_catalog_order_and_have_no_evaluations_or_icons() {
+    for sample_id in ["rain-window", "lantern-slope"] {
+        let package = samples::package(sample_id).unwrap().package;
+        let metadata = &package.metadata;
+        assert_eq!(metadata.places.len(), 2);
+        assert_eq!(metadata.residents.len(), 3);
+        assert_eq!(metadata.initial_place_key, metadata.places[0].place_key);
+        for (place, body) in metadata.places.iter().zip(&package.places) {
+            assert!(body.starts_with(&place.name));
+        }
+        for (resident, body) in metadata.residents.iter().zip(&package.residents) {
+            assert!(body.soul.starts_with(&resident.name));
+            assert!(body.icon.is_none());
+            assert!(!resident.has_icon);
+            assert_eq!(resident.initial_profile.stamina, Stamina::Unassessed);
+            assert_eq!(resident.initial_profile.memory, MemoryCapacity::Provisional);
+        }
+    }
+}
+
+#[tokio::test]
 async fn native_preview_guards_expiry_scope_replacement_and_response_loss() {
     let directory = tempfile::tempdir().unwrap();
     let store = Arc::new(Generation2Store::open(directory.path()).await.unwrap());
@@ -1050,6 +1197,51 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
             .consumed,
         137
     );
+
+    let local_facts = || {
+        sqlx::query_scalar::<_, String>(
+            "SELECT json_object(
+               'history',(SELECT json_group_array(payload)
+                          FROM (SELECT payload FROM simulation_events ORDER BY id)),
+               'memory',(SELECT json_group_array(text)
+                         FROM (SELECT text FROM memory_sources ORDER BY id)),
+               'usage',(SELECT json_group_array(json_array(execution_id,status,total,evidence))
+                        FROM (SELECT execution_id,status,total,evidence
+                              FROM resource_usage_facts ORDER BY execution_id)),
+               'profiles',(SELECT json_group_array(data)
+                           FROM (SELECT data FROM model_profiles ORDER BY id)))",
+        )
+        .fetch_one(&store.resources().pool)
+    };
+    let source_before = existing_state(&store, &scope, &scope).await;
+    let facts_before = local_facts().await.unwrap();
+    let bundled = native_source
+        .preview_sample(
+            Some(scope.clone()),
+            source_driver.operation_context(),
+            "rain-window",
+        )
+        .await
+        .unwrap();
+    let bundled = native_source.accept(bundled.id, false, None).await.unwrap();
+    stopped_tick(&source_driver, &fake).await;
+    assert_eq!(source_before, existing_state(&store, &scope, &scope).await);
+    assert_eq!(facts_before, local_facts().await.unwrap());
+    let bundled_model_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM agents WHERE world_id=? AND model_profile_id IS NOT NULL",
+    )
+    .bind(&bundled.world_id)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(bundled_model_count, 0);
+    assert!(store
+        .resources()
+        .world(&bundled.world_id)
+        .await
+        .unwrap()
+        .is_none());
+    assert_eq!(source_settlements.0.load(Ordering::Relaxed), 1);
 
     let target = Arc::new(
         Generation2Store::open(target_root.path())

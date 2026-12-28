@@ -1,0 +1,72 @@
+[
+  {
+    "sampleId": "rain-window",
+    "name": "雨窓の休憩室",
+    "summary": "雨宿りに集まった三人が、温かい飲み物を片手に気ままに過ごす日常の箱庭。",
+    "packageId": "855e7c3f-ec17-452d-8839-fab6f1af855c",
+    "initialPlaceKey": "7933b516-0027-4776-b093-c4120bd1feed",
+    "places": [
+      {
+        "placeKey": "7933b516-0027-4776-b093-c4120bd1feed",
+        "name": "窓辺の談話室",
+        "description": "雨音を聞きながら、地図を広げたり椅子を並べたりできる部屋。",
+        "residents": [
+          {
+            "residentKey": "2287cfb7-fbfe-4dc1-815e-2d20309dbc30",
+            "name": "スズ"
+          },
+          {
+            "residentKey": "53e730ab-a0e4-4075-ad7b-3b579cf9dbb1",
+            "name": "ナギ"
+          }
+        ]
+      },
+      {
+        "placeKey": "763bba7d-088b-4b33-9fab-9d9fc2b4fb17",
+        "name": "共同台所",
+        "description": "湯気の立つやかんと、持ち寄った茶葉の棚がある小さな台所。",
+        "residents": [
+          {
+            "residentKey": "4fb9caf6-5136-44b6-bc1e-3ceb3d25e613",
+            "name": "ツムギ"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "sampleId": "lantern-slope",
+    "name": "灯籠坂の見回り",
+    "summary": "夜霧が降りた坂で、三人が明かりをつなぎながら小さな物音の正体を探る肝試し風の箱庭。",
+    "packageId": "01d5ab52-09bc-43cc-af5e-c8d0d43ced7c",
+    "initialPlaceKey": "38855565-64c6-4d33-831f-222620ed4ed7",
+    "places": [
+      {
+        "placeKey": "38855565-64c6-4d33-831f-222620ed4ed7",
+        "name": "灯籠小屋",
+        "description": "替えの灯芯を用意し、坂の明かりを数える詰め所。",
+        "residents": [
+          {
+            "residentKey": "cf1cc86d-215f-48de-a4e3-46cc6c8bbce2",
+            "name": "コハク"
+          },
+          {
+            "residentKey": "c9d22980-8d63-4528-b81b-527e4437286f",
+            "name": "アリ"
+          }
+        ]
+      },
+      {
+        "placeKey": "5b9a6969-8b62-4d70-9f58-bb9f7cdf4101",
+        "name": "霧の石段",
+        "description": "霧に足元が隠れ、すぐ近くの音も遠くから聞こえる石段。",
+        "residents": [
+          {
+            "residentKey": "853bae3f-b718-4137-8e51-f0934f0bd8a1",
+            "name": "トワ"
+          }
+        ]
+      }
+    ]
+  }
+]
