@@ -152,7 +152,13 @@ export type ResourceChange =
   | { kind: "Connection"; value: Connection }
   | { kind: "Profile"; value: Profile }
   | { kind: "Member"; value: Membership }
-  | { kind: "Theme"; value: { text: string } };
+  | { kind: "Theme"; value: { text: string } }
+  | { kind: "Scene"; value: SceneDescription };
+type SceneDescription = { worldId: string; placeId: string; text: string };
+export type SceneDraft = SceneDescription & {
+  operationContext: Snapshot["operationContext"];
+};
+export type SceneSubmission = SceneDraft & { commandId: string };
 export type TargetVersion = {
   target: string;
   acceptedRevision: number;
@@ -830,7 +836,10 @@ export type WorldSetPreview = {
 export interface WorldSets {
   previewExport(scope: WorldSetScope): Promise<WorldSetPreview>;
   save(previewId: string): Promise<boolean>;
-  previewImport(scope: WorldSetScope | null): Promise<WorldSetPreview | null>;
+  previewImport(
+    scope: WorldSetScope | null,
+    sampleId?: string,
+  ): Promise<WorldSetPreview | null>;
   cancel(previewId: string): Promise<void>;
   accept(
     previewId: string,
@@ -946,6 +955,7 @@ export interface ResourceApplicationService {
   ): Promise<ResidentRegistrationReceipt>;
   setMember(agentId: string, present: boolean): Promise<void>;
   introduceTheme(text: string): Promise<void>;
+  introduceScene(scene: SceneSubmission): Promise<void>;
   control(action: "Start" | "Pause" | "Stop"): Promise<void>;
   care(
     worldId: string,

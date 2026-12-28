@@ -4,6 +4,7 @@ import type {
   Gauge,
   Profile,
   ResourceApplicationService,
+  SceneDraft,
   Snapshot,
 } from "./resourceApplication.js";
 import { useObservationReading } from "./useObservationReading.js";
@@ -58,6 +59,7 @@ const preparationLabels: Record<string, string> = {
 const kinds: Record<string, string> = {
   UtterancePublished: "会話",
   ThemeIntroduced: "話題の種",
+  SceneIntroduced: "情景",
   AgentJoined: "参加",
   AgentLeft: "退出",
   ActivityChanged: "行動",
@@ -146,6 +148,7 @@ export function ResourceObserver({
   stopping,
   onStop,
   onTheme,
+  onScene,
   onCare,
   onManage,
   onPreparation,
@@ -168,6 +171,7 @@ export function ResourceObserver({
   stopping: boolean;
   onStop: () => Promise<boolean>;
   onTheme: (text: string) => Promise<boolean>;
+  onScene: (scene: SceneDraft) => Promise<boolean>;
   onCare: () => Promise<unknown>;
   onManage: () => void;
   onPreparation?: () => void;
@@ -183,9 +187,33 @@ export function ResourceObserver({
   const opener = useRef<HTMLButtonElement>(null);
   const feedback = useContext(CommandFeedbackContext);
   const [openedAt, setOpenedAt] = useState(0);
-  const [themeLength, setThemeLength] = useState(0);
+  const [mailKind, setMailKind] = useState<"Theme" | "Scene">("Theme");
+  const [mailText, setMailText] = useState("");
+  const [sceneTarget, setSceneTarget] = useState<
+    | (Omit<SceneDraft, "text"> & {
+        worldName: string;
+        placeName: string;
+      })
+    | null
+  >(null);
   const [sending, setSending] = useState(false);
   const submission = useRef(false);
+  const { world, place } = snapshot.catalog;
+  const sceneSelected = mailKind === "Scene";
+  const targetChanged =
+    sceneTarget !== null &&
+    (world?.id !== sceneTarget.worldId ||
+      place?.id !== sceneTarget.placeId ||
+      snapshot.operationContext?.sessionId !==
+        sceneTarget.operationContext.sessionId ||
+      snapshot.operationContext?.epoch !== sceneTarget.operationContext.epoch);
+  const sceneText = mailText.trim();
+  const mailLength = sceneSelected
+    ? Array.from(sceneText).length
+    : mailText.length;
+  const sceneInvalid =
+    sceneSelected &&
+    (!sceneTarget || targetChanged || !sceneText || mailLength > 4000);
   const present = new Set(
     snapshot.memberships.filter((m) => m.present).map((m) => m.agentId),
   );
@@ -627,11 +655,24 @@ export function ResourceObserver({
           <button
             ref={opener}
             className="envelope-button"
-            aria-label="話題の種を届ける"
-            title="話題の種を届ける"
+            aria-label="話題の種や情景を届ける"
+            title="話題の種や情景を届ける"
             disabled={busy || sending}
             onClick={() => {
               setOpenedAt(feedback.version);
+              const operationContext = snapshot.operationContext;
+              setSceneTarget(
+                world && place && operationContext
+                  ? {
+                      worldId: world.id,
+                      placeId: place.id,
+                      worldName: world.name,
+                      placeName: place.name,
+                      operationContext: { ...operationContext },
+                    }
+                  : null,
+              );
+              if (!world || !place || !operationContext) setMailKind("Theme");
               dialog.current?.showModal();
             }}
           >
@@ -645,34 +686,62 @@ export function ResourceObserver({
       <dialog
         ref={dialog}
         className="theme-dialog"
-        aria-label="話題の種を届ける"
+        aria-labelledby="observer-mail-title"
         onCancel={(event) => {
           if (sending) event.preventDefault();
         }}
         onClose={() => opener.current?.focus()}
       >
-        <h2>話題の種を届ける</h2>
+        <h2 id="observer-mail-title">
+          {sceneSelected ? "情景を届ける" : "話題の種を届ける"}
+        </h2>
         {feedback.error && feedback.version > openedAt && (
           <p role="alert" className="error">
             {feedback.error}
           </p>
         )}
-        <p>
-          受け付けた話題はすぐに記録に表示され、住人には次の会話から届きます。
-        </p>
+        {sceneSelected ? (
+          <>
+            <p>
+              届け先 {sceneTarget?.worldName} ／ {sceneTarget?.placeName}
+            </p>
+            <p>次のターンで住人に届き、正常に終わると記録に表示されます。</p>
+            {targetChanged && (
+              <p role="alert" className="error">
+                観察先または実行状態が変わりました。封筒を開き直して届け先を確認してください。
+              </p>
+            )}
+          </>
+        ) : (
+          <p>
+            受け付けた話題はすぐに記録に表示され、住人には次の会話から届きます。
+          </p>
+        )}
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            if (submission.current) return;
+            if (busy || submission.current || sceneInvalid) return;
+            const text = String(
+              new FormData(event.currentTarget).get("theme") ?? "",
+            );
             submission.current = true;
-            const form = event.currentTarget;
-            const text = String(new FormData(form).get("theme") ?? "");
             setSending(true);
-            void onTheme(text)
+            let work: Promise<boolean>;
+            if (sceneSelected && sceneTarget) {
+              const { worldId, placeId, operationContext } = sceneTarget;
+              work = onScene({
+                worldId,
+                placeId,
+                operationContext,
+                text: text.trim(),
+              });
+            } else {
+              work = onTheme(text);
+            }
+            void work
               .then((ok) => {
                 if (ok) {
-                  form.reset();
-                  setThemeLength(0);
+                  setMailText("");
                   dialog.current?.close();
                 }
               })
@@ -683,20 +752,36 @@ export function ResourceObserver({
           }}
         >
           <label>
-            話題
+            届けるもの
+            <select
+              value={mailKind}
+              disabled={busy || sending}
+              onChange={(event) =>
+                setMailKind(
+                  event.currentTarget.value === "Scene" ? "Scene" : "Theme",
+                )
+              }
+            >
+              <option value="Theme">話題の種</option>
+              <option value="Scene" disabled={!sceneTarget}>
+                情景
+              </option>
+            </select>
+          </label>
+          <label>
+            {sceneSelected ? "情景" : "話題"}
             <textarea
               name="theme"
               required
-              maxLength={4000}
+              maxLength={sceneSelected ? undefined : 4000}
               aria-describedby="theme-length"
-              onChange={(event) =>
-                setThemeLength(event.currentTarget.value.length)
-              }
+              value={mailText}
+              onChange={(event) => setMailText(event.currentTarget.value)}
               disabled={busy || sending}
             />
           </label>
-          <small id="theme-length">{themeLength} / 4000 文字</small>
-          <button type="submit" disabled={busy || sending}>
+          <small id="theme-length">{mailLength} / 4000 文字</small>
+          <button type="submit" disabled={busy || sending || sceneInvalid}>
             届ける
           </button>
           <button

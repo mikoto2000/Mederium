@@ -109,8 +109,8 @@ pub(crate) fn project(visibility: &str, kind: &str, payload: &str) -> Result<Str
     match (visibility, kind) {
         (
             "Place",
-            "ThemeIntroduced" | "AgentJoined" | "AgentLeft" | "UtterancePublished"
-            | "SilenceRecorded" | "ActivityChanged",
+            "ThemeIntroduced" | "SceneIntroduced" | "AgentJoined" | "AgentLeft"
+            | "UtterancePublished" | "SilenceRecorded" | "ActivityChanged",
         ) => {
             let text = value["text"].as_str().ok_or(Error::Storage)?;
             Ok(match value["speaker"].as_str() {
@@ -196,7 +196,7 @@ pub(crate) async fn measure_turn_in(
         "SELECT e.visibility,e.kind,e.payload FROM agent_experiences x
          JOIN simulation_events e ON e.id=x.event_id
          WHERE x.agent_id=? AND e.turn_id=? AND
-         ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged'))
+         ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','SceneIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged'))
           OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied')))
          ORDER BY e.sequence",
     )
@@ -468,7 +468,7 @@ pub(super) async fn capture_job_in(
         sources.push(("PreviousSummary".into(), None, 0, head.summary));
     }
     check_experience_size(tx, agent, head.compacted_through, through).await?;
-    let rows=sqlx::query("SELECT e.id,e.position,e.visibility,e.kind,e.payload,e.subject_agent_id,e.projected FROM resident_memory_events e WHERE e.agent_id=? AND e.position>? AND e.position<=? AND e.outcome IS NOT NULL AND (e.projected IS NOT NULL OR (e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied'))) ORDER BY e.position,e.sequence")
+    let rows=sqlx::query("SELECT e.id,e.position,e.visibility,e.kind,e.payload,e.subject_agent_id,e.projected FROM resident_memory_events e WHERE e.agent_id=? AND e.position>? AND e.position<=? AND e.outcome IS NOT NULL AND (e.projected IS NOT NULL OR (e.visibility='Place' AND e.kind IN ('ThemeIntroduced','SceneIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied'))) ORDER BY e.position,e.sequence")
             .bind(agent).bind(head.compacted_through).bind(through).bind(agent).fetch_all(&mut **tx).await.map_err(storage)?;
     let mut experiences = std::collections::BTreeMap::<i64, super::h1::Candidate>::new();
     for r in rows {
@@ -548,7 +548,7 @@ pub(super) async fn check_experience_size(
     after: i64,
     through: i64,
 ) -> Result<(), Error> {
-    let (count,bytes):(i64,i64)=sqlx::query_as("SELECT count(*),COALESCE(sum(length(CAST(COALESCE(e.projected,e.payload) AS BLOB))),0) FROM resident_memory_events e WHERE e.agent_id=? AND e.position>? AND e.position<=? AND (e.projected IS NOT NULL OR (e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied')))").bind(agent).bind(after).bind(through).bind(agent).fetch_one(&mut **tx).await.map_err(storage)?;
+    let (count,bytes):(i64,i64)=sqlx::query_as("SELECT count(*),COALESCE(sum(length(CAST(COALESCE(e.projected,e.payload) AS BLOB))),0) FROM resident_memory_events e WHERE e.agent_id=? AND e.position>? AND e.position<=? AND (e.projected IS NOT NULL OR (e.visibility='Place' AND e.kind IN ('ThemeIntroduced','SceneIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied')))").bind(agent).bind(after).bind(through).bind(agent).fetch_one(&mut **tx).await.map_err(storage)?;
     check_resource_size(count, bytes)
 }
 
@@ -579,6 +579,13 @@ mod capacity_meter_tests {
                 r#"{"text":"あ🙂\n"}"#,
             ),
             (
+                "scene",
+                None,
+                "Place",
+                "SceneIntroduced",
+                r#"{"text":"庭に霧が出た。"}"#,
+            ),
+            (
                 "own",
                 Some(agent.as_str()),
                 "Self",
@@ -602,7 +609,7 @@ mod capacity_meter_tests {
                 .await
                 .unwrap();
         }
-        let expected = MemoryUnits::from_text("あ🙂\n私は話す機会を得た。");
+        let expected = MemoryUnits::from_text("あ🙂\n庭に霧が出た。私は話す機会を得た。");
         assert_eq!(
             measure_turn_in(&mut tx, &agent, "measured-turn")
                 .await

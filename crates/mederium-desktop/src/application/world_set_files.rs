@@ -22,6 +22,14 @@ struct Target {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ImportTarget {
+    scope: Option<Scope>,
+    operation_context: OperationContext,
+    sample_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct PreviewId {
     preview_id: Uuid,
 }
@@ -95,9 +103,17 @@ pub(super) async fn preview_world_set_import<R: tauri::Runtime>(
     window: tauri::WebviewWindow<R>,
     request: tauri::ipc::Request<'_>,
 ) -> Result<Option<Preview>, String> {
-    let target: Target = arguments(&request)?;
+    let target: ImportTarget = arguments(&request)?;
     available(&state)?;
     let _guard = ExportGuard::acquire().map_err(safe)?;
+    if let Some(sample_id) = target.sample_id {
+        return state
+            .world_sets
+            .preview_sample(target.scope, target.operation_context, &sample_id)
+            .await
+            .map(Some)
+            .map_err(public_error);
+    }
     state
         .world_sets
         .preview_import(target.scope, target.operation_context, async {

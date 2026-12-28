@@ -1057,6 +1057,20 @@ footer {
   margin: 0;
   min-width: 0;
 }
+.avatar-paste {
+  width: fit-content;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line, #d4d7c5);
+  border-radius: 6px;
+  cursor: text;
+}
+.avatar-paste:focus {
+  outline: 3px solid #8f6740;
+  outline-offset: 3px;
+}
+.avatar-paste[aria-disabled="true"] {
+  opacity: 0.55;
+}
 .sample-review fieldset {
   min-width: 0;
   margin: 0.7rem 0;

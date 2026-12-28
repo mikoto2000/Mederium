@@ -415,6 +415,41 @@ test("switching scope sends the confirmed place and prevents an older response f
   });
 });
 
+test("scene retry keeps the submitted identity and the scope confirmed in the envelope", async () => {
+  const calls = [];
+  const adapter = new TauriResourceAdapter(async (command, args) => {
+    calls.push([command, args]);
+    if (calls.length === 1) throw "Storage";
+  });
+  const operationContext = { sessionId: "native-a", epoch: "8" };
+  const scene = {
+    commandId: "scene-a",
+    worldId: "world-a",
+    placeId: "place-a",
+    operationContext,
+    text: "庭に霧が流れこんだ。",
+  };
+  await assert.rejects(
+    () => adapter.introduceScene(scene),
+    (error) => error === "Storage",
+  );
+  await adapter.introduceScene(scene);
+  const expected = [
+    "apply_change",
+    {
+      commandId: "scene-a",
+      value: {
+        kind: "Scene",
+        value: { worldId: "world-a", placeId: "place-a", text: scene.text },
+      },
+      expectedAccepted: 0,
+      expectedApplied: 0,
+      worldScope: { worldId: "world-a", operationContext },
+    },
+  ];
+  assert.deepEqual(calls, [expected, expected]);
+});
+
 test("evaluation history stays read-only until a specific confirmation is submitted", async () => {
   const calls = [];
   const adapter = new TauriResourceAdapter(async (...args) => calls.push(args));
@@ -464,12 +499,17 @@ test("world-set IPC carries only the selected scope and a Native confirmation to
   });
   await adapter.snapshot();
   await adapter.worldSets.previewImport(scope);
+  await adapter.worldSets.previewImport(null, "rain-window");
   await adapter.worldSets.cancel("preview-a");
   await adapter.worldSets.previewExport(scope);
   await adapter.worldSets.save("preview-b");
   await adapter.worldSets.accept("preview-c", false, "合成世界");
   assert.deepEqual(calls.slice(1), [
     { command: "preview_world_set_import", args: { scope, operationContext } },
+    {
+      command: "preview_world_set_import",
+      args: { scope: null, operationContext, sampleId: "rain-window" },
+    },
     { command: "cancel_world_set_preview", args: { previewId: "preview-a" } },
     { command: "preview_world_set_export", args: { scope, operationContext } },
     { command: "export_world_set", args: { previewId: "preview-b" } },
