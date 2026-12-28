@@ -12,7 +12,11 @@ import type {
   ResidentFileRegistration,
   ResidentImportPreview,
   Snapshot,
+  ObservationHistoryDestination,
   ObservationPage,
+  ObservationScope,
+  ObservationSearchCriteria,
+  ObservationSearchPage,
   ObservationDestination,
   LocalTransferKind,
   LocalTransferSource,
@@ -191,6 +195,20 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       placeId,
       beforeSequence,
     });
+  }
+  searchObservationHistory(
+    scope: ObservationScope,
+    criteria: ObservationSearchCriteria | null,
+    beforeSequence?: string,
+  ) {
+    return this.call<ObservationSearchPage>("search_observation_history", {
+      ...scope,
+      criteria,
+      beforeSequence,
+    });
+  }
+  observationContext(destination: ObservationHistoryDestination) {
+    return this.call<ObservationPage>("observation_context", destination);
   }
   private context() {
     if (
