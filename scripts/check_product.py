@@ -20,7 +20,7 @@ assert "*" not in security["csp"] and "unsafe-eval" not in security["csp"]
 assert "http:" not in security["csp"].replace("http://ipc.localhost", "")
 permissions = set(security["capabilities"][0]["permissions"])
 expected = {
-    "snapshot", "observation-history", "search-observation-history", "observation-context",
+    "snapshot", "restore-tray-confirmation", "observation-history", "search-observation-history", "observation-context",
     "observation-companion", "sample-definitions", "load-samples", "apply-change",
     "observation-bookmarks", "observation-turn-records", "set-observation-bookmark",
     "set-observation-window-mode",

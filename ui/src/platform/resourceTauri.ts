@@ -195,6 +195,9 @@ export class TauriResourceAdapter implements ResourceApplicationService {
     }
     return value;
   }
+  restoreTrayConfirmation() {
+    return this.call<void>("restore_tray_confirmation");
+  }
   observationHistory(worldId: string, placeId: string, beforeSequence: string) {
     return this.call<ObservationPage>("observation_history", {
       worldId,

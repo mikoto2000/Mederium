@@ -19,6 +19,13 @@ test("observation display switching only requests the fixed native window modes"
   ]);
 });
 
+test("restoring the tray confirmation sends only the fixed app setting command", async () => {
+  const calls = [];
+  const adapter = new TauriResourceAdapter(async (...args) => calls.push(args));
+  await adapter.restoreTrayConfirmation();
+  assert.deepEqual(calls, [["restore_tray_confirmation"]]);
+});
+
 const world = {
   id: "world",
   revision: 1,

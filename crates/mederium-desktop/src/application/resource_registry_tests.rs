@@ -37,20 +37,27 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
             .await
             .unwrap()
     });
-    let app = with_commands(tauri::test::mock_builder())
-        .manage(ApplicationService {
-            driver: driver.clone(),
-            world_sets: world_set_files::WorldSets::new(driver.clone()),
-            native_inference_ready: true,
-            resident_files_enabled: true,
-            resident_import_previews: Default::default(),
-            credential_storage_ready: true,
-            browser_storage_disabled: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-            #[cfg(not(feature = "diagnostic-dev"))]
-            observation_open: Default::default(),
-        })
-        .build(tauri::generate_context!())
-        .unwrap();
+    let builder = with_commands(tauri::test::mock_builder()).manage(ApplicationService {
+        driver: driver.clone(),
+        world_sets: world_set_files::WorldSets::new(driver.clone()),
+        native_inference_ready: true,
+        resident_files_enabled: true,
+        resident_import_previews: Default::default(),
+        credential_storage_ready: true,
+        browser_storage_disabled: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        #[cfg(not(feature = "diagnostic-dev"))]
+        observation_open: Default::default(),
+    });
+    #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+    let tray_root = tempfile::tempdir().unwrap();
+    #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+    let builder = {
+        use super::tray_confirmation::{stash, ConfirmationPreference, Decision};
+        let preference = ConfirmationPreference::load(tray_root.path());
+        stash(&preference, || Decision::StashAndSuppress, || true).unwrap();
+        builder.manage(Arc::new(tray::TraySession::new(tray_root.path())))
+    };
+    let app = builder.build(tauri::generate_context!()).unwrap();
     let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
         .build()
         .unwrap();
@@ -107,6 +114,11 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
     assert!(value.get("budgets").is_none());
     assert!(value.get("moneyPolicy").is_none());
     assert_eq!(value["worldSetAvailable"], true);
+    #[cfg(feature = "diagnostic-dev")]
+    {
+        assert!(value.get("trayConfirmationSuppressed").is_none());
+        assert!(invoke("restore_tray_confirmation", serde_json::json!({}), local).is_err());
+    }
     #[cfg(all(windows, not(feature = "diagnostic-dev")))]
     {
         let before_window_switch = invoke("snapshot", serde_json::json!({}), local)
@@ -142,6 +154,25 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
                 .unwrap(),
             before_window_switch
         );
+        assert_eq!(before_window_switch["trayConfirmationSuppressed"], true);
+        assert!(invoke(
+            "restore_tray_confirmation",
+            serde_json::json!({}),
+            "https://remote.invalid"
+        )
+        .is_err());
+        assert!(tray_confirmation::ConfirmationPreference::load(tray_root.path()).suppressed());
+        invoke("restore_tray_confirmation", serde_json::json!({}), local).unwrap();
+        let mut expected = before_window_switch;
+        expected["trayConfirmationSuppressed"] = serde_json::json!(false);
+        assert_eq!(
+            invoke("snapshot", serde_json::json!({}), local)
+                .unwrap()
+                .deserialize::<serde_json::Value>()
+                .unwrap(),
+            expected
+        );
+        assert!(!tray_confirmation::ConfirmationPreference::load(tray_root.path()).suppressed());
     }
     let old = value["operationContext"].clone();
     invoke(

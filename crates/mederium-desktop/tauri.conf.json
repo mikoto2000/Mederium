@@ -37,6 +37,7 @@
             "core:event:allow-unlisten",
             "allow-snapshot",
             "allow-set-observation-window-mode",
+            "allow-restore-tray-confirmation",
             "allow-observation-history",
             "allow-search-observation-history",
             "allow-observation-context",

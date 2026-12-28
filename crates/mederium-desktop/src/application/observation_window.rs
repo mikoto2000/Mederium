@@ -65,7 +65,7 @@ impl ObservationOpen {
         self.reveal_and_request(&window.as_ref().window(), observation, true);
     }
 
-    fn reveal_and_request<R: Runtime>(
+    pub(super) fn reveal_and_request<R: Runtime>(
         &self,
         window: &Window<R>,
         observation: Option<ObservationStopTarget>,
@@ -95,12 +95,7 @@ impl ObservationOpen {
     }
 }
 
-#[cfg(windows)]
-pub(super) fn reveal(window: &WebviewWindow) -> tauri::Result<()> {
-    reveal_native(&window.as_ref().window())
-}
-
-fn reveal_native<R: Runtime>(window: &Window<R>) -> tauri::Result<()> {
+pub(super) fn reveal_native<R: Runtime>(window: &Window<R>) -> tauri::Result<()> {
     window.show()?;
     let _ = window.unminimize();
     // Windows can deny foreground activation; the window is already visible.

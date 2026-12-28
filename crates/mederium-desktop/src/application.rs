@@ -22,6 +22,8 @@ mod observation_window;
 mod stop_notification;
 #[cfg(all(windows, not(feature = "diagnostic-dev")))]
 mod tray;
+#[cfg(all(windows, not(feature = "diagnostic-dev")))]
+mod tray_confirmation;
 #[cfg(all(
     test,
     windows,
@@ -68,6 +70,8 @@ struct Snapshot {
     observation_open_target: Option<crate::resource_driver::ObservationStopTarget>,
     #[cfg(all(windows, not(feature = "diagnostic-dev")))]
     observation_window_mode: observation_window::WindowMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tray_confirmation_suppressed: Option<bool>,
     app_version: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     resident_file_support: Option<&'static str>,
@@ -454,7 +458,10 @@ async fn set_observation_bookmark(
 }
 
 #[tauri::command]
-async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, String> {
+async fn snapshot<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    state: State<'_, ApplicationService>,
+) -> Result<Snapshot, String> {
     crate::profile::measure(
         crate::profile::Operation::Snapshot,
         crate::profile::Ids::default(),
@@ -525,6 +532,7 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
                 observation_open_target: observation_open.target,
                 #[cfg(all(windows, not(feature = "diagnostic-dev")))]
                 observation_window_mode: observation_open.window_mode,
+                tray_confirmation_suppressed: tray_confirmation_suppressed(&window),
                 turn_timing: status.turn_timing,
                 app_version: env!("CARGO_PKG_VERSION"),
                 resident_file_support: state.resident_files_enabled.then_some("memory"),
@@ -556,6 +564,35 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
     )
     .await
     .map_err(safe)
+}
+
+fn tray_confirmation_suppressed<R: tauri::Runtime>(
+    window: &tauri::WebviewWindow<R>,
+) -> Option<bool> {
+    #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+    if window.label() == "main" {
+        return window
+            .try_state::<Arc<tray::TraySession>>()
+            .map(|tray| tray.confirmation_suppressed());
+    }
+    let _ = window;
+    None
+}
+
+#[tauri::command]
+fn restore_tray_confirmation<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+) -> Result<(), String> {
+    #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+    if window.label() == "main" {
+        if let Some(tray) = window.try_state::<Arc<tray::TraySession>>() {
+            return tray
+                .restore_confirmation()
+                .map_err(|_| "TrayConfirmationSaveFailed".into());
+        }
+    }
+    let _ = window;
+    Err(safe(Error::GateClosed))
 }
 #[tauri::command]
 async fn sample_definitions() -> SampleDraft {
@@ -1437,7 +1474,13 @@ pub fn run() {
             }
             let shutdown = shutdown_action(app.handle(), driver.clone());
             #[cfg(all(windows, not(feature = "diagnostic-dev")))]
-            tray::install(&window, driver.clone(), observation_open.clone(), shutdown);
+            app.manage(tray::install(
+                &window,
+                &dir,
+                driver.clone(),
+                observation_open.clone(),
+                shutdown,
+            ));
             #[cfg(feature = "diagnostic-dev")]
             window.on_window_event(move |event| {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -1506,6 +1549,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
     builder.invoke_handler(tauri::generate_handler![
         snapshot,
         set_observation_window_mode,
+        restore_tray_confirmation,
         observation_history,
         search_observation_history,
         observation_context,
