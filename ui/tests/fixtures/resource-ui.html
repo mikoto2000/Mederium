@@ -14,6 +14,7 @@
       import { TauriResourceAdapter } from "/ui/src/platform/resourceTauri.ts";
       import "/ui/src/style.css";
       import worldSetSamples from "/ui/src/worldSetSamples.json";
+      import { createSamplePreparation } from "./world-set-sample-preparation.mjs";
       const scene =
         new URLSearchParams(location.search).get("scene") ?? "observe";
       const worldId = "11111111-1111-4111-8111-111111111111";
@@ -784,6 +785,11 @@
       const sampleReceipts = new Map();
       const sampleWorlds = new Map();
       let selectedSample = null;
+      const samplePreparation =
+        scene === "world-sets" &&
+        new URLSearchParams(location.search).has("samplePreparation")
+          ? createSamplePreparation(snapshot, tokens)
+          : null;
       const worldSetPlaces = [
         {
           name: "合成の庭",
@@ -1727,12 +1733,15 @@
                 snapshot.settings.worldTokens = null;
                 snapshot.setupResidents = [];
                 snapshot.timeline = [];
+                samplePreparation?.selected();
               }
               snapshot.editingCatalog = snapshot.catalog;
               return;
             }
 
             case "apply_change": {
+              if (samplePreparation)
+                return samplePreparation.handle(command, args);
               const change = args.value;
               if (change.kind !== "Member") throw "InvalidInput";
               const member = snapshot.memberships.find(
@@ -1745,6 +1754,8 @@
             }
 
             default:
+              if (samplePreparation)
+                return samplePreparation.handle(command, args);
               throw new Error("Unexpected world-set command: " + command);
           }
         }
