@@ -15,7 +15,7 @@ $evalWs = Join-Path ([System.IO.Path]::GetTempPath()) ("mederium-eval-" + [guid]
 & $evalCli --workspace $evalWs start synthetic
 ~~~
 
-`init` には Windows 固定ドライブ上の未作成ディレクトリを指定します。親ディレクトリは事前に作成してください。ワークスペースには設定用 G2、実行制御、結果が置かれます。固定合成は接続設定が不要で、発話と明示沈黙が各1回です。最後の JSON 行の `progress.directory` を reader に渡します。
+`init` には Windows 固定ドライブ上の未作成ディレクトリを指定します。親ディレクトリは事前に作成してください。旧管理下 worker の既定保存先 `dev.mederium.experiment` 配下と、管理下評価のルート記録がある領域は使用できません。ワークスペースには設定用 G2、実行制御、結果が置かれます。固定合成は接続設定が不要で、発話と明示沈黙が各1回です。最後の JSON 行の `progress.directory` を reader に渡します。
 
 ~~~powershell
 python -B -m scripts.evaluation.local_result '<progress.directory>'
@@ -70,13 +70,45 @@ $profileId = '6182f5d8-e2d1-411f-9817-83a8d5824802'
 & $evalCli --workspace $evalWs route review $connectionId
 ~~~
 
-`config apply` は接続先とモデルを登録し、実際の revision を返します。変更時には新しい `commandId` と対象の現行 revision を使用します。`route review` は送信先・解決先・認証・平文区分を表示します。表示に同意する場合は端末で確認語を入力します。
+`config apply` は接続先、プロファイル、モデル契約、タイムアウトを一括登録し、実際の revision を返します。同じ `commandId` と設定で再実行すると、保存済みの受付結果を返します。設定を変更するときは新しい `commandId` を使い、`connection.revision`、`profile.revision`、`tokenModel.revision` に直近の `connectionRevision`、`profileRevision`、`contractRevision` を指定します。`route review` は送信先・解決先・認証・平文区分を表示します。表示に同意する場合は端末で確認語を入力します。
 
 `authMode` が `bearer` の場合は、`credential set <接続ID>` を端末で実行します。入力を画面に表示せず、ワークスペース専用の Windows キーストアに登録します。削除は `credential delete <接続ID>` です。
 
 応答確認が必要な場合は `model check <モデルID> --confirm-unmetered` を実行します。固定挨拶と上限の表示を確認し、`send` を入力すると1回送信します。単一 Fresh と比較を同じワークスペースで使う場合は、応答確認の前に単一条件を準備してください。比較だけの場合は、必要に応じて応答確認用の世界が専用カタログ内に作られます。
 
 ## 計画を準備し、開始する
+
+完全な単一・比較計画と WORLD・PLACE・SOUL の原文を生成し、すぐに試せます。通信を閉じた合成専用 CLI と、その CLI が出力するモデル設定を使います。PowerShell をリポジトリ直下で開き、次を実行します。
+
+~~~powershell
+cargo build -p mederium-desktop --locked --no-default-features --features local-evaluation-fixture --bin mederium-local-evaluation --target-dir target/issue-283-fixture
+$offline = (Resolve-Path 'target/issue-283-fixture/debug/mederium-local-evaluation.exe').Path
+$sampleRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("mederium-eval-examples-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $sampleRoot | Out-Null
+$offlineWs = Join-Path $sampleRoot 'workspace'
+& $offline --workspace $offlineWs init
+$modelFile = Join-Path $sampleRoot 'model.json'
+& $offline --workspace $offlineWs fixture setup | Set-Content -Encoding UTF8 -LiteralPath $modelFile
+$planDir = Join-Path $sampleRoot 'plans'
+python -B -m scripts.evaluation.local_cli_examples --model-file $modelFile --output $planDir
+~~~
+
+`plans/single.json` は単一の2正常ターン、`plans/comparison.json` は3人の A/B 各2正常ターン・2反復の計画です。同じディレクトリに UTF-8 の素材を置き、各計画に相対パスと原文の SHA-256、モデル設定、資源上限、開始前の期限を含めます。開始前の期限は生成から1時間です。
+
+~~~powershell
+$singlePlan = Join-Path $planDir 'single.json'
+& $offline --workspace $offlineWs prepare-single --plan $singlePlan
+$singleReview = & $offline --workspace $offlineWs preview --plan $singlePlan | ConvertFrom-Json
+$single = (& $offline --workspace $offlineWs start --plan $singlePlan --confirm $singleReview.confirmation --confirm-unmetered | Select-Object -Last 1) | ConvertFrom-Json
+python -B -m scripts.evaluation.selected_result $single.progress.directory
+
+$comparisonPlan = Join-Path $planDir 'comparison.json'
+$comparisonReview = & $offline --workspace $offlineWs preview --plan $comparisonPlan | ConvertFrom-Json
+$comparison = (& $offline --workspace $offlineWs start --plan $comparisonPlan --confirm $comparisonReview.confirmation --confirm-unmetered | Select-Object -Last 1) | ConvertFrom-Json
+python -B -m scripts.evaluation.comparison_result $comparison.progress.directory
+~~~
+
+通常 CLI で実行する計画は、使用するモデルと接続の設定に合わせます。本文を編集した場合は参照ごとの SHA-256 も更新します。
 
 比較は [比較計画 JSON v1](LOCAL_EVALUATION.md#比較計画-json-v1) を使います。#243 と同じ大きさで確認するときは反復1、各100正常ターン、間隔60秒を指定します。`plannedEndAt` が過ぎると CLI は開始確認値を発行しません。試行と比較全体の絶対期限は、初回開始時に Native が計画の有限枠から確定します。
 
