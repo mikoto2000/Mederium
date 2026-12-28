@@ -8,11 +8,16 @@
 
 use super::*;
 use super::observation_backup_capture::{
-    PlaceRecord, PlaceStateRecord, PublicEventRecord, PublicationRecord,
-    ResidentDefinitionRecord, ResidentStateRecord, RetiredSpeakerRecord, TurnRecord,
-    WorldRecord,
+    ExperienceRecord, ExperienceVisibility, MemoryHeadRecord, PlaceRecord, PlaceStateRecord,
+    PublicEventRecord, PublicationRecord, ResidentDefinitionRecord, ResidentStateRecord,
+    RetiredSpeakerRecord, TurnRecord, WorldRecord,
 };
 use crate::observation_backup::BackupManifest;
+use crate::resident_transfer::{
+    EventOrigin, ExperienceOrigin, ExperienceTurn, H1Snapshot, ProjectedEvent, Projection,
+    RetainedBlock,
+};
+use mederium_domain::memory::MemoryUnits;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::{Sqlite, Transaction};
@@ -644,6 +649,192 @@ pub(crate) async fn restore_resident_states_in(
         }
     }
     Ok(())
+}
+
+/// 捕捉した住人記憶（H1ヘッド要約・memory ブロック・最近の経験・カーソル）を復元する。
+/// 捕捉した `H1Snapshot` は住人転送の記憶と同じ形で保存し（`remembered_in` が読む）、
+/// 経験は `portable:` 行として既存の記憶・経験経路から見える。`memory_heads` は
+/// 捕捉した `head_present` のときだけ作り、`revision` には捕捉した `head_revision` を入れる。
+pub(crate) async fn restore_resident_memory_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    heads: &[MemoryHeadRecord],
+    experiences: &[ExperienceRecord],
+    residents: &HashMap<String, String>,
+    world_id: &str,
+    operation: Uuid,
+) -> Result<(), Error> {
+    if heads.len() != residents.len() {
+        return Err(Error::Conflict);
+    }
+    let mut seen_residents: HashSet<&str> = HashSet::new();
+    for head in heads {
+        if head.resident_id.is_empty()
+            || !residents.contains_key(&head.resident_id)
+            || !seen_residents.insert(head.resident_id.as_str())
+            || head.head_revision < 0
+        {
+            return Err(Error::Conflict);
+        }
+    }
+    if seen_residents.len() != residents.len() {
+        return Err(Error::Conflict);
+    }
+    let mut grouped: HashMap<&str, Vec<&ExperienceRecord>> = HashMap::new();
+    for experience in experiences {
+        if !seen_residents.contains(experience.resident_id.as_str()) {
+            return Err(Error::Conflict);
+        }
+        grouped
+            .entry(experience.resident_id.as_str())
+            .or_default()
+            .push(experience);
+    }
+
+    let operation_id = operation.to_string();
+    for head in heads {
+        let agent_id = residents
+            .get(&head.resident_id)
+            .ok_or(Error::Conflict)?
+            .clone();
+        if !head.head_present
+            && (head.head_revision != 0
+                || head.compacted_through != 0
+                || !head.canonical.is_empty()
+                || !head.blocks.is_empty())
+        {
+            return Err(Error::Conflict);
+        }
+        let mut blocks = Vec::with_capacity(head.blocks.len());
+        for block in &head.blocks {
+            blocks.push(RetainedBlock {
+                position: block.position,
+                id: block.id.clone(),
+                byte_range: block.range_start..block.range_end,
+                checksum: decode_checksum(&block.checksum)?,
+                origin: ExperienceOrigin {
+                    store_id: block.origin.store_id,
+                    world_id: block.origin.world_id,
+                    place_id: block.origin.place_id,
+                    resident_id: block.origin.resident_id,
+                    turn_id: block.origin.turn_id,
+                },
+                events: block
+                    .events
+                    .iter()
+                    .map(|event| EventOrigin {
+                        event_id: event.event_id,
+                        sequence: event.sequence,
+                        speaker: event.speaker.clone(),
+                    })
+                    .collect(),
+            });
+        }
+        let mut recent_records: Vec<&ExperienceRecord> = grouped
+            .get(head.resident_id.as_str())
+            .cloned()
+            .unwrap_or_default();
+        recent_records.sort_by_key(|experience| experience.position);
+        let recent = recent_records
+            .into_iter()
+            .map(|experience| ExperienceTurn {
+                position: experience.position,
+                origin: ExperienceOrigin {
+                    store_id: experience.origin.store_id,
+                    world_id: experience.origin.world_id,
+                    place_id: experience.origin.place_id,
+                    resident_id: experience.origin.resident_id,
+                    turn_id: experience.origin.turn_id,
+                },
+                events: experience
+                    .events
+                    .iter()
+                    .map(|event| ProjectedEvent {
+                        origin: EventOrigin {
+                            event_id: event.event_id,
+                            sequence: event.sequence,
+                            speaker: event.speaker.clone(),
+                        },
+                        visibility: match event.visibility {
+                            ExperienceVisibility::ExperiencedPublic => {
+                                Projection::ExperiencedPublic
+                            }
+                            ExperienceVisibility::SelfOnly => Projection::SelfOnly,
+                        },
+                        text: event.text.clone(),
+                    })
+                    .collect(),
+            })
+            .collect();
+        let snapshot = H1Snapshot {
+            revision: head.h1_revision.clone(),
+            selection: head.h1_selection.clone(),
+            canonical: head.canonical.clone(),
+            blocks,
+            compacted_through: head.compacted_through,
+            high_water: head.high_water,
+            recent,
+        };
+        let long_capacity: Option<i64> = sqlx::query_scalar(
+            "SELECT long_capacity FROM resident_memory_traits WHERE agent_id=?",
+        )
+        .bind(&agent_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(storage)?;
+        let long_capacity = match long_capacity {
+            Some(value) => MemoryUnits::new(u64::try_from(value).map_err(|_| Error::Conflict)?),
+            None => MemoryUnits::new(u64::MAX / 4),
+        };
+        snapshot
+            .validate(long_capacity)
+            .map_err(|_| Error::Conflict)?;
+        let memory_snapshot = serde_json::to_string(&snapshot).map_err(|_| Error::Storage)?;
+        sqlx::query(
+            "INSERT INTO observation_backup_remembered_memory(agent_id,operation_id,world_id,memory_snapshot) VALUES(?,?,?,?)",
+        )
+        .bind(&agent_id)
+        .bind(&operation_id)
+        .bind(world_id)
+        .bind(&memory_snapshot)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+        sqlx::query("INSERT INTO resident_memory_cursors(agent_id,high_water) VALUES(?,?)")
+            .bind(&agent_id)
+            .bind(head.high_water)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
+        if head.head_present {
+            sqlx::query(
+                "INSERT INTO memory_heads(agent_id,revision,summary_source_id,compacted_through) VALUES(?,?,NULL,?)",
+            )
+            .bind(&agent_id)
+            .bind(head.head_revision)
+            .bind(head.compacted_through)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
+        }
+    }
+    Ok(())
+}
+
+fn decode_checksum(value: &str) -> Result<[u8; 32], Error> {
+    if value.len() != 64
+        || !value
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return Err(Error::Conflict);
+    }
+    let mut bytes = [0u8; 32];
+    for (index, pair) in value.as_bytes().chunks_exact(2).enumerate() {
+        let high = (pair[0] as char).to_digit(16).ok_or(Error::Conflict)?;
+        let low = (pair[1] as char).to_digit(16).ok_or(Error::Conflict)?;
+        bytes[index] = ((high << 4) | low) as u8;
+    }
+    Ok(bytes)
 }
 
 /// 復元した定義の旧ID→新ローカルID対応。対応表は受入処理のメモリ内だけに置く。

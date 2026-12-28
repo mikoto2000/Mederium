@@ -444,3 +444,135 @@
 - 本人記憶（H1 本文・候補範囲・出典・カーソル・評価）の復元
 - 参考会計の復元
 - 全スライスを単一トランザクションにまとめる `accept_observation_backup` 本体と receipt 保存
+
+
+## 受入スライス設計準備: 本人記憶の捕捉形状（2026-12-28 01:00 JST）
+
+前スの公開イベント・公開待ちの復元までを確認したうえで、残課題のうち「本人記憶（H1 本文・候補範囲・出典・カーソル・評価）」の復元に着手するため、捕捉側の出力形状を実コードで確かめた。
+
+### 捕捉側で確認したこと
+
+- `crates/mederium-desktop/src/generation2/observation_backup_capture.rs` の記憶スライスは、各 resident state について
+  `crate::memory::transfer_snapshot::capture_in(tx, &state.resident_id, &origin)` を呼び、`ResidentOrigin` に store / world / place / resident の各 UUID と `place_id: Some(place_id)` を入れている。
+  - 併せて `snapshot.validate(capacity)` を呼び、容量は `state.memory_traits` の `long_capacity` から `MemoryUnits::new(...)`、特性が無ければ `MemoryUnits::new(u64::MAX / 4)` で求めている。つまり捕捉時点で H1 とブロック列の整合が検証済みという前提が置かれている。
+  - `head_revision` は `memory_heads` に行が存在するかどうかとは別に `revisions` へ `memory:{resident_id}` 名で記録され、`MemoryHeadRecord.head_present` が `memory_heads` の有無を保持する。
+- `MemoryHeadRecord` は
+  `resident_id` / `head_present` / `head_revision` / `h1_revision` / `h1_selection` / `canonical` / `compacted_through` / `high_water` / `blocks` を持つ。
+- `MemoryBlockRecord` は
+  `position` / `id` / `range_start` / `range_end` / `checksum`（16進文字列）/ `origin`（`MemoryOriginRecord`）/ `events`（`Vec<MemoryEventOriginRecord>`）を持つ。
+- `MemoryOriginRecord` は
+  `store_id` / `world_id` / `place_id` / `resident_id` / `turn_id` をすべて UUID 型で持つ。受入では world・place・resident・turn を新しいローカル ID へ読み替える必要がある。
+- `MemoryEventOriginRecord` は `event_id`（UUID）/ `sequence`（i64）/ `speaker: Option<String>` を持つ。`speaker` は現役住人・退役話者のどちらにも寄せられる表現なので、受入では `mapped_acceptance_subject` と同じ規則で読み替える必要がある。
+- 経験側は `ExperienceRecord { resident_id, position, origin: MemoryOriginRecord, events: Vec<ExperienceEventRecord> }`、
+  `ExperienceEventRecord { event_id, sequence, speaker, visibility: ExperienceVisibility, text }`。
+  `visibility` は `ExperiencedPublic` / `SelfOnly` の2値で、捕捉時は `crate::resident_transfer::Projection` から写している。
+- 捕捉は `memory/heads.jsonl` と `memory/experiences.jsonl` の2ファイルを `BackupKind::ResidentMemory` として書いている。
+
+### 受入スライスで決めるべきこと（未実装）
+
+- `memory_heads` 行の有無（`head_present`）を保ったまま、`head_revision` / `h1_revision` / `h1_selection` / `canonical` / `compacted_through` / `high_water` を復元するINSERTの形。
+- ブロックごとの `position` の正・一意、`range_start`/`range_end` の大小、`checksum` が16進として妥当か、`origin` の ID 群が受入先の world / place / resident / turn に対応するかの事前検証。
+- `events` 内の `event_id` 対応表（`restore_public_events_in` が返す旧→新 event ID）の引き当てと、`speaker` の読み替え。
+- 経験の `position` の正・一意と、`visibility` の2値以外の拒否。
+- カーソル（`resident_memory_cursors.high_water`）と `resident_memory_positions` の復元方法。
+
+
+## 受入スライス実装準備: 捕捉済み本人記憶の受け入れ条件（2026-12-28 15:27 JST）
+
+捕捉側が書き出す `MemoryHeadRecord` / `MemoryBlockRecord` を既存コードで受け入れる道筋を確認した。読み取りで確定した事実は次のとおり。
+
+### 確定事実
+
+- 受入後の候補列挙は `memory::h1::head_candidates` → `result_in` が行う。`result_in` は
+  `memory_heads h JOIN memory_sources s ON s.id=h.summary_source_id JOIN memory_jobs j ON j.id=s.job_id LEFT JOIN memory_h1_results r ON r.source_id=s.id`
+  を引き、`j.context_json->>'prompt_revision'` が `REVISION`、`r.selection_version` が `SELECTION`、`hash(r.entries)==r.entries_sha256`、`hash(h.summary)==s.content_hash` を満たす行が揃ったときだけ `r.entries` から候補を復元する。
+- その行が揃わない場合、`result_in` は `memory::transfer_snapshot::remembered_in`（`resident_remembered_transfers.memory_snapshot` に保存された `H1Snapshot`）へフォールバックし、`portable.canonical == head.summary` かつ `portable.compacted_through == head.compacted_through` を要求したうえで `blocks` から候補を組み立てる。どちらも無ければ `Error::Storage`、要約が空でないのに結果も無ければ `Error::GateClosed`。
+- 既存の `install_remembered_in` は `resident_memory_cursors(agent, high_water)` と `memory_heads(agent_id, revision, compacted_through)`（revision=1）を挿入している。
+- 「portable:」で始まる origin 付き候補は、`resident_remembered_transfers.memory_snapshot` 側の `blocks[].events[ordinal]` へ解決される（`transfer_snapshot::capture_in` の分岐）。
+
+### 受入で満たすべき条件（設計判断・未実装）
+
+- 受入後に候補列挙が成功する形は2択。
+  1. `memory_h1_results` 行（`selection_version`, `entries`, `entries_sha256`）と、それを指す `memory_sources` / `memory_jobs` 行を捕捉値どおりに作る。
+  2. `resident_remembered_transfers` に捕捉済みの `H1Snapshot` を書き、`memory_heads.summary` / `compacted_through` を捕捉値と厳密に一致させる。
+- `memory_heads.revision` には捕捉側の `revisions['memory:{resident}']` 由来の `head_revision` を入れる（既存の transfer 経路は 1 固定なので、そのまま流用しない）。
+- 捕捉側 `MemoryHeadRecord` は `head_present` を持ち、`memory_heads` 行が無い住人を表現できる。`head_present=false` のときは `memory_heads` 行を作らず、`resident_memory_cursors.high_water` だけを再現する経路が要る。
+- `MemoryBlockRecord.events[].event_id` は `restore_public_events_in` が返す旧→新の対応表で引き当て、`speaker` は既存の `mapped_acceptance_subject` と同じ規則で住人・退役話者へ読み替える。
+- 未確認: ブロック本体と経験の永続化先テーブル（`memory_h1_results` 以外の `resident_memory_*` の列構成）と、捕捉側 `MemoryHeadRecord.blocks` が実際にどのテーブルへ対応するか。
+
+
+## 受入SQL・型の確定（2026-12-28 15:30 JST）
+
+既存コードの SQL と型を検索で確認した。確定した事実は次のとおり。
+
+- `generation2/resident_remembered.rs` の既存ヘルパーは `INSERT INTO resident_memory_cursors VALUES(?,?)`（agent, high_water）と `INSERT INTO memory_heads(agent_id,revision,compacted_through) VALUES(?,1,?)` を使っている。
+- `memory_heads` の列は `agent_id, revision, summary_source_id, compacted_through`（`generation2/memory_position_tests.rs` の INSERT で確認）。
+- `memory::transfer_snapshot::remembered_in(tx, agent) -> Option<H1Snapshot>` は `SELECT memory_snapshot FROM resident_remembered_transfers WHERE agent_id=?` の JSON を `H1Snapshot` に復元する。
+- `memory::transfer_snapshot::capture_in(tx, agent, origin) -> (i64, H1Snapshot)` は `snapshot::head_in` と `h1::head_candidates` から `H1Snapshot` を組み立てる。
+- `H1Snapshot` は `src/resident_transfer/h1.rs` に定義され、`revision` / `selection` を公開フィールドとして持つ。
+
+### この証拠からの設計判断
+
+1. 候補列挙 `h1::result_in` は `memory_h1_results` 行が揃わないとき `remembered_in` へフォールバックする。受入では `memory_h1_results` / `memory_sources` / `memory_jobs` 行を再構成せず、`resident_remembered_transfers.memory_snapshot` へ捕捉済み `H1Snapshot` を書き戻す経路を採る。
+2. `memory_heads` は捕捉した `head_present` が true のときだけ挿入し、`revision` には捕捉の `head_revision`、`compacted_through` には捕捉値をそのまま入れる（既存ヘルパーの `revision=1` 固定は流用しない）。
+3. `resident_memory_cursors` へは捕捉 `high_water` を復元する。
+
+### 未確認（次工程で必要）
+
+- `H1Snapshot` の残りのフィールド構成と、`remembered_in` が読む JSON の形（`blocks` / `events` など）。
+- `resident_remembered_transfers` の NOT NULL 制約と `trait_origin` など他の列の扱い。
+- `resident_memory_positions` の列と、記憶ブロック・経験を捕捉値どおりに保存する先。
+
+
+## 記憶復元の復元先テーブル確定（2026-12-28 22:30 JST）
+
+`resident_remembered_transfers` の FK 制約と既存コードの読み口を確認した結果、確定した事実は次のとおり。
+
+- `resident_remembered_transfers` は `acceptance_id TEXT NOT NULL UNIQUE REFERENCES resident_transfer_acceptances(id)` を持ち、単純な INSERT には受入テーブル側の行が必要（`resources_0056.sql` 3〜10行目）。
+- `resident_transfer_acceptances` は `source_store_id` / `package_id` / `payload_fingerprint` / `source_world_id` / `source_resident_id` / `world_id` / `place_id` / `resident_id UNIQUE` を持ち、`resident_transfer_first_acceptance` の一意索引がある（`resources_0054.sql`）。住人転送専用の受入履歴テーブルなので、観測バックアップ受入の記憶復元先として流用するのは筋が悪い。
+- `memory_heads` の列は `agent_id, revision, summary_source_id, compacted_through`。`snapshot::head_in` は `memory_heads h LEFT JOIN memory_sources s ON s.id=h.summary_source_id LEFT JOIN resident_remembered_transfers m ON m.agent_id=h.agent_id AND h.summary_source_id IS NULL` で要約を引き、`COALESCE(s.text, json_extract(m.memory_snapshot,'$.canonical'))` を使う（`memory/snapshot.rs`）。
+- `h1::result_in` は `memory_heads`→`memory_sources`→`memory_jobs` の結合行が揃わないとき、`remembered_in(tx, agent)` にフォールバックして `portable.canonical == head.summary && portable.compacted_through == head.compacted_through` を確認し、`portable.blocks` から候補を組み立てる（`memory/h1.rs`）。
+- `resident_memory_cursors` は `BEFORE INSERT` トリガーで `experienced_turns` が既にあると挿入できない（`resources_0055.sql`）。また `experienced_turns` へ行を入れると、カーソルがある場合は `AFTER INSERT` トリガーが `high_water` を +1 し、`resident_memory_positions` を挿入する。
+- `resident_memory_positions` は `(agent_id,turn_id)` を主キー、`(agent_id,position)` を一意制約とし、`experienced_turns(agent_id,turn_id)` への FK を持つ（`resources_0055.sql`）。
+- `simulation_events` は `visibility IN ('Place','Self','Management')` で、`place` の公開イベントだけでなく Self 可視性のイベントも同じ表に存在する（`resources_0015.sql`）。一方、捕捉側の公開イベント取込 `restore_public_events_in` は `visibility='Place'` の kind だけを扱う。
+- 捕捉した `MemoryHeadRecord` は `head_present` を持ち、`memory_heads` 行が無い住人を表現できる（`observation_backup_capture.rs` 233行〜）。
+
+### 確定した設計（最終）
+
+1. 観測バックアップ受入専用に `observation_backup_remembered_memory(agent_id PK, operation_id, world_id, memory_snapshot, FK(operation_id, world_id)→observation_backup_receipts)` を追加する（`resources_0073.sql`）。`resident_remembered_transfers` / `resident_transfer_acceptances` には書かない。
+2. `resources_0073.sql` で `resident_memory_turns` / `resident_memory_events` ビューを作り直し、`observation_backup_remembered_memory.memory_snapshot.recent` も `portable:` 行として UNION に加える。
+3. `memory/snapshot.rs::head_in`、`memory/transfer_snapshot.rs::remembered_in`、`generation2.rs::has_resource_memory_source` は `observation_backup_remembered_memory` を既存の `resident_remembered_transfers` と同じ読み口でフォールバックする。
+4. `restore_resident_memory_in` は捕捉した `MemoryHeadRecord` + `ExperienceRecord` から `H1Snapshot` を組み立て、`H1Snapshot::validate` で検証したうえで `memory_snapshot` を保存する。`resident_memory_cursors` へ捕捉 `high_water` を入れ、`head_present=true` のときだけ `memory_heads`（`revision=head_revision`, `summary_source_id=NULL`, `compacted_through`）を作る。
+5. 経験は `recent` として `memory_snapshot` に保持し、ビューの portable 行で既存のメモリ・経験経路へ見えるようにする（DB の `experienced_turns`/`agent_experiences` には入れず、Self 可視性イベントの再構成もしない）。
+
+### 実装と検証（記憶復元スライス完了）
+
+- `crates/mederium-desktop/src/generation2/observation_backup_accept.rs`
+  - `restore_resident_memory_in(tx, heads, experiences, residents, world_id, operation)` を追加。捕捉した `MemoryHeadRecord` と `ExperienceRecord` から `H1Snapshot` を組み立て、`H1Snapshot::validate` で検証してから `observation_backup_remembered_memory` に保存する。`resident_memory_cursors` に捕捉の `high_water` を入れ、`head_present=true` のときだけ `memory_heads`（`revision=head_revision`, `summary_source_id=NULL`, `compacted_through`）を作る。検証は全件書込み前に行い、住人ごとの件数不一致・未知の住人・不正な checksum・`head_present=false` なのに値が入っているケースを拒否する。
+  - `decode_checksum` を追加（64 桁の小文字 hex だけ許可）。
+- `crates/mederium-desktop/src/memory/snapshot.rs` / `memory/transfer_snapshot.rs` / `generation2.rs`
+  - `observation_backup_remembered_memory` を `resident_remembered_transfers` と同じ読み口でフォールバック。
+  - `read` 側は `remembered_in` を `COALESCE(resident_remembered_transfers, observation_backup_remembered_memory)` にして `fetch_one` 化。
+- `crates/mederium-desktop/src/resource_ledger.rs`
+  - `SCHEMAS` を 73 件に更新し `resources_0073.sql` を追加。
+
+### テスト
+
+- `restore_resident_memory_keeps_summary_recent_experiences_and_cursor`
+  - `memory_snapshot` に正準本文と `recent` 位置が保存されること
+  - `resident_memory_cursors.high_water` と `memory_heads`（revision 7, summary_source_id NULL, compacted_through 1）が復元されること
+  - `active_memory` が要約・経験・保持ターンを返し、`has_resource_memory_source` が真になること
+- `restore_resident_memory_accepts_absent_head_without_memory_head_row`
+  - `head_present=false` では `memory_heads` 行を作らず、カーソル 0・空の snapshot を保存し、`active_memory` が空の要約を返すこと
+- `restore_resident_memory_advances_new_local_experience_after_cursor`
+  - 受入後に有効なカーソルがあるため新規 `experienced_turns` が `high_water` を +1 し、`resident_memory_positions` と `resident_memory_turns` の `position` が 1 になること
+
+### 検証
+
+- `cargo test -p mederium-desktop --lib observation_backup`: **31 passed / 0 failed**（コンテナ 9、捕捉 5、受入 17）。
+- ビルド修正: `SCHEMAS` の配列長（72→73）と、テスト内の変数名不一致（`canonical` → `snapshot`）。作業ディレクトリに紛れていた未追跡ファイル ` +`（cargo の引数エラー文字列を内容とするゴミファイル）を削除した。
+
+### 残課題
+
+- 参考会計（`accounting/settings.jsonl`・`periods.jsonl`・`settlements.jsonl`）の復元先となる専用テーブルと読取専用グラフ経路は未実装。現在の `world_token_settings` / `world_token_periods` は現行予算の正本で外部キーも多く、参考履歴の置き場所には使えない。
+- 全スライスを単一トランザクションにまとめる `accept_observation_backup` 本体と、manifest からのレコード復号・全体照合（帰属・可視性・欠番・H1 容量と本人位置）は未実装。

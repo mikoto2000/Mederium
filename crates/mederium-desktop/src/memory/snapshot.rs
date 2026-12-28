@@ -11,9 +11,10 @@ pub(super) async fn head_in(
     tx: &mut Transaction<'_, Sqlite>,
     agent: &str,
 ) -> Result<MemoryHead, Error> {
-    let row: Option<(i64, i64, Option<String>)> = sqlx::query_as("SELECT h.revision,h.compacted_through,COALESCE(s.text,json_extract(m.memory_snapshot,'$.canonical'))
+    let row: Option<(i64, i64, Option<String>)> = sqlx::query_as("SELECT h.revision,h.compacted_through,COALESCE(s.text,json_extract(m.memory_snapshot,'$.canonical'),json_extract(b.memory_snapshot,'$.canonical'))
          FROM memory_heads h LEFT JOIN memory_sources s ON s.id=h.summary_source_id
          LEFT JOIN resident_remembered_transfers m ON m.agent_id=h.agent_id AND h.summary_source_id IS NULL
+         LEFT JOIN observation_backup_remembered_memory b ON b.agent_id=h.agent_id AND h.summary_source_id IS NULL
          WHERE h.agent_id=?")
         .bind(agent).fetch_optional(&mut **tx).await.map_err(storage)?;
     Ok(match row {

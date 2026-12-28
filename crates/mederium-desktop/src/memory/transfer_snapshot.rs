@@ -12,10 +12,10 @@ pub(super) async fn remembered_in(
     agent: &str,
 ) -> Result<Option<H1Snapshot>, Error> {
     let snapshot: Option<String> = sqlx::query_scalar(
-        "SELECT memory_snapshot FROM resident_remembered_transfers WHERE agent_id=?",
+        "SELECT COALESCE((SELECT memory_snapshot FROM resident_remembered_transfers WHERE agent_id=?1),(SELECT memory_snapshot FROM observation_backup_remembered_memory WHERE agent_id=?1))",
     )
     .bind(agent)
-    .fetch_optional(&mut **tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(storage)?;
     snapshot

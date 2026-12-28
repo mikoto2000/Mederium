@@ -351,7 +351,7 @@ impl Generation2Store {
     /// Native actor-only snapshot of the owner's normal Memory sources. This
     /// prepares finite work; it reserves nothing and never performs HTTP.
     pub(crate) async fn has_resource_memory_source(&self, agent: &str) -> Result<bool, Error> {
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_heads h LEFT JOIN memory_sources s ON s.id=h.summary_source_id LEFT JOIN resident_remembered_transfers m ON m.agent_id=h.agent_id AND h.summary_source_id IS NULL WHERE h.agent_id=? AND length(COALESCE(s.text,json_extract(m.memory_snapshot,'$.canonical')))>0) OR EXISTS(SELECT 1 FROM resident_memory_turns r WHERE r.agent_id=? AND r.outcome IS NOT NULL AND r.position>COALESCE((SELECT compacted_through FROM memory_heads WHERE agent_id=?),0))").bind(agent).bind(agent).bind(agent).fetch_one(&self.resources.pool).await.map_err(storage)
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_heads h LEFT JOIN memory_sources s ON s.id=h.summary_source_id LEFT JOIN resident_remembered_transfers m ON m.agent_id=h.agent_id AND h.summary_source_id IS NULL LEFT JOIN observation_backup_remembered_memory b ON b.agent_id=h.agent_id AND h.summary_source_id IS NULL WHERE h.agent_id=? AND length(COALESCE(s.text,json_extract(m.memory_snapshot,'$.canonical'),json_extract(b.memory_snapshot,'$.canonical')))>0) OR EXISTS(SELECT 1 FROM resident_memory_turns r WHERE r.agent_id=? AND r.outcome IS NOT NULL AND r.position>COALESCE((SELECT compacted_through FROM memory_heads WHERE agent_id=?),0))").bind(agent).bind(agent).bind(agent).fetch_one(&self.resources.pool).await.map_err(storage)
     }
     pub async fn begin_resource_memory_job(
         &self,

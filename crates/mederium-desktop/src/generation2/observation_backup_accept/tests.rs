@@ -1,7 +1,8 @@
 use super::*;
 use crate::catalog::{PlaceDto, WorldDto};
 use crate::generation2::observation_backup_capture::{
-    ActivityRecord, EnergyRecord, MemoryTraitsRecord, StaminaRecord,
+    ActivityRecord, EnergyRecord, ExperienceEventRecord, MemoryBlockRecord,
+    MemoryEventOriginRecord, MemoryOriginRecord, MemoryTraitsRecord, StaminaRecord,
 };
 use crate::observation_backup::{self, BackupKind};
 
@@ -1770,4 +1771,341 @@ async fn restore_pending_publications_keeps_captured_place_and_world_owned_recei
     assert_eq!(wrong_scopes, 0);
     assert_ne!(definitions.world_id, old_world);
     assert_ne!(definitions.places[&place_a], old_place);
+}
+
+
+#[tokio::test]
+async fn restore_resident_memory_keeps_summary_recent_experiences_and_cursor() {
+    let (store, _, _) = world().await;
+    let source_world = Uuid::new_v4();
+    let source_place = Uuid::new_v4();
+    let source_resident = Uuid::new_v4();
+    let source_store = Uuid::new_v4();
+    let source_turn = Uuid::new_v4();
+    let source_event = Uuid::new_v4();
+    let world_record = WorldRecord {
+        id: source_world.to_string(),
+        name: "記憶の世界".into(),
+        markdown: "WORLD-BODY".into(),
+        interval_seconds: 5,
+        revision: 1,
+        selected_place_id: source_place.to_string(),
+    };
+    let places = vec![PlaceRecord {
+        id: source_place.to_string(),
+        world_id: source_world.to_string(),
+        name: "広場".into(),
+        markdown: "PLACE-BODY".into(),
+        revision: 1,
+    }];
+    let residents = vec![ResidentDefinitionRecord {
+        id: source_resident.to_string(),
+        world_id: source_world.to_string(),
+        name: "記憶の住人".into(),
+        soul: "MEMORY-SOUL".into(),
+        icon_png_base64: None,
+        revision: 1,
+    }];
+    let operation = Uuid::new_v4();
+    let mut tx = store
+        .resources()
+        .pool
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .unwrap();
+    let definitions = restore_definitions_in(
+        &mut tx,
+        &world_record,
+        &places,
+        &residents,
+        &[],
+        None,
+        Uuid::new_v4,
+    )
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO observation_backup_receipts(operation_id,package_id,source,fingerprint,world_id,selected_place_id) VALUES(?,?,?,?,?,?)",
+    )
+    .bind(operation.to_string())
+    .bind(Uuid::new_v4().to_string())
+    .bind("memory-source")
+    .bind("0".repeat(64))
+    .bind(&definitions.world_id)
+    .bind(&definitions.selected_place_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+
+    let block_text = "覚えたこと";
+    let canonical = format!("[E001] {block_text}");
+    let head = MemoryHeadRecord {
+        resident_id: source_resident.to_string(),
+        head_present: true,
+        head_revision: 7,
+        h1_revision: crate::memory::h1::REVISION.into(),
+        h1_selection: crate::memory::h1::SELECTION.into(),
+        canonical,
+        compacted_through: 1,
+        high_water: 2,
+        blocks: vec![MemoryBlockRecord {
+            position: 1,
+            id: "E001".into(),
+            range_start: 7,
+            range_end: 7 + block_text.len(),
+            checksum: format!("{:x}", Sha256::digest(block_text.as_bytes())),
+            origin: MemoryOriginRecord {
+                store_id: source_store,
+                world_id: source_world,
+                place_id: source_place,
+                resident_id: source_resident,
+                turn_id: Uuid::new_v4(),
+            },
+            events: vec![MemoryEventOriginRecord {
+                event_id: source_event,
+                sequence: 3,
+                speaker: Some("記憶の住人".into()),
+            }],
+        }],
+    };
+    let experiences = vec![ExperienceRecord {
+        resident_id: source_resident.to_string(),
+        position: 2,
+        origin: MemoryOriginRecord {
+            store_id: source_store,
+            world_id: source_world,
+            place_id: source_place,
+            resident_id: source_resident,
+            turn_id: source_turn,
+        },
+        events: vec![ExperienceEventRecord {
+            event_id: source_event,
+            sequence: 4,
+            speaker: Some("記憶の住人".into()),
+            visibility: ExperienceVisibility::ExperiencedPublic,
+            text: "新しい記憶".into(),
+        }],
+    }];
+    restore_resident_memory_in(
+        &mut tx,
+        &[head],
+        &experiences,
+        &definitions.residents,
+        &definitions.world_id,
+        operation,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let agent = definitions.residents[&source_resident.to_string()].clone();
+    let stored: String = sqlx::query_scalar(
+        "SELECT memory_snapshot FROM observation_backup_remembered_memory WHERE agent_id=?",
+    )
+    .bind(&agent)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    let snapshot: serde_json::Value = serde_json::from_str(&stored).unwrap();
+    assert_eq!(
+        snapshot["canonical"].as_str(),
+        Some(format!("[E001] {block_text}").as_str())
+    );
+    assert_eq!(snapshot["recent"][0]["position"].as_i64(), Some(2));
+
+    let high_water: i64 = sqlx::query_scalar(
+        "SELECT high_water FROM resident_memory_cursors WHERE agent_id=?",
+    )
+    .bind(&agent)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(high_water, 2);
+    let head_row: (i64, Option<String>, i64) = sqlx::query_as(
+        "SELECT revision,summary_source_id,compacted_through FROM memory_heads WHERE agent_id=?",
+    )
+    .bind(&agent)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(head_row, (7, None, 1));
+
+    let memory = store.native_catalog().active_memory(&agent).await.unwrap();
+    assert_eq!(memory.summary, block_text);
+    assert_eq!(memory.experience_turn_ends, [(2, 1)]);
+    assert_eq!(memory.retained_turns, 1);
+    assert_eq!(memory.experiences.len(), 1);
+    assert!(store.has_resource_memory_source(&agent).await.unwrap());
+}
+
+async fn restore_empty_memory_fixture(
+    store: &Generation2Store,
+) -> (String, String, String) {
+    let source_world = Uuid::new_v4();
+    let source_place = Uuid::new_v4();
+    let source_resident = Uuid::new_v4();
+    let world_record = WorldRecord {
+        id: source_world.to_string(),
+        name: "空の記憶の世界".into(),
+        markdown: "WORLD-BODY".into(),
+        interval_seconds: 5,
+        revision: 1,
+        selected_place_id: source_place.to_string(),
+    };
+    let places = vec![PlaceRecord {
+        id: source_place.to_string(),
+        world_id: source_world.to_string(),
+        name: "広場".into(),
+        markdown: "PLACE-BODY".into(),
+        revision: 1,
+    }];
+    let residents = vec![ResidentDefinitionRecord {
+        id: source_resident.to_string(),
+        world_id: source_world.to_string(),
+        name: "空の記憶の住人".into(),
+        soul: "EMPTY-MEMORY-SOUL".into(),
+        icon_png_base64: None,
+        revision: 1,
+    }];
+    let operation = Uuid::new_v4();
+    let mut tx = store
+        .resources()
+        .pool
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .unwrap();
+    let definitions = restore_definitions_in(
+        &mut tx,
+        &world_record,
+        &places,
+        &residents,
+        &[],
+        None,
+        Uuid::new_v4,
+    )
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO observation_backup_receipts(operation_id,package_id,source,fingerprint,world_id,selected_place_id) VALUES(?,?,?,?,?,?)",
+    )
+    .bind(operation.to_string())
+    .bind(Uuid::new_v4().to_string())
+    .bind("empty-memory-source")
+    .bind("0".repeat(64))
+    .bind(&definitions.world_id)
+    .bind(&definitions.selected_place_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let head = MemoryHeadRecord {
+        resident_id: source_resident.to_string(),
+        head_present: false,
+        head_revision: 0,
+        h1_revision: crate::memory::h1::REVISION.into(),
+        h1_selection: crate::memory::h1::SELECTION.into(),
+        canonical: String::new(),
+        compacted_through: 0,
+        high_water: 0,
+        blocks: vec![],
+    };
+    restore_resident_memory_in(
+        &mut tx,
+        &[head],
+        &[],
+        &definitions.residents,
+        &definitions.world_id,
+        operation,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let agent = definitions.residents[&source_resident.to_string()].clone();
+    (agent, definitions.world_id, definitions.selected_place_id)
+}
+
+#[tokio::test]
+async fn restore_resident_memory_accepts_absent_head_without_memory_head_row() {
+    let (store, _, _) = world().await;
+    let (agent, _, _) = restore_empty_memory_fixture(&store).await;
+
+    let heads: i64 = sqlx::query_scalar("SELECT count(*) FROM memory_heads WHERE agent_id=?")
+        .bind(&agent)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(heads, 0);
+    let cursor: i64 =
+        sqlx::query_scalar("SELECT high_water FROM resident_memory_cursors WHERE agent_id=?")
+            .bind(&agent)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(cursor, 0);
+    let stored: String = sqlx::query_scalar(
+        "SELECT memory_snapshot FROM observation_backup_remembered_memory WHERE agent_id=?",
+    )
+    .bind(&agent)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    let snapshot: serde_json::Value = serde_json::from_str(&stored).unwrap();
+    assert_eq!(snapshot["canonical"].as_str(), Some(""));
+    assert_eq!(snapshot["recent"].as_array().map(Vec::len), Some(0));
+
+    let memory = store.native_catalog().active_memory(&agent).await.unwrap();
+    assert!(memory.summary.is_empty());
+    assert_eq!(memory.retained_turns, 0);
+    assert!(memory.experiences.is_empty());
+}
+
+#[tokio::test]
+async fn restore_resident_memory_advances_new_local_experience_after_cursor() {
+    let (store, _, _) = world().await;
+    let (agent, world_id, place_id) = restore_empty_memory_fixture(&store).await;
+
+    let turn_id = Uuid::new_v4().to_string();
+    let snapshot = serde_json::json!({"worldId": world_id, "placeId": place_id}).to_string();
+    let pool = &store.resources().pool;
+    sqlx::query(
+        "INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome) VALUES(?,1,?,'[]','silent')",
+    )
+    .bind(&turn_id)
+    .bind(&snapshot)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO experienced_turns VALUES(?,?)")
+        .bind(&agent)
+        .bind(&turn_id)
+        .execute(pool)
+        .await
+        .unwrap();
+
+    let cursor: i64 =
+        sqlx::query_scalar("SELECT high_water FROM resident_memory_cursors WHERE agent_id=?")
+            .bind(&agent)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(cursor, 1);
+    let position: i64 = sqlx::query_scalar(
+        "SELECT position FROM resident_memory_positions WHERE agent_id=? AND turn_id=?",
+    )
+    .bind(&agent)
+    .bind(&turn_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(position, 1);
+    let view_position: i64 = sqlx::query_scalar(
+        "SELECT position FROM resident_memory_turns WHERE agent_id=? AND turn_id=?",
+    )
+    .bind(&agent)
+    .bind(&turn_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(view_position, 1);
+    let memory = store.native_catalog().active_memory(&agent).await.unwrap();
+    assert_eq!(memory.retained_turns, 1);
 }
