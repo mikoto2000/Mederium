@@ -11,14 +11,22 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2] / "crates/mederium-desktop"
 SOURCE = (ROOT / "src/resource_player/history.rs").read_text(encoding="utf-8-sig")
-SQL = dict(re.findall(r'const ([A-Z_]+): &str = "([^"]+)";', SOURCE))
+PUBLIC_ROWS = re.search(r'macro_rules! public_rows.*?"([^"]+)"', SOURCE, re.S)[1]
 BASE = 9_007_199_254_740_993
 SCOPE = ("world", "place")
 
-SEARCH = SQL["PUBLIC_ROWS"] + SQL["SEARCH_PAGE"]
-BEFORE = SQL["PUBLIC_ROWS"] + SQL["CONTEXT_BEFORE"]
-FOLLOWING = SQL["PUBLIC_ROWS"] + SQL["CONTEXT_FROM_TARGET"]
-OPTIONS = f"WITH public_rows AS ({SQL['PUBLIC_ROWS']}) {SQL['RESIDENT_OPTIONS']}"
+
+def product_query(name):
+    arguments = re.search(rf'const {name}: &str = concat!\((.*?)\);', SOURCE, re.S)[1]
+    parts = re.findall(r'"([^"]*)"|(public_rows!\(\))', arguments)
+    return "".join(PUBLIC_ROWS if shared else literal for literal, shared in parts)
+
+
+SEARCH = product_query("SEARCH_PAGE")
+BEFORE = product_query("CONTEXT_BEFORE")
+FOLLOWING = product_query("CONTEXT_FROM_TARGET")
+OPTIONS = product_query("RESIDENT_OPTIONS")
+CURSOR_EXISTS = product_query("CURSOR_EXISTS")
 
 
 def connect(path):
@@ -160,6 +168,8 @@ def verify(conn, count):
     assert conn.execute(BEFORE, (*SCOPE, scene[0], 26)).fetchone()[0] == BASE + 15
     hidden_scene = conn.execute(FOLLOWING, (*SCOPE, BASE + 17, 26)).fetchone()
     assert hidden_scene[0] > BASE + 22
+    assert conn.execute(CURSOR_EXISTS, (*SCOPE, scene[0])).fetchone() == (1,)
+    assert conn.execute(CURSOR_EXISTS, (*SCOPE, BASE + 17)).fetchone() == (0,)
     # The same keyword is present in the durable queue but yielded only the published row.
     assert conn.execute(
         "SELECT text FROM selected_publication_pending WHERE kind='SceneIntroduced'"

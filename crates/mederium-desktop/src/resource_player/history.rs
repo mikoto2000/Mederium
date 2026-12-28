@@ -9,16 +9,22 @@ const MAX_KEYWORD_LENGTH: usize = 256;
 
 // Both entry points use the same projection as the companion, whose view checks
 // turn origin, place position, visibility, terminal outcome and public JSON fields.
-const PUBLIC_ROWS: &str = "
+macro_rules! public_rows {
+    () => {
+        "
     SELECT v.sequence,v.position,v.kind,v.text,
            CASE WHEN typeof(v.speaker)='text' THEN v.speaker END AS speaker,
            CASE WHEN v.kind NOT IN ('SilenceRecorded','SceneIntroduced')
                 THEN e.subject_agent_id END AS subject
     FROM companion_public_events v JOIN simulation_events e ON e.sequence=v.sequence
     JOIN selected_observation_place s ON s.world_id=v.world_id AND s.id=v.place_id
-    WHERE v.world_id=?1 AND v.place_id=?2";
+    WHERE v.world_id=?1 AND v.place_id=?2"
+    };
+}
 
-const SEARCH_PAGE: &str = "
+const SEARCH_PAGE: &str = concat!(
+    public_rows!(),
+    "
       AND (?3 IS NULL OR v.sequence<?3)
       AND (?4 IS NULL OR instr(v.text,?4)>0
            OR (typeof(v.speaker)='text' AND instr(v.speaker,?4)>0))
@@ -26,15 +32,24 @@ const SEARCH_PAGE: &str = "
                            AND e.subject_agent_id=?5))
       AND (?6 IS NULL OR v.position>=?6)
       AND (?7 IS NULL OR v.position<=?7)
-    ORDER BY v.sequence DESC LIMIT ?8";
+    ORDER BY v.sequence DESC LIMIT ?8"
+);
 
-const CONTEXT_BEFORE: &str = "
-      AND v.sequence<?3 ORDER BY v.sequence DESC LIMIT ?4";
+const CURSOR_EXISTS: &str = concat!("SELECT EXISTS(", public_rows!(), " AND v.sequence=?3)");
+const CONTEXT_BEFORE: &str = concat!(
+    public_rows!(),
+    " AND v.sequence<?3 ORDER BY v.sequence DESC LIMIT ?4"
+);
 
-const CONTEXT_FROM_TARGET: &str = "
-      AND v.sequence>=?3 ORDER BY v.sequence LIMIT ?4";
+const CONTEXT_FROM_TARGET: &str = concat!(
+    public_rows!(),
+    " AND v.sequence>=?3 ORDER BY v.sequence LIMIT ?4"
+);
 
-const RESIDENT_OPTIONS: &str = "
+const RESIDENT_OPTIONS: &str = concat!(
+    "WITH public_rows AS (",
+    public_rows!(),
+    ")
     SELECT known.id,COALESCE(a.data->>'name',max(known.speaker),known.id) AS name
     FROM (
         SELECT subject AS id,max(speaker) AS speaker
@@ -48,7 +63,8 @@ const RESIDENT_OPTIONS: &str = "
     ) known
     LEFT JOIN agents a ON a.id=known.id AND a.world_id=?1
     GROUP BY known.id
-    ORDER BY name,known.id";
+    ORDER BY name,known.id"
+);
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -158,8 +174,7 @@ impl Generation2Store {
                 return Err(Error::InvalidInput);
             }
             if let Some(key) = before {
-                let query = format!("SELECT EXISTS({PUBLIC_ROWS} AND v.sequence=?3)");
-                let found: bool = sqlx::query_scalar(&query)
+                let found: bool = sqlx::query_scalar(CURSOR_EXISTS)
                     .bind(world_id)
                     .bind(place_id)
                     .bind(key)
@@ -171,8 +186,7 @@ impl Generation2Store {
                 }
             }
             if keyword.is_some() || agent.is_some() || first.is_some() || last.is_some() {
-                let query = format!("{PUBLIC_ROWS}{SEARCH_PAGE}");
-                let mut rows = sqlx::query(&query)
+                let mut rows = sqlx::query(SEARCH_PAGE)
                     .bind(world_id)
                     .bind(place_id)
                     .bind(before)
@@ -192,8 +206,7 @@ impl Generation2Store {
             if before.is_some() {
                 return Err(Error::InvalidInput);
             }
-            let query = format!("WITH public_rows AS ({PUBLIC_ROWS}) {RESIDENT_OPTIONS}");
-            page.residents = sqlx::query_as::<_, (String, String)>(&query)
+            page.residents = sqlx::query_as::<_, (String, String)>(RESIDENT_OPTIONS)
                 .bind(world_id)
                 .bind(place_id)
                 .fetch_all(&mut *tx)
@@ -219,8 +232,7 @@ impl Generation2Store {
         let key = decimal_key(&sequence_key)?;
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
         require_selection(&mut tx, &world_id, &place_id).await?;
-        let from_target = format!("{PUBLIC_ROWS}{CONTEXT_FROM_TARGET}");
-        let following = sqlx::query(&from_target)
+        let following = sqlx::query(CONTEXT_FROM_TARGET)
             .bind(&world_id)
             .bind(&place_id)
             .bind(key)
@@ -231,8 +243,7 @@ impl Generation2Store {
         if following.first().map(|r| r.get::<i64, _>("sequence")) != Some(key) {
             return Err(Error::Conflict);
         }
-        let before = format!("{PUBLIC_ROWS}{CONTEXT_BEFORE}");
-        let mut preceding = sqlx::query(&before)
+        let mut preceding = sqlx::query(CONTEXT_BEFORE)
             .bind(&world_id)
             .bind(&place_id)
             .bind(key)
