@@ -3796,6 +3796,10 @@ main統合と採用範囲のFakeブラウザー回帰を完了。実LLM、他OS�
 
 - 2026-12-19: PR #180をmainへ統合し、観察画面内の過去閲覧、位置保持、最新位置への復帰と、独立履歴への入口がないことをFakeブラウザー回帰で確認した。
 
+- 2026-12-28: [#275](https://github.com/mikoto2000/Mederium/issues/275) で通常観察 O01 内の公開履歴検索を実装候補として追加した。独立画面 O02 の廃止の完了記録を継承し、検索の検証状況は [#275 の記録](../verification/issue-275/RUN_RESULTS.md)に記載する。
+
+- 2026-12-28: #275 の独立レビューを受け、公開行動の保存時の名前を検索・履歴表示へ反映し、世界切替中の遅延応答を合成 Chrome で再確認した。#291 統合済み main で関連回帰を実行。#275 は独立再レビュー待ち。[検証結果](../verification/issue-275/RUN_RESULTS.md#独立レビュー指摘の修正と-291-統合回帰)
+
 - 2026-12-24: Issue #218 の別ブランチで同じO01内で公開会話を追加取得し、タブ復帰・新着後に読み位置と最新への導線を検証。 main 統合はレビュー後。 [関連検証](../verification/observation-paging/RUN_RESULTS.md)
 
 - 2026-12-24: Issue #218 の独立レビュー指摘に対応。リサイズ後も過去閲覧を維持し、Endキーで最下部へ移動したときに追従を再開することを確認。 専用ブランチの再レビュー待ち。 [関連検証](../verification/observation-paging/RUN_RESULTS.md#独立レビュー指摘の修正ac3)
@@ -5437,7 +5441,7 @@ Windows 通常版の実装ブランチで、トレイ格納・復帰、状態と
 - 関連受け入れ条件: AC149〜157
 - 関連する改善項目: [IMP-003](#imp-003)、[IMP-004](#imp-004)、[IMP-027](#imp-027)、[IMP-032](#imp-032)、[IMP-096](#imp-096)
 - 関連ADR: [0009](../adr/0009-platform-independence.md)
-- 関連Issue: [#227](https://github.com/mikoto2000/Mederium/issues/227)、[#116](https://github.com/mikoto2000/Mederium/issues/116)、[#222](https://github.com/mikoto2000/Mederium/issues/222)、[#228](https://github.com/mikoto2000/Mederium/issues/228)、[#258](https://github.com/mikoto2000/Mederium/issues/258)
+- 関連Issue: [#227](https://github.com/mikoto2000/Mederium/issues/227)、[#116](https://github.com/mikoto2000/Mederium/issues/116)、[#222](https://github.com/mikoto2000/Mederium/issues/222)、[#228](https://github.com/mikoto2000/Mederium/issues/228)、[#258](https://github.com/mikoto2000/Mederium/issues/258)、[#288](https://github.com/mikoto2000/Mederium/issues/288)
 - 関連PR: なし
 
 ### 背景・問題
@@ -5463,9 +5467,13 @@ Windows 通常版の実装ブランチで、トレイ格納・復帰、状態と
 
 隔離 SQLite、既存 gateway に差し込んだ Fake 通信と通常の UI アダプターに対する Fake IPC を使用。検証した経路と残る受入条件を実行記録に記載した。[R49](REQUIREMENTS.md#r49) · [AC149〜157](../quality/ACCEPTANCE_CRITERIA.md#ac149-157) · [検証計画と記録](../verification/issue-227/RUN_RESULTS.md)
 
+[#288](https://github.com/mikoto2000/Mederium/issues/288) の専用ブランチで、左ツリーに取得中・世界0件・取得失敗を表示し、取得済みの選択を更新失敗時に保持するようにした。AC150 の該当経路を合成 IPC の Playwright 3件と既存回帰3件で確認した。[実行記録](../verification/issue-288/RUN_RESULTS.md)
+
 ### 残作業・未検証事項
 
 修正候補の独立レビュー、main 統合後回帰、実機と別承認の実 LLM 品質・体験評価が残る。MEMORY 手動編集・複数プロフィールは将来の判断事項。[未決事項](OPEN_ISSUES.md#issue-227-観察仲間の送信会計と観察進行)
+
+#288 の実DB・Tauri 実GUI と、#289 統合後の空状態・登録済みツリーでのタブ配置を確認する。[実行記録](../verification/issue-288/RUN_RESULTS.md)
 
 ### 更新履歴
 
@@ -5481,6 +5489,7 @@ Windows 通常版の実装ブランチで、トレイ格納・復帰、状態と
 - 2026-12-25: 再レビューの必須指摘3件を修正。PR #263 の定義専用ワールドセットを含む main を基点とし、R49／AC149〜157 に採番した。採用／検証中を維持。[統合と再検証](../verification/issue-227/RUN_RESULTS.md#独立再レビュー指摘への修正と-258-統合確認)
 - 2026-12-25: 後続の独立再レビューは精算加算の表現範囲超過による起動失敗で NO-GO。当該実行の確定実績・予約を保留したまま起動し、元期間への明細訂正を使うよう修正した。採用／検証中を維持。
 - 2026-12-25: 起動失敗の修正を独立確認済み。残る AC156 の指摘を受け、明細訂正で既知使用量の整数精度を保持するよう IPC を修正した。採用／検証中を維持。
+- 2026-12-28: #288 のツリー表示を実装し、AC150 の該当経路を合成 UI で確認した。採用／検証中を維持。[実行記録](../verification/issue-288/RUN_RESULTS.md)
 
 <a id="imp-098"></a>
 

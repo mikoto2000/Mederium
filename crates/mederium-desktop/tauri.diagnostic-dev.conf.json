@@ -35,6 +35,8 @@
           "permissions": [
             "allow-snapshot",
             "allow-observation-history",
+            "allow-search-observation-history",
+            "allow-observation-context",
             "allow-observation-companion",
             "allow-sample-definitions",
             "allow-load-samples",

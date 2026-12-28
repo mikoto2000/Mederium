@@ -181,8 +181,11 @@
         extraActivityKind: "PRIVATE_FIXTURE_KIND",
       };
 
+      import { createObservationSearchFixture } from "./observation-search.mjs";
+      const searchFixture = createObservationSearchFixture();
       const logParams = new URLSearchParams(location.search);
       const observationLimits = Number(logParams.get("limit") ?? 50);
+      const originalSearchPlace = catalog.place;
       const observationHistory = [];
       const observationPageRequests = [];
       let observationFailure = false;
@@ -192,6 +195,28 @@
       let loseSceneReceipt = false;
       let releaseObservationPage;
       const sequenceBase = 9007199254740993n;
+      const otherSearchWorld = {
+        ...catalog.world,
+        id: "other-search-world",
+        name: "検索用の別世界",
+      };
+      const otherSearchPlace = {
+        ...originalSearchPlace,
+        id: "other-world-search-place",
+        worldId: otherSearchWorld.id,
+      };
+      const otherSearchHistory = [
+        {
+          ...quiet(100, 1),
+          sequenceKey: "100",
+          kind: "UtterancePublished",
+          text: "別世界の公開記録",
+        },
+      ];
+      const searchActivityActors = [
+        { name: "観察時のミナ", id: agentId },
+        { name: "観察時のユイ", id: "former" },
+      ];
       const indexForSequence = (sequence) =>
         Number((BigInt(sequence) - sequenceBase) / 3n);
       function appendObservation(count) {
@@ -201,31 +226,46 @@
           const turnNumber = index + 1;
           const silence =
             logParams.has("silence") || (index >= 1989 && index <= 1994);
+          const sceneRecord = scene === "observation-search" && index === 2;
+          const activityActor =
+            scene === "observation-search"
+              ? searchActivityActors[index - 3]
+              : undefined;
           const kind = silence
             ? "SilenceRecorded"
-            : index % 41 === 10
-              ? "ThemeIntroduced"
-              : index % 43 === 10
-                ? "AgentJoined"
-                : index % 47 === 10
-                  ? "AgentLeft"
-                  : "UtterancePublished";
+            : sceneRecord
+              ? "SceneIntroduced"
+              : activityActor
+                ? "ActivityChanged"
+                : index % 41 === 10
+                  ? "ThemeIntroduced"
+                  : index % 43 === 10
+                    ? "AgentJoined"
+                    : index % 47 === 10
+                      ? "AgentLeft"
+                      : "UtterancePublished";
           observationHistory.push({
-            ...quiet(Number(sequenceKey), turnNumber),
+            ...quiet(Number(sequenceKey), activityActor ? 4 : turnNumber),
             sequenceKey,
             kind,
             ...(silence
               ? {}
               : {
-                  text:
-                    "記録 " +
-                    turnNumber +
-                    " · " +
-                    "庭でいつものお茶を楽しんでいます。".repeat(
-                      ((index * 7) % 9) + 1,
-                    ),
+                  text: sceneRecord
+                    ? "窓辺の情景%_ 霧"
+                    : activityActor
+                      ? activityActor.name + ": 同じ鉢に水をやる"
+                      : "記録 " +
+                        turnNumber +
+                        " · " +
+                        "庭でいつものお茶を楽しんでいます。".repeat(
+                          ((index * 7) % 9) + 1,
+                        ),
                   speaker: kind === "UtterancePublished" ? agent.name : null,
-                  speakerId: kind === "UtterancePublished" ? agentId : null,
+                  speakerId:
+                    kind === "UtterancePublished"
+                      ? agentId
+                      : (activityActor?.id ?? null),
                 }),
           });
         }
@@ -233,7 +273,7 @@
         snapshot.timelineHasOlder =
           observationHistory.length > observationLimits;
       }
-      if (scene === "observation-paging") {
+      if (scene === "observation-paging" || scene === "observation-search") {
         appendObservation(Number(logParams.get("history") ?? 2042));
         window.observationFixture = {
           append: appendObservation,
@@ -927,10 +967,14 @@
           }
         : null;
       const companionCalls = [];
+      let readCompanionTree = () => structuredClone(companionWorlds);
       if (scene === "companion") {
         catalog.profiles.push(selectedProfile);
         window.companionFixture = {
           calls: companionCalls,
+          setTree: (read) => {
+            readCompanionTree = read;
+          },
           release: () => companionResume?.(),
           ready: () => !!companionResume,
         };
@@ -939,7 +983,7 @@
         companionCalls.push(args);
         switch (args.action) {
           case "tree":
-            return structuredClone(companionWorlds);
+            return readCompanionTree();
           case "profile":
             return structuredClone(companionProfile);
           case "saveProfile":
@@ -1126,6 +1170,15 @@
         }
         if (scene === "garden-actions" && gardenActionGates.has(command))
           await gardenActionGates.get(command).pending;
+        if (scene === "observation-search" && searchFixture.isRead(command))
+          return searchFixture.read(
+            command,
+            args,
+            catalog,
+            catalog.world.id === otherSearchWorld.id
+              ? otherSearchHistory
+              : observationHistory,
+          );
         if (command === "observation_history") {
           observationPageRequests.push(args);
           if (scene === "multi-scope") {
@@ -2280,7 +2333,28 @@
             .join("|") === "観察|箱庭|住人|観察仲間|利用量|設定",
           "the six destinations are reachable in the agreed order",
         );
-        if (scene === "multi-scope") {
+        if (scene === "observation-search") {
+          stage = "observation search";
+          await searchFixture.verify({
+            button,
+            check,
+            wait,
+            calls,
+            changePlace(place) {
+              catalog.place = place
+                ? originalSearchPlace
+                : { ...originalSearchPlace, id: "other-search-place" };
+              window.observationFixture.refresh();
+            },
+            switchWorld() {
+              catalog.world = otherSearchWorld;
+              catalog.place = otherSearchPlace;
+              snapshot.timeline = otherSearchHistory;
+              snapshot.timelineHasOlder = false;
+              window.observationFixture.refresh();
+            },
+          });
+        } else if (scene === "multi-scope") {
           const control = (label) =>
             document.querySelector(`select[aria-label="${label}"]`);
           const change = (select, value) => {
@@ -2356,6 +2430,7 @@
         } else if (
           [
             "observation-paging",
+            "companion",
             "accounting-owners",
             "usage-chart",
             "resident-files",

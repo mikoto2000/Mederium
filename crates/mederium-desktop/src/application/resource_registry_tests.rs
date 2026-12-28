@@ -217,6 +217,55 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         "https://remote.invalid"
     )
     .is_err());
+    for (command, input) in [
+        (
+            "search_observation_history",
+            serde_json::json!({
+                "worldId": history["worldId"], "placeId": history["placeId"],
+                "criteria": {"keyword": "お茶%_"}, "beforeSequence": history["beforeSequence"]
+            }),
+        ),
+        (
+            "observation_context",
+            serde_json::json!({
+                "worldId": history["worldId"], "placeId": history["placeId"],
+                "sequenceKey": history["beforeSequence"]
+            }),
+        ),
+    ] {
+        assert_eq!(
+            invoke(command, input.clone(), local).unwrap_err(),
+            serde_json::json!("Conflict"),
+        );
+        assert!(invoke(command, input.clone(), "https://remote.invalid").is_err());
+        let mut extra = input;
+        extra["limit"] = serde_json::json!(1000);
+        assert_eq!(
+            invoke(command, extra, local).unwrap_err(),
+            serde_json::json!("InvalidInput"),
+        );
+    }
+    for (command, input) in [
+        (
+            "search_observation_history",
+            serde_json::json!({
+                "worldId": history["worldId"], "placeId": history["placeId"],
+                "criteria": {"firstTurn": 9007199254740993_u64}
+            }),
+        ),
+        (
+            "observation_context",
+            serde_json::json!({
+                "worldId": history["worldId"], "placeId": history["placeId"],
+                "sequenceKey": 9007199254740993_u64
+            }),
+        ),
+    ] {
+        assert_eq!(
+            invoke(command, input, local).unwrap_err(),
+            serde_json::json!("InvalidInput"),
+        );
+    }
     let mut unexpected = history.clone();
     unexpected["limit"] = serde_json::json!(10_000);
     assert_eq!(
@@ -382,6 +431,69 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
             .unwrap()
     });
     assert_eq!(claims, 0);
+
+    const SEARCH_SEQUENCE: i64 = 9_007_199_254_740_993;
+    let (search_world, search_place) = tauri::async_runtime::block_on(async {
+        let store = driver.store();
+        let world = store.catalog().await.unwrap().world.unwrap().id;
+        let place = uuid::Uuid::new_v4().to_string();
+        store
+            .save_place(catalog::PlaceDto {
+                id: place.clone(),
+                world_id: world.clone(),
+                name: "合成の庭".into(),
+                markdown: "公開履歴の合成場所".into(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+        let turn = uuid::Uuid::new_v4().to_string();
+        let pool = &store.resources().pool;
+        sqlx::query(
+            "INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome)
+             VALUES(?,1,json_object('worldId',?,'placeId',?),'[]','silent')",
+        )
+        .bind(&turn)
+        .bind(&world)
+        .bind(&place)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO simulation_events(sequence,id,turn_id,visibility,kind,payload)
+             VALUES(?,?,?,'Place','SceneIntroduced',json_object('text',?,'speaker','PRIVATE_SPEAKER'))",
+        )
+        .bind(SEARCH_SEQUENCE).bind(uuid::Uuid::new_v4().to_string()).bind(&turn)
+        .bind("窓辺%_の霧").execute(pool).await.unwrap();
+        (world, place)
+    });
+    let found = invoke(
+        "search_observation_history",
+        serde_json::json!({
+            "worldId": search_world, "placeId": search_place, "criteria": {"keyword":"窓辺%_"}
+        }),
+        local,
+    )
+    .unwrap()
+    .deserialize::<serde_json::Value>()
+    .unwrap();
+    let scene = &found["events"][0];
+    assert_eq!(found["events"].as_array().unwrap().len(), 1);
+    assert_eq!(scene["sequenceKey"], SEARCH_SEQUENCE.to_string());
+    assert_eq!(scene["kind"], "SceneIntroduced");
+    assert_eq!(scene["text"], "窓辺%_の霧");
+    assert!(scene["speaker"].is_null());
+    let context = invoke(
+        "observation_context",
+        serde_json::json!({
+            "worldId": search_world, "placeId": search_place, "sequenceKey": scene["sequenceKey"]
+        }),
+        local,
+    )
+    .unwrap()
+    .deserialize::<serde_json::Value>()
+    .unwrap();
+    assert_eq!(context["events"], found["events"]);
 
     const KNOWN: i64 = 9_007_199_254_740_993;
     let store = driver.store();

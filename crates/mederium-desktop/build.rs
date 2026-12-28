@@ -66,6 +66,8 @@ fn main() {
             &[
                 "snapshot",
                 "observation_history",
+                "search_observation_history",
+                "observation_context",
                 "observation_companion",
                 "sample_definitions",
                 "load_samples",

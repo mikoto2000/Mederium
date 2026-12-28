@@ -317,6 +317,67 @@ async fn observer_limits_latest_history_after_filtering_private_events() {
         ));
     }
 
+    // Search can reach records outside the current 50 and uses exact event keys.
+    use mederium_desktop::resource_player::{
+        ObservationHistoryDestination, ObservationSearchCriteria,
+    };
+    let criteria = || ObservationSearchCriteria {
+        keyword: Some("theme-".into()),
+        agent_id: None,
+        first_turn: Some("1".into()),
+        last_turn: Some("1".into()),
+    };
+    let first = store
+        .search_observation_history(world_id, place_id, Some(criteria()), None)
+        .await
+        .unwrap();
+    assert_eq!(first.events.len(), 50);
+    assert!(first.has_older);
+    assert_eq!(first.events[0].sequence_key, key(201));
+    let next = store
+        .search_observation_history(
+            world_id,
+            place_id,
+            Some(criteria()),
+            Some(&first.events[49].sequence_key),
+        )
+        .await
+        .unwrap();
+    assert_eq!(next.events.len(), 50);
+    assert_eq!(next.events[0].sequence_key, key(151));
+
+    let destination = |sequence_key: String| ObservationHistoryDestination {
+        world_id: world_id.clone(),
+        place_id: place_id.clone(),
+        sequence_key,
+    };
+    let context = store
+        .observation_context(destination(key(40)))
+        .await
+        .unwrap();
+    assert_eq!(context.events.len(), 51);
+    assert!(context.has_older);
+    assert_eq!(context.events[0].sequence_key, key(15));
+    assert_eq!(context.events[25].sequence_key, key(40));
+    assert_eq!(context.events[50].sequence_key, key(65));
+    assert!(!serde_json::to_string(&context)
+        .unwrap()
+        .contains("PRIVATE_"));
+
+    let hidden_key = (BASE + 40 * 3 + 1).to_string();
+    assert!(matches!(
+        store
+            .observation_context(destination(hidden_key.clone()))
+            .await,
+        Err(mederium_domain::Error::Conflict)
+    ));
+    assert!(matches!(
+        store
+            .search_observation_history(world_id, place_id, Some(criteria()), Some(&hidden_key))
+            .await,
+        Err(mederium_domain::Error::Conflict)
+    ));
+
     // A new event after the initial snapshot cannot enter the fixed old range.
     sqlx::query(
         "INSERT INTO simulation_events(sequence,id,turn_id,visibility,kind,payload)
