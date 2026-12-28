@@ -51,6 +51,27 @@ Native の停止事象は現在の停止と対応する場合に使う。IMP-094
 
 ツールチップは世界表示名・固定の状態文言・採番済みターン（例「ターン 12」）。Windows の長さ制約を実機で確認し、状態・番号を優先して世界名を短縮する。制御文字・方向制御文字を除き、日本語と絵文字を途中で壊さない。アイコンは観察中の再生印、一時停止／停止の休止印、休眠の月、異常／復旧の警告輪郭など形の異なる小さな印を使う。Windows の明暗テーマと高 DPI で文字と形の両方を確認する。公開名以外の任意テキスト、資格情報、プロンプト、応答本文、非公開記憶、実行ID、精算額はトレイ・通知・イベントへ渡さない。
 
+## 小サイズ専用アイコン（IMP-101）
+
+Windows 通常版では、ウィンドウ左上に深緑の角丸地・アイボリーのガラスドームと双葉を設定する。ターゲットサイズは 16・20・24・32 px。起動時と `ScaleFactorChanged` で、同じ `main` ウィンドウに倍率に応じた資産を設定する。既存 WebView が載る Tauri Window の `set_icon` は、Tauri v2.12.7 と固定依存の tauri-runtime-wry 2.12.5 と Tao 0.37.3 を通じて `ICON_SMALL` に届く。非入力デスクトップの HWND で4寸法の `ICON_SMALL` と非表示・再表示後の保持を確認した。Explorer の実行中ボタンは隔離実機で確認し、必要なら同じ HWND の `ICON_BIG` を検討する。[WM_SETICON](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-seticon)
+
+トレイの初回登録と状態変更は、共通のドームに再生・一時停止・三日月・警告を描いた32 px の資産を使う。復旧必要・異常停止・一時取得失敗の画像は警告形状を共有し、ツールチップの状態文言で区別する。倍率に応じた Explorer の縮小結果を確認する。投影、格納・復帰・終了、一時停止、通知の各操作は R45 と R43 の既存契約に従う。
+
+`icons/icon.ico` と `icons/icon.png` は EXE・配布・ショートカット向けの既存イラスト資産として保持する。固定済みボタンはショートカットや AppUserModelID に紐づく起動用アイコンを使う場合がある。旧ピン、新規ピン、未固定を隔離プロファイルで比較し、分離できない条件では既存ピンのイラストを残す案を評価する。[Windows の固定ボタンのアイコン選択](https://learn.microsoft.com/en-us/windows/win32/properties/props-system-appusermodel-relaunchiconresource)
+
+[原本と再生成手順](../../crates/mederium-desktop/icons/small/README.md)・[検証記録](../verification/windows-small-icons/RUN_RESULTS.md)
+
+### 実行中ボタンの判定と `ICON_BIG` の候補
+
+- Microsoft の公開契約では `WM_SETICON` の `ICON_SMALL` はタイトルバー用、`ICON_BIG` はウィンドウの大アイコン用で Alt+Tab にも使われる。`WM_GETICON` は各スロットの設定確認に使える。明示アイコンがない場合のクラスアイコン参照も記載されている。これらの資料から、未固定の実行中ボタンで現行 Explorer が選ぶ画像の順序は決まらない。Tao 0.37.3 には `ICON_BIG` を設定する `set_taskbar_icon` があるが、ロック済みの Tauri の `Window::set_icon` は Tao の `set_window_icon` に接続する。[WM_SETICON](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-seticon)・[WM_GETICON](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-geticon)
+- 固定ピンは別に採点する。明示 AppUserModelID を条件とする `RelaunchIconResource` は、起動中かどうかに関わらず固定済みグループに使われる。ショートカットとの紐付けと EXE へのフォールバックも関係する。既存イラストを保つ方針に沿い、この候補では AppUserModelID、再起動用アイコン属性、ICO、PNG、ショートカットを保全する。[AppUserModelID](https://learn.microsoft.com/en-us/windows/win32/shell/appids)・[RelaunchIconResource](https://learn.microsoft.com/en-us/windows/win32/properties/props-system-appusermodel-relaunchiconresource)
+
+未固定のボタンが小サイズ専用アイコンを表示すれば、現行の設定を採用する。既存イラストを表示したときは、同一の HWND を使い `ICON_BIG` だけを追加した比較候補を作る。実行中ボタンと Alt+Tab の表示を記録し、Alt+Tab にもドームが出る場合は適用範囲として判断する。大アイコン候補は既存の 32 px 図形で比較を始め、高 DPI での縮尺は別に評価する。Windows の大アイコンの基準は 100% が32 px、150% が48 px、200% が64 px。[About Icons](https://learn.microsoft.com/en-us/windows/win32/menurc/about-icons)
+
+追加する場合は通常版 Windows の所有 UI スレッドで、既存の `main` HWND へ `WM_SETICON(ICON_BIG)` を送る小さなアダプターを候補にする。先に所有コンテキストの破棄経路を登録し、新しい `HICON` を作成してから設定する。設定中はハンドルを保持し、置換後は追跡中の旧所有ハンドルだけを解放する。`WM_SETICON` が返す値は以前のハンドルで、0 はスロットが空だったことも表す。共有・借用のハンドルを解放対象から除く。終了時は `WM_NCDESTROY` で自分の設定を解除し、元の処理へメッセージを転送するまで所有ハンドルを保持してから解放する。既存の電源通知サブクラスと共存する固有 ID を使う。[WM_SETICON](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-seticon)・[DestroyIcon](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-destroyicon)・[SetWindowSubclass](https://learn.microsoft.com/en-us/windows/win32/api/commctrl/nf-commctrl-setwindowsubclass)
+
+非入力デスクトップの所有 HWND で、`WM_GETICON` の両スロット、寸法、同じ HWND での非表示・再表示、置換失敗時の既存アイコン保持、置換と終了時の所有ハンドルの解放回数を確認する。置換・終了の繰り返しでハンドルの取り残しを確認し、共有ハンドルを解放していないことも検査する。合成ケースの結果は HWND と寿命の証拠として記録し、Explorer で選ばれた画像は隔離ゲスト上の目視と撮影で判定する。
+
 ## Windows 隔離 Fake の証拠計画
 
 専用デスクトップ試験の入口から、通常版と同じ Tauri トレイ・イベント・終了経路と本物の ResourceDriver / SQLite を組み立てる。既存の `run_background_using` / Fake バックエンドと [IMP-094 の Windows スモーク](../verification/observation-stop-notification/RUN_RESULTS.md) を再利用する。通信を模したゲート付き Fake、単調時刻と乱数、架空の世界で操作順を固定する。通知は送信結果を制御できる Fake と、専用 AppUserModelID の実機テストで確認する。

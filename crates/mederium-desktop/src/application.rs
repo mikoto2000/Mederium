@@ -18,6 +18,8 @@ use std::sync::{
 use tauri::{Manager, State};
 #[cfg(not(feature = "diagnostic-dev"))]
 mod observation_window;
+#[cfg(all(windows, not(feature = "diagnostic-dev")))]
+mod small_icons;
 #[cfg(not(feature = "diagnostic-dev"))]
 mod stop_notification;
 #[cfg(all(windows, not(feature = "diagnostic-dev")))]
@@ -1455,6 +1457,8 @@ pub fn run() {
             let window = app
                 .get_webview_window("main")
                 .ok_or_else(|| std::io::Error::other("MainWindowMissing"))?;
+            #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+            small_icons::install_window_icon(&window.as_ref().window());
             let browser = Arc::new(AtomicBool::new(false));
             #[cfg(windows)]
             crate::webview_security::install(&window, browser.clone())

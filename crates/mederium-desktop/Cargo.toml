@@ -15,6 +15,7 @@ diagnostic-dev = ["app-shell"]
 experiment-dev = ["dep:ring", "uuid/serde", "windows-sys/Win32_Security_Authorization", "windows-sys/Win32_Storage_FileSystem", "windows-sys/Win32_System_Com", "windows-sys/Win32_System_Threading", "windows-sys/Win32_System_WindowsProgramming"]
 # Compatibility for existing native verification commands.
 desktop-shell = ["app-shell"]
+small-icon-window-proof = ["app-shell", "tauri/unstable", "windows-sys/Win32_System_StationsAndDesktops", "windows-sys/Win32_System_Threading"]
 custom-protocol = ["tauri/custom-protocol"]
 secret-boundary-proof = []
 decision-measurement = []

@@ -246,6 +246,8 @@ R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対�
 
 [IMP-100](../product/IMPROVEMENT_BACKLOG.md#imp-100) の確認表示・設定復元は AC132、取消と格納・設定保存の障害は AC134、観察と通知は AC132・AC134・AC135、権限と関連回帰は AC136 で追跡する。[Issue #290 の検証記録](../verification/issue-290/RUN_RESULTS.md)
 
+小サイズ専用アイコンの受け入れは [#284 の検証記録](../verification/windows-small-icons/RUN_RESULTS.md) を参照。トレイ投影・格納・復帰・終了・情報境界の回帰は R45／AC132〜136、停止通知の回帰は [R43／AC124〜127](ACCEPTANCE_CRITERIA.md#ac124-127) で追跡する。
+
 ## 複数世界と場（R46 / AC137〜140 / Issue #228）
 
 [R46](../product/REQUIREMENTS.md#r46) と [AC137〜140](ACCEPTANCE_CRITERIA.md#ac137-140) は [共有設計](../design/RESIDENT_TRANSFER_IMPLEMENTATION.md) と [隔離検証](../verification/issue-228/RUN_RESULTS.md) で追跡する。R45 と AC132〜136 はタスクトレイ常駐の契約に対応する。世界の切替後も場別のトレイ投影と R44 の Unknown 復旧を確認する。

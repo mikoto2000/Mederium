@@ -1,5 +1,6 @@
 //! Windows-only observation controls on the existing owner window.
 use super::observation_window::{reveal_native, ObservationOpen};
+use super::small_icons::{mark_icon, Mark};
 use super::tray_confirmation::{dialog, stash, ConfirmationPreference, Decision};
 use crate::resource_driver::{
     ObservationStopNotice, ResourceDriver, TrayPause, TrayProjection, TrayStatus,
@@ -14,7 +15,6 @@ use std::{
     time::Duration,
 };
 use tauri::{
-    image::Image,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     Manager, WebviewWindow, Window,
@@ -34,14 +34,6 @@ const EXIT: &str = "observation-tray-exit";
 const UNAVAILABLE: &str = "観察状態を確認できません";
 const INITIAL: &str = "観察状態を確認中";
 const NO_TRAY: &str = "Mederium — タスクトレイを利用できません。閉じると終了します。";
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Mark {
-    Play,
-    Pause,
-    Moon,
-    Warning,
-}
 
 #[derive(Clone, PartialEq, Eq)]
 struct Display {
@@ -538,44 +530,6 @@ fn tooltip(world_name: Option<&str>, detail: &str) -> String {
     format!("{prefix}…\n{detail}")
 }
 
-fn mark_icon(mark: Mark) -> Image<'static> {
-    const SIZE: usize = 32;
-    let mut rgba = Vec::with_capacity(SIZE * SIZE * 4);
-    for y in 0i32..SIZE as i32 {
-        for x in 0i32..SIZE as i32 {
-            let radius = (x - 15).pow(2) + (y - 15).pow(2);
-            let shape = match mark {
-                Mark::Play => (10..=23).contains(&x) && (y - 15).abs() <= (23 - x) * 2 / 3,
-                Mark::Pause => {
-                    ((9..=13).contains(&x) || (18..=22).contains(&x)) && (8..=23).contains(&y)
-                }
-                Mark::Moon => {
-                    (x - 15).pow(2) + (y - 15).pow(2) <= 81
-                        && (x - 20).pow(2) + (y - 11).pow(2) > 64
-                }
-                Mark::Warning => {
-                    let width = (y - 6) * 2 / 3;
-                    (6..=23).contains(&y)
-                        && (x - 15).abs() <= width
-                        && (width - (x - 15).abs() <= 1
-                            || y >= 22
-                            || ((14..=16).contains(&x) && ((12..=17).contains(&y) || y == 19)))
-                }
-            };
-            rgba.extend_from_slice(&if radius > 225 {
-                [0, 0, 0, 0]
-            } else if shape {
-                [255, 255, 255, 255]
-            } else if radius >= 185 {
-                [224, 230, 237, 255]
-            } else {
-                [38, 59, 80, 255]
-            });
-        }
-    }
-    Image::new_owned(rgba, SIZE as u32, SIZE as u32)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -598,17 +552,17 @@ mod tests {
     }
 
     #[test]
-    fn glyphs_use_distinct_white_shapes_on_the_same_background() {
+    fn glyphs_use_distinct_ivory_shapes_on_the_same_background() {
         let mut icons = std::collections::HashSet::new();
         for mark in [Mark::Play, Mark::Pause, Mark::Moon, Mark::Warning] {
             let image = mark_icon(mark);
-            let white: Vec<_> = image
+            let ivory: Vec<_> = image
                 .rgba()
                 .chunks_exact(4)
-                .map(|pixel| pixel == [255, 255, 255, 255])
+                .map(|pixel| pixel == [249, 241, 219, 255])
                 .collect();
-            assert!(white.iter().any(|pixel| *pixel));
-            assert!(icons.insert(white));
+            assert!(ivory.iter().any(|pixel| *pixel));
+            assert!(icons.insert(ivory));
         }
     }
 }
