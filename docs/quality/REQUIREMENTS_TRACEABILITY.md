@@ -156,7 +156,7 @@ IMP-073は[記憶整理プロンプト契約](../design/MEMORY_SUMMARY_PROMPT.md
 |---|---|---|---|
 | AOD-R01 | IMP-031 | AOD-C01〜03 | 設計案のみ、現行抽選/予約は不変 |
 | AOD-R02/03 | IMP-032 | AOD-C04〜14/18 | 新契約/保存/投影は未実装 |
-| AOD-R04 | IMP-029 | AOD-C15 | Theme/Scene分離は未実装 |
+| AOD-R04 | IMP-029 | AOD-C15 | [#278 専用ブランチの実装・受入証拠](../verification/scene-introduction/RUN_RESULTS.md) |
 | AOD-R05 | IMP-006/007 | AOD-C17 | Memory Inspector以外の不足を整理、writer未実装 |
 | AOD-R06 | IMP-032/033 | AOD-C16 | 静的モックのみ、コンパクト版未採用 |
 

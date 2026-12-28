@@ -278,6 +278,11 @@ async fn apply(
 ) -> Result<(), Error> {
     match change {
         ResourceChange::Theme { text } => crate::scene_storage::apply_theme(tx, id, text).await,
+        ResourceChange::Scene {
+            world_id,
+            place_id,
+            text,
+        } => crate::scene_storage::apply_scene(tx, id, world_id, place_id, text).await,
         ResourceChange::Member {
             agent_id,
             present,

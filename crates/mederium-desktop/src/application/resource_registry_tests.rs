@@ -668,6 +668,27 @@ fn actual_registry_keeps_browser_gate_and_sanitizes_json_and_binary_input_errors
         tauri::ipc::InvokeBody::Json(serde_json::json!({"value":catalog::sample_draft(), "operationContext":driver.operation_context()})),
     )
     .unwrap();
+    let scene = serde_json::json!({
+        "commandId": "synthetic-scene-ipc",
+        "expectedAccepted": 0,
+        "expectedApplied": 0,
+        "value": {"kind":"Scene","value":{
+            "worldId":"11111111-1111-4111-8111-111111111111",
+            "placeId":"22222222-2222-4222-8222-222222222222",
+            "text":"IPC-only synthetic mist",
+        }},
+        "worldScope":{"worldId":"11111111-1111-4111-8111-111111111111",
+                      "operationContext":driver.operation_context()},
+    });
+    for _ in 0..2 {
+        invoke("apply_change", tauri::ipc::InvokeBody::Json(scene.clone())).unwrap();
+    }
+    let mut changed = scene;
+    changed["value"]["value"]["text"] = serde_json::json!("Changed text");
+    assert_eq!(
+        invoke("apply_change", tauri::ipc::InvokeBody::Json(changed)).unwrap_err(),
+        serde_json::json!("Conflict"),
+    );
     invoke("save_world_vigor", tauri::ipc::InvokeBody::Json(serde_json::json!({
         "commandId":uuid::Uuid::new_v4().to_string(), "worldId":"11111111-1111-4111-8111-111111111111", "revision":0, "value":"Lively"
     }))).unwrap();
@@ -702,6 +723,7 @@ fn actual_registry_keeps_browser_gate_and_sanitizes_json_and_binary_input_errors
     .deserialize::<serde_json::Value>()
     .unwrap();
     assert_eq!(notified["settings"]["budgetAlerts"][0]["available"], "200");
+    assert!(!notified.to_string().contains("IPC-only synthetic mist"));
     invoke("dismiss_budget_alert",tauri::ipc::InvokeBody::Json(serde_json::json!({"worldId":alert.world_id,"periodId":alert.period_id,"alertRevision":alert.alert_revision}))).unwrap();
     let value = invoke(
         "snapshot",

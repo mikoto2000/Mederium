@@ -232,7 +232,7 @@ Q50追記: 後続依頼によりPR #9もローカル検証・レビューをCI�
 | AOD-Q03 | 新しい出力契約と長さ/継続表現 | 4key、publicActivity=Keep/Set、64文字/256bytesの候補。旧3keyは旧版のみ、新版で省略/nullは拒否。parser/adapter実装前 |
 | AOD-Q04 | 発話と行動の整合をどこで確定するか | A:本人stagingを既存発話inputへ、B:同じ発話callの新版応答でも行動更新。追加LLMや架空の自動書換えは使わない。契約採用前 |
 | AOD-Q05 | 部分失敗/中断/再起動/退席/ZIPで何を保つか | 正常終端transactionでだけ確定、Failed/Interruptedは旧値、再起動Pausedでlast observed、初期unknown。full保存/definitions省略案。公開/永続化実装前 |
-| AOD-Q06 | 情景を採用するか。持続/矛盾/WORLDへの権威と作用範囲 | 場の出来事として次実turnに一度公開する候補。天候変数や他者の行動強制なし。過去eventを永続現在値と同一視しない。実装前 |
+| AOD-Q06 | 次実ターンの入力と公開の時点、矛盾する情景の扱い | [#278](https://github.com/mikoto2000/Mederium/issues/278) の実装では対象場の次ターンの入力に加え、正常終了時に履歴と在席者の経験へ一度確定する。PR #27 の開始時公開案は異常終了でも公開される点で異なる。失敗・中断・休眠では保留し、本文は出来事として扱う。定義との矛盾を解消する規則は継続検討。 |
 | AOD-Q07 | 比較順序・自然さ/観察価値/消費の採否基準・実API予算 | B0は最新v2固定、E1/E2を分離。全員falseの実績からE2-firstも選択肢。実APIは接続先/回数/出力/費用/期限等の別許可後 |
 | AOD-Q08 | DEV trace形式/容量/欠損/秘密/観測負荷 | 既存JSONL/queue/rotation数値は提案。追加RNG/LLMなし、失敗はGap/DEV警告、業務結果を変更しない。writer着手前 |
 
