@@ -1,6 +1,6 @@
 # #290 タスクトレイ格納確認
 
-2026-12-28。専用ブランチ `codex/issue-290-experience` の統合基点は、GitHub の `main` とローカルの `origin/main` が一致した `0217ba4378d179bf0d0bb40e03929bfe441d8d1f`。コンパクト表示の PR #296 を含む。実装・試験の検証対象は `a518efefc2f9b1761879a34835eecb2f096c29c7`。[Issue #290](https://github.com/mikoto2000/Mederium/issues/290) ・ [PR #296](https://github.com/mikoto2000/Mederium/pull/296) ・ [R45](../../product/REQUIREMENTS.md#r45) ・ [AC132〜136](../../quality/ACCEPTANCE_CRITERIA.md#ac132-136) ・ [IMP-100](../../product/IMPROVEMENT_BACKLOG.md#imp-100)
+2026-12-28。専用ブランチ `codex/issue-290-experience` の最終統合基点は、GitHub の `main` とローカルの `origin/main` が一致した `2efa0ad74b172f9980c95dd41ef9ee6a4be7a7ba`。コンパクト表示の PR #296 と観察しおりの PR #297 を含む。独立レビュー後の実装・試験対象は `9b4f6dd46fbb7ee507d19086383a248619b429b1`。[Issue #290](https://github.com/mikoto2000/Mederium/issues/290) ・ [PR #296](https://github.com/mikoto2000/Mederium/pull/296) ・ [PR #297](https://github.com/mikoto2000/Mederium/pull/297) ・ [R45](../../product/REQUIREMENTS.md#r45) ・ [AC132〜136](../../quality/ACCEPTANCE_CRITERIA.md#ac132-136) ・ [IMP-100](../../product/IMPROVEMENT_BACKLOG.md#imp-100)
 
 ## 利用手順
 
@@ -9,7 +9,27 @@
 3. 確認を戻すには「設定」→「タスクトレイ」→「トレイ格納の確認を再表示する」を選ぶ。コンパクト表示からは「通常表示に戻る」を使う。保存すると格納前に確認する状態が表示される。省略設定の保存に失敗した場合は同じ窓を表示して案内する。
 4. 確認を閉じる操作やキャンセルでは格納も保存も行わない。アプリを終了するにはタスクトレイメニューの「終了」を選ぶ。
 
+## #276 統合後の独立レビュー対応
+
+`a2af1d54a0a9fbc2cf64f3cb59c604f48d76a659` の独立レビューでは既存回帰が成功し、確認中の再要求、終了開始後の確定、確認生成失敗の追加検証が残った。#276 統合後に、同じ非入力デスクトップ上の所有窓で次を確認した。
+
+| AC | 追加検証 | 結果 |
+| --- | --- | --- |
+| AC132・AC134 | チェックを入れた確認を開いたまま、同じ親 HWND に `WM_CLOSE` を2回同期送信し、キャンセルする。 | 修正前はキャンセル後に確認が再表示された。修正後は Windows のイベント処理がモーダル中に保留した閉じる要求を処理するまでガードを保持した。ダイアログは初回の1件だけで、窓は可視、設定ファイルの書込みは0件。 |
+| AC134・AC135 | チェック付きの確認を開いたまま、終了開始判定を true にしてから OK を返す。 | ダイアログは追加表示されず、窓は可視。格納と設定書込みは0件。試験では Native が参照する終了判定の入力を切り替え、実デスクトップの終了操作は使っていない。 |
+| AC132・AC134 | `TaskDialogIndirect` の生成失敗を注入し、実際の所有窓付き OK・キャンセル確認に応答する。 | キャンセルで可視を維持し、OK で格納。どちらも省略設定の書込みは0件。 |
+
+Red の出力は `.workflow-state/issue-290-review-red.stdout.log` と `issue-290-review-red.stderr.log`。修正後は `issue-290-review-green.stdout.log` と `issue-290-review-green.stderr.log`。試験用の一時ルートを削除した。UI 単体76件、Vite ビルド、書式検査が成功し、別ポート `58486` のヘッドレス Edge で Playwright 全105件が成功した。#276 の4件には、しおりで開いた履歴窓をコンパクト表示との往復後も保持する操作が含まれる。ブラウザのログは `.workflow-state/issue-290-review-playwright.log`。
+
+- Native では通常版 IPC・シェル27件、トレイ10件、通知14件、観察範囲9件、世界削除6件、世界セット13件が成功した。しおりの再起動後の参照を含む公開投影5件、保存世代3件、ターン8件、住人登録2件も成功。ログは `.workflow-state/issue-290-review-suite-*.log` と `issue-290-review-integration276.log`。
+- 静的検査で、#276 のしおり2コマンドと #275・#279・#280 の IPC、#283 による評価 IPC の撤去を維持したことを確認。通常版に追加した権限と登録は確認再表示の1件で、診断版の許可リスト、アイコンと依存ロックは統合基点と一致。製品・診断権限・文書・台帳・書式の検査も成功した。境界の出力は `.workflow-state/issue-290-review-boundaries.log`。
+- 通常版 Windows x64 Debug ビルド、診断版チェック、起動検査4件が成功。通常版 PE に Common Controls v6 を確認した。検証した exe の SHA-256 は `42ea7e1fb5cee954eac7ca9abb3e02468a4cc78a66f58091130b3ac58b5bed5d`。ログは `.workflow-state/issue-290-review-windows-build.log`、`issue-290-review-diagnostic-check.log`、`issue-290-review-startup.log`。
+
+実デスクトップでの WebView2 と Explorer の連携、通知バナー、混在 DPI は未確認。しおり操作は合成画面と隔離データを使った。実利用 GUI・DB・LLM は使用せず、push・PR 作成・マージは行っていない。独立レビューの再確認を待つ。
+
 ## #280 統合後の受け入れ結果
+
+この回帰の対象は `0217ba4378d179bf0d0bb40e03929bfe441d8d1f` 上の `a518efefc2f9b1761879a34835eecb2f096c29c7`。
 
 | 対象 | 隔離検証で確認したこと |
 | --- | --- |
@@ -21,7 +41,7 @@
 
 非入力デスクトップには、製品の閉じる処理と復帰処理を使う Tauri 合成窓を構成した。トレイの登録結果と停止通知のクリック入口を合成し、固有の保存先と Fake を使用した。確認ダイアログのチェックは Win32 の通知で観測し、未選択のままの OK の結果も照合した。失敗した試行ではコントロールの観測方法とモーダルへのメッセージ送信方法を修正し、再試行した。試験用の一時ルートは毎回削除した。[TDM_CLICK_VERIFICATION](https://learn.microsoft.com/en-us/windows/win32/controls/tdm-click-verification) ・ [TDN_VERIFICATION_CLICKED](https://learn.microsoft.com/en-us/windows/win32/controls/tdn-verification-clicked)
 
-Native と合成窓の出力は専用 worktree の `.workflow-state/issue-290-suite-app.log`、`issue-290-suite-tray.log`、`issue-290-suite-notifications.log`、`issue-290-private-window.stdout.log`、`issue-290-private-window.stderr.log`。合成窓の入口は `application::observation_window::windows_test::compact_owned_window_on_private_desktop`。ビルドは `cargo test --offline --locked -j 3 -p mederium-desktop --lib --features compact-window-proof,custom-protocol,tauri/test --no-run`。専用の実行スクリプト `.workflow-state/issue-290-run-private.ps1` は、空の `mederium-imp033-<UUID>` ディレクトリの絶対パスを `MEDERIUM_IMP033_WINDOW_FIXTURE` に設定する。試験バイナリを `--ignored --exact <試験名> --nocapture --test-threads=1` 付きで別プロセスとして実行し、終了後に専用ディレクトリを削除する。
+Native と合成窓の出力は専用 worktree の `.workflow-state/issue-290-suite-app.log`、`issue-290-suite-tray.log`、`issue-290-suite-notifications.log`、`issue-290-private-base280.stdout.log`、`issue-290-private-base280.stderr.log`。合成窓の入口は `application::observation_window::windows_test::compact_owned_window_on_private_desktop`。ビルドは `cargo test --offline --locked -j 3 -p mederium-desktop --lib --features compact-window-proof,custom-protocol,tauri/test --no-run`。専用の実行スクリプト `.workflow-state/issue-290-run-private.ps1` は、空の `mederium-imp033-<UUID>` ディレクトリの絶対パスを `MEDERIUM_IMP033_WINDOW_FIXTURE` に設定する。試験バイナリを `--ignored --exact <試験名> --nocapture --test-threads=1` 付きで別プロセスとして実行し、終了後に専用ディレクトリを削除する。
 
 ### 残る検証
 
