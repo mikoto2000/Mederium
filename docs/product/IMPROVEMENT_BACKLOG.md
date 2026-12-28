@@ -5445,7 +5445,7 @@ Windows 通常版の実装ブランチで、トレイ格納・復帰、状態と
 - 関連受け入れ条件: AC149〜157
 - 関連する改善項目: [IMP-003](#imp-003)、[IMP-004](#imp-004)、[IMP-027](#imp-027)、[IMP-032](#imp-032)、[IMP-096](#imp-096)
 - 関連ADR: [0009](../adr/0009-platform-independence.md)
-- 関連Issue: [#227](https://github.com/mikoto2000/Mederium/issues/227)、[#116](https://github.com/mikoto2000/Mederium/issues/116)、[#222](https://github.com/mikoto2000/Mederium/issues/222)、[#228](https://github.com/mikoto2000/Mederium/issues/228)、[#258](https://github.com/mikoto2000/Mederium/issues/258)、[#288](https://github.com/mikoto2000/Mederium/issues/288)
+- 関連Issue: [#227](https://github.com/mikoto2000/Mederium/issues/227)、[#116](https://github.com/mikoto2000/Mederium/issues/116)、[#222](https://github.com/mikoto2000/Mederium/issues/222)、[#228](https://github.com/mikoto2000/Mederium/issues/228)、[#258](https://github.com/mikoto2000/Mederium/issues/258)、[#288](https://github.com/mikoto2000/Mederium/issues/288)、[#289](https://github.com/mikoto2000/Mederium/issues/289)
 - 関連PR: なし
 
 ### 背景・問題
@@ -5477,7 +5477,7 @@ Windows 通常版の実装ブランチで、トレイ格納・復帰、状態と
 
 修正候補の独立レビュー、main 統合後回帰、実機と別承認の実 LLM 品質・体験評価が残る。MEMORY 手動編集・複数プロフィールは将来の判断事項。[未決事項](OPEN_ISSUES.md#issue-227-観察仲間の送信会計と観察進行)
 
-#288 の実DB・Tauri 実GUI と、#289 統合後の空状態・登録済みツリーでのタブ配置を確認する。[実行記録](../verification/issue-288/RUN_RESULTS.md)
+#288 の実DB・Tauri 実GUI と、#289 の main 統合後回帰が残る。#288 と #289 を含む候補では、空状態と登録済みツリーのタブ配置を確認した。[#288 実行記録](../verification/issue-288/RUN_RESULTS.md) · [#289 統合候補の実行記録](../verification/issue-289/RUN_RESULTS.md#288-取り込み後の検証)
 
 ### 更新履歴
 
@@ -5494,6 +5494,8 @@ Windows 通常版の実装ブランチで、トレイ格納・復帰、状態と
 - 2026-12-25: 後続の独立再レビューは精算加算の表現範囲超過による起動失敗で NO-GO。当該実行の確定実績・予約を保留したまま起動し、元期間への明細訂正を使うよう修正した。採用／検証中を維持。
 - 2026-12-25: 起動失敗の修正を独立確認済み。残る AC156 の指摘を受け、明細訂正で既知使用量の整数精度を保持するよう IPC を修正した。採用／検証中を維持。
 - 2026-12-28: #288 のツリー表示を実装し、AC150 の該当経路を合成 UI で確認した。採用／検証中を維持。[実行記録](../verification/issue-288/RUN_RESULTS.md)
+- 2026-12-28: [#289](https://github.com/mikoto2000/Mederium/issues/289) のタブ配置を専用ブランチに実装し、Fake IPC で登録済み・未登録とキーボード操作を確認した。#288 を先行統合し、統合後の左ツリーと右ペイン、実機の倍率変更を確認する。採用／検証中を維持。[検証記録](../verification/issue-289/RUN_RESULTS.md)
+- 2026-12-28: #288 を含む main 上の #289 候補で、空状態の左ツリー案内、右ペインのタブ配置、未登録時の予算パネル非表示を確認した。採用／検証中を維持。[統合候補の実行記録](../verification/issue-289/RUN_RESULTS.md#288-取り込み後の検証)
 
 <a id="imp-098"></a>
 
