@@ -465,7 +465,8 @@ async fn observer_limits_latest_history_after_filtering_private_events() {
 #[tokio::test]
 async fn observation_bookmarks_keep_exact_public_references_after_reopen() {
     use mederium_desktop::{
-        catalog::sample_draft, generation2::Generation2Store,
+        catalog::{sample_draft, ConnectionDto, ProfileDto},
+        generation2::Generation2Store,
         resource_player::ObservationHistoryDestination,
     };
     use mederium_domain::Error;
@@ -530,6 +531,87 @@ async fn observation_bookmarks_keep_exact_public_references_after_reopen() {
     .execute(&pool)
     .await
     .unwrap();
+
+    let latest_schema = || async {
+        sqlx::query_as::<_, (i64, String)>(
+            "SELECT version,source FROM resource_schema ORDER BY version DESC LIMIT 1",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let schema_73 = (73, include_str!("../schema/resources_0073.sql").to_owned());
+    assert_eq!(latest_schema().await, schema_73);
+    assert!(store
+        .observation_bookmarks(&world.id, &place.id, None)
+        .await
+        .unwrap()
+        .records
+        .is_empty());
+    let profile = uuid::Uuid::new_v4().to_string();
+    let connection = uuid::Uuid::new_v4().to_string();
+    store
+        .save_connection(ConnectionDto {
+            id: connection.clone(),
+            name: "Synthetic connection".into(),
+            url: "https://fixture.invalid/v1".into(),
+            auth_mode: "none".into(),
+            revision: 0,
+        })
+        .await
+        .unwrap();
+    store
+        .save_profile(ProfileDto {
+            id: profile.clone(),
+            connection_id: connection,
+            model_id: "migration-fixture".into(),
+            context_limit: 4096,
+            max_output: 512,
+            count_towards_world_budget: true,
+            verification: "Manual".into(),
+            source: "Synthetic fixture".into(),
+            confirmed_at: String::new(),
+            revision: 0,
+        })
+        .await
+        .unwrap();
+    sqlx::query("UPDATE default_resident_model SET profile_id=?,revision=3 WHERE singleton=1")
+        .bind(&profile)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let event_rows = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT json_array(sequence,id,turn_id,subject_agent_id,visibility,kind,payload)
+             FROM simulation_events ORDER BY sequence",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let original_events = event_rows().await;
+    store.close().await;
+    // Recreate 0072 by reversing the single empty-table migration in this
+    // isolated fixture. The preceding schema sources and seeded data stay in place.
+    let mut old = pool.begin().await.unwrap();
+    sqlx::raw_sql("DROP TABLE observation_bookmarks; DELETE FROM resource_schema WHERE version=73")
+        .execute(&mut *old)
+        .await
+        .unwrap();
+    old.commit().await.unwrap();
+    assert_eq!(
+        latest_schema().await,
+        (72, include_str!("../schema/resources_0072.sql").to_owned()),
+    );
+    let store = Generation2Store::open(&dir).await.unwrap();
+    assert_eq!(latest_schema().await, schema_73);
+    assert_eq!(event_rows().await, original_events);
+    let settings = store.player_settings().await.unwrap();
+    assert_eq!(
+        settings.default_resident_model_profile_id.as_deref(),
+        Some(profile.as_str())
+    );
+    assert_eq!(settings.default_resident_model_revision, 3);
 
     let detail = store
         .observation_turn_records(&world.id, &place.id, 1)
@@ -614,6 +696,7 @@ async fn observation_bookmarks_keep_exact_public_references_after_reopen() {
             .await
             .unwrap();
     }
+    assert_eq!(event_rows().await, original_events);
     sqlx::query("DELETE FROM simulation_events WHERE id='activity'")
         .execute(&pool)
         .await

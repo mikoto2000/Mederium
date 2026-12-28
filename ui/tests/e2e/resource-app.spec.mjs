@@ -873,3 +873,160 @@ test("resident definition v1 still supports confirmation, cancellation, and rece
     false,
   ]);
 });
+
+test("new resident registration copies the app default and keeps explicit choices", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const externalRequests = [];
+  await context.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === baseURL) return route.continue();
+    externalRequests.push(url.origin);
+    return route.abort();
+  });
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=default-resident-model",
+  );
+  const east = "66666666-6666-4666-8666-666666666666";
+  const west = "88888888-8888-4888-8888-888888888888";
+  const navigate = (name) =>
+    page.getByRole("button", { name, exact: true }).click();
+  const changeDefault = async (id) => {
+    await navigate("設定");
+    await navigate("登録時の既定モデルを変更");
+    const settings = page.getByRole("dialog", { name: "新規住人の既定モデル" });
+    await settings.getByRole("combobox").selectOption(id);
+    await settings.getByRole("button", { name: "既定モデルを保存" }).click();
+    await expect(settings).toBeHidden();
+    await navigate("住人");
+  };
+  const dialog = page.getByRole("dialog", { name: "新しい住人を登録" });
+  const model = dialog.getByLabel("会話に使うモデル");
+  const openRegistration = () => navigate("新しい住人を登録");
+  const portrait = dialog.locator(".avatar-picker img");
+  const pastePortrait = async (color) => {
+    await dialog.locator(".avatar-paste").evaluate(async (target, color) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 4;
+      canvas.height = 2;
+      const drawing = canvas.getContext("2d");
+      drawing.fillStyle = color;
+      drawing.fillRect(0, 0, canvas.width, canvas.height);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve));
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(
+        new File([blob], "fixture.png", { type: "image/png" }),
+      );
+      target.dispatchEvent(
+        new ClipboardEvent("paste", {
+          clipboardData,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }, color);
+    await expect(portrait).toBeVisible();
+    await expect(portrait).toHaveJSProperty("naturalWidth", 128);
+    return portrait.getAttribute("src");
+  };
+  const register = async (name) => {
+    await dialog.getByLabel("住人の名前").fill(name);
+    await dialog.getByRole("button", { name: "住人を登録確定" }).click();
+    await expect(dialog).toBeHidden();
+  };
+
+  await changeDefault(east);
+  await openRegistration();
+  await expect(model).toHaveValue(east);
+  const canceledPortrait = await pastePortrait("#bd312d");
+  await dialog.getByRole("button", { name: "閉じる" }).click();
+  await expect(dialog).toBeHidden();
+
+  let savedPortrait;
+  for (const [index, name] of ["既定の住人 一", "既定の住人 二"].entries()) {
+    await openRegistration();
+    await expect(model).toHaveValue(east);
+    await expect(portrait).toHaveCount(0);
+    if (index === 0) {
+      savedPortrait = await pastePortrait("#275991");
+      expect(savedPortrait).not.toBe(canceledPortrait);
+      await expect(model).toHaveValue(east);
+    }
+    await expect(model.locator("option:checked")).toHaveText(
+      "東 · selected-fixture-model（登録時の既定）",
+    );
+    await expect(
+      dialog.getByRole("checkbox", { name: /持続力/ }),
+    ).not.toBeChecked();
+    await expect(
+      dialog.getByRole("checkbox", { name: /記憶特性/ }),
+    ).not.toBeChecked();
+    await register(name);
+  }
+  await changeDefault(west);
+  await openRegistration();
+  await expect(model).toHaveValue(west);
+  await model.selectOption("");
+  await register("モデル未選択の住人");
+  const resident = page.locator("article").filter({
+    has: page.getByRole("heading", { name: "既定の住人 一", exact: true }),
+  });
+  await resident.getByRole("button", { name: "設定を見る" }).click();
+  const edit = page.getByRole("dialog", { name: "既定の住人 一の設定" });
+  await expect(edit.getByLabel("会話に使うモデル")).toHaveValue(east);
+  await edit.getByRole("button", { name: "閉じる" }).click();
+
+  await openRegistration();
+  await expect(model).toHaveValue(west);
+  await dialog.getByLabel("住人の設定（SOUL）").fill("保持するSOUL");
+  await page.evaluate((id) => window.residentDefaultFixture.retire(id), west);
+  await expect(dialog.getByRole("alert")).toContainText(
+    "選んだモデルは利用できなくなりました",
+  );
+  await expect(
+    dialog.getByRole("button", { name: "住人を登録確定" }),
+  ).toBeDisabled();
+  await expect(dialog.getByLabel("住人の設定（SOUL）")).toHaveValue(
+    "保持するSOUL",
+  );
+  await model.selectOption(east);
+  await register("選び直した住人");
+  await openRegistration();
+  await expect(model).toHaveValue("");
+
+  const changes = await page.evaluate(() =>
+    window.residentDefaultFixture.calls.filter(
+      ({ command }) => command !== "snapshot",
+    ),
+  );
+  expect(changes.map(({ command }) => command)).toEqual([
+    "save_default_resident_model",
+    "register_resident",
+    "register_resident",
+    "save_default_resident_model",
+    "register_resident",
+    "register_resident",
+  ]);
+  expect(
+    changes
+      .filter(({ command }) => command === "register_resident")
+      .map(({ args }) => [
+        args.value.modelProfileId,
+        args.assessWhenReady,
+        args.assessMemoryTraits,
+      ]),
+  ).toEqual([
+    [east, false, false],
+    [east, false, false],
+    [null, false, false],
+    [east, false, false],
+  ]);
+  expect(
+    changes
+      .filter(({ command }) => command === "register_resident")
+      .map(({ args }) => args.value.iconDataUrl),
+  ).toEqual([savedPortrait, null, null, null]);
+  expect(externalRequests).toEqual([]);
+});

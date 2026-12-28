@@ -1,5 +1,9 @@
 // Prepared app-wide model; every world and resident setting still comes from UI actions.
-export function createSamplePreparation(snapshot, tokenDefaults) {
+export function createSamplePreparation(
+  snapshot,
+  tokenDefaults,
+  withResidentDefault = false,
+) {
   const connection = {
     id: "sample-test-connection",
     revision: 1,
@@ -17,6 +21,21 @@ export function createSamplePreparation(snapshot, tokenDefaults) {
   snapshot.catalog.profiles.push(profile);
   snapshot.modelPreparation = [{ profileId: profile.id, status: "Ready" }];
   snapshot.settings.nativeMode = true;
+  if (withResidentDefault) {
+    const alternate = {
+      ...profile,
+      id: "sample-override-profile",
+      modelId: "サンプル個別モデル",
+    };
+    snapshot.catalog.profiles.push(alternate);
+    snapshot.modelPreparation.push({
+      profileId: alternate.id,
+      status: "Ready",
+    });
+    snapshot.catalog.agents[0].modelProfileId = alternate.id;
+    snapshot.settings.defaultResidentModelProfileId = profile.id;
+    snapshot.settings.defaultResidentModelRevision = 1;
+  }
 
   function selected() {
     snapshot.operationContext.epoch = String(
@@ -55,6 +74,22 @@ export function createSamplePreparation(snapshot, tokenDefaults) {
     );
     const budgetSet = world && tokens?.worldId === world.id;
     switch (command) {
+      case "register_resident": {
+        need(withResidentDefault && world && args.value.worldId === world.id);
+        const value = args.value;
+        need(
+          snapshot.catalog.profiles.some(
+            ({ id }) => id === value.modelProfileId,
+          ),
+        );
+        agents.push({ ...value, revision: 1 });
+        return {
+          agentId: value.id,
+          replayed: false,
+          stamina: "NotSelected",
+          memoryTraits: "NotSelected",
+        };
+      }
       case "apply_change": {
         need(agent && world && agent.worldId === world.id);
         const { kind, value } = args.value;

@@ -50,6 +50,7 @@
             "allow-select-observation-scope",
             "allow-transfer-local-resident",
             "allow-delete-profile",
+            "allow-save-default-resident-model",
             "allow-delete-world",
             "allow-correct-definition",
             "allow-review-resident-registration",

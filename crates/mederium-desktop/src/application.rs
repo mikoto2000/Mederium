@@ -198,6 +198,11 @@ args!(SelectObservationScopeArgs {
     destination: crate::resident_transfer::DestinationGuard,
     operation_context: OperationContext
 });
+args!(SaveDefaultResidentModelArgs {
+    profile_id: Option<String>,
+    revision: i64,
+    operation_context: OperationContext
+});
 args!(DeleteProfileArgs {
     id: String,
     revision: i64,
@@ -642,6 +647,18 @@ async fn delete_world(
             .delete_world_scoped(&a.id, a.revision, &a.name, &a.operation_context)
             .await,
     )
+}
+#[tauri::command]
+async fn save_default_resident_model(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    let a: SaveDefaultResidentModelArgs = arguments(&request)?;
+    state
+        .driver
+        .save_default_resident_model(a.profile_id.as_deref(), a.revision, &a.operation_context)
+        .await
+        .map_err(safe)
 }
 #[tauri::command]
 async fn delete_profile(
@@ -1460,6 +1477,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         select_observation_scope,
         transfer_local_resident,
         delete_profile,
+        save_default_resident_model,
         delete_world,
         correct_definition,
         review_resident_registration,

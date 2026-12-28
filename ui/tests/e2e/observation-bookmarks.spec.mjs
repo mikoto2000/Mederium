@@ -5,6 +5,18 @@ const timeline = (page) => page.getByRole("log", { name: "場の出来事" });
 const listButton = (page) =>
   page.getByRole("button", { name: "しおり", exact: true });
 
+test("検索で見つけた古い公開情景を保存し、しおりから元の記録に戻れる", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 500, height: 650 });
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=observation-bookmarks",
+  );
+  await expect(page.locator("#resource-ui-result")).toContainText(
+    '"passed":true',
+  );
+});
+
 test("観察から公開記録を登録し、選んだ本文だけをコピーして解除できる", async ({
   page,
 }) => {
