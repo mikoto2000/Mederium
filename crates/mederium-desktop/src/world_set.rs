@@ -1,5 +1,6 @@
 //! Definition-only, platform-neutral world-set v1 format.
 pub(crate) mod native;
+mod samples;
 use crate::{
     memory_trait_contract::{self, Axis, Basis},
     resident_portability::{normalize_definition_icon, validate_definition},

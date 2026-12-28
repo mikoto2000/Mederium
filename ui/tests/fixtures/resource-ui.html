@@ -13,6 +13,8 @@
       import { ResourceApp } from "/ui/src/ResourceApp.tsx";
       import { TauriResourceAdapter } from "/ui/src/platform/resourceTauri.ts";
       import "/ui/src/style.css";
+      import worldSetSamples from "/ui/src/worldSetSamples.json";
+      import { createSamplePreparation } from "./world-set-sample-preparation.mjs";
       const scene =
         new URLSearchParams(location.search).get("scene") ?? "observe";
       const worldId = "11111111-1111-4111-8111-111111111111";
@@ -780,6 +782,14 @@
 
       let worldSetPreview = 0;
       let worldSetReceipt = null;
+      const sampleReceipts = new Map();
+      const sampleWorlds = new Map();
+      let selectedSample = null;
+      const samplePreparation =
+        scene === "world-sets" &&
+        new URLSearchParams(location.search).has("samplePreparation")
+          ? createSamplePreparation(snapshot, tokens)
+          : null;
       const worldSetPlaces = [
         {
           name: "合成の庭",
@@ -817,6 +827,23 @@
             places: [catalog.place],
           },
         ];
+        if (
+          new URLSearchParams(location.search).get("sampleStart") === "empty"
+        ) {
+          snapshot.catalog = {
+            ...catalog,
+            world: null,
+            place: null,
+            agents: [],
+          };
+          snapshot.editingCatalog = snapshot.catalog;
+          snapshot.residents = [];
+          snapshot.timeline = [];
+          snapshot.memberships = [];
+          snapshot.editingMemberships = [];
+          snapshot.settings.worldTokens = null;
+          snapshot.observationWorlds = [];
+        }
         window.worldSetCalls = calls;
       }
 
@@ -1562,6 +1589,33 @@
           switch (command) {
             case "preview_world_set_export":
             case "preview_world_set_import":
+              selectedSample =
+                command === "preview_world_set_import"
+                  ? worldSetSamples.find(
+                      (item) => item.sampleId === args.sampleId,
+                    )
+                  : null;
+              if (selectedSample) {
+                return {
+                  id: "world-preview-" + ++worldSetPreview,
+                  version: 1,
+                  name: selectedSample.name,
+                  places: selectedSample.places.map((place) => ({
+                    name: place.name,
+                    initial: place.placeKey === selectedSample.initialPlaceKey,
+                    residents: place.residents.map(({ name }) => ({
+                      name,
+                      staminaAssessed: false,
+                      memoryAssessed: false,
+                    })),
+                  })),
+                  sameName: snapshot.observationWorlds.some(
+                    (item) => item.name === selectedSample.name,
+                  ),
+                  existing: sampleReceipts.get(selectedSample.sampleId) ?? null,
+                };
+              }
+              if (args.sampleId !== undefined) throw "InvalidInput";
               return {
                 id: "world-preview-" + ++worldSetPreview,
                 version: 1,
@@ -1574,11 +1628,46 @@
                     : null,
               };
             case "cancel_world_set_preview":
+              selectedSample = null;
               return;
             case "export_world_set":
               return true;
             case "accept_world_set": {
               const id = "new-world-" + snapshot.observationWorlds.length;
+              if (selectedSample) {
+                const sample = selectedSample;
+                if (args.additionalCopy !== sampleReceipts.has(sample.sampleId))
+                  throw "Conflict";
+                const places = sample.places.map((place, index) => ({
+                  id: id + "-place-" + index,
+                  name: place.name,
+                  revision: 1,
+                }));
+                const placeId =
+                  places[
+                    sample.places.findIndex(
+                      (place) => place.placeKey === sample.initialPlaceKey,
+                    )
+                  ].id;
+                const added = {
+                  id,
+                  name: args.name ?? sample.name,
+                  revision: 1,
+                  selectedPlaceId: placeId,
+                  places,
+                };
+                snapshot.observationWorlds.push(added);
+                sampleWorlds.set(id, sample);
+                const receipt = {
+                  worldId: id,
+                  placeId,
+                  worldName: added.name,
+                  deleted: false,
+                };
+                if (!args.additionalCopy)
+                  sampleReceipts.set(sample.sampleId, receipt);
+                return receipt;
+              }
               const place = {
                 id: id + "-place",
                 name: worldSetPlaces[0].name,
@@ -1606,14 +1695,27 @@
                 (item) => item.id === args.destination.worldId,
               );
 
-              const residents = picked.id.startsWith("new-world-")
-                ? ["a", "b"].map((suffix) => ({
-                    ...agent,
-                    id: picked.id + "-resident-" + suffix,
-                    worldId: picked.id,
-                    name: "架空の住人",
-                  }))
-                : catalog.agents;
+              const sample = sampleWorlds.get(picked.id);
+              const placeIndex = picked.places.findIndex(
+                (item) => item.id === args.destination.placeId,
+              );
+              const residents = sample
+                ? sample.places[placeIndex].residents.map(
+                    ({ name }, index) => ({
+                      ...agent,
+                      id: picked.id + "-resident-" + placeIndex + "-" + index,
+                      worldId: picked.id,
+                      name,
+                    }),
+                  )
+                : picked.id.startsWith("new-world-")
+                  ? ["a", "b"].map((suffix) => ({
+                      ...agent,
+                      id: picked.id + "-resident-" + suffix,
+                      worldId: picked.id,
+                      name: "架空の住人",
+                    }))
+                  : catalog.agents;
               snapshot.memberships = residents.map((resident) => ({
                 agentId: resident.id,
                 present: false,
@@ -1624,14 +1726,22 @@
               snapshot.catalog = {
                 ...catalog,
                 world: { ...world, ...picked },
-                place: { ...picked.places[0], worldId: picked.id },
+                place: { ...picked.places[placeIndex], worldId: picked.id },
                 agents: residents,
               };
+              if (sample) {
+                snapshot.settings.worldTokens = null;
+                snapshot.setupResidents = [];
+                snapshot.timeline = [];
+                samplePreparation?.selected();
+              }
               snapshot.editingCatalog = snapshot.catalog;
               return;
             }
 
             case "apply_change": {
+              if (samplePreparation)
+                return samplePreparation.handle(command, args);
               const change = args.value;
               if (change.kind !== "Member") throw "InvalidInput";
               const member = snapshot.memberships.find(
@@ -1644,6 +1754,8 @@
             }
 
             default:
+              if (samplePreparation)
+                return samplePreparation.handle(command, args);
               throw new Error("Unexpected world-set command: " + command);
           }
         }

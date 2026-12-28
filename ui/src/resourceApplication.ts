@@ -817,7 +817,10 @@ export type WorldSetPreview = {
 export interface WorldSets {
   previewExport(scope: WorldSetScope): Promise<WorldSetPreview>;
   save(previewId: string): Promise<boolean>;
-  previewImport(scope: WorldSetScope | null): Promise<WorldSetPreview | null>;
+  previewImport(
+    scope: WorldSetScope | null,
+    sampleId?: string,
+  ): Promise<WorldSetPreview | null>;
   cancel(previewId: string): Promise<void>;
   accept(
     previewId: string,

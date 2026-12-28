@@ -245,10 +245,11 @@ export class TauriResourceAdapter implements ResourceApplicationService {
         operationContext: this.context(),
       }),
     save: (previewId) => this.call<boolean>("export_world_set", { previewId }),
-    previewImport: (scope) =>
+    previewImport: (scope, sampleId) =>
       this.call<WorldSetPreview | null>("preview_world_set_import", {
         scope,
         operationContext: this.context(),
+        ...(sampleId !== undefined && { sampleId }),
       }),
     cancel: (previewId) =>
       this.call<void>("cancel_world_set_preview", { previewId }),

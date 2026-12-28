@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ActionDialog } from "./ActionDialog.js";
+import samples from "./worldSetSamples.json" with { type: "json" };
 import type { ResourceCommand } from "./ResourceManagement.js";
 import type {
   WorldSetPreview,
@@ -189,39 +190,100 @@ export function WorldSetImport({
   disabled,
   command,
   openWorld,
-}: Controls & { openWorld: (receipt: WorldSetReceipt) => void }) {
+  source = "file",
+  fromPreparation = false,
+}: Controls & {
+  openWorld: (receipt: WorldSetReceipt) => void;
+  source?: "file" | "samples";
+  fromPreparation?: boolean;
+}) {
   const { preview, update } = usePreview(service);
   const [result, setResult] = useState<WorldSetReceipt | null>(null);
   const addedNotice = "新しい世界を追加しました。";
+  const choosingSample = source === "samples";
+  const origin = choosingSample ? "このサンプル" : "このファイル";
+  function select(sampleId?: string) {
+    void command(
+      async () => update(await service.previewImport(scope, sampleId)),
+      "",
+      errorMessage,
+      false,
+    );
+  }
+  const openAddedWorld = result && !result.deleted && (
+    <button
+      type="button"
+      disabled={busy || disabled}
+      onClick={() => openWorld(result)}
+    >
+      「{result.worldName}」を開く
+    </button>
+  );
   return (
     <>
       <ActionDialog
-        title="ワールドセットを取り込む"
+        title={
+          choosingSample ? "サンプルワールドを選ぶ" : "ワールドセットを取り込む"
+        }
         busy={busy}
         disabled={disabled}
+        guideTarget={choosingSample ? "world-set-samples" : undefined}
+        closeOnSuccess={!fromPreparation}
         onClosed={() => update(null)}
       >
         <p>
           初期構成を新しい世界として追加します。追加後は世界トークン予算、接続先とモデルを設定し、必要な評価を確認してから招待・開始してください。
         </p>
-        {!preview ? (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              void command(
-                async () => update(await service.previewImport(scope)),
-                "",
-                errorMessage,
-                false,
-              );
-            }}
-          >
-            ファイルを選ぶ
-          </button>
+        {fromPreparation && result ? (
+          openAddedWorld
+        ) : !preview ? (
+          choosingSample ? (
+            samples.map((sample) => (
+              <section key={sample.sampleId}>
+                <h3>{sample.name}</h3>
+                <p>{sample.summary}</p>
+                <ul>
+                  {sample.places.map((place) => (
+                    <li key={place.placeKey}>
+                      <strong>{place.name}</strong>
+                      {sample.initialPlaceKey === place.placeKey &&
+                        "（初期表示場）"}
+                      <p>{place.description}</p>
+                      <p>
+                        住人{" "}
+                        {place.residents
+                          .map((resident) => resident.name)
+                          .join("、")}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => select(sample.sampleId)}
+                >
+                  「{sample.name}」の内容を確認
+                </button>
+              </section>
+            ))
+          ) : (
+            <button type="button" disabled={busy} onClick={() => select()}>
+              ファイルを選ぶ
+            </button>
+          )
         ) : (
           <>
             <Contents preview={preview} importing />
+            {choosingSample && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => update(null)}
+              >
+                サンプル一覧へ戻る
+              </button>
+            )}
             {preview.sameName && (
               <p>
                 同じ名前の世界があります。必要なら新しい世界に別の名前を付けてください。
@@ -230,8 +292,8 @@ export function WorldSetImport({
             {preview.existing && (
               <p>
                 {preview.existing.deleted
-                  ? "このファイルから取り込んだ世界は削除済みです。"
-                  : `このファイルは「${preview.existing.worldName}」として取り込み済みです。`}
+                  ? `${origin}から取り込んだ世界は削除済みです。`
+                  : `${origin}は「${preview.existing.worldName}」として取り込み済みです。`}
               </p>
             )}
             {preview.existing && !preview.existing.deleted && (
@@ -292,15 +354,7 @@ export function WorldSetImport({
           </>
         )}
       </ActionDialog>
-      {result && !result.deleted && (
-        <button
-          type="button"
-          disabled={busy || disabled}
-          onClick={() => openWorld(result)}
-        >
-          「{result.worldName}」を開く
-        </button>
-      )}
+      {!fromPreparation && openAddedWorld}
     </>
   );
 }
