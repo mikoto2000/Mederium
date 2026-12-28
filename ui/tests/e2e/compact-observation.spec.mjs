@@ -59,6 +59,66 @@ test("compact observation follows the same public snapshot and restores the froz
   ]);
 });
 
+test("compact round trip keeps the position opened from a history search result", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=observation-search&compact",
+  );
+  await page.getByRole("button", { name: "履歴を検索", exact: true }).click();
+  const search = page.getByRole("dialog");
+  await search.getByLabel("キーワード").fill("記録 200 ·");
+  await search.getByRole("button", { name: "検索", exact: true }).click();
+  await search.getByRole("button", { name: "元の記録を開く" }).click();
+  await expect(search).toBeHidden();
+
+  const context = page.getByRole("log", { name: "履歴の前後の記録" });
+  const result = context.locator('article[data-sequence="9007199254741590"]');
+  await expect(result).toBeFocused();
+  await expect(result).toContainText("記録 200 ·");
+  await expect(context).toContainText("記録 201 ·");
+  const offsetFromLogTop = () =>
+    result.evaluate(
+      (row) =>
+        row.getBoundingClientRect().top -
+        row.closest('[role="log"]').getBoundingClientRect().top,
+    );
+  const offset = await offsetFromLogTop();
+  expect(Math.abs(offset)).toBeLessThanOrEqual(1);
+
+  await enter(page).click();
+  await expect(restore(page)).toBeVisible();
+  await expect(context).toHaveCount(0);
+  await page.setViewportSize({ width: 360, height: 280 });
+  await page.evaluate(() => {
+    window.observationFixture.append(1);
+    window.observationFixture.refresh();
+  });
+  await expect(page.getByRole("region", { name: "観察の内容" })).toContainText(
+    "記録 2043 ·",
+  );
+
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await restore(page).click();
+  await expect(context).toBeVisible();
+  await expect
+    .poll(async () => Math.abs((await offsetFromLogTop()) - offset))
+    .toBeLessThanOrEqual(1);
+  await expect(
+    page.getByRole("button", { name: "最新に戻る（新着あり）" }),
+  ).toBeVisible();
+  expect(
+    (await operations(page)).filter(
+      ({ command }) => command === "observation_context",
+    ),
+  ).toEqual([
+    expect.objectContaining({
+      args: expect.objectContaining({ sequenceKey: "9007199254741590" }),
+    }),
+  ]);
+});
+
 test("a failed return leaves the compact control available and a stop notification opens recovery", async ({
   page,
 }) => {

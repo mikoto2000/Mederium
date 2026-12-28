@@ -96,6 +96,22 @@ Windows の非入力デスクトップに作る合成窓試験に、二つの独
 - #288 統合後の `67def4e408acb3148738b9bc7dfd8928f6c26f3d` を基点に、寸法・位置の単体5件、これを含む関連 Rust・IPC 52件、通常版の `cargo check`、UI 単体71件と UI ビルドが成功した。実 OS 通知試験1件は既定どおり除外した。専用ポート 55465 でコンパクト観察、通常履歴、#288 の観察コンパニオンを含む Playwright 16件が成功した。製品境界、文書、台帳、書式の検査も通過した。
 - 非入力デスクトップの一時ルートは削除した。実機の混在 DPI とモニター取り外し、通常版 WebView2、Explorer の実トレイ操作と OS 通知クリックは未確認で、修正後の独立レビューを待つ。ログは専用 worktree の `.workflow-state/issue-280/ac3-placement-*` に保存した。
 
+### #275 統合後の履歴検索との結合
+
+独立再レビューは `3eef4f0` の合成 AC1〜AC4 を GO と判定した。#275 統合後の `cd1328d729eb2d8143b00485e0e09540ec1e7284` を取り込み、競合した製品境界検査に `set-observation-window-mode`、`search-observation-history`、`observation-context` を残した。通常版の Tauri 権限、ビルド時のコマンド宣言、Rust の登録にも3件がそろっている。
+
+- ターン200を検索し、結果の「元の記録を開く」から前後の記録を開いた。コンパクト表示中に新着を受けた後、通常表示に戻ると同じ履歴行が元のスクロール位置にあり、「新着あり」が表示された。前後の記録を取得する `observation_context` は初回の1回だった。
+- 専用ポート 65298 の Chrome ヘッドレスで、上記を含む Playwright 17件が成功した。別ポート 63921 で #275 の既存検索シナリオも1182 × 832と500 × 650で成功。UI 単体72件、通常版 UI ビルド、製品境界・文書・台帳・書式の検査が通過した。ログは専用 worktree の `.workflow-state/issue-280/issue-275-*.log` に保存した。
+- #275 統合後の Native 再ビルドと IPC 実行は検証枠の都合で保留した。専用 worktree で次のコマンドを使う。キャッシュが使える場合は前回のビルドと確認で約3分。既存の合成窓ランナーは非入力デスクトップに専用の一時ルートを作成し、終了時に削除する。実機の混在 DPI、モニター取り外し、通常版 WebView2、Explorer の実トレイ操作と OS 通知クリックは引き続き未確認。
+
+```powershell
+$env:CARGO_TARGET_DIR = Join-Path (Get-Location) 'target'
+$env:RUST_MIN_STACK = '16777216'
+cargo test --offline --locked -j 4 -p mederium-desktop --lib --features compact-window-proof,custom-protocol,tauri/test application::tests::actual_registry -- --test-threads=2
+& .workflow-state/issue-280/run-ac3-proof.ps1 issue-275
+cargo check --offline --locked -j 4 -p mederium-desktop --features app-shell,custom-protocol
+```
+
 ## 残りの検証コマンド
 
 専用 worktree で実行する。時間と容量は既取得の依存を使う場合の見積もりで、初回・同時ビルド時は変動する。

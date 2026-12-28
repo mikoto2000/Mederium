@@ -185,7 +185,8 @@
       const searchFixture = createObservationSearchFixture();
       const logParams = new URLSearchParams(location.search);
       const compactObservation =
-        scene === "observation-paging" && logParams.has("compact");
+        (scene === "observation-paging" || scene === "observation-search") &&
+        logParams.has("compact");
       const observationLimits = Number(logParams.get("limit") ?? 50);
       const originalSearchPlace = catalog.place;
       const observationHistory = [];
@@ -2418,7 +2419,7 @@
             .join("|") === "観察|箱庭|住人|観察仲間|利用量|設定",
           "the six destinations are reachable in the agreed order",
         );
-        if (scene === "observation-search") {
+        if (scene === "observation-search" && !compactObservation) {
           stage = "observation search";
           await searchFixture.verify({
             button,
@@ -2513,6 +2514,7 @@
             "the old world's history does not follow the selection",
           );
         } else if (
+          compactObservation ||
           [
             "observation-paging",
             "companion",
