@@ -131,6 +131,31 @@ async fn exercise(window: Window, root: PathBuf) -> Result<(), &'static str> {
         }),
     );
     let owner = window.hwnd().map_err(|_| "owner HWND")?.0 as usize;
+    #[cfg(feature = "small-icon-window-proof")]
+    let small_icon = {
+        let previous = owned_small_icon(owner)?;
+        schedule_on_ui(
+            &window,
+            crate::application::small_icons::install_window_icon,
+        )?
+        .await
+        .map_err(|_| "install small icon on fixture UI thread")?;
+        let installed = owned_small_icon(owner)?;
+        check(
+            installed != 0 && installed != previous,
+            "install authored ICON_SMALL",
+        )?;
+        installed
+    };
+    let check_owner = |label| {
+        check(same_owner(&window, owner), label)?;
+        #[cfg(feature = "small-icon-window-proof")]
+        check(
+            owned_small_icon(owner)? == small_icon,
+            "owner ICON_SMALL changed",
+        )?;
+        Ok::<(), &'static str>(())
+    };
     let open = ObservationOpen::default();
     let request = |restore_normal| open.reveal_and_request(&window, None, restore_normal);
     // SAFETY: the handle belongs to the live fixture window on the private desktop.
@@ -241,11 +266,12 @@ async fn exercise(window: Window, root: PathBuf) -> Result<(), &'static str> {
             matches!(open.request().window_mode, WindowMode::Normal),
             "restore Normal",
         )?;
-        check(same_owner(&window, owner), "restore Normal owner")?;
+        check_owner("restore Normal owner")?;
     }
     println!("unchecked OK hid twice and both normal restorations kept the original HWND");
 
     set_compact(&window, &open).await?;
+    check_owner("Compact transition owner")?;
     std::fs::create_dir(&preference_file).map_err(|_| "block preference replacement")?;
     let dialog = close_and_get_dialog(owner).await?;
     choose_suppression(dialog).await?;
@@ -281,7 +307,7 @@ async fn exercise(window: Window, root: PathBuf) -> Result<(), &'static str> {
         matches!(open.request().window_mode, WindowMode::Compact),
         "restore Compact",
     )?;
-    check(same_owner(&window, owner), "restore Compact owner")?;
+    check_owner("restore Compact owner")?;
 
     post(owner, WM_CLOSE, 0, 0)?;
     wait_for(|| !visible() && idle())
@@ -296,7 +322,7 @@ async fn exercise(window: Window, root: PathBuf) -> Result<(), &'static str> {
         matches!(open.request().window_mode, WindowMode::Normal),
         "notification Normal",
     )?;
-    check(same_owner(&window, owner), "notification owner")?;
+    check_owner("notification owner")?;
     post(owner, WM_CLOSE, 0, 0)?;
     wait_for(|| !visible() && idle())
         .await
@@ -306,6 +332,9 @@ async fn exercise(window: Window, root: PathBuf) -> Result<(), &'static str> {
     wait_for(|| open.request().number == 5 && visible())
         .await
         .map_err(|_| "reopen after direct stash")?;
+    check_owner("direct Normal restore owner")?;
+    #[cfg(feature = "small-icon-window-proof")]
+    println!("authored ICON_SMALL stayed on the original HWND through mode changes and both reveal paths");
     println!(
         "suppressed close applied to both modes, tray kept Compact and notice restored Normal"
     );
@@ -440,7 +469,13 @@ async fn choose_suppression(dialog: usize) -> Result<(), &'static str> {
 }
 
 fn click_task_button(dialog: usize, button: i32) -> Result<(), &'static str> {
-    send_owned_message(dialog, TDM_CLICK_BUTTON as u32, button as usize, 0)
+    send_owned_message(dialog, TDM_CLICK_BUTTON as u32, button as usize, 0).map(|_| ())
+}
+
+#[cfg(feature = "small-icon-window-proof")]
+fn owned_small_icon(owner: usize) -> Result<usize, &'static str> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ICON_SMALL, WM_GETICON};
+    send_owned_message(owner, WM_GETICON, ICON_SMALL as usize, 0)
 }
 
 fn send_owned_message(
@@ -448,7 +483,7 @@ fn send_owned_message(
     message: u32,
     parameter: usize,
     data: LPARAM,
-) -> Result<(), &'static str> {
+) -> Result<usize, &'static str> {
     let mut response = 0;
     // SAFETY: targets are the fixture's owner and its modal, with numeric message parameters.
     let delivered = unsafe {
@@ -462,7 +497,8 @@ fn send_owned_message(
             &mut response,
         )
     };
-    check(delivered != 0, "owned window message timed out")
+    check(delivered != 0, "owned window message timed out")?;
+    Ok(response)
 }
 
 fn check(condition: bool, message: &'static str) -> Result<(), &'static str> {
