@@ -12,6 +12,7 @@ import type { ObservationReadingSession } from "./useObservationReading.js";
 import { observationTimeline } from "./observationTimeline.js";
 import { ActionDialog, CommandFeedbackContext } from "./ActionDialog.js";
 import { AgentAvatar } from "./AgentAvatar.js";
+import { ObservationHistorySearch } from "./ObservationHistorySearch.js";
 
 export function ResourceGauge({ name, gauge }: { name: string; gauge: Gauge }) {
   return (
@@ -61,6 +62,7 @@ const kinds: Record<string, string> = {
   SceneIntroduced: "情景",
   AgentJoined: "参加",
   AgentLeft: "退出",
+  ActivityChanged: "行動",
   SilenceRecorded: "静かな時間",
 };
 function TurnCountdown({
@@ -139,6 +141,7 @@ export function ResourceObserver({
   snapshot,
   readingSession,
   loadHistory,
+  historyService,
   timingObservedAt,
   busy,
   onControl,
@@ -158,6 +161,10 @@ export function ResourceObserver({
   snapshot: Snapshot;
   readingSession?: RefObject<ObservationReadingSession>;
   loadHistory?: ResourceApplicationService["observationHistory"];
+  historyService?: Pick<
+    ResourceApplicationService,
+    "searchObservationHistory" | "observationContext"
+  >;
   timingObservedAt?: number | null;
   busy: boolean;
   onControl: (action: "Start" | "Pause") => Promise<unknown>;
@@ -405,6 +412,19 @@ export function ResourceObserver({
             復旧を確認する
           </button>
         )}
+        {historyService && snapshot.catalog.world && snapshot.catalog.place && (
+          <ObservationHistorySearch
+            service={historyService}
+            scope={{
+              worldId: snapshot.catalog.world.id,
+              placeId: snapshot.catalog.place.id,
+            }}
+            placeName={snapshot.catalog.place.name}
+            showContext={log.showContext}
+            followLatest={log.followLatest}
+            labelForKind={(kind) => kinds[kind] ?? "出来事"}
+          />
+        )}
       </div>
       <ul className="observer-participants" aria-label="参加中の住人">
         {participants.map((agent) => {
@@ -430,7 +450,7 @@ export function ResourceObserver({
         <div
           className="timeline"
           role="log"
-          aria-label="場の出来事"
+          aria-label={log.contextKey ? "履歴の前後の記録" : "場の出来事"}
           tabIndex={0}
           ref={log.history}
           aria-live={log.reading ? "off" : "polite"}
@@ -460,6 +480,7 @@ export function ResourceObserver({
               key={event.sequenceKey}
               data-sequence={event.sequenceKey}
               data-last-sequence={event.lastSequenceKey}
+              tabIndex={log.contextKey ? -1 : undefined}
               className={
                 event.kind === "UtterancePublished"
                   ? "utterance"

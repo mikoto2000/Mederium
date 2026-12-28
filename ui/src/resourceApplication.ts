@@ -576,6 +576,19 @@ export type PublishedEvent = {
 };
 
 export type ObservationPage = { events: PublishedEvent[]; hasOlder: boolean };
+export type ObservationScope = { worldId: string; placeId: string };
+export type ObservationHistoryDestination = ObservationScope & {
+  sequenceKey: string;
+};
+export type ObservationSearchCriteria = {
+  keyword: string | null;
+  agentId: string | null;
+  firstTurn: string | null;
+  lastTurn: string | null;
+};
+export type ObservationSearchPage = ObservationPage & {
+  residents: { id: string; name: string }[];
+};
 export type ResidentFileKind = "definition" | "copy";
 export type ResidentFileTarget = {
   worldId: string;
@@ -673,6 +686,14 @@ export interface ResourceApplicationService {
     worldId: string,
     placeId: string,
     beforeSequence: string,
+  ): Promise<ObservationPage>;
+  searchObservationHistory(
+    scope: ObservationScope,
+    criteria: ObservationSearchCriteria | null,
+    beforeSequence?: string,
+  ): Promise<ObservationSearchPage>;
+  observationContext(
+    destination: ObservationHistoryDestination,
   ): Promise<ObservationPage>;
   sampleDefinitions(): Promise<SampleDraft>;
   loadSamples(value: SampleDraft): Promise<void>;

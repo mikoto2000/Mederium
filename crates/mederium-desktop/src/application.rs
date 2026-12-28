@@ -3,7 +3,8 @@ use crate::{
     generation2::Generation2Store,
     resource_driver::{OperationContext, ResourceControl, ResourceDriver, WorldWriteScope},
     resource_player::{
-        ObservationPage, PlayerChange, PlayerSettingsSnapshot, PlayerStoreSnapshot,
+        ObservationHistoryDestination, ObservationPage, ObservationSearchCriteria,
+        ObservationSearchPage, PlayerChange, PlayerSettingsSnapshot, PlayerStoreSnapshot,
         PlayerUsageEvidence, PlayerWorldConfiguration,
     },
     runtime::{SystemClock, SystemRandom},
@@ -334,6 +335,45 @@ async fn observation_history(
         .driver
         .store()
         .observation_history(&args.world_id, &args.place_id, &args.before_sequence)
+        .await
+        .map_err(safe)
+}
+
+args!(SearchObservationHistoryArgs {
+    world_id: String,
+    place_id: String,
+    criteria: Option<ObservationSearchCriteria>,
+    before_sequence: Option<String>,
+});
+#[tauri::command]
+async fn search_observation_history(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<ObservationSearchPage, String> {
+    let args: SearchObservationHistoryArgs = arguments(&request)?;
+    state
+        .driver
+        .store()
+        .search_observation_history(
+            &args.world_id,
+            &args.place_id,
+            args.criteria,
+            args.before_sequence.as_deref(),
+        )
+        .await
+        .map_err(safe)
+}
+
+#[tauri::command]
+async fn observation_context(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<ObservationPage, String> {
+    let destination: ObservationHistoryDestination = arguments(&request)?;
+    state
+        .driver
+        .store()
+        .observation_context(destination)
         .await
         .map_err(safe)
 }
@@ -1339,6 +1379,8 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
     builder.invoke_handler(tauri::generate_handler![
         snapshot,
         observation_history,
+        search_observation_history,
+        observation_context,
         companion::observation_companion,
         sample_definitions,
         load_samples,
