@@ -105,17 +105,15 @@ GitHub とローカルで一致した `main` の `2ad7a18f1dff95901764756b13de9c
 
 ログは専用 worktree の `.workflow-state/issue-284/after-298/` に保存した。Windows の照合は `windows-pe.log`、所有ウィンドウの結合は `native-combined.log`、各サイズは `native-window.log`、Native 回帰は `native-related.log`、合成履歴・設定は `playwright-related.log`。
 
-### 承認待ちの Windows Sandbox 確認
+### Windows Sandbox 試行と体験検証への引継ぎ
 
-ホストの `Containers-DisposableClientVM` が有効（`Win32_OptionalFeature.InstallState=1`）であることを読み取り確認した。専用 worktree の `.workflow-state/issue-284/after-298/explorer/Mederium-284-Explorer.wsb` を準備した。自動起動コマンドがなく、ネットワーク、クリップボード、音声・映像入力とプリンターを無効にしている。唯一の共有は `explorer/input` の読取専用マップで、照合済み Release EXE と SHA-256 のみを `C:\Mederium-284` に渡す。Windows Sandbox とゲストアプリは未起動。[Windows Sandbox の構成](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-configure-using-wsb-file)
+2026-12-28 14:02 JST に、検証済みの Release EXE とハッシュだけを読取専用で共有し、ネットワークと自動起動を無効化した Windows Sandbox を1回起動した。画面操作ツールでゲスト画面を安全に識別できず、ゲスト EXE の起動、ピン操作、表示の採点の前に停止した。利用者の判断で Sandbox 検証をスキップし、公式 CLI で対象セッションを終了して一覧から消えたことを確認した。経緯は `.workflow-state/issue-284/after-298/sandbox-real-launch.log` に保存した。[Windows Sandbox CLI](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-cli)
 
-1. 進行役の承認後に上記 `.wsb` を開き、ゲストに Explorer と WebView2 Runtime が利用できることを確認する。不足時はゲストだけに導入できる公式オフライン Runtime を検討する。ゲスト側で `C:\Mederium-284\mederium.exe` のハッシュを照合し、ゲストのローカル作業フォルダーへコピーしてから、ゲストの Explorer で起動する。Release が通常使う保存先はゲストの新規プロファイルに解決される。ホストのプロファイルや DB・資格情報をマップせず、ゲストで世界や接続先を登録しない。[WebView2 オフライン配布](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution#offline-deployment)
-2. **未固定・実行中**の段階で、タイトルバー、タスクバー、トレイ、Alt+Tab を同じ倍率で撮影し、タスクバーがドーム／双葉と既存イラストのどちらを採るかを先に判定する。既存イラストなら同一ゲスト条件で `ICON_BIG` 追加候補との比較へ進む。次にゲスト内でのみ固定し、トレイメニューから終了して **固定・終了後** を記録する。固定ボタンから再度起動して **固定・実行中** を記録する。ゲストの EXE やデスクトップ・スタートのショートカットで既存イラストが選ばれるかを別に記録する。旧版からの固定ピンは旧版 EXE がある別のゲスト状態で確認する。
-3. ゲストの Windows ビルド、DPI、明暗、起動経路、EXE ハッシュを画像に添える。混在 DPI を再現できるゲストが必要なら別途選定する。正式インストーラーでのショートカット・配布用アイコンと正式な配布 AppUserModelID を使う OS バナー実クリックは、配布検証と [#195](https://github.com/mikoto2000/Mederium/issues/195) に残す。実ホストの Explorer、アプリ、ピン、DB、LLM は操作していない。
+Explorer の表示は体験検証へ引き継ぐ。未固定・実行中、固定・終了後、固定・実行中のいずれも未確認。タイトルバーとトレイの見え方、既存イラストとの分離、`ICON_BIG` の要否はその結果から判断する。今回の判断によって合成試験の範囲は変わらない。
 
-## 次の隔離検証
+## 体験検証で確認する項目
 
-1. 隔離 Windows プロファイルで、明暗と100/125/150/200%を切り替え、混在 DPI で窓を往復移動する。所有 HWND の `WM_GETICON` を画面表示と照らし合わせ、実際に表示されたタイトルバー、タスクバー、トレイの通常域・オーバーフローは個別に撮影する。
+1. 体験検証で明暗と100/125/150/200%を切り替え、混在 DPI で窓を往復移動する。所有 HWND の `WM_GETICON` を画面表示と照らし合わせ、実際に表示されたタイトルバー、タスクバー、トレイの通常域・オーバーフローは個別に撮影する。
 2. 旧版で固定済み・候補を新規固定・未固定の各状態で、起動中／終了後、コールド起動／再起動、EXE／デスクトップ／スタートのショートカット経由を比較する。未固定の実行ボタンに反映されなければ同じ HWND の `ICON_BIG` 設定の必要性を評価する。固定中にショートカット由来の画像が優先された場合は、該当条件を記録し、固定ピンで既存イラストを維持する案を提示する。
 3. `tray_contracts` と所有ウィンドウの `windows_owned_tray_smoke` を、既存の Fake と隔離ストアで実行する。観察中・停止・休眠・復旧必要・異常停止の画像と文言を確認し、格納中の進行、同じ窓への復帰、Pause、明示終了、トレイ喪失、Unknown／既知未精算の保持、再起動後の再送0件を照合する。所有 HWND への注入、Explorer での手動操作、通知履歴、実バナーと OS が渡すクリックを区別して記録する。[#220 の手順](../observation-tray/RUN_RESULTS.md)・[停止通知の手順](../observation-stop-notification/RUN_RESULTS.md)
-4. 合成済みの通常／コンパクト、閉じる確認設定、停止通知による復帰を、実 Explorer と WebView2 を持つゲストで確認する。OS バナーからの操作と正式配布 ID の検証は [#195](https://github.com/mikoto2000/Mederium/issues/195) に残す。
+4. 合成済みの通常／コンパクト、閉じる確認設定、停止通知による復帰を、体験検証で実際の Explorer と WebView2 上で確認する。OS バナーからの操作と正式配布 ID の検証は [#195](https://github.com/mikoto2000/Mederium/issues/195) に残す。
