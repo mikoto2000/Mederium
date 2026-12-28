@@ -3,9 +3,9 @@ use crate::{
     generation2::Generation2Store,
     resource_driver::{OperationContext, ResourceControl, ResourceDriver, WorldWriteScope},
     resource_player::{
-        ObservationHistoryDestination, ObservationPage, ObservationSearchCriteria,
-        ObservationSearchPage, PlayerChange, PlayerSettingsSnapshot, PlayerStoreSnapshot,
-        PlayerUsageEvidence, PlayerWorldConfiguration,
+        ObservationBookmarkPage, ObservationHistoryDestination, ObservationPage,
+        ObservationSearchCriteria, ObservationSearchPage, ObservationTurnRecord, PlayerChange,
+        PlayerSettingsSnapshot, PlayerStoreSnapshot, PlayerUsageEvidence, PlayerWorldConfiguration,
     },
     runtime::{SystemClock, SystemRandom},
 };
@@ -24,6 +24,8 @@ mod small_icons;
 mod stop_notification;
 #[cfg(all(windows, not(feature = "diagnostic-dev")))]
 mod tray;
+#[cfg(all(windows, not(feature = "diagnostic-dev")))]
+mod tray_confirmation;
 #[cfg(all(
     test,
     windows,
@@ -68,6 +70,10 @@ struct Snapshot {
     observation_open_request: String,
     #[cfg(not(feature = "diagnostic-dev"))]
     observation_open_target: Option<crate::resource_driver::ObservationStopTarget>,
+    #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+    observation_window_mode: observation_window::WindowMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tray_confirmation_suppressed: Option<bool>,
     app_version: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     resident_file_support: Option<&'static str>,
@@ -198,6 +204,11 @@ args!(TransferLocalResidentArgs {
 });
 args!(SelectObservationScopeArgs {
     destination: crate::resident_transfer::DestinationGuard,
+    operation_context: OperationContext
+});
+args!(SaveDefaultResidentModelArgs {
+    profile_id: Option<String>,
+    revision: i64,
     operation_context: OperationContext
 });
 args!(DeleteProfileArgs {
@@ -380,8 +391,79 @@ async fn observation_context(
         .map_err(safe)
 }
 
+args!(ObservationBookmarksArgs {
+    world_id: String,
+    place_id: String,
+    before_sequence: Option<String>,
+});
+args!(ObservationTurnRecordsArgs {
+    world_id: String,
+    place_id: String,
+    turn_number: i64,
+});
+args!(SetObservationBookmarkArgs {
+    world_id: String,
+    place_id: String,
+    sequence_key: String,
+    saved: bool,
+});
+
 #[tauri::command]
-async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, String> {
+async fn observation_bookmarks(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<ObservationBookmarkPage, String> {
+    let args: ObservationBookmarksArgs = arguments(&request)?;
+    state
+        .driver
+        .store()
+        .observation_bookmarks(
+            &args.world_id,
+            &args.place_id,
+            args.before_sequence.as_deref(),
+        )
+        .await
+        .map_err(safe)
+}
+
+#[tauri::command]
+async fn observation_turn_records(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<Vec<ObservationTurnRecord>, String> {
+    let args: ObservationTurnRecordsArgs = arguments(&request)?;
+    state
+        .driver
+        .store()
+        .observation_turn_records(&args.world_id, &args.place_id, args.turn_number)
+        .await
+        .map_err(safe)
+}
+
+#[tauri::command]
+async fn set_observation_bookmark(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    let args: SetObservationBookmarkArgs = arguments(&request)?;
+    state
+        .driver
+        .store()
+        .set_observation_bookmark(
+            &args.world_id,
+            &args.place_id,
+            &args.sequence_key,
+            args.saved,
+        )
+        .await
+        .map_err(safe)
+}
+
+#[tauri::command]
+async fn snapshot<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    state: State<'_, ApplicationService>,
+) -> Result<Snapshot, String> {
     crate::profile::measure(
         crate::profile::Operation::Snapshot,
         crate::profile::Ids::default(),
@@ -444,13 +526,15 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
                 return Err(Error::Conflict);
             }
             #[cfg(not(feature = "diagnostic-dev"))]
-            let (observation_open_request, observation_open_target) =
-                state.observation_open.request();
+            let observation_open = state.observation_open.request();
             Ok::<_, Error>(Snapshot {
                 #[cfg(not(feature = "diagnostic-dev"))]
-                observation_open_request: observation_open_request.to_string(),
+                observation_open_request: observation_open.number.to_string(),
                 #[cfg(not(feature = "diagnostic-dev"))]
-                observation_open_target,
+                observation_open_target: observation_open.target,
+                #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+                observation_window_mode: observation_open.window_mode,
+                tray_confirmation_suppressed: tray_confirmation_suppressed(&window),
                 turn_timing: status.turn_timing,
                 app_version: env!("CARGO_PKG_VERSION"),
                 resident_file_support: state.resident_files_enabled.then_some("memory"),
@@ -482,6 +566,35 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
     )
     .await
     .map_err(safe)
+}
+
+fn tray_confirmation_suppressed<R: tauri::Runtime>(
+    window: &tauri::WebviewWindow<R>,
+) -> Option<bool> {
+    #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+    if window.label() == "main" {
+        return window
+            .try_state::<Arc<tray::TraySession>>()
+            .map(|tray| tray.confirmation_suppressed());
+    }
+    let _ = window;
+    None
+}
+
+#[tauri::command]
+fn restore_tray_confirmation<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+) -> Result<(), String> {
+    #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+    if window.label() == "main" {
+        if let Some(tray) = window.try_state::<Arc<tray::TraySession>>() {
+            return tray
+                .restore_confirmation()
+                .map_err(|_| "TrayConfirmationSaveFailed".into());
+        }
+    }
+    let _ = window;
+    Err(safe(Error::GateClosed))
 }
 #[tauri::command]
 async fn sample_definitions() -> SampleDraft {
@@ -576,6 +689,18 @@ async fn delete_world(
             .delete_world_scoped(&a.id, a.revision, &a.name, &a.operation_context)
             .await,
     )
+}
+#[tauri::command]
+async fn save_default_resident_model(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    let a: SaveDefaultResidentModelArgs = arguments(&request)?;
+    state
+        .driver
+        .save_default_resident_model(a.profile_id.as_deref(), a.revision, &a.operation_context)
+        .await
+        .map_err(safe)
 }
 #[tauri::command]
 async fn delete_profile(
@@ -690,6 +815,45 @@ async fn query_usage(
     let query: crate::resource_ledger::usage_report::UsageQuery = arguments(&request)?;
     output(state.driver.query_usage(&query).await)
 }
+#[tauri::command]
+async fn set_observation_window_mode<R: tauri::Runtime>(
+    state: State<'_, ApplicationService>,
+    window: tauri::WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+    {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Input {
+            mode: observation_window::WindowMode,
+        }
+        if window.label() != "main" {
+            return Err(safe(Error::InvalidInput));
+        }
+        let Input { mode } = arguments(&request)?;
+        let open = state.observation_open.clone();
+        let target = window.as_ref().window();
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        let unavailable = || "ObservationWindowModeUnavailable".to_string();
+        window
+            .run_on_main_thread(move || {
+                let _ = sender.send(open.set_window_mode(&target, mode).is_ok());
+            })
+            .map_err(|_| unavailable())?;
+        if receiver.await.map_err(|_| unavailable())? {
+            Ok(())
+        } else {
+            Err(unavailable())
+        }
+    }
+    #[cfg(not(all(windows, not(feature = "diagnostic-dev"))))]
+    {
+        let _ = (state, window, request);
+        Err("ObservationWindowModeUnavailable".into())
+    }
+}
+
 #[tauri::command]
 async fn export_usage<R: tauri::Runtime>(
     state: State<'_, ApplicationService>,
@@ -1314,7 +1478,13 @@ pub fn run() {
             }
             let shutdown = shutdown_action(app.handle(), driver.clone());
             #[cfg(all(windows, not(feature = "diagnostic-dev")))]
-            tray::install(&window, driver.clone(), observation_open.clone(), shutdown);
+            app.manage(tray::install(
+                &window,
+                &dir,
+                driver.clone(),
+                observation_open.clone(),
+                shutdown,
+            ));
             #[cfg(feature = "diagnostic-dev")]
             window.on_window_event(move |event| {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -1382,9 +1552,14 @@ fn application_context<R: tauri::Runtime>(
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
         snapshot,
+        set_observation_window_mode,
+        restore_tray_confirmation,
         observation_history,
         search_observation_history,
         observation_context,
+        observation_bookmarks,
+        observation_turn_records,
+        set_observation_bookmark,
         companion::observation_companion,
         sample_definitions,
         load_samples,
@@ -1393,6 +1568,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         select_observation_scope,
         transfer_local_resident,
         delete_profile,
+        save_default_resident_model,
         delete_world,
         correct_definition,
         review_resident_registration,

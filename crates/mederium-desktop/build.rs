@@ -65,9 +65,14 @@ fn main() {
         } else {
             &[
                 "snapshot",
+                "set_observation_window_mode",
+                "restore_tray_confirmation",
                 "observation_history",
                 "search_observation_history",
                 "observation_context",
+                "observation_bookmarks",
+                "observation_turn_records",
+                "set_observation_bookmark",
                 "observation_companion",
                 "sample_definitions",
                 "load_samples",
@@ -76,6 +81,7 @@ fn main() {
                 "select_observation_scope",
                 "transfer_local_resident",
                 "delete_profile",
+                "save_default_resident_model",
                 "delete_world",
                 "correct_definition",
                 "review_resident_registration",

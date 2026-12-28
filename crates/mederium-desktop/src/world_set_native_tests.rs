@@ -950,11 +950,12 @@ async fn assert_empty_destination(store: &Generation2Store) {
            (SELECT count(*) FROM companion_periods), (SELECT count(*) FROM companion_executions),
            (SELECT count(*) FROM companion_history), (SELECT count(*) FROM companion_memos),
            (SELECT count(*) FROM companion_reviewed), (SELECT count(*) FROM companion_cancelled),
-           (SELECT count(*) FROM companion_stale_contracts), (SELECT count(*) FROM publication_pending))")
+           (SELECT count(*) FROM companion_stale_contracts), (SELECT count(*) FROM publication_pending),
+           (SELECT count(*) FROM observation_bookmarks))")
         .fetch_one(pool).await.unwrap();
     assert_eq!(
         serde_json::from_str::<Vec<i64>>(&facts).unwrap(),
-        vec![0; 22]
+        vec![0; 23]
     );
     assert_eq!(store.companion_profile().await.unwrap().name, "監視文鳥");
 }
@@ -1127,6 +1128,8 @@ async fn registered_portrait_survives_both_definition_zip_round_trips() {
 
 #[tokio::test]
 async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
+    use crate::{catalog::AgentDto, resource_driver::RegistrationRequest};
+
     let source_root = tempfile::tempdir().unwrap();
     let target_root = tempfile::tempdir().unwrap();
     let source_settlements = SettlementClock::default();
@@ -1158,6 +1161,17 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
         .unwrap();
     populate_nonportable_state(&store, &scope).await;
     populate_nonportable_companion(&source_driver, &store, &scope).await;
+    let scene = store
+        .observation_turn_records(&scope.world_id, &scope.place_id, 1)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|record| record.kind == "SceneIntroduced")
+        .unwrap();
+    store
+        .set_observation_bookmark(&scope.world_id, &scope.place_id, &scene.sequence_key, true)
+        .await
+        .unwrap();
     assert_eq!(source_settlements.0.load(Ordering::Relaxed), 1);
     let source_ids = world_ids(&store, &scope.world_id).await;
 
@@ -1184,6 +1198,12 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
     }
     let exported = decode(&source_bytes).unwrap();
     assert_eq!(definitions_by_body(&exported.package), expected);
+    let saved = store
+        .observation_bookmarks(&scope.world_id, &scope.place_id, None)
+        .await
+        .unwrap();
+    assert_eq!(saved.records.len(), 1);
+    assert_eq!(saved.records[0].sequence_key, scene.sequence_key);
     let mut archive = ZipArchive::new(Cursor::new(&source_bytes)).unwrap();
     for index in 0..archive.len() {
         let mut bytes = Vec::new();
@@ -1231,6 +1251,17 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
         137
     );
 
+    let mut alternate = store.catalog().await.unwrap().profiles.remove(0);
+    let profile_id = alternate.id.clone();
+    let alternate_id = fixture_id(752).to_string();
+    alternate.id = alternate_id.clone();
+    alternate.model_id = "synthetic-alternate-model".into();
+    alternate.revision = 0;
+    store.save_profile(alternate).await.unwrap();
+    source_driver
+        .save_default_resident_model(Some(&profile_id), 0, &source_driver.operation_context())
+        .await
+        .unwrap();
     let local_facts = || {
         sqlx::query_scalar::<_, String>(
             "SELECT json_object(
@@ -1242,7 +1273,11 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
                         FROM (SELECT execution_id,status,total,evidence
                               FROM resource_usage_facts ORDER BY execution_id)),
                'profiles',(SELECT json_group_array(data)
-                           FROM (SELECT data FROM model_profiles ORDER BY id)))",
+                           FROM (SELECT data FROM model_profiles ORDER BY id)),
+               'executions',(SELECT count(*) FROM resource_executions),
+               'bookmarks',(SELECT json_group_array(json_array(event_sequence,place_id))
+                            FROM (SELECT event_sequence,place_id FROM observation_bookmarks ORDER BY event_sequence)),
+               'default',(SELECT json_array(profile_id,revision) FROM default_resident_model WHERE singleton=1))",
         )
         .fetch_one(&store.resources().pool)
     };
@@ -1274,6 +1309,74 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
         .await
         .unwrap()
         .is_none());
+    assert_eq!(source_settlements.0.load(Ordering::Relaxed), 1);
+
+    let sample_scope = Scope {
+        world_id: bundled.world_id,
+        world_revision: 1,
+        place_id: bundled.place_id,
+        place_revision: 1,
+    };
+    source_driver
+        .select_observation_scope(
+            &destination(&sample_scope),
+            &source_driver.operation_context(),
+        )
+        .await
+        .unwrap();
+    let before_registration = existing_state(&store, &scope, &scope).await;
+    let selected_default = store
+        .player_settings()
+        .await
+        .unwrap()
+        .default_resident_model_profile_id;
+    assert_eq!(selected_default.as_deref(), Some(profile_id.as_str()));
+    for (index, profile) in [selected_default.unwrap(), alternate_id]
+        .into_iter()
+        .enumerate()
+    {
+        let id = fixture_id(760 + index as u128).to_string();
+        let receipt = source_driver
+            .register_resident_scoped(
+                RegistrationRequest {
+                    command_id: fixture_id(762 + index as u128).to_string(),
+                    value: AgentDto {
+                        id: id.clone(),
+                        world_id: sample_scope.world_id.clone(),
+                        name: format!("手動登録 {}", index + 1),
+                        markdown: "合成 SOUL".into(),
+                        revision: 0,
+                        model_profile_id: Some(profile.clone()),
+                        icon_data_url: None,
+                    },
+                    assess_when_ready: false,
+                    assess_memory_traits: false,
+                    confirmation: None,
+                    operation_context: source_driver.operation_context(),
+                },
+                true,
+            )
+            .await
+            .unwrap();
+        let receipt = serde_json::to_value(receipt).unwrap();
+        assert_eq!(receipt["stamina"], "NotSelected");
+        assert_eq!(receipt["memoryTraits"], "NotSelected");
+        let saved = store
+            .catalog()
+            .await
+            .unwrap()
+            .agents
+            .into_iter()
+            .find(|agent| agent.id == id)
+            .unwrap();
+        assert_eq!(saved.model_profile_id.as_deref(), Some(profile.as_str()));
+    }
+    stopped_tick(&source_driver, &fake).await;
+    assert_eq!(
+        before_registration,
+        existing_state(&store, &scope, &scope).await
+    );
+    assert_eq!(facts_before, local_facts().await.unwrap());
     assert_eq!(source_settlements.0.load(Ordering::Relaxed), 1);
 
     let target = Arc::new(

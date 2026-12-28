@@ -20,9 +20,11 @@ assert "*" not in security["csp"] and "unsafe-eval" not in security["csp"]
 assert "http:" not in security["csp"].replace("http://ipc.localhost", "")
 permissions = set(security["capabilities"][0]["permissions"])
 expected = {
-    "snapshot", "observation-history", "search-observation-history", "observation-context",
+    "snapshot", "restore-tray-confirmation", "observation-history", "search-observation-history", "observation-context",
     "observation-companion", "sample-definitions", "load-samples", "apply-change",
-    "delete-profile", "delete-world", "correct-definition", "review-resident-registration", "register-resident",
+    "observation-bookmarks", "observation-turn-records", "set-observation-bookmark",
+    "set-observation-window-mode",
+    "delete-profile", "save-default-resident-model", "delete-world", "correct-definition", "review-resident-registration", "register-resident",
     "export-resident-file", "preview-resident-file", "cancel-resident-file-preview", "accept-resident-file",
     "preview-world-set-export", "export-world-set", "preview-world-set-import",
     "cancel-world-set-preview", "accept-world-set",
@@ -39,6 +41,13 @@ assert permissions == {
     "core:event:allow-listen", "core:event:allow-unlisten",
     *(f"allow-{name}" for name in expected),
 }
+assert security["capabilities"][0]["windows"] == ["main"]
+for dev_config in ("tauri.diagnostic-dev.conf.json", "tauri.memory-dev.conf.json"):
+    dev = json.loads((root / "crates/mederium-desktop" / dev_config).read_text(encoding="utf-8"))
+    assert all(
+        "allow-set-observation-window-mode" not in capability["permissions"]
+        for capability in dev["app"]["security"]["capabilities"]
+    ), dev_config
 application = (root / "crates/mederium-desktop/src/application.rs").read_text(encoding="utf-8-sig")
 registry = re.search(r"tauri::generate_handler!\[([^]]+)\]", application).group(1)
 assert {name.strip().rsplit("::", 1)[-1].replace("_", "-") for name in registry.split(",") if name.strip()} == expected

@@ -1,3 +1,10 @@
+-- Remove v73 bookmark references before replaying earlier migrations.
+DROP TABLE observation_bookmarks;
+
+-- Remove the resident registration default before replaying earlier migrations.
+DROP TRIGGER clear_default_resident_model_after_retirement;
+DROP TABLE default_resident_model;
+
 -- Remove v68 through v70 companion objects before replaying the pre-companion schema.
 DROP TABLE companion_stale_contracts;
 DROP TABLE companion_usage_corrections;

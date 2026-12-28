@@ -161,9 +161,9 @@ actor mutexを保持したまま計数HTTPを待たない。判断後の発話�
 | ID | 論点 | 推奨 / 状態 | 判断時期 |
 |---|---|---|---|
 | Q41 | Phase 4完了という依頼名と実態 | mainはP2、PR #7はP3作業中、P4未開始。設計のみ先行し完了主張しない（解消方針） | P4.5着手前に再調査 |
-| Q42 | default継承と「階層上書きなし」 | app一式/個別一式だけの明示binding候補。world/place/部分継承なし | P4.5B採用判断 |
+| Q42 | default継承と「階層上書きなし」 | [#279](https://github.com/mikoto2000/Mederium/issues/279) でフォームの初期選択だけ採用。登録時に本人の利用プロファイル ID を保存。app一式/個別一式の動的bindingは当初候補 | 動的継承は未決 |
 | Q43 | default予算コピー/無料金額方式 | 新規作成時のみtemplate確認・コピー。VerifiedNoChargeの金額活動は対象外を推奨、全体0金銭は可 | P4.5B |
-| Q44 | 非互換default変更の保存 | 影響preview後save+該当agent実行block候補。Unknown/有効lease中は既存管理guard優先 | P4.5B |
+| Q44 | 非互換default変更の保存 | [#279](https://github.com/mikoto2000/Mederium/issues/279) では初期選択の有効登録 ID と更新版を照合し、退役時に解除。影響preview後の保存と実行blockは動的継承の当初候補 | 動的継承を採用する場合に判断 |
 | Q45 | DEV identifier/store/trace数値 | OS store名前空間も分離推奨、既存データ自動移動なし。JSONL/容量/rotation数値は候補 | P4.5A採用/3OS試験 |
 | Q46 | 初期MEMORY・STATEの形式 | 初期summary seed、単一state textから比較。サイズ/更新契約/採用は未決 | P4.5C、baseline後 |
 | Q47 | 通常観察の元気表示 | O01から除きM07で容量/残量/元気を運用表示する推奨案。非公開MEMORYの裏口は作らない | P4.5A/5 |
@@ -339,6 +339,10 @@ v2 の一人・一行動・固定資源枠と、同じ3人の参加・記憶整�
 ## Issue #218 観察ログの未決事項
 
 [#218](https://github.com/mikoto2000/Mederium/issues/218) の案Aは採用済み。実装ブランチでは初回・過去ページ各50件、閲覧窓150件、受領通知20件を選んだ。超過時は新しい端から減らし、「最新に戻る」で直近へ復帰する。新しい側へ途中区間を読み進める操作と、新着の正確な件数が必要かはレビューで判断する。 [設計](../design/OBSERVATION_LOG_PAGING.md) · [検証](../verification/observation-paging/RUN_RESULTS.md)
+
+## Issue #276 しおりの保存と移動
+
+初版では元のローカル SQLite にしおりを保存する。ワールドセットや観察状態バックアップの復元先で引き継ぐかは、公開イベントの新旧 ID 対応、欠落した参照の扱い、形式の互換性と一緒に判断する。「元のターンへ」は #275 の共通移動に接続済み。しおりの移行は #279 の `0072` に続く `0073` として候補ブランチに登録した。既存 R・AC との対応、#276 固有の受け入れ条件、採否と対応状況は IMP-102 で追跡する。 [IMP-102](IMPROVEMENT_BACKLOG.md#imp-102) · [しおり #276](https://github.com/mikoto2000/Mederium/issues/276) · [履歴移動 #275](https://github.com/mikoto2000/Mederium/issues/275) · [バックアップ #258](https://github.com/mikoto2000/Mederium/issues/258) · [検証記録](../verification/issue-276/RUN_RESULTS.md)
 
 
 <a id="issue-210-model-format-check"></a>

@@ -273,6 +273,8 @@ export type Settings = {
   retiredUsageWorldIds?: string[];
   worldTokens: WorldTokens | null;
   tokenModels: TokenModelSetting[];
+  defaultResidentModelProfileId: string | null;
+  defaultResidentModelRevision: number;
   nativeMode: boolean;
   modeRevision: number;
   clockReview: string | null;
@@ -467,9 +469,12 @@ export type ObservationDestination = {
   placeId: string;
   placeRevision: number;
 };
+export type ObservationWindowMode = "Normal" | "Compact";
 export type Snapshot = {
+  observationWindowMode?: ObservationWindowMode;
   observationOpenRequest?: string;
   observationOpenTarget?: ObservationStopTarget | null;
+  trayConfirmationSuppressed?: boolean;
   residentFileSupport?: "definition" | "memory";
   worldSetAvailable?: boolean;
   observationWorlds?: ObservationWorld[];
@@ -589,6 +594,18 @@ export type ObservationSearchCriteria = {
 export type ObservationSearchPage = ObservationPage & {
   residents: { id: string; name: string }[];
 };
+export type ObservationTurnRecord = {
+  sequenceKey: string;
+  turnNumber: number;
+  kind: string;
+  text: string;
+  speaker: string | null;
+  saved: boolean;
+};
+export type ObservationBookmarkPage = {
+  records: ObservationTurnRecord[];
+  nextBeforeSequence: string | null;
+};
 export type ResidentFileKind = "definition" | "copy";
 export type ResidentFileTarget = {
   worldId: string;
@@ -677,11 +694,13 @@ export interface ResourceApplicationService {
   residentFiles?: ResidentFiles;
   worldSets?: WorldSets;
   onObservationOpened?(open: () => void): () => void;
+  setObservationWindowMode?(mode: ObservationWindowMode): Promise<void>;
   worldUsageChart(query: WorldUsageChartQuery): Promise<WorldUsageChart>;
   queryUsage(query: UsageQuery): Promise<UsageReport>;
   exportUsage(query: UsageQuery): Promise<boolean>;
   repairKnownUsage(executionId: string, usageRevision: number): Promise<void>;
   snapshot(): Promise<Snapshot>;
+  restoreTrayConfirmation(): Promise<void>;
   observationHistory(
     worldId: string,
     placeId: string,
@@ -695,6 +714,19 @@ export interface ResourceApplicationService {
   observationContext(
     destination: ObservationHistoryDestination,
   ): Promise<ObservationPage>;
+  observationBookmarks(
+    scope: ObservationScope,
+    beforeSequence: string | null,
+  ): Promise<ObservationBookmarkPage>;
+  observationTurnRecords(
+    scope: ObservationScope,
+    turnNumber: number,
+  ): Promise<ObservationTurnRecord[]>;
+  setObservationBookmark(
+    target: ObservationHistoryDestination,
+    saved: boolean,
+  ): Promise<void>;
+  copyObservationText(text: string): Promise<void>;
   sampleDefinitions(): Promise<SampleDraft>;
   loadSamples(value: SampleDraft): Promise<void>;
   transferLocalResident(
@@ -724,6 +756,10 @@ export interface ResourceApplicationService {
     seconds: number,
   ): Promise<void>;
   deleteProfile(id: string, revision: number): Promise<void>;
+  saveDefaultResidentModel(
+    profileId: string | null,
+    revision: number,
+  ): Promise<void>;
   deleteWorld(
     id: string,
     revision: number,

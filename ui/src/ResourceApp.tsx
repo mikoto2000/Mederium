@@ -1,5 +1,11 @@
 import { distinctName } from "./WorldSetFiles.js";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type {
   Connection,
   DiscoveredModel,
@@ -8,11 +14,13 @@ import type {
   Snapshot,
   ObservationWorld,
   ObservationPlace,
+  ObservationWindowMode,
 } from "./resourceApplication.js";
 import { CommandFeedbackContext, GuidedDialogContext } from "./ActionDialog.js";
 import { ResourceBudgetAlerts } from "./ResourceBudgetAlerts.js";
 import { ObservationCompanion } from "./ObservationCompanion.js";
 import { ResourceObserver } from "./ResourceObserver.js";
+import { CompactObservation } from "./CompactObservation.js";
 import type { ObservationReadingSession } from "./useObservationReading.js";
 import { ResourceManagement } from "./ResourceManagement.js";
 import type { ResourceCommand, ManagementPage } from "./ResourceManagement.js";
@@ -174,6 +182,17 @@ export function ResourceApp({
   }
   const [busy, setBusy] = useState(false);
   const [pollError, setPollError] = useState("");
+  const [switchingWindow, setSwitchingWindow] = useState(false);
+  const [windowModeError, setWindowModeError] = useState("");
+  const windowModeFlight = useRef(false);
+  const windowModeButton = useRef<HTMLButtonElement>(null);
+  const compact = snapshot?.observationWindowMode === "Compact";
+  const previousCompact = useRef(compact);
+  useLayoutEffect(() => {
+    if (switchingWindow || previousCompact.current === compact) return;
+    previousCompact.current = compact;
+    windowModeButton.current?.focus();
+  }, [compact, switchingWindow]);
   const [feedback, setFeedback] = useState({
     version: 0,
     error: "",
@@ -263,6 +282,27 @@ export function ResourceApp({
     fetching.current = task;
     return task;
   }, [service, navigate]);
+  async function switchObservationWindow(mode: ObservationWindowMode) {
+    if (!service.setObservationWindowMode || windowModeFlight.current) return;
+    windowModeFlight.current = true;
+    setSwitchingWindow(true);
+    setWindowModeError("");
+    try {
+      await service.setObservationWindowMode(mode);
+      // Wait for any snapshot requested before the resize to finish.
+      await fetching.current?.catch(() => {});
+      await refresh();
+      if (alive.current) setPollError("");
+    } catch {
+      if (alive.current)
+        setWindowModeError(
+          "ウィンドウの切替を確認できませんでした。もう一度お試しください。",
+        );
+    } finally {
+      windowModeFlight.current = false;
+      if (alive.current) setSwitchingWindow(false);
+    }
+  }
   useEffect(
     () =>
       service.onObservationOpened?.(() => {
@@ -607,6 +647,18 @@ export function ResourceApp({
       focusHeading={page === "preparation"}
     />
   );
+  if (compact && snapshot) {
+    return (
+      <CompactObservation
+        snapshot={snapshot}
+        onReturn={() => void switchObservationWindow("Normal")}
+        returnButton={windowModeButton}
+        switching={switchingWindow}
+        stale={!!pollError}
+        windowError={windowModeError}
+      />
+    );
+  }
   return (
     <CommandFeedbackContext.Provider
       value={{
@@ -703,6 +755,20 @@ export function ResourceApp({
             </span>
           ) : null}
           <div className="nav-group nav-admin">
+            {activePage === "observe" &&
+              snapshot?.observationWindowMode === "Normal" &&
+              service.setObservationWindowMode && (
+                <button
+                  type="button"
+                  ref={windowModeButton}
+                  disabled={
+                    switchingWindow || busy || interrupting || snapshotPending
+                  }
+                  onClick={() => void switchObservationWindow("Compact")}
+                >
+                  コンパクト表示
+                </button>
+              )}
             {tab("usage", "利用量")}
             {tab("settings", "設定")}
           </div>
@@ -732,6 +798,11 @@ export function ResourceApp({
           {pollError && pollError !== feedback.error && (
             <p role="alert" className="error">
               {pollError}
+            </p>
+          )}
+          {windowModeError && (
+            <p role="alert" className="error">
+              {windowModeError}
             </p>
           )}
           {feedback.error && (

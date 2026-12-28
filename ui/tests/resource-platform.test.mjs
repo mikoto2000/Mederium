@@ -2,6 +2,30 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { TauriResourceAdapter } from "../../.test-build/platform/resourceTauri.js";
 
+test("observation display switching only requests the fixed native window modes", async () => {
+  const calls = [];
+  const adapter = new TauriResourceAdapter(async (command, args) => {
+    calls.push([command, args]);
+    if (args.mode === "Compact") throw new Error("resize failed");
+  });
+  await assert.rejects(
+    adapter.setObservationWindowMode("Compact"),
+    /resize failed/,
+  );
+  await adapter.setObservationWindowMode("Normal");
+  assert.deepEqual(calls, [
+    ["set_observation_window_mode", { mode: "Compact" }],
+    ["set_observation_window_mode", { mode: "Normal" }],
+  ]);
+});
+
+test("restoring the tray confirmation sends only the fixed app setting command", async () => {
+  const calls = [];
+  const adapter = new TauriResourceAdapter(async (...args) => calls.push(args));
+  await adapter.restoreTrayConfirmation();
+  assert.deepEqual(calls, [["restore_tray_confirmation"]]);
+});
+
 const world = {
   id: "world",
   revision: 1,
@@ -327,6 +351,47 @@ test("observation paging uses exact string cursors and cannot restore a pre-Stop
   );
 });
 
+test("bookmarks use scoped public records and write only the selected body to the clipboard", async () => {
+  const calls = [];
+  const adapter = new TauriResourceAdapter(async (...args) => calls.push(args));
+  const scope = { worldId: "world", placeId: "place" };
+  const target = { ...scope, sequenceKey: "9007199254740993" };
+  const body = "公開本文\n次の行";
+  const clipboardWrites = [];
+  const previous = Object.getOwnPropertyDescriptor(
+    globalThis.navigator,
+    "clipboard",
+  );
+  Object.defineProperty(globalThis.navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: async (text) => clipboardWrites.push(text) },
+  });
+  try {
+    await adapter.observationBookmarks(scope, null);
+    await adapter.observationBookmarks(scope, target.sequenceKey);
+    await adapter.observationTurnRecords(scope, 7);
+    await adapter.setObservationBookmark(target, true);
+    await adapter.setObservationBookmark(target, false);
+    assert.deepEqual(clipboardWrites, []);
+    await adapter.copyObservationText(body);
+    assert.deepEqual(clipboardWrites, [body]);
+    assert.deepEqual(calls, [
+      ["observation_bookmarks", { ...scope, beforeSequence: null }],
+      [
+        "observation_bookmarks",
+        { ...scope, beforeSequence: target.sequenceKey },
+      ],
+      ["observation_turn_records", { ...scope, turnNumber: 7 }],
+      ["set_observation_bookmark", { ...target, saved: true }],
+      ["set_observation_bookmark", { ...target, saved: false }],
+    ]);
+  } finally {
+    if (previous)
+      Object.defineProperty(globalThis.navigator, "clipboard", previous);
+    else delete globalThis.navigator.clipboard;
+  }
+});
+
 test("switching scope sends the confirmed place and prevents an older response from rearming the former world", async () => {
   const a = { sessionId: "native", epoch: "5" };
   const b = { sessionId: "native", epoch: "6" };
@@ -451,6 +516,29 @@ test("world-set IPC carries only the selected scope and a Native confirmation to
     {
       command: "accept_world_set",
       args: { previewId: "preview-c", additionalCopy: false, name: "合成世界" },
+    },
+  ]);
+});
+
+test("saving or clearing the registration default sends only scoped local settings commands", async () => {
+  const operationContext = { sessionId: "native", epoch: "0" };
+  const calls = [];
+  const adapter = new TauriResourceAdapter(async (command, args) => {
+    calls.push({ command, args });
+    if (command === "snapshot")
+      return { operationContext, targets: [], memberships: [] };
+  });
+  await adapter.snapshot();
+  await adapter.saveDefaultResidentModel("profile", 3);
+  await adapter.saveDefaultResidentModel(null, 4);
+  assert.deepEqual(calls.slice(1), [
+    {
+      command: "save_default_resident_model",
+      args: { profileId: "profile", revision: 3, operationContext },
+    },
+    {
+      command: "save_default_resident_model",
+      args: { profileId: null, revision: 4, operationContext },
     },
   ]);
 });

@@ -2,29 +2,62 @@ use super::*;
 use crate::{generation2::Generation2Store, resource_driver::ResourceDriver};
 #[test]
 fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands() {
+    use crate::catalog::{ConnectionDto, ProfileDto};
+
+    let profile_id = uuid::Uuid::new_v4().to_string();
     let driver = tauri::async_runtime::block_on(async {
-        ResourceDriver::new(
-            Arc::new(Generation2Store::memory().await.unwrap()),
-            SystemClock::default(),
-            SystemRandom,
-        )
-        .await
-        .unwrap()
+        let store = Generation2Store::memory().await.unwrap();
+        let connection_id = uuid::Uuid::new_v4().to_string();
+        store
+            .save_connection(ConnectionDto {
+                id: connection_id.clone(),
+                name: "Synthetic connection".into(),
+                url: "https://fixture.invalid/v1".into(),
+                auth_mode: "none".into(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+        store
+            .save_profile(ProfileDto {
+                id: profile_id.clone(),
+                connection_id,
+                model_id: "synthetic-default".into(),
+                context_limit: 4096,
+                max_output: 512,
+                count_towards_world_budget: true,
+                verification: "Manual".into(),
+                source: "Synthetic fixture".into(),
+                confirmed_at: String::new(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+        ResourceDriver::new(Arc::new(store), SystemClock::default(), SystemRandom)
+            .await
+            .unwrap()
     });
-    let app = with_commands(tauri::test::mock_builder())
-        .manage(ApplicationService {
-            driver: driver.clone(),
-            world_sets: world_set_files::WorldSets::new(driver.clone()),
-            native_inference_ready: true,
-            resident_files_enabled: true,
-            resident_import_previews: Default::default(),
-            credential_storage_ready: true,
-            browser_storage_disabled: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-            #[cfg(not(feature = "diagnostic-dev"))]
-            observation_open: Default::default(),
-        })
-        .build(tauri::generate_context!())
-        .unwrap();
+    let builder = with_commands(tauri::test::mock_builder()).manage(ApplicationService {
+        driver: driver.clone(),
+        world_sets: world_set_files::WorldSets::new(driver.clone()),
+        native_inference_ready: true,
+        resident_files_enabled: true,
+        resident_import_previews: Default::default(),
+        credential_storage_ready: true,
+        browser_storage_disabled: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        #[cfg(not(feature = "diagnostic-dev"))]
+        observation_open: Default::default(),
+    });
+    #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+    let tray_root = tempfile::tempdir().unwrap();
+    #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+    let builder = {
+        use super::tray_confirmation::{stash, ConfirmationPreference, Decision};
+        let preference = ConfirmationPreference::load(tray_root.path());
+        stash(&preference, || Decision::StashAndSuppress, || true).unwrap();
+        builder.manage(Arc::new(tray::TraySession::new(tray_root.path())))
+    };
+    let app = builder.build(tauri::generate_context!()).unwrap();
     let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
         .build()
         .unwrap();
@@ -51,10 +84,96 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
     assert!(value["operationContext"]["sessionId"].is_string());
     assert_eq!(value["operationContext"]["epoch"], "0");
     assert!(value["settings"]["worldTokens"].is_null());
+    assert_eq!(
+        value["settings"]["defaultResidentModelProfileId"],
+        serde_json::Value::Null
+    );
+    assert_eq!(value["settings"]["defaultResidentModelRevision"], 0);
+    let default_model_args = serde_json::json!({
+        "profileId": profile_id,
+        "revision": 0,
+        "operationContext": value["operationContext"],
+    });
+    assert!(invoke(
+        "save_default_resident_model",
+        default_model_args.clone(),
+        "https://remote.invalid",
+    )
+    .is_err());
+    invoke(
+        "save_default_resident_model",
+        default_model_args.clone(),
+        local,
+    )
+    .unwrap();
+    assert_eq!(
+        invoke("save_default_resident_model", default_model_args, local).unwrap_err(),
+        serde_json::json!("Conflict")
+    );
     assert_eq!(value["accountingExecutions"], serde_json::json!([]));
     assert!(value.get("budgets").is_none());
     assert!(value.get("moneyPolicy").is_none());
     assert_eq!(value["worldSetAvailable"], true);
+    #[cfg(feature = "diagnostic-dev")]
+    {
+        assert!(value.get("trayConfirmationSuppressed").is_none());
+        assert!(invoke("restore_tray_confirmation", serde_json::json!({}), local).is_err());
+    }
+    #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+    {
+        let before_window_switch = invoke("snapshot", serde_json::json!({}), local)
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap();
+        assert_eq!(before_window_switch["observationWindowMode"], "Normal");
+        for invalid in [
+            serde_json::json!({"mode":"Large"}),
+            serde_json::json!({"mode":"Compact","width":420}),
+        ] {
+            assert_eq!(
+                invoke("set_observation_window_mode", invalid, local).unwrap_err(),
+                serde_json::json!("InvalidInput")
+            );
+        }
+        assert!(invoke(
+            "set_observation_window_mode",
+            serde_json::json!({"mode":"Compact"}),
+            "https://remote.invalid"
+        )
+        .is_err());
+        invoke(
+            "set_observation_window_mode",
+            serde_json::json!({"mode":"Normal"}),
+            local,
+        )
+        .unwrap();
+        assert_eq!(
+            invoke("snapshot", serde_json::json!({}), local)
+                .unwrap()
+                .deserialize::<serde_json::Value>()
+                .unwrap(),
+            before_window_switch
+        );
+        assert_eq!(before_window_switch["trayConfirmationSuppressed"], true);
+        assert!(invoke(
+            "restore_tray_confirmation",
+            serde_json::json!({}),
+            "https://remote.invalid"
+        )
+        .is_err());
+        assert!(tray_confirmation::ConfirmationPreference::load(tray_root.path()).suppressed());
+        invoke("restore_tray_confirmation", serde_json::json!({}), local).unwrap();
+        let mut expected = before_window_switch;
+        expected["trayConfirmationSuppressed"] = serde_json::json!(false);
+        assert_eq!(
+            invoke("snapshot", serde_json::json!({}), local)
+                .unwrap()
+                .deserialize::<serde_json::Value>()
+                .unwrap(),
+            expected
+        );
+        assert!(!tray_confirmation::ConfirmationPreference::load(tray_root.path()).suppressed());
+    }
     let old = value["operationContext"].clone();
     invoke(
         "simulation_control",
@@ -69,12 +188,22 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
     )
     .unwrap_err();
     assert_eq!(rejected, serde_json::json!("GateClosed"));
+    let old_clear = serde_json::json!({"profileId": null, "revision": 1, "operationContext": old});
+    assert_eq!(
+        invoke("save_default_resident_model", old_clear, local).unwrap_err(),
+        serde_json::json!("GateClosed")
+    );
+    let stopped = invoke("snapshot", serde_json::json!({}), local)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(
+        stopped["settings"]["defaultResidentModelProfileId"],
+        profile_id.as_str()
+    );
+    assert_eq!(stopped["settings"]["defaultResidentModelRevision"], 1);
     #[cfg(not(feature = "diagnostic-dev"))]
     {
-        let stopped = invoke("snapshot", serde_json::json!({}), local)
-            .unwrap()
-            .deserialize::<serde_json::Value>()
-            .unwrap();
         assert_eq!(stopped["lifecycle"], "Stopped");
         let sample = |sample_id| {
             serde_json::json!({
@@ -206,6 +335,36 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         "beforeSequence": "9007199254740993"
     });
     let context_after_stop = driver.operation_context();
+    for (command, body) in [
+        (
+            "observation_bookmarks",
+            serde_json::json!({"worldId":"world","placeId":"place","beforeSequence":null}),
+        ),
+        (
+            "observation_turn_records",
+            serde_json::json!({"worldId":"world","placeId":"place","turnNumber":1}),
+        ),
+        (
+            "set_observation_bookmark",
+            serde_json::json!({"worldId":"world","placeId":"place","sequenceKey":"9007199254740993","saved":true}),
+        ),
+    ] {
+        assert_eq!(
+            invoke(command, body.clone(), local).unwrap_err(),
+            serde_json::json!("Conflict")
+        );
+        assert!(invoke(command, body.clone(), "https://remote.invalid").is_err());
+        let mut extra = body;
+        extra["text"] = serde_json::json!("RENDERER_PAYLOAD");
+        assert_eq!(
+            invoke(command, extra, local).unwrap_err(),
+            serde_json::json!("InvalidInput")
+        );
+    }
+    assert_eq!(
+        invoke("set_observation_bookmark", serde_json::json!({"worldId":"world","placeId":"place","sequenceKey":9007199254740993_u64,"saved":true}), local).unwrap_err(),
+        serde_json::json!("InvalidInput")
+    );
     assert_eq!(
         invoke("observation_history", history.clone(), local).unwrap_err(),
         serde_json::json!("Conflict"),
@@ -1023,6 +1182,62 @@ fn world_place_and_local_transfer_commands_use_the_main_window_and_current_nativ
     );
     assert!(selected["catalog"]["agents"].as_array().unwrap().is_empty());
     assert_eq!(selected["observationWorlds"].as_array().unwrap().len(), 2);
+
+    tauri::async_runtime::block_on(async {
+        let pool = &driver.store().resources().pool;
+        sqlx::query(
+            "INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome)
+             VALUES('ipc-scene-turn',1,json_object('worldId',?,'placeId',?),'[]','silent')",
+        )
+        .bind(world_id.to_string())
+        .bind(place_id.to_string())
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO simulation_events(sequence,id,turn_id,visibility,kind,payload)
+             VALUES(9007199254740993,'ipc-scene','ipc-scene-turn','Place','SceneIntroduced',
+                    json_object('text','窓辺に霧が立つ。','private','INTERNAL_FIXTURE_MARKER'))",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+    });
+    let target = serde_json::json!({
+        "worldId":world_id, "placeId":place_id, "sequenceKey":"9007199254740993"
+    });
+    let mut save = target.clone();
+    save["saved"] = serde_json::json!(true);
+    assert!(call(&other, "set_observation_bookmark", save.clone()).is_err());
+    call(&main, "set_observation_bookmark", save.clone()).unwrap();
+    let list = serde_json::json!({"worldId":world_id,"placeId":place_id,"beforeSequence":null});
+    assert!(call(&other, "observation_bookmarks", list.clone()).is_err());
+    let saved = call(&main, "observation_bookmarks", list.clone())
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(
+        saved,
+        serde_json::json!({"records":[{
+            "sequenceKey":"9007199254740993","turnNumber":1,"kind":"SceneIntroduced",
+            "text":"窓辺に霧が立つ。","speaker":null,"saved":true
+        }],"nextBeforeSequence":null})
+    );
+    let origin = call(&main, "observation_context", target.clone())
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(origin["events"][0]["text"], saved["records"][0]["text"]);
+    assert_eq!(origin["events"][0]["sequenceKey"], target["sequenceKey"]);
+    assert!(!origin.to_string().contains("INTERNAL_FIXTURE_MARKER"));
+    save["saved"] = serde_json::json!(false);
+    call(&main, "set_observation_bookmark", save).unwrap();
+    let emptied = call(&main, "observation_bookmarks", list)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(emptied["records"], serde_json::json!([]));
+    assert!(call(&main, "observation_context", target).is_ok());
 
     let transfer = serde_json::json!({
         "operationId":uuid::Uuid::new_v4(),

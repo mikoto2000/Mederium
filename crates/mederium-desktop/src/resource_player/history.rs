@@ -27,6 +27,7 @@ macro_rules! public_rows {
     WHERE v.world_id=?1 AND v.place_id=?2"
     };
 }
+pub(super) use public_rows;
 
 const SEARCH_PAGE: &str = concat!(
     "WITH public_rows AS (",
@@ -41,7 +42,8 @@ const SEARCH_PAGE: &str = concat!(
     ORDER BY sequence DESC LIMIT ?8"
 );
 
-const CURSOR_EXISTS: &str = concat!("SELECT EXISTS(", public_rows!(), " AND v.sequence=?3)");
+pub(super) const CURSOR_EXISTS: &str =
+    concat!("SELECT EXISTS(", public_rows!(), " AND v.sequence=?3)");
 const CONTEXT_BEFORE: &str = concat!(
     public_rows!(),
     " AND v.sequence<?3 ORDER BY v.sequence DESC LIMIT ?4"
@@ -104,7 +106,7 @@ pub struct ObservationSearchPage {
     pub residents: Vec<ObservationSearchResident>,
 }
 
-fn decimal_key(value: &str) -> Result<i64, Error> {
+pub(super) fn decimal_key(value: &str) -> Result<i64, Error> {
     let key = value.parse::<i64>().map_err(|_| Error::InvalidInput)?;
     if key <= 0 || key.to_string() != value {
         return Err(Error::InvalidInput);
@@ -112,7 +114,7 @@ fn decimal_key(value: &str) -> Result<i64, Error> {
     Ok(key)
 }
 
-async fn require_selection(
+pub(super) async fn require_selection(
     tx: &mut Transaction<'_, Sqlite>,
     world: &str,
     place: &str,
