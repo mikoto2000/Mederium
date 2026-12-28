@@ -1,6 +1,6 @@
 # Issue #277 同梱ワールドセットの実装と検証
 
-2026-12-28 JST。対象は [Issue #277](https://github.com/mikoto2000/Mederium/issues/277)。基点は `origin/main` の `6b6c9452203c7f7c651f34415ed8c06ac0ff4d52`（PR #263 を含む）。専用ブランチは `codex/issue-277-experience`。最終検証対象は `c7db6d6c3d39663e6d562f75ebfa7c4dfe6e25cf`（tree `452c4726c6557c6088364c4dc11b35cefd7c7dd6`）。Playwright 実行時の HEAD は `d389439d2b580c1e86b1121a74aa81794b7a59ee`。以後の差分は Rust の試験と本記録。Native の関連試験は `41c5dc9415722c9de27d0faf9e01425313551b2c` と同一のコードを検証した。
+2026-12-28 JST。対象は [Issue #277](https://github.com/mikoto2000/Mederium/issues/277)。基点は `origin/main` の `6b6c9452203c7f7c651f34415ed8c06ac0ff4d52`（PR #263 を含む）。専用ブランチは `codex/issue-277-experience`。初回の検証対象は `c7db6d6c3d39663e6d562f75ebfa7c4dfe6e25cf`（tree `452c4726c6557c6088364c4dc11b35cefd7c7dd6`）。Playwright 実行時の HEAD は `d389439d2b580c1e86b1121a74aa81794b7a59ee`。以後の差分は Rust の試験と本記録。Native の関連試験は `41c5dc9415722c9de27d0faf9e01425313551b2c` と同一のコードを検証した。
 
 ## 利用手順
 
@@ -47,6 +47,22 @@
 
 Nativeは固定IDをコンパイル済みの本文に対応付け、`encode` と `decode` で検査した定義を既存の受付に渡す。IPCからファイルパス・URL・定義本文を受け取る処理はない。通常の停止・操作世代・プレビュー期限・受入記録の境界を通り、SQLiteで一括確定する。カタログには表示名・配置・紹介文があり、資格情報、利用者データ、接続先、モデル、履歴、記憶は含まれない。追加依存、SQLite移行、Tauriコマンドや権限の追加はない。実LLM、ネットワークAPI、利用者のDB・認証情報の使用は0件。
 
+## 独立レビュー後の再検証
+
+2026-12-28 JST。#281 を含む `origin/main` の `17a973b79df54dd77ee868cbf3732089ef881d47` を、ローカルの取り込みコミット `aa1f4ce1863543cb6df00dd681c79bd39d38d649` で反映した。競合なし。今回の軽量検証対象は `4dd695a1205feb50b662bcf68504818f0c5feabd`（tree `7e068844c90d973c9c05dfcca94718c98e250e37`）。
+
+- レビュー指摘1を検証済み。初回準備から「雨窓の休憩室」を追加して開き、スズのモデル割当、世界トークン上限の保存、持続力と記憶特性の確認・評価、招待、明示開始を一本の合成試験で操作した。確認済みのモデルはFakeにアプリ共通設定として用意し、スズへ割当がない状態から始めた。両評価・招待・開始で追加した世界・場とスズのIDを追跡し、ナギは未参加を維持した。IPCの順序、設定保存と招待による自動開始がないこと、ブラウザーからの外部要求0件を確認した。Red は取込後にモデル割当アクションが出ず失敗し、合成設定と受付を接続した後に成功した。
+- #281 統合後の Chrome 合成回帰43件が成功（53.2秒）。同梱サンプル3件、通常画面39件、合成クリップボードイベントによるアイコン貼付1件。通常画面の合成試験では外部ワールドセット v1 の書出し・取込、住人定義 v1 の確認・取消・受入記録の再取得が成功した。UI単体70件、製品ビルド、UI/Rust書式、製品境界、文書検査も成功。
+- レビュー指摘2の標準Tauriシェル全体と、統合後のNativeでのアイコン付き住人定義・ワールドセット v1 の往復は保留。並行タスクの重いビルドが終わってから、再開指示を受けて実行する。Windows実GUI、利用者DB、実LLM、外部APIは使用していない。 [#281 の統合記録](../issue-281/RUN_RESULTS.md)
+
+| 追加ログ | SHA-256 |
+|---|---|
+| `sample-journey-red.log` | `a858f3aa642ffa7d14622675588767404ae245c9f830023c65b62ae91e58fa0c` |
+| `sample-journey-green.log` | `489bfb2ed04ce7fecac1b22e0e75d93da0e70b56af1d741a18b26d4946ac2f88` |
+| `issue-281-playwright-regression.log` | `c30420c858cf035e8134f15ac18903d63be5981a922725eb3008e584fce6d768` |
+| `issue-281-npm-test.log` | `7febea32346202ed40fb47c94ad63120a1946b7e390364fe473d0e9433a2622a` |
+| `issue-281-ui-build.log` | `f37271ecb3d8921f15d3238705ab53c16185153d08f4386cccc7ed8ab817cd9c` |
+
 ## 再実行手順
 
 同じ専用worktreeでローカル依存を準備する。ログ、一時SQLite、ビルド成果物とPlaywright補助スクリプトは `target/issue-277-evidence` に保持した。Cargoは4ジョブ、通常試験は2スレッド、Tauriのモック試験は標準ワークフローと同じ1スレッドで実行した。
@@ -60,7 +76,7 @@ $env:TMP = $env:TEMP
 cargo +1.99.1 test --offline --locked -p mederium-desktop --lib world_set -- --test-threads=2
 npm test
 npm run build
-node target/issue-277-evidence/playwright.ephemeral.mjs world-set-samples.spec.mjs resource-app.spec.mjs
+node target/issue-277-evidence/playwright.ephemeral.mjs world-set-samples.spec.mjs resource-app.spec.mjs avatar-paste.spec.mjs
 $env:CARGO_INCREMENTAL = "0"
 cargo +1.99.1 test --offline --locked -p mederium-desktop --lib --features desktop-shell,custom-protocol,tauri/test application::tests -- --test-threads=1
 Remove-Item Env:CARGO_INCREMENTAL
@@ -69,3 +85,12 @@ python scripts/test_tauri_startup.py
 ```
 
 今回のPlaywright補助スクリプトは、IPv4ループバックの自動割当ポートを使用する。Windows実GUIの追加確認では `cargo +1.99.1 run --locked -p mederium-desktop --features desktop-shell,custom-protocol` で、[worktree専用の保存先](../DEVELOPMENT_STORAGE.md)を用いる。初回追加、明示切替と準備画面への復帰、別サンプルの追加、既存世界への復帰、再起動、外部ZIPと住人v1の回帰を行う。登録済みの接続先・モデルがある場合も、新世界ではモデルが未設定であることを隔離DBで照合する。設定・評価・招待・開始の呼出し境界はFakeで確認する。 [標準製品ワークフロー](../../../.github/workflows/product.yml)
+
+再開指示後は同じ一時保存先とビルド上限を設定し、以下を実行する。スクリーンや実クリップボードを操作する除外試験は実行しない。
+
+```powershell
+cargo +1.99.1 test --offline --locked -p mederium-desktop --lib world_set -- --test-threads=2
+$env:CARGO_INCREMENTAL = "0"
+cargo +1.99.1 test --offline --locked -p mederium-desktop --lib --features desktop-shell,custom-protocol,tauri/test -- --test-threads=1
+Remove-Item Env:CARGO_INCREMENTAL
+```
