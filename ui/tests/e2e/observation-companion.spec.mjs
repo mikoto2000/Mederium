@@ -136,6 +136,46 @@ test("companion puts budget and usage at the right edge of its tab row", async (
   expect(externalRequests).toEqual([]);
 });
 
+test("companion keeps budget and usage at the right edge without a registered world", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1182, height: 835 });
+  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=companion");
+  await page.evaluate(() => window.companionFixture.setTree(() => []));
+  await page
+    .getByRole("navigation", { name: "画面の切り替え" })
+    .getByRole("button", { name: "観察仲間" })
+    .press("Enter");
+  const companion = page.getByRole("region", {
+    name: "観察仲間",
+    exact: true,
+  });
+  const tree = companion.getByRole("navigation", {
+    name: "観察仲間の世界と場",
+  });
+  const emptyState = tree.getByText(
+    "まだ世界がありません。箱庭画面で世界を登録できます。",
+    { exact: true },
+  );
+  await expect(emptyState).toBeVisible();
+  const tabs = companion.getByRole("navigation", { name: "観察仲間の表示" });
+  await expectBudgetAtRightEdge(tabs);
+  const usage = tabs.getByRole("button", { name: "予算・利用実績" });
+  await usage.click();
+  await expect(usage).toHaveAttribute("aria-pressed", "true");
+  await expect(emptyState).toBeVisible();
+  await expect(
+    companion.getByRole("region", { name: "観察仲間の利用実績" }),
+  ).toHaveCount(0);
+  await expect(
+    companion.getByText("予算と利用実績を確認する世界を選んでください。"),
+  ).toHaveCount(0);
+  const actions = await page.evaluate(() =>
+    window.companionFixture.calls.map(({ action }) => action),
+  );
+  expect(new Set(actions)).toEqual(new Set(["profile", "tree"]));
+});
+
 for (const width of [410, 1182]) {
   test(
     "companion keeps a confirmed diary in the original target at " +
