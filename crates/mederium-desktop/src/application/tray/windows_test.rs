@@ -487,8 +487,10 @@ fn run_smoke_child(fixture_root: &Path) {
                         window.close().map_err(|_| "fallback-close")?;
                     } else {
                         post(tray_hwnd, TRAY_CALLBACK, 0, WM_LBUTTONDBLCLK as isize)?;
-                        wait_for(|| window.is_visible().unwrap_or(false) && open.request().0 == 1)
-                            .await?;
+                        wait_for(|| {
+                            window.is_visible().unwrap_or(false) && open.request().number == 1
+                        })
+                        .await?;
                         require(
                             window.hwnd().map_err(|_| "reopened-hwnd")?.0 as usize == hwnd,
                             "same-main-hwnd",
@@ -511,8 +513,10 @@ fn run_smoke_child(fixture_root: &Path) {
                         println!("repeat-hide-confirmed");
 
                         menu_command(&tray, tray_hwnd, 0)?;
-                        wait_for(|| window.is_visible().unwrap_or(false) && open.request().0 == 2)
-                            .await?;
+                        wait_for(|| {
+                            window.is_visible().unwrap_or(false) && open.request().number == 2
+                        })
+                        .await?;
                         wait_for(|| tray.ui().ticket.is_some()).await?;
                         post(tray_hwnd, TRAY_CALLBACK, 0, WM_RBUTTONDOWN as isize)?;
                         wait_for(|| tray.ui().menu_ticket.is_some()).await?;
@@ -525,7 +529,7 @@ fn run_smoke_child(fixture_root: &Path) {
                         .await
                         .map_err(|_| "pause-not-accepted")?;
                         menu_command(&tray, tray_hwnd, 0)?;
-                        wait_for(|| open.request().0 == 3).await?;
+                        wait_for(|| open.request().number == 3).await?;
                         require(
                             !setup_driver.status().await.run_intent,
                             "reopen-does-not-start",

@@ -107,6 +107,42 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
     assert!(value.get("budgets").is_none());
     assert!(value.get("moneyPolicy").is_none());
     assert_eq!(value["worldSetAvailable"], true);
+    #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+    {
+        let before_window_switch = invoke("snapshot", serde_json::json!({}), local)
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap();
+        assert_eq!(before_window_switch["observationWindowMode"], "Normal");
+        for invalid in [
+            serde_json::json!({"mode":"Large"}),
+            serde_json::json!({"mode":"Compact","width":420}),
+        ] {
+            assert_eq!(
+                invoke("set_observation_window_mode", invalid, local).unwrap_err(),
+                serde_json::json!("InvalidInput")
+            );
+        }
+        assert!(invoke(
+            "set_observation_window_mode",
+            serde_json::json!({"mode":"Compact"}),
+            "https://remote.invalid"
+        )
+        .is_err());
+        invoke(
+            "set_observation_window_mode",
+            serde_json::json!({"mode":"Normal"}),
+            local,
+        )
+        .unwrap();
+        assert_eq!(
+            invoke("snapshot", serde_json::json!({}), local)
+                .unwrap()
+                .deserialize::<serde_json::Value>()
+                .unwrap(),
+            before_window_switch
+        );
+    }
     let old = value["operationContext"].clone();
     invoke(
         "simulation_control",

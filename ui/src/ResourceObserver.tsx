@@ -30,7 +30,7 @@ export function ResourceGauge({ name, gauge }: { name: string; gauge: Gauge }) {
     </span>
   );
 }
-const states: Record<string, string> = {
+export const observationLifecycleLabels: Record<string, string> = {
   Running: "日常を観察中",
   Paused: "ひと休み",
   Stopped: "お休み中",
@@ -360,7 +360,7 @@ export function ResourceObserver({
       <div className="simulation-status">
         <span>場　{snapshot.catalog.place?.name ?? "未登録"}</span>
         <strong role="status">
-          {states[snapshot.lifecycle] ?? "状態を確認中"}
+          {observationLifecycleLabels[snapshot.lifecycle] ?? "状態を確認中"}
         </strong>
         {timingObservedAt !== null &&
           snapshot.turnTiming?.kind === "waiting" && (

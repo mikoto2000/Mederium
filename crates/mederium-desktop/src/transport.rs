@@ -404,6 +404,13 @@ pub(crate) trait RawWire: Send + Sync {
         Box::pin(std::future::ready(()))
     }
 
+    #[cfg(test)]
+    fn before_response(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
+        Box::pin(std::future::ready(()))
+    }
+
     fn response_delay(&self) -> Duration {
         Duration::ZERO
     }
@@ -843,6 +850,8 @@ impl PinnedTransport {
                     wire.respond(self.model_endpoint, body)
                 })
                 .await?;
+            #[cfg(test)]
+            wire.before_response().await;
             #[cfg(all(test, feature = "experiment-dev", windows))]
             crate::experiment::ir06::hit("fake-receive");
             let delay = wire.response_delay();

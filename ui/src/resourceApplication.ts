@@ -469,7 +469,9 @@ export type ObservationDestination = {
   placeId: string;
   placeRevision: number;
 };
+export type ObservationWindowMode = "Normal" | "Compact";
 export type Snapshot = {
+  observationWindowMode?: ObservationWindowMode;
   observationOpenRequest?: string;
   observationOpenTarget?: ObservationStopTarget | null;
   residentFileSupport?: "definition" | "memory";
@@ -679,6 +681,7 @@ export interface ResourceApplicationService {
   residentFiles?: ResidentFiles;
   worldSets?: WorldSets;
   onObservationOpened?(open: () => void): () => void;
+  setObservationWindowMode?(mode: ObservationWindowMode): Promise<void>;
   worldUsageChart(query: WorldUsageChartQuery): Promise<WorldUsageChart>;
   queryUsage(query: UsageQuery): Promise<UsageReport>;
   exportUsage(query: UsageQuery): Promise<boolean>;
