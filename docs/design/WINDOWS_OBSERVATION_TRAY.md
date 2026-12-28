@@ -47,7 +47,7 @@ Native の停止事象は現在の停止と対応する場合に使う。IMP-094
 
 ## 小サイズ専用アイコン（IMP-101）
 
-Windows 通常版では、ウィンドウ左上に深緑の角丸地・アイボリーのガラスドームと双葉を設定する。ターゲットサイズは 16・20・24・32 px。起動時と `ScaleFactorChanged` で、同じ `main` ウィンドウに倍率に応じた資産を設定する。Tauri v2.12.7 の `set_icon` は固定依存の tauri-runtime-wry 2.12.5 と Tao 0.37.3 を通じて `ICON_SMALL` に届く。Explorer の実行中ボタンは隔離実機で確認し、必要なら同じ HWND の `ICON_BIG` を検討する。[WM_SETICON](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-seticon)
+Windows 通常版では、ウィンドウ左上に深緑の角丸地・アイボリーのガラスドームと双葉を設定する。ターゲットサイズは 16・20・24・32 px。起動時と `ScaleFactorChanged` で、同じ `main` ウィンドウに倍率に応じた資産を設定する。既存 WebView が載る Tauri Window の `set_icon` は、Tauri v2.12.7 と固定依存の tauri-runtime-wry 2.12.5 と Tao 0.37.3 を通じて `ICON_SMALL` に届く。非入力デスクトップの HWND で4寸法の `ICON_SMALL` と非表示・再表示後の保持を確認した。Explorer の実行中ボタンは隔離実機で確認し、必要なら同じ HWND の `ICON_BIG` を検討する。[WM_SETICON](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-seticon)
 
 トレイの初回登録と状態変更は、共通のドームに再生・一時停止・三日月・警告を描いた32 px の資産を使う。復旧必要・異常停止・一時取得失敗の画像は警告形状を共有し、ツールチップの状態文言で区別する。倍率に応じた Explorer の縮小結果を確認する。投影、格納・復帰・終了、一時停止、通知の各操作は R45 と R43 の既存契約に従う。
 

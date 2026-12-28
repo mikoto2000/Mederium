@@ -1,6 +1,6 @@
 # Windows の小サイズアイコン検証（IMP-101 / Issue #284）
 
-2026-12-28 JST。GitHub `main` とローカル `origin/main` を照合した基点は `eaeccbc26b333a17b0cc6ee5e0cb2a405bed4cc8`。今回の軽量検証対象は資産 `1b83a82` と Windows 接続 `1e6b12a`。通常版の既存 `main` ウィンドウとトレイが対象。[Issue #284](https://github.com/mikoto2000/Mederium/issues/284)・[IMP-101](../../product/IMPROVEMENT_BACKLOG.md#imp-101)
+2026-12-28 JST。GitHub `main` とローカル `origin/main` を照合した基点は `eaeccbc26b333a17b0cc6ee5e0cb2a405bed4cc8`。初回の軽量検証対象は資産 `1b83a82` と Windows 接続 `1e6b12a`。通常版の既存 `main` ウィンドウとトレイが対象。[Issue #284](https://github.com/mikoto2000/Mederium/issues/284)・[IMP-101](../../product/IMPROVEMENT_BACKLOG.md#imp-101)
 
 ## 受け入れ条件ごとの結果
 
@@ -8,9 +8,9 @@
 | --- | --- | --- |
 | 1. モチーフ、実寸・拡大 | 16・20・24・32 px の原寸ピクセルと3倍拡大を比較。16 px からドームと双葉の輪郭、再生・一時停止・三日月・警告を目視で識別。警告の内側の抜き幅と台座との間隔を調整した。 | トレイの32 px 資産を Explorer が縮小したときの見え方。 |
 | 2. 明暗・表示倍率・識別性 | 明色・暗色・グレースケールの合成背景で比較。全サイズでトレイの4形状が同じ前景色でも異なることを画素マスクで確認した。 | Windows の明暗テーマ、100/125/150/200%、代表的な色覚シミュレーション、混在 DPI 往復、他アプリとの並び。 |
-| 3. 専用表示と既存資産 | 通常版の同じ窓に解像度別アイコンを選び直す接続を追加。Tauri と固定依存のソースから `ICON_SMALL` 経路を確認。ICO/PNG・PE 埋め込み設定は基点と照合した。 | Windows Debug/Release の PE アイコングループ、タイトルバー、タスクバー、トレイ、ショートカット、スタート、固定ピン／キャッシュ。正式インストーラーは現行 `bundle.active=false` のため配布検証で確認する。 |
-| 4. 状態・操作の回帰 | 既存の `Mark` の画像生成だけを差し替え、観察状態からの割当・文言・操作の差分がないことを確認。静的な製品構成検査を通過した。 | Fake と隔離 SQLite による R45／AC132〜136、R43／AC124〜127、Explorer と通知の操作確認、#280／#290 結合回帰。 |
-| 5. 原本と記録 | 図形原本、生成・照合手順、実寸比較シート、設計、台帳と本記録を追加・更新した。 | Native／実機、独立レビュー、PR・統合後の証拠追記。 |
+| 3. 専用表示と既存資産 | 同一 HWND の `ICON_SMALL` を4サイズで確認。通常版 Debug／Release の PE アイコングループ `32512` は、既存 ICO の6画像とバイト単位で一致した。独立した PNG と PE 設定も基点と一致した。 | 実 Explorer のタイトルバー、タスクバー、トレイ、ショートカット、スタート、固定ピン／キャッシュ。正式インストーラーは現行 `bundle.active=false` のため配布検証で確認する。 |
+| 4. 状態・操作の回帰 | R45／R43 の関連 Rust 回帰38件と隔離ウィンドウ1件が成功。状態表示、終了待ち、Fake 通知、Unknown／既知未精算、隔離 SQLite 再起動を検証した。 | 実トレイを使った格納・復帰・終了と喪失、バナー・実クリック、#280／#290 結合回帰。 |
+| 5. 原本と記録 | 図形原本、生成・照合手順、実寸比較シート、PE・Native 検証手順、設計、台帳と本記録を追加・更新した。 | 実機、独立レビュー、PR・統合後の証拠追記。 |
 
 [原本と比較シート](../../../crates/mederium-desktop/icons/small/README.md)・[Windows の接続設計](../../design/WINDOWS_OBSERVATION_TRAY.md#小サイズ専用アイコンimp-101)
 
@@ -32,11 +32,48 @@ Git にある基点の内容と作業側のバイト列を SHA-256 で照合し�
 | `icons/icon.ico` | `45bc2d89f87b09a2b39c6d4630a942c5ba5aa2373407f8e5830ef3f2861bbfeb` |
 | `icons/icon.png` | `347ba3d5c8115223a6e5cb1be79ed39df5d64ab084dcff0b7f5fc1132b34d0ad` |
 
-差分の自己レビューでは、OS に渡す追加データを埋め込み RGBA8 に限定していること、ウィンドウ設定が通常版に限定されていること、およびトレイ投影・IPC・権限・会計／復旧の接続を既存コードが受け持つことを確認した。生成は Python 標準ライブラリを使い、Cargo／npm の依存やランタイム機能の追加は0件。図形と画像のライセンスは MIT。実行環境調整を待つ区切りとして、Rust のコンパイル、Native 試験、アプリ起動、OS 操作は保留した。実 LLM、有料 API、利用者 DB・資格情報・ピン・キャッシュへのアクセスは0件。[LICENSE](../../../LICENSE)
+差分の自己レビューでは、OS に渡す追加データを埋め込み RGBA8 に限定していること、ウィンドウ設定が通常版に限定されていること、およびトレイ投影・IPC・権限・会計／復旧の接続を既存コードが受け持つことを確認した。生成は Python 標準ライブラリを使い、Cargo／npm の依存やランタイム機能の追加は0件。図形と画像のライセンスは MIT。初回は実行環境調整を待つ区切りとして、Rust のコンパイル、Native 試験、アプリ起動、OS 操作は保留した。実 LLM、有料 API、利用者 DB・資格情報・ピン・キャッシュへのアクセスは0件。[LICENSE](../../../LICENSE)
+
+## 最新 main 取り込み後の Windows 検証
+
+追加試験は `cd1328d729eb2d8143b00485e0e09540ec1e7284` 以降を取り込んで実施した。最終候補の基点は GitHub と照合した `05c1fb4c06f43fece9486963d51a100e5f35d6a2`、文書追補前の試験対象は `7dccbf5`。Windows x64 ビルド 26300、Rust 1.99.1。通常版を起動せず、PE・実行ファイルへの設定経路と、非入力デスクトップ上の試験ウィンドウを使って確認した。
+
+| 範囲 | 結果 |
+| --- | --- |
+| AC132・同じ所有 HWND | 非入力デスクトップの Tauri Window で `WM_GETICON(ICON_SMALL)` を読み、倍率入力 1.0/1.25/1.5/2.0 に対し実 HICON の寸法が 16/20/24/32 px になることを確認した。ウィンドウを非表示にして再表示した後も、HWND と HICON が同一だった。Windows 自身が送る混在 DPI イベントとトレイによる復帰は実機確認に残る。 |
+| AC133・投影と図形 | 実寸比較と前景マスクを再照合。Native 単体で再生・一時停止・三日月・警告の4形状、状態・ターン番号とツールチップの境界を確認。Windows の通知領域・オーバーフローでの表示は未確認。 |
+| AC134・停止／復旧 | Fake 回帰で古い Pause の拒否、休眠時の意図取消、終了待ち、Unknown の復旧表示を確認。別の隔離 SQLite 4件で、起動時チェックポイント、再起動時の復旧・明示開始、既知未精算の保持と execution 単位の計上を確認した。実トレイ喪失や格納中に同じ処理を重ねるスモークは保留。 |
+| AC135・R43／AC124〜127 | Fake 停止通知、手動制御による抑止、遅延との競合、通知失敗と再通知抑止の既存試験が成功。通知プラグインによる OS バナーと通知クリックは実機確認として残し、既存スモークの既定の除外を維持。 |
+| AC136・構成と情報境界 | 対象 Rust 回帰 29件、IPC と起動／会計復旧 9件、非入力デスクトップ 1件、UI 単体 68件が成功。通常 UI と Windows Debug／Release ビルド、起動構成・Release 保存先 3件、生成物 9件、製品・文書・台帳・Rust 書式検査も成功。 |
+
+非入力デスクトップで WebView2 の作成を試みた初回は `0x80070057` で失敗した。試験用プロファイルは削除し、WebView2 を使わない Tauri Window で再検証した。通常版のアイコン設定は同じ Tauri Window に対して行う。試験専用 EXE では製品用 PE リソースを読み込めないため、試験は基準画像を設定してから小アイコンに切り替える。Native 測定では `ICON_BIG` の明示設定は適用前後ともなかった。Explorer の画像選択を確認した後に `ICON_BIG` の要否を判断する。[WM_GETICON](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-geticon)
+
+`small-icon-window-proof` は明示起動する Native 検証専用 feature。既存の Tauri と windows-sys の機能だけを利用し、通常ビルドの feature と依存ロックを維持した。試験窓は専用デスクトップ内でのみ作成・表示し、入力デスクトップを切り替えない。所有シェル用の既存トレイ試験と実通知の試験は実行せず、Explorer、利用者の GUI・ピン・キャッシュを操作していない。実 LLM、利用者の DB・資格情報へのアクセスは0件。
+
+### 通常版 Debug／Release の PE
+
+専用 worktree の `npm run build` と通常版 `app-shell,custom-protocol` の Debug／Release ビルドを完了した。EXE はコードを実行せずに Windows のリソースとして読み取った。PE の `RT_GROUP_ICON` 32512 と対応する `RT_ICON` から 16・24・32・48・64・256 px の全画像を取得し、基点と同じ `icons/icon.ico` に収録された PNG 6件とサイズ・画像バイトを照合した。リソースコンパイラが PNG の色平面欄を 0 から 1 に正規化するため、照合器はこのメタデータ差だけを吸収する。ICO の一時コピーの画像を1バイト変更した試験では不一致を検出した。独立した512 px の `icons/icon.png` は基点とファイル自体を照合した。[LoadLibraryExW](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-loadlibraryexw)
+
+| 成果物 | SHA-256 | PE グループ 32512 |
+| --- | --- | --- |
+| `target/debug/mederium.exe` | `6bd6e1bdbb4ef500791c2ee268d019c35c16a6ee5593608f59261c9563933f29` | 6件一致 |
+| `target/release/mederium.exe` | `bf05558248663a81f7e931a76d55cd8ee034de33ea7613954acf6ff20a4fbc5b` | 6件一致 |
+
+### 再実行
+
+```powershell
+npm run build
+cargo build --offline --locked -p mederium-desktop --bin mederium --features app-shell,custom-protocol
+cargo build --offline --locked --release -p mederium-desktop --bin mederium --features app-shell,custom-protocol
+python -B verification/issue-284/check_pe_icons.py crates/mederium-desktop/icons/icon.ico target/debug/mederium.exe target/release/mederium.exe
+cargo test --offline --locked -p mederium-desktop --lib --features small-icon-window-proof,custom-protocol,tauri/test --no-run
+```
+
+最後のコマンドが出力する `mederium_desktop-*.exe` に対して `python -B verification/issue-284/run_private_desktop.py <試験EXE>` を実行する。製品 EXE を渡した場合は起動前に拒否する。ログは専用 worktree の `.workflow-state/issue-284/` に保存した。隔離ウィンドウは `native-window.log`、対象 Rust 回帰は `native-related-final.log` と `native-registry-recovery-final.log`、最終ビルドと照合は `windows-build-debug-final.log`、`windows-build-release-final.log`、`windows-pe-final.log` を参照。
 
 ## 次の隔離検証
 
-1. Windows Debug／Release の PE リソース `32512` のサイズと画像を基点から抽出した結果と照合する。隔離 Windows プロファイルで、明暗と100/125/150/200%を切り替え、混在 DPI で窓を往復移動する。所有 HWND の `WM_GETICON` で窓への設定を調べ、実際に表示されたタイトルバー、タスクバー、トレイの通常域・オーバーフローは個別に撮影する。
+1. 隔離 Windows プロファイルで、明暗と100/125/150/200%を切り替え、混在 DPI で窓を往復移動する。所有 HWND の `WM_GETICON` を画面表示と照らし合わせ、実際に表示されたタイトルバー、タスクバー、トレイの通常域・オーバーフローは個別に撮影する。
 2. 旧版で固定済み・候補を新規固定・未固定の各状態で、起動中／終了後、コールド起動／再起動、EXE／デスクトップ／スタートのショートカット経由を比較する。未固定の実行ボタンに反映されなければ同じ HWND の `ICON_BIG` 設定の必要性を評価する。固定中にショートカット由来の画像が優先された場合は、該当条件を記録し、固定ピンで既存イラストを維持する案を提示する。
 3. `tray_contracts` と所有ウィンドウの `windows_owned_tray_smoke` を、既存の Fake と隔離ストアで実行する。観察中・停止・休眠・復旧必要・異常停止の画像と文言を確認し、格納中の進行、同じ窓への復帰、Pause、明示終了、トレイ喪失、Unknown／既知未精算の保持、再起動後の再送0件を照合する。所有 HWND への注入、Explorer での手動操作、通知履歴、実バナーと OS が渡すクリックを区別して記録する。[#220 の手順](../observation-tray/RUN_RESULTS.md)・[停止通知の手順](../observation-stop-notification/RUN_RESULTS.md)
 4. [#280](https://github.com/mikoto2000/Mederium/issues/280) 統合後、通常とコンパクトの往復で同じ HWND のアイコンが保持され、トレイ復帰はコンパクトを維持し、停止通知からの復帰で通常表示に戻ることを確認する。[#290](https://github.com/mikoto2000/Mederium/issues/290) 統合後、未チェック OK・取消・チェック付き OK、再起動後の確認省略、設定からの再有効化を通常・コンパクト双方で確認する。
