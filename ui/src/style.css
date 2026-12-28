@@ -1621,6 +1621,9 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
 .companion-tabs {
   flex-wrap: wrap;
 }
+.companion-tabs > .companion-tab-usage {
+  margin-inline-start: auto;
+}
 .companion-conversation,
 .companion-form {
   flex-direction: column;
