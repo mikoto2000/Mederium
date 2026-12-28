@@ -1,5 +1,5 @@
 //! Windows-only observation controls on the existing owner window.
-use super::observation_window::{reveal, ObservationOpen};
+use super::observation_window::{reveal_native, ObservationOpen};
 use super::tray_confirmation::{dialog, stash, ConfirmationPreference, Decision};
 use crate::resource_driver::{
     ObservationStopNotice, ResourceDriver, TrayPause, TrayProjection, TrayStatus,
@@ -17,7 +17,7 @@ use tauri::{
     image::Image,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Manager, WebviewWindow,
+    Manager, WebviewWindow, Window,
 };
 use unicode_segmentation::UnicodeSegmentation;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -64,7 +64,7 @@ pub(super) struct TraySession {
 }
 
 impl TraySession {
-    fn new(data_dir: &Path) -> Self {
+    pub(super) fn new(data_dir: &Path) -> Self {
         Self {
             available: AtomicBool::new(false),
             confirmation: ConfirmationPreference::load(data_dir),
@@ -117,42 +117,58 @@ where
     D: RandomSource + Send + Sync + 'static,
 {
     let tray = Arc::new(TraySession::new(data_dir));
-    let close_window = window.clone();
-    let close_state = tray.clone();
     let close_driver = driver.clone();
-    let close_shutdown = shutdown.clone();
+    let native = window.as_ref().window();
+    bind_close(
+        &native,
+        tray.clone(),
+        move || close_driver.shutdown_started(),
+        tray_registered,
+        shutdown.clone(),
+    );
+    if build(window, driver, observation_open, shutdown, tray.clone()).is_err() {
+        lose_tray(&native, &tray);
+    }
+    tray
+}
+
+fn bind_close(
+    window: &Window,
+    tray: Arc<TraySession>,
+    closing: impl Fn() -> bool + Send + Sync + 'static,
+    registered: impl Fn(&Window, &TraySession) -> bool + Send + Sync + 'static,
+    shutdown: Arc<dyn Fn() + Send + Sync>,
+) {
+    let close_window = window.clone();
+    let closing = Arc::new(closing);
+    let registered = Arc::new(registered);
     window.on_window_event(move |event| {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
             api.prevent_close();
-            if close_driver.shutdown_started()
-                || close_state.close_pending.swap(true, Ordering::AcqRel)
-            {
+            if closing() || tray.close_pending.swap(true, Ordering::AcqRel) {
                 return;
             }
-            let pending = PendingClose(close_state.clone());
+            let pending = PendingClose(tray.clone());
             // This comes before all evaluation stopping, cancellation and DB
             // work. A successful hide leaves the existing HWND and run alone.
-            if close_state.available.load(Ordering::Acquire) {
+            if tray.available.load(Ordering::Acquire) {
                 let window = close_window.clone();
-                let driver = close_driver.clone();
+                let closing = closing.clone();
+                let registered = registered.clone();
                 // Return the CloseRequested response before entering the
                 // native confirmation dialog's nested message loop.
                 tauri::async_runtime::spawn(async move {
                     let target = window.clone();
                     let _ = window.run_on_main_thread(move || {
-                        hide_window(&target, &pending.0, || driver.shutdown_started());
+                        hide_window(&target, &pending.0, || closing(), |w, t| registered(w, t));
                         drop(pending);
                     });
                 });
             } else {
-                close_shutdown();
+                shutdown();
             }
         }
     });
-    if build(window, driver, observation_open, shutdown, tray.clone()).is_err() {
-        lose_tray(window, &tray);
-    }
-    tray
 }
 
 fn build<C, D>(
@@ -222,7 +238,7 @@ where
                 PAUSE => {
                     if let Some(ticket) = ticket {
                         if pause_item.set_enabled(false).is_err() {
-                            lose_tray(&menu_window, &menu_tray);
+                            lose_tray(&menu_window.as_ref().window(), &menu_tray);
                         }
                         menu_tray.ui().display.pause_enabled = false;
                         let driver = menu_driver.clone();
@@ -236,7 +252,7 @@ where
                                 let target = window.clone();
                                 let _ = window.run_on_main_thread(move || {
                                     message(
-                                        &target,
+                                        &target.as_ref().window(),
                                         "一時停止の保存結果を確認できません。観察画面で状態と復旧の案内を確認してください。",
                                         MB_OK | MB_ICONWARNING,
                                     );
@@ -281,7 +297,7 @@ where
                         if update(&target, &tray, &items, projection).is_err()
                             && !driver.shutdown_started()
                         {
-                            lose_tray(&target, &tray);
+                            lose_tray(&target.as_ref().window(), &tray);
                         }
                     }
                     let _ = done
@@ -300,7 +316,12 @@ where
     Ok(())
 }
 
-fn hide_window(window: &WebviewWindow, tray: &TraySession, closing: impl Fn() -> bool) {
+fn hide_window(
+    window: &Window,
+    tray: &TraySession,
+    closing: impl Fn() -> bool,
+    registered: impl FnOnce(&Window, &TraySession) -> bool,
+) {
     if closing() || !tray.available.load(Ordering::Acquire) || !window.is_visible().unwrap_or(true)
     {
         return;
@@ -308,10 +329,10 @@ fn hide_window(window: &WebviewWindow, tray: &TraySession, closing: impl Fn() ->
     let saved = stash(
         &tray.confirmation,
         || confirm_hide(window),
-        || hide_with_tray(window, tray, &closing),
+        || hide_with_tray(window, tray, &closing, registered),
     );
     if saved.is_err() && !closing() {
-        let _ = reveal(window);
+        let _ = reveal_native(window);
         message(
             window,
             "確認を省略する設定を保存できませんでした。",
@@ -320,7 +341,7 @@ fn hide_window(window: &WebviewWindow, tray: &TraySession, closing: impl Fn() ->
     }
 }
 
-fn confirm_hide(window: &WebviewWindow) -> Decision {
+fn confirm_hide(window: &Window) -> Decision {
     let Ok(hwnd) = window.hwnd() else {
         return Decision::Cancel;
     };
@@ -333,28 +354,36 @@ fn confirm_hide(window: &WebviewWindow) -> Decision {
     })
 }
 
-fn hide_with_tray(window: &WebviewWindow, tray: &TraySession, closing: impl Fn() -> bool) -> bool {
-    if closing() || !tray.available.load(Ordering::Acquire) {
-        return false;
-    }
+fn tray_registered(window: &Window, tray: &TraySession) -> bool {
     // Recheck immediately before hide in case Explorer restarted during the
     // confirmation dialog. The tooltip check also works in icon overflow.
     let tooltip = tray.ui().display.tooltip.clone();
-    if !window
+    window
         .app_handle()
         .tray_by_id(TRAY_ID)
         .is_some_and(|icon| icon.set_tooltip(Some(tooltip)).is_ok())
-    {
+}
+
+fn hide_with_tray(
+    window: &Window,
+    tray: &TraySession,
+    closing: impl Fn() -> bool,
+    registered: impl FnOnce(&Window, &TraySession) -> bool,
+) -> bool {
+    if closing() || !tray.available.load(Ordering::Acquire) {
+        return false;
+    }
+    if !registered(window, tray) {
         lose_tray(window, tray);
         return false;
     }
     if closing() {
         return false;
     }
-    if window.hide().is_ok() {
+    if window.hide().is_ok() && matches!(window.is_visible(), Ok(false)) {
         return true;
     }
-    let _ = reveal(window);
+    let _ = reveal_native(window);
     message(
         window,
         "タスクトレイに格納できませんでした。ウィンドウから観察を続けられます。",
@@ -363,7 +392,7 @@ fn hide_with_tray(window: &WebviewWindow, tray: &TraySession, closing: impl Fn()
     false
 }
 
-fn lose_tray(window: &WebviewWindow, tray: &TraySession) {
+fn lose_tray(window: &Window, tray: &TraySession) {
     tray.available.store(false, Ordering::Release);
     {
         let mut ui = tray.ui();
@@ -373,11 +402,11 @@ fn lose_tray(window: &WebviewWindow, tray: &TraySession) {
     // Leave the exit route visible and actionable immediately, even if the
     // tray is lost while the app has no foreground window.
     let _ = window.set_title(NO_TRAY);
-    let _ = reveal(window);
+    let _ = reveal_native(window);
     drop(window.app_handle().remove_tray_by_id(TRAY_ID));
 }
 
-fn message(window: &WebviewWindow, text: &str, flags: u32) -> i32 {
+fn message(window: &Window, text: &str, flags: u32) -> i32 {
     let Ok(hwnd) = window.hwnd() else {
         return IDCANCEL;
     };
@@ -571,3 +600,6 @@ mod tests {
 
 #[cfg(all(test, feature = "custom-protocol"))]
 mod windows_test;
+
+#[cfg(all(test, feature = "custom-protocol", feature = "compact-window-proof"))]
+pub(super) mod close_proof;

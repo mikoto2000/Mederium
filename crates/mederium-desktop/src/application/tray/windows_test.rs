@@ -49,7 +49,7 @@ fn startup_failure_requested() -> bool {
 }
 
 #[derive(Clone, Default)]
-struct FakeClock(Arc<AtomicU64>);
+pub(super) struct FakeClock(pub(super) Arc<AtomicU64>);
 impl Clock for FakeClock {
     fn monotonic_millis(&self) -> u64 {
         self.0.load(Ordering::Acquire)
@@ -60,7 +60,7 @@ impl Clock for FakeClock {
     }
 }
 
-struct NoDraw;
+pub(super) struct NoDraw;
 impl RandomSource for NoDraw {
     fn next_u64(&mut self) -> Result<u64, Error> {
         panic!("the Fake must not draw");
@@ -68,8 +68,8 @@ impl RandomSource for NoDraw {
 }
 
 #[derive(Default)]
-struct FakeCycle {
-    calls: AtomicU64,
+pub(super) struct FakeCycle {
+    pub(super) calls: AtomicU64,
     active: Notify,
     finish: Notify,
 }
@@ -527,8 +527,10 @@ fn run_smoke_child(fixture_root: &Path) {
                         .await?;
 
                         menu_command(&tray, tray_hwnd, 0)?;
-                        wait_for(|| window.is_visible().unwrap_or(false) && open.request().number == 2)
-                            .await?;
+                        wait_for(|| {
+                            window.is_visible().unwrap_or(false) && open.request().number == 2
+                        })
+                        .await?;
                         window.close().map_err(|_| "direct-close")?;
                         wait_for(|| !window.is_visible().unwrap_or(true)).await?;
                         require(owned_dialog(hwnd).is_none(), "repeat-without-prompt")?;
@@ -603,7 +605,7 @@ fn require(condition: bool, operation: &'static str) -> Result<(), &'static str>
     condition.then_some(()).ok_or(operation)
 }
 
-async fn wait_for(condition: impl Fn() -> bool) -> Result<(), &'static str> {
+pub(super) async fn wait_for(condition: impl Fn() -> bool) -> Result<(), &'static str> {
     tokio::time::timeout(Duration::from_secs(4), async {
         while !condition() {
             tokio::time::sleep(Duration::from_millis(25)).await;
@@ -613,7 +615,7 @@ async fn wait_for(condition: impl Fn() -> bool) -> Result<(), &'static str> {
     .map_err(|_| "window or tray condition timed out")
 }
 
-async fn confirmation_dialog(owner: usize) -> Result<usize, &'static str> {
+pub(super) async fn confirmation_dialog(owner: usize) -> Result<usize, &'static str> {
     wait_for(|| owned_dialog(owner).is_some()).await?;
     owned_dialog(owner).ok_or("confirmation-dialog")
 }
@@ -626,7 +628,12 @@ async fn accept_confirmation(owner: usize, suppress: bool) -> Result<(), &'stati
     post(dialog, TDM_CLICK_BUTTON as u32, IDOK as usize, 0)
 }
 
-fn post(window: usize, message: u32, wparam: usize, lparam: isize) -> Result<(), &'static str> {
+pub(super) fn post(
+    window: usize,
+    message: u32,
+    wparam: usize,
+    lparam: isize,
+) -> Result<(), &'static str> {
     // SAFETY: callers use only the HWNDs of this test app's window, tray, or
     // exact owned dialog. Parameters are numeric Windows message data.
     require(
@@ -644,7 +651,7 @@ fn menu_command(tray: &TraySession, window: usize, position: i32) -> Result<(), 
     post(window, WM_COMMAND, id as usize, 0)
 }
 
-fn owned_dialog(window: usize) -> Option<usize> {
+pub(super) fn owned_dialog(window: usize) -> Option<usize> {
     const DIALOG_CLASS: [u16; 6] = [
         b'#' as u16,
         b'3' as u16,

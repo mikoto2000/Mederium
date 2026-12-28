@@ -30,6 +30,8 @@ pub(in super::super) fn ask(owner: HWND) -> Option<Decision> {
         },
         pszContent: prompt.as_ptr(),
         pszVerificationText: verification.as_ptr(),
+        #[cfg(all(test, feature = "compact-window-proof", feature = "custom-protocol"))]
+        pfCallback: Some(crate::application::tray::close_proof::task_dialog_event),
         ..Default::default()
     };
     let mut button = 0;
@@ -37,6 +39,10 @@ pub(in super::super) fn ask(owner: HWND) -> Option<Decision> {
     // SAFETY: the caller supplies a live owner on this UI thread. The config,
     // NUL-terminated buffers and outputs live through the synchronous call.
     let result = unsafe { TaskDialogIndirect(&config, &mut button, null_mut(), &mut checked) };
+    #[cfg(test)]
+    if result < 0 {
+        eprintln!("TaskDialogIndirect rejected the confirmation: {result:#010x}");
+    }
     (result >= 0).then(|| decision(button, checked != 0))
 }
 

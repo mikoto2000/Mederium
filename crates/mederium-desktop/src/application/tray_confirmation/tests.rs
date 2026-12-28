@@ -1,5 +1,5 @@
 use super::*;
-use std::{cell::Cell, fs};
+use std::{cell::Cell, env, fs, process::Command};
 
 #[test]
 fn unchecked_confirmation_is_requested_each_time_without_a_write() {
@@ -102,4 +102,59 @@ fn failed_persistence_leaves_live_state_unchanged_and_can_be_retried() {
     fs::remove_dir(&path).unwrap();
     preference.restore().unwrap();
     assert!(!preference.suppressed());
+}
+
+#[test]
+fn confirmed_preference_is_used_by_a_fresh_process() {
+    const FIXTURE: &str = "MEDERIUM_TEST_TRAY_RESTART_DIR";
+    const PREFIX: &str = "mederium-tray-restart-";
+    const SUCCESS: &str = "restarted preference restored";
+    if let Some(root) = env::var_os(FIXTURE) {
+        let root = PathBuf::from(root).canonicalize().unwrap();
+        assert_eq!(
+            root.parent(),
+            Some(env::temp_dir().canonicalize().unwrap().as_path())
+        );
+        assert!(root
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with(PREFIX));
+        let preference = ConfirmationPreference::load(&root);
+        assert!(preference.suppressed());
+        let hidden = Cell::new(false);
+        stash(
+            &preference,
+            || panic!("restarted process prompted"),
+            || {
+                hidden.set(true);
+                true
+            },
+        )
+        .unwrap();
+        assert!(hidden.get());
+        preference.restore().unwrap();
+        println!("{SUCCESS}");
+        return;
+    }
+
+    let data = tempfile::Builder::new().prefix(PREFIX).tempdir().unwrap();
+    let preference = ConfirmationPreference::load(data.path());
+    stash(&preference, || Decision::StashAndSuppress, || true).unwrap();
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let result = Command::new(env::current_exe().unwrap())
+        .args([
+            "--exact",
+            &format!("{module}::confirmed_preference_is_used_by_a_fresh_process"),
+            "--nocapture",
+        ])
+        .env(FIXTURE, data.path())
+        .output()
+        .unwrap();
+    let output = String::from_utf8_lossy(&result.stdout);
+    assert!(
+        result.status.success() && output.contains(SUCCESS),
+        "{output}"
+    );
+    assert!(!ConfirmationPreference::load(data.path()).suppressed());
 }

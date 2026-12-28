@@ -69,7 +69,7 @@ fn compact_owned_window_on_private_desktop() {
         .build(context)
         .unwrap();
     assert_eq!(
-        app.run_return(|app, event| {
+        app.run_return(move |app, event| {
             if let RunEvent::Ready = event {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     let window = WindowBuilder::from_config(app, &app.config().app.windows[0])
@@ -79,8 +79,17 @@ fn compact_owned_window_on_private_desktop() {
                     exercise_window(&window);
                     window.unmaximize().unwrap();
                     tauri::async_runtime::block_on(comparison::exercise(&window));
+                    window
                 }));
-                app.exit(i32::from(result.is_err()));
+                match result {
+                    #[cfg(feature = "custom-protocol")]
+                    Ok(window) => {
+                        crate::application::tray::close_proof::start(window, root.clone())
+                    }
+                    #[cfg(not(feature = "custom-protocol"))]
+                    Ok(_) => app.exit(0),
+                    Err(_) => app.exit(1),
+                }
             }
         }),
         0

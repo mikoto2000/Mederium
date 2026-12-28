@@ -27,7 +27,17 @@ class DiagnosticBuildTests(unittest.TestCase):
         for permission in (
             "core:event:allow-listen",
             "core:event:allow-unlisten",
+            "allow-set-observation-window-mode",
             "allow-restore-tray-confirmation",
+            "allow-export-resident-file",
+            "allow-preview-resident-file",
+            "allow-cancel-resident-file-preview",
+            "allow-accept-resident-file",
+            "allow-preview-world-set-export",
+            "allow-export-world-set",
+            "allow-preview-world-set-import",
+            "allow-cancel-world-set-preview",
+            "allow-accept-world-set",
         ):
             permissions.remove(permission)
         self.assertEqual(config["app"]["security"], normal_security)
