@@ -53,7 +53,8 @@ Nativeは固定IDをコンパイル済みの本文に対応付け、`encode` と
 
 - レビュー指摘1を検証済み。初回準備から「雨窓の休憩室」を追加して開き、スズのモデル割当、世界トークン上限の保存、持続力と記憶特性の確認・評価、招待、明示開始を一本の合成試験で操作した。確認済みのモデルはFakeにアプリ共通設定として用意し、スズへ割当がない状態から始めた。両評価・招待・開始で追加した世界・場とスズのIDを追跡し、ナギは未参加を維持した。IPCの順序、設定保存と招待による自動開始がないこと、ブラウザーからの外部要求0件を確認した。Red は取込後にモデル割当アクションが出ず失敗し、合成設定と受付を接続した後に成功した。
 - #281 統合後の Chrome 合成回帰43件が成功（53.2秒）。同梱サンプル3件、通常画面39件、合成クリップボードイベントによるアイコン貼付1件。通常画面の合成試験では外部ワールドセット v1 の書出し・取込、住人定義 v1 の確認・取消・受入記録の再取得が成功した。UI単体70件、製品ビルド、UI/Rust書式、製品境界、文書検査も成功。
-- レビュー指摘2の標準Tauriシェル全体と、統合後のNativeでのアイコン付き住人定義・ワールドセット v1 の往復は保留。並行タスクの重いビルドが終わってから、再開指示を受けて実行する。Windows実GUI、利用者DB、実LLM、外部APIは使用していない。 [#281 の統合記録](../issue-281/RUN_RESULTS.md)
+- レビュー指摘2を検証済み。ブランチ先端 `0548ec2476ca69ca44156a812389996870b699a3`（tree `8e3ac9233362ccf4eb507478af3849d7021f2b14`）で、標準 Tauri シェル全体を確認し、対象550件のうち513件成功・37件既定除外・失敗0。除外は対話式 WebView2、OS資源への明示アクセス、固定ポートのローカルTLS、長時間試験、親試験が起動する子プロセス用ケースなど。初回の1件は一時停止で始まる試験DBの準備漏れで、明示停止後に検証する修正が全体でも通った。Rust 1.99.1 の増分コンパイル内部エラーを避けるため、増分コンパイルを無効にして再ビルドした。
+- 同じ Tauri テスト実行体の `world_set::` を再実行し、12件成功・1件既定除外・失敗0。 `registered_portrait_survives_both_definition_zip_round_trips` が成功し、隔離先へ住人定義 v1 とワールドセット v1 でそれぞれ書出し・再取込した合成住人について、元と別のID、SOUL、128×128のPNGと画素の一致を確認した。Windows実GUI、利用者DB、実LLM、外部APIは使用していない。 [#281 の統合記録](../issue-281/RUN_RESULTS.md)
 
 | 追加ログ | SHA-256 |
 |---|---|
@@ -62,6 +63,8 @@ Nativeは固定IDをコンパイル済みの本文に対応付け、`encode` と
 | `issue-281-playwright-regression.log` | `c30420c858cf035e8134f15ac18903d63be5981a922725eb3008e584fce6d768` |
 | `issue-281-npm-test.log` | `7febea32346202ed40fb47c94ad63120a1946b7e390364fe473d0e9433a2622a` |
 | `issue-281-ui-build.log` | `f37271ecb3d8921f15d3238705ab53c16185153d08f4386cccc7ed8ab817cd9c` |
+| `review-final-tauri-shell.log` | `03a21426fbb8361d65dc5498f7ab8728789e577f5f00c3de7266028aa683aed7` |
+| `review-final-native-world-set.log` | `606ba62960c903542bbc2603d87be3735cc3b4f910b2e859597af7e91bff663d` |
 
 ## 再実行手順
 
@@ -86,11 +89,11 @@ python scripts/test_tauri_startup.py
 
 今回のPlaywright補助スクリプトは、IPv4ループバックの自動割当ポートを使用する。Windows実GUIの追加確認では `cargo +1.99.1 run --locked -p mederium-desktop --features desktop-shell,custom-protocol` で、[worktree専用の保存先](../DEVELOPMENT_STORAGE.md)を用いる。初回追加、明示切替と準備画面への復帰、別サンプルの追加、既存世界への復帰、再起動、外部ZIPと住人v1の回帰を行う。登録済みの接続先・モデルがある場合も、新世界ではモデルが未設定であることを隔離DBで照合する。設定・評価・招待・開始の呼出し境界はFakeで確認する。 [標準製品ワークフロー](../../../.github/workflows/product.yml)
 
-再開指示後は同じ一時保存先とビルド上限を設定し、以下を実行する。スクリーンや実クリップボードを操作する除外試験は実行しない。
+レビュー指摘2の再現は、上記と同じ専用 F: target と一時保存先を使用する。ビルドは最大4ジョブ、試験は2スレッド。
 
 ```powershell
-cargo +1.99.1 test --offline --locked -p mederium-desktop --lib world_set -- --test-threads=2
 $env:CARGO_INCREMENTAL = "0"
-cargo +1.99.1 test --offline --locked -p mederium-desktop --lib --features desktop-shell,custom-protocol,tauri/test -- --test-threads=1
+cargo +1.99.1 test --offline --locked -p mederium-desktop --lib --features desktop-shell,custom-protocol,tauri/test -- --test-threads=2
+cargo +1.99.1 test --offline --locked -p mederium-desktop --lib --features desktop-shell,custom-protocol,tauri/test 'world_set::' -- --test-threads=2
 Remove-Item Env:CARGO_INCREMENTAL
 ```
