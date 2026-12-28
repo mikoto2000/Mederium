@@ -1163,7 +1163,7 @@ app一式の動的継承/個別一式。旧agent個別保持、ターンrevision
 
 ### 残作業・未検証事項
 
-サンプル取り込み時の Native/Fake の照合、Playwright 全件、通常 Windows WebView2、独立レビューと main 統合後の回帰。
+Rust ワークスペースと Playwright の全件、通常 Windows WebView2、独立レビューと main 統合後の回帰。
 
 ### 更新履歴
 
@@ -1173,6 +1173,7 @@ app一式の動的継承/個別一式。旧agent個別保持、ターンrevision
 - 2026-12-28: #279 の限定方式を採用し、専用ブランチに実装。軽量検証を行い、対応状況を検証中へ更新。
 - 2026-12-28: #281 統合後の main へ再ベース。移行 `0071` の競合なし。貼付・取消・既定モデル付きの連続登録を合成ブラウザーで確認。
 - 2026-12-28: #277・#278 統合後の main へ再ベースし、既定の移行を `0072` に繰り下げ。サンプルの住人のモデル未設定と手動登録の既定・個別指定を合成ブラウザーで確認。
+- 2026-12-28: 専用ターゲットで Native と Tauri モックの対象試験を実行。サンプル取り込みと手動登録前後の既存割当・実行・dispatch・usage、旧 SQLite スキーマからの移行を確認。
 
 - 当初の採否・判断根拠。 [設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.2/6は要望と第一候補を区別。[ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)はProposed、Q42/44は未決。[活動・金銭分離依頼](../development/BUDGET_SEPARATION_TASK.md)は影響更新を求めたが継承全体を承認しない。
 - 当初の実装・検証の根拠。 [`crates/mederium-desktop/src/catalog.rs`](../../crates/mederium-desktop/src/catalog.rs) `AgentDto`、[`ui/src/App.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/App.tsx) `AgentEditor`、[`crates/mederium-desktop/migrations/0036_budget_separation.sql`](https://github.com/mikoto2000/Mederium/blob/e802a335a778d7279db96fba53ef196107ddab91/crates/mederium-desktop/migrations/0036_budget_separation.sql)。R22追補は方式互換/確認計画だけ。
@@ -1265,7 +1266,7 @@ default有効値要約と個別選択、非互換/draft不足を明示。登録�
 
 ### 残作業・未検証事項
 
-サンプル取り込み時の Native/Fake の照合、Playwright 全件、通常 Windows WebView2、独立レビューと main 統合後の回帰。
+Rust ワークスペースと Playwright の全件、通常 Windows WebView2、独立レビューと main 統合後の回帰。
 
 ### 更新履歴
 
@@ -1275,6 +1276,7 @@ default有効値要約と個別選択、非互換/draft不足を明示。登録�
 - 2026-12-28: #279 の限定方式を採用し、専用ブランチに実装。軽量検証を行い、対応状況を検証中へ更新。
 - 2026-12-28: #281 統合後の main へ再ベース。移行 `0071` の競合なし。貼付・取消・既定モデル付きの連続登録を合成ブラウザーで確認。
 - 2026-12-28: #277・#278 統合後の main へ再ベースし、既定の移行を `0072` に繰り下げ。サンプルの住人のモデル未設定と手動登録の既定・個別指定を合成ブラウザーで確認。
+- 2026-12-28: 専用ターゲットで Native と Tauri モックの対象試験を実行。サンプル取り込みと手動登録前後の既存割当・実行・dispatch・usage、旧 SQLite スキーマからの移行を確認。
 
 - 当初の採否・判断根拠。 [設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.3/16と旧台帳はAI提案。新住人v3/設定v2の表示例や好意的評価を正式採用にしない。Q52の参加初期値も未決。
 - 当初の実装・検証の根拠。 [`ui/src/App.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/App.tsx) `AgentEditor`、[`ui/src/application.ts`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/application.ts) `Agent`、[参照画像の適用範囲](../ui/references/LATEST_REFERENCE.md)。モックのradio/要約は製品機能ではない。
