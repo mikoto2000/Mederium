@@ -1127,6 +1127,8 @@ async fn registered_portrait_survives_both_definition_zip_round_trips() {
 
 #[tokio::test]
 async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
+    use crate::{catalog::AgentDto, resource_driver::RegistrationRequest};
+
     let source_root = tempfile::tempdir().unwrap();
     let target_root = tempfile::tempdir().unwrap();
     let source_settlements = SettlementClock::default();
@@ -1231,7 +1233,13 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
         137
     );
 
-    let profile_id = store.catalog().await.unwrap().profiles[0].id.clone();
+    let mut alternate = store.catalog().await.unwrap().profiles.remove(0);
+    let profile_id = alternate.id.clone();
+    let alternate_id = fixture_id(752).to_string();
+    alternate.id = alternate_id.clone();
+    alternate.model_id = "synthetic-alternate-model".into();
+    alternate.revision = 0;
+    store.save_profile(alternate).await.unwrap();
     source_driver
         .save_default_resident_model(Some(&profile_id), 0, &source_driver.operation_context())
         .await
@@ -1281,6 +1289,74 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
         .await
         .unwrap()
         .is_none());
+    assert_eq!(source_settlements.0.load(Ordering::Relaxed), 1);
+
+    let sample_scope = Scope {
+        world_id: bundled.world_id,
+        world_revision: 1,
+        place_id: bundled.place_id,
+        place_revision: 1,
+    };
+    source_driver
+        .select_observation_scope(
+            &destination(&sample_scope),
+            &source_driver.operation_context(),
+        )
+        .await
+        .unwrap();
+    let before_registration = existing_state(&store, &scope, &scope).await;
+    let selected_default = store
+        .player_settings()
+        .await
+        .unwrap()
+        .default_resident_model_profile_id;
+    assert_eq!(selected_default.as_deref(), Some(profile_id.as_str()));
+    for (index, profile) in [selected_default.unwrap(), alternate_id]
+        .into_iter()
+        .enumerate()
+    {
+        let id = fixture_id(760 + index as u128).to_string();
+        let receipt = source_driver
+            .register_resident_scoped(
+                RegistrationRequest {
+                    command_id: fixture_id(762 + index as u128).to_string(),
+                    value: AgentDto {
+                        id: id.clone(),
+                        world_id: sample_scope.world_id.clone(),
+                        name: format!("手動登録 {}", index + 1),
+                        markdown: "合成 SOUL".into(),
+                        revision: 0,
+                        model_profile_id: Some(profile.clone()),
+                        icon_data_url: None,
+                    },
+                    assess_when_ready: false,
+                    assess_memory_traits: false,
+                    confirmation: None,
+                    operation_context: source_driver.operation_context(),
+                },
+                true,
+            )
+            .await
+            .unwrap();
+        let receipt = serde_json::to_value(receipt).unwrap();
+        assert_eq!(receipt["stamina"], "NotSelected");
+        assert_eq!(receipt["memoryTraits"], "NotSelected");
+        let saved = store
+            .catalog()
+            .await
+            .unwrap()
+            .agents
+            .into_iter()
+            .find(|agent| agent.id == id)
+            .unwrap();
+        assert_eq!(saved.model_profile_id.as_deref(), Some(profile.as_str()));
+    }
+    stopped_tick(&source_driver, &fake).await;
+    assert_eq!(
+        before_registration,
+        existing_state(&store, &scope, &scope).await
+    );
+    assert_eq!(facts_before, local_facts().await.unwrap());
     assert_eq!(source_settlements.0.load(Ordering::Relaxed), 1);
 
     let target = Arc::new(
