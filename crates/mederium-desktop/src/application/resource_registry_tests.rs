@@ -1,110 +1,5 @@
 use super::*;
 use crate::{generation2::Generation2Store, resource_driver::ResourceDriver};
-#[cfg(not(feature = "diagnostic-dev"))]
-#[test]
-fn local_evaluation_ipc_is_explicit_and_available_without_an_observation_store() {
-    let scratch =
-        std::env::temp_dir().join(format!("mederium-evaluation-ipc-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir(&scratch).unwrap();
-    let root = scratch.join("local-evaluation");
-    let sentinel = scratch.join("synthetic-observation-data");
-    std::fs::write(&sentinel, b"unchanged synthetic observation").unwrap();
-    {
-        let app = with_commands(tauri::test::mock_builder())
-            .manage(Some(LocalEvaluation::in_product_data(&scratch)))
-            .build(tauri::generate_context!())
-            .unwrap();
-        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-            .build()
-            .unwrap();
-        let other = tauri::WebviewWindowBuilder::new(&app, "other", Default::default())
-            .build()
-            .unwrap();
-        let local = "http://tauri.localhost";
-        let invoke = |window: &tauri::WebviewWindow<tauri::test::MockRuntime>,
-                      command: &str,
-                      args,
-                      origin: &str| {
-            tauri::test::get_ipc_response(
-                window,
-                tauri::webview::InvokeRequest {
-                    cmd: command.into(),
-                    callback: tauri::ipc::CallbackFn(0),
-                    error: tauri::ipc::CallbackFn(1),
-                    url: origin.parse().unwrap(),
-                    body: tauri::ipc::InvokeBody::Json(args),
-                    headers: Default::default(),
-                    invoke_key: tauri::test::INVOKE_KEY.into(),
-                },
-            )
-        };
-        let empty = serde_json::json!({});
-        let status: serde_json::Value =
-            invoke(&window, "local_evaluation_status", empty.clone(), local)
-                .unwrap()
-                .deserialize()
-                .unwrap();
-        assert!(status["run"].is_null());
-        assert_eq!(status["storageRoot"], root.to_string_lossy().as_ref());
-        assert_eq!(status["cost"], 0);
-        assert!(status["destination"].is_null());
-        assert!(invoke(&other, "start_local_evaluation", empty.clone(), local).is_err());
-        assert!(invoke(
-            &window,
-            "start_local_evaluation",
-            empty.clone(),
-            "https://remote.invalid"
-        )
-        .is_err());
-        for args in [
-            serde_json::json!({"path": "C:/outside"}),
-            serde_json::json!({"model": "other"}),
-            serde_json::json!({"endpoint": "https://invalid.example"}),
-            serde_json::json!({"turns": 4}),
-        ] {
-            assert_eq!(
-                invoke(&window, "start_local_evaluation", args, local).unwrap_err(),
-                serde_json::json!("InvalidInput")
-            );
-        }
-        assert!(!root.exists());
-        let started: serde_json::Value =
-            invoke(&window, "start_local_evaluation", empty.clone(), local)
-                .unwrap()
-                .deserialize()
-                .unwrap();
-        assert_eq!(started["run"]["state"], "running");
-        let _ = invoke(&window, "stop_local_evaluation", empty.clone(), local).unwrap();
-        let mut saved = None;
-        for _ in 0..150 {
-            let status: serde_json::Value =
-                invoke(&window, "local_evaluation_status", empty.clone(), local)
-                    .unwrap()
-                    .deserialize()
-                    .unwrap();
-            if let Some(path) = status["run"]["resultPath"].as_str() {
-                saved = Some(path.to_owned());
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        let path = saved.expect("the fixed evaluation saves an independently readable outcome");
-        assert!(std::path::Path::new(&path).starts_with(&root));
-        let result: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        assert_eq!(result["trialId"], started["run"]["trialId"]);
-        assert_eq!(
-            std::fs::read(&sentinel).unwrap(),
-            b"unchanged synthetic observation"
-        );
-        assert!(matches!(
-            result["completion"]["state"].as_str(),
-            Some("stopped" | "completed")
-        ));
-    }
-    std::fs::remove_dir_all(&scratch).unwrap();
-}
-
 #[test]
 fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands() {
     let driver = tauri::async_runtime::block_on(async {
@@ -209,33 +104,36 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         invoke("save_default_resident_model", default_model_args, local).unwrap_err(),
         serde_json::json!("GateClosed")
     );
-    let stopped = invoke("snapshot", serde_json::json!({}), local)
-        .unwrap()
-        .deserialize::<serde_json::Value>()
+    #[cfg(not(feature = "diagnostic-dev"))]
+    {
+        let stopped = invoke("snapshot", serde_json::json!({}), local)
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap();
+        assert_eq!(stopped["lifecycle"], "Stopped");
+        let sample = |sample_id| {
+            serde_json::json!({
+                "scope": null, "operationContext": stopped["operationContext"], "sampleId": sample_id
+            })
+        };
+        assert_eq!(
+            invoke("preview_world_set_import", sample("../WORLD.txt"), local).unwrap_err(),
+            serde_json::json!("InvalidInput")
+        );
+        let preview = invoke("preview_world_set_import", sample("rain-window"), local)
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap();
+        assert_eq!(preview["name"], "雨窓の休憩室");
+        assert_eq!(preview["places"][0]["initial"], true);
+        assert_eq!(preview["places"][0]["residents"][0]["name"], "スズ");
+        invoke(
+            "cancel_world_set_preview",
+            serde_json::json!({"previewId": preview["id"]}),
+            local,
+        )
         .unwrap();
-    assert_eq!(stopped["lifecycle"], "Stopped");
-    let sample = |sample_id| {
-        serde_json::json!({
-            "scope": null, "operationContext": stopped["operationContext"], "sampleId": sample_id
-        })
-    };
-    assert_eq!(
-        invoke("preview_world_set_import", sample("../WORLD.txt"), local).unwrap_err(),
-        serde_json::json!("InvalidInput")
-    );
-    let preview = invoke("preview_world_set_import", sample("rain-window"), local)
-        .unwrap()
-        .deserialize::<serde_json::Value>()
-        .unwrap();
-    assert_eq!(preview["name"], "雨窓の休憩室");
-    assert_eq!(preview["places"][0]["initial"], true);
-    assert_eq!(preview["places"][0]["residents"][0]["name"], "スズ");
-    invoke(
-        "cancel_world_set_preview",
-        serde_json::json!({"previewId": preview["id"]}),
-        local,
-    )
-    .unwrap();
+    }
     let mut malformed = old.clone();
     malformed["epoch"] = serde_json::json!("00");
     assert_eq!(
@@ -267,6 +165,31 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
             "retired/foreign command {command} escaped"
         );
     }
+    for command in [
+        "local_evaluation_status",
+        "start_local_evaluation",
+        "stop_local_evaluation",
+        "preview_selected_evaluation",
+        "start_selected_evaluation",
+        "selected_evaluation_status",
+        "stop_selected_evaluation",
+        "preview_comparison_evaluation",
+        "import_comparison_evaluation_plan",
+        "recheck_comparison_evaluation_plan",
+        "start_comparison_evaluation",
+        "comparison_evaluation_status",
+        "stop_comparison_evaluation",
+        "evaluation_history",
+        "preview_evaluation_resume",
+        "confirm_evaluation_resume",
+    ] {
+        let rejected = invoke(command, serde_json::json!({}), local).unwrap_err();
+        assert!(
+            rejected == serde_json::json!(format!("{command} not allowed. Command not found"))
+                || rejected == serde_json::json!(format!("Command {command} not found")),
+            "removed evaluation command {command}: {rejected}"
+        );
+    }
     assert!(invoke("snapshot", serde_json::json!({}), "https://remote.invalid").is_err());
     let companion = serde_json::json!({"action":"profile"});
     let profile = invoke("observation_companion", companion.clone(), local)
@@ -275,20 +198,30 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         .unwrap();
     assert_eq!(profile["name"], "監視文鳥");
     assert!(invoke("observation_companion", companion, "https://remote.invalid").is_err());
-    let world_set = serde_json::json!({"previewId":"11111111-1111-4111-8111-111111111111"});
-    assert!(invoke("cancel_world_set_preview", world_set.clone(), local).is_ok());
+    #[cfg(not(feature = "diagnostic-dev"))]
+    {
+        let world_set = serde_json::json!({"previewId":"11111111-1111-4111-8111-111111111111"});
+        assert!(invoke("cancel_world_set_preview", world_set.clone(), local).is_ok());
+        assert!(invoke(
+            "cancel_world_set_preview",
+            world_set.clone(),
+            "https://remote.invalid"
+        )
+        .is_err());
+        let mut with_path = world_set;
+        with_path["path"] = serde_json::json!("C:/synthetic/outside");
+        assert_eq!(
+            invoke("cancel_world_set_preview", with_path, local).unwrap_err(),
+            serde_json::json!("InvalidInput")
+        );
+    }
+    #[cfg(feature = "diagnostic-dev")]
     assert!(invoke(
         "cancel_world_set_preview",
-        world_set.clone(),
-        "https://remote.invalid"
+        serde_json::json!({"previewId":"11111111-1111-4111-8111-111111111111"}),
+        local
     )
     .is_err());
-    let mut with_path = world_set;
-    with_path["path"] = serde_json::json!("C:/synthetic/outside");
-    assert_eq!(
-        invoke("cancel_world_set_preview", with_path, local).unwrap_err(),
-        serde_json::json!("InvalidInput")
-    );
     for input in [
         serde_json::json!({"action":"tree","sql":"SELECT * FROM agent_experiences"}),
         serde_json::json!({"action":"approve","reviewId":"11111111-1111-4111-8111-111111111111","connectionId":"forged"}),
@@ -433,6 +366,17 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
             serde_json::json!("InvalidInput")
         );
     }
+    #[cfg(feature = "diagnostic-dev")]
+    for command in ["preview_resident_file", "export_resident_file"] {
+        let error = invoke(command, serde_json::json!({}), local).unwrap_err();
+        assert!(
+            error
+                .as_str()
+                .is_some_and(|value| value.starts_with(&format!("{command} not allowed."))),
+            "{command}: {error}"
+        );
+    }
+    #[cfg(not(feature = "diagnostic-dev"))]
     for command in ["preview_resident_file", "export_resident_file"] {
         let mut request = serde_json::json!({
             "target": {
@@ -911,862 +855,6 @@ fn memory_recovery_reports_blocked_outcomes_as_errors_to_the_dialog() {
         super::memory_recovery_completion(MemoryRunOutcome::Blocked(MemoryFailure::LimitReached)),
         Err("MemoryLimitReached".into())
     );
-}
-
-#[cfg(not(feature = "diagnostic-dev"))]
-#[test]
-fn selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock() {
-    use crate::credential_commands::CredentialBackend;
-    use crate::local_evaluation::selected::{
-        multi::import::tests::{fixture, save, SECRET},
-        tests::{long_fixture, long_soul, Wire},
-    };
-    use serde_json::{json, Value};
-    use std::path::PathBuf;
-    use std::sync::{atomic::AtomicUsize, Mutex};
-    use zeroize::Zeroizing;
-
-    #[derive(Default)]
-    struct SyntheticKeyStore(AtomicUsize);
-    impl CredentialBackend for SyntheticKeyStore {
-        fn read(&self, _: &str, _: i64) -> Result<Zeroizing<String>, Error> {
-            self.0.fetch_add(1, Ordering::Relaxed);
-            Ok(Zeroizing::new(SECRET.into()))
-        }
-        fn store(&self, _: &str, _: i64, _: &str) -> Result<(), Error> {
-            panic!("comparison plan must never write the key store");
-        }
-        fn delete(&self, _: &str, _: i64) -> Result<(), Error> {
-            panic!("comparison plan must never delete a key");
-        }
-    }
-
-    let evidence = std::env::var_os("MEDERIUM_ISSUE_269_SYNTHETIC_EVIDENCE").map(PathBuf::from);
-    let scratch = evidence
-        .clone()
-        .unwrap_or_else(std::env::temp_dir)
-        .join(format!("sel-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&scratch).unwrap();
-    let (mut source, selection) = tauri::async_runtime::block_on(long_fixture());
-    let credentials = Arc::new(SyntheticKeyStore::default());
-    Arc::get_mut(&mut source).unwrap().test_credential_backend = Some(credentials.clone());
-    let soul = long_soul();
-    let driver = tauri::async_runtime::block_on(ResourceDriver::new(
-        source.clone(),
-        SystemClock::default(),
-        SystemRandom,
-    ))
-    .unwrap();
-    let verify_db = |path: &std::path::Path, name: &str| {
-        let options = sqlx::sqlite::SqliteConnectOptions::new()
-            .filename(path.join("generation-2/mederium.db"))
-            .read_only(true);
-        let saved: String = tauri::async_runtime::block_on(async {
-            let pool = sqlx::sqlite::SqlitePoolOptions::new()
-                .connect_with(options)
-                .await
-                .unwrap();
-            let saved = sqlx::query_scalar(
-                "SELECT json_extract(data,'$.markdown') FROM agents WHERE json_extract(data,'$.name')=?"
-            ).bind(name).fetch_one(&pool).await.unwrap();
-            pool.close().await;
-            saved
-        });
-        assert_eq!(saved.as_bytes(), soul.as_bytes());
-    };
-    let wire = Arc::new(Wire::default());
-    let picked = Arc::new(Mutex::new(None::<PathBuf>));
-    {
-        let mut evaluation = LocalEvaluation::with_selected_fixture(&scratch, wire.clone());
-        let dialog = picked.clone();
-        evaluation.comparison_plan_picker = Some(Arc::new(move || dialog.lock().unwrap().take()));
-        let app = with_commands(tauri::test::mock_builder())
-            .manage(Some(evaluation))
-            .manage(ApplicationService {
-                driver: driver.clone(),
-                world_sets: world_set_files::WorldSets::new(driver.clone()),
-                native_inference_ready: true,
-                resident_files_enabled: false,
-                resident_import_previews: Default::default(),
-                credential_storage_ready: true,
-                browser_storage_disabled: Arc::new(AtomicBool::new(true)),
-                #[cfg(not(feature = "diagnostic-dev"))]
-                observation_open: Default::default(),
-            })
-            .build(tauri::generate_context!())
-            .unwrap();
-        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-            .build()
-            .unwrap();
-        let invoke = |command: &str, args: Value, origin: &str| {
-            tauri::test::get_ipc_response(
-                &window,
-                tauri::webview::InvokeRequest {
-                    cmd: command.into(),
-                    callback: tauri::ipc::CallbackFn(0),
-                    error: tauri::ipc::CallbackFn(1),
-                    url: origin.parse().unwrap(),
-                    body: tauri::ipc::InvokeBody::Json(args),
-                    headers: Default::default(),
-                    invoke_key: tauri::test::INVOKE_KEY.into(),
-                },
-            )
-        };
-        let local = "http://tauri.localhost";
-        assert_eq!(
-            invoke(
-                "import_comparison_evaluation_plan",
-                json!({"path": "refuse"}),
-                local
-            )
-            .unwrap_err(),
-            json!("InvalidInput")
-        );
-        let selection = json!({"worldId": selection.world_id, "placeId": selection.place_id,
-            "residentId": selection.resident_id, "profileId": selection.profile_id, "maxTurns": 1});
-        let request = |confirmation: &str, approved: bool| {
-            json!({
-                "selection": selection, "confirmation": confirmation, "confirmedUnmetered": approved,
-            })
-        };
-        let mut extra = selection.clone();
-        extra["endpoint"] = json!("unexpected");
-        assert_eq!(
-            invoke("preview_selected_evaluation", extra, local).unwrap_err(),
-            json!("InvalidInput")
-        );
-        let change_soul = |body: &str| {
-            tauri::async_runtime::block_on(async {
-                let id = selection["residentId"].as_str().unwrap();
-                let current = source
-                    .catalog()
-                    .await
-                    .unwrap()
-                    .agents
-                    .into_iter()
-                    .find(|agent| agent.id == id)
-                    .unwrap();
-                source
-                    .correct_definition(
-                        crate::generation2::DefinitionTarget::Soul,
-                        id,
-                        current.revision,
-                        body,
-                    )
-                    .await
-                    .unwrap();
-                let registered = source
-                    .catalog()
-                    .await
-                    .unwrap()
-                    .agents
-                    .into_iter()
-                    .find(|agent| agent.id == id)
-                    .unwrap();
-                assert_eq!(registered.markdown.as_bytes(), body.as_bytes());
-            });
-        };
-        let over = "x".repeat(1_048_577);
-        change_soul(&over);
-        for (command, args) in [
-            ("preview_selected_evaluation", selection.clone()),
-            ("start_selected_evaluation", request("unapproved", true)),
-        ] {
-            assert_eq!(
-                invoke(command, args, local).unwrap_err(),
-                json!("EvaluationDefinitionTooLarge:1048577:1048576")
-            );
-        }
-        assert!(!scratch.join("local-evaluation").exists());
-        assert!(wire.seen.lock().unwrap().is_empty());
-        change_soul(&soul);
-
-        let preview: Value = invoke("preview_selected_evaluation", selection.clone(), local)
-            .unwrap()
-            .deserialize()
-            .unwrap();
-        assert!(preview["problem"].is_null(), "{preview}");
-        assert_eq!(preview["plan"]["definitions"]["resident"]["markdown"], soul);
-        let token = preview["confirmation"].as_str().unwrap();
-        assert_eq!(
-            invoke("start_selected_evaluation", request(token, false), local).unwrap_err(),
-            json!("EvaluationCostConfirmationRequired")
-        );
-        assert!(invoke(
-            "start_selected_evaluation",
-            request(token, true),
-            "https://remote.invalid"
-        )
-        .is_err());
-        assert!(!scratch.join("local-evaluation").exists());
-        assert!(wire.seen.lock().unwrap().is_empty());
-        let started: Value = invoke("start_selected_evaluation", request(token, true), local)
-            .unwrap()
-            .deserialize()
-            .unwrap();
-        assert_eq!(started["state"], "running");
-        let done = (0..800)
-            .find_map(|_| {
-                let status: Value = invoke("selected_evaluation_status", json!({}), local)
-                    .unwrap()
-                    .deserialize()
-                    .unwrap();
-                if let Some(path) = status["resultPath"].as_str() {
-                    Some((status["state"].clone(), path.to_string()))
-                } else {
-                    std::thread::sleep(std::time::Duration::from_millis(20));
-                    None
-                }
-            })
-            .expect("selected trial did not publish a result");
-        assert_eq!(done.0, "completed");
-        let result: Value = serde_json::from_slice(&std::fs::read(done.1).unwrap()).unwrap();
-        assert_eq!(result["trialId"], started["trialId"]);
-        assert_eq!(result["kind"], "selectedFreshEvaluation");
-        assert_eq!(result["plan"]["definitions"]["resident"]["markdown"], soul);
-        let directory = std::path::Path::new(started["directory"].as_str().unwrap());
-        assert!(
-            directory
-                .join("selected-started.json")
-                .metadata()
-                .unwrap()
-                .len()
-                > 128 * 1024
-        );
-        verify_db(directory, "resident");
-        assert_eq!(wire.seen.lock().unwrap().len(), 4);
-
-        let profile = selection["profileId"].as_str().unwrap();
-        let mut comparison = serde_json::to_value(
-            crate::local_evaluation::selected::multi::tests::selection(profile),
-        )
-        .unwrap();
-        comparison["repetitions"] = json!(1);
-        comparison["maxTurns"] = json!(1);
-        comparison["residents"][0]["soul"]["markdown"] = json!(soul);
-        for condition in comparison["conditions"].as_array_mut().unwrap() {
-            condition["world"]["markdown"] = json!("w".repeat(49_000));
-        }
-        let mut extra = comparison.clone();
-        extra["storagePath"] = json!("refuse");
-        assert_eq!(
-            invoke("preview_comparison_evaluation", extra, local).unwrap_err(),
-            json!("InvalidInput")
-        );
-        let mut largest = comparison.clone();
-        largest["repetitions"] = json!(2);
-        for condition in largest["conditions"].as_array_mut().unwrap() {
-            condition["world"]["markdown"] = json!("w".repeat(1024 * 1024));
-            condition["place"]["markdown"] = json!("p".repeat(1024 * 1024));
-        }
-        for resident in largest["residents"].as_array_mut().unwrap() {
-            resident["soul"]["markdown"] = json!("s".repeat(1024 * 1024));
-        }
-        let preview_large = |definition| -> Value {
-            invoke("preview_comparison_evaluation", definition, local)
-                .unwrap()
-                .deserialize()
-                .unwrap()
-        };
-        let plain = preview_large(largest.clone());
-        let extra = 8 * 1024 * 1024 - serde_json::to_vec(&plain["plan"]).unwrap().len();
-        largest["residents"][0]["soul"]["markdown"] = json!(format!(
-            "{}{}",
-            "\"".repeat(extra),
-            "s".repeat(1024 * 1024 - extra)
-        ));
-        let full = preview_large(largest.clone());
-        assert_eq!(
-            serde_json::to_vec(&full["plan"]).unwrap().len(),
-            8 * 1024 * 1024
-        );
-        assert_eq!(
-            invoke("start_comparison_evaluation", json!({
-                "selection": largest, "confirmation": full["confirmation"], "confirmedUnmetered": false,
-            }), local).unwrap_err(),
-            json!("EvaluationCostConfirmationRequired")
-        );
-        assert_eq!(wire.seen.lock().unwrap().len(), 4);
-
-        let preview: Value = invoke("preview_comparison_evaluation", comparison.clone(), local)
-            .unwrap()
-            .deserialize()
-            .unwrap();
-        assert!(preview["problem"].is_null(), "{preview}");
-        assert_eq!(
-            preview["plan"]["definition"]["residents"][0]["soul"]["markdown"],
-            soul
-        );
-        let read_ipc = |command, args| -> Value {
-            invoke(command, args, local).unwrap().deserialize().unwrap()
-        };
-        let import = |path: &std::path::Path| {
-            *picked.lock().unwrap() = Some(path.to_owned());
-            invoke("import_comparison_evaluation_plan", json!({}), local)
-        };
-        let catalog_before = read_ipc("snapshot", json!({}));
-        let result_entries = || {
-            std::fs::read_dir(scratch.join("local-evaluation"))
-                .unwrap()
-                .count()
-        };
-        let entries_before = result_entries();
-        assert!(read_ipc("import_comparison_evaluation_plan", json!({})).is_null());
-        assert!(invoke(
-            "import_comparison_evaluation_plan",
-            json!({}),
-            "https://remote.invalid"
-        )
-        .is_err());
-
-        let large_root = scratch.join("maximum-input");
-        let large_path = large_root.join("plan.json");
-        let mut large_file = fixture(&large_root, &full["plan"]);
-        save(&large_path, &large_file);
-        let imported_large: Value = import(&large_path).unwrap().deserialize().unwrap();
-        assert_eq!(imported_large["mismatches"], json!([]));
-        assert_eq!(imported_large["preview"], full);
-        assert_eq!(
-            imported_large["preview"]["plan"]["order"],
-            json!([
-                {"condition":"A","repetition":1},{"condition":"B","repetition":1},
-                {"condition":"A","repetition":2},{"condition":"B","repetition":2}
-            ])
-        );
-        use sha2::{Digest, Sha256};
-        let long_path = large_root.join("定義/soul-0.md");
-        let mut raw = std::fs::read(&long_path).unwrap();
-        let last = raw.last_mut().unwrap();
-        assert_eq!(*last, b's');
-        *last = b'"';
-        std::fs::write(&long_path, &raw).unwrap();
-        large_file["residents"][0]["soul"]["sha256"] = json!(format!("{:x}", Sha256::digest(&raw)));
-        save(&large_path, &large_file);
-        assert_eq!(
-            import(&large_path).unwrap_err(),
-            json!("EvaluationPlanTooLarge:8388609:8388608")
-        );
-
-        let input_root = scratch.join("plan-input");
-        let path = input_root.join("plan.json");
-        let plan_file = fixture(&input_root, &preview["plan"]);
-        let mut wrong = plan_file.clone();
-        wrong["model"]["profileId"] = json!(uuid::Uuid::new_v4());
-        save(&path, &wrong);
-        assert_eq!(
-            import(&path).unwrap_err(),
-            json!("ComparisonImport:model:ModelUnavailable")
-        );
-        wrong = plan_file.clone();
-        wrong["model"]["connectionId"] = json!(uuid::Uuid::new_v4());
-        wrong["model"]["modelId"] = json!(SECRET);
-        wrong["model"]["maxOutput"] = json!(1);
-        wrong["expectedLimits"]["totalRequests"] = json!(1);
-        wrong["expectedLimits"]["totalTokens"] = json!(1);
-        wrong["expectedLimits"]["deadlineSeconds"] = json!(1);
-        save(&path, &wrong);
-        let mismatched: Value = import(&path).unwrap().deserialize().unwrap();
-        let mismatches = mismatched["mismatches"].as_array().unwrap();
-        assert_eq!(
-            mismatches
-                .iter()
-                .map(|item| item["field"].as_str().unwrap())
-                .collect::<Vec<_>>(),
-            [
-                "model.connectionId",
-                "model.modelId",
-                "model.maxOutput",
-                "expectedLimits.totalRequests",
-                "expectedLimits.totalTokens",
-                "expectedLimits.deadlineSeconds"
-            ]
-        );
-        assert_eq!(mismatches[2]["expected"], "1");
-        assert_eq!(
-            mismatches[2]["actual"],
-            preview["plan"]["model"]["maxOutput"].to_string()
-        );
-        assert!(mismatches[1]["expected"].is_null());
-        assert_eq!(mismatched["preview"]["confirmation"], "");
-        assert!(!mismatched.to_string().contains(SECRET));
-        assert!(!mismatched.to_string().contains("plan-input"));
-
-        save(&path, &plan_file);
-        let imported: Value = import(&path).unwrap().deserialize().unwrap();
-        assert_eq!(imported["mismatches"], json!([]));
-        assert_eq!(imported["plannedEndAt"], "2026-12-28T21:34:56+09:00");
-        assert_eq!(imported["preview"], preview);
-        assert!(!std::fs::read_to_string(&path).unwrap().contains(SECRET));
-        let body = std::fs::read(input_root.join("定義/soul-0.md")).unwrap();
-        assert_eq!(body.len(), 37_142);
-        assert_eq!(body, soul.as_bytes());
-        std::fs::rename(&input_root, scratch.join("moved-input")).unwrap();
-
-        let recheck = |draft| json!({"importId": imported["importId"], "selection": draft});
-        let mut modified = comparison.clone();
-        modified["maxTurns"] = json!(2);
-        assert_eq!(
-            invoke(
-                "recheck_comparison_evaluation_plan",
-                recheck(modified),
-                local
-            )
-            .unwrap_err(),
-            json!("ComparisonImport:plan:DraftChanged")
-        );
-        let reviewed = read_ipc(
-            "recheck_comparison_evaluation_plan",
-            recheck(comparison.clone()),
-        );
-        assert_eq!(reviewed, imported);
-        assert_eq!(read_ipc("snapshot", json!({})), catalog_before);
-        assert_eq!(result_entries(), entries_before);
-        assert_eq!(wire.seen.lock().unwrap().len(), 4);
-        assert_eq!(credentials.0.load(Ordering::Relaxed), 0);
-
-        let request = |approved| {
-            json!({
-                "selection": reviewed["preview"]["plan"]["definition"],
-                "confirmation": reviewed["preview"]["confirmation"],
-                "confirmedUnmetered": approved,
-            })
-        };
-        assert_eq!(
-            invoke("start_comparison_evaluation", request(false), local).unwrap_err(),
-            json!("EvaluationCostConfirmationRequired")
-        );
-        assert!(invoke(
-            "start_comparison_evaluation",
-            request(true),
-            "https://remote.invalid"
-        )
-        .is_err());
-        assert_eq!(wire.seen.lock().unwrap().len(), 4);
-        let start: Value = invoke("start_comparison_evaluation", request(true), local)
-            .unwrap()
-            .deserialize()
-            .unwrap();
-        assert_eq!(start["state"], "running");
-        let settled = (0..800)
-            .find_map(|_| {
-                let status: Value = invoke("comparison_evaluation_status", json!({}), local)
-                    .unwrap()
-                    .deserialize()
-                    .unwrap();
-                if matches!(status["state"].as_str(), Some("running" | "stopping")) {
-                    std::thread::sleep(std::time::Duration::from_millis(20));
-                    None
-                } else {
-                    Some(status)
-                }
-            })
-            .expect("comparison did not stop");
-        assert_eq!(settled["state"], "completed", "{settled}");
-        assert_eq!(settled["trials"][0]["normalTurns"], 1);
-        assert_eq!(settled["trials"][1]["normalTurns"], 1);
-        let seen = wire.seen.lock().unwrap();
-        assert_eq!(seen.len(), 24);
-        assert!(seen[..4].iter().all(|call| call["soul"] == soul));
-        for (index, condition) in ["ONLY-PLACE-A", "ONLY-PLACE-B"].iter().enumerate() {
-            let segment = &seen[4 + index * 10..14 + index * 10];
-            assert_eq!(
-                segment[..6]
-                    .iter()
-                    .filter(|call| call["soul"] == soul)
-                    .count(),
-                2
-            );
-            assert!(segment[6..]
-                .iter()
-                .any(|call| call["soul"] == soul && call.to_string().contains(condition)));
-            let trial = settled["trials"][index]["trialId"].as_str().unwrap();
-            verify_db(&scratch.join("local-evaluation").join(trial), "Resident 1");
-        }
-        let directory = std::path::Path::new(start["directory"].as_str().unwrap());
-        let published = std::fs::read(directory.join("comparison-result.json")).unwrap();
-        assert!(published.len() > 128 * 1024);
-        let report: Value = serde_json::from_slice(&published).unwrap();
-        assert_eq!(
-            report["plan"]["definition"]["residents"][0]["soul"]["markdown"],
-            soul
-        );
-        assert_eq!(report["plan"], reviewed["preview"]["plan"]);
-        assert!(!report.to_string().contains(SECRET));
-        assert_eq!(credentials.0.load(Ordering::Relaxed), 0);
-    }
-    if evidence.is_some() {
-        println!("Issue 269 synthetic evidence: {}", scratch.display());
-    } else {
-        std::fs::remove_dir_all(scratch).unwrap();
-    }
-}
-
-#[cfg(not(feature = "diagnostic-dev"))]
-#[test]
-#[ignore = "requires an interactive Windows desktop with WebView2"]
-fn comparison_import_maximum_round_trip_over_webview2() {
-    use crate::local_evaluation::{
-        definition_limits::{DEFINITION_LIMIT, PLAN_LIMIT},
-        selected::{
-            multi::{
-                import::tests::{fixture, save},
-                tests::selection,
-            },
-            tests::{long_fixture, Wire},
-        },
-    };
-    use serde_json::{json, Value};
-    use std::sync::Mutex;
-
-    let scratch = tempfile::tempdir().unwrap();
-    let (source, selected) = tauri::async_runtime::block_on(long_fixture());
-    let wire = Arc::new(Wire::default());
-    let mut evaluation = LocalEvaluation::with_selected_fixture(scratch.path(), wire.clone());
-    let mut draft = serde_json::to_value(selection(&selected.profile_id)).unwrap();
-    draft["repetitions"] = json!(2);
-    for entry in draft["conditions"].as_array_mut().unwrap() {
-        entry["world"]["markdown"] = json!("w".repeat(DEFINITION_LIMIT));
-        entry["place"]["markdown"] = json!("p".repeat(DEFINITION_LIMIT));
-    }
-    for entry in draft["residents"].as_array_mut().unwrap() {
-        entry["soul"]["markdown"] = json!("s".repeat(DEFINITION_LIMIT));
-    }
-    let native_preview = |draft: Value| {
-        serde_json::to_value(
-            tauri::async_runtime::block_on(
-                evaluation.preview_comparison(&source, serde_json::from_value(draft).unwrap()),
-            )
-            .unwrap(),
-        )
-        .unwrap()
-    };
-    let plain = native_preview(draft.clone());
-    let extra = PLAN_LIMIT - serde_json::to_vec(&plain["plan"]).unwrap().len();
-    draft["residents"][0]["soul"]["markdown"] = json!(format!(
-        "{}{}",
-        "\"".repeat(extra),
-        "s".repeat(DEFINITION_LIMIT - extra)
-    ));
-    let full = native_preview(draft);
-    let root = scratch.path().join("plan-input");
-    let path = root.join("plan.json");
-    save(&path, &fixture(&root, &full["plan"]));
-    let picked = Mutex::new(Some(path));
-    evaluation.comparison_plan_picker = Some(Arc::new(move || picked.lock().unwrap().take()));
-    let driver = tauri::async_runtime::block_on(ResourceDriver::new(
-        source,
-        SystemClock::default(),
-        SystemRandom,
-    ))
-    .unwrap();
-    let completed = Arc::new(AtomicBool::new(false));
-    let reported = completed.clone();
-    let browser_data = scratch.path().join("browser");
-    let mut context = tauri::generate_context!();
-    context.config_mut().app.windows.clear();
-    let app = with_commands(tauri::Builder::default().any_thread())
-        .manage(Some(evaluation))
-        .manage(ApplicationService {
-            driver: driver.clone(),
-            world_sets: world_set_files::WorldSets::new(driver),
-            native_inference_ready: false,
-            resident_files_enabled: false,
-            resident_import_previews: Default::default(),
-            credential_storage_ready: false,
-            browser_storage_disabled: Arc::new(AtomicBool::new(false)),
-            observation_open: Default::default(),
-        })
-        .setup(move |app| {
-            let reported = reported.clone();
-            tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
-                .data_directory(browser_data)
-                .devtools(false)
-                .visible(false)
-                .initialization_script(r#"
-                            window.addEventListener("DOMContentLoaded", async () => {
-                              try {
-                                const invoke = window.__TAURI_INTERNALS__.invoke;
-                                const imported = await invoke("import_comparison_evaluation_plan");
-                                const { plan, confirmation } = imported.preview;
-                                const bytes = new TextEncoder().encode(JSON.stringify(plan)).byteLength;
-                                const reviewed = await invoke("recheck_comparison_evaluation_plan", {
-                                  importId: imported.importId, selection: plan.definition,
-                                });
-                                const cancelled = await invoke("import_comparison_evaluation_plan");
-                                const state = await invoke("comparison_evaluation_status");
-                                if (bytes !== 8388608 || !confirmation || imported.mismatches.length ||
-                                    reviewed.preview.confirmation !== confirmation || cancelled !== null || state !== null) {
-                                  throw 0;
-                                }
-                                document.title = "COMPARISON_IMPORT_PASS";
-                              } catch {
-                                document.title = "COMPARISON_IMPORT_FAIL";
-                              }
-                            }, { once: true });
-                        "#)
-                .on_document_title_changed(move |window, title| {
-                    if title == "COMPARISON_IMPORT_PASS" {
-                        reported.store(true, Ordering::Release);
-                        window.app_handle().exit(0);
-                    } else if title == "COMPARISON_IMPORT_FAIL" {
-                        window.app_handle().exit(1);
-                    }
-                })
-                .build()?;
-            let handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(std::time::Duration::from_secs(45)).await;
-                handle.exit(2);
-            });
-            Ok(())
-        })
-        .build(context)
-        .unwrap();
-    assert_eq!(app.run_return(|_, _| {}), 0);
-    assert!(completed.load(Ordering::Acquire));
-    assert!(wire.seen.lock().unwrap().is_empty());
-    assert!(!scratch.path().join("local-evaluation").exists());
-}
-
-#[cfg(not(feature = "diagnostic-dev"))]
-#[test]
-#[ignore = "interactive WebView2 fixture with an isolated synthetic data directory"]
-fn comparison_webview_fixture() {
-    use crate::local_evaluation::selected::tests::{fixture_on_disk, Wire};
-
-    let root =
-        std::path::PathBuf::from(std::env::var_os("MEDERIUM_COMPARISON_WEBVIEW_FIXTURE").unwrap());
-    assert!(root.is_absolute() && root.join("synthetic-fixture").is_file());
-    let has_store = root.join("generation-2/mederium.db").is_file();
-    let driver = tauri::async_runtime::block_on(async {
-        let store = Generation2Store::open(&root).await.unwrap();
-        let source = if has_store {
-            Arc::new(store)
-        } else {
-            fixture_on_disk(store, 131_072).await.0
-        };
-        ResourceDriver::new(source, SystemClock::default(), SystemRandom)
-            .await
-            .unwrap()
-    });
-    let evaluation = LocalEvaluation::with_selected_fixture(&root, Arc::new(Wire::default()));
-    let mut context = tauri::generate_context!();
-    context.config_mut().app.windows[0].data_directory = Some(root.join("webview"));
-    with_commands(tauri::Builder::<tauri::Wry>::default().any_thread())
-        .plugin(navigation_guard())
-        .manage(Some(evaluation))
-        .setup(move |app| {
-            let browser = Arc::new(AtomicBool::new(false));
-            crate::webview_security::install(
-                &app.get_webview_window("main").unwrap(),
-                browser.clone(),
-            )
-            .map_err(|_| std::io::Error::other("BrowserStorageGateClosed"))?;
-            app.manage(ApplicationService {
-                driver: driver.clone(),
-                world_sets: world_set_files::WorldSets::new(driver.clone()),
-                native_inference_ready: true,
-                resident_files_enabled: false,
-                resident_import_previews: Default::default(),
-                credential_storage_ready: true,
-                browser_storage_disabled: browser,
-                observation_open: Default::default(),
-            });
-            Ok(())
-        })
-        .run(context)
-        .unwrap();
-}
-
-#[cfg(not(feature = "diagnostic-dev"))]
-#[test]
-fn comparison_ipc_rejects_stale_contract_and_route_and_stops_at_handoff() {
-    use crate::local_evaluation::selected::{
-        multi::tests::{selection, ComparisonProbe, HandoffPhase},
-        tests::{fixture, Wire},
-    };
-    use serde_json::{json, Value};
-    for scenario in ["model", "route", "stop"] {
-        let scratch = std::env::temp_dir().join(format!("sel-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir(&scratch).unwrap();
-        let (source, selected) = tauri::async_runtime::block_on(fixture());
-        let driver = tauri::async_runtime::block_on(ResourceDriver::new(
-            source.clone(),
-            SystemClock::default(),
-            SystemRandom,
-        ))
-        .unwrap();
-        let wire = Arc::new(Wire::default());
-        let mut evaluation = LocalEvaluation::with_selected_fixture(&scratch, wire.clone());
-        let probe = Arc::new(ComparisonProbe::at(HandoffPhase::Verified));
-        evaluation.observe_comparison(probe.clone());
-        {
-            let app = with_commands(tauri::test::mock_builder())
-                .manage(Some(evaluation))
-                .manage(ApplicationService {
-                    driver: driver.clone(),
-                    world_sets: world_set_files::WorldSets::new(driver.clone()),
-                    native_inference_ready: true,
-                    resident_files_enabled: false,
-                    resident_import_previews: Default::default(),
-                    credential_storage_ready: true,
-                    browser_storage_disabled: Arc::new(AtomicBool::new(true)),
-                    #[cfg(not(feature = "diagnostic-dev"))]
-                    observation_open: Default::default(),
-                })
-                .build(tauri::generate_context!())
-                .unwrap();
-            let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-                .build()
-                .unwrap();
-            let invoke = |command: &str, args: Value| {
-                tauri::test::get_ipc_response(
-                    &window,
-                    tauri::webview::InvokeRequest {
-                        cmd: command.into(),
-                        callback: tauri::ipc::CallbackFn(0),
-                        error: tauri::ipc::CallbackFn(1),
-                        url: "http://tauri.localhost".parse().unwrap(),
-                        body: tauri::ipc::InvokeBody::Json(args),
-                        headers: Default::default(),
-                        invoke_key: tauri::test::INVOKE_KEY.into(),
-                    },
-                )
-            };
-            let mut draft = serde_json::to_value(selection(&selected.profile_id)).unwrap();
-            draft["maxTurns"] = json!(1);
-            let preview: Value = invoke("preview_comparison_evaluation", draft.clone())
-                .unwrap()
-                .deserialize()
-                .unwrap();
-            assert!(preview["problem"].is_null(), "{preview}");
-            let model = &preview["plan"]["model"];
-            assert_eq!(
-                &preview["plan"]["definition"]["differences"],
-                &json!(["place"])
-            );
-            assert_eq!(
-                &preview["plan"]["reasoning"],
-                &json!({"decision":"default","utterance":"default","summary":"default"})
-            );
-            assert_eq!(
-                &preview["plan"]["measurementMethod"],
-                &json!("LocalApproximation")
-            );
-            assert_eq!(
-                (
-                    &model["contextLimit"],
-                    &model["maxOutput"],
-                    &model["generationTimeoutSeconds"]
-                ),
-                (&json!(4096), &json!(512), &json!(500))
-            );
-            let request = json!({"selection":draft,"confirmation":preview["confirmation"],"confirmedUnmetered":true});
-            let source_count = || {
-                tauri::async_runtime::block_on(async {
-                    sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_executions")
-                        .fetch_one(&source.resources().pool)
-                        .await
-                        .unwrap()
-                })
-            };
-            let original_reservations = source_count();
-            match scenario {
-                "model" => tauri::async_runtime::block_on(async {
-                    let raw: String = sqlx::query_scalar(
-                        "SELECT data FROM resource_token_model_versions WHERE profile_id=? ORDER BY revision DESC LIMIT 1")
-                        .bind(&selected.profile_id).fetch_one(&source.resources().pool).await.unwrap();
-                    let mut setting: crate::resource_model::TokenModelSetting =
-                        serde_json::from_str(&raw).unwrap();
-                    setting.model_name.push_str(" revision");
-                    source
-                        .save_token_model(&uuid::Uuid::new_v4().to_string(), setting)
-                        .await
-                        .unwrap();
-                }),
-                "route" => tauri::async_runtime::block_on(async {
-                    let mut tx = source.resources().pool.begin().await.unwrap();
-                    for statement in [
-                        "DELETE FROM route_approval_receipts WHERE connection_id=?",
-                        "DELETE FROM connection_route_approvals WHERE connection_id=?",
-                    ] {
-                        sqlx::query(statement)
-                            .bind(model["connectionId"].as_str().unwrap())
-                            .execute(&mut *tx)
-                            .await
-                            .unwrap();
-                    }
-                    tx.commit().await.unwrap();
-                }),
-                _ => (),
-            }
-            if scenario != "stop" {
-                let refreshed: Value = invoke("preview_comparison_evaluation", draft)
-                    .unwrap()
-                    .deserialize()
-                    .unwrap();
-                assert_ne!(refreshed["confirmation"], preview["confirmation"]);
-                if scenario == "route" {
-                    assert_eq!(refreshed["problem"], "ApproveRoute");
-                }
-                assert_eq!(
-                    invoke("start_comparison_evaluation", request).unwrap_err(),
-                    json!("EvaluationConfirmationChanged")
-                );
-                assert_eq!(wire.seen.lock().unwrap().len(), 0);
-                assert_eq!(source_count(), original_reservations);
-                assert!(!scratch.join("local-evaluation").exists());
-            } else {
-                let started: Value = invoke("start_comparison_evaluation", request)
-                    .unwrap()
-                    .deserialize()
-                    .unwrap();
-                tauri::async_runtime::block_on(async {
-                    tokio::time::timeout(
-                        std::time::Duration::from_secs(12),
-                        probe.arrived.notified(),
-                    )
-                    .await
-                    .unwrap();
-                });
-                let stopping: Value = invoke("stop_comparison_evaluation", json!({}))
-                    .unwrap()
-                    .deserialize()
-                    .unwrap();
-                assert_eq!(stopping["state"], "stopping");
-                probe.resume.notify_one();
-                let done: Value = (0..500)
-                    .find_map(|_| {
-                        let state: Value = invoke("comparison_evaluation_status", json!({}))
-                            .unwrap()
-                            .deserialize()
-                            .unwrap();
-                        if state["state"] == "stopped" {
-                            Some(state)
-                        } else {
-                            std::thread::sleep(std::time::Duration::from_millis(20));
-                            None
-                        }
-                    })
-                    .expect("Stop did not persist a terminal state");
-                assert_eq!(done["trials"][0]["normalTurns"], 1);
-                assert_eq!(wire.seen.lock().unwrap().len(), 10);
-                assert!(
-                    !std::path::Path::new(started["directory"].as_str().unwrap())
-                        .join("trial-2-intent.json")
-                        .exists()
-                );
-                for later in done["trials"].as_array().unwrap().iter().skip(1) {
-                    assert_eq!(later["state"], "unstarted");
-                    assert!(!scratch
-                        .join("local-evaluation")
-                        .join(later["trialId"].as_str().unwrap())
-                        .exists());
-                }
-            }
-        }
-        std::fs::remove_dir_all(&scratch).unwrap();
-    }
 }
 
 #[test]

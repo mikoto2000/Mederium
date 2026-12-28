@@ -3,6 +3,7 @@ use super::*;
 use std::time::Duration;
 
 pub(crate) const DEFAULT_GENERATION_TIMEOUT_SECONDS: u16 = 500;
+pub(crate) const GENERATION_TIMEOUT_RANGE: std::ops::RangeInclusive<u16> = 120..=600;
 
 impl ResourceLedger {
     pub(crate) async fn set_generation_timeout(
@@ -13,7 +14,7 @@ impl ResourceLedger {
         seconds: u16,
     ) -> Result<(), Error> {
         uuid(connection)?;
-        if !(120..=600).contains(&seconds) {
+        if !GENERATION_TIMEOUT_RANGE.contains(&seconds) {
             return Err(Error::InvalidInput);
         }
         let mut tx = self
@@ -21,10 +22,28 @@ impl ResourceLedger {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
+        Self::set_generation_timeout_in(
+            &mut tx,
+            connection,
+            revision,
+            Some(expected_seconds),
+            seconds,
+        )
+        .await?;
+        tx.commit().await.map_err(storage)
+    }
+
+    pub(crate) async fn set_generation_timeout_in(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        connection: &str,
+        revision: i64,
+        expected_seconds: Option<u16>,
+        seconds: u16,
+    ) -> Result<(), Error> {
         let current: Option<i64> =
             sqlx::query_scalar("SELECT revision FROM connections WHERE id=?")
                 .bind(connection)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(&mut **tx)
                 .await
                 .map_err(storage)?;
         if current != Some(revision) {
@@ -34,19 +53,19 @@ impl ResourceLedger {
             "SELECT seconds FROM resource_generation_timeouts WHERE connection_id=?",
         )
         .bind(connection)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(storage)?;
         let current = current.unwrap_or(DEFAULT_GENERATION_TIMEOUT_SECONDS);
         if current == seconds {
             return Ok(());
         }
-        if current != expected_seconds {
+        if expected_seconds.is_some_and(|expected| expected != current) {
             return Err(Error::Conflict);
         }
         sqlx::query("INSERT INTO resource_generation_timeouts VALUES(?,?) ON CONFLICT(connection_id) DO UPDATE SET seconds=excluded.seconds")
-            .bind(connection).bind(seconds).execute(&mut *tx).await.map_err(storage)?;
-        tx.commit().await.map_err(storage)
+            .bind(connection).bind(seconds).execute(&mut **tx).await.map_err(storage)?;
+        Ok(())
     }
 
     pub(crate) async fn generation_timeout(

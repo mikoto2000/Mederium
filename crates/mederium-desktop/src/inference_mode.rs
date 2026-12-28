@@ -57,11 +57,21 @@ impl SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
+        Self::set_inference_mode_in(&mut tx, command, expected, mode).await?;
+        tx.commit().await.map_err(storage)
+    }
+
+    pub(crate) async fn set_inference_mode_in(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        command: &str,
+        expected: i64,
+        mode: InferenceMode,
+    ) -> Result<(), Error> {
         let receipt: Option<(i64, String)> = sqlx::query_as(
             "SELECT expected_revision,mode FROM inference_mode_commands WHERE command_id=?",
         )
         .bind(command)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(storage)?;
         if let Some((revision, saved)) = receipt {
@@ -73,12 +83,12 @@ impl SqliteStore {
         }
         let (lifecycle, intent): (String, bool) =
             sqlx::query_as("SELECT lifecycle,run_intent FROM checkpoint WHERE singleton=1")
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut **tx)
                 .await
                 .map_err(storage)?;
         let active: i64 =
             sqlx::query_scalar("SELECT count(*) FROM simulation_turns WHERE outcome IS NULL")
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut **tx)
                 .await
                 .map_err(storage)?;
         if intent || active != 0 || !matches!(lifecycle.as_str(), "Stopped" | "Paused") {
@@ -91,7 +101,7 @@ impl SqliteStore {
         .bind(mode.name())
         .bind(revision)
         .bind(expected)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(storage)?
         .rows_affected();
@@ -102,10 +112,10 @@ impl SqliteStore {
             .bind(command)
             .bind(expected)
             .bind(mode.name())
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(storage)?;
-        tx.commit().await.map_err(storage)
+        Ok(())
     }
 }
 

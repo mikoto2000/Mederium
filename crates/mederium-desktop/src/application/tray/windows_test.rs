@@ -293,7 +293,7 @@ fn run_smoke_child(fixture_root: &Path) {
                 &window,
                 setup_driver.clone(),
                 open.clone(),
-                super::super::shutdown_action(&handle, setup_driver.clone(), None),
+                super::super::shutdown_action(&handle, setup_driver.clone()),
             );
             tauri::async_runtime::spawn(async move {
                 let test = async {

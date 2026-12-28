@@ -11,7 +11,6 @@ use windows_sys::Win32::UI::Controls::Dialogs::*;
 pub enum Selection {
     OpenPackage,
     OpenWorldSet,
-    OpenComparisonPlan,
     SaveWorldSet,
     Save,
 }
@@ -25,12 +24,6 @@ pub fn choose_file(owner: isize, selection: Selection) -> Result<Option<PathBuf>
             "住人ファイルを選ぶ",
             "",
             "Mederiumの住人ファイル\0*.mederium-resident.zip;*.mederium-resident.age\0\0",
-            "",
-        ),
-        Selection::OpenComparisonPlan => (
-            "比較計画ファイルを選ぶ",
-            "",
-            "JSON ファイル\0*.json\0\0",
             "",
         ),
         Selection::OpenWorldSet => (
