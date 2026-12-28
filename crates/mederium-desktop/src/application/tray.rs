@@ -20,8 +20,11 @@ use tauri::{
     Manager, WebviewWindow, Window,
 };
 use unicode_segmentation::UnicodeSegmentation;
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    MessageBoxW, IDCANCEL, IDOK, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_OKCANCEL,
+use windows_sys::Win32::{
+    Foundation::HWND,
+    UI::WindowsAndMessaging::{
+        MessageBoxW, IDCANCEL, IDOK, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_OKCANCEL,
+    },
 };
 
 const TRAY_ID: &str = "mederium-observation";
@@ -160,8 +163,19 @@ fn bind_close(
                 tauri::async_runtime::spawn(async move {
                     let target = window.clone();
                     let _ = window.run_on_main_thread(move || {
-                        hide_window(&target, &pending.0, || closing(), |w, t| registered(w, t));
-                        drop(pending);
+                        hide_window(
+                            &target,
+                            &pending.0,
+                            || closing(),
+                            |w, t| registered(w, t),
+                            dialog::ask,
+                        );
+                        // Tao delivers close events buffered by the modal's nested
+                        // loop after this callback returns. Keep the guard through
+                        // that delivery by posting its release from a worker.
+                        tauri::async_runtime::spawn(async move {
+                            let _ = target.run_on_main_thread(move || drop(pending));
+                        });
                     });
                 });
             } else {
@@ -321,6 +335,7 @@ fn hide_window(
     tray: &TraySession,
     closing: impl Fn() -> bool,
     registered: impl FnOnce(&Window, &TraySession) -> bool,
+    ask: impl FnOnce(HWND) -> Option<Decision>,
 ) {
     if closing() || !tray.available.load(Ordering::Acquire) || !window.is_visible().unwrap_or(true)
     {
@@ -328,7 +343,7 @@ fn hide_window(
     }
     let saved = stash(
         &tray.confirmation,
-        || confirm_hide(window),
+        || confirm_hide(window, ask),
         || hide_with_tray(window, tray, &closing, registered),
     );
     if saved.is_err() && !closing() {
@@ -341,11 +356,11 @@ fn hide_window(
     }
 }
 
-fn confirm_hide(window: &Window) -> Decision {
+fn confirm_hide(window: &Window, ask: impl FnOnce(HWND) -> Option<Decision>) -> Decision {
     let Ok(hwnd) = window.hwnd() else {
         return Decision::Cancel;
     };
-    dialog::ask(hwnd.0.cast()).unwrap_or_else(|| {
+    ask(hwnd.0.cast()).unwrap_or_else(|| {
         if message(window, dialog::PROMPT, MB_OKCANCEL | MB_ICONINFORMATION) == IDOK {
             Decision::Stash
         } else {

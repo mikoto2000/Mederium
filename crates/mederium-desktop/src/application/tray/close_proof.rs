@@ -13,8 +13,8 @@ use windows_sys::Win32::{
             TDN_VERIFICATION_CLICKED,
         },
         WindowsAndMessaging::{
-            IsIconic, IsWindowVisible, SendMessageTimeoutW, SC_CLOSE, SMTO_ABORTIFHUNG, WM_CLOSE,
-            WM_KEYDOWN, WM_SYSCOMMAND,
+            GetDlgItem, IsIconic, IsWindowVisible, SendMessageTimeoutW, SC_CLOSE, SMTO_ABORTIFHUNG,
+            WM_CLOSE, WM_COMMAND, WM_KEYDOWN, WM_SYSCOMMAND,
         },
     },
 };
@@ -23,6 +23,7 @@ use windows_test::{
 };
 
 static VERIFICATION: Mutex<Option<(usize, bool)>> = Mutex::new(None);
+static DIALOGS_CREATED: AtomicUsize = AtomicUsize::new(0);
 
 pub(in crate::application) unsafe extern "system" fn task_dialog_event(
     hwnd: HWND,
@@ -35,7 +36,10 @@ pub(in crate::application) unsafe extern "system" fn task_dialog_event(
         .lock()
         .unwrap_or_else(|poison| poison.into_inner());
     match message as i32 {
-        TDN_CREATED => *observed = Some((hwnd as usize, false)),
+        TDN_CREATED => {
+            DIALOGS_CREATED.fetch_add(1, Ordering::AcqRel);
+            *observed = Some((hwnd as usize, false));
+        }
         TDN_VERIFICATION_CLICKED => *observed = Some((hwnd as usize, parameter != 0)),
         TDN_DESTROYED => *observed = None,
         _ => {}
@@ -69,6 +73,7 @@ async fn exercise(window: Window, root: PathBuf) -> Result<(), &'static str> {
     let tray = Arc::new(TraySession::new(&data));
     let registered = Arc::new(AtomicBool::new(true));
     let exits = Arc::new(AtomicUsize::new(0));
+    let closing = Arc::new(AtomicBool::new(false));
     let (store, network, _) = crate::resource_binding::tests::assessed_fixture_with_interface(
         Generation2Store::memory().await.map_err(|_| "fake store")?,
         None,
@@ -104,13 +109,14 @@ async fn exercise(window: Window, root: PathBuf) -> Result<(), &'static str> {
     )?;
     let registration = registered.clone();
     let close_driver = driver.clone();
+    let closing_gate = closing.clone();
     let shutdown = exits.clone();
     let shutdown_driver = driver.clone();
     tray.available.store(true, Ordering::Release);
     bind_close(
         &window,
         tray.clone(),
-        move || close_driver.shutdown_started(),
+        move || closing_gate.load(Ordering::Acquire) || close_driver.shutdown_started(),
         move |_, _| registration.load(Ordering::Acquire),
         Arc::new(move || {
             if shutdown_driver.request_shutdown() {
@@ -141,20 +147,69 @@ async fn exercise(window: Window, root: PathBuf) -> Result<(), &'static str> {
         check(!idle(), "close guard is held while confirmation is active")?;
         post(dialog, TDM_CLICK_VERIFICATION as u32, 1, 0)?;
         wait_for_checkbox(dialog, true).await?;
+        let dialogs_at_confirmation = DIALOGS_CREATED.load(Ordering::Acquire);
         if event == TDM_CLICK_BUTTON as u32 {
+            for _ in 0..2 {
+                send_owned_message(owner, WM_CLOSE, 0, 0)?;
+            }
+            check(
+                owned_dialog(owner) == Some(dialog),
+                "repeat close replaced the live confirmation",
+            )?;
             click_task_button(dialog, IDCANCEL)?;
         } else {
             post(dialog, event, parameter, isize::from(event == WM_KEYDOWN))?;
         }
         wait_for(|| owned_dialog(owner).is_none() && idle())
             .await
-            .map_err(|_| label)?;
+            .map_err(|_| {
+                if event == TDM_CLICK_BUTTON as u32 {
+                    "parent WM_CLOSE was replayed after Cancel"
+                } else {
+                    label
+                }
+            })?;
+        schedule_on_ui(&window, |_| ())?
+            .await
+            .map_err(|_| "main thread did not drain after cancellation")?;
         check(
-            visible() && !preference_file.exists(),
+            visible()
+                && !preference_file.exists()
+                && idle()
+                && DIALOGS_CREATED.load(Ordering::Acquire) == dialogs_at_confirmation,
             "cancel changes nothing",
         )?;
         println!("{label} preserved the visible window and did not save the checked preference");
+        if event == TDM_CLICK_BUTTON as u32 {
+            println!(
+                "two close requests to the parent during confirmation produced no second dialog"
+            );
+        }
     }
+
+    let dialog = close_and_get_dialog(owner).await?;
+    wait_for_checkbox(dialog, false).await?;
+    post(dialog, TDM_CLICK_VERIFICATION as u32, 1, 0)?;
+    wait_for_checkbox(dialog, true).await?;
+    let dialogs_before_shutdown = DIALOGS_CREATED.load(Ordering::Acquire);
+    closing.store(true, Ordering::Release);
+    click_task_button(dialog, IDOK)?;
+    wait_for(|| owned_dialog(owner).is_none() && idle())
+        .await
+        .map_err(|_| "checked OK during shutdown left the modal pending")?;
+    check(
+        visible()
+            && !preference_file.exists()
+            && !tray.confirmation_suppressed()
+            && DIALOGS_CREATED.load(Ordering::Acquire) == dialogs_before_shutdown,
+        "checked OK after shutdown started hid the window, reprompted or saved",
+    )?;
+    closing.store(false, Ordering::Release);
+    println!(
+        "checked OK after the shutdown gate closed neither hid the owner nor saved the preference"
+    );
+
+    exercise_fallback(&window, &tray, owner, &preference_file).await?;
 
     for count in 1..=2 {
         let dialog = close_and_get_dialog(owner).await?;
@@ -310,17 +365,60 @@ async fn exercise(window: Window, root: PathBuf) -> Result<(), &'static str> {
 
 async fn set_compact(window: &Window, open: &ObservationOpen) -> Result<(), &'static str> {
     let open = open.clone();
+    schedule_on_ui(window, move |target| {
+        open.set_window_mode(target, WindowMode::Compact)
+    })?
+    .await
+    .map_err(|_| "compact callback")?
+    .map_err(|_| "compact switch")
+}
+
+fn schedule_on_ui<T: Send + 'static>(
+    window: &Window,
+    work: impl FnOnce(&Window) -> T + Send + 'static,
+) -> Result<tokio::sync::oneshot::Receiver<T>, &'static str> {
     let target = window.clone();
     let (sent, applied) = tokio::sync::oneshot::channel();
     window
         .run_on_main_thread(move || {
-            let _ = sent.send(open.set_window_mode(&target, WindowMode::Compact));
+            let _ = sent.send(work(&target));
         })
-        .map_err(|_| "schedule compact switch")?;
-    applied
-        .await
-        .map_err(|_| "compact callback")?
-        .map_err(|_| "compact switch")
+        .map_err(|_| "schedule work on fixture UI thread")?;
+    Ok(applied)
+}
+
+async fn exercise_fallback(
+    window: &Window,
+    tray: &Arc<TraySession>,
+    owner: usize,
+    preference_file: &Path,
+) -> Result<(), &'static str> {
+    for (button, should_hide) in [(IDCANCEL, false), (IDOK, true)] {
+        let dialogs_before = DIALOGS_CREATED.load(Ordering::Acquire);
+        let state = tray.clone();
+        let completed = schedule_on_ui(window, move |target| {
+            hide_window(target, &state, || false, |_, _| true, |_| None);
+        })?;
+        let dialog = confirmation_dialog(owner).await?;
+        // SAFETY: the dialog belongs to the fixture. The fixed ID selects a common button.
+        let control = unsafe { GetDlgItem(dialog as HWND, button) };
+        check(!control.is_null(), "fallback common button is missing")?;
+        send_owned_message(dialog, WM_COMMAND, button as usize, control as LPARAM)?;
+        completed
+            .await
+            .map_err(|_| "fallback confirmation callback")?;
+        check(
+            window.is_visible().ok() == Some(!should_hide)
+                && !preference_file.exists()
+                && !tray.confirmation_suppressed()
+                && DIALOGS_CREATED.load(Ordering::Acquire) == dialogs_before,
+            "fallback confirmation hid unexpectedly, did not hide or wrote the preference",
+        )?;
+    }
+    window.show().map_err(|_| "show after fallback stash")?;
+    wait_for(|| window.is_visible().unwrap_or(false)).await?;
+    println!("forced TaskDialog failure used the owned legacy confirmation; Cancel stayed visible, OK hid and neither saved");
+    Ok(())
 }
 
 fn same_owner(window: &Window, owner: usize) -> bool {
@@ -342,20 +440,29 @@ async fn choose_suppression(dialog: usize) -> Result<(), &'static str> {
 }
 
 fn click_task_button(dialog: usize, button: i32) -> Result<(), &'static str> {
+    send_owned_message(dialog, TDM_CLICK_BUTTON as u32, button as usize, 0)
+}
+
+fn send_owned_message(
+    target: usize,
+    message: u32,
+    parameter: usize,
+    data: LPARAM,
+) -> Result<(), &'static str> {
     let mut response = 0;
-    // SAFETY: the message targets the owned fixture TaskDialog and carries only a button ID.
+    // SAFETY: targets are the fixture's owner and its modal, with numeric message parameters.
     let delivered = unsafe {
         SendMessageTimeoutW(
-            dialog as HWND,
-            TDM_CLICK_BUTTON as u32,
-            button as usize,
-            0,
+            target as HWND,
+            message,
+            parameter,
+            data,
             SMTO_ABORTIFHUNG,
             1000,
             &mut response,
         )
     };
-    check(delivered != 0, "task button message timed out")
+    check(delivered != 0, "owned window message timed out")
 }
 
 fn check(condition: bool, message: &'static str) -> Result<(), &'static str> {
