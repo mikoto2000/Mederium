@@ -709,7 +709,7 @@ async fn set_observation_window_mode<R: tauri::Runtime>(
         }
         let Input { mode } = arguments(&request)?;
         let open = state.observation_open.clone();
-        let target = window.clone();
+        let target = window.as_ref().window();
         let (sender, receiver) = tokio::sync::oneshot::channel();
         let unavailable = || "ObservationWindowModeUnavailable".to_string();
         window

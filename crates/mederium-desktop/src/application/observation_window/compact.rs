@@ -1,8 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::io;
 use tauri::{
-    LogicalSize, Manager, Monitor, PhysicalPosition, PhysicalRect, PhysicalSize, Runtime,
-    WebviewWindow,
+    LogicalSize, Manager, Monitor, PhysicalPosition, PhysicalRect, PhysicalSize, Runtime, Window,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowPlacement, SetWindowPlacement, SW_SHOWMAXIMIZED, WINDOWPLACEMENT,
@@ -34,7 +33,7 @@ impl CompactWindow {
     // Both the IPC and the notification action run here on the owning UI thread.
     pub(super) fn set_mode<R: Runtime>(
         &mut self,
-        window: &WebviewWindow<R>,
+        window: &Window<R>,
         mode: WindowMode,
     ) -> tauri::Result<()> {
         match (mode, &self.normal) {
@@ -76,7 +75,7 @@ struct Placement {
 }
 
 impl Placement {
-    fn capture<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<Self> {
+    fn capture<R: Runtime>(window: &Window<R>) -> tauri::Result<Self> {
         let monitor = current_monitor(window)?;
         let mut native = WINDOWPLACEMENT {
             length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
@@ -98,7 +97,7 @@ impl Placement {
 
     fn restore<R: Runtime>(
         &self,
-        window: &WebviewWindow<R>,
+        window: &Window<R>,
         minimum: LogicalSize<f64>,
     ) -> tauri::Result<()> {
         window.set_min_size(Some(minimum))?;
@@ -122,7 +121,7 @@ impl Placement {
     }
 }
 
-fn normal_minimum<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<LogicalSize<f64>> {
+fn normal_minimum<R: Runtime>(window: &Window<R>) -> tauri::Result<LogicalSize<f64>> {
     let config = window
         .app_handle()
         .config()
@@ -137,7 +136,7 @@ fn normal_minimum<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<Logica
     ))
 }
 
-fn current_monitor<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<Monitor> {
+fn current_monitor<R: Runtime>(window: &Window<R>) -> tauri::Result<Monitor> {
     if let Some(monitor) = window.current_monitor()? {
         return Ok(monitor);
     }
@@ -146,7 +145,7 @@ fn current_monitor<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<Monit
         .ok_or_else(|| io::Error::other("Observation monitor unavailable").into())
 }
 
-fn fit_work_area<R: Runtime>(window: &WebviewWindow<R>, area: &WorkArea) -> tauri::Result<()> {
+fn fit_work_area<R: Runtime>(window: &Window<R>, area: &WorkArea) -> tauri::Result<()> {
     let inner = window.inner_size()?;
     let outer = window.outer_size()?;
     let fitted = PhysicalSize::new(

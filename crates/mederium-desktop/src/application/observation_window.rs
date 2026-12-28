@@ -1,11 +1,14 @@
 use crate::resource_driver::ObservationStopTarget;
 use std::sync::{Arc, Mutex};
-use tauri::{Emitter, WebviewWindow};
+use tauri::{Emitter, Runtime, WebviewWindow, Window};
 
 #[cfg(windows)]
 mod compact;
 #[cfg(windows)]
 pub(super) use compact::WindowMode;
+
+#[cfg(all(test, windows, feature = "compact-window-proof"))]
+mod windows_test;
 
 #[derive(Default)]
 struct OpenState {
@@ -37,9 +40,9 @@ impl ObservationOpen {
     }
 
     #[cfg(windows)]
-    pub(super) fn set_window_mode<R: tauri::Runtime>(
+    pub(super) fn set_window_mode<R: Runtime>(
         &self,
-        window: &WebviewWindow<R>,
+        window: &Window<R>,
         mode: WindowMode,
     ) -> tauri::Result<()> {
         self.0
@@ -51,7 +54,7 @@ impl ObservationOpen {
 
     #[cfg(all(windows, not(feature = "diagnostic-dev")))]
     pub(crate) fn open(&self, window: &WebviewWindow) {
-        self.reveal_and_request(window, None, false);
+        self.reveal_and_request(&window.as_ref().window(), None, false);
     }
 
     pub(crate) fn open_to(
@@ -59,19 +62,19 @@ impl ObservationOpen {
         window: &WebviewWindow,
         observation: Option<ObservationStopTarget>,
     ) {
-        self.reveal_and_request(window, observation, true);
+        self.reveal_and_request(&window.as_ref().window(), observation, true);
     }
 
-    fn reveal_and_request(
+    fn reveal_and_request<R: Runtime>(
         &self,
-        window: &WebviewWindow,
+        window: &Window<R>,
         observation: Option<ObservationStopTarget>,
         _from_notification: bool,
     ) {
         let request = self.clone();
         let target = window.clone();
         let _ = window.run_on_main_thread(move || {
-            if reveal(&target).is_ok() {
+            if reveal_native(&target).is_ok() {
                 {
                     let mut saved = request
                         .0
@@ -92,7 +95,12 @@ impl ObservationOpen {
     }
 }
 
+#[cfg(windows)]
 pub(super) fn reveal(window: &WebviewWindow) -> tauri::Result<()> {
+    reveal_native(&window.as_ref().window())
+}
+
+fn reveal_native<R: Runtime>(window: &Window<R>) -> tauri::Result<()> {
     window.show()?;
     let _ = window.unminimize();
     // Windows can deny foreground activation; the window is already visible.
