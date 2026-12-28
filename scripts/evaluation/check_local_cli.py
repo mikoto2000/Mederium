@@ -2,6 +2,7 @@
 """Verify the actual Windows CLI with newly allocated offline synthetic data."""
 
 import argparse
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -12,7 +13,6 @@ import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 from time import monotonic, sleep
-from datetime import datetime, timedelta, timezone
 
 from .comparison_result import read_comparison_result
 from .local_result import read_local_result
@@ -89,7 +89,7 @@ def input_plan(directory, model, kind, turns=2, repetitions=2, interval=INTERVAL
     }
 
 
-def wait_then_stop(binary, workspace, args, index):
+def wait_then_stop(binary, workspace, args, index, previous_generation=None):
     with subprocess.Popen(
         command(binary, workspace, *args), stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, cwd=ROOT, encoding="utf-8",
@@ -101,6 +101,11 @@ def wait_then_stop(binary, workspace, args, index):
             first = json.loads(first_line.get(timeout=45))
             identifier = first["runId"]
             generation = first["generation"]
+            if previous_generation is not None:
+                assert previous_generation != generation
+                # Simulate a stop written after another terminal read the old generation.
+                with (workspace / "control" / f"{previous_generation}.stop").open("xb"):
+                    pass
             end = monotonic() + 40
             while monotonic() < end:
                 status, = invoke(binary, workspace, "status", identifier)
@@ -190,11 +195,18 @@ def verify(binary, root):
     initial_ids = [trial["trialId"] for trial in read(started)["trials"]]
     partial, code = read_comparison_result(directory)
     assert code == 0 and partial["manifest"]["result"]["state"] == "stopped", partial
+    a1 = directory.parent / initial_ids[0]
+    first_a = partial["public"][0]["report"]["result"]["turns"][0]
+    preserved = {path: path.read_bytes() for path in
+                 (a1 / "selected-started.json", a1 / "selected-result.json", a1 / "public-events.jsonl")}
 
     resume_a = confirm_resume(binary, workspace, identifier, "A1", directory, 0)
-    b = wait_then_stop(binary, workspace, resume_a, 1)
+    b = wait_then_stop(binary, workspace, resume_a, 1, a["generation"])
     assert b["runId"] == identifier and b["generation"] != a["generation"], b
     assert b["progress"]["trials"][0]["state"] == "completed", b
+    partial_b, code = read_comparison_result(directory)
+    assert code == 0 and partial_b["manifest"]["result"]["state"] == "stopped", partial_b
+    first_b = partial_b["public"][1]["report"]["result"]["turns"][0]
     resume_b = confirm_resume(binary, workspace, identifier, "B1", directory, 1)
     final = invoke(binary, workspace, *resume_b)[-1]
     assert final["runId"] == identifier and final["generation"] != b["generation"], final
@@ -207,11 +219,56 @@ def verify(binary, root):
         ("A", 1, 2), ("B", 1, 2), ("A", 2, 2), ("B", 2, 2),
     ]
     assert [trial["trialId"] for trial in trials] == initial_ids
+    assert all(path.read_bytes() == original for path, original in preserved.items())
+    assert report["public"][0]["report"]["result"]["turns"][0] == first_a
+    assert report["public"][1]["report"]["result"]["turns"][0] == first_b
+    turn_ids = set()
     for trial in report["public"]:
-        assert trial["report"]["result"]["completion"]["databaseReleased"]
-        assert trial["report"]["result"]["usage"]["settled"]
-        keys = set(trial["report"]["residentKeys"])
-        assert len(keys) == 3
+        result = trial["report"]["result"]
+        assert result["completion"]["databaseReleased"]
+        assert result["usage"]["settled"]
+        assert [turn["number"] for turn in result["turns"]] == [1, 2]
+        ids = {turn["turnId"] for turn in result["turns"]}
+        assert len(ids) == 2 and ids.isdisjoint(turn_ids)
+        turn_ids.update(ids)
+        assert len(trial["report"]["residentKeys"]) == 3
+    score(root, directory, report["manifest"], trials)
+    return {
+        "comparisonId": identifier,
+        "generations": [a["generation"], b["generation"], final["generation"]],
+        "trialOrder": [f'{trial["condition"]}{trial["repetition"]}' for trial in trials],
+        "trialIds": initial_ids,
+        "formatVersion": 4,
+        "normalTurns": len(turn_ids),
+        "databaseReleased": True,
+    }
+
+
+def score(root, directory, manifest, trials):
+    request = write(root / "score-request.json", {
+        "formatVersion": 1,
+        "comparisonId": manifest["comparisonId"],
+        "planSha256": manifest["planSha256"],
+        "material": "synthetic",
+        "approvalRef": "issue-283-offline-cli",
+        "publicScope": manifest["plan"]["publicScope"],
+        "trials": [{"trialId": trial["trialId"], "first": 1, "last": 2} for trial in trials],
+        "rules": [{"id": "silence", "version": 1}],
+    })
+    output = root / "score"
+    process = subprocess.run(
+        [sys.executable, "-B", "-m", "scripts.evaluation.experience", str(directory),
+         "--request", str(request), "--output", str(output)],
+        cwd=ROOT, capture_output=True, encoding="utf-8", timeout=30,
+    )
+    assert process.returncode == 0, process.stderr
+    report = read(output / "report.json")
+    assert report["state"] == "completed" and report["comparisonEligible"], report
+    for trial in report["trials"]:
+        assert trial["coverage"]["observed"] == 2 and trial["coverage"]["missing"] == 0, trial
+        silent = trial["rules"]["silence"]["rates"]["silent"]
+        assert silent["numerator"] == 1 and silent["denominator"] == 2, silent
+    assert report["comparison"]["silence"]["status"] == "descriptive", report
 
 
 def main():
@@ -231,7 +288,8 @@ def main():
     with TemporaryDirectory(prefix="mederium-283-", dir=parent) as tmp:
         root = Path(tmp)
         synthetic(native, root / "native")
-        verify(fixture, root)
+        evidence = verify(fixture, root)
+    print(json.dumps(evidence, ensure_ascii=False))
     print("Standalone CLI synthetic and Fresh comparison checks passed.")
 
 
