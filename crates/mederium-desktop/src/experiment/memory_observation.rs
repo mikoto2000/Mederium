@@ -57,7 +57,7 @@ pub(super) async fn measure(
             "SELECT e.sequence,e.position,e.visibility,e.kind,e.payload FROM resident_memory_events e
              JOIN experienced_turns v ON v.turn_id=e.turn_id AND v.agent_id=e.agent_id
              WHERE e.agent_id=? AND e.sequence>? AND e.position>? AND e.outcome IS NOT NULL
-             AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged'))
+             AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','SceneIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged'))
              OR (e.visibility='Self' AND e.subject_agent_id=e.agent_id AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied')))
              ORDER BY e.sequence LIMIT 128"
         ).bind(agent).bind(cursor).bind(through).fetch_all(&mut **tx).await.map_err(|_| Error::Storage)?;

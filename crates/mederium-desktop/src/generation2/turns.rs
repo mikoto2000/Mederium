@@ -1167,7 +1167,15 @@ impl Generation2Store {
                 .map_err(storage)?;
         }
         for publication in &turn.publications {
-            let actual:Option<(String,String,String,Option<String>)>=sqlx::query_as("SELECT command_id,kind,text,subject_agent_id FROM publication_pending WHERE sequence=?").bind(publication.sequence).fetch_optional(&mut **tx).await.map_err(storage)?;
+            let actual: Option<(String, String, String, Option<String>)> = sqlx::query_as(
+                "SELECT command_id,kind,text,subject_agent_id FROM publication_pending q
+                 JOIN publication_places p USING(sequence) WHERE q.sequence=? AND p.place_id=?",
+            )
+            .bind(publication.sequence)
+            .bind(turn.scope.place_id.as_str())
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(storage)?;
             if actual
                 != Some((
                     publication.command.clone(),

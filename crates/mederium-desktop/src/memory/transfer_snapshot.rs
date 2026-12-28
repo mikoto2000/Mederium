@@ -112,7 +112,7 @@ pub(crate) async fn capture_in(
         let events = sqlx::query(
             "SELECT id,sequence,visibility,kind,payload FROM resident_memory_events e
              WHERE e.agent_id=?1 AND e.turn_id=?2
-             AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged'))
+             AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','SceneIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged'))
                   OR (e.visibility='Self' AND e.subject_agent_id=?1 AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied')))
              ORDER BY sequence",
         ).bind(agent).bind(&turn_id).fetch_all(&mut **tx).await.map_err(storage)?;

@@ -282,9 +282,29 @@ async fn current_token_contract_revisions_still_invalidate_the_frozen_scene() {
     product.close().await;
 }
 
+async fn install_historical_schema(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, through: usize) {
+    use crate::resource_ledger::SCHEMAS;
+    sqlx::query("CREATE TABLE resource_schema(generation INTEGER NOT NULL CHECK(generation=2),version INTEGER PRIMARY KEY,source TEXT NOT NULL) STRICT")
+        .execute(&mut **tx).await.unwrap();
+    for (index, sql) in SCHEMAS.iter().copied().take(through).enumerate() {
+        let version = i64::try_from(index + 1).unwrap();
+        sqlx::raw_sql(sql).execute(&mut **tx).await.unwrap();
+        if version == 7 {
+            sqlx::query("INSERT INTO resource_store_identity(singleton,id) VALUES(1,'11111111-1111-4111-8111-111111111111')")
+                .execute(&mut **tx).await.unwrap();
+        }
+        sqlx::query("INSERT INTO resource_schema VALUES(2,?,?)")
+            .bind(version)
+            .bind(sql)
+            .execute(&mut **tx)
+            .await
+            .unwrap();
+    }
+}
+
 #[tokio::test]
 async fn execution_schema_upgrade_preserves_prior_dispatch_facts_and_foreign_keys() {
-    use crate::resource_ledger::{ResourceLedger, SCHEMAS};
+    use crate::resource_ledger::ResourceLedger;
     let path =
         std::env::temp_dir().join(format!("mederium-pre-postpaid-{}.db", uuid::Uuid::new_v4()));
     let options = sqlx::sqlite::SqliteConnectOptions::new()
@@ -297,22 +317,7 @@ async fn execution_schema_upgrade_preserves_prior_dispatch_facts_and_foreign_key
         .await
         .unwrap();
     let mut tx = old_pool.begin().await.unwrap();
-    sqlx::query("CREATE TABLE resource_schema(generation INTEGER NOT NULL CHECK(generation=2),version INTEGER PRIMARY KEY,source TEXT NOT NULL) STRICT")
-        .execute(&mut *tx).await.unwrap();
-    for (index, sql) in SCHEMAS.iter().copied().take(28).enumerate() {
-        let version = i64::try_from(index + 1).unwrap();
-        sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
-        if version == 7 {
-            sqlx::query("INSERT INTO resource_store_identity(singleton,id) VALUES(1,'11111111-1111-4111-8111-111111111111')")
-                .execute(&mut *tx).await.unwrap();
-        }
-        sqlx::query("INSERT INTO resource_schema VALUES(2,?,?)")
-            .bind(version)
-            .bind(sql)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-    }
+    install_historical_schema(&mut tx, 28).await;
     let execution = "22222222-2222-4222-8222-222222222222";
     sqlx::query("INSERT INTO resource_executions(id,cohort_id,world_id,scope,purpose,identity,input_upper,output_upper,reservation_total,bound_evidence,created_ms) VALUES(?,?,?,'ConnectionTest','ConnectionTest','{}',20,30,50,'VerifiedRemoteCount',1000)")
         .bind(execution).bind(execution).bind("33333333-3333-4333-8333-333333333333")
@@ -348,4 +353,76 @@ async fn execution_schema_upgrade_preserves_prior_dispatch_facts_and_foreign_key
     );
     migrated.close().await;
     std::fs::remove_file(path).unwrap();
+}
+
+#[tokio::test]
+async fn opening_v70_upgrades_scene_queue_without_reassigning_old_publications() {
+    use crate::resource_management::ResourceChange;
+    let dir = tempfile::tempdir().unwrap();
+    let db_dir = dir.path().join("generation-2");
+    std::fs::create_dir(&db_dir).unwrap();
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(db_dir.join("mederium.db"))
+        .create_if_missing(true)
+        .foreign_keys(true);
+    let old = sqlx::SqlitePool::connect_with(options).await.unwrap();
+    let mut tx = old.begin().await.unwrap();
+    install_historical_schema(&mut tx, 70).await;
+    let world = "11111111-1111-4111-8111-111111111111";
+    let place = "22222222-2222-4222-8222-222222222222";
+    sqlx::query("INSERT INTO worlds VALUES(?,1,1,json_object('id',?,'revision',1,'name','World','markdown','WORLD','intervalSeconds',180))")
+        .bind(world).bind(world).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO places VALUES(?,1,?,json_object('id',?,'revision',1,'worldId',?,'name','Garden','markdown','PLACE'))")
+        .bind(place).bind(world).bind(place).bind(world).execute(&mut *tx).await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO management_receipts VALUES('old-theme','old-theme'),('removed','removed');
+         INSERT INTO publication_pending(sequence,command_id,kind,text)
+         VALUES(4,'old-theme','ThemeIntroduced','Old theme'),(12,'removed','ThemeIntroduced','Removed');
+         DELETE FROM publication_pending WHERE sequence=12;",
+    ).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    old.close().await;
+
+    let store = Generation2Store::open(dir.path()).await.unwrap();
+    store
+        .accept_resource_change(
+            "first-scene",
+            ResourceChange::Scene {
+                world_id: world.into(),
+                place_id: place.into(),
+                text: "Mist".into(),
+            },
+            0,
+            0,
+        )
+        .await
+        .unwrap();
+    store.apply_resource_management_boundary().await.unwrap();
+    let pool = &store.resources().pool;
+    let queued: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT q.sequence,q.kind,p.place_id FROM publication_pending q
+         JOIN publication_places p USING(sequence) ORDER BY q.sequence",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        queued,
+        [
+            (4, "ThemeIntroduced".to_owned(), place.to_owned()),
+            (13, "SceneIntroduced".to_owned(), place.to_owned()),
+        ]
+    );
+    let version: i64 = sqlx::query_scalar("SELECT max(version) FROM resource_schema")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(version, crate::resource_ledger::SCHEMAS.len() as i64);
+    assert!(sqlx::query("PRAGMA foreign_key_check")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(store.player_snapshot().await.unwrap().timeline.is_empty());
+    store.close().await;
 }

@@ -60,6 +60,15 @@ test("resource observation renders only supplied public events without starting 
           speaker: "アリス",
           speakerId: "a",
         },
+        {
+          sequence: 2,
+          sequenceKey: "2",
+          turnNumber: 2,
+          kind: "SceneIntroduced",
+          text: "庭に霧が流れこんだ。",
+          speaker: null,
+          speakerId: null,
+        },
       ],
       themes: [{ id: "t", text: "雨上がり" }],
     },
@@ -69,6 +78,8 @@ test("resource observation renders only supplied public events without starting 
   });
   assert.match(html, /庭を眺める/);
   assert.match(html, /こんにちは/);
+  assert.match(html, /ターン 2 · 情景/);
+  assert.match(html, /庭に霧が流れこんだ。/);
   assert.match(html, /雨上がり/);
   assert.match(html, /envelope-button/);
   assert.doesNotMatch(

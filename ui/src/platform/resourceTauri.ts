@@ -18,6 +18,7 @@ import type {
   LocalTransferSource,
   TargetVersion,
   ResourceChange,
+  SceneSubmission,
   World,
   Place,
   Agent,
@@ -394,6 +395,21 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       expectedAccepted: 0,
       expectedApplied: 0,
       worldScope: this.worldScope(),
+    });
+  }
+  async introduceScene({
+    commandId,
+    worldId,
+    placeId,
+    operationContext,
+    text,
+  }: SceneSubmission) {
+    return this.call<void>("apply_change", {
+      commandId,
+      value: { kind: "Scene", value: { worldId, placeId, text } },
+      expectedAccepted: 0,
+      expectedApplied: 0,
+      worldScope: { worldId, operationContext },
     });
   }
   async control(action: "Start" | "Pause" | "Stop") {
