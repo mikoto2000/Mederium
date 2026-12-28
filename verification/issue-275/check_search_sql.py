@@ -44,6 +44,11 @@ def fixture(conn, count):
         INSERT INTO agents VALUES('foreign-resident',1,'other-world',NULL,json_object('name','アリス'));
         INSERT INTO memberships VALUES('resident',1,1),('moved',1,1),('new',1,1),('foreign-resident',1,1);
         UPDATE resident_placements SET place_id='other-place' WHERE agent_id='moved';
+        INSERT INTO management_receipts VALUES('queued-scene','queued-scene');
+        INSERT INTO publication_pending(command_id,kind,text)
+        VALUES('queued-scene','SceneIntroduced','窓辺の情景%_ 公開待ち');
+        INSERT INTO publication_places
+        SELECT sequence,'place' FROM publication_pending WHERE command_id='queued-scene';
     """)
     conn.executemany(
         "INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome) "
@@ -76,6 +81,14 @@ def fixture(conn, count):
         (BASE + 13, "1", None, "Place", "ThemeReceived", {"text": "PRIVATE_CONTENT"}),
         (BASE + 14, "1", None, "Place", "ThemeIntroduced", {"text": "公開テーマ", "speaker": "PRIVATE_CONTENT"}),
         (BASE + 15, "6", "resident", "Place", "UtterancePublished", {"text": "お茶XX、慣れた場所"}),
+        (BASE + 16, "6", "resident", "Place", "SceneIntroduced",
+         {"text": "窓辺の情景%_ 霧", "speaker": "PRIVATE_CONTENT", "reason": "PRIVATE_CONTENT"}),
+        (BASE + 17, "other", None, "Place", "SceneIntroduced", {"text": "窓辺の情景%_ 別場"}),
+        (BASE + 18, "foreign", None, "Place", "SceneIntroduced", {"text": "窓辺の情景%_ 別世界"}),
+        (BASE + 19, "failed", None, "Place", "SceneIntroduced", {"text": "窓辺の情景%_ 失敗"}),
+        (BASE + 20, "6", None, "Self", "SceneIntroduced", {"text": "窓辺の情景%_ 非公開"}),
+        (BASE + 21, "6", None, "Management", "SceneIntroduced", {"text": "窓辺の情景%_ 管理"}),
+        (BASE + 22, "6", None, "Place", "SceneIntroduced", {"text": {"private": "PRIVATE_CONTENT"}}),
     ]
     events += [
         (BASE + n * 4, str(n), "resident", "Place", "UtterancePublished",
@@ -136,6 +149,22 @@ def verify(conn, count):
     assert [r[0] for r in preceding] == [BASE + n for n in range(4, -1, -1)]
     assert "PRIVATE_CONTENT" not in str(following + preceding)
 
+    scene = (BASE + 16, 6, "SceneIntroduced", "窓辺の情景%_ 霧", None, None)
+    assert conn.execute(SEARCH, values("窓辺の情景%_", first=6, last=6)).fetchall() == [scene]
+    assert conn.execute(SEARCH, values("窓辺の情景%_")).fetchall() == [scene]
+    assert not conn.execute(SEARCH, values("窓辺の情景%_", agent="resident")).fetchall()
+    assert not conn.execute(SEARCH, values("窓辺の情景%_", last=5)).fetchall()
+    scene_following = conn.execute(FOLLOWING, (*SCOPE, scene[0], 26)).fetchall()
+    assert scene_following[0] == scene
+    assert not any(row[2] == "SceneIntroduced" for row in scene_following[1:])
+    assert conn.execute(BEFORE, (*SCOPE, scene[0], 26)).fetchone()[0] == BASE + 15
+    hidden_scene = conn.execute(FOLLOWING, (*SCOPE, BASE + 17, 26)).fetchone()
+    assert hidden_scene[0] > BASE + 22
+    # The same keyword is present in the durable queue but yielded only the published row.
+    assert conn.execute(
+        "SELECT text FROM selected_publication_pending WHERE kind='SceneIntroduced'"
+    ).fetchone() == ("窓辺の情景%_ 公開待ち",)
+
     first = conn.execute(SEARCH, values("定期記録")).fetchall()
     second = conn.execute(SEARCH, values("定期記録", before=first[49][0])).fetchall()
     assert len(first) == len(second) == 51
@@ -166,4 +195,4 @@ if __name__ == "__main__":
                 fixture(conn, count)
             with closing(connect(path)) as conn:
                 verify(conn, count)
-    print("PASS: literal search, scope, public projection, context, pagination and reopen")
+    print("PASS: literal search, scope, public projection, scene context, pagination and reopen")

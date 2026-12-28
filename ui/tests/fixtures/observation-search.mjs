@@ -73,7 +73,11 @@ export function createObservationSearchFixture() {
     async function open() {
       await wait(() => button("履歴を検索"));
       button("履歴を検索").click();
-      await wait(() => modal() && !form().elements.agentId.disabled);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await wait(() => {
+        const select = modal() && form().elements.agentId;
+        return select && !select.disabled && select.options.length === 3;
+      });
     }
     function search(keyword = "", from = "", to = "") {
       form().elements.keyword.value = keyword;
@@ -161,6 +165,40 @@ export function createObservationSearchFixture() {
     await wait(() => button("最新に戻る（新着あり）"));
     button("最新に戻る（新着あり）").click();
     await wait(() => log().textContent.includes("記録 2042 ·"));
+
+    await open();
+    const residentSelect = form().elements.agentId;
+    residentSelect.value = residentSelect.options[1].value;
+    residentSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    search("窓辺の情景%_", "3", "3");
+    check(
+      calls.at(-1).args.criteria.agentId === residentSelect.options[1].value,
+      "resident filtering sends the selected ID",
+    );
+    await wait(() =>
+      modal()
+        .querySelector('[role="status"]')
+        .textContent.includes("条件に合う記録はありません"),
+    );
+    residentSelect.value = "";
+    residentSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    search("窓辺の情景%_", "3", "3");
+    await confirmResults(
+      (rows) =>
+        rows.length === 1 &&
+        rows[0].textContent.includes("ターン 3 · 情景") &&
+        rows[0].textContent.includes("窓辺の情景%_ 霧"),
+    );
+    button("元の記録を開く").click();
+    await wait(() => !modal());
+    check(
+      calls.filter(({ command }) => command === CONTEXT).at(-1).args
+        .sequenceKey === "9007199254740999" &&
+        document.activeElement.dataset.sequence === "9007199254740999" &&
+        document.activeElement.textContent.includes("窓辺の情景%_ 霧"),
+      "a published scene uses the shared exact destination and focuses the original row",
+    );
+    button("最新に戻る").click();
 
     await open();
     search("場は静か", "1991", "1991");

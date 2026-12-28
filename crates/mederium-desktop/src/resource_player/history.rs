@@ -12,7 +12,8 @@ const MAX_KEYWORD_LENGTH: usize = 256;
 const PUBLIC_ROWS: &str = "
     SELECT v.sequence,v.position,v.kind,v.text,
            CASE WHEN typeof(v.speaker)='text' THEN v.speaker END AS speaker,
-           CASE WHEN v.kind<>'SilenceRecorded' THEN e.subject_agent_id END AS subject
+           CASE WHEN v.kind NOT IN ('SilenceRecorded','SceneIntroduced')
+                THEN e.subject_agent_id END AS subject
     FROM companion_public_events v JOIN simulation_events e ON e.sequence=v.sequence
     JOIN selected_observation_place s ON s.world_id=v.world_id AND s.id=v.place_id
     WHERE v.world_id=?1 AND v.place_id=?2";
@@ -21,7 +22,8 @@ const SEARCH_PAGE: &str = "
       AND (?3 IS NULL OR v.sequence<?3)
       AND (?4 IS NULL OR instr(v.text,?4)>0
            OR (typeof(v.speaker)='text' AND instr(v.speaker,?4)>0))
-      AND (?5 IS NULL OR (v.kind<>'SilenceRecorded' AND e.subject_agent_id=?5))
+      AND (?5 IS NULL OR (v.kind NOT IN ('SilenceRecorded','SceneIntroduced')
+                           AND e.subject_agent_id=?5))
       AND (?6 IS NULL OR v.position>=?6)
       AND (?7 IS NULL OR v.position<=?7)
     ORDER BY v.sequence DESC LIMIT ?8";
