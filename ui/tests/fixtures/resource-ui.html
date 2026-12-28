@@ -785,6 +785,52 @@
         window.compactFixture = {
           calls,
           failNextSwitch: () => (failWindowSwitch = true),
+          replaceScope(world, place, lifecycle, resident) {
+            catalog.world = {
+              ...catalog.world,
+              id: world.id,
+              name: world.name,
+            };
+            catalog.place = { ...catalog.place, ...place, worldId: world.id };
+            catalog.agents = resident
+              ? [
+                  {
+                    ...agent,
+                    id: resident.id,
+                    name: resident.name,
+                    worldId: world.id,
+                  },
+                ]
+              : [];
+            snapshot.residents = resident
+              ? [
+                  {
+                    ...snapshot.residents[0],
+                    id: resident.id,
+                    activity: resident.activity,
+                  },
+                ]
+              : [];
+            snapshot.memberships = resident
+              ? [{ agentId: resident.id, present: true }]
+              : [];
+            snapshot.timeline = resident
+              ? [
+                  {
+                    sequence: 1,
+                    turnNumber: 1,
+                    kind: "UtterancePublished",
+                    speaker: resident.name,
+                    speakerId: resident.id,
+                    text: resident.speech,
+                  },
+                ]
+              : [];
+            snapshot.timelineHasOlder = false;
+            snapshot.lifecycle = lifecycle;
+            snapshot.runIntent = lifecycle === "Running";
+            window.observationFixture.refresh();
+          },
           openFromTray() {
             snapshot.observationOpenRequest = "1";
             window.observationFixture.refresh();

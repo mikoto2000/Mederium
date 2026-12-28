@@ -83,6 +83,60 @@ test("a failed return leaves the compact control available and a stop notificati
   ]);
 });
 
+test("a world or place snapshot change replaces all scoped content while compact", async ({
+  page,
+}) => {
+  await open(page);
+  await enter(page).click();
+  const compact = page.getByRole("main", { name: "コンパクト観察" });
+  const content = compact.getByRole("region", { name: "観察の内容" });
+  await expect(content).toContainText("庭の世界");
+  await expect(content).toContainText("アリス");
+  await expect(content).toContainText("庭を眺める");
+  await expect(content).toContainText("記録 2042");
+  await expect(compact.getByRole("status")).toHaveText("ひと休み");
+
+  await page.evaluate(() => {
+    window.compactFixture.replaceScope(
+      { id: "11111111-1111-4111-8111-111111111111", name: "庭の世界" },
+      { id: "room", name: "書斎" },
+      "Running",
+      {
+        id: "reader",
+        name: "フユ",
+        activity: "古い本を読む",
+        speech: "静かな部屋です。",
+      },
+    );
+  });
+  await expect(compact.getByRole("status")).toHaveText("日常を観察中");
+  await expect(content).toContainText("書斎");
+  await expect(content).toContainText("フユ");
+  await expect(content).toContainText("古い本を読む");
+  await expect(content).toContainText("静かな部屋です。");
+  await expect(content).not.toContainText(/アリス|庭を眺める|記録 2042/);
+
+  await page.evaluate(() => {
+    window.compactFixture.replaceScope(
+      { id: "snow-world", name: "雪の世界" },
+      { id: "hut", name: "山小屋" },
+      "Dormant",
+    );
+  });
+  await expect(compact.getByRole("status")).toHaveText("世界は休眠中");
+  await expect(content).toContainText("雪の世界");
+  await expect(content).toContainText("山小屋");
+  await expect(content).toContainText("在席している住人はいません");
+  await expect(content).toContainText("直近の記録に発話はありません");
+  await expect(content).not.toContainText(
+    /庭の世界|書斎|フユ|古い本を読む|静かな部屋です。/,
+  );
+  await expect(restore(page)).toBeEnabled();
+  expect((await operations(page)).map(({ command }) => command)).toEqual([
+    "set_observation_window_mode",
+  ]);
+});
+
 test("a stale stop notification restores the normal window at the garden", async ({
   page,
 }) => {

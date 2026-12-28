@@ -9,6 +9,8 @@ use windows_sys::Win32::System::{
     Threading::GetCurrentThreadId,
 };
 
+mod comparison;
+
 #[test]
 #[ignore = "Owns windows on a private, inactive Windows desktop and requires a fixture directory"]
 fn compact_owned_window_on_private_desktop() {
@@ -75,6 +77,8 @@ fn compact_owned_window_on_private_desktop() {
                         .build()
                         .unwrap();
                     exercise_window(&window);
+                    window.unmaximize().unwrap();
+                    tauri::async_runtime::block_on(comparison::exercise(&window));
                 }));
                 app.exit(i32::from(result.is_err()));
             }
@@ -88,6 +92,23 @@ fn exercise_window(window: &Window) {
     let hwnd = window.hwnd().unwrap();
     let normal_size = window.inner_size().unwrap();
     let normal_position = window.outer_position().unwrap();
+    let normal_outer = window.outer_size().unwrap();
+    let monitor = window.current_monitor().unwrap().unwrap();
+    let area = monitor.work_area();
+    let fits = |x: i32, span: u32, start: i32, available: u32| {
+        x >= start && i64::from(x) + i64::from(span) <= i64::from(start) + i64::from(available)
+    };
+    let saved_fits = fits(
+        normal_position.x,
+        normal_outer.width,
+        area.position.x,
+        area.size.width,
+    ) && fits(
+        normal_position.y,
+        normal_outer.height,
+        area.position.y,
+        area.size.height,
+    );
 
     open.set_window_mode(window, WindowMode::Compact).unwrap();
     let compact_size = window
@@ -114,8 +135,25 @@ fn exercise_window(window: &Window) {
     println!("tray reveal handler preserved compact mode and the HWND");
 
     open.set_window_mode(window, WindowMode::Normal).unwrap();
-    assert_eq!(window.inner_size().unwrap(), normal_size);
-    assert_eq!(window.outer_position().unwrap(), normal_position);
+    let restored_position = window.outer_position().unwrap();
+    if saved_fits {
+        assert_eq!(window.inner_size().unwrap(), normal_size);
+        assert_eq!(restored_position, normal_position);
+    } else {
+        let restored_outer = window.outer_size().unwrap();
+        assert!(fits(
+            restored_position.x,
+            restored_outer.width,
+            area.position.x,
+            area.size.width
+        ));
+        assert!(fits(
+            restored_position.y,
+            restored_outer.height,
+            area.position.y,
+            area.size.height
+        ));
+    }
     assert_eq!(window.hwnd().unwrap(), hwnd);
 
     window.maximize().unwrap();
