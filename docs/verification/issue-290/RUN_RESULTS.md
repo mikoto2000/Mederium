@@ -1,15 +1,35 @@
 # #290 タスクトレイ格納確認
 
-2026-12-28。開始時の基点は `6e4fbcd677ced0e98c59a6d1ef98a5f5f50fc8a2`。#283 の統合後に、GitHub の `main` とローカルの `origin/main` が一致した `eaeccbc26b333a17b0cc6ee5e0cb2a405bed4cc8` へ載せ替えて再検証した。実装・試験コードは `fdf516343d0a38443138f09dbfac0b3749fabc2e`。専用ブランチ `codex/issue-290-experience` の軽量検証まで実施した。[Issue #290](https://github.com/mikoto2000/Mederium/issues/290) ・ [R45](../../product/REQUIREMENTS.md#r45) ・ [AC132〜136](../../quality/ACCEPTANCE_CRITERIA.md#ac132-136) ・ [IMP-100](../../product/IMPROVEMENT_BACKLOG.md#imp-100)
+2026-12-28。専用ブランチ `codex/issue-290-experience` の統合基点は、GitHub の `main` とローカルの `origin/main` が一致した `0217ba4378d179bf0d0bb40e03929bfe441d8d1f`。コンパクト表示の PR #296 を含む。実装・試験の検証対象は `a518efefc2f9b1761879a34835eecb2f096c29c7`。[Issue #290](https://github.com/mikoto2000/Mederium/issues/290) ・ [PR #296](https://github.com/mikoto2000/Mederium/pull/296) ・ [R45](../../product/REQUIREMENTS.md#r45) ・ [AC132〜136](../../quality/ACCEPTANCE_CRITERIA.md#ac132-136) ・ [IMP-100](../../product/IMPROVEMENT_BACKLOG.md#imp-100)
 
 ## 利用手順
 
 1. Windows 通常版でウィンドウの × を押す。確認のチェックは未選択で開く。未選択のまま OK で格納し、トレイから復帰すると次回も確認が出る。
 2. 確認で「今後この確認を表示しない」をチェックして OK すると、格納成功後に保存する。次回から × で直接格納し、アプリを再起動しても設定を保持する。
-3. 確認を戻すには「設定」→「タスクトレイ」→「トレイ格納の確認を再表示する」を選ぶ。保存すると格納前に確認する状態が表示される。省略設定の保存に失敗した場合は同じ窓を表示して案内する。
+3. 確認を戻すには「設定」→「タスクトレイ」→「トレイ格納の確認を再表示する」を選ぶ。コンパクト表示からは「通常表示に戻る」を使う。保存すると格納前に確認する状態が表示される。省略設定の保存に失敗した場合は同じ窓を表示して案内する。
 4. 確認を閉じる操作やキャンセルでは格納も保存も行わない。アプリを終了するにはタスクトレイメニューの「終了」を選ぶ。
 
-## 受け入れ条件の結果
+## #280 統合後の受け入れ結果
+
+| 対象 | 隔離検証で確認したこと |
+| --- | --- |
+| AC132 確認・格納・復帰・再起動 | Windows の所有窓で未チェック OK を2回実行。2回とも格納し、次回の確認が表示された。チェック付き OK で格納後に設定を保存し、通常・コンパクトの両方で次回から直接格納した。トレイ復帰処理は元の HWND と表示モードを保持。別プロセスで同じ設定を読み、確認を省略して格納する判断と再表示設定の保存を検証した。通常版 IPC と Playwright でも再表示操作を確認した。 |
+| AC133 状態投影 | トレイの Native 回帰10件で、待機、未採番の処理、失敗・沈黙、休眠、Unknown、復旧、場の切替と履歴の扱いを確認した。 |
+| AC134 取消・障害・終了 | チェック後のキャンセル、ダイアログの閉鎖、Esc、Alt+F4 相当のシステム閉鎖を所有窓へ送り、格納・設定書込みが起きないことを確認。保存先への置換失敗後に元の窓と警告を表示し、確認を再表示した。トレイ登録喪失を注入した場合は、格納・省略保存をせず同じ窓を表示した。次の閉じる操作で終了を一度要求し、Native の観察が停止した。格納失敗を合成の閉じる処理に渡した場合も書込みは0件。 |
+| AC135 観察継続・停止通知 | 非表示の間に制御時計を進め、同じ Native Driver で Fake の2ターン目が完了した。最小化では観察の意図を維持し、格納確認に入らなかった。停止通知の復帰処理では同じ HWND を通常表示に戻した。通知条件の Native 回帰14件と、#280 の切替有無によるターン・予約・精算の対照も成功した。 |
+| AC136 ビルド・境界 | Windows x64 通常版 Debug ビルド、診断版チェック、起動4件、Native 関連51件と非入力デスクトップの合成窓1件、UI 単体75件、Playwright 63件が成功。IPC、文書、台帳、書式を確認した。 |
+
+非入力デスクトップには、製品の閉じる処理と復帰処理を使う Tauri 合成窓を構成した。トレイの登録結果と停止通知のクリック入口を合成し、固有の保存先と Fake を使用した。確認ダイアログのチェックは Win32 の通知で観測し、未選択のままの OK の結果も照合した。失敗した試行ではコントロールの観測方法とモーダルへのメッセージ送信方法を修正し、再試行した。試験用の一時ルートは毎回削除した。[TDM_CLICK_VERIFICATION](https://learn.microsoft.com/en-us/windows/win32/controls/tdm-click-verification) ・ [TDN_VERIFICATION_CLICKED](https://learn.microsoft.com/en-us/windows/win32/controls/tdn-verification-clicked)
+
+Native と合成窓の出力は専用 worktree の `.workflow-state/issue-290-suite-app.log`、`issue-290-suite-tray.log`、`issue-290-suite-notifications.log`、`issue-290-private-window.stdout.log`、`issue-290-private-window.stderr.log`。合成窓の入口は `application::observation_window::windows_test::compact_owned_window_on_private_desktop`。ビルドは `cargo test --offline --locked -j 3 -p mederium-desktop --lib --features compact-window-proof,custom-protocol,tauri/test --no-run`。専用の実行スクリプト `.workflow-state/issue-290-run-private.ps1` は、空の `mederium-imp033-<UUID>` ディレクトリの絶対パスを `MEDERIUM_IMP033_WINDOW_FIXTURE` に設定する。試験バイナリを `--ignored --exact <試験名> --nocapture --test-threads=1` 付きで別プロセスとして実行し、終了後に専用ディレクトリを削除する。
+
+### 残る検証
+
+WebView2 と実 Explorer のトレイ登録・実トレイメニュー操作、タスクバー表示、OS バナーのクリック、混在 DPI は未確認。非入力デスクトップでの WebView2 初期化制約は #280 の隔離検証記録にある。独立レビュー、CI、PR・マージと main の回帰は後続。実利用 GUI・DB・実 LLM は使用していない。[#280 の隔離検証と制約](../compact-observation/RUN_RESULTS.md)
+
+## 先行チェックポイント（#280 統合前）
+
+開始時の基点は `6e4fbcd677ced0e98c59a6d1ef98a5f5f50fc8a2`。#283 の統合後に `eaeccbc26b333a17b0cc6ee5e0cb2a405bed4cc8` へ載せ替え、当時の実装 `fdf516343d0a38443138f09dbfac0b3749fabc2e` で軽量検証を行った。次の表と軽量検証は当時の記録。
 
 | #290 の条件 | この作業で確認したこと | 残る検証 |
 | --- | --- | --- |
@@ -32,8 +52,10 @@
 
 依存追加・更新は0件。既存の `windows-sys 0.61.2` で所有ウィンドウ付きの確認を表示し、`tempfile 3.27.0` で設定を同じディレクトリ内から置換する。両方とも MIT または Apache-2.0。ビルド済みアプリおよび Windows 隔離試験バイナリの Common Controls v6 の動作は実機検証に残る。[TaskDialogIndirect](https://learn.microsoft.com/en-us/windows/win32/api/commctrl/nf-commctrl-taskdialogindirect) ・ [Windows マニフェスト](../../../crates/mederium-desktop/windows-app.manifest)
 
-## 次回の隔離検証
+## #280 統合後のビルド・境界検査
 
-まず [#280](https://github.com/mikoto2000/Mederium/issues/280) を含む main と統合する。次に通常版をビルドし、[専用 Windows 試験](../observation-tray/RUN_RESULTS.md)を隔離保存先と Fake で実行する。通常表示とコンパクト表示から同じ設定で格納し、トレイからは表示モードを維持して復帰、停止通知経由では通常表示で復帰することを確認する。その後に独立レビュー、CI、マージ後の回帰を記録する。
+- Windows 通常版は `cargo build --offline --locked -p mederium-desktop --features app-shell,custom-protocol --bin mederium` が成功。生成した Windows x64 PE が Common Controls v6 マニフェストと `TaskDialogIndirect` を含むことを確認した。検証した Debug exe の SHA-256 は `26df34a0e1d72fec9536c1c3fbfe01901b79fe4ab75e03aebf8a8b0294f7e205`。
+- `cargo check --offline --locked -p mederium-desktop --features diagnostic-dev,custom-protocol --bin mederium-diagnostic-dev` と `python scripts/test_tauri_startup.py` の4件が成功。通常版と診断版の権限テスト3件が成功した。テストでファイル操作とコンパクト表示の通常版限定権限を明示し、診断版設定は基点と同一。通常版の権限と Rust の登録には、#275 の履歴検索・前後表示、#279 の既定モデル、#280 の表示切替を保持し、#290 の再表示コマンド1件を追加した。#283 が廃止した評価 IPC の拒否も既存の登録試験で確認した。
+- UI 単体75件、通常 UI ビルド、UI 書式検査が成功。ヘッドレス Edge をポート `62679` で実行し、#290 の設定、通常・コンパクト観察、履歴、観察仲間、サンプルと既定モデルを含む Playwright 63件が成功した。合成サービスを使い、運用データは開いていない。
 
-本体の Tauri ビルド、実 GUI、実利用 DB、実 LLM・有料 API、push、PR 作成は今回未実施。
+ビルドとブラウザのログは専用 worktree の `.workflow-state/issue-290-windows-build.log`、`issue-290-diagnostic-check.log`、`issue-290-startup.log`、`issue-290-playwright-integrated.log`。当時の軽量検証で残った診断権限比較の差は、通常版限定コマンドを試験の期待値に明示して解消した。
