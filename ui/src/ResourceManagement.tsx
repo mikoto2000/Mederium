@@ -609,6 +609,7 @@ export function ResourceManagement({
               busy={busy}
             >
               <ResourceResidentEditor
+                key={world.id}
                 worldId={world.id}
                 profiles={snapshot.catalog.profiles}
                 connections={snapshot.catalog.connections}

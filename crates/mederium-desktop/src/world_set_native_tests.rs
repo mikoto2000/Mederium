@@ -779,6 +779,172 @@ async fn assert_empty_destination(store: &Generation2Store) {
     assert_eq!(store.companion_profile().await.unwrap().name, "監視文鳥");
 }
 
+#[cfg(windows)]
+#[tokio::test]
+async fn registered_portrait_survives_both_definition_zip_round_trips() {
+    use crate::{
+        catalog::AgentDto, resident_transfer::PackageCopy, resource_driver::RegistrationRequest,
+    };
+    use base64::{engine::general_purpose::STANDARD, Engine};
+
+    let source = Arc::new(Generation2Store::memory().await.unwrap());
+    let scope = existing_world(&source, 1600).await;
+    let source_driver = driver(source.clone(), FakeClock::default()).await;
+    let target = Arc::new(Generation2Store::memory().await.unwrap());
+    let target_scope = existing_world(&target, 1602).await;
+    let target_driver = driver(target.clone(), FakeClock::default()).await;
+    for (driver, scope) in [(&source_driver, &scope), (&target_driver, &target_scope)] {
+        driver
+            .control(crate::resource_driver::ResourceControl::Stop, false)
+            .await
+            .unwrap();
+        driver
+            .select_observation_scope(&destination(scope), &driver.operation_context())
+            .await
+            .unwrap();
+    }
+
+    let resident_id = fixture_id(1604).to_string();
+    let receipt = source_driver
+        .register_resident_scoped(
+            RegistrationRequest {
+                command_id: fixture_id(1605).to_string(),
+                value: AgentDto {
+                    id: resident_id.clone(),
+                    world_id: scope.world_id.clone(),
+                    name: "合成画像の住人".into(),
+                    markdown: "画像の対応を確認する合成 SOUL".into(),
+                    revision: 0,
+                    model_profile_id: None,
+                    icon_data_url: Some(format!(
+                        "data:image/png;base64,{}",
+                        STANDARD.encode(super::tests::icon())
+                    )),
+                },
+                assess_when_ready: false,
+                assess_memory_traits: false,
+                confirmation: None,
+                operation_context: source_driver.operation_context(),
+            },
+            false,
+        )
+        .await
+        .unwrap();
+    assert_eq!(receipt.agent_id, resident_id);
+    let mut source_residents = source.catalog().await.unwrap().agents;
+    assert_eq!(source_residents.len(), 1);
+    let saved = source_residents.pop().unwrap();
+    assert_eq!(saved.id, resident_id);
+
+    let scratch = tempfile::tempdir().unwrap();
+    let resident_zip = scratch.path().join("fixture.mederium-resident.zip");
+    let definition = Definition::from_agent(&saved).unwrap();
+    let origin = DefinitionOrigin {
+        source_store_id: source.definition_file_store_id().await.unwrap(),
+        source_world_id: scope.world_id.clone(),
+        source_place_id: Some(scope.place_id.clone()),
+        source_resident_id: saved.id.clone(),
+    };
+    let payload = resident_portability::encode_definition(
+        &fixture_id(1606).to_string(),
+        &definition,
+        &origin,
+    )
+    .unwrap();
+    assert!(resident_portability::files::publish(Some(&resident_zip), &payload).unwrap());
+    let selected = resident_portability::files::read_selected(
+        &resident_zip,
+        resident_portability::files::FileKind::Definition,
+    )
+    .unwrap();
+    let definition = resident_portability::decode_definition(&selected)
+        .unwrap()
+        .into_shared()
+        .unwrap();
+    let resident_copy = target_driver
+        .accept_definition_package(
+            fixture_id(1607),
+            &definition,
+            &destination(&target_scope),
+            PackageCopy::Existing,
+            &target_driver.operation_context(),
+        )
+        .await
+        .unwrap();
+    let mut residents = target.catalog().await.unwrap().agents;
+    assert_eq!(residents.len(), 1);
+    let resident = residents.pop().unwrap();
+    assert_eq!(resident.id, resident_copy.resident_id);
+    assert_ne!(resident.id, saved.id);
+    assert_eq!(resident.world_id, target_scope.world_id);
+    assert_eq!(resident.markdown, saved.markdown);
+    assert_eq!(resident.icon_data_url, saved.icon_data_url);
+
+    let world_zip = scratch.path().join("fixture.mederium-world-set.zip");
+    let native_source = WorldSetFiles::new(source_driver.clone());
+    let preview = native_source
+        .preview_export(scope, source_driver.operation_context())
+        .await
+        .unwrap();
+    assert!(native_source
+        .export(preview.id, select(&world_zip))
+        .await
+        .unwrap());
+    let native_target = WorldSetFiles::new(target_driver.clone());
+    let preview = native_target
+        .preview_import(
+            Some(target_scope),
+            target_driver.operation_context(),
+            select(&world_zip),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    let imported = native_target.accept(preview.id, false, None).await.unwrap();
+    let destination_scope = Scope {
+        world_id: imported.world_id,
+        world_revision: 1,
+        place_id: imported.place_id,
+        place_revision: 1,
+    };
+    target_driver
+        .select_observation_scope(
+            &destination(&destination_scope),
+            &target_driver.operation_context(),
+        )
+        .await
+        .unwrap();
+    let mut residents = target
+        .catalog()
+        .await
+        .unwrap()
+        .agents
+        .into_iter()
+        .filter(|agent| agent.world_id == destination_scope.world_id);
+    let resident = residents.next().unwrap();
+    assert!(residents.next().is_none());
+    assert_ne!(resident.id, saved.id);
+    assert_ne!(resident.id, resident_copy.resident_id);
+    assert_eq!(resident.name, saved.name);
+    assert_eq!(resident.markdown, saved.markdown);
+    assert_eq!(resident.icon_data_url, saved.icon_data_url);
+
+    let png = STANDARD
+        .decode(
+            resident
+                .icon_data_url
+                .unwrap()
+                .strip_prefix("data:image/png;base64,")
+                .unwrap(),
+        )
+        .unwrap();
+    let mut reader = png::Decoder::new(Cursor::new(png)).read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let frame = reader.next_frame(&mut pixels).unwrap();
+    assert_eq!((frame.width, frame.height), (128, 128));
+    assert_eq!(pixels, vec![23; 128 * 128 * 3]);
+}
+
 #[tokio::test]
 async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
     let source_root = tempfile::tempdir().unwrap();
