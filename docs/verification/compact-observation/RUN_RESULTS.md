@@ -1,6 +1,6 @@
 # コンパクト観察モードの検証
 
-2026-12-28。専用ブランチ `codex/issue-280-experience` の初回基準は `6b6c9452203c7f7c651f34415ed8c06ac0ff4d52`。追加検証は #281 統合後の `17a973b79df54dd77ee868cbf3732089ef881d47` が基準。新しい R・AC は合流時に割り当てる。既存回帰は R45／AC132〜136 と R46／AC137。[Issue #280](https://github.com/mikoto2000/Mederium/issues/280) · [IMP-033](../../product/IMPROVEMENT_BACKLOG.md#imp-033) · [既存受入条件](../../quality/ACCEPTANCE_CRITERIA.md#ac132-136)
+2026-12-28。専用ブランチ `codex/issue-280-experience` の初回基準は `6b6c9452203c7f7c651f34415ed8c06ac0ff4d52`。先行検証は #281 統合後の `17a973b79df54dd77ee868cbf3732089ef881d47`、再確認は #277 統合後の `8cc9c68eac21324f319065da9d546f01bd13280d` が基準。新しい R・AC は合流時に割り当てる。既存回帰は R45／AC132〜136 と R46／AC137。[Issue #280](https://github.com/mikoto2000/Mederium/issues/280) · [IMP-033](../../product/IMPROVEMENT_BACKLOG.md#imp-033) · [既存受入条件](../../quality/ACCEPTANCE_CRITERIA.md#ac132-136)
 
 ## Windows 通常版での使い方
 
@@ -45,6 +45,15 @@ Windows 合成窓試験の再現には名前が `mederium-imp033-<UUID>` の空�
 ```powershell
 cargo test --offline --locked -j 2 -p mederium-desktop --lib --features compact-window-proof,custom-protocol,tauri/test application::observation_window::windows_test::compact_owned_window_on_private_desktop -- --ignored --exact --nocapture --test-threads=2
 ```
+
+## #277 統合後の再確認
+
+- サンプル可用性の既存検査とコンパクト表示の IPC 検査を共通レジストリ試験に残した。UI 単体74件、通常版とメモリ検査版の UI ビルド、Prettier、Rust の整形、製品境界と文書検査が成功した。
+- 関連 Playwright 55件が成功。先行検証の52件に、初回準備でのサンプル追加、箱庭からのプレビュー・取消、サンプル住人の明示開始を加えた。独立ループバックポートは 60476、ヘッドレス Chrome のワーカーは1。
+- Windows 通常版の製品構成のチェックが成功。非入力デスクトップの合成窓試験は1件成功し、同じ HWND、420 × 340、通常表示の寸法・位置、小型のままのトレイ復帰、停止通知からの最大化復元を再確認した。試験ルートは削除した。
+- 実行スレッド2のヘッドレス Rust 回帰は46件成功、実 OS 通知のスモーク1件が既定の除外。IPC の公開境界、世界・場ごとの公開履歴、停止・再試行・トレイの状態投影、同梱サンプルの停止境界を含む。
+
+詳細ログは専用 worktree の `.workflow-state/issue-280/` に保存した。今後の #278 との結合、実 Explorer と OS 通知、混在 DPI、切替あり・なしのターンと精算の対照試験が残る。
 
 ## 残りの検証コマンド
 
