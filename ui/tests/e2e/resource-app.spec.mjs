@@ -1390,6 +1390,32 @@ test("new resident registration copies the app default and keeps explicit choice
   const dialog = page.getByRole("dialog", { name: "新しい住人を登録" });
   const model = dialog.getByLabel("会話に使うモデル");
   const openRegistration = () => navigate("新しい住人を登録");
+  const portrait = dialog.locator(".avatar-picker img");
+  const pastePortrait = async (color) => {
+    await dialog.locator(".avatar-paste").evaluate(async (target, color) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 4;
+      canvas.height = 2;
+      const drawing = canvas.getContext("2d");
+      drawing.fillStyle = color;
+      drawing.fillRect(0, 0, canvas.width, canvas.height);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve));
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(
+        new File([blob], "fixture.png", { type: "image/png" }),
+      );
+      target.dispatchEvent(
+        new ClipboardEvent("paste", {
+          clipboardData,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }, color);
+    await expect(portrait).toBeVisible();
+    await expect(portrait).toHaveJSProperty("naturalWidth", 128);
+    return portrait.getAttribute("src");
+  };
   const register = async (name) => {
     await dialog.getByLabel("住人の名前").fill(name);
     await dialog.getByRole("button", { name: "住人を登録確定" }).click();
@@ -1397,9 +1423,22 @@ test("new resident registration copies the app default and keeps explicit choice
   };
 
   await changeDefault(east);
-  for (const name of ["既定の住人 一", "既定の住人 二"]) {
+  await openRegistration();
+  await expect(model).toHaveValue(east);
+  const canceledPortrait = await pastePortrait("#bd312d");
+  await dialog.getByRole("button", { name: "閉じる" }).click();
+  await expect(dialog).toBeHidden();
+
+  let savedPortrait;
+  for (const [index, name] of ["既定の住人 一", "既定の住人 二"].entries()) {
     await openRegistration();
     await expect(model).toHaveValue(east);
+    await expect(portrait).toHaveCount(0);
+    if (index === 0) {
+      savedPortrait = await pastePortrait("#275991");
+      expect(savedPortrait).not.toBe(canceledPortrait);
+      await expect(model).toHaveValue(east);
+    }
     await expect(model.locator("option:checked")).toHaveText(
       "東 · selected-fixture-model（登録時の既定）",
     );
@@ -1469,5 +1508,10 @@ test("new resident registration copies the app default and keeps explicit choice
     [null, false, false],
     [east, false, false],
   ]);
+  expect(
+    changes
+      .filter(({ command }) => command === "register_resident")
+      .map(({ args }) => args.value.iconDataUrl),
+  ).toEqual([savedPortrait, null, null, null]);
   expect(externalRequests).toEqual([]);
 });
