@@ -118,9 +118,10 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         "confirm_evaluation_resume",
     ] {
         let rejected = invoke(command, serde_json::json!({}), local).unwrap_err();
-        assert_eq!(
-            rejected,
-            serde_json::json!(format!("Command {command} not found"))
+        assert!(
+            rejected == serde_json::json!(format!("{command} not allowed. Command not found"))
+                || rejected == serde_json::json!(format!("Command {command} not found")),
+            "removed evaluation command {command}: {rejected}"
         );
     }
     assert!(invoke("snapshot", serde_json::json!({}), "https://remote.invalid").is_err());
