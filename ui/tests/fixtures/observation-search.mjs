@@ -61,7 +61,14 @@ export function createObservationSearchFixture() {
     };
   }
 
-  async function verify({ button, check, wait, calls, changePlace }) {
+  async function verify({
+    button,
+    check,
+    wait,
+    calls,
+    changePlace,
+    switchWorld,
+  }) {
     const modal = () =>
       document.querySelector(".observation-history-search[open]");
     const results = () =>
@@ -201,6 +208,31 @@ export function createObservationSearchFixture() {
     button("最新に戻る").click();
 
     await open();
+    search("同じ鉢に水をやる", "4", "4");
+    await confirmResults((rows) => rows.length === 2);
+    check(
+      [...results()]
+        .map((row) => row.querySelector("p").textContent)
+        .join("|") ===
+        "観察時のユイ: 同じ鉢に水をやる|観察時のミナ: 同じ鉢に水をやる",
+      "activity search distinguishes the stored actors for the same action",
+    );
+    search("観察時のミナ", "4", "4");
+    await confirmResults(
+      (rows) =>
+        rows.length === 1 && rows[0].textContent.includes("観察時のミナ"),
+    );
+    button("元の記録を開く").click();
+    await wait(() => !modal());
+    check(
+      document.activeElement.textContent.includes(
+        "観察時のミナ: 同じ鉢に水をやる",
+      ) && log().textContent.includes("観察時のユイ: 同じ鉢に水をやる"),
+      "original activity history preserves the names of both actors",
+    );
+    button("最新に戻る").click();
+
+    await open();
     search("場は静か", "1991", "1991");
     await confirmResults((rows) => rows.length === 1);
     button("元の記録を開く").click();
@@ -231,6 +263,31 @@ export function createObservationSearchFixture() {
     check(
       results()[0].textContent.includes("記録 2 ·"),
       "an older response is discarded across A-B-A",
+    );
+    holdNext = true;
+    search("記録", "1", "1");
+    await wait(() => !!held);
+    const oldWorld = calls.at(-1).args.worldId;
+    switchWorld();
+    await wait(
+      () => !modal() && log().textContent.includes("別世界の公開記録"),
+    );
+    await open();
+    search("公開記録", "1", "1");
+    await confirmResults(
+      (rows) =>
+        rows.length === 1 && rows[0].textContent.includes("別世界の公開記録"),
+    );
+    check(
+      calls.at(-1).args.worldId !== oldWorld,
+      "search follows the newly selected world",
+    );
+    held();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    check(
+      results()?.length === 1 &&
+        results()[0].textContent.includes("別世界の公開記録"),
+      "the old world's delayed result cannot replace the new world's result",
     );
     check(
       calls.every(({ command }) => isRead(command)),

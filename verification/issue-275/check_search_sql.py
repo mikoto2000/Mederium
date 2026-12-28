@@ -97,6 +97,11 @@ def fixture(conn, count):
         (BASE + 20, "6", None, "Self", "SceneIntroduced", {"text": "窓辺の情景%_ 非公開"}),
         (BASE + 21, "6", None, "Management", "SceneIntroduced", {"text": "窓辺の情景%_ 管理"}),
         (BASE + 22, "6", None, "Place", "SceneIntroduced", {"text": {"private": "PRIVATE_CONTENT"}}),
+        (BASE + 23, "6", "resident", "Place", "ActivityChanged",
+         {"text": "採集時のミナ: 同じ鉢に水をやる", "currentActivity": "同じ鉢に水をやる",
+          "speaker": "PRIVATE_CONTENT", "reason": "PRIVATE_CONTENT"}),
+        (BASE + 24, "6", "moved", "Place", "ActivityChanged",
+         {"text": "採集時のユイ: 同じ鉢に水をやる", "currentActivity": "同じ鉢に水をやる"}),
     ]
     events += [
         (BASE + n * 4, str(n), "resident", "Place", "UtterancePublished",
@@ -174,6 +179,14 @@ def verify(conn, count):
     assert conn.execute(
         "SELECT text FROM selected_publication_pending WHERE kind='SceneIntroduced'"
     ).fetchone() == ("窓辺の情景%_ 公開待ち",)
+
+    mina = (BASE + 23, 6, "ActivityChanged", "採集時のミナ: 同じ鉢に水をやる", None, "resident")
+    yui = (BASE + 24, 6, "ActivityChanged", "採集時のユイ: 同じ鉢に水をやる", None, "moved")
+    assert conn.execute(SEARCH, values("採集時のミナ")).fetchall() == [mina]
+    assert conn.execute(SEARCH, values("同じ鉢に水をやる")).fetchall() == [yui, mina]
+    assert conn.execute(SEARCH, values("同じ鉢に水をやる", agent="resident")).fetchall() == [mina]
+    assert conn.execute(FOLLOWING, (*SCOPE, mina[0], 26)).fetchmany(2) == [mina, yui]
+    assert conn.execute(FOLLOWING, (*SCOPE, BASE + 1, 26)).fetchone()[3] == "お茶%_を用意"
 
     first = conn.execute(SEARCH, values("定期記録")).fetchall()
     second = conn.execute(SEARCH, values("定期記録", before=first[49][0])).fetchall()

@@ -466,6 +466,36 @@ async fn normal_turn_commits_actions_kinds_experiences_and_exclusive_recovery_on
             .await
             .unwrap();
     assert_eq!(kinds, vec!["REST", "MAINTENANCE"]);
+    let activity = product
+        .search_observation_history(
+            WORLD,
+            PLACE,
+            Some(ObservationSearchCriteria {
+                keyword: Some("resident-0".into()),
+                agent_id: Some(AGENTS[0].into()),
+                first_turn: None,
+                last_turn: None,
+            }),
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(activity.events.len(), 1);
+    let activity = &activity.events[0];
+    assert_eq!(activity.kind, "ActivityChanged");
+    assert_eq!(activity.text, "resident-0: new-0");
+    let context = product
+        .observation_context(ObservationHistoryDestination {
+            world_id: WORLD.into(),
+            place_id: PLACE.into(),
+            sequence_key: activity.sequence_key.clone(),
+        })
+        .await
+        .unwrap();
+    assert!(context
+        .events
+        .iter()
+        .any(|event| event.sequence_key == activity.sequence_key && event.text == activity.text));
     assert_eq!(
         product
             .commit_turn_checked(&mut turn, || false)

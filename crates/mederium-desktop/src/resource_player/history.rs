@@ -7,12 +7,18 @@ use sqlx::{sqlite::SqliteRow, Row, Sqlite, Transaction};
 const CONTEXT_SIDE: i64 = 25;
 const MAX_KEYWORD_LENGTH: usize = 256;
 
-// Both entry points use the same projection as the companion, whose view checks
-// turn origin, place position, visibility, terminal outcome and public JSON fields.
+// The companion view supplies the public event boundary. Use the published
+// activity sentence here so the actor's name at the time stays in the history.
 macro_rules! public_rows {
     () => {
         "
-    SELECT v.sequence,v.position,v.kind,v.text,
+    SELECT v.sequence,v.position,v.kind,
+           CASE
+             WHEN v.kind='ActivityChanged'
+              AND json_type(CASE WHEN json_valid(e.payload) THEN e.payload END,'$.text')='text'
+             THEN e.payload->>'text'
+             ELSE v.text
+           END AS text,
            CASE WHEN typeof(v.speaker)='text' THEN v.speaker END AS speaker,
            CASE WHEN v.kind NOT IN ('SilenceRecorded','SceneIntroduced')
                 THEN e.subject_agent_id END AS subject
@@ -23,16 +29,16 @@ macro_rules! public_rows {
 }
 
 const SEARCH_PAGE: &str = concat!(
+    "WITH public_rows AS (",
     public_rows!(),
-    "
-      AND (?3 IS NULL OR v.sequence<?3)
-      AND (?4 IS NULL OR instr(v.text,?4)>0
-           OR (typeof(v.speaker)='text' AND instr(v.speaker,?4)>0))
-      AND (?5 IS NULL OR (v.kind NOT IN ('SilenceRecorded','SceneIntroduced')
-                           AND e.subject_agent_id=?5))
-      AND (?6 IS NULL OR v.position>=?6)
-      AND (?7 IS NULL OR v.position<=?7)
-    ORDER BY v.sequence DESC LIMIT ?8"
+    ")
+    SELECT sequence,position,kind,text,speaker,subject FROM public_rows
+    WHERE (?3 IS NULL OR sequence<?3)
+      AND (?4 IS NULL OR instr(text,?4)>0 OR instr(speaker,?4)>0)
+      AND (?5 IS NULL OR subject=?5)
+      AND (?6 IS NULL OR position>=?6)
+      AND (?7 IS NULL OR position<=?7)
+    ORDER BY sequence DESC LIMIT ?8"
 );
 
 const CURSOR_EXISTS: &str = concat!("SELECT EXISTS(", public_rows!(), " AND v.sequence=?3)");
