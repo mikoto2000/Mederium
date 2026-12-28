@@ -180,6 +180,34 @@ def verify_isolation(native, fixture, root):
     assert disabled["error"] == "OfflineFixtureDisallowsNativeConfiguration", disabled
 
 
+def verify_single_publication(binary, workspace, finished):
+    directory = Path(finished["progress"]["directory"])
+    identifier = finished["runId"]
+    report, code = read_selected_result(directory)
+    assert code == 0 and report["formatVersion"] == 4
+    assert report["result"]["completion"]["normal"] == 2
+    assert report["result"]["usage"]["settled"] is True
+
+    result_path = directory / "selected-result.json"
+    saved = result_path.with_name("fixture-preserved.json")
+    original = result_path.read_bytes()
+    result_path.rename(saved)
+    preview, = invoke(binary, workspace, "resume-preview", "single", identifier)
+    assert preview["decision"]["kind"] == "publish", preview
+    preview_id = preview["decision"]["confirmationId"]
+    published = invoke(binary, workspace, "publish", "single", identifier,
+                       "--confirm", preview_id)[-1]
+    assert published["runId"] == identifier and published["state"] == "completed", published
+    assert published["generation"] != finished["generation"], published
+    recovered, code = read_selected_result(directory)
+    assert code == 0 and recovered["formatVersion"] == 4
+    assert recovered["result"]["turns"] == report["result"]["turns"]
+    assert recovered["result"]["usage"] == report["result"]["usage"]
+    assert saved.read_bytes() == original
+    history, = invoke(binary, workspace, "history")
+    assert any(entry["id"] == identifier for entry in history["entries"]), history
+
+
 def verify(binary, root):
     synthetic(binary, root / "fixed")
     workspace = root / "fresh"
@@ -191,10 +219,7 @@ def verify(binary, root):
     preview, = invoke(binary, workspace, "preview", "--plan", single)
     single_final = invoke(binary, workspace, "start", "--plan", single,
                           "--confirm", preview["confirmation"], "--confirm-unmetered")[-1]
-    report, code = read_selected_result(single_final["progress"]["directory"])
-    assert code == 0 and report["formatVersion"] == 4
-    assert report["result"]["completion"]["normal"] == 2
-    assert report["result"]["usage"]["settled"] is True
+    verify_single_publication(binary, workspace, single_final)
 
     plan = input_plan(root, model, "comparison")
     large = write(root / "reference-shape.json",
@@ -267,6 +292,7 @@ def verify(binary, root):
         "formatVersion": 4,
         "normalTurns": len(turn_ids),
         "databaseReleased": True,
+        "singlePublicationRecovered": True,
     }
 
 
