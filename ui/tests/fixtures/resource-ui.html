@@ -850,10 +850,14 @@
       const sampleReceipts = new Map();
       const sampleWorlds = new Map();
       let selectedSample = null;
-      const samplePreparation =
+      const sampleWithDefault =
         scene === "world-sets" &&
-        new URLSearchParams(location.search).has("samplePreparation")
-          ? createSamplePreparation(snapshot, tokens)
+        new URLSearchParams(location.search).has("sampleDefault");
+      const samplePreparation =
+        sampleWithDefault ||
+        (scene === "world-sets" &&
+          new URLSearchParams(location.search).has("samplePreparation"))
+          ? createSamplePreparation(snapshot, tokens, sampleWithDefault)
           : null;
       const worldSetPlaces = [
         {
@@ -910,6 +914,9 @@
           snapshot.observationWorlds = [];
         }
         window.worldSetCalls = calls;
+        if (sampleWithDefault) {
+          window.readSampleDefaultSnapshot = () => structuredClone(snapshot);
+        }
       }
 
       let residentCopies = 0;
@@ -1791,6 +1798,7 @@
                       id: picked.id + "-resident-" + placeIndex + "-" + index,
                       worldId: picked.id,
                       name,
+                      modelProfileId: null,
                     }),
                   )
                 : picked.id.startsWith("new-world-")

@@ -156,7 +156,10 @@ test("an imported resident completes setup and starts only after explicit confir
   const residentSettings = modal("スズの設定");
   const assignment = residentSettings.getByLabel("会話に使うモデル");
   await expect(assignment).toHaveValue("");
-  await assignment.selectOption({ label: "サンプル試験モデル" });
+  await expect(
+    assignment.locator('option[value="sample-test-profile"]'),
+  ).toHaveText("サンプル試験接続 · サンプル試験モデル");
+  await assignment.selectOption("sample-test-profile");
   expect(await commands()).toEqual(added);
   await button(residentSettings, "住人の設定を保存").click();
   await expect(guide).toBeVisible();
@@ -233,5 +236,119 @@ test("an imported resident completes setup and starts only after explicit confir
     placeId,
     agentIds: [agentId],
   });
+  expect(external).toEqual([]);
+});
+
+test("a resident model default applies to manual registration after sample import", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const external = [];
+  await context.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === baseURL) return route.continue();
+    external.push(url.origin);
+    return route.abort();
+  });
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=world-sets&sampleDefault",
+  );
+  const button = (area, name) =>
+    area.getByRole("button", { name, exact: true });
+  const modal = (name) => page.getByRole("dialog", { name, exact: true });
+  const snapshot = () =>
+    page.evaluate(() => window.readSampleDefaultSnapshot());
+  const defaultProfile = "sample-test-profile";
+  const individualProfile = "sample-override-profile";
+  const world = page.getByRole("combobox", { name: "世界を選択" });
+
+  await button(page, "箱庭").click();
+  const before = await snapshot();
+  expect(before.settings.defaultResidentModelProfileId).toBe(defaultProfile);
+  expect(before.catalog.agents[0].modelProfileId).toBe(individualProfile);
+  await button(page, title).click();
+  await sample(modal(title), "雨窓の休憩室").click();
+  await button(modal(title), "新しい世界として追加する").click();
+  const open = button(page, "「雨窓の休憩室」を開く");
+  await expect(open).toBeVisible();
+  await expect(world).toHaveValue(before.catalog.world.id);
+  const added = await snapshot();
+  expect(added.catalog).toEqual(before.catalog);
+  expect(added.settings).toEqual(before.settings);
+  expect(added.accountingExecutions).toEqual(before.accountingExecutions);
+  expect(added.lifecycle).toBe("Stopped");
+  expect(added.runIntent).toBe(false);
+
+  await open.click();
+  await expect(world).toHaveValue("new-world-1");
+  const imported = await snapshot();
+  expect(
+    imported.catalog.agents.map(({ modelProfileId }) => modelProfileId),
+  ).toEqual([null, null]);
+  expect(imported.catalog.profiles).toEqual(before.catalog.profiles);
+  expect(imported.settings.defaultResidentModelProfileId).toBe(defaultProfile);
+  expect(imported.settings.worldTokens).toBeNull();
+  expect(imported.lifecycle).toBe("Stopped");
+  expect(imported.runIntent).toBe(false);
+  await button(page, "住人").click();
+  const suzu = page.locator("article").filter({
+    has: page.getByRole("heading", { name: "スズ", exact: true }),
+  });
+  await button(suzu, "設定を見る").click();
+  const importedSettings = modal("スズの設定");
+  await expect(importedSettings.getByLabel("会話に使うモデル")).toHaveValue("");
+  await importedSettings.getByRole("button", { name: "閉じる" }).click();
+
+  const registration = modal("新しい住人を登録");
+  for (const [name, profile] of [
+    ["既定の手動登録", defaultProfile],
+    ["個別の手動登録", individualProfile],
+  ]) {
+    await button(page, "新しい住人を登録").click();
+    const model = registration.getByLabel("会話に使うモデル");
+    await expect(model).toHaveValue(defaultProfile);
+    for (const evaluation of [/持続力/, /記憶特性/]) {
+      await expect(
+        registration.getByRole("checkbox", { name: evaluation }),
+      ).not.toBeChecked();
+    }
+    if (profile !== defaultProfile) await model.selectOption(profile);
+    await registration.getByLabel("住人の名前").fill(name);
+    await button(registration, "住人を登録確定").click();
+    await expect(registration).toBeHidden();
+  }
+  const saved = await snapshot();
+  expect(
+    saved.catalog.agents.map(({ modelProfileId }) => modelProfileId),
+  ).toEqual([null, null, defaultProfile, individualProfile]);
+  expect(saved.accountingExecutions).toEqual(before.accountingExecutions);
+  expect(saved.settings.worldTokens).toBeNull();
+  expect(saved.lifecycle).toBe("Stopped");
+  expect(saved.runIntent).toBe(false);
+
+  const calls = (await called(page)).filter(
+    ({ command }) => command !== "cancel_world_set_preview",
+  );
+  expect(calls.map(({ command }) => command)).toEqual([
+    "preview_world_set_import",
+    "accept_world_set",
+    "select_observation_scope",
+    "register_resident",
+    "register_resident",
+  ]);
+  expect(
+    calls
+      .slice(-2)
+      .map(({ args }) => [
+        args.value.worldId,
+        args.value.modelProfileId,
+        args.assessWhenReady,
+        args.assessMemoryTraits,
+      ]),
+  ).toEqual([
+    ["new-world-1", defaultProfile, false, false],
+    ["new-world-1", individualProfile, false, false],
+  ]);
   expect(external).toEqual([]);
 });

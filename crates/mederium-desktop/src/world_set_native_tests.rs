@@ -1231,6 +1231,11 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
         137
     );
 
+    let profile_id = store.catalog().await.unwrap().profiles[0].id.clone();
+    source_driver
+        .save_default_resident_model(Some(&profile_id), 0, &source_driver.operation_context())
+        .await
+        .unwrap();
     let local_facts = || {
         sqlx::query_scalar::<_, String>(
             "SELECT json_object(
@@ -1242,7 +1247,9 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
                         FROM (SELECT execution_id,status,total,evidence
                               FROM resource_usage_facts ORDER BY execution_id)),
                'profiles',(SELECT json_group_array(data)
-                           FROM (SELECT data FROM model_profiles ORDER BY id)))",
+                           FROM (SELECT data FROM model_profiles ORDER BY id)),
+               'executions',(SELECT count(*) FROM resource_executions),
+               'default',(SELECT json_array(profile_id,revision) FROM default_resident_model WHERE singleton=1))",
         )
         .fetch_one(&store.resources().pool)
     };
