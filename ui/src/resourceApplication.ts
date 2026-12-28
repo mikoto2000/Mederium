@@ -155,10 +155,10 @@ export type ResourceChange =
   | { kind: "Theme"; value: { text: string } }
   | { kind: "Scene"; value: SceneDescription };
 type SceneDescription = { worldId: string; placeId: string; text: string };
-export type SceneSubmission = SceneDescription & {
-  commandId: string;
+export type SceneDraft = SceneDescription & {
   operationContext: Snapshot["operationContext"];
 };
+export type SceneSubmission = SceneDraft & { commandId: string };
 export type TargetVersion = {
   target: string;
   acceptedRevision: number;

@@ -192,16 +192,19 @@ test("the envelope scopes scene submission and shows its text only after publica
   await send.click();
   await expect(dialog.getByRole("alert")).toBeVisible();
   await expect(page.locator(".timeline")).not.toContainText(description);
+  await dialog.getByRole("button", { name: "閉じる" }).click();
+  await tab(page, "住人").click();
+  await expect(log(page)).toHaveCount(0);
+  await tab(page, "観察").click();
+  await envelope.press("Enter");
+  await page.getByLabel("届けるもの").selectOption("Scene");
+  await text.fill(description);
   await send.click();
   await expect(dialog).toBeHidden();
   await expect(page.locator("main > .notice")).toHaveText(
     "情景を預かりました。",
   );
   await expect(log(page)).not.toContainText(description);
-  const writes = await page.evaluate(() => window.observationFixture.writes());
-  expect(writes).toHaveLength(2);
-  expect(writes[1]).toEqual(writes[0]);
-  expect(writes[0].args.value.value.placeId).toBe("replacement-place");
   await page.evaluate(() => {
     window.observationFixture.publishScenes();
     window.observationFixture.refresh();
@@ -211,6 +214,75 @@ test("the envelope scopes scene submission and shows its text only after publica
     .filter({ hasText: description });
   await expect(published).toHaveCount(1);
   await expect(published).toContainText("· 情景");
+  const writes = await page.evaluate(() => window.observationFixture.writes());
+  expect(writes).toHaveLength(2);
+  expect(writes[1]).toEqual(writes[0]);
+  expect(writes[0].args.value.value.placeId).toBe("replacement-place");
+
+  await envelope.press("Enter");
+  await page.getByLabel("届けるもの").selectOption("Scene");
+  await text.fill(description);
+  await send.click();
+  await expect(dialog).toBeHidden();
+  const repeated = await page.evaluate(() =>
+    window.observationFixture.writes(),
+  );
+  expect(repeated).toHaveLength(3);
+  expect(repeated[2].args.commandId).not.toBe(writes[0].args.commandId);
+  await page.evaluate(() => {
+    window.observationFixture.publishScenes();
+    window.observationFixture.refresh();
+  });
+  await expect(published).toHaveCount(2);
+});
+
+test("unconfirmed scenes keep distinct identities for each place and text", async ({
+  page,
+}) => {
+  await open(page, "&history=3");
+  const envelope = page.getByRole("button", { name: "話題の種や情景を届ける" });
+  const dialog = page.getByRole("dialog", { name: "情景を届ける" });
+  async function loseReceipt(text) {
+    await envelope.press("Enter");
+    await page.getByLabel("届けるもの").selectOption("Scene");
+    await dialog.getByRole("textbox", { name: "情景", exact: true }).fill(text);
+    await page.evaluate(() => window.observationFixture.loseSceneReceipt());
+    await dialog.getByRole("button", { name: "届ける", exact: true }).click();
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    await dialog.getByRole("button", { name: "閉じる" }).click();
+  }
+
+  await loseReceipt("霧が流れこんだ。");
+  await loseReceipt("遠くで鐘が鳴った。");
+  await loseReceipt("霧が流れこんだ。");
+  await envelope.press("Enter");
+  await expect(dialog).toBeVisible();
+  await page.evaluate(() => {
+    window.observationFixture.replacePlace();
+    window.observationFixture.refresh();
+  });
+  await expect(dialog).toBeHidden();
+  await loseReceipt("霧が流れこんだ。");
+
+  const writes = await page.evaluate(() => window.observationFixture.writes());
+  expect(writes).toHaveLength(4);
+  const [original, differentText, retry, differentPlace] = writes.map(
+    ({ args }) => args,
+  );
+  expect(retry).toEqual(original);
+  expect(differentText.value.value.placeId).toBe(original.value.value.placeId);
+  expect(differentText.value.value.text).not.toBe(original.value.value.text);
+  expect(differentPlace.value.value.text).toBe(original.value.value.text);
+  expect(differentPlace.value.value.placeId).not.toBe(
+    original.value.value.placeId,
+  );
+  expect(
+    new Set([
+      original.commandId,
+      differentText.commandId,
+      differentPlace.commandId,
+    ]).size,
+  ).toBe(3);
 });
 
 test("a late history page cannot overwrite latest or a replacement world", async ({

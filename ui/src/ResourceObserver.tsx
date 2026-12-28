@@ -4,7 +4,7 @@ import type {
   Gauge,
   Profile,
   ResourceApplicationService,
-  SceneSubmission,
+  SceneDraft,
   Snapshot,
 } from "./resourceApplication.js";
 import { useObservationReading } from "./useObservationReading.js";
@@ -164,7 +164,7 @@ export function ResourceObserver({
   stopping: boolean;
   onStop: () => Promise<boolean>;
   onTheme: (text: string) => Promise<boolean>;
-  onScene: (scene: SceneSubmission) => Promise<boolean>;
+  onScene: (scene: SceneDraft) => Promise<boolean>;
   onCare: () => Promise<unknown>;
   onManage: () => void;
   onPreparation?: () => void;
@@ -183,13 +183,12 @@ export function ResourceObserver({
   const [mailKind, setMailKind] = useState<"Theme" | "Scene">("Theme");
   const [mailText, setMailText] = useState("");
   const [sceneTarget, setSceneTarget] = useState<
-    | (Omit<SceneSubmission, "text" | "commandId"> & {
+    | (Omit<SceneDraft, "text"> & {
         worldName: string;
         placeName: string;
       })
     | null
   >(null);
-  const sceneAttempt = useRef<SceneSubmission | null>(null);
   const [sending, setSending] = useState(false);
   const submission = useRef(false);
   const { world, place } = snapshot.catalog;
@@ -709,27 +708,18 @@ export function ResourceObserver({
             let work: Promise<boolean>;
             if (sceneSelected && sceneTarget) {
               const { worldId, placeId, operationContext } = sceneTarget;
-              const previous = sceneAttempt.current;
-              const sameDraft =
-                previous?.text === text.trim() &&
-                previous.worldId === worldId &&
-                previous.placeId === placeId;
-              const scene = {
+              work = onScene({
                 worldId,
                 placeId,
                 operationContext,
                 text: text.trim(),
-                commandId: sameDraft ? previous.commandId : crypto.randomUUID(),
-              };
-              sceneAttempt.current = scene;
-              work = onScene(scene);
+              });
             } else {
               work = onTheme(text);
             }
             void work
               .then((ok) => {
                 if (ok) {
-                  if (sceneSelected) sceneAttempt.current = null;
                   setMailText("");
                   dialog.current?.close();
                 }
