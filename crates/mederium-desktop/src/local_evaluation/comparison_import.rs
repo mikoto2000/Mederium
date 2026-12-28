@@ -1,7 +1,7 @@
 //! Read-only input for a normal two-condition Fresh comparison.
 use super::{
     ChangedDefinition, ComparisonSelection, Condition, Generation2Store, Preview, Resident,
-    SelectedEvaluation, TextDefinition, Uuid,
+    SelectedEvaluation, TextDefinition,
 };
 use crate::local_evaluation::{
     definition_limits::DEFINITION_LIMIT,
@@ -16,7 +16,6 @@ use std::{
     fs::File,
     io::{self, Read},
     path::Path,
-    sync::Mutex,
 };
 
 const PLAN_FILE_LIMIT: usize = 64 * 1024;
@@ -103,23 +102,9 @@ pub(in crate::local_evaluation) struct Loaded {
     expected: Expectations,
 }
 
-#[derive(Default)]
-pub(in crate::local_evaluation) struct Session {
-    current: Mutex<Option<Review>>,
-}
-
-#[derive(Clone)]
-struct Review {
-    id: Uuid,
-    #[cfg(test)]
-    definition_id: Value,
-    expected: Expectations,
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ImportedPreview {
-    import_id: Uuid,
     planned_end_at: String,
     planned_end_utc_ms: i64,
     mismatches: Vec<Mismatch>,
@@ -133,49 +118,14 @@ struct Mismatch {
     actual: Option<String>,
 }
 
-impl Session {
-    pub(in crate::local_evaluation) async fn import(
-        &self,
-        evaluation: &SelectedEvaluation,
-        store: &Generation2Store,
-        root: &Path,
-        loaded: Loaded,
-    ) -> Result<ImportedPreview, String> {
-        let preview = preview(evaluation, store, root, loaded.selection).await?;
-        let review = Review {
-            id: Uuid::new_v4(),
-            #[cfg(test)]
-            definition_id: preview.plan["definitionId"].clone(),
-            expected: loaded.expected,
-        };
-        let response = review.response(preview);
-        *self.current.lock().unwrap() = Some(review);
-        Ok(response)
-    }
-
-    #[cfg(test)]
-    pub(in crate::local_evaluation) async fn recheck(
-        &self,
-        evaluation: &SelectedEvaluation,
-        store: &Generation2Store,
-        root: &Path,
-        id: Uuid,
-        selection: ComparisonSelection,
-    ) -> Result<ImportedPreview, String> {
-        let review = self
-            .current
-            .lock()
-            .unwrap()
-            .as_ref()
-            .filter(|review| review.id == id)
-            .cloned()
-            .ok_or_else(|| problem("plan", "Expired"))?;
-        let preview = preview(evaluation, store, root, selection).await?;
-        if preview.plan["definitionId"] != review.definition_id {
-            return Err(problem("plan", "DraftChanged"));
-        }
-        Ok(review.response(preview))
-    }
+pub(in crate::local_evaluation) async fn review(
+    evaluation: &SelectedEvaluation,
+    store: &Generation2Store,
+    root: &Path,
+    loaded: Loaded,
+) -> Result<ImportedPreview, String> {
+    let preview = preview(evaluation, store, root, loaded.selection).await?;
+    Ok(loaded.expected.response(preview))
 }
 
 async fn preview(
@@ -196,10 +146,10 @@ async fn preview(
         })
 }
 
-impl Review {
+impl Expectations {
     fn response(&self, mut preview: Preview) -> ImportedPreview {
-        let model = &self.expected.model;
-        let limits = &self.expected.limits;
+        let model = &self.model;
+        let limits = &self.limits;
         let actual = &preview.plan["model"];
         let total = &preview.plan["total"];
         let mismatches: Vec<_> = [
@@ -263,9 +213,8 @@ impl Review {
             preview.confirmation.clear();
         }
         ImportedPreview {
-            import_id: self.id,
-            planned_end_at: self.expected.planned_end_at.clone(),
-            planned_end_utc_ms: self.expected.planned_end_utc_ms,
+            planned_end_at: self.planned_end_at.clone(),
+            planned_end_utc_ms: self.planned_end_utc_ms,
             mismatches,
             preview,
         }

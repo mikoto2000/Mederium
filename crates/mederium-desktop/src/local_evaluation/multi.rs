@@ -11,6 +11,7 @@ use std::{
     time::Instant,
 };
 
+#[cfg(feature = "local-evaluation-cli")]
 #[path = "comparison_import.rs"]
 pub(crate) mod import;
 

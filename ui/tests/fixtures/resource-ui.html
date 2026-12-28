@@ -56,6 +56,12 @@
           : [],
         profiles: [],
       };
+      const selectedProfile = {
+        id: "66666666-6666-4666-8666-666666666666",
+        connectionId: "55555555-5555-4555-8555-555555555555",
+        modelId: "selected-fixture-model",
+        revision: 1,
+      };
       if (scene === "models" && matchMedia("(min-width: 900px)").matches) {
         catalog.connections.push({
           ...catalog.connections[0],

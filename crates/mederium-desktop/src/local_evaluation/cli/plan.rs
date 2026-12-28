@@ -3,8 +3,8 @@ use super::super::{
     selected::{
         multi::{
             import::{
-                decode_comparison, planned_end, read_definition, with_plan_text,
-                DefinitionReference, ExpectedLimits, ExpectedModel, Header, Loaded, Session,
+                decode_comparison, planned_end, read_definition, review as review_comparison,
+                with_plan_text, DefinitionReference, ExpectedLimits, ExpectedModel, Header, Loaded,
             },
             ComparisonSelection, TextDefinition,
         },
@@ -289,9 +289,8 @@ pub(super) async fn review(
         }
         Input::Comparison(loaded) => {
             let selection = loaded.selection.clone();
-            let imported = Session::default()
-                .import(&evaluation.selected, store, &evaluation.root, loaded)
-                .await?;
+            let imported =
+                review_comparison(&evaluation.selected, store, &evaluation.root, loaded).await?;
             let imported =
                 serde_json::to_value(imported).map_err(|_| "EvaluationPreviewUnavailable")?;
             let end_ms = imported["plannedEndUtcMs"]

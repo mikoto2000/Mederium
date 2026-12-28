@@ -154,6 +154,32 @@ def synthetic(binary, workspace):
     assert result["cost"] == 0 and result["destination"] is None
 
 
+def verify_isolation(native, fixture, root):
+    native_workspace = root / "native"
+    fixture_workspace = root / "fixed"
+    for binary, foreign in ((native, fixture_workspace), (fixture, native_workspace)):
+        error, = invoke(binary, foreign, "history", code=1)
+        assert error["error"] == "EvaluationWorkspaceUnavailable", error
+
+    product = root / "dev.mederium.desktop"
+    product.mkdir()
+    original = b"synthetic observation sentinel"
+    (product / "mederium.db").write_bytes(original)
+    managed = root / "managed"
+    managed.mkdir()
+    marker = write(managed / ".mederium-evaluation-root.json", {"synthetic": True})
+    before = marker.read_bytes()
+    for parent in (product, managed):
+        denied, = invoke(native, parent / "attempt", "init", code=1)
+        assert denied["error"] == "EvaluationWorkspaceInitFailed", denied
+        assert not (parent / "attempt").exists()
+    assert (product / "mederium.db").read_bytes() == original
+    assert marker.read_bytes() == before
+
+    disabled, = invoke(fixture, fixture_workspace, "config", "apply", "--file", "unused.json", code=1)
+    assert disabled["error"] == "OfflineFixtureDisallowsNativeConfiguration", disabled
+
+
 def verify(binary, root):
     synthetic(binary, root / "fixed")
     workspace = root / "fresh"
@@ -289,6 +315,8 @@ def main():
         root = Path(tmp)
         synthetic(native, root / "native")
         evidence = verify(fixture, root)
+        verify_isolation(native, fixture, root)
+        evidence["isolatedWorkspaces"] = True
     print(json.dumps(evidence, ensure_ascii=False))
     print("Standalone CLI synthetic and Fresh comparison checks passed.")
 

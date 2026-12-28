@@ -20,8 +20,8 @@ use windows_sys::Win32::{
         FileDispositionInfo, FileRenameInfo, GetDriveTypeW, GetFileInformationByHandle,
         SetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, DELETE,
         FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS,
-        FILE_FLAG_DELETE_ON_CLOSE, FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY,
-        FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        FILE_FLAG_DELETE_ON_CLOSE, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ, FILE_SHARE_WRITE,
     },
 };
 
@@ -72,14 +72,16 @@ fn open_directory(path: &Path, share: u32) -> io::Result<File> {
     open_directory_with_access(path, FILE_READ_ATTRIBUTES, share)
 }
 
+#[cfg(feature = "local-evaluation-cli")]
 pub(super) fn pin_input_directory(path: &Path) -> io::Result<File> {
     open_directory_with_access(
         path,
-        FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY,
+        FILE_READ_ATTRIBUTES | windows_sys::Win32::Storage::FileSystem::FILE_LIST_DIRECTORY,
         FILE_SHARE_READ,
     )
 }
 
+#[cfg(feature = "local-evaluation-cli")]
 pub(super) fn pin_input_root(path: &Path) -> io::Result<Vec<File>> {
     pin_path_with(path, pin_input_directory)
 }
