@@ -8,6 +8,8 @@ use crate::{
 };
 use mederium_domain::Error;
 use std::path::Path;
+#[cfg(all(windows, feature = "local-evaluation-cli"))]
+pub(crate) mod evaluation_settings;
 mod local_resident_transfer;
 mod management;
 #[cfg(test)]

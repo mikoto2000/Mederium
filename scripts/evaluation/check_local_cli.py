@@ -2,25 +2,28 @@
 """Verify the actual Windows CLI with newly allocated offline synthetic data."""
 
 import argparse
-from datetime import datetime, timedelta, timezone
-import hashlib
+from contextlib import closing
+from copy import deepcopy
+from datetime import datetime
 import json
 import os
 from pathlib import Path
 from queue import Queue
+import sqlite3
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 from time import monotonic, sleep
+from uuid import uuid4
 
 from .comparison_result import read_comparison_result
+from .local_cli_examples import input_plan, write
 from .local_result import read_local_result
 from .selected_result import read_selected_result
 
 
 ROOT = Path(__file__).resolve().parents[2]
-INTERVAL = 4
 
 
 def command(binary, workspace, *parts):
@@ -39,54 +42,6 @@ def invoke(binary, workspace, *parts, code=0):
 
 def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
-
-
-def write(path, value):
-    path.write_text(json.dumps(value, ensure_ascii=False) + "\n", encoding="utf-8")
-    return path
-
-
-def input_plan(directory, model, kind, turns=2, repetitions=2, interval=INTERVAL):
-    def ref(name, body):
-        path = directory / (name + ".txt")
-        raw = body.encode("utf-8")
-        path.write_bytes(raw)
-        return {"name": name, "path": path.name, "formatVersion": 1,
-                "sha256": hashlib.sha256(raw).hexdigest()}
-
-    world = ref("world", "静かな庭。")
-    place = ref("place-a", "石のベンチ。")
-    soul = ref("resident-a", "ミナは花を観察する。")
-    if kind == "single":
-        definitions = {"world": world, "place": place, "soul": soul}
-        primary = 4 * turns + 8
-        trials = 1
-    else:
-        definitions = {
-            "conditions": [{"world": world, "place": place},
-                           {"world": world, "place": ref("place-b", "木の机。")}],
-            "differences": ["place"],
-            "residents": [
-                {"residentKey": "a", "soul": soul},
-                {"residentKey": "b", "soul": ref("resident-b", "リナは石を見つける。")},
-                {"residentKey": "c", "soul": ref("resident-c", "サナは庭を歩く。")},
-            ],
-            "repetitions": repetitions,
-        }
-        primary = 6 + 4 * turns + 128
-        trials = 2 * repetitions
-    requests = 4 * primary
-    seconds = turns * interval + requests * model["generationTimeoutSeconds"] + 100 * primary + 120
-    return {
-        "kind": ("selectedFreshSingleImport" if kind == "single"
-                 else "selectedFreshComparisonImport"),
-        "formatVersion": 1, "model": model, **definitions,
-        "maxTurns": turns, "turnIntervalSeconds": interval,
-        "expectedLimits": {"totalRequests": trials * requests,
-                           "totalTokens": trials * requests * model["contextLimit"],
-                           "deadlineSeconds": trials * seconds, "costCeiling": 0},
-        "plannedEndAt": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(),
-    }
 
 
 def wait_then_stop(binary, workspace, args, index, previous_generation=None):
@@ -176,8 +131,94 @@ def verify_isolation(native, fixture, root):
     assert (product / "mederium.db").read_bytes() == original
     assert marker.read_bytes() == before
 
+    legacy = root / "dev.mederium.experiment"
+    for namespace in ("experiments", "research-experiments"):
+        parent = legacy / namespace
+        parent.mkdir(parents=True)
+        sentinel = parent / "fixture.txt"
+        sentinel.write_bytes(original)
+        for binary in (native, fixture):
+            denied, = invoke(binary, parent / "attempt", "init", code=1)
+            assert denied["error"] == "EvaluationWorkspaceInitFailed", denied
+        assert list(parent.iterdir()) == [sentinel]
+        assert sentinel.read_bytes() == original
+
     disabled, = invoke(fixture, fixture_workspace, "config", "apply", "--file", "unused.json", code=1)
     assert disabled["error"] == "OfflineFixtureDisallowsNativeConfiguration", disabled
+
+
+def verify_settings(binary, root):
+    workspace = root / "settings"
+    invoke(binary, workspace, "init")
+    database = workspace / "catalog" / "generation-2" / "mederium.db"
+
+    def snapshot():
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+            return {table: db.execute(f"SELECT * FROM {table} ORDER BY 1, 2").fetchall()
+                    for table in ("connections", "model_profiles", "resource_token_model_versions",
+                                  "resource_generation_timeouts", "inference_mode",
+                                  "inference_mode_commands", "resource_commands")}
+
+    def apply(value, code=0):
+        file = write(root / "config.json", value)
+        result, = invoke(binary, workspace, "config", "apply", "--file", file, code=code)
+        return result
+
+    command_id, connection_id, profile_id = (str(uuid4()) for _ in range(3))
+    original = {
+        "kind": "localEvaluationSettings", "formatVersion": 1, "commandId": command_id,
+        "connection": {"id": connection_id, "name": "Fixture", "authMode": "none",
+                       "url": "http://127.0.0.1:18743/v1", "revision": 0},
+        "profile": {"id": profile_id, "connectionId": connection_id, "modelId": "fixture",
+                    "contextLimit": 4096, "maxOutput": 512, "verification": "Manual",
+                    "source": "Synthetic", "confirmedAt": "", "revision": 0},
+        "tokenModel": {"profileId": profile_id, "profileRevision": 0, "connectionRevision": 0,
+                       "revision": 0, "modelName": "fixture", "adapter": "OpenAIChatCompletions",
+                       "inputMethod": "Unavailable", "totalOutputConfirmed": False,
+                       "evidenceSource": "Synthetic"},
+        "generationTimeoutSeconds": 500,
+    }
+    empty = snapshot()
+    invalid = deepcopy(original)
+    invalid["tokenModel"]["adapter"] = "invalid"
+    assert apply(invalid, code=1)["error"] == "InvalidInput"
+    assert snapshot() == empty, "invalid registration changed the catalog"
+
+    with closing(sqlite3.connect(database)) as db:
+        db.execute("""CREATE TRIGGER reject_fixture_receipt BEFORE INSERT ON resource_commands
+                      WHEN NEW.operation = 'ApplyLocalEvaluationSettings'
+                      BEGIN SELECT RAISE(ABORT, 'synthetic receipt failure'); END""")
+        db.commit()
+    assert apply(original, code=1)["error"] == "Storage"
+    assert snapshot() == empty, "failed receipt published part of the configuration"
+    with closing(sqlite3.connect(database)) as db:
+        db.execute("DROP TRIGGER reject_fixture_receipt")
+        db.commit()
+
+    receipt = apply(original)
+    assert [receipt[key] for key in ("connectionRevision", "profileRevision", "contractRevision")] == [1, 1, 1]
+    initial = snapshot()
+    assert apply(original) == receipt and snapshot() == initial
+
+    changed = deepcopy(original)
+    changed["connection"].update(name="Renamed", revision=1)
+    changed["profile"].update(maxOutput=600, revision=1)
+    changed["generationTimeoutSeconds"] = 400
+    assert apply(changed, code=1)["error"] == "Conflict"
+    assert snapshot() == initial, "reused command changed the catalog"
+    assert apply({**original, "generationTimeoutSeconds": 420}, code=1)["error"] == "Conflict"
+    assert snapshot() == initial, "reused command changed the timeout"
+
+    changed["commandId"] = str(uuid4())
+    assert apply(changed, code=1)["error"] == "Conflict"
+    assert snapshot() == initial, "stale model contract changed the catalog"
+    changed["tokenModel"]["revision"] = 1
+    updated = apply(changed)
+    assert [updated[key] for key in ("connectionRevision", "profileRevision", "contractRevision")] == [2, 2, 2]
+    saved = snapshot()
+    assert saved["resource_generation_timeouts"] == [(connection_id, 400)]
+    assert apply(changed) == updated and apply(original) == receipt
+    assert snapshot() == saved, "replayed command changed the updated catalog"
 
 
 def verify_single_publication(binary, workspace, finished):
@@ -340,9 +381,11 @@ def main():
     with TemporaryDirectory(prefix="mederium-283-", dir=parent) as tmp:
         root = Path(tmp)
         synthetic(native, root / "native")
+        verify_settings(native, root)
         evidence = verify(fixture, root)
         verify_isolation(native, fixture, root)
         evidence["isolatedWorkspaces"] = True
+        evidence["atomicSettings"] = True
     print(json.dumps(evidence, ensure_ascii=False))
     print("Standalone CLI synthetic and Fresh comparison checks passed.")
 

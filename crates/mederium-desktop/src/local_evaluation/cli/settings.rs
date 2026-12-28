@@ -1,23 +1,18 @@
 use super::{emit, workspace::absolute};
 use crate::{
-    catalog::{normalize_connection, normalize_profile, ConnectionDto, ProfileDto, WorldDto},
+    catalog::WorldDto,
     credential_commands::CredentialMutation,
     generation2::Generation2Store,
-    inference_mode::InferenceMode,
     resource_driver::ResourceDriver,
-    resource_ledger::DEFAULT_GENERATION_TIMEOUT_SECONDS,
-    resource_model::TokenModelSetting,
     route_policy::{AddressClass, PlaintextConsent},
     runtime::{SystemClock, SystemRandom},
     storage::SqliteStore,
 };
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     io::{self, IsTerminal, Write},
     path::Path,
     sync::Arc,
-    time::Duration,
 };
 use uuid::Uuid;
 use windows_sys::Win32::{
@@ -31,132 +26,22 @@ use zeroize::Zeroizing;
 
 type Driver = ResourceDriver<SystemClock, SystemRandom>;
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Settings {
-    kind: String,
-    format_version: u8,
-    command_id: String,
-    connection: ConnectionDto,
-    profile: ProfileDto,
-    token_model: TokenModelSetting,
-    generation_timeout_seconds: u16,
-}
-
 fn safe(error: mederium_domain::Error) -> String {
     // Domain errors contain fixed variants and numeric limits only.
     format!("{error:?}")
 }
 
-fn same_without_revision(
-    saved: &impl Serialize,
-    requested: &impl Serialize,
-) -> Result<bool, String> {
-    let mut a = serde_json::to_value(saved).map_err(|_| "EvaluationSettingsInvalid")?;
-    let mut b = serde_json::to_value(requested).map_err(|_| "EvaluationSettingsInvalid")?;
-    a["revision"] = Value::Null;
-    b["revision"] = Value::Null;
-    Ok(a == b)
-}
-
 pub(super) async fn apply(store: Arc<Generation2Store>, file: &Path) -> Result<Value, String> {
     use super::super::selected::multi::import::with_plan_text;
     let file = absolute(file).map_err(|_| "EvaluationSettingsInvalid")?;
-    let mut settings: Settings = with_plan_text(&file, |_, source| {
+    let settings = with_plan_text(&file, |_, source| {
         serde_json::from_str(source).map_err(|_| "EvaluationSettingsInvalid".into())
     })?;
-    if settings.kind != "localEvaluationSettings"
-        || settings.format_version != 1
-        || !(120..=600).contains(&settings.generation_timeout_seconds)
-        || !super::super::storage::evaluation_id(&settings.command_id)
-        || !super::super::storage::evaluation_id(&settings.connection.id)
-        || !super::super::storage::evaluation_id(&settings.profile.id)
-        || settings.profile.connection_id != settings.connection.id
-        || settings.token_model.profile_id != settings.profile.id
-        || !settings.profile.count_towards_world_budget
-    {
-        return Err("EvaluationSettingsInvalid".into());
-    }
-    let connection = normalize_connection(settings.connection).map_err(safe)?;
-    let profile = normalize_profile(settings.profile).map_err(safe)?;
-    let catalog = store.catalog().await.map_err(safe)?;
-    let saved_connection = catalog.connections.iter().find(|c| c.id == connection.id);
-    let saved_profile = catalog.profiles.iter().find(|p| p.id == profile.id);
-    let unchanged_connection = saved_connection
-        .map(|saved| same_without_revision(saved, &connection))
-        .transpose()?
-        .unwrap_or(false);
-    let unchanged_profile = saved_profile
-        .map(|saved| same_without_revision(saved, &profile))
-        .transpose()?
-        .unwrap_or(false);
-    if !unchanged_connection && saved_connection.map_or(0, |c| c.revision) != connection.revision
-        || !unchanged_profile && saved_profile.map_or(0, |p| p.revision) != profile.revision
-    {
-        return Err("EvaluationSettingsChanged".into());
-    }
-    if !unchanged_connection {
-        store
-            .save_connection(connection.clone())
-            .await
-            .map_err(safe)?;
-    }
-    if !unchanged_profile {
-        store.save_profile(profile.clone()).await.map_err(safe)?;
-    }
-    let catalog = store.catalog().await.map_err(safe)?;
-    let connection = catalog
-        .connections
-        .iter()
-        .find(|c| c.id == connection.id)
-        .ok_or("EvaluationSettingsUnavailable")?;
-    let profile = catalog
-        .profiles
-        .iter()
-        .find(|p| p.id == profile.id)
-        .ok_or("EvaluationSettingsUnavailable")?;
-    settings.token_model.connection_revision = connection.revision;
-    settings.token_model.profile_revision = profile.revision;
-    let driver = driver(store.clone()).await?;
-    let receipt = driver
-        .save_token_model(&settings.command_id, settings.token_model)
+    let receipt = store
+        .apply_local_evaluation_settings(settings)
         .await
         .map_err(safe)?;
-    let previous_timeout = store
-        .resources()
-        .generation_timeout(
-            &connection.id,
-            Duration::from_secs(DEFAULT_GENERATION_TIMEOUT_SECONDS.into()),
-        )
-        .await
-        .map_err(safe)?;
-    let previous_timeout =
-        u16::try_from(previous_timeout.as_secs()).map_err(|_| "EvaluationSettingsUnavailable")?;
-    driver
-        .save_generation_timeout(
-            &connection.id,
-            connection.revision,
-            previous_timeout,
-            settings.generation_timeout_seconds,
-        )
-        .await
-        .map_err(safe)?;
-    let mode = store
-        .native_catalog()
-        .inference_mode()
-        .await
-        .map_err(safe)?;
-    if mode.mode != InferenceMode::Native {
-        driver
-            .enable_native_mode(&Uuid::new_v4().to_string(), mode.revision, true)
-            .await
-            .map_err(safe)?;
-    }
-    Ok(json!({
-        "connectionId": connection.id, "connectionRevision": connection.revision,
-        "profileId": profile.id, "profileRevision": profile.revision,
-        "contractRevision": receipt.revision,
-    }))
+    serde_json::to_value(receipt).map_err(|_| "EvaluationSettingsUnavailable".into())
 }
 
 async fn driver(store: Arc<Generation2Store>) -> Result<Arc<Driver>, String> {

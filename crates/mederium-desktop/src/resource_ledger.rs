@@ -22,6 +22,8 @@ mod connection_holds;
 mod executions;
 mod generation_timeout;
 pub(crate) use generation_timeout::DEFAULT_GENERATION_TIMEOUT_SECONDS;
+#[cfg(all(windows, feature = "local-evaluation-cli"))]
+pub(crate) use generation_timeout::GENERATION_TIMEOUT_RANGE;
 mod metadata_count;
 mod outcomes;
 mod result_failure;

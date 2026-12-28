@@ -52,6 +52,7 @@ const PROTECTED: &[&str] = &[
     "dev.mederium.development",
     "dev.mederium.simulation",
     "dev.mederium.memory-inspector",
+    "dev.mederium.experiment",
     "local-evaluation",
     "generation-2",
 ];
