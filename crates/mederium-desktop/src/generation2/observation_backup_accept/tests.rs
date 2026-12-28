@@ -2109,3 +2109,180 @@ async fn restore_resident_memory_advances_new_local_experience_after_cursor() {
     let memory = store.native_catalog().active_memory(&agent).await.unwrap();
     assert_eq!(memory.retained_turns, 1);
 }
+
+async fn reference_receipt(store: &Generation2Store, world_id: &str, place_id: &str) -> Uuid {
+    let package = Uuid::new_v4().to_string();
+    let archive = manifest(&package, b"{\"synthetic\":true}\n");
+    let operation = Uuid::new_v4();
+    record_receipt(store, &operation.to_string(), &archive, world_id, place_id).await;
+    operation
+}
+
+fn reference_fixture() -> (
+    Vec<AccountingSettingsRecord>,
+    Vec<AccountingPeriodRecord>,
+    Vec<SettlementRecord>,
+) {
+    let source_world = Uuid::new_v4().to_string();
+    let settings = vec![AccountingSettingsRecord {
+        world_id: source_world.clone(),
+        revision: 4,
+        mode: "Capped".into(),
+        capacity: Some(1000),
+        cycle: "Manual".into(),
+        timezone: "UTC".into(),
+        current_period_id: "source-period-2".into(),
+    }];
+    let periods = vec![
+        AccountingPeriodRecord {
+            period_id: "source-period-1".into(),
+            world_id: source_world.clone(),
+            starts_ms: 1000,
+            ends_ms: Some(2000),
+            cycle: "Daily".into(),
+            timezone: "UTC".into(),
+            capacity: Some(1000),
+            consumed: 950,
+            revision: 3,
+            series_complete: true,
+        },
+        AccountingPeriodRecord {
+            period_id: "source-period-2".into(),
+            world_id: source_world,
+            starts_ms: 2000,
+            ends_ms: None,
+            cycle: "Manual".into(),
+            timezone: "UTC".into(),
+            capacity: Some(1000),
+            consumed: 0,
+            revision: 1,
+            series_complete: true,
+        },
+    ];
+    let settlements = vec![
+        SettlementRecord {
+            period_id: "source-period-1".into(),
+            period_revision: 2,
+            execution_id: "source-execution-1".into(),
+            usage_revision: 1,
+            settled_ms: Some(1500),
+            delta: 1250,
+        },
+        SettlementRecord {
+            period_id: "source-period-1".into(),
+            period_revision: 3,
+            execution_id: "source-execution-2".into(),
+            usage_revision: 1,
+            settled_ms: Some(1600),
+            delta: -300,
+        },
+    ];
+    (settings, periods, settlements)
+}
+
+#[tokio::test]
+async fn restore_reference_accounting_keeps_history_owned_by_new_world() {
+    let (store, world_id, place_id) = world().await;
+    let operation = reference_receipt(&store, &world_id, &place_id).await;
+    let (settings, periods, settlements) = reference_fixture();
+
+    let mut tx = store
+        .resources()
+        .pool
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .unwrap();
+    restore_reference_accounting_in(
+        &mut tx,
+        &settings,
+        &periods,
+        &settlements,
+        &world_id,
+        operation,
+        Uuid::new_v4,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let pool = &store.resources().pool;
+    let rows: Vec<(String, String, i64, i64)> = sqlx::query_as(
+        "SELECT period_id,source_period_id,consumed,revision FROM observation_backup_reference_periods WHERE world_id=? ORDER BY starts_ms",
+    )
+    .bind(&world_id)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].1, "source-period-1");
+    assert_eq!(rows[1].1, "source-period-2");
+    assert_eq!(rows[0].2, 950);
+    assert_eq!(rows[1].2, 0);
+    assert_eq!(rows[0].3, 3);
+    assert_ne!(rows[0].0, "source-period-1");
+    assert_ne!(rows[1].0, "source-period-2");
+    assert_ne!(rows[0].0, rows[1].0);
+    let current: String = sqlx::query_scalar(
+        "SELECT s.current_period_id FROM observation_backup_reference_settings s JOIN observation_backup_reference_periods p ON p.world_id=s.world_id AND p.period_id=s.current_period_id WHERE s.world_id=? AND p.source_period_id='source-period-2'",
+    )
+    .bind(&world_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(current, rows[1].0);
+    let settings_row: (i64, String, Option<i64>, String) = sqlx::query_as(
+        "SELECT revision,mode,capacity,source_world_id FROM observation_backup_reference_settings WHERE world_id=?",
+    )
+    .bind(&world_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(settings_row.0, 4);
+    assert_eq!(settings_row.1, "Capped");
+    assert_eq!(settings_row.2, Some(1000));
+    assert_eq!(settings_row.3, settings[0].world_id);
+
+    let settled: Vec<(String, i64, Option<i64>, i64)> = sqlx::query_as(
+        "SELECT period_id,period_revision,settled_ms,delta FROM observation_backup_reference_settlements WHERE world_id=? ORDER BY period_revision",
+    )
+    .bind(&world_id)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        settled,
+        vec![
+            (rows[0].0.clone(), 2, Some(1500), 1250),
+            (rows[0].0.clone(), 3, Some(1600), -300),
+        ]
+    );
+
+    // 参考履歴は現行予算・期間の正本を増やさない。
+    let current_settings: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM world_token_settings WHERE world_id=?")
+            .bind(&world_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    let current_periods: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM world_token_periods WHERE world_id=?")
+            .bind(&world_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(current_settings, 0);
+    assert_eq!(current_periods, 0);
+
+    let update = sqlx::query(
+        "UPDATE observation_backup_reference_periods SET consumed=1 WHERE world_id=?",
+    )
+    .bind(&world_id)
+    .execute(pool)
+    .await;
+    assert!(update.is_err(), "reference periods must be immutable");
+    let delete = sqlx::query("DELETE FROM observation_backup_reference_settlements WHERE world_id=?")
+        .bind(&world_id)
+        .execute(pool)
+        .await;
+    assert!(delete.is_err(), "reference settlements must be immutable");
+}

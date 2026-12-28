@@ -8,9 +8,10 @@
 
 use super::*;
 use super::observation_backup_capture::{
-    ExperienceRecord, ExperienceVisibility, MemoryHeadRecord, PlaceRecord, PlaceStateRecord,
-    PublicEventRecord, PublicationRecord, ResidentDefinitionRecord, ResidentStateRecord,
-    RetiredSpeakerRecord, TurnRecord, WorldRecord,
+    AccountingPeriodRecord, AccountingSettingsRecord, ExperienceRecord, ExperienceVisibility,
+    MemoryHeadRecord, PlaceRecord, PlaceStateRecord, PublicEventRecord, PublicationRecord,
+    ResidentDefinitionRecord, ResidentStateRecord, RetiredSpeakerRecord, SettlementRecord,
+    TurnRecord, WorldRecord,
 };
 use crate::observation_backup::BackupManifest;
 use crate::resident_transfer::{
@@ -816,6 +817,234 @@ pub(crate) async fn restore_resident_memory_in(
             .await
             .map_err(storage)?;
         }
+    }
+    Ok(())
+}
+
+/// 捕捉した参考会計（期間・確定合計・出典付き差分）を、復元世界が所有する
+/// 読取専用の参考履歴として保存する。現行予算・予約・精算・明細・CSV・復旧の
+/// 入力にはしない。期間 ID は新しいローカル ID を割り当て、元の期間 ID は
+/// 出典としてだけ保持する。
+pub(crate) async fn restore_reference_accounting_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    settings: &[AccountingSettingsRecord],
+    periods: &[AccountingPeriodRecord],
+    settlements: &[SettlementRecord],
+    world_id: &str,
+    operation: Uuid,
+    mut new_id: impl FnMut() -> Uuid,
+) -> Result<(), Error> {
+    if settings.len() > 1 {
+        return Err(Error::Conflict);
+    }
+    let operation_id = operation.to_string();
+    let receipt_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM observation_backup_receipts WHERE operation_id=? AND world_id=?)",
+    )
+    .bind(&operation_id)
+    .bind(world_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if !receipt_exists {
+        return Err(Error::Conflict);
+    }
+    let Some(setting) = settings.first() else {
+        if periods.is_empty() && settlements.is_empty() {
+            return Ok(());
+        }
+        return Err(Error::Conflict);
+    };
+    if setting.revision <= 0
+        || !matches!(setting.mode.as_str(), "Capped" | "Uncapped")
+        || !matches!(setting.cycle.as_str(), "Daily" | "Monthly" | "Manual")
+        || setting.timezone.is_empty()
+        || setting.current_period_id.is_empty()
+        || (setting.mode == "Capped") != setting.capacity.is_some()
+        || setting.capacity.is_some_and(|capacity| capacity <= 0)
+    {
+        return Err(Error::Conflict);
+    }
+
+    let mut by_source: HashMap<&str, &AccountingPeriodRecord> = HashMap::new();
+    let mut starts: HashSet<i64> = HashSet::new();
+    for period in periods {
+        if period.period_id.is_empty()
+            || period.world_id != setting.world_id
+            || !matches!(period.cycle.as_str(), "Daily" | "Monthly" | "Manual")
+            || period.timezone.is_empty()
+            || period.consumed < 0
+            || period.revision <= 0
+            || period.capacity.is_some_and(|capacity| capacity <= 0)
+            || !starts.insert(period.starts_ms)
+            || by_source
+                .insert(period.period_id.as_str(), period)
+                .is_some()
+            || (period.cycle == "Manual") != period.ends_ms.is_none()
+            || period.ends_ms.is_some_and(|ends| ends <= period.starts_ms)
+        {
+            return Err(Error::Conflict);
+        }
+    }
+    if !by_source.contains_key(setting.current_period_id.as_str()) {
+        return Err(Error::Conflict);
+    }
+
+    let mut per_period: HashMap<&str, Vec<&SettlementRecord>> = HashMap::new();
+    let mut seen_settlements: HashSet<(String, i64)> = HashSet::new();
+    let mut seen_revisions: HashSet<(&str, i64)> = HashSet::new();
+    for settlement in settlements {
+        let Some(period) = by_source.get(settlement.period_id.as_str()) else {
+            return Err(Error::Conflict);
+        };
+        if settlement.period_revision <= 1
+            || settlement.period_revision > period.revision
+            || settlement.usage_revision <= 0
+            || settlement.execution_id.is_empty()
+            || settlement.execution_id.len() > 128
+            || settlement.settled_ms.is_some_and(|time| time < period.starts_ms)
+            || !seen_settlements
+                .insert((settlement.execution_id.clone(), settlement.usage_revision))
+            || !seen_revisions.insert((settlement.period_id.as_str(), settlement.period_revision))
+        {
+            return Err(Error::Conflict);
+        }
+        per_period
+            .entry(settlement.period_id.as_str())
+            .or_default()
+            .push(settlement);
+    }
+
+    for period in periods {
+        let mut ordered: Vec<&SettlementRecord> = per_period
+            .get(period.period_id.as_str())
+            .cloned()
+            .unwrap_or_default();
+        ordered.sort_by_key(|settlement| settlement.period_revision);
+        let mut previous_revision = 1i64;
+        let mut total: i128 = 0;
+        let mut all_timed = true;
+        let mut previous_time: Option<i64> = None;
+        for settlement in &ordered {
+            if settlement.period_revision <= previous_revision {
+                return Err(Error::Conflict);
+            }
+            previous_revision = settlement.period_revision;
+            total = total
+                .checked_add(i128::from(settlement.delta))
+                .ok_or(Error::Overflow)?;
+            match settlement.settled_ms {
+                Some(time) => {
+                    if previous_time.is_some_and(|prior| time < prior) {
+                        return Err(Error::Conflict);
+                    }
+                    previous_time = Some(time);
+                }
+                None => all_timed = false,
+            }
+        }
+        if !ordered.is_empty() && total != i128::from(period.consumed) {
+            return Err(Error::Conflict);
+        }
+        if ordered.is_empty() && period.consumed != 0 {
+            if period.series_complete {
+                return Err(Error::Conflict);
+            }
+        } else if period.series_complete {
+            if !all_timed {
+                return Err(Error::Conflict);
+            }
+            let mut running: i128 = 0;
+            for settlement in &ordered {
+                running = running
+                    .checked_add(i128::from(settlement.delta))
+                    .ok_or(Error::Overflow)?;
+                if running < 0 {
+                    return Err(Error::Conflict);
+                }
+            }
+            if running != i128::from(period.consumed) {
+                return Err(Error::Conflict);
+            }
+        }
+    }
+
+    let mut allocated: HashSet<String> = HashSet::new();
+    let mut period_keys: HashMap<&str, String> = HashMap::new();
+    for period in periods {
+        let mut local = None;
+        for _ in 0..32 {
+            let candidate = new_id().to_string();
+            if allocated.insert(candidate.clone()) {
+                local = Some(candidate);
+                break;
+            }
+        }
+        let local = local.ok_or(Error::Overflow)?;
+        period_keys.insert(period.period_id.as_str(), local);
+    }
+    let current_period_id = period_keys
+        .get(setting.current_period_id.as_str())
+        .cloned()
+        .ok_or(Error::InvariantViolation)?;
+
+    sqlx::query(
+        "INSERT INTO observation_backup_reference_settings(world_id,operation_id,source_world_id,revision,mode,capacity,cycle,timezone,current_period_id) VALUES(?,?,?,?,?,?,?,?,?)",
+    )
+    .bind(world_id)
+    .bind(&operation_id)
+    .bind(&setting.world_id)
+    .bind(setting.revision)
+    .bind(&setting.mode)
+    .bind(setting.capacity)
+    .bind(&setting.cycle)
+    .bind(&setting.timezone)
+    .bind(&current_period_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(storage)?;
+
+    for period in periods {
+        let local = period_keys
+            .get(period.period_id.as_str())
+            .ok_or(Error::InvariantViolation)?;
+        sqlx::query(
+            "INSERT INTO observation_backup_reference_periods(world_id,period_id,source_world_id,source_period_id,starts_ms,ends_ms,cycle,timezone,capacity,consumed,revision,series_complete) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        )
+        .bind(world_id)
+        .bind(local)
+        .bind(&setting.world_id)
+        .bind(&period.period_id)
+        .bind(period.starts_ms)
+        .bind(period.ends_ms)
+        .bind(&period.cycle)
+        .bind(&period.timezone)
+        .bind(period.capacity)
+        .bind(period.consumed)
+        .bind(period.revision)
+        .bind(i64::from(period.series_complete))
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+    }
+
+    for settlement in settlements {
+        let local = period_keys
+            .get(settlement.period_id.as_str())
+            .ok_or(Error::Conflict)?;
+        sqlx::query(
+            "INSERT INTO observation_backup_reference_settlements(world_id,period_id,period_revision,execution_id,usage_revision,settled_ms,delta) VALUES(?,?,?,?,?,?,?)",
+        )
+        .bind(world_id)
+        .bind(local)
+        .bind(settlement.period_revision)
+        .bind(&settlement.execution_id)
+        .bind(settlement.usage_revision)
+        .bind(settlement.settled_ms)
+        .bind(settlement.delta)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
     }
     Ok(())
 }
