@@ -9,7 +9,15 @@ import type {
 } from "./resourceApplication.js";
 import { useObservationReading } from "./useObservationReading.js";
 import type { ObservationReadingSession } from "./useObservationReading.js";
-import { observationTimeline } from "./observationTimeline.js";
+import {
+  observationKindLabel,
+  observationTimeline,
+} from "./observationTimeline.js";
+import { ObservationBookmarks } from "./ObservationBookmarks.js";
+import type {
+  BookmarkDialogTarget,
+  BookmarkService,
+} from "./ObservationBookmarks.js";
 import { ActionDialog, CommandFeedbackContext } from "./ActionDialog.js";
 import { AgentAvatar } from "./AgentAvatar.js";
 import { ObservationHistorySearch } from "./ObservationHistorySearch.js";
@@ -55,15 +63,6 @@ const preparationLabels: Record<string, string> = {
   ResidentCredentialMissing: "接続先のキー登録を確認してください。",
   ResidentConnectionUnready: "接続先の承認や隔離状態を確認してください。",
   ResidentModelUnconfirmed: "API形式とモデル情報を確認してください。",
-};
-const kinds: Record<string, string> = {
-  UtterancePublished: "会話",
-  ThemeIntroduced: "話題の種",
-  SceneIntroduced: "情景",
-  AgentJoined: "参加",
-  AgentLeft: "退出",
-  ActivityChanged: "行動",
-  SilenceRecorded: "静かな時間",
 };
 function TurnCountdown({
   remainingMs,
@@ -161,10 +160,8 @@ export function ResourceObserver({
   snapshot: Snapshot;
   readingSession?: RefObject<ObservationReadingSession>;
   loadHistory?: ResourceApplicationService["observationHistory"];
-  historyService?: Pick<
-    ResourceApplicationService,
-    "searchObservationHistory" | "observationContext"
-  >;
+  historyService?: BookmarkService &
+    Pick<ResourceApplicationService, "searchObservationHistory">;
   timingObservedAt?: number | null;
   busy: boolean;
   onControl: (action: "Start" | "Pause") => Promise<unknown>;
@@ -183,6 +180,8 @@ export function ResourceObserver({
 }) {
   const log = useObservationReading(snapshot, loadHistory, readingSession);
   const rows = useMemo(() => observationTimeline(log.events), [log.events]);
+  const [bookmarkTarget, setBookmarkTarget] =
+    useState<BookmarkDialogTarget | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const feedback = useContext(CommandFeedbackContext);
@@ -422,8 +421,17 @@ export function ResourceObserver({
             placeName={snapshot.catalog.place.name}
             showContext={log.showContext}
             followLatest={log.followLatest}
-            labelForKind={(kind) => kinds[kind] ?? "出来事"}
+            labelForKind={observationKindLabel}
           />
+        )}
+        {historyService && world && place && (
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => setBookmarkTarget("list")}
+          >
+            しおり
+          </button>
         )}
       </div>
       <ul className="observer-participants" aria-label="参加中の住人">
@@ -505,10 +513,24 @@ export function ResourceObserver({
                   {event.lastTurnNumber !== event.turnNumber
                     ? `〜${event.lastTurnNumber}`
                     : ""}{" "}
-                  · {kinds[event.kind] ?? "出来事"}
+                  · {observationKindLabel(event.kind)}
                 </small>
                 {event.speaker && <strong>{event.speaker}</strong>}
                 <p>{event.text}</p>
+                {historyService && world && place && (
+                  <button
+                    type="button"
+                    aria-haspopup="dialog"
+                    onClick={() =>
+                      setBookmarkTarget({
+                        firstTurn: event.turnNumber,
+                        lastTurn: event.lastTurnNumber,
+                      })
+                    }
+                  >
+                    ターンの公開記録
+                  </button>
+                )}
               </div>
             </article>
           ))}
@@ -683,6 +705,16 @@ export function ResourceObserver({
           </button>
         </div>
       </div>
+      {historyService && world && place && bookmarkTarget && (
+        <ObservationBookmarks
+          target={bookmarkTarget}
+          scope={{ worldId: world.id, placeId: place.id }}
+          scopeName={`${world.name} / ${place.name}`}
+          service={historyService}
+          close={() => setBookmarkTarget(null)}
+          showContext={log.showContext}
+        />
+      )}
       <dialog
         ref={dialog}
         className="theme-dialog"

@@ -210,10 +210,13 @@
       };
 
       import { createObservationSearchFixture } from "./observation-search.mjs";
+      import { verifyObservationBookmarks } from "./observation-bookmarks.mjs";
       const searchFixture = createObservationSearchFixture();
       const logParams = new URLSearchParams(location.search);
+      const hasSearch =
+        scene === "observation-search" || scene === "observation-bookmarks";
       const compactObservation =
-        (scene === "observation-paging" || scene === "observation-search") &&
+        (scene === "observation-paging" || hasSearch) &&
         logParams.has("compact");
       const observationLimits = Number(logParams.get("limit") ?? 50);
       const originalSearchPlace = catalog.place;
@@ -257,7 +260,7 @@
           const turnNumber = index + 1;
           const silence =
             logParams.has("silence") || (index >= 1989 && index <= 1994);
-          const sceneRecord = scene === "observation-search" && index === 2;
+          const sceneRecord = hasSearch && index === 2;
           const activityActor =
             scene === "observation-search"
               ? searchActivityActors[index - 3]
@@ -304,7 +307,9 @@
         snapshot.timelineHasOlder =
           observationHistory.length > observationLimits;
       }
-      if (scene === "observation-paging" || scene === "observation-search") {
+      const observationBookmarkKeys = new Set();
+      let bookmarkPageGate;
+      if (scene === "observation-paging" || hasSearch) {
         appendObservation(Number(logParams.get("history") ?? 2042));
         window.observationFixture = {
           append: appendObservation,
@@ -314,6 +319,14 @@
           release: () => releaseObservationPage?.(),
           refresh: () => document.dispatchEvent(new Event("visibilitychange")),
           snapshotReads: () => observationSnapshotReads,
+          holdBookmarks: () => {
+            let release;
+            const pending = new Promise((resolve) => (release = resolve));
+            bookmarkPageGate = { pending, release };
+          },
+          releaseBookmarks: () => bookmarkPageGate?.release(),
+          bookmarkCalls: () =>
+            calls.filter(({ command }) => command.includes("bookmark")),
           setOpenRequest: (request) =>
             (snapshot.observationOpenRequest = request),
           advanceOperationEpoch: () => {
@@ -1304,7 +1317,7 @@
         }
         if (scene === "garden-actions" && gardenActionGates.has(command))
           await gardenActionGates.get(command).pending;
-        if (scene === "observation-search" && searchFixture.isRead(command))
+        if (hasSearch && searchFixture.isRead(command))
           return searchFixture.read(
             command,
             args,
@@ -1358,6 +1371,66 @@
             });
           }
           return page;
+        }
+        if (
+          (scene === "observation-paging" ||
+            scene === "observation-bookmarks") &&
+          [
+            "observation_bookmarks",
+            "observation_turn_records",
+            "set_observation_bookmark",
+          ].includes(command)
+        ) {
+          if (
+            args.worldId !== catalog.world.id ||
+            args.placeId !== catalog.place.id
+          )
+            throw "Conflict";
+          const keyFor = (key) =>
+            JSON.stringify([args.worldId, args.placeId, key]);
+          const view = ({ sequenceKey, turnNumber, kind, text, speaker }) => ({
+            sequenceKey,
+            turnNumber,
+            kind,
+            text,
+            speaker,
+            saved: observationBookmarkKeys.has(keyFor(sequenceKey)),
+          });
+          if (command === "observation_turn_records")
+            return observationHistory
+              .filter(({ turnNumber }) => args.turnNumber === turnNumber)
+              .map(view);
+          if (command === "set_observation_bookmark") {
+            if (
+              !observationHistory.some(
+                (e) => e.sequenceKey === args.sequenceKey,
+              )
+            )
+              throw "Conflict";
+            const key = keyFor(args.sequenceKey);
+            if (args.saved) observationBookmarkKeys.add(key);
+            else observationBookmarkKeys.delete(key);
+            return;
+          }
+          const saved = observationHistory
+            .slice(
+              0,
+              args.beforeSequence
+                ? indexForSequence(args.beforeSequence)
+                : undefined,
+            )
+            .map(view)
+            .filter((record) => record.saved)
+            .reverse();
+          if (bookmarkPageGate) {
+            await bookmarkPageGate.pending;
+            bookmarkPageGate = undefined;
+          }
+          return {
+            records: saved.slice(0, 50),
+            nextBeforeSequence:
+              saved.length > 50 ? saved[49].sequenceKey : null,
+          };
         }
         if (scene === "onboarding-discovery") {
           if (command === "review_connection_route") {
@@ -2496,7 +2569,10 @@
             .join("|") === "観察|箱庭|住人|観察仲間|利用量|設定",
           "the six destinations are reachable in the agreed order",
         );
-        if (scene === "observation-search" && !compactObservation) {
+        if (scene === "observation-bookmarks" && !compactObservation) {
+          stage = "observation bookmarks";
+          await verifyObservationBookmarks({ button, check, wait, calls });
+        } else if (scene === "observation-search" && !compactObservation) {
           stage = "observation search";
           await searchFixture.verify({
             button,

@@ -3,9 +3,9 @@ use crate::{
     generation2::Generation2Store,
     resource_driver::{OperationContext, ResourceControl, ResourceDriver, WorldWriteScope},
     resource_player::{
-        ObservationHistoryDestination, ObservationPage, ObservationSearchCriteria,
-        ObservationSearchPage, PlayerChange, PlayerSettingsSnapshot, PlayerStoreSnapshot,
-        PlayerUsageEvidence, PlayerWorldConfiguration,
+        ObservationBookmarkPage, ObservationHistoryDestination, ObservationPage,
+        ObservationSearchCriteria, ObservationSearchPage, ObservationTurnRecord, PlayerChange,
+        PlayerSettingsSnapshot, PlayerStoreSnapshot, PlayerUsageEvidence, PlayerWorldConfiguration,
     },
     runtime::{SystemClock, SystemRandom},
 };
@@ -381,6 +381,74 @@ async fn observation_context(
         .driver
         .store()
         .observation_context(destination)
+        .await
+        .map_err(safe)
+}
+
+args!(ObservationBookmarksArgs {
+    world_id: String,
+    place_id: String,
+    before_sequence: Option<String>,
+});
+args!(ObservationTurnRecordsArgs {
+    world_id: String,
+    place_id: String,
+    turn_number: i64,
+});
+args!(SetObservationBookmarkArgs {
+    world_id: String,
+    place_id: String,
+    sequence_key: String,
+    saved: bool,
+});
+
+#[tauri::command]
+async fn observation_bookmarks(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<ObservationBookmarkPage, String> {
+    let args: ObservationBookmarksArgs = arguments(&request)?;
+    state
+        .driver
+        .store()
+        .observation_bookmarks(
+            &args.world_id,
+            &args.place_id,
+            args.before_sequence.as_deref(),
+        )
+        .await
+        .map_err(safe)
+}
+
+#[tauri::command]
+async fn observation_turn_records(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<Vec<ObservationTurnRecord>, String> {
+    let args: ObservationTurnRecordsArgs = arguments(&request)?;
+    state
+        .driver
+        .store()
+        .observation_turn_records(&args.world_id, &args.place_id, args.turn_number)
+        .await
+        .map_err(safe)
+}
+
+#[tauri::command]
+async fn set_observation_bookmark(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    let args: SetObservationBookmarkArgs = arguments(&request)?;
+    state
+        .driver
+        .store()
+        .set_observation_bookmark(
+            &args.world_id,
+            &args.place_id,
+            &args.sequence_key,
+            args.saved,
+        )
         .await
         .map_err(safe)
 }
@@ -1441,6 +1509,9 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         observation_history,
         search_observation_history,
         observation_context,
+        observation_bookmarks,
+        observation_turn_records,
+        set_observation_bookmark,
         companion::observation_companion,
         sample_definitions,
         load_samples,

@@ -4,8 +4,10 @@ mod history;
 pub use history::{
     ObservationHistoryDestination, ObservationSearchCriteria, ObservationSearchPage,
 };
+mod bookmarks;
 mod management;
 pub use administration::{PlayerAccountingExecution, PlayerCredentialState, PlayerMemoryNotice};
+pub use bookmarks::{ObservationBookmarkPage, ObservationTurnRecord};
 pub use management::{PlayerChange, PlayerTarget};
 mod settings;
 mod usage;

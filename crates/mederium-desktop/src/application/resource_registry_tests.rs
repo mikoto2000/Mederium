@@ -304,6 +304,36 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         "beforeSequence": "9007199254740993"
     });
     let context_after_stop = driver.operation_context();
+    for (command, body) in [
+        (
+            "observation_bookmarks",
+            serde_json::json!({"worldId":"world","placeId":"place","beforeSequence":null}),
+        ),
+        (
+            "observation_turn_records",
+            serde_json::json!({"worldId":"world","placeId":"place","turnNumber":1}),
+        ),
+        (
+            "set_observation_bookmark",
+            serde_json::json!({"worldId":"world","placeId":"place","sequenceKey":"9007199254740993","saved":true}),
+        ),
+    ] {
+        assert_eq!(
+            invoke(command, body.clone(), local).unwrap_err(),
+            serde_json::json!("Conflict")
+        );
+        assert!(invoke(command, body.clone(), "https://remote.invalid").is_err());
+        let mut extra = body;
+        extra["text"] = serde_json::json!("RENDERER_PAYLOAD");
+        assert_eq!(
+            invoke(command, extra, local).unwrap_err(),
+            serde_json::json!("InvalidInput")
+        );
+    }
+    assert_eq!(
+        invoke("set_observation_bookmark", serde_json::json!({"worldId":"world","placeId":"place","sequenceKey":9007199254740993_u64,"saved":true}), local).unwrap_err(),
+        serde_json::json!("InvalidInput")
+    );
     assert_eq!(
         invoke("observation_history", history.clone(), local).unwrap_err(),
         serde_json::json!("Conflict"),
@@ -1121,6 +1151,62 @@ fn world_place_and_local_transfer_commands_use_the_main_window_and_current_nativ
     );
     assert!(selected["catalog"]["agents"].as_array().unwrap().is_empty());
     assert_eq!(selected["observationWorlds"].as_array().unwrap().len(), 2);
+
+    tauri::async_runtime::block_on(async {
+        let pool = &driver.store().resources().pool;
+        sqlx::query(
+            "INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome)
+             VALUES('ipc-scene-turn',1,json_object('worldId',?,'placeId',?),'[]','silent')",
+        )
+        .bind(world_id.to_string())
+        .bind(place_id.to_string())
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO simulation_events(sequence,id,turn_id,visibility,kind,payload)
+             VALUES(9007199254740993,'ipc-scene','ipc-scene-turn','Place','SceneIntroduced',
+                    json_object('text','窓辺に霧が立つ。','private','INTERNAL_FIXTURE_MARKER'))",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+    });
+    let target = serde_json::json!({
+        "worldId":world_id, "placeId":place_id, "sequenceKey":"9007199254740993"
+    });
+    let mut save = target.clone();
+    save["saved"] = serde_json::json!(true);
+    assert!(call(&other, "set_observation_bookmark", save.clone()).is_err());
+    call(&main, "set_observation_bookmark", save.clone()).unwrap();
+    let list = serde_json::json!({"worldId":world_id,"placeId":place_id,"beforeSequence":null});
+    assert!(call(&other, "observation_bookmarks", list.clone()).is_err());
+    let saved = call(&main, "observation_bookmarks", list.clone())
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(
+        saved,
+        serde_json::json!({"records":[{
+            "sequenceKey":"9007199254740993","turnNumber":1,"kind":"SceneIntroduced",
+            "text":"窓辺に霧が立つ。","speaker":null,"saved":true
+        }],"nextBeforeSequence":null})
+    );
+    let origin = call(&main, "observation_context", target.clone())
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(origin["events"][0]["text"], saved["records"][0]["text"]);
+    assert_eq!(origin["events"][0]["sequenceKey"], target["sequenceKey"]);
+    assert!(!origin.to_string().contains("INTERNAL_FIXTURE_MARKER"));
+    save["saved"] = serde_json::json!(false);
+    call(&main, "set_observation_bookmark", save).unwrap();
+    let emptied = call(&main, "observation_bookmarks", list)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(emptied["records"], serde_json::json!([]));
+    assert!(call(&main, "observation_context", target).is_ok());
 
     let transfer = serde_json::json!({
         "operationId":uuid::Uuid::new_v4(),

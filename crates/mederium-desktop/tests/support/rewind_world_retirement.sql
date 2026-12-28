@@ -1,3 +1,6 @@
+-- Remove v73 bookmark references before replaying earlier migrations.
+DROP TABLE observation_bookmarks;
+
 -- Remove the resident registration default before replaying earlier migrations.
 DROP TRIGGER clear_default_resident_model_after_retirement;
 DROP TABLE default_resident_model;

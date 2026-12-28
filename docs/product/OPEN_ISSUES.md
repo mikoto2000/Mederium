@@ -340,6 +340,10 @@ v2 の一人・一行動・固定資源枠と、同じ3人の参加・記憶整�
 
 [#218](https://github.com/mikoto2000/Mederium/issues/218) の案Aは採用済み。実装ブランチでは初回・過去ページ各50件、閲覧窓150件、受領通知20件を選んだ。超過時は新しい端から減らし、「最新に戻る」で直近へ復帰する。新しい側へ途中区間を読み進める操作と、新着の正確な件数が必要かはレビューで判断する。 [設計](../design/OBSERVATION_LOG_PAGING.md) · [検証](../verification/observation-paging/RUN_RESULTS.md)
 
+## Issue #276 しおりの保存と移動
+
+初版では元のローカル SQLite にしおりを保存する。ワールドセットや観察状態バックアップの復元先で引き継ぐかは、公開イベントの新旧 ID 対応、欠落した参照の扱い、形式の互換性と一緒に判断する。「元のターンへ」は #275 の共通移動に接続済み。しおりの移行は #279 の `0072` に続く `0073` として候補ブランチに登録した。既存 R・AC との対応、#276 固有の受け入れ条件、採否と対応状況は IMP-102 で追跡する。 [IMP-102](IMPROVEMENT_BACKLOG.md#imp-102) · [しおり #276](https://github.com/mikoto2000/Mederium/issues/276) · [履歴移動 #275](https://github.com/mikoto2000/Mederium/issues/275) · [バックアップ #258](https://github.com/mikoto2000/Mederium/issues/258) · [検証記録](../verification/issue-276/RUN_RESULTS.md)
+
 
 <a id="issue-210-model-format-check"></a>
 
