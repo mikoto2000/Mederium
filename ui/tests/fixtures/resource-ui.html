@@ -967,10 +967,14 @@
           }
         : null;
       const companionCalls = [];
+      let readCompanionTree = () => structuredClone(companionWorlds);
       if (scene === "companion") {
         catalog.profiles.push(selectedProfile);
         window.companionFixture = {
           calls: companionCalls,
+          setTree: (read) => {
+            readCompanionTree = read;
+          },
           release: () => companionResume?.(),
           ready: () => !!companionResume,
         };
@@ -979,7 +983,7 @@
         companionCalls.push(args);
         switch (args.action) {
           case "tree":
-            return structuredClone(companionWorlds);
+            return readCompanionTree();
           case "profile":
             return structuredClone(companionProfile);
           case "saveProfile":
@@ -2426,6 +2430,7 @@
         } else if (
           [
             "observation-paging",
+            "companion",
             "accounting-owners",
             "usage-chart",
             "resident-files",
