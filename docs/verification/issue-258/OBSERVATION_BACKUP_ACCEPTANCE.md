@@ -576,3 +576,52 @@
 
 - 参考会計（`accounting/settings.jsonl`・`periods.jsonl`・`settlements.jsonl`）の復元先となる専用テーブルと読取専用グラフ経路は未実装。現在の `world_token_settings` / `world_token_periods` は現行予算の正本で外部キーも多く、参考履歴の置き場所には使えない。
 - 全スライスを単一トランザクションにまとめる `accept_observation_backup` 本体と、manifest からのレコード復号・全体照合（帰属・可視性・欠番・H1 容量と本人位置）は未実装。
+
+
+## 受入本体 `accept_observation_backup` の実装と通し検証（2026-12-29 04:00 JST）
+
+全スライスを単一トランザクションにまとめる受入本体を実装し、捕捉から受入までの通しテストを追加した。
+
+### 実装
+
+- `crates/mederium-desktop/src/generation2/observation_backup_accept.rs`
+  - `BACKUP_FILES`: 捕捉側が書き出す 14 個の論理ファイルと `BackupKind` の閉じた一覧（`definition/*`・`observation/*`・`memory/*`・`accounting/*`）。
+  - `verify_manifest_payloads(manifest, payloads)`: manifest の宣言と payload の件数一致、既知パス・種別の一致、各ファイルの bytes・sha256・非空行件数（records）の一致を確認し、違反は `Error::InvalidInput`。
+  - `decode_backup_file<T>(payloads, path)`: JSON 行を型付きレコードへ復号する。捕捉側は空のファイルを書き出さないため、存在しないファイルは空の列として扱う。
+  - `Generation2Store::accept_observation_backup(&self, manifest, payloads, operation, scope, name, new_id) -> Result<Receipt, Error>`:
+    - manifest・payload を検証・復号したあと、単一の `BEGIN IMMEDIATE` トランザクションで次を順に実行する。
+      1. 既受入の照合（`observation_backup_prior_acceptance_in`）。同一 operation の再送、同一 package ID の再取込は既存 receipt を返して終了し、内容・元ストアの不一致は `Error::Conflict`。
+      2. 停止境界と確認済みスコープの再照合（`check_acceptance_boundary` → `world_set_storage::check_boundary`）。
+      3. 定義の復元（`restore_definitions_in`）→ 受入 receipt の INSERT（profile origin・記憶・参考会計の外部キー先）→ ターン → 場状態 → 住人状態 → 公開イベント → 公開待ち → 本人記憶 → 参考会計の順に復元。
+      4. commit 後に `Receipt`（package_id・world_id・selected_place_id・world_name・deleted）を返す。
+    - 途中失敗はトランザクション破棄で全変更を巻き戻し、receipt も世界も残さない。
+    - 既受入の再送・再取込は、境界やスコープが満たされていなくても既存 receipt を返す（`accept_world_set` と同じ扱い）。
+  - 記憶の `origin`（元 store/world/place/resident/turn の UUID と event の UUID）は、設計の「元ストア・元履歴の出典は不透明な記録として保持し、新しい送信枠や既存台帳の外部キーにしない」に従い、捕捉値のまま不透明な出典として保存する。イベントの新ローカル ID への張替えは行わないため、`restore_public_events_in` が返す旧→新イベント ID 対応表は現時点で使っていない（将来の張替え要否はレビュー論点）。
+
+### テスト
+
+- `accept_observation_backup_restores_captured_world_and_replays_receipt`
+  - 合成世界（2 場・現役住人 1・退役話者 1・Provisional 記憶特性・4 ターン（spoken/silent/interrupted/silent）・Place 公開イベント 2・適用済み公開待ち 1・参考会計 1 期間 1 精算）を `capture_observation_backup` で捕捉し、`read_backup` を経て `accept_observation_backup` へ渡す通し確認。
+  - 新しい世界・場・住人が別ローカル ID で作られ、退役話者は `agents` に作られない。新世界は `singleton=NULL` で、元の選択中世界・選択場は変わらない。
+  - ターン 4 件は場内位置 1〜4・昇順の新しいローカル番号で元の観察順を保ち、`snapshot` は `worldId` と `placeId` の 2 項目だけ、`participant_ids` は新住人 ID のみ、`terminal_result` は `restart` を含み `proposalHash` を含まない。
+  - 公開イベント 2 件は新しいターン・住人へ対応し、`visibility='Place'`。公開待ち 1 件は新しい選択場へ 1 件だけ結び付き、`management_receipt_scopes` は新しい世界にだけ結び付く。
+  - 本人記憶は `observation_backup_remembered_memory` に新住人で 1 件保存され、`resident_memory_cursors.high_water=4`、`memory_heads` なし（`head_present=false`）を保つ。
+  - 参考会計は新世界に settings/periods/settlements が 1 件ずつ保存され、現行の `world_token_settings` / `world_token_periods` は新世界に作られない。
+  - 同一 operation の再送（scope・name なしでも）と別 operation の同一ファイル再取込は既存 receipt を返し、世界も receipt も増やさない。
+  - 同じ package ID で `committedAt` だけ変えた捕捉は、新 operation でも同一 operation でも `Error::Conflict` となり、receipt・世界を増やさない。
+- `accept_observation_backup_rejects_broken_archive_scope_and_boundary_without_writing`
+  - payload の改変（sha256 不一致）と欠落（件数不一致）は `Error::InvalidInput`。
+  - checkpoint が `Paused` のままだと `Error::GateClosed`。版が古いスコープは `Error::Conflict`。いずれも世界・receipt を増やさない。
+  - `Stopped` かつ整合するスコープで受入でき、`name` 未指定なら捕捉した世界名「合成の世界」を使う。
+
+### 検証
+
+- `cargo test -p mederium-desktop --lib observation_backup`: **34 passed / 0 failed**（コンテナ 9、捕捉 5、受入 20）。
+  - 追加 2 件を含む実行で、未コミットだった `accept_observation_backup` と補助関数の dead_code 警告は解消した。
+
+### 残課題
+
+- Native 入口・Tauri IPC・通常 UI の配線は引き続きこの責務に含まれない（未着手）。
+- 受入後の新予算の作成、明示再開 gate の確認、新ターンの開始は既存機能側の責務で未検証。
+- 記憶出典 UUID をそのまま保持する方針の妥当性（イベント・ターン・場の新ローカル ID への張替えが本人投影や将来の観察仲間参照で問題にならないか）は独立レビューの論点として残す。
+- 独立レビュー、負荷測定、実機確認、#227 統合後の合同回帰は未実施。

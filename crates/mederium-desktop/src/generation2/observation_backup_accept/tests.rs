@@ -2286,3 +2286,808 @@ async fn restore_reference_accounting_keeps_history_owned_by_new_world() {
         .await;
     assert!(delete.is_err(), "reference settlements must be immutable");
 }
+
+
+async fn accept_source_agent(
+    store: &Generation2Store,
+    world_id: &str,
+    name: &str,
+    soul: &str,
+) -> String {
+    let agent = AgentDto {
+        icon_data_url: None,
+        id: Uuid::new_v4().to_string(),
+        world_id: world_id.to_owned(),
+        name: name.to_owned(),
+        markdown: soul.to_owned(),
+        revision: 0,
+        model_profile_id: None,
+    };
+    let id = agent.id.clone();
+    store.save_agent(agent).await.unwrap();
+    id
+}
+
+async fn accept_retire(store: &Generation2Store, world_id: &str, place_id: &str, agent: &str) {
+    let transfer = Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO local_resident_transfers(id,fingerprint,source_resident_id,world_id,place_id,resident_id,kind) VALUES(?,?,?,?,?,?,'Relocate')",
+    )
+    .bind(&transfer)
+    .bind("fixture-fingerprint")
+    .bind(agent)
+    .bind(world_id)
+    .bind(place_id)
+    .bind(agent)
+    .execute(&store.resources().pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO resident_retirements VALUES(?,?)")
+        .bind(agent)
+        .bind(&transfer)
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+}
+
+async fn accept_provisional_traits(store: &Generation2Store, agent: &str) {
+    sqlx::query(
+        "INSERT INTO resident_memory_traits(agent_id,revision,origin,short_capacity,long_capacity,table_version) VALUES(?,1,'Provisional',12000,6000,'resident-memory-capacity-v1')",
+    )
+    .bind(agent)
+    .execute(&store.resources().pool)
+    .await
+    .unwrap();
+}
+
+async fn accept_turn(
+    store: &Generation2Store,
+    world_id: &str,
+    place_id: &str,
+    number: i64,
+    outcome: &str,
+    terminal: Option<serde_json::Value>,
+    participants: &[String],
+) -> String {
+    let turn = Uuid::new_v4().to_string();
+    let snapshot = serde_json::json!({"worldId": world_id, "placeId": place_id}).to_string();
+    sqlx::query(
+        "INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome,terminal_result) VALUES(?,?,?,?,?,?)",
+    )
+    .bind(&turn)
+    .bind(number)
+    .bind(snapshot)
+    .bind(serde_json::to_string(participants).unwrap())
+    .bind(outcome)
+    .bind(terminal.map(|value| value.to_string()))
+    .execute(&store.resources().pool)
+    .await
+    .unwrap();
+    turn
+}
+
+async fn accept_event(
+    store: &Generation2Store,
+    turn: &str,
+    subject: Option<&str>,
+    kind: &str,
+    payload: serde_json::Value,
+) -> String {
+    let id = Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO simulation_events(id,turn_id,subject_agent_id,visibility,kind,payload) VALUES(?,?,?, 'Place', ?,?)",
+    )
+    .bind(&id)
+    .bind(turn)
+    .bind(subject)
+    .bind(kind)
+    .bind(payload.to_string())
+    .execute(&store.resources().pool)
+    .await
+    .unwrap();
+    id
+}
+
+async fn accept_experience(store: &Generation2Store, agent: &str, turn: &str, event: Option<&str>) {
+    sqlx::query("INSERT OR IGNORE INTO experienced_turns VALUES(?,?)")
+        .bind(agent)
+        .bind(turn)
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    if let Some(event) = event {
+        sqlx::query("INSERT OR IGNORE INTO agent_experiences VALUES(?,?)")
+            .bind(agent)
+            .bind(event)
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+    }
+}
+
+async fn accept_publication(store: &Generation2Store, text: &str) {
+    let command = Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO management_receipts VALUES(?,?)")
+        .bind(&command)
+        .bind(format!("fingerprint-{command}"))
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO publication_pending(command_id,kind,text) VALUES(?,'ThemeIntroduced',?)",
+    )
+    .bind(&command)
+    .bind(text)
+    .execute(&store.resources().pool)
+    .await
+    .unwrap();
+}
+
+async fn accept_accounting(store: &Generation2Store, world_id: &str) -> String {
+    let period = Uuid::new_v4().to_string();
+    let mut tx = store.resources().pool.begin().await.unwrap();
+    sqlx::query(
+        "INSERT INTO world_token_settings(world_id,revision,mode,capacity,cycle,timezone,alert_enabled,alert_threshold,current_period) VALUES(?,1,'Capped',1000,'Manual','UTC',0,50,?)",
+    )
+    .bind(world_id)
+    .bind(&period)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO world_token_periods(id,world_id,starts_ms,ends_ms,cycle,timezone,capacity,consumed,held,revision) VALUES(?,?,0,NULL,'Manual','UTC',1000,0,0,1)",
+    )
+    .bind(&period)
+    .bind(world_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    sqlx::query("UPDATE world_token_periods SET consumed=950,revision=3 WHERE id=?")
+        .bind(&period)
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    let execution = Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO resource_executions(id,cohort_id,world_id,period_id,scope,agent_id,turn_id,purpose,configuration_revision,identity,input_upper,output_upper,reservation_total,bound_evidence,created_ms) VALUES(?,?,?,?, 'World',NULL,NULL,'Summary',1,'{}',NULL,NULL,NULL,NULL,100)",
+    )
+    .bind(&execution)
+    .bind(Uuid::new_v4().to_string())
+    .bind(world_id)
+    .bind(&period)
+    .execute(&store.resources().pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO resource_send_intents VALUES(?,100)")
+        .bind(&execution)
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO resource_dispatch_claims(execution_id,claimed_ms) VALUES(?,100)")
+        .bind(&execution)
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO resource_communication_facts VALUES(?,'Response')")
+        .bind(&execution)
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO resource_result_facts VALUES(?,'Valid')")
+        .bind(&execution)
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO resource_usage_facts VALUES(?,'Known',950,'{}')")
+        .bind(&execution)
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO resource_world_settlement_times(period_id,period_revision,execution_id,usage_revision,settled_ms,delta) VALUES(?,2,?,1,1500,950)",
+    )
+    .bind(&period)
+    .bind(&execution)
+    .execute(&store.resources().pool)
+    .await
+    .unwrap();
+    period
+}
+
+struct AcceptFixture {
+    store: Generation2Store,
+    world_id: String,
+    place_id: String,
+    agent_id: String,
+    retired_id: String,
+    package: Uuid,
+}
+
+async fn accept_fixture() -> AcceptFixture {
+    let (store, world_id, place_id) = world().await;
+    store
+        .save_place(PlaceDto {
+            id: Uuid::new_v4().to_string(),
+            world_id: world_id.clone(),
+            name: "別の場".into(),
+            markdown: "SECOND-PLACE-BODY".into(),
+            revision: 0,
+        })
+        .await
+        .unwrap();
+    let agent_id = accept_source_agent(&store, &world_id, "住人A", "SOUL-PRIVATE-MARKER").await;
+    let retired_id =
+        accept_source_agent(&store, &world_id, "退役した話者", "RETIRED-SOUL-MARKER").await;
+    accept_retire(&store, &world_id, &place_id, &retired_id).await;
+    accept_provisional_traits(&store, &agent_id).await;
+
+    let participants = vec![agent_id.clone()];
+    let spoken = accept_turn(
+        &store,
+        &world_id,
+        &place_id,
+        1,
+        "spoken",
+        None,
+        &participants,
+    )
+    .await;
+    let utterance = accept_event(
+        &store,
+        &spoken,
+        Some(&agent_id),
+        "UtterancePublished",
+        serde_json::json!({"text":"こんにちは","speaker":"住人A"}),
+    )
+    .await;
+    accept_experience(&store, &agent_id, &spoken, Some(&utterance)).await;
+    let silent = accept_turn(
+        &store,
+        &world_id,
+        &place_id,
+        2,
+        "silent",
+        Some(serde_json::json!({"proposalHash":"silent","outcome":"silent"})),
+        &participants,
+    )
+    .await;
+    let quiet = accept_event(
+        &store,
+        &silent,
+        None,
+        "SilenceRecorded",
+        serde_json::json!({"text":"場は静かだった。"}),
+    )
+    .await;
+    accept_experience(&store, &agent_id, &silent, Some(&quiet)).await;
+    accept_turn(
+        &store,
+        &world_id,
+        &place_id,
+        3,
+        "interrupted",
+        Some(serde_json::json!({"outcome":"interrupted","reason":"restart"})),
+        &participants,
+    )
+    .await;
+    let empty_turn = accept_turn(
+        &store,
+        &world_id,
+        &place_id,
+        4,
+        "silent",
+        None,
+        &participants,
+    )
+    .await;
+    accept_experience(&store, &agent_id, &empty_turn, None).await;
+    accept_publication(&store, "テーマ: 朝").await;
+    accept_accounting(&store, &world_id).await;
+
+    AcceptFixture {
+        store,
+        world_id,
+        place_id,
+        agent_id,
+        retired_id,
+        package: Uuid::new_v4(),
+    }
+}
+
+async fn capture_fixture(
+    fix: &AcceptFixture,
+    package: Uuid,
+    committed_at: &str,
+) -> (BackupManifest, BTreeMap<String, Vec<u8>>) {
+    let scope = current_scope(&fix.store, &fix.world_id, &fix.place_id).await;
+    let capture_scope = crate::generation2::observation_backup_capture::Scope {
+        world_id: scope.world_id,
+        world_revision: scope.world_revision,
+        place_id: scope.place_id,
+        place_revision: scope.place_revision,
+        run_generation: 0,
+    };
+    let capture = fix
+        .store
+        .capture_observation_backup(&capture_scope, package, committed_at)
+        .await
+        .unwrap();
+    observation_backup::read_backup(&capture.bytes).unwrap()
+}
+
+#[tokio::test]
+async fn accept_observation_backup_restores_captured_world_and_replays_receipt() {
+    let fix = accept_fixture().await;
+    let (manifest, payloads) = capture_fixture(&fix, fix.package, COMMITTED).await;
+    let scope = current_scope(&fix.store, &fix.world_id, &fix.place_id).await;
+
+    // 受入は Stopped の全体停止境界を要求する。捕捉直後は Paused なので明示的に停止する。
+    sqlx::query("UPDATE checkpoint SET lifecycle='Stopped',run_intent=0 WHERE singleton=1")
+        .execute(&fix.store.resources().pool)
+        .await
+        .unwrap();
+
+    let operation = Uuid::new_v4();
+    let receipt = fix
+        .store
+        .accept_observation_backup(
+            &manifest,
+            &payloads,
+            operation,
+            Some(&scope),
+            Some("復元した世界"),
+            Uuid::new_v4,
+        )
+        .await
+        .unwrap();
+
+    let pool = &fix.store.resources().pool;
+    assert_eq!(receipt.package_id, manifest.package_id);
+    assert_ne!(receipt.world_id, fix.world_id);
+    assert_ne!(receipt.selected_place_id, fix.place_id);
+    assert_eq!(receipt.world_name.as_deref(), Some("復元した世界"));
+    assert!(!receipt.deleted);
+
+    let new_world = receipt.world_id.clone();
+
+    // 新しい世界は作られるが、勝手に選択中世界へならない。
+    let singleton: Option<i64> = sqlx::query_scalar("SELECT singleton FROM worlds WHERE id=?")
+        .bind(&new_world)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert!(singleton.is_none());
+    let source_singleton: Option<i64> =
+        sqlx::query_scalar("SELECT singleton FROM worlds WHERE id=?")
+            .bind(&fix.world_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(source_singleton, Some(1));
+    let new_name: Option<String> =
+        sqlx::query_scalar("SELECT data->>'name' FROM worlds WHERE id=?")
+            .bind(&new_world)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(new_name.as_deref(), Some("復元した世界"));
+    let source_selection: String =
+        sqlx::query_scalar("SELECT place_id FROM world_selected_places WHERE world_id=?")
+            .bind(&fix.world_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(source_selection, fix.place_id);
+
+    // 場は元の選択場へ対応し、2場とも新しいローカル ID になる。
+    let restored_places: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM places WHERE world_id=?")
+            .bind(&new_world)
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    assert_eq!(restored_places.len(), 2);
+    assert!(restored_places.contains(&receipt.selected_place_id));
+    assert!(!restored_places.contains(&fix.place_id));
+
+    // 退役話者は agents として復元されない。
+    let restored_agents: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM agents WHERE world_id=?")
+            .bind(&new_world)
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    assert_eq!(restored_agents.len(), 1);
+    let restored_agent = restored_agents[0].clone();
+    assert_ne!(restored_agent, fix.agent_id);
+    assert_ne!(restored_agent, fix.retired_id);
+    let restored_traits: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM resident_memory_traits WHERE agent_id=?")
+            .bind(&restored_agent)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(restored_traits, 1);
+
+    // ターンは元の観察順序で新しい番号・場内位置を持ち、最小 snapshot と新しい参加者を持つ。
+    let turns: Vec<(String, i64, i64, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT t.id,t.number,p.position,t.outcome,t.terminal_result,t.participant_ids
+         FROM observation_turn_origins o
+         JOIN simulation_turns t ON t.id=o.turn_id
+         JOIN observation_turn_positions p ON p.turn_id=o.turn_id
+         WHERE o.world_id=? ORDER BY p.position",
+    )
+    .bind(&new_world)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(turns.len(), 4);
+    assert_eq!(
+        turns.iter().map(|turn| turn.2).collect::<Vec<_>>(),
+        vec![1, 2, 3, 4]
+    );
+    let numbers: Vec<i64> = turns.iter().map(|turn| turn.1).collect();
+    assert!(numbers.windows(2).all(|pair| pair[0] < pair[1]));
+    assert_eq!(
+        turns.iter().map(|turn| turn.3.as_str()).collect::<Vec<_>>(),
+        vec!["spoken", "silent", "interrupted", "silent"]
+    );
+    assert_eq!(
+        turns[2]
+            .4
+            .as_deref()
+            .map(|terminal| terminal.contains("restart")),
+        Some(true)
+    );
+    for turn in &turns {
+        if let Some(terminal) = &turn.4 {
+            assert!(!terminal.contains("proposalHash"));
+        }
+        let participants: Vec<String> = serde_json::from_str(&turn.5).unwrap();
+        assert_eq!(participants, vec![restored_agent.clone()]);
+        let snapshot: String =
+            sqlx::query_scalar("SELECT snapshot FROM simulation_turns WHERE id=?")
+                .bind(&turn.0)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        let snapshot: serde_json::Value = serde_json::from_str(&snapshot).unwrap();
+        assert_eq!(snapshot["worldId"], serde_json::json!(new_world));
+        assert_eq!(
+            snapshot["placeId"],
+            serde_json::json!(receipt.selected_place_id)
+        );
+    }
+
+    // 公開イベントは新しいターン・住人へ対応し、場所順を保つ。
+    let events: Vec<(String, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT e.id,e.kind,e.subject_agent_id,e.turn_id
+         FROM simulation_events e
+         JOIN simulation_turns t ON t.id=e.turn_id
+         JOIN observation_turn_origins o ON o.turn_id=t.id
+         WHERE o.world_id=? ORDER BY e.sequence",
+    )
+    .bind(&new_world)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].1, "UtterancePublished");
+    assert_eq!(events[0].2.as_deref(), Some(restored_agent.as_str()));
+    assert_eq!(events[1].1, "SilenceRecorded");
+    assert!(events[1].2.is_none());
+    let restored_turn_ids: Vec<&str> = turns.iter().map(|turn| turn.0.as_str()).collect();
+    assert!(events
+        .iter()
+        .all(|event| restored_turn_ids.contains(&event.3.as_str())));
+
+    // 適用済み公開待ちは新しい場・世界に結び付き、subject を持たない。
+    let publications: Vec<(i64, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT q.sequence,q.kind,q.text,q.subject_agent_id
+         FROM publication_pending q
+         JOIN publication_places pp ON pp.sequence=q.sequence
+         JOIN places p ON p.id=pp.place_id
+         WHERE p.world_id=?",
+    )
+    .bind(&new_world)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(publications.len(), 1);
+    assert_eq!(publications[0].1, "ThemeIntroduced");
+    assert_eq!(publications[0].2, "テーマ: 朝");
+    assert!(publications[0].3.is_none());
+    let publication_place: String = sqlx::query_scalar(
+        "SELECT pp.place_id FROM publication_places pp
+         JOIN publication_pending q ON q.sequence=pp.sequence
+         JOIN places p ON p.id=pp.place_id
+         WHERE p.world_id=? AND q.text='テーマ: 朝'",
+    )
+    .bind(&new_world)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(publication_place, receipt.selected_place_id);
+    let scoped_receipts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM publication_pending q
+         JOIN publication_places pp ON pp.sequence=q.sequence
+         JOIN management_receipt_scopes s ON s.command_id=q.command_id
+         WHERE pp.place_id=? AND s.world_id=?",
+    )
+    .bind(&receipt.selected_place_id)
+    .bind(&new_world)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(scoped_receipts, 1);
+
+    // 本人記憶は新しい住人へ保存され、元のカーソル高水位を保つ。
+    let remembered: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM observation_backup_remembered_memory WHERE agent_id=? AND world_id=?",
+    )
+    .bind(&restored_agent)
+    .bind(&new_world)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(remembered, 1);
+    let cursor: i64 =
+        sqlx::query_scalar("SELECT high_water FROM resident_memory_cursors WHERE agent_id=?")
+            .bind(&restored_agent)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(cursor, 4);
+    let heads: i64 = sqlx::query_scalar("SELECT count(*) FROM memory_heads WHERE agent_id=?")
+        .bind(&restored_agent)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(heads, 0);
+
+    // 参考会計は新しい世界の参考履歴として保存され、現行予算の正本を増やさない。
+    let reference_settings: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM observation_backup_reference_settings WHERE world_id=?",
+    )
+    .bind(&new_world)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let reference_periods: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM observation_backup_reference_periods WHERE world_id=?",
+    )
+    .bind(&new_world)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let reference_settlements: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM observation_backup_reference_settlements WHERE world_id=?",
+    )
+    .bind(&new_world)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (reference_settings, reference_periods, reference_settlements),
+        (1, 1, 1)
+    );
+    let current_settings: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM world_token_settings WHERE world_id=?")
+            .bind(&new_world)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    let current_periods: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM world_token_periods WHERE world_id=?")
+            .bind(&new_world)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!((current_settings, current_periods), (0, 0));
+
+    // 再送・再起動・同一ファイルの再取込は既存 receipt を返し、世界を増やさない。
+    let replay = fix
+        .store
+        .accept_observation_backup(
+            &manifest,
+            &payloads,
+            operation,
+            None,
+            Some("別の名前"),
+            Uuid::new_v4,
+        )
+        .await
+        .unwrap();
+    assert_eq!(replay, receipt);
+    let reimport = fix
+        .store
+        .accept_observation_backup(
+            &manifest,
+            &payloads,
+            Uuid::new_v4(),
+            Some(&scope),
+            None,
+            Uuid::new_v4,
+        )
+        .await
+        .unwrap();
+    assert_eq!(reimport, receipt);
+
+    // 同じ package ID で内容が違えば競合し、receipt も世界も増やさない。
+    let (changed_manifest, changed_payloads) =
+        capture_fixture(&fix, fix.package, "2026-12-28T01:00:00Z").await;
+    assert!(matches!(
+        fix.store
+            .accept_observation_backup(
+                &changed_manifest,
+                &changed_payloads,
+                Uuid::new_v4(),
+                Some(&scope),
+                None,
+                Uuid::new_v4,
+            )
+            .await,
+        Err(Error::Conflict)
+    ));
+    assert!(matches!(
+        fix.store
+            .accept_observation_backup(
+                &changed_manifest,
+                &changed_payloads,
+                operation,
+                Some(&scope),
+                None,
+                Uuid::new_v4,
+            )
+            .await,
+        Err(Error::Conflict)
+    ));
+    let worlds: i64 = sqlx::query_scalar("SELECT count(*) FROM worlds")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(worlds, 2);
+    let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM observation_backup_receipts")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(receipts, 1);
+}
+
+#[tokio::test]
+async fn accept_observation_backup_rejects_broken_archive_scope_and_boundary_without_writing() {
+    let (store, world_id, place_id) = world().await;
+    let agent = accept_source_agent(&store, &world_id, "住人A", "SOUL").await;
+    accept_provisional_traits(&store, &agent).await;
+    let package = Uuid::new_v4();
+    let scope = current_scope(&store, &world_id, &place_id).await;
+    let capture_scope = crate::generation2::observation_backup_capture::Scope {
+        world_id: scope.world_id.clone(),
+        world_revision: scope.world_revision,
+        place_id: scope.place_id.clone(),
+        place_revision: scope.place_revision,
+        run_generation: 0,
+    };
+    let capture = store
+        .capture_observation_backup(&capture_scope, package, COMMITTED)
+        .await
+        .unwrap();
+    let (manifest, payloads) = observation_backup::read_backup(&capture.bytes).unwrap();
+    let pool = &store.resources().pool;
+
+    // payload の改変・欠落は書込み前に拒否する。
+    let mut broken = payloads.clone();
+    broken.insert("definition/world.jsonl".into(), b"{}\n".to_vec());
+    assert!(matches!(
+        store
+            .accept_observation_backup(
+                &manifest,
+                &broken,
+                Uuid::new_v4(),
+                Some(&scope),
+                None,
+                Uuid::new_v4,
+            )
+            .await,
+        Err(Error::InvalidInput)
+    ));
+    let mut missing = payloads.clone();
+    missing.remove("definition/world.jsonl");
+    assert!(matches!(
+        store
+            .accept_observation_backup(
+                &manifest,
+                &missing,
+                Uuid::new_v4(),
+                Some(&scope),
+                None,
+                Uuid::new_v4,
+            )
+            .await,
+        Err(Error::InvalidInput)
+    ));
+
+    // 直後の checkpoint は Paused のため、受入は Stopped 境界を要求して拒否する。
+    assert!(matches!(
+        store
+            .accept_observation_backup(
+                &manifest,
+                &payloads,
+                Uuid::new_v4(),
+                Some(&scope),
+                None,
+                Uuid::new_v4,
+            )
+            .await,
+        Err(Error::GateClosed)
+    ));
+
+    sqlx::query("UPDATE checkpoint SET lifecycle='Stopped',run_intent=0 WHERE singleton=1")
+        .execute(pool)
+        .await
+        .unwrap();
+
+    // 確認済みスコープの版が変わっていれば競合し、何も書かない。
+    let mut stale = scope.clone();
+    stale.world_revision += 1;
+    assert!(matches!(
+        store
+            .accept_observation_backup(
+                &manifest,
+                &payloads,
+                Uuid::new_v4(),
+                Some(&stale),
+                None,
+                Uuid::new_v4,
+            )
+            .await,
+        Err(Error::Conflict)
+    ));
+
+    let worlds: i64 = sqlx::query_scalar("SELECT count(*) FROM worlds")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(worlds, 1);
+    let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM observation_backup_receipts")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(receipts, 0);
+
+    // 境界とスコープが揃えば受入でき、名前指定が無ければ捕捉した世界名を使う。
+    let operation = Uuid::new_v4();
+    let receipt = store
+        .accept_observation_backup(
+            &manifest,
+            &payloads,
+            operation,
+            Some(&scope),
+            None,
+            Uuid::new_v4,
+        )
+        .await
+        .unwrap();
+    assert_eq!(receipt.world_name.as_deref(), Some("合成の世界"));
+    assert_ne!(receipt.world_id, world_id);
+    assert_ne!(receipt.selected_place_id, place_id);
+    let restored_places: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM places WHERE world_id=?")
+            .bind(&receipt.world_id)
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    assert_eq!(restored_places.len(), 1);
+    assert!(restored_places.contains(&receipt.selected_place_id));
+    let worlds: i64 = sqlx::query_scalar("SELECT count(*) FROM worlds")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(worlds, 2);
+    let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM observation_backup_receipts")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(receipts, 1);
+}

@@ -1,9 +1,9 @@
-//! Issue #258 第2段階: 観察状態バックアップの受入（冪等照合と受入 receipt）。
+//! Issue #258 第2段階: 観察状態バックアップの受入（冪等照合・受入 receipt・復元本体）。
 //!
-//! 設計は `docs/design/OBSERVATION_BACKUP.md` を参照する。ここでは、検証済みの
+//! 設計は `docs/design/OBSERVATION_BACKUP.md` を参照する。検証済みの
 //! 論理コンテナの manifest から照合値を作り、受入済みアーカイブを照合して
-//! 既存 receipt を返すか、未受入として受入本体へ進める判断だけを扱う。
-//! 世界・場・住人・履歴・記憶・参考会計を書き込む復元本体はまだ含めない。
+//! 既存 receipt を返すか、停止境界を再確認したうえで単一トランザクションで
+//! 世界・場・住人・履歴・記憶・参考会計を新しい世界へ復元する。
 //! 受入の入口（Native・IPC・UI）もこの責務に含めない。
 
 use super::*;
@@ -13,7 +13,7 @@ use super::observation_backup_capture::{
     ResidentDefinitionRecord, ResidentStateRecord, RetiredSpeakerRecord, SettlementRecord,
     TurnRecord, WorldRecord,
 };
-use crate::observation_backup::BackupManifest;
+use crate::observation_backup::{BackupKind, BackupManifest};
 use crate::resident_transfer::{
     EventOrigin, ExperienceOrigin, ExperienceTurn, H1Snapshot, ProjectedEvent, Projection,
     RetainedBlock,
@@ -22,7 +22,7 @@ use mederium_domain::memory::MemoryUnits;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::{Sqlite, Transaction};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
 
 /// 受入済みアーカイブの receipt。識別子と照合値だけを保持し、本文を含まない。
@@ -1491,6 +1491,250 @@ pub(crate) async fn restore_publications_in(
         sequences.insert(publication.sequence, new_sequence);
     }
     Ok(sequences)
+}
+
+/// 捕捉側が書き出す論理ファイルと種別の閉じた一覧。
+const BACKUP_FILES: [(&str, BackupKind); 14] = [
+    ("definition/world.jsonl", BackupKind::Definition),
+    ("definition/places.jsonl", BackupKind::Definition),
+    ("definition/residents.jsonl", BackupKind::Definition),
+    ("definition/retired.jsonl", BackupKind::Definition),
+    ("observation/residents.jsonl", BackupKind::Observation),
+    ("observation/states.jsonl", BackupKind::Observation),
+    ("observation/history-turns.jsonl", BackupKind::Observation),
+    ("observation/history-events.jsonl", BackupKind::Observation),
+    ("observation/publications.jsonl", BackupKind::Observation),
+    ("memory/heads.jsonl", BackupKind::ResidentMemory),
+    ("memory/experiences.jsonl", BackupKind::ResidentMemory),
+    ("accounting/settings.jsonl", BackupKind::ReferenceAccounting),
+    ("accounting/periods.jsonl", BackupKind::ReferenceAccounting),
+    ("accounting/settlements.jsonl", BackupKind::ReferenceAccounting),
+];
+
+/// manifest と payload が相互に一致し、既知の論理ファイルだけを含むことを確認する。
+fn verify_manifest_payloads(
+    manifest: &BackupManifest,
+    payloads: &BTreeMap<String, Vec<u8>>,
+) -> Result<(), Error> {
+    if manifest.files.len() != payloads.len() {
+        return Err(Error::InvalidInput);
+    }
+    for entry in &manifest.files {
+        let Some((_, kind)) = BACKUP_FILES
+            .iter()
+            .find(|(path, _)| *path == entry.path.as_str())
+        else {
+            return Err(Error::InvalidInput);
+        };
+        if *kind != entry.kind {
+            return Err(Error::InvalidInput);
+        }
+        let body = payloads.get(&entry.path).ok_or(Error::InvalidInput)?;
+        if body.len() as u64 != entry.bytes
+            || format!("{:x}", Sha256::digest(body)) != entry.sha256
+        {
+            return Err(Error::InvalidInput);
+        }
+        let count = std::str::from_utf8(body)
+            .map_err(|_| Error::InvalidInput)?
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .count();
+        if u32::try_from(count).map_err(|_| Error::InvalidInput)? != entry.records {
+            return Err(Error::InvalidInput);
+        }
+    }
+    Ok(())
+}
+
+/// 論理ファイルの JSON 行を型付きレコードへ復号する。捕捉側は空のファイルを
+/// 書き出さないため、存在しないファイルは空の列として扱う。
+fn decode_backup_file<T: serde::de::DeserializeOwned>(
+    payloads: &BTreeMap<String, Vec<u8>>,
+    path: &str,
+) -> Result<Vec<T>, Error> {
+    let Some(body) = payloads.get(path) else {
+        return Ok(Vec::new());
+    };
+    let text = std::str::from_utf8(body).map_err(|_| Error::InvalidInput)?;
+    let mut records = Vec::new();
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        records.push(serde_json::from_str::<T>(line).map_err(|_| Error::InvalidInput)?);
+    }
+    Ok(records)
+}
+
+impl Generation2Store {
+    /// 検証済みアーカイブを一件の書込みトランザクションで新しい世界へ受け入れる。
+    /// 同じ操作の再送、再起動、同一ファイルの再取込では既存 receipt を返す。
+    /// 受入先の停止境界と確認済みスコープは同じトランザクション内で再照合する。
+    pub(crate) async fn accept_observation_backup(
+        &self,
+        manifest: &BackupManifest,
+        payloads: &BTreeMap<String, Vec<u8>>,
+        operation: Uuid,
+        scope: Option<&world_set_storage::Scope>,
+        name: Option<&str>,
+        mut new_id: impl FnMut() -> Uuid + Send,
+    ) -> Result<Receipt, Error> {
+        verify_manifest_payloads(manifest, payloads)?;
+
+        let world_records: Vec<WorldRecord> =
+            decode_backup_file(payloads, "definition/world.jsonl")?;
+        if world_records.len() != 1 {
+            return Err(Error::InvalidInput);
+        }
+        let world = &world_records[0];
+        let places: Vec<PlaceRecord> = decode_backup_file(payloads, "definition/places.jsonl")?;
+        if places.is_empty() {
+            return Err(Error::InvalidInput);
+        }
+        let resident_definitions: Vec<ResidentDefinitionRecord> =
+            decode_backup_file(payloads, "definition/residents.jsonl")?;
+        let retired_speakers: Vec<RetiredSpeakerRecord> =
+            decode_backup_file(payloads, "definition/retired.jsonl")?;
+        let resident_states: Vec<ResidentStateRecord> =
+            decode_backup_file(payloads, "observation/residents.jsonl")?;
+        let place_states: Vec<PlaceStateRecord> =
+            decode_backup_file(payloads, "observation/states.jsonl")?;
+        let turns: Vec<TurnRecord> =
+            decode_backup_file(payloads, "observation/history-turns.jsonl")?;
+        let events: Vec<PublicEventRecord> =
+            decode_backup_file(payloads, "observation/history-events.jsonl")?;
+        let publications: Vec<PublicationRecord> =
+            decode_backup_file(payloads, "observation/publications.jsonl")?;
+        let memory_heads: Vec<MemoryHeadRecord> =
+            decode_backup_file(payloads, "memory/heads.jsonl")?;
+        let experiences: Vec<ExperienceRecord> =
+            decode_backup_file(payloads, "memory/experiences.jsonl")?;
+        let accounting_settings: Vec<AccountingSettingsRecord> =
+            decode_backup_file(payloads, "accounting/settings.jsonl")?;
+        let accounting_periods: Vec<AccountingPeriodRecord> =
+            decode_backup_file(payloads, "accounting/periods.jsonl")?;
+        let accounting_settlements: Vec<SettlementRecord> =
+            decode_backup_file(payloads, "accounting/settlements.jsonl")?;
+
+        let mut tx = self
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+
+        // 既受入の再送・再取込は、境界やスコープが満たされなくても既存 receipt を返す。
+        if let PriorAcceptance::Existing(receipt) =
+            observation_backup_prior_acceptance_in(&mut tx, operation, manifest).await?
+        {
+            return Ok(receipt);
+        }
+        check_acceptance_boundary(&mut tx, scope).await?;
+
+        let definitions = restore_definitions_in(
+            &mut tx,
+            world,
+            &places,
+            &resident_definitions,
+            &retired_speakers,
+            name,
+            &mut new_id,
+        )
+        .await?;
+
+        // receipt は profile origin・記憶・参考会計の外部キー先になる。
+        let operation_id = operation.to_string();
+        let fingerprint = fingerprint(manifest)?;
+        sqlx::query(
+            "INSERT INTO observation_backup_receipts(operation_id,package_id,source,fingerprint,world_id,selected_place_id) VALUES(?,?,?,?,?,?)",
+        )
+        .bind(&operation_id)
+        .bind(&manifest.package_id)
+        .bind(&manifest.source)
+        .bind(&fingerprint)
+        .bind(&definitions.world_id)
+        .bind(&definitions.selected_place_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(storage)?;
+
+        // ターンの参加者には現役住人だけでなく履歴専用話者も記録され得る。
+        let mut people: HashMap<String, String> = definitions.residents.clone();
+        for (source, local) in &definitions.retired_speakers {
+            people.insert(source.clone(), local.clone());
+        }
+
+        let turn_ids = restore_turns_in(
+            &mut tx,
+            &turns,
+            &definitions.world_id,
+            &definitions.places,
+            &people,
+            &mut new_id,
+        )
+        .await?;
+        restore_place_states_in(&mut tx, &place_states, &definitions.places, &turn_ids).await?;
+        restore_resident_states_in(
+            &mut tx,
+            &resident_states,
+            &definitions.residents,
+            &definitions.places,
+            &turn_ids,
+            &definitions.world_id,
+            operation,
+        )
+        .await?;
+        let _event_ids = restore_public_events_in(
+            &mut tx,
+            &events,
+            &definitions.places,
+            &turn_ids,
+            &definitions.residents,
+            &definitions.retired_speakers,
+            &mut new_id,
+        )
+        .await?;
+        restore_publications_in(
+            &mut tx,
+            &publications,
+            &definitions.places,
+            &definitions.residents,
+            &definitions.retired_speakers,
+            &definitions.world_id,
+            operation,
+            &mut new_id,
+        )
+        .await?;
+        restore_resident_memory_in(
+            &mut tx,
+            &memory_heads,
+            &experiences,
+            &definitions.residents,
+            &definitions.world_id,
+            operation,
+        )
+        .await?;
+        restore_reference_accounting_in(
+            &mut tx,
+            &accounting_settings,
+            &accounting_periods,
+            &accounting_settlements,
+            &definitions.world_id,
+            operation,
+            &mut new_id,
+        )
+        .await?;
+
+        tx.commit().await.map_err(storage)?;
+        Ok(Receipt {
+            package_id: manifest.package_id.clone(),
+            world_id: definitions.world_id,
+            selected_place_id: definitions.selected_place_id,
+            world_name: Some(definitions.world_name),
+            deleted: false,
+        })
+    }
 }
 
 #[cfg(test)]
