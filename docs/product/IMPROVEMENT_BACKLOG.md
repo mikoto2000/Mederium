@@ -5746,7 +5746,7 @@ Windows 通常版の実装ブランチで、トレイ格納・復帰、状態と
 - 関連する改善項目: [IMP-029](#imp-029)、[IMP-033](#imp-033)、[IMP-065](#imp-065)
 - 関連ADR: [ADR 0013](../adr/0013-observer-and-developer-builds.md)
 - 関連Issue: [#276](https://github.com/mikoto2000/Mederium/issues/276)、[履歴移動 #275](https://github.com/mikoto2000/Mederium/issues/275)、[公開情景 #278](https://github.com/mikoto2000/Mederium/issues/278)
-- 関連PR: [履歴移動 #293](https://github.com/mikoto2000/Mederium/pull/293)、[コンパクト観察 #296](https://github.com/mikoto2000/Mederium/pull/296)。#276 の PR は準備中。
+- 関連PR: [しおり #297](https://github.com/mikoto2000/Mederium/pull/297)、[履歴移動 #293](https://github.com/mikoto2000/Mederium/pull/293)、[コンパクト観察 #296](https://github.com/mikoto2000/Mederium/pull/296)
 
 ### 背景・問題
 
@@ -5770,7 +5770,7 @@ O01 で確定公開記録を登録・解除し、現在の世界・場の一覧�
 
 ### 残作業・未検証事項
 
-実システムクリップボード、実 WebView2、Windows 通常版での再起動、Rust ワークスペース全体の回帰は未確認。今回の統合判断には利用者が受け入れた関連ローカル検証を使う。#276 の PR、GitHub のマージ条件の確認、main 統合と統合後回帰が残る。
+実システムクリップボード、実 WebView2、Windows 通常版での再起動、Rust ワークスペース全体の回帰は未確認。今回の統合判断には利用者が受け入れた関連ローカル検証を使う。PR #297 の GitHub マージ条件の確認、main 統合と統合後回帰が残る。
 
 ### 更新履歴
 
