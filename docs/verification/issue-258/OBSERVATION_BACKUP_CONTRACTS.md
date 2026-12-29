@@ -64,3 +64,49 @@
 - 住人 0 件・ターン 0 件の最小世界を capture から accept まで通す既存テストは確認できていない。空のファイルを書かない `add` と `decode_backup_file` の組み合わせから成立すると推定できるが、通しの実行根拠はない。
 - 捕捉側の停止境界検査 `check_boundary_in`（観測側の `Scope`・run_generation・会計未確定）の詳細は今回は読み直しておらず、前記の要約に依拠している。
 - Native・IPC 経由での空データと容量境界の挙動は Native 入口の既存 2 件の範囲外。
+
+
+## world-set Native ファイル処理との突き合わせ（配線契約）
+
+2026-12-29、ブランチ `codex/issue-258-observation-backup`（HEAD `35650bb`）。既存の world-set 配線と観察バックアップ配線を関数単位で並べ、契約の一致と差分を確認した。版は確認時点の SHA-256 先頭 16 桁。
+
+### 対象ファイル
+
+| 役割 | world-set | 観察バックアップ |
+| --- | --- | --- |
+| 形式判別 | `src/world_set.rs` `format_hint` 547 行（版 `245d568e200a1a35`） | `src/observation_backup.rs` `format_hint` 258 行（版 `929bc340d1e2fb5e`） |
+| Native 入口 | `src/world_set/native.rs`（版 `f81cc2d9e20cfd0a`） | `src/observation_backup/native.rs`（版 `eb1b4a3ec8b6a310`） |
+| ドライバ操作 | `src/resource_driver/operations/world_set.rs`（版 `089dde1b22005e7e`） | `src/resource_driver/operations/observation_backup.rs`（版 `b624007e96233df1`） |
+| Tauri アダプタ | `src/application/world_set_files.rs`（版 `a7cebb927712348d`） | `src/application/observation_backup_files.rs`（版 `c461e5328f781493`） |
+| ファイル選択 | `src/resident_portability/dialogs.rs`（版 `f8319c1abd7d5b78`） | 同左 |
+| ファイル公開 | `src/resident_portability/files.rs`（版 `d585989b94598f24`） | 同左 |
+
+### 一致している契約
+
+- **単一有効プレビューと5分期限**: `remember`（観察 79 行 / world-set 129 行）が `world_set_now() + PREVIEW_TTL_MS` を1枠へ入れ、`tokio::spawn` の sleep で同じ id のときだけ `clear` する。`pending`（106 / 156 行）は id 一致のときだけ取り出し、期限切れは `FileError::Expired`、文脈不一致は `GateClosed`。`cancel`（119 / 169 行）は同じ `clear` を使う。
+- **選択パスの再読込なし**: `preview_import`（観察 221 行 / world-set 244 行）で読み込んだ manifest と payload（world-set は `CheckedPackage`）を保持したまま `remember` し、`accept` は `pending` の内容だけを使う。同じ関数へ `select` コールバックを渡す形も同じ。
+- **新規プレビュー前の破棄**: `preview_import` の冒頭で `check_world_set_context` の後に `*self.previews.lock().await = None` とし、前のプレビューを失効させる。
+- **出力は既存ファイルを上書きしない**: `export`（観察 176 行 / world-set 202 行）は `spawn_blocking` 内で `files::publish_checked(Some(&path), &bytes, || …)` を呼び、閉包で再び期限（`world_set_now() >= expires`）と `check_world_set_context` を確認する。
+- **受入後の再送**: `accept`（観察 283 行 / world-set 291 行）は pending が無いとき `observation_backup_operation_receipt(id)` / `world_set_operation_receipt(id)` を見て既存 receipt を返し、無ければ `FileError::Expired`。
+- **形式判別の返し方**: 両方とも、自形式なら `None`、他形式は案内コードを `Some` で返し、`native` 側の `preview_import` が `format_hint(...).map_or(FileError::Domain(error), FileError::Format)` で振り分ける。観察の案内コードは `ObservationBackupWorldSetFile` / `ObservationBackupResidentFile` / `UnsupportedObservationBackup`（`observation_backup.rs` 283-291 行）、world-set は `WorldSetResidentFile` / `UnsupportedWorldSet`（`world_set.rs` 589-591 行）。
+- **ファイル選択**: `dialogs.rs` の `Selection`（11-16 行）に `OpenObservationBackup` / `SaveObservationBackup` を追加し、`save` 判定（25 行）へ `SaveObservationBackup` を加えた。拡張子は `.mederium-observation-backup.zip`、保存既定名は `observation-backup.mederium-observation-backup.zip` で世界名を含まない（47-56 行）。開く側のフィルタにも他種別 `.zip` を残す（world-set と同じ作法）。
+- **IPC と権限**: Tauri コマンドは 5 件で、`available()` が `resident_files_enabled` を見る点、`ExportGuard::acquire()` を export/import/accept に掛け、cancel には掛けない点、`arguments(&request)` の `deny_unknown_fields` 構造体を使う点が world-set と同じ（`observation_backup_files.rs` 31-138 行）。
+- **再起動後の再送**: `ObservationBackupFiles::accept` はプロセス内のプレビューが消えていても operation receipt を引くため、`observation_backup_native_tests.rs` の再起動後再送が成立する（`native_flow_saves_captured_observation_and_restores_new_world_once` 末尾）。
+
+### 意図した差分
+
+- **複製なし**: world-set は `additional_copy` を受け `existing` と不一致なら `Conflict`（291-320 行）だが、観察は設計（`OBSERVATION_BACKUP.md`「同一バックアップからさらに複製する操作は初版に含めない」）に合わせて複製引数を持たない。
+- **プレビュー項目**: 観察は `committedAt` / `worldName` / `placeNames` / `residentNames` / `periodCount` を返し、本文とパスを含めない（`observation_backup/native.rs` 25-35 行）。world-set は `name` と場・住人の入れ子を返す（`world_set/native.rs` 57-70 行）。
+- **ドライバのスコープ**: 観察の捕捉だけが `ObservationScope::parse` で `run_generation` を足した `capture_scope` を組み立て直す（`operations/observation_backup.rs` 38-46 行）。受入系は world-set と同じ `world_set_storage::Scope` を使う。
+- **周期チェック**: 観察の `capture_observation_backup` / `inspect_observation_backup` / `accept_observation_backup` は world-set の `capture_world_definitions` と違い `state.run.state() == RunState::Stopped` の追加検査を持たず、共通の `require_stopped`（`operations.rs` 22 行、`Stopped | Paused` を許す）だけを使う。受入先の厳密な停止境界は `world_set_storage::check_boundary`（`lifecycle='Stopped'` 必須）が受け持つ。
+
+### 差分として残す点（未対応・要判断）
+
+- **受入トランザクション内での期限・文脈の再確認がない**: world-set は `store.accept_world_set(package, acceptance, new_id, authorize)` に閉包を渡し、`accept_world_set` が `BEGIN IMMEDIATE` の内部で書込み後に `authorize()` を再実行し、その中で期限（`world_set_now() >= expires`）と `check_context(context, &lease)` を確認してから commit する（`world_set_storage.rs` 322 行付近、`operations/world_set.rs` 56-74 行の渡し方）。一方 `src/resource_driver/operations/observation_backup.rs` の `accept_observation_backup` は `require_stopped`・`check_context`・期限判定をトランザクション開始の前に一度だけ行い、`Generation2Store::accept_observation_backup` には認可用の閉包引数がない（`observation_backup_accept.rs` 1634-1642 行）。観察バックアップの受入は履歴・記憶・会計を伴い world-set より長い処理になり得るため、処理中にプレビュー期限が切れた場合または運転世代が進んだ場合でも、事前確認を通過していれば commit される余地が残る。今回は既存コードの挙動を変えない範囲で差分として記録し、修正は行っていない（判断待ち）。
+- **形式ヒントの厳密さ**: world-set の `format_hint` は EOCD の件数・中央ディレクトリ長・オフセット整合と 128 MiB 上限まで検査する（`world_set.rs` 550-561 行）が、観察側は EOCD 署名の存在と `manifest.json` の格納条件（512 KiB・Stored・非暗号）だけを見る（`observation_backup.rs` 259-271 行）。観察側の方が案内コードを返す条件が緩く、`read_backup` の厳密検証は別途通るため危険は小さいが、非対称である点は残る。
+- **Issue の残課題（既記録のまま）**: Playwright の E2E 場面（`observation-backups` フィクスチャとシナリオ）、Windows 実機でのダイアログ操作、独立レビューは未実施。
+
+### 既存 world-set の挙動が変わっていないことの根拠
+
+- `world_set.rs`・`world_set/native.rs`・`application/world_set_files.rs` は履歴上 `6929ce6` 以降変更がない（`git log --oneline -- <3 files>` が `6929ce6` / `e14cfc7` / `e66b8bb` のみ）。
+- 今回のコミット `09d9e19` が world-set 側へ入れた変更は、`resident_portability/dialogs.rs` への `Selection` 2 件追加と `save` 判定への追加、`application.rs` の初期化箇所・コマンド登録、`application/resident_files.rs` ほかの `ApplicationService` 初期化への `observation_backups` 追加だけ（`git show --stat 09d9e19` と差分で確認）。world-set のコマンド・プレビュー・受入ロジックには触れていない。
