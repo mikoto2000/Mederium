@@ -803,6 +803,38 @@
         ];
         window.worldSetCalls = calls;
       }
+      let observationBackupPreview = 0;
+      let observationBackupReceipt = null;
+      const observationBackupGates = new Map();
+      if (scene === "observation-backups") {
+        snapshot.observationBackupAvailable = true;
+        snapshot.lifecycle = "Stopped";
+        snapshot.runIntent = false;
+        snapshot.observationWorlds = [
+          {
+            id: world.id,
+            name: world.name,
+            revision: world.revision,
+            selectedPlaceId: catalog.place.id,
+            places: [catalog.place],
+          },
+        ];
+        window.observationBackupCalls = calls;
+        window.observationBackupFixture = {
+          hold(command) {
+            let finish;
+            const pending = new Promise((resolve, reject) => {
+              finish = (fail) => (fail ? reject("Conflict") : resolve());
+            });
+            observationBackupGates.set(command, { pending, finish });
+          },
+          finish(command, fail = false) {
+            const gate = observationBackupGates.get(command);
+            observationBackupGates.delete(command);
+            gate.finish(fail);
+          },
+        };
+      }
 
       let residentCopies = 0;
       let residentPreview = 0;
@@ -1564,6 +1596,77 @@
 
             default:
               throw new Error("Unexpected world-set command: " + command);
+          }
+        }
+
+        if (scene === "observation-backups") {
+          if (observationBackupGates.has(command))
+            await observationBackupGates.get(command).pending;
+          switch (command) {
+            case "preview_observation_backup_export":
+            case "preview_observation_backup_import":
+              return {
+                id: "backup-preview-" + ++observationBackupPreview,
+                version: 1,
+                committedAt: "2026-12-29T12:00:00Z",
+                worldName: world.name,
+                placeNames: [catalog.place.name],
+                residentNames: [agent.name],
+                periodCount: 2,
+                sameName: command === "preview_observation_backup_import",
+                existing:
+                  command === "preview_observation_backup_import"
+                    ? observationBackupReceipt
+                    : null,
+              };
+            case "cancel_observation_backup_preview":
+              return;
+            case "export_observation_backup":
+              return true;
+            case "accept_observation_backup": {
+              if (observationBackupReceipt) return observationBackupReceipt;
+              if (!args.name) throw "InvalidInput";
+              const id = "restored-world-1";
+              const place = {
+                id: id + "-place",
+                name: catalog.place.name,
+                revision: 1,
+              };
+              const added = {
+                id,
+                name: args.name,
+                revision: 1,
+                selectedPlaceId: place.id,
+                places: [place],
+              };
+              snapshot.observationWorlds.push(added);
+              const receipt = {
+                packageId: "package-fixture",
+                worldId: id,
+                selectedPlaceId: place.id,
+                worldName: added.name,
+                deleted: false,
+              };
+              observationBackupReceipt = receipt;
+              return receipt;
+            }
+            case "select_observation_scope": {
+              const picked = snapshot.observationWorlds.find(
+                (item) => item.id === args.destination.worldId,
+              );
+              if (!picked) throw "Conflict";
+              snapshot.catalog = {
+                ...catalog,
+                world: { ...world, ...picked },
+                place: { ...picked.places[0], worldId: picked.id },
+              };
+              snapshot.editingCatalog = snapshot.catalog;
+              return;
+            }
+            default:
+              throw new Error(
+                "Unexpected observation-backup command: " + command,
+              );
           }
         }
 
@@ -2432,6 +2535,7 @@
             "resident-files",
             "resident-definition",
             "world-sets",
+            "observation-backups",
           ].includes(scene)
         ) {
           // Playwright operates this fixture after the first render.

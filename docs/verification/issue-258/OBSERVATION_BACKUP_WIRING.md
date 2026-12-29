@@ -140,3 +140,40 @@
 
 - 前回記録のまま: `Capture.manifest` の未使用警告、受入トランザクション内の期限・文脈再確認（認可閉包）、Playwright の `observation-backups` E2E 場面、Windows 実機のダイアログ操作、独立レビュー、`local_evaluation` 系のスタックオーバーフロー切り分け。
 - 新規: なし。アダプター層の契約は Native と一致していて、追加修正は不要だった。
+
+## 観察バックアップ E2E 場面の追加（2026-12-29）
+
+`world-sets` の既存 E2E を写す形で、`observation-backups` 場面とシナリオを追加した。
+
+### 変更
+
+- `ui/tests/fixtures/resource-ui.html`
+  - `scene === "observation-backups"` を追加: `snapshot.observationBackupAvailable = true`、`lifecycle = "Stopped"`、`runIntent = false`、`observationWorlds` に現在の世界を登録。
+  - `window.observationBackupCalls`（呼び出し記録）と `window.observationBackupFixture`（`hold(command)` / `finish(command, fail)` のゲート。`garden-actions` の `gardenActions` と同じ形）を公開。
+  - `nativeCall` に 6 コマンドを追加: `preview_observation_backup_export` / `preview_observation_backup_import`（`backup-preview-N` の id、`committedAt`・`worldName`・`placeNames`・`residentNames`・`periodCount: 2`・`sameName`・`existing`）、`cancel_observation_backup_preview`、`export_observation_backup`（`true`）、`accept_observation_backup`（`args.name` 必須、`restored-world-1` を `observationWorlds` へ追加し `packageId` 付き receipt を返す。2 回目以降は同じ receipt を返す）、`select_observation_scope`（選択先の世界・場を `snapshot.catalog` へ反映）。
+  - 初回レンダー後の操作対象シーン一覧へ `observation-backups` を追加。
+- `ui/tests/e2e/resource-app.spec.mjs`
+  - `observation backup previews, shows busy and errors, and restores without switching the current scope` を追加。
+
+### シナリオで確認した流れ
+
+1. 箱庭画面の「観察状態をバックアップ」→「書き出す構成を確認」で `観察状態 v1`・`参考の利用期間: 2 件` が表示され、`export_observation_backup` も `preview_world_set_export` も未呼び出し。
+2. 「保存先を選ぶ」でダイアログが閉じ、`export_observation_backup` が 1 回呼ばれる。
+3. 「観察状態を復元する」→「ファイルを選ぶ」で同名注記が出て、閉じると `cancel_observation_backup_preview` が呼ばれ `accept_observation_backup` は 0 回。
+4. 受入をゲートで止め、処理中は「新しい世界として復元する」と世界名入力が無効になることを確認。ゲートを `Conflict` で失敗させると、ダイアログに「競合しました」の alert が出て「ファイルを選ぶ」へ戻り、「「復元した世界」を開く」ボタンは出ない。
+5. 再試行して受入成功。ダイアログが閉じ、世界選択の値は現在の世界のまま、`select_observation_scope` は未呼び出し。
+6. 再度プレビューすると「復元済みです」と「復元済みの世界を開く」が出る。閉じたうえで「「復元した世界」を開く」を押すと世界選択が `restored-world-1` に変わり、`select_observation_scope` が 1 回だけ呼ばれる。
+7. 外部オリジンへのリクエストが 0 件。
+
+### 検証結果
+
+- `npx prettier --write ui/tests/fixtures/resource-ui.html ui/tests/e2e/resource-app.spec.mjs`: 成功。
+- フィクスチャの `<script type="module">` 本文を抽出して `node --check`: 構文エラーなし。
+- `node --check ui/tests/e2e/resource-app.spec.mjs`: 構文エラーなし。
+- `npm test`（`tsc -p tsconfig.test.json` + `node --test`）: **72 passed / 0 failed**（既存範囲は変化なし）。
+- Playwright 実行: **未実行**。`@playwright/test` と `node_modules/.bin/playwright.cmd` がこの worktree に無く、ルート `node_modules` にも入っていない。`npx playwright test` は `Cannot find package '@playwright/test'` で終了した。依存を追加していないため、E2E の実行確認は残る。
+
+### 残課題（更新）
+
+- `observation-backups` の Playwright 実行確認（依存導入後に `npx playwright test -g "observation backup previews"`）。
+- `Capture.manifest` の未使用警告、受入トランザクション内の認可閉包、Windows 実機のダイアログ操作、独立レビュー、`local_evaluation` 系のスタックオーバーフロー切り分け。

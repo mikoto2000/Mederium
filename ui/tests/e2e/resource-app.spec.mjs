@@ -1043,6 +1043,113 @@ test("world set confirms export and new-world import without changing the curren
   expect(external).toEqual([]);
 });
 
+test("observation backup previews, shows busy and errors, and restores without switching the current scope", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const external = [];
+  await context.route("**/*", (route) => {
+    const origin = new URL(route.request().url()).origin;
+    if (origin === baseURL) return route.continue();
+    external.push(origin);
+    return route.abort();
+  });
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=observation-backups",
+  );
+  await page.getByRole("button", { name: "箱庭", exact: true }).click();
+  const calls = () =>
+    page.evaluate(() =>
+      window.observationBackupCalls.map((call) => call.command),
+    );
+
+  await page.getByRole("button", { name: "観察状態をバックアップ" }).click();
+  const output = page.getByRole("dialog", { name: "観察状態をバックアップ" });
+  await output.getByRole("button", { name: "書き出す構成を確認" }).click();
+  await expect(output.getByText("観察状態 v1", { exact: false })).toBeVisible();
+  await expect(
+    output.getByText("参考の利用期間: 2 件", { exact: false }),
+  ).toBeVisible();
+  expect(await calls()).not.toContain("export_observation_backup");
+  await output.getByRole("button", { name: "保存先を選ぶ" }).click();
+  await expect(output).not.toBeVisible();
+  await expect.poll(calls).toContain("export_observation_backup");
+  expect(await calls()).not.toContain("preview_world_set_export");
+
+  const opener = page.getByRole("button", { name: "観察状態を復元する" });
+  const input = page.getByRole("dialog", { name: "観察状態を復元する" });
+  await opener.click();
+  await input.getByRole("button", { name: "ファイルを選ぶ" }).click();
+  await expect(input.getByText(/同じ名前の世界があります/)).toBeVisible();
+  await input
+    .getByRole("button", {
+      name: "観察状態を復元するを閉じる",
+      exact: true,
+    })
+    .click();
+  await expect.poll(calls).toContain("cancel_observation_backup_preview");
+  expect(await calls()).not.toContain("accept_observation_backup");
+
+  await opener.click();
+  await input.getByRole("button", { name: "ファイルを選ぶ" }).click();
+  await page.evaluate(() =>
+    window.observationBackupFixture.hold("accept_observation_backup"),
+  );
+  await input.getByLabel("新しい世界の名前").fill("復元した世界");
+  await input.getByRole("button", { name: "新しい世界として復元する" }).click();
+  await expect(
+    input.getByRole("button", { name: "新しい世界として復元する" }),
+  ).toBeDisabled();
+  await expect(input.getByLabel("新しい世界の名前")).toBeDisabled();
+  await page.evaluate(() =>
+    window.observationBackupFixture.finish("accept_observation_backup", true),
+  );
+  await expect(input.getByRole("alert")).toContainText("競合しました");
+  await expect(
+    input.getByRole("button", { name: "ファイルを選ぶ" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "「復元した世界」を開く" }),
+  ).toHaveCount(0);
+
+  await input.getByRole("button", { name: "ファイルを選ぶ" }).click();
+  await input.getByLabel("新しい世界の名前").fill("復元した世界");
+  await input.getByRole("button", { name: "新しい世界として復元する" }).click();
+  await expect(input).not.toBeVisible();
+  await expect(page.getByRole("combobox", { name: "世界を選択" })).toHaveValue(
+    "11111111-1111-4111-8111-111111111111",
+  );
+  expect(await calls()).not.toContain("select_observation_scope");
+  expect(
+    (await calls()).filter(
+      (command) => command === "accept_observation_backup",
+    ),
+  ).toHaveLength(2);
+
+  await opener.click();
+  await input.getByRole("button", { name: "ファイルを選ぶ" }).click();
+  await expect(input.getByText(/復元済みです/)).toBeVisible();
+  await expect(
+    input.getByRole("button", { name: "復元済みの世界を開く" }),
+  ).toBeVisible();
+  await input
+    .getByRole("button", {
+      name: "観察状態を復元するを閉じる",
+      exact: true,
+    })
+    .click();
+  await page.getByRole("button", { name: "「復元した世界」を開く" }).click();
+  await expect(page.getByRole("combobox", { name: "世界を選択" })).toHaveValue(
+    "restored-world-1",
+  );
+  expect(
+    (await calls()).filter((command) => command === "select_observation_scope"),
+  ).toHaveLength(1);
+
+  expect(external).toEqual([]);
+});
+
 test("resident definition v1 still supports confirmation, cancellation, and receipt replay", async ({
   page,
 }) => {
