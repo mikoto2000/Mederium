@@ -171,9 +171,11 @@
 - フィクスチャの `<script type="module">` 本文を抽出して `node --check`: 構文エラーなし。
 - `node --check ui/tests/e2e/resource-app.spec.mjs`: 構文エラーなし。
 - `npm test`（`tsc -p tsconfig.test.json` + `node --test`）: **72 passed / 0 failed**（既存範囲は変化なし）。
-- Playwright 実行: **未実行**。`@playwright/test` と `node_modules/.bin/playwright.cmd` がこの worktree に無く、ルート `node_modules` にも入っていない。`npx playwright test` は `Cannot find package '@playwright/test'` で終了した。依存を追加していないため、E2E の実行確認は残る。
+- Playwright 実行: **成功**。`npm ci` で worktree に依存を入れ、プリインストール済みの Chrome を使う `MEDERIUM_PLAYWRIGHT_CHANNEL=chrome` で実行した。
+  - `npx playwright test ui/tests/e2e/resource-app.spec.mjs -g "observation backup previews" --reporter=line`: **1 passed (3.5s)**。
+  - `npx playwright test ui/tests/e2e/resource-app.spec.mjs --reporter=line`: **38 passed (46.2s)**。既存の `world-sets` 場面を含む回帰も全件成功。
+  - 既定の chromium 実行は `chromium_headless_shell-1260` が未導入のため起動できず、環境側の制約。ブラウザ本体は追加ダウンロードしていない。
 
 ### 残課題（更新）
 
-- `observation-backups` の Playwright 実行確認（依存導入後に `npx playwright test -g "observation backup previews"`）。
 - `Capture.manifest` の未使用警告、受入トランザクション内の認可閉包、Windows 実機のダイアログ操作、独立レビュー、`local_evaluation` 系のスタックオーバーフロー切り分け。
