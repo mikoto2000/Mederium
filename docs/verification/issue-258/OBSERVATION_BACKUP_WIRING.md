@@ -72,3 +72,35 @@
 - 同テストは単体実行（`cargo test -p mederium-desktop --lib comparison_does_not_handoff_a_valid_response_without_usage`）でも同じ終了コードで落ちる。今回の変更は `local_evaluation` に一切触れておらず、`observation_backup` 関連の 36 件は同じビルドで全件成功している。
 - この原因の調査・修正は今回の依頼範囲外かつ未着手。回帰確認としては、変更対象を含む `observation_backup` 36 件の成功と、`cargo check --features app-shell`・`npm test` 71 件・`check_product.py`・`check_docs.py` の成功を根拠とする。
 - 関連して確認した警告: `cargo test` のビルドで `observation_backup_operation_receipt`・`observation_backup_same_world_name`・`preview_contents`・`BackupContents` などが `dead_code` 警告になる。これらは `app-shell` 有効時（`application/observation_backup_files.rs` と `observation_backup/native.rs`）から使われ、test ビルドには `application` が含まれないため。テストビルド時の警告として未解消。
+
+## 配線の再検証とソース単位の評価（2026-12-29 追加）
+
+配線コミット `09d9e19` 時点のツリーを改めて確認し、サービス配線・コマンド登録・権限・ビルド設定・初期化フィクスチャをソース単位で評価した。
+
+| 対象 | 確認内容 | 評価 |
+| --- | --- | --- |
+| `crates/mederium-desktop/src/application/observation_backup_files.rs` | 5 コマンド（preview/export/import/cancel/accept）。`available()` が `resident_files_enabled` で閉じ、`ExportGuard` を preview/export で取得、`FileError` を公開コードへ変換。 | 接続済み |
+| `crates/mederium-desktop/src/application.rs` | 47 行 `mod observation_backup_files;`、57 行フィールド、82/428 行スナップショット `observation_backup_available`、1417/1441/1555 行の 3 箇所で初期化、1659-1663 行で 5 コマンド登録。 | 接続済み |
+| `crates/mederium-desktop/build.rs` | 104-108 行の Tauri コマンド許可一覧へ 5 コマンド。 | 接続済み |
+| `crates/mederium-desktop/tauri.conf.json` | 75-79 行の `allow-*` 権限 5 件。 | 接続済み |
+| `scripts/check_product.py` | 34-35 行の期待権限集合に 5 件。`cargo` 側の登録一覧および `tauri.conf.json` と一致。 | 一致（PASS） |
+| 初期化フィクスチャ（8 箇所） | `application/resident_files.rs` 487、`application/resource_registry_tests.rs` 123/545/857/1033/1215、`application/tray/windows_test.rs` 206、`application/tray/windows_test/retry.rs` 95、`tests/support/startup_lifecycle.rs` 83。`ApplicationService {` の全 12 生成箇所に対応し、未更新箇所なし。 | 必要箇所のみ対応 |
+
+### 再検証結果（2026-12-29）
+
+- `cargo check -p mederium-desktop --features app-shell`: 成功。警告 1 件 `generation2/observation_backup_capture.rs:44` の `Capture.manifest` 未使用（app-shell ビルドでも読まれない）。
+- `cargo test -p mederium-desktop --lib observation_backup`: **36 passed / 0 failed**。
+- `npm test`: **71 passed / 0 failed**。
+- `npm run build`: 成功（`dist` 生成）。
+- `python -B scripts/check_product.py` / `scripts/check_docs.py`: ともに PASS。
+- `cargo test -p mederium-desktop --lib --features app-shell,custom-protocol,tauri/test application::tests --locked`: 8 件中 6 件成功。その後 `tokio-rt-worker` でスタックオーバーフロー（`0xc00000fd`）が発生。
+  - 残り 2 件 `application::tests::comparison_ipc_rejects_stale_contract_and_route_and_stops_at_handoff` と `application::tests::selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock` はそれぞれ単体実行でも同じ終了コードで落ちる。既知の `local_evaluation` 系スタックオーバーフローと同じ挙動であり、配線起因ではない。
+
+### 環境上の前提（コード欠陥ではない）
+
+- `dist` が無い状態で `--features app-shell` のテストビルドを行うと、`tauri::generate_context!()` が `frontendDist` `../../dist` 未存在で proc macro panic する。`npm run build` 後は解消する。
+- `tauri/test` フィーチャーが無い素のテストビルドでは `tauri::test` 未解決でコンパイルできない。正規手順は `scripts/local_ci.ps1` の `--features app-shell,custom-protocol,tauri/test`。
+
+### 残る清掃候補
+
+- `generation2/observation_backup_capture.rs:44` の `Capture.manifest` は app-shell ビルドでも参照されないため、削除または利用の要否を判断する。
