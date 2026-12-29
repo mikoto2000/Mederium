@@ -545,3 +545,38 @@ test("observation backup stays unavailable when the snapshot closes the entry", 
   assert.equal(adapter.worldSets !== undefined, true);
   assert.equal(adapter.observationBackups, undefined);
 });
+
+test("observation backup keeps a cancelled import empty and returns native error codes unchanged", async () => {
+  const calls = [];
+  const operationContext = { sessionId: "synthetic", epoch: "4" };
+  const adapter = new TauriResourceAdapter(async (command, args) => {
+    calls.push({ command, args });
+    if (command === "snapshot") {
+      return {
+        operationContext,
+        observationBackupAvailable: true,
+        targets: [],
+        memberships: [],
+      };
+    }
+    if (command === "preview_observation_backup_import") return null;
+    if (command === "accept_observation_backup")
+      throw "AccountingReviewRequired";
+  });
+  await adapter.snapshot();
+  assert.equal(await adapter.observationBackups.previewImport(null), null);
+  await assert.rejects(
+    () => adapter.observationBackups.accept("preview-c", null),
+    (error) => error === "AccountingReviewRequired",
+  );
+  assert.deepEqual(calls.slice(1), [
+    {
+      command: "preview_observation_backup_import",
+      args: { scope: null, operationContext },
+    },
+    {
+      command: "accept_observation_backup",
+      args: { previewId: "preview-c", name: null },
+    },
+  ]);
+});

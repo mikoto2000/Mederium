@@ -104,3 +104,39 @@
 ### 残る清掃候補
 
 - `generation2/observation_backup_capture.rs:44` の `Capture.manifest` は app-shell ビルドでも参照されないため、削除または利用の要否を判断する。
+
+## アダプター契約の突き合わせ（2026-12-29）
+
+対象: `ui/src/platform/resourceTauri.ts`、`ui/src/resourceApplication.ts`、`ui/tests/resource-platform.test.mjs`。
+
+### 型・引数・結果の一致
+
+| UI 契約 | Native / IPC | 判定 |
+| --- | --- | --- |
+| `ObservationBackupPreview.id` | `Preview.id: Uuid`（`observation_backup/native.rs` 32 行） | 一致（文字列として受信） |
+| `version` / `committedAt` / `worldName` / `placeNames` / `residentNames` / `periodCount` / `sameName` / `existing` | `Preview` の `serde(rename_all = "camelCase")` 列（31-41 行） | 一致 |
+| `ObservationBackupReceipt.packageId` / `worldId` / `selectedPlaceId` / `worldName` / `deleted` | `observation_backup_accept::Receipt`（30-36 行、camelCase） | 一致 |
+| `previewImport` の `null` 戻り | `preview_observation_backup_import -> Result<Option<Preview>, String>` | 一致（キャンセルは `null`） |
+| `save` の真偽 | `export_observation_backup -> Result<bool, String>` | 一致 |
+| 引数名 | `scope` / `operationContext` / `previewId` / `name`（`application/observation_backup_files.rs` の `Target` / `PreviewId` / `Accept`、`deny_unknown_fields`） | 一致。余計な項目なし |
+| 可否フラグ | `snapshot.observationBackupAvailable` が false なら `observationBackups` は `undefined`（`resourceTauri.ts` 294-296 行） | world-set と同じ作法 |
+
+### エラー変換
+
+- 変換は行わず、Native の文字列コードをそのまま返す（`this.call` の素通し）。画面側は `ui/src/ObservationBackupFiles.tsx` の `errorMessage` が `ObservationBackupWorldSetFile` / `ObservationBackupResidentFile` / `UnsupportedObservationBackup` / `ObservationBackupTooLarge` / `ObservationBackupPreviewExpired` / `GateClosed` / `Conflict` / `AccountingReviewRequired` / `InvalidInput` を個別に訳し、既定へ落とす。
+- 根拠となる生成元: `observation_backup_files.rs` の `public_error`（`Expired` → `ObservationBackupPreviewExpired`、`TooLarge` → `ObservationBackupTooLarge`、`Format(code)` → そのまま、ドメインは `application.rs` の `safe`）。`safe` は `AccountingReviewRequired` / `GateClosed` / `Conflict` / `InvalidInput` を返し、既定は `Storage`。
+- `format_hint` の返す3コード（`observation_backup.rs` 255-257 行）は `Format(code)` 経由で文字列になるため、画面の分岐と名称が一致する。
+- `ObservationBackupPreviewExpired` は Rust 側に同名の文字列があり、`Error` へは戻らない。よって画面の `GateClosed` 併記と同じ扱いで問題ない。
+- ZIP 破損時は `format_hint` が `None` を返すため、ドメインエラー（多くは `InvalidInput`）へ落ちる。画面は `InvalidInput` の文言に落ちることを確認した。
+- 例外は `accept` 失敗後に `Storage` だけ preview を残す分岐（`ObservationBackupFiles.tsx` の catch）。Native の既定エラー `Storage` と一致している。
+
+### テスト
+
+- 既存: 「observation backup IPC carries the reviewed scope and no plaintext body」「observation backup stays unavailable when the snapshot closes the entry」で5コマンドの引数と可否フラグを確認。
+- 追加: 「observation backup keeps a cancelled import empty and returns native error codes unchanged」で `previewImport(null)` の `null` 結果、`accept` の `name: null`、`AccountingReviewRequired` の素通しを確認。
+- 実行結果: `npm test`（`tsc -p tsconfig.test.json` + `node --test`）は **72 passed / 0 failed**。
+
+### この工程で見つけた残課題
+
+- 前回記録のまま: `Capture.manifest` の未使用警告、受入トランザクション内の期限・文脈再確認（認可閉包）、Playwright の `observation-backups` E2E 場面、Windows 実機のダイアログ操作、独立レビュー、`local_evaluation` 系のスタックオーバーフロー切り分け。
+- 新規: なし。アダプター層の契約は Native と一致していて、追加修正は不要だった。
