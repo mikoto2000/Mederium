@@ -179,3 +179,37 @@
 ### 残課題（更新）
 
 - `Capture.manifest` の未使用警告、受入トランザクション内の認可閉包、Windows 実機のダイアログ操作、独立レビュー、`local_evaluation` 系のスタックオーバーフロー切り分け。
+
+## Native 往復・空データ・失敗時非反映の対象テスト確認（2026-12-29）
+
+既存の合成世界フィクスチャと `observation_backup` 関連テストだけで往復・空データ・非反映を確認した。新規テストは追加していない。
+
+### 合成世界フィクスチャ
+
+- `generation2/observation_backup_accept/tests.rs:11-41` の `world()`：メモリ DB に世界「合成の世界」（`WORLD-BODY`、間隔 7）と場「広場」（`PLACE-BODY`）を1件ずつ作り、住人とターンは作らない。
+- `observation_backup_native_tests.rs:49-88` の `world()`：ファイル DB に同じ構成（間隔 5）を作り、`worlds`・`places` の版を読んで `Scope` を返す。こちらも住人とターンを持たない。Native 入口の往復テストはこの最小世界をそのまま使うため、前回「既存テストが見当たらない」と記録した住人0件・ターン0件の capture から accept までの通しは、Native テストの実行で成立している。
+
+### 書き出しから復元までの往復
+
+`observation_backup_native_tests.rs:119-193` の `native_flow_saves_captured_observation_and_restores_new_world_once` が、プレビューの版・世界名・場名・UTC 終端、`export` が返す真偽、保存ファイルの `read_backup` と `manifest.scope`、停止状態へ整えた後の `preview_import`（`sameName=true`、`existing=null`、本文 `text` なし）、`accept` が新しい世界 ID と選択場 ID を返すこと、選択中世界が元のままであること、再起動後の再送が同じ receipt を返すことまで確認している。
+
+空データ側の契約は受入テストが担う。`observation_backup_capture.rs:443-450` の `Files::add` はレコード0件なら何も書かない。受入側では `restore_resident_memory_accepts_absent_head_without_memory_head_row`（`tests.rs:2027`）が記憶 head 不在で `memory_heads` 行を作らず `high_water=0` になることを、`restore_reference_accounting_keeps_history_owned_by_new_world`（`tests.rs:2184`）が参考会計を新世界の履歴へ写すことを確認している（詳細は前回記録のとおり）。
+
+### 取消と失敗時の非反映
+
+- `observation_backup_native_tests.rs:195-235` の `native_preview_expires_cancels_and_rejects_other_file_kinds`：ワールドセット形式の ZIP は `FileError::Format("ObservationBackupWorldSetFile")` で拒否し、期限切れ・取消し後の `export` は `FileError::Expired` になり、出力ファイルは作られない。
+- `generation2/observation_backup_accept/tests.rs:2959-3093` の `accept_observation_backup_rejects_broken_archive_scope_and_boundary_without_writing`：payload の改変・欠落は `InvalidInput`、`Paused` の境界は `GateClosed`、版がずれたスコープは `Conflict` で、いずれも書込み前に拒否され、受入前の `worlds=1`・`observation_backup_receipts=0` を確認したうえで、境界とスコープが揃った1回だけが世界を2件目へ増やし receipt を1件にする。
+- `tests.rs:239-321` の `acceptance_boundary_rechecks_stopped_state_revisions_and_scope`：`Paused` と `run_intent=1`、未確定ターンは `GateClosed`、選択中世界があるのにスコープ未指定は `Conflict`、版の不一致は `Conflict`、`Stopped` かつ `run_intent=0` で `Ok(())` になる。
+- `resource_driver/operations/observation_backup.rs:79-103` の `accept_observation_backup` は、リース取得・状態ロック・`require_stopped`・`check_context`・期限判定を `store.accept_observation_backup` の呼び出し前に並べる。トランザクション内の再確認は無く、前回記録の認可閉包の指摘と一致する。
+
+### 実行したコマンドと結果
+
+| コマンド | 結果 |
+| --- | --- |
+| `git branch --show-current` / `git status --short` | `codex/issue-258-observation-backup`、作業ツリーに変更なし |
+| `cargo test -p mederium-desktop --lib observation_backup --quiet` | **36 passed; 0 failed; 510 filtered out**（9.68s）、exit 0 |
+| `python -B scripts/check_product.py` | PASS、exit 0 |
+
+### 環境上の制約
+
+PowerShell 5.1 で `cargo test ... 2>&1 | Out-File` に流すと、cargo の stderr（`Finished test profile` など）を `NativeCommandError` として終了コード 1 で返し、ログファイルも空になる。cargo はリダイレクトせず直接実行し、結果を標準出力で受ける必要がある。
