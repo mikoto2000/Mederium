@@ -369,8 +369,9 @@ async fn capture_round_trip_keeps_confirmed_state_and_hides_preview_text() {
         .capture_observation_backup(&scope, Uuid::new_v4(), COMMITTED)
         .await
         .unwrap();
-    assert_eq!(capture.manifest.format, observation_backup::FORMAT);
-    assert_eq!(capture.manifest.scope, observation_backup::SCOPE);
+    let (manifest, payloads) = observation_backup::read_backup(&capture.bytes).unwrap();
+    assert_eq!(manifest.format, observation_backup::FORMAT);
+    assert_eq!(manifest.scope, observation_backup::SCOPE);
     assert!(capture
         .revisions
         .iter()
@@ -379,14 +380,12 @@ async fn capture_round_trip_keeps_confirmed_state_and_hides_preview_text() {
         .revisions
         .iter()
         .any(|(key, _)| key == &scope.place_id));
-    assert_eq!(capture.manifest.source, {
+    assert_eq!(manifest.source, {
         sqlx::query_scalar::<_, String>("SELECT id FROM resource_store_identity WHERE singleton=1")
             .fetch_one(&store.resources().pool)
             .await
             .unwrap()
     });
-    let (manifest, payloads) = observation_backup::read_backup(&capture.bytes).unwrap();
-    assert_eq!(manifest, capture.manifest);
 
     // Preview carries counts and names only, not private bodies or paths.
     let preview = serde_json::to_string(&capture.preview).unwrap();

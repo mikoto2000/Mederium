@@ -219,9 +219,20 @@ pub fn read_backup(bytes: &[u8]) -> Result<(BackupManifest, BTreeMap<String, Vec
 
 /// 別種別の ZIP を選んだときの案内コード。観察バックアップ v1 として
 /// 読める形なら None を返し、それ以外は先頭の manifest だけで種別を判定する。
+/// EOCD の件数・中央ディレクトリ長・オフセット整合と容量上限は world-set と
+/// 同じく読む前に確認する。
 pub fn format_hint(bytes: &[u8]) -> Option<&'static str> {
     let end = bytes.get(bytes.len().checked_sub(22)?..)?;
-    if end.len() < 22 || &end[..4] != b"PK\x05\x06" {
+    if bytes.len() > MAX_BACKUP_BYTES || &end[..8] != b"PK\x05\x06\0\0\0\0" || end[20..] != [0, 0] {
+        return None;
+    }
+    let count = usize::from(u16::from_le_bytes(end[10..12].try_into().ok()?));
+    let central_size = u32::from_le_bytes(end[12..16].try_into().ok()?) as usize;
+    let central_offset = u32::from_le_bytes(end[16..20].try_into().ok()?) as usize;
+    if !(1..=MAX_ENTRIES + 1).contains(&count)
+        || central_size > count * (46 + MAX_PATH)
+        || central_offset.checked_add(central_size + 22) != Some(bytes.len())
+    {
         return None;
     }
     let mut archive = ZipArchive::new(Cursor::new(bytes)).ok()?;
@@ -495,5 +506,69 @@ mod tests {
         let (manifest, payloads) = package();
         let bytes = build_backup(&manifest, &payloads).expect("build");
         assert!(read_backup(&bytes[..bytes.len() - 8]).is_err());
+    }
+
+    fn hint_zip(header: &serde_json::Value) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        {
+            let mut writer = ZipWriter::new(Cursor::new(&mut bytes));
+            let options = SimpleFileOptions::default()
+                .compression_method(CompressionMethod::Stored)
+                .unix_permissions(0o600);
+            writer.start_file(MANIFEST, options).expect("manifest entry");
+            writer
+                .write_all(&serde_json::to_vec(header).expect("header json"))
+                .expect("header body");
+            writer.finish().expect("finish");
+        }
+        bytes
+    }
+
+    #[test]
+    fn format_hint_checks_end_records_and_classifies_other_kinds() {
+        let (manifest, payloads) = package();
+        let bytes = build_backup(&manifest, &payloads).expect("build");
+        assert_eq!(format_hint(&bytes), None);
+
+        // EOCD の件数・中央ディレクトリ長・オフセットの整合が崩れた ZIP は
+        // 案内コードを返さず None にする（world-set の format_hint と同じ厳密さ）。
+        let end = bytes.len() - 22;
+        let mut zero_count = bytes.clone();
+        zero_count[end + 10..end + 12].copy_from_slice(&0u16.to_le_bytes());
+        assert_eq!(format_hint(&zero_count), None);
+        let mut bad_size = bytes.clone();
+        bad_size[end + 12..end + 16].copy_from_slice(&0u32.to_le_bytes());
+        assert_eq!(format_hint(&bad_size), None);
+        let mut bad_offset = bytes.clone();
+        bad_offset[end + 16..end + 20].copy_from_slice(&0u32.to_le_bytes());
+        assert_eq!(format_hint(&bad_offset), None);
+        assert_eq!(format_hint(&bytes[..bytes.len() - 1]), None);
+        assert_eq!(format_hint(&vec![0u8; MAX_BACKUP_BYTES + 1]), None);
+
+        // 別種別の manifest は案内コードを返し、未知の形式も区別する。
+        assert_eq!(
+            format_hint(&hint_zip(&serde_json::json!({
+                "format": "mederium-world-set",
+                "formatVersion": 1,
+                "scope": "definitions"
+            }))),
+            Some("ObservationBackupWorldSetFile")
+        );
+        assert_eq!(
+            format_hint(&hint_zip(&serde_json::json!({
+                "format": "mederium-resident",
+                "formatVersion": 1,
+                "scope": "resident"
+            }))),
+            Some("ObservationBackupResidentFile")
+        );
+        assert_eq!(
+            format_hint(&hint_zip(&serde_json::json!({
+                "format": "something-else",
+                "formatVersion": 1,
+                "scope": "x"
+            }))),
+            Some("UnsupportedObservationBackup")
+        );
     }
 }

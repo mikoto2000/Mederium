@@ -2638,6 +2638,7 @@ async fn accept_observation_backup_restores_captured_world_and_replays_receipt()
             Some(&scope),
             Some("復元した世界"),
             Uuid::new_v4,
+            || Ok(()),
         )
         .await
         .unwrap();
@@ -2896,6 +2897,7 @@ async fn accept_observation_backup_restores_captured_world_and_replays_receipt()
             None,
             Some("別の名前"),
             Uuid::new_v4,
+            || Ok(()),
         )
         .await
         .unwrap();
@@ -2909,6 +2911,7 @@ async fn accept_observation_backup_restores_captured_world_and_replays_receipt()
             Some(&scope),
             None,
             Uuid::new_v4,
+            || Ok(()),
         )
         .await
         .unwrap();
@@ -2926,6 +2929,7 @@ async fn accept_observation_backup_restores_captured_world_and_replays_receipt()
                 Some(&scope),
                 None,
                 Uuid::new_v4,
+                || Ok(()),
             )
             .await,
         Err(Error::Conflict)
@@ -2939,6 +2943,7 @@ async fn accept_observation_backup_restores_captured_world_and_replays_receipt()
                 Some(&scope),
                 None,
                 Uuid::new_v4,
+                || Ok(()),
             )
             .await,
         Err(Error::Conflict)
@@ -2988,6 +2993,7 @@ async fn accept_observation_backup_rejects_broken_archive_scope_and_boundary_wit
                 Some(&scope),
                 None,
                 Uuid::new_v4,
+                || Ok(()),
             )
             .await,
         Err(Error::InvalidInput)
@@ -3003,6 +3009,7 @@ async fn accept_observation_backup_rejects_broken_archive_scope_and_boundary_wit
                 Some(&scope),
                 None,
                 Uuid::new_v4,
+                || Ok(()),
             )
             .await,
         Err(Error::InvalidInput)
@@ -3018,6 +3025,7 @@ async fn accept_observation_backup_rejects_broken_archive_scope_and_boundary_wit
                 Some(&scope),
                 None,
                 Uuid::new_v4,
+                || Ok(()),
             )
             .await,
         Err(Error::GateClosed)
@@ -3040,6 +3048,7 @@ async fn accept_observation_backup_rejects_broken_archive_scope_and_boundary_wit
                 Some(&stale),
                 None,
                 Uuid::new_v4,
+                || Ok(()),
             )
             .await,
         Err(Error::Conflict)
@@ -3066,6 +3075,7 @@ async fn accept_observation_backup_rejects_broken_archive_scope_and_boundary_wit
             Some(&scope),
             None,
             Uuid::new_v4,
+            || Ok(()),
         )
         .await
         .unwrap();
@@ -3090,4 +3100,91 @@ async fn accept_observation_backup_rejects_broken_archive_scope_and_boundary_wit
         .await
         .unwrap();
     assert_eq!(receipts, 1);
+}
+
+#[tokio::test]
+async fn accept_observation_backup_authorize_runs_before_writes_and_before_commit() {
+    let (store, world_id, place_id) = world().await;
+    let agent = accept_source_agent(&store, &world_id, "住人A", "SOUL").await;
+    accept_provisional_traits(&store, &agent).await;
+    let package = Uuid::new_v4();
+    let scope = current_scope(&store, &world_id, &place_id).await;
+    let capture_scope = crate::generation2::observation_backup_capture::Scope {
+        world_id: scope.world_id.clone(),
+        world_revision: scope.world_revision,
+        place_id: scope.place_id.clone(),
+        place_revision: scope.place_revision,
+        run_generation: 0,
+    };
+    let capture = store
+        .capture_observation_backup(&capture_scope, package, COMMITTED)
+        .await
+        .unwrap();
+    let (manifest, payloads) = observation_backup::read_backup(&capture.bytes).unwrap();
+    let pool = &store.resources().pool;
+    sqlx::query("UPDATE checkpoint SET lifecycle='Stopped',run_intent=0 WHERE singleton=1")
+        .execute(pool)
+        .await
+        .unwrap();
+
+    // 1 回目（書込み前）は通し、2 回目（commit 前）で期限切れ・文脈変化を模擬すると
+    // 書込みはすべて巻き戻り、世界も receipt も残らない。
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let result = store
+        .accept_observation_backup(
+            &manifest,
+            &payloads,
+            Uuid::new_v4(),
+            Some(&scope),
+            None,
+            Uuid::new_v4,
+            || {
+                if calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                    Ok(())
+                } else {
+                    Err(Error::GateClosed)
+                }
+            },
+        )
+        .await;
+    assert!(matches!(result, Err(Error::GateClosed)));
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+    let worlds: i64 = sqlx::query_scalar("SELECT count(*) FROM worlds")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(worlds, 1);
+    let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM observation_backup_receipts")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(receipts, 0);
+
+    // 既受入の再送は認可の再実行より前に既存 receipt を返す。
+    let accepted = store
+        .accept_observation_backup(
+            &manifest,
+            &payloads,
+            Uuid::new_v4(),
+            Some(&scope),
+            None,
+            Uuid::new_v4,
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    assert_ne!(accepted.world_id, world_id);
+    let replay = store
+        .accept_observation_backup(
+            &manifest,
+            &payloads,
+            Uuid::new_v4(),
+            Some(&scope),
+            None,
+            Uuid::new_v4,
+            || Err(Error::GateClosed),
+        )
+        .await
+        .unwrap();
+    assert_eq!(replay, accepted);
 }

@@ -244,8 +244,41 @@ base `d6f25175aa2bc5dd73439a868dd577d55c0851ee` から HEAD までが 46 ファ�
 
 ### 未解決点
 
-1. `generation2/observation_backup_capture.rs:44` の `Capture.manifest` は未使用警告のまま。`manifest` は構造体定義と 1184 行・1195 行・1197 行の構築箇所にはあるが、app-shell ビルドの読み取り側から参照されない。
-2. 受入トランザクション内の期限・文脈再確認（認可閉包）が未対応。`resource_driver/operations/observation_backup.rs:79-103` は認可をトランザクション開始前に並べている。
-3. Windows 実機でのダイアログ操作と鍵まわりの実操作は未確認。
-4. 独立レビューは未実施。
-5. `local_evaluation` 系のスタックオーバーフローは切り分け未完了。
+1. ~~`generation2/observation_backup_capture.rs:44` の `Capture.manifest` は未使用警告のまま~~ → 解消（下記「残 3 件の対応」）。
+2. ~~受入トランザクション内の期限・文脈再確認（認可閉包）が未対応~~ → 解消（同）。
+3. ~~形式ヒントの厳密さが world-set と非対称~~ → 解消（同）。
+4. Windows 実機でのダイアログ操作と鍵まわりの実操作は未確認。
+5. 独立レビューは未実施。
+6. `local_evaluation` 系のスタックオーバーフローは切り分け未完了。
+
+## 残 3 件の対応（2026-12-29）
+
+### 1. 受入トランザクション内の認可閉包
+
+- `Generation2Store::accept_observation_backup` に `authorize: impl Fn() -> Result<(), Error> + Send` を追加し、`BEGIN IMMEDIATE` の内部で `check_acceptance_boundary` の直後と `tx.commit()` の直前に 2 回呼ぶようにした（world-set の `accept_world_set` と同じ作法）。
+- 既受入の再送・再取込の判定は従来どおり `check_acceptance_boundary` と `authorize` より前にあるため、受入済みの再送は期限切れ後でも既存 receipt を返す挙動を保つ。
+- `resource_driver/operations/observation_backup.rs` の `accept_observation_backup` は、これまでトランザクション開始前に並べていた期限判定（`world_set_now() >= expires`）と `check_context(context, &lease)` を閉包として渡すようにした。事前の `require_stopped`・`check_context`・期限判定は残している。
+- 追加テスト `accept_observation_backup_authorize_runs_before_writes_and_before_commit`（`observation_backup_accept/tests.rs`）: 1 回目は通し 2 回目で `GateClosed` を返す閉包を渡すと、呼び出し回数が 2 で `GateClosed` になり、`worlds=1`・`observation_backup_receipts=0` のまま巻き戻ることを確認。続けて受入済みにした後の再送では、常に `Err(GateClosed)` を返す閉包でも既存 receipt が返ることも確認した。
+
+### 2. `Capture.manifest` の未使用警告
+
+- `generation2/observation_backup_capture.rs` の `Capture` から `manifest` フィールドと未使用の `BackupManifest` import を削除した。`manifest` は `build_backup` に渡すためだけに使われており、外へ返す必要がなかった。
+- `observation_backup_capture/tests.rs` は `capture.manifest` を読まず、`read_backup(&capture.bytes)` の結果で `format`・`scope`・`source` を確認する形へ変更した。
+- `cargo check -p mederium-desktop --features app-shell` は警告 0 件で成功。
+
+### 3. 形式ヒントの厳密さ
+
+- `observation_backup.rs` の `format_hint` に、world-set の `format_hint` と同じ事前検査を追加した: 22 バイト以上の EOCD、`PK\x05\x06\0\0\0\0` 署名、件数 1..=4097、中央ディレクトリ長 `<= count * (46 + MAX_PATH)`、`central_offset + central_size + 22 == bytes.len()`、`bytes.len() <= MAX_BACKUP_BYTES`。いずれかに反すれば `None`（案内コードを返さずドメインエラーへ落とす）。
+- 追加テスト `format_hint_checks_end_records_and_classifies_other_kinds`（`observation_backup.rs` の `mod tests`）: 正常な観察バックアップは `None`、EOCD の件数・中央ディレクトリ長・オフセットを壊した ZIP と切り詰め・上限超過は `None`、world-set / resident / 未知形式はそれぞれの案内コードを返すことを確認。
+
+### 実行した検証（残 3 件の対応後）
+
+| 検証 | 結果 |
+| --- | --- |
+| `cargo check -p mederium-desktop --features app-shell` | 成功（警告 0 件） |
+| `cargo test -p mederium-desktop --lib observation_backup` | **38 passed / 0 failed**（既存 36 + 追加 2） |
+| `npm test` | **72 passed / 0 failed** |
+| `python scripts/check_product.py` | PASS |
+| `python scripts/check_docs.py` | PASS |
+
+PowerShell 5.1 では `cargo ... 2>&1 | Select-Object` のように stderr をパイプへ流すと `NativeCommandError` で終了コード 1 になるため、cargo は直接実行して標準出力で受けた。

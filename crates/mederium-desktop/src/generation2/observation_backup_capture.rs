@@ -7,7 +7,7 @@
 //! 選択・受入・通常 UI はこの責務に含めない。
 
 use super::*;
-use crate::observation_backup::{self, BackupKind, BackupManifest, MAX_BACKUP_BYTES, MAX_RECORDS};
+use crate::observation_backup::{self, BackupKind, MAX_BACKUP_BYTES, MAX_RECORDS};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use mederium_domain::memory::MemoryUnits;
 use serde::{Deserialize, Serialize};
@@ -41,7 +41,6 @@ pub(crate) struct Preview {
 
 /// 検証済み論理コンテナと、再照合のための指紋・版。
 pub(crate) struct Capture {
-    pub manifest: BackupManifest,
     pub bytes: Vec<u8>,
     pub digest: String,
     pub revisions: Vec<(String, i64)>,
@@ -1194,7 +1193,6 @@ impl Generation2Store {
             .collect();
         let bytes = observation_backup::build_backup(&manifest, &payloads)?;
         Ok(Capture {
-            manifest,
             bytes,
             digest,
             revisions,

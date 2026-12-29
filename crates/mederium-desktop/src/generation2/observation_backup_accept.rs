@@ -1630,7 +1630,8 @@ fn decode_backup_file<T: serde::de::DeserializeOwned>(
 impl Generation2Store {
     /// 検証済みアーカイブを一件の書込みトランザクションで新しい世界へ受け入れる。
     /// 同じ操作の再送、再起動、同一ファイルの再取込では既存 receipt を返す。
-    /// 受入先の停止境界と確認済みスコープは同じトランザクション内で再照合する。
+    /// 受入先の停止境界と確認済みスコープは同じトランザクション内で再照合し、
+    /// 認可閉包（期限・運転文脈）は書込みの前後で再実行してから commit する。
     pub(crate) async fn accept_observation_backup(
         &self,
         manifest: &BackupManifest,
@@ -1639,6 +1640,7 @@ impl Generation2Store {
         scope: Option<&world_set_storage::Scope>,
         name: Option<&str>,
         mut new_id: impl FnMut() -> Uuid + Send,
+        authorize: impl Fn() -> Result<(), Error> + Send,
     ) -> Result<Receipt, Error> {
         verify_manifest_payloads(manifest, payloads)?;
 
@@ -1691,6 +1693,7 @@ impl Generation2Store {
             return Ok(receipt);
         }
         check_acceptance_boundary(&mut tx, scope).await?;
+        authorize()?;
 
         let definitions = restore_definitions_in(
             &mut tx,
@@ -1786,6 +1789,8 @@ impl Generation2Store {
         )
         .await?;
 
+        // commit 直前に期限・運転文脈を再確認する。書込み中に境界が変わっていたら破棄する。
+        authorize()?;
         tx.commit().await.map_err(storage)?;
         Ok(Receipt {
             package_id: manifest.package_id.clone(),

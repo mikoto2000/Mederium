@@ -96,7 +96,20 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         }
         let receipt = self
             .store
-            .accept_observation_backup(manifest, payloads, operation, scope, name, Uuid::new_v4)
+            .accept_observation_backup(
+                manifest,
+                payloads,
+                operation,
+                scope,
+                name,
+                Uuid::new_v4,
+                || {
+                    if self.world_set_now() >= expires {
+                        return Err(Error::GateClosed);
+                    }
+                    self.check_context(context, &lease)
+                },
+            )
             .await?;
         Ok(receipt)
     }
