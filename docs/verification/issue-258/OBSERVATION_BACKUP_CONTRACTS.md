@@ -21,7 +21,7 @@
 ## 受入（`src/generation2/observation_backup_accept.rs`、版 `a6d29fe1577e2300`）
 
 - `Generation2Store::accept_observation_backup(&self, manifest, payloads, operation: Uuid, scope: Option<&Scope>, name: Option<&str>, new_id: impl FnMut() -> Uuid + Send) -> Result<Receipt, Error>`（1634 行）。
-  - 先頭の `verify_manifest_payloads`（1540 行）は既知 16 論理ファイルの固定 `BACKUP_FILES` 一覧だけを許し、bytes・sha256・records を再照合する。世界レコードはちょうど 1 件、場は 1 件以上を要求する。
+  - 先頭の `verify_manifest_payloads`（1540 行）は既知 14 論理ファイルの固定 `BACKUP_FILES` 一覧だけを許し、bytes・sha256・records を再照合する。世界レコードはちょうど 1 件、場は 1 件以上を要求する。
   - `BEGIN IMMEDIATE` の単一トランザクション（1683 行）。失敗はトランザクション破棄で巻き戻る。
   - 既受入の再送・再取込は停止境界とスコープの検査より前に判定する（1691-1695 行）。受入済みの再送は `scope=None` でも既存 receipt を返す（通しテスト 2885 行付近）。
   - `Receipt { package_id, world_id, selected_place_id, world_name, deleted }`（31 行）。`deleted` は receipt 参照先の世界レコードが消えた場合 `true`（`receipt()` の LEFT JOIN）。
@@ -41,7 +41,7 @@
 
 ## 復元先の期待値（根拠付き）
 
-- 受入は常に「新しい世界」を作る。`restore_definitions_in`（1107 行）は `INSERT INTO worlds(id,revision,singleton,data) VALUES(?,1,NULL,?)` で `singleton=NULL`（選択中世界にならない）。一方それより前に `observation_backup_receipts` の外部キー先として挿入される。
+- 受入は常に「新しい世界」を作る。`restore_definitions_in`（1107 行）は `INSERT INTO worlds(id,revision,singleton,data) VALUES(?,1,NULL,?)` で `singleton=NULL`（選択中世界にならない）。復元直後の `accept_observation_backup` は同じトランザクション内でその新世界 ID を外部キー先として `observation_backup_receipts` を挿入する。
 - 元の選択中世界と `world_selected_places` は書き換えない。テスト `accept_observation_backup_restores_captured_world_and_replays_receipt`（2620 行）が、新世界の `singleton` が None、元世界は `singleton=1`、元の `world_selected_places.place_id` が不変であることを確認。
 - 世界名は `name` 引数があればそれ、無ければ捕捉した名前。`catalog::normalize_world` で検証し、revision=1 で保存。
 - 新規ローカル ID は `world_set_storage::fresh_id`（`world_set_storage.rs` 373 行）。既存の `worlds`・`places`・`agents`・`retired_world_entities` と受入内の確保済み ID に衝突せず、元の全 ID（世界・場・住人・退役話者）とも一致しない。最大 8 回試行で失敗は `Conflict`。
