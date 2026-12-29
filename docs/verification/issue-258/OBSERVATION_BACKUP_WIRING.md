@@ -213,3 +213,39 @@
 ### 環境上の制約
 
 PowerShell 5.1 で `cargo test ... 2>&1 | Out-File` に流すと、cargo の stderr（`Finished test profile` など）を `NativeCommandError` として終了コード 1 で返し、ログファイルも空になる。cargo はリダイレクトせず直接実行し、結果を標準出力で受ける必要がある。
+
+## 主要操作と回帰の確認（2026-12-29）
+
+観測バックアップの主要操作と既存操作の回帰を、同じ1回の Playwright 実行で確認し、変更箇所単位の差分も見直した。
+
+### 実行した検証
+
+| 検証 | 結果 |
+| --- | --- |
+| `git status --short` / `git branch --show-current` | `codex/issue-258-observation-backup`、作業ツリーに変更なし、HEAD は `c34d93d` |
+| `npm test`（`tsc -p tsconfig.test.json` + `node --test`） | **72 passed / 0 failed** |
+| `cargo test -p mederium-desktop --lib observation_backup --quiet` | **36 passed; 0 failed; 510 filtered out**（9.73s）、exit 0 |
+| `MEDERIUM_PLAYWRIGHT_CHANNEL=chrome npx playwright test resource-app.spec.mjs --reporter=line` | **38 passed (47.0s)** |
+| `python -B scripts/check_docs.py` | PASS（Markdown 415 件） |
+| `python -B scripts/check_product.py` | PASS |
+
+E2E の 38 件には、観測バックアップの新規シナリオ（反復番号 37 `observation backup previews, shows busy and errors, and restores without switching the current scope`）と、既存の world-set 場面（反復番号 36 `world set confirms export and new-world import without changing the current scope`）が同じ実行に含まれる。ほかに `resident files copy only after explicit registration and keep the source card`・`resident definition v1 still supports confirmation, cancellation, and receipt replay` も通過している。
+
+### 変更箇所単位の最終差分
+
+base `d6f25175aa2bc5dd73439a868dd577d55c0851ee` から HEAD までが 46 ファイル、追加 10390 行、削除 28 行。内訳は次のとおり。
+
+- **UI の型とアダプター**: `ui/src/resourceApplication.ts` に `ObservationBackupReceipt`・`ObservationBackupPreview`・`ObservationBackups` と `Snapshot.observationBackupAvailable` を追加。`ui/src/platform/resourceTauri.ts` の `TauriResourceAdapter` は5コマンドを `this.call` で呼び、`observationBackupAvailable` が false のとき `observationBackups` を `undefined` にする。world-set と同じ作法。
+- **UI の画面**: `ui/src/ObservationBackupFiles.tsx` を新規追加。`ui/src/ResourceManagement.tsx` は world-set の `openWorld` を `openImportedWorld` として切り出し、観測バックアップの書き出しと取込みを `worldSetDisabled` と同じ判定で差し込む。
+- **Rust の配線**: `application/observation_backup_files.rs` を新規追加し、`application.rs` のコマンド登録に5コマンドを追加。`build.rs` の許可一覧、`tauri.conf.json` の権限、`scripts/check_product.py` の期待集合も5件ずつ揃う。
+- **Native 層**: `observation_backup.rs`、`observation_backup/native.rs`、`resource_driver/operations/observation_backup.rs`、`generation2/observation_backup_capture.rs`、`generation2/observation_backup_accept.rs` を中心に実装。`resident_portability/dialogs.rs` に `OpenObservationBackup` / `SaveObservationBackup` を追加。
+- **テスト**: `observation_backup_accept/tests.rs`・`observation_backup_capture/tests.rs`・`observation_backup_native_tests.rs`・`ui/tests/resource-platform.test.mjs`・`ui/tests/e2e/resource-app.spec.mjs`・`ui/tests/fixtures/resource-ui.html`。
+- **記録**: `docs/design/OBSERVATION_BACKUP.md`、`docs/verification/issue-258/` の各文書、`docs/design/EXPORT_FORMAT.md`、`docs/product/OPEN_ISSUES.md`、`docs/README.md`。
+
+### 未解決点
+
+1. `generation2/observation_backup_capture.rs:44` の `Capture.manifest` は未使用警告のまま。`manifest` は構造体定義と 1184 行・1195 行・1197 行の構築箇所にはあるが、app-shell ビルドの読み取り側から参照されない。
+2. 受入トランザクション内の期限・文脈再確認（認可閉包）が未対応。`resource_driver/operations/observation_backup.rs:79-103` は認可をトランザクション開始前に並べている。
+3. Windows 実機でのダイアログ操作と鍵まわりの実操作は未確認。
+4. 独立レビューは未実施。
+5. `local_evaluation` 系のスタックオーバーフローは切り分け未完了。
