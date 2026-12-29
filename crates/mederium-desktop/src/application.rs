@@ -44,6 +44,7 @@ pub(crate) use observation_window::ObservationOpen;
 pub(crate) use stop_notification::native_sink;
 mod companion;
 mod resident_files;
+mod observation_backup_files;
 mod world_set_files;
 type NativeDriver = ResourceDriver<SystemClock, SystemRandom>;
 struct ApplicationService {
@@ -53,6 +54,7 @@ struct ApplicationService {
     resident_files_enabled: bool,
     resident_import_previews: resident_files::ImportPreviews,
     world_sets: world_set_files::WorldSets,
+    observation_backups: observation_backup_files::ObservationBackups,
     browser_storage_disabled: Arc<AtomicBool>,
     #[cfg(not(feature = "diagnostic-dev"))]
     observation_open: observation_window::ObservationOpen,
@@ -77,6 +79,7 @@ struct Snapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     resident_file_support: Option<&'static str>,
     world_set_available: bool,
+    observation_backup_available: bool,
     browser_storage_disabled: bool,
     real_inference_enabled: bool,
     start_preparation: Vec<&'static str>,
@@ -422,6 +425,7 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
                 local_evaluation_available: !cfg!(feature = "diagnostic-dev"),
                 resident_file_support: state.resident_files_enabled.then_some("memory"),
                 world_set_available: state.resident_files_enabled,
+                observation_backup_available: state.resident_files_enabled,
                 browser_storage_disabled: state.browser_storage_disabled.load(Ordering::Acquire),
                 real_inference_enabled: state.inference_enabled(),
                 start_preparation,
@@ -1410,6 +1414,7 @@ pub fn secret_verification_builder(
             resident_files_enabled: false,
             resident_import_previews: Default::default(),
             world_sets: world_set_files::WorldSets::new(driver.clone()),
+            observation_backups: observation_backup_files::ObservationBackups::new(driver.clone()),
             credential_storage_ready: true,
             browser_storage_disabled,
             #[cfg(not(feature = "diagnostic-dev"))]
@@ -1433,6 +1438,7 @@ pub fn recording_verification_builder(
             resident_files_enabled: false,
             resident_import_previews: Default::default(),
             world_sets: world_set_files::WorldSets::new(driver.clone()),
+            observation_backups: observation_backup_files::ObservationBackups::new(driver.clone()),
             credential_storage_ready: false,
             browser_storage_disabled,
             #[cfg(not(feature = "diagnostic-dev"))]
@@ -1546,6 +1552,9 @@ pub fn run() {
                 resident_files_enabled: verified && !cfg!(feature = "diagnostic-dev"),
                 resident_import_previews: Default::default(),
                 world_sets: world_set_files::WorldSets::new(driver.clone()),
+                observation_backups: observation_backup_files::ObservationBackups::new(
+                    driver.clone(),
+                ),
                 credential_storage_ready: verified,
                 browser_storage_disabled: browser.clone(),
                 #[cfg(not(feature = "diagnostic-dev"))]
@@ -1647,6 +1656,11 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         world_set_files::preview_world_set_import,
         world_set_files::cancel_world_set_preview,
         world_set_files::accept_world_set,
+        observation_backup_files::preview_observation_backup_export,
+        observation_backup_files::export_observation_backup,
+        observation_backup_files::preview_observation_backup_import,
+        observation_backup_files::cancel_observation_backup_preview,
+        observation_backup_files::accept_observation_backup,
         simulation_control,
         care,
         save_world_tokens,

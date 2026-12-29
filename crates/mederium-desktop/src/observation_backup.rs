@@ -34,6 +34,11 @@ const MANIFEST: &str = "manifest.json";
 const MAX_ENTRIES: usize = 4096;
 const MAX_PATH: usize = 128;
 const MAX_SHA: usize = 64;
+/// 形式ヒントで読む manifest の上限。
+const HINT_MANIFEST_LIMIT: usize = 512 * 1024;
+
+#[cfg(any(test, all(windows, feature = "app-shell")))]
+pub(crate) mod native;
 
 /// 内側レコードの種別。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -210,6 +215,47 @@ pub fn read_backup(bytes: &[u8]) -> Result<(BackupManifest, BTreeMap<String, Vec
         return Err(Error::InvalidInput);
     }
     Ok((manifest, payloads))
+}
+
+/// 別種別の ZIP を選んだときの案内コード。観察バックアップ v1 として
+/// 読める形なら None を返し、それ以外は先頭の manifest だけで種別を判定する。
+pub fn format_hint(bytes: &[u8]) -> Option<&'static str> {
+    let end = bytes.get(bytes.len().checked_sub(22)?..)?;
+    if end.len() < 22 || &end[..4] != b"PK\x05\x06" {
+        return None;
+    }
+    let mut archive = ZipArchive::new(Cursor::new(bytes)).ok()?;
+    let mut manifest = archive.by_name(MANIFEST).ok()?;
+    if manifest.size() > HINT_MANIFEST_LIMIT as u64
+        || manifest.compression() != CompressionMethod::Stored
+        || manifest.encrypted()
+    {
+        return None;
+    }
+    let mut contents = Vec::new();
+    manifest
+        .by_ref()
+        .take(HINT_MANIFEST_LIMIT as u64 + 1)
+        .read_to_end(&mut contents)
+        .ok()?;
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Header {
+        format: String,
+        format_version: u32,
+        scope: String,
+    }
+    let header: Header = serde_json::from_slice(&contents).ok()?;
+    match (
+        header.format.as_str(),
+        header.format_version,
+        header.scope.as_str(),
+    ) {
+        (FORMAT, FORMAT_VERSION, SCOPE) => None,
+        ("mederium-world-set", _, _) => Some("ObservationBackupWorldSetFile"),
+        ("mederium-resident", _, _) => Some("ObservationBackupResidentFile"),
+        _ => Some("UnsupportedObservationBackup"),
+    }
 }
 
 fn validate_manifest(manifest: &BackupManifest) -> Result<(), Error> {

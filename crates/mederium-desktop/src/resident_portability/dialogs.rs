@@ -12,13 +12,18 @@ pub enum Selection {
     OpenPackage,
     OpenWorldSet,
     SaveWorldSet,
+    OpenObservationBackup,
+    SaveObservationBackup,
     Save,
 }
 
 /// Both resident scopes are saved as `.mederium-resident.zip`. The open dialog
 /// also shows the legacy `.mederium-resident.age` name to reach its notice.
 pub fn choose_file(owner: isize, selection: Selection) -> Result<Option<PathBuf>, Error> {
-    let save = matches!(selection, Selection::Save | Selection::SaveWorldSet);
+    let save = matches!(
+        selection,
+        Selection::Save | Selection::SaveWorldSet | Selection::SaveObservationBackup
+    );
     let (title, filename, filter, suffix) = match selection {
         Selection::OpenPackage => (
             "住人ファイルを選ぶ",
@@ -37,6 +42,18 @@ pub fn choose_file(owner: isize, selection: Selection) -> Result<Option<PathBuf>
             "world.mederium-world-set.zip",
             "Mederiumのワールドセット\0*.mederium-world-set.zip\0\0",
             ".mederium-world-set.zip",
+        ),
+        Selection::OpenObservationBackup => (
+            "観察状態のバックアップを選ぶ",
+            "",
+            "Mederiumの観察状態バックアップ\0*.mederium-observation-backup.zip\0ZIPファイル\0*.zip\0\0",
+            "",
+        ),
+        Selection::SaveObservationBackup => (
+            "観察状態のバックアップを保存",
+            "observation-backup.mederium-observation-backup.zip",
+            "Mederiumの観察状態バックアップ\0*.mederium-observation-backup.zip\0\0",
+            ".mederium-observation-backup.zip",
         ),
         Selection::Save => (
             "住人ファイルを保存",

@@ -15,6 +15,8 @@ mod resident_files;
 mod routes;
 mod settings;
 #[cfg(any(test, all(windows, feature = "app-shell")))]
+mod observation_backup;
+#[cfg(any(test, all(windows, feature = "app-shell")))]
 mod world_set;
 pub use registration::{RegistrationReceipt, RegistrationRequest, RegistrationReview};
 fn require_stopped<D>(state: &DriverState<D>) -> Result<(), Error> {

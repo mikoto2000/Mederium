@@ -2,6 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { TauriCompanionAdapter } from "./companionTauri.js";
 import type {
+  ObservationBackupPreview,
+  ObservationBackupReceipt,
+  ObservationBackups,
   ResourceApplicationService,
   ResidentFiles,
   WorldSetPreview,
@@ -222,6 +225,28 @@ export class TauriResourceAdapter implements ResourceApplicationService {
   residentFiles?: ResidentFiles;
 
   worldSets?: WorldSets;
+  observationBackups?: ObservationBackups;
+  private readonly observationBackupAdapter: ObservationBackups = {
+    previewExport: (scope) =>
+      this.call<ObservationBackupPreview>("preview_observation_backup_export", {
+        scope,
+        operationContext: this.context(),
+      }),
+    save: (previewId) =>
+      this.call<boolean>("export_observation_backup", { previewId }),
+    previewImport: (scope) =>
+      this.call<ObservationBackupPreview | null>(
+        "preview_observation_backup_import",
+        { scope, operationContext: this.context() },
+      ),
+    cancel: (previewId) =>
+      this.call<void>("cancel_observation_backup_preview", { previewId }),
+    accept: (previewId, name) =>
+      this.call<ObservationBackupReceipt>("accept_observation_backup", {
+        previewId,
+        name,
+      }),
+  };
   private readonly worldSetAdapter: WorldSets = {
     previewExport: (scope) =>
       this.call<WorldSetPreview>("preview_world_set_export", {
@@ -265,6 +290,9 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       this.operationContext = value.operationContext ?? null;
       this.worldSets = value.worldSetAvailable
         ? this.worldSetAdapter
+        : undefined;
+      this.observationBackups = value.observationBackupAvailable
+        ? this.observationBackupAdapter
         : undefined;
       const support = value.residentFileSupport;
       this.residentFiles =

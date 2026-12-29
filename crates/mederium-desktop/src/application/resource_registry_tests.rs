@@ -120,6 +120,7 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         .manage(ApplicationService {
             driver: driver.clone(),
             world_sets: world_set_files::WorldSets::new(driver.clone()),
+            observation_backups: observation_backup_files::ObservationBackups::new(driver.clone()),
             native_inference_ready: true,
             resident_files_enabled: true,
             resident_import_previews: Default::default(),
@@ -541,6 +542,7 @@ fn actual_registry_keeps_browser_gate_and_sanitizes_json_and_binary_input_errors
         .manage(ApplicationService {
             driver: driver.clone(),
             world_sets: world_set_files::WorldSets::new(driver.clone()),
+            observation_backups: observation_backup_files::ObservationBackups::new(driver.clone()),
             native_inference_ready: true,
             resident_files_enabled: false,
             resident_import_previews: Default::default(),
@@ -852,6 +854,9 @@ fn selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock() {
             .manage(ApplicationService {
                 driver: driver.clone(),
                 world_sets: world_set_files::WorldSets::new(driver.clone()),
+                observation_backups: observation_backup_files::ObservationBackups::new(
+                    driver.clone(),
+                ),
                 native_inference_ready: true,
                 resident_files_enabled: false,
                 resident_import_previews: Default::default(),
@@ -1025,6 +1030,9 @@ fn comparison_ipc_rejects_stale_contract_and_route_and_stops_at_handoff() {
                 .manage(ApplicationService {
                     driver: driver.clone(),
                     world_sets: world_set_files::WorldSets::new(driver.clone()),
+                    observation_backups: observation_backup_files::ObservationBackups::new(
+                        driver.clone(),
+                    ),
                     native_inference_ready: true,
                     resident_files_enabled: false,
                     resident_import_previews: Default::default(),
@@ -1204,6 +1212,7 @@ fn world_place_and_local_transfer_commands_use_the_main_window_and_current_nativ
         .manage(ApplicationService {
             driver: driver.clone(),
             world_sets: world_set_files::WorldSets::new(driver.clone()),
+            observation_backups: observation_backup_files::ObservationBackups::new(driver.clone()),
             native_inference_ready: false,
             resident_files_enabled: false,
             resident_import_previews: Default::default(),

@@ -85,6 +85,31 @@ pub(crate) async fn check_acceptance_boundary(
 }
 
 impl Generation2Store {
+    /// 操作 ID だけで既存 receipt を引く。応答喪失後の再送で使う。
+    pub(crate) async fn observation_backup_operation_receipt(
+        &self,
+        operation: Uuid,
+    ) -> Result<Option<Receipt>, Error> {
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        let found = receipt(&mut tx, &operation.to_string()).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(found)
+    }
+
+    /// 復元先に同名の世界（退役を除く）が既にあるかを確認する。
+    pub(crate) async fn observation_backup_same_world_name(
+        &self,
+        name: &str,
+    ) -> Result<bool, Error> {
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM worlds w WHERE w.data->>'name'=? AND NOT EXISTS(SELECT 1 FROM retired_worlds r WHERE r.id=w.id))",
+        )
+        .bind(name)
+        .fetch_one(&self.resources().pool)
+        .await
+        .map_err(storage)
+    }
+
     /// 受入（プレビュー以降・確定前）に停止境界と確認済みスコープが保たれているかを確認する。
     /// 受入先の全体 checkpoint が Stopped・run_intent=0 で、未確定ターンと Accepted な
     /// 管理コマンドが無く、選択中世界の版が確認済みスコープと一致するときだけ通る。
@@ -1545,6 +1570,41 @@ fn verify_manifest_payloads(
         }
     }
     Ok(())
+}
+
+/// プレビューに出す内容の範囲だけ。本文・パス・鍵は含めない。
+pub(crate) struct BackupContents {
+    pub world_name: String,
+    pub place_names: Vec<String>,
+    pub resident_names: Vec<String>,
+    pub period_count: usize,
+}
+
+/// 検証済み payload から名前と件数だけを取り出す。本文は返さない。
+pub(crate) fn preview_contents(
+    payloads: &BTreeMap<String, Vec<u8>>,
+) -> Result<BackupContents, Error> {
+    let worlds: Vec<WorldRecord> = decode_backup_file(payloads, "definition/world.jsonl")?;
+    if worlds.len() != 1 {
+        return Err(Error::InvalidInput);
+    }
+    let places: Vec<PlaceRecord> = decode_backup_file(payloads, "definition/places.jsonl")?;
+    if places.is_empty() {
+        return Err(Error::InvalidInput);
+    }
+    let residents: Vec<ResidentDefinitionRecord> =
+        decode_backup_file(payloads, "definition/residents.jsonl")?;
+    let periods: Vec<AccountingPeriodRecord> =
+        decode_backup_file(payloads, "accounting/periods.jsonl")?;
+    Ok(BackupContents {
+        world_name: worlds[0].name.clone(),
+        place_names: places.iter().map(|place| place.name.clone()).collect(),
+        resident_names: residents
+            .iter()
+            .map(|resident| resident.name.clone())
+            .collect(),
+        period_count: periods.len(),
+    })
 }
 
 /// 論理ファイルの JSON 行を型付きレコードへ復号する。捕捉側は空のファイルを

@@ -1,5 +1,9 @@
 import { ResidentFileExport, ResidentFileImport } from "./ResidentFiles.js";
 import {
+  ObservationBackupExport,
+  ObservationBackupImport,
+} from "./ObservationBackupFiles.js";
+import {
   distinctName,
   WorldSetExport,
   WorldSetImport,
@@ -184,8 +188,28 @@ export function ResourceManagement({
         }
       : null;
   const worldSets = service.worldSets;
+  const observationBackups = service.observationBackups;
   const worldSetDisabled =
     snapshot.busy || snapshot.lifecycle !== "Stopped" || snapshot.runIntent;
+  const openImportedWorld = (worldId: string) => {
+    const next = snapshot.observationWorlds?.find(
+      (item) => item.id === worldId,
+    );
+    const place = next?.places.find((item) => item.id === next.selectedPlaceId);
+    if (!next || !place) return;
+    void command(
+      () =>
+        service.selectObservationScope({
+          worldId: next.id,
+          worldRevision: next.revision,
+          placeId: place.id,
+          placeRevision: place.revision,
+        }),
+      "世界を開きました。",
+      "取り込んだ世界を開けませんでした。",
+      false,
+    );
+  };
   const canTransfer = snapshot.lifecycle === "Stopped" && !snapshot.runIntent;
 
   const tokens = snapshot.settings.worldTokens;
@@ -226,25 +250,19 @@ export function ResourceManagement({
               disabled={worldSetDisabled}
               command={command}
               openWorld={(receipt) => {
-                const next = snapshot.observationWorlds?.find(
-                  (item) => item.id === receipt.worldId,
-                );
-                const place = next?.places.find(
-                  (item) => item.id === next.selectedPlaceId,
-                );
-                if (next && place)
-                  void command(
-                    () =>
-                      service.selectObservationScope({
-                        worldId: next.id,
-                        worldRevision: next.revision,
-                        placeId: place.id,
-                        placeRevision: place.revision,
-                      }),
-                    "世界を開きました。",
-                    "箱庭に追加した世界を開けませんでした。",
-                    false,
-                  );
+                openImportedWorld(receipt.worldId);
+              }}
+            />
+          )}
+          {observationBackups && !guideTarget && (
+            <ObservationBackupImport
+              scope={worldSetScope}
+              service={observationBackups}
+              busy={busy}
+              disabled={worldSetDisabled}
+              command={command}
+              openWorld={(receipt) => {
+                openImportedWorld(receipt.worldId);
               }}
             />
           )}
@@ -488,6 +506,18 @@ export function ResourceManagement({
                       <WorldSetExport
                         scope={worldSetScope}
                         service={worldSets}
+                        busy={busy}
+                        disabled={worldSetDisabled}
+                        command={command}
+                      />
+                    )}
+                  {observationBackups &&
+                    !guideTarget &&
+                    world &&
+                    worldSetScope?.worldId === world.id && (
+                      <ObservationBackupExport
+                        scope={worldSetScope}
+                        service={observationBackups}
                         busy={busy}
                         disabled={worldSetDisabled}
                         command={command}

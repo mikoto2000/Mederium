@@ -80,6 +80,8 @@ fn start(
         .manage(ApplicationService {
             driver: driver.clone(),
             world_sets: crate::world_set::native::WorldSetFiles::new(driver.clone()),
+            observation_backups:
+                crate::observation_backup::native::ObservationBackupFiles::new(driver.clone()),
             resident_files_enabled: false,
             resident_import_previews: Default::default(),
             native_inference_ready: enable_inference,

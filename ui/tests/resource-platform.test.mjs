@@ -479,3 +479,69 @@ test("world-set IPC carries only the selected scope and a Native confirmation to
     },
   ]);
 });
+
+test("observation backup IPC carries the reviewed scope and no plaintext body", async () => {
+  const calls = [];
+  const operationContext = { sessionId: "synthetic", epoch: "4" };
+  const scope = {
+    worldId: "current-world",
+    worldRevision: 3,
+    placeId: "current-place",
+    placeRevision: 2,
+  };
+  const adapter = new TauriResourceAdapter(async (command, args) => {
+    calls.push({ command, args });
+    if (command === "snapshot") {
+      return {
+        operationContext,
+        observationBackupAvailable: true,
+        targets: [],
+        memberships: [],
+      };
+    }
+  });
+  await adapter.snapshot();
+  await adapter.observationBackups.previewImport(scope);
+  await adapter.observationBackups.cancel("preview-a");
+  await adapter.observationBackups.previewExport(scope);
+  await adapter.observationBackups.save("preview-b");
+  await adapter.observationBackups.accept("preview-c", "復元した世界");
+  assert.deepEqual(calls.slice(1), [
+    {
+      command: "preview_observation_backup_import",
+      args: { scope, operationContext },
+    },
+    {
+      command: "cancel_observation_backup_preview",
+      args: { previewId: "preview-a" },
+    },
+    {
+      command: "preview_observation_backup_export",
+      args: { scope, operationContext },
+    },
+    {
+      command: "export_observation_backup",
+      args: { previewId: "preview-b" },
+    },
+    {
+      command: "accept_observation_backup",
+      args: { previewId: "preview-c", name: "復元した世界" },
+    },
+  ]);
+});
+
+test("observation backup stays unavailable when the snapshot closes the entry", async () => {
+  const adapter = new TauriResourceAdapter(async (command) => {
+    if (command === "snapshot") {
+      return {
+        operationContext: { sessionId: "synthetic", epoch: "4" },
+        worldSetAvailable: true,
+        targets: [],
+        memberships: [],
+      };
+    }
+  });
+  await adapter.snapshot();
+  assert.equal(adapter.worldSets !== undefined, true);
+  assert.equal(adapter.observationBackups, undefined);
+});

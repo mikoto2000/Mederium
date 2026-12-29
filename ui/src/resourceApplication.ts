@@ -466,6 +466,7 @@ export type Snapshot = {
   observationOpenTarget?: ObservationStopTarget | null;
   residentFileSupport?: "definition" | "memory";
   worldSetAvailable?: boolean;
+  observationBackupAvailable?: boolean;
   observationWorlds?: ObservationWorld[];
   observationGeneration?: string;
   observationSettlementExecutionId?: string | null;
@@ -814,6 +815,37 @@ export interface WorldSets {
   ): Promise<WorldSetReceipt>;
 }
 
+export type ObservationBackupReceipt = {
+  packageId: string;
+  worldId: string;
+  selectedPlaceId: string;
+  worldName: string | null;
+  deleted: boolean;
+};
+export type ObservationBackupPreview = {
+  id: string;
+  version: number;
+  committedAt: string;
+  worldName: string;
+  placeNames: string[];
+  residentNames: string[];
+  periodCount: number;
+  sameName: boolean;
+  existing: ObservationBackupReceipt | null;
+};
+export interface ObservationBackups {
+  previewExport(scope: WorldSetScope): Promise<ObservationBackupPreview>;
+  save(previewId: string): Promise<boolean>;
+  previewImport(
+    scope: WorldSetScope | null,
+  ): Promise<ObservationBackupPreview | null>;
+  cancel(previewId: string): Promise<void>;
+  accept(
+    previewId: string,
+    name: string | null,
+  ): Promise<ObservationBackupReceipt>;
+}
+
 export interface ResourceApplicationService {
   companion?: import("./companionApplication.js").CompanionService;
   evaluationHistory(offset: number): Promise<{
@@ -829,6 +861,7 @@ export interface ResourceApplicationService {
   ): Promise<void>;
   residentFiles?: ResidentFiles;
   worldSets?: WorldSets;
+  observationBackups?: ObservationBackups;
   previewComparisonEvaluation(
     selection: ComparisonEvaluationSelection,
   ): Promise<ComparisonEvaluationPreview>;

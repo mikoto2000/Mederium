@@ -92,6 +92,8 @@ pub(super) fn run_child(root: &Path) {
         .manage(ApplicationService {
             driver: driver.clone(), resident_files_enabled: false,
             world_sets: crate::world_set::native::WorldSetFiles::new(driver.clone()),
+            observation_backups:
+                crate::observation_backup::native::ObservationBackupFiles::new(driver.clone()),
             resident_import_previews: Default::default(), native_inference_ready: false,
             credential_storage_ready: false, browser_storage_disabled: browser_storage_disabled.clone(),
             observation_open: ObservationOpen::default(),

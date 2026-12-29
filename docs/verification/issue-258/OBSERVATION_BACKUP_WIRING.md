@@ -1,0 +1,74 @@
+# Issue #258 残作業（入出力・UI 接続）進捗メモ
+
+2026-12-29 時点、ブランチ `codex/issue-258-observation-backup`。
+
+## 前提として確認した事実
+
+- 受入本体 `Generation2Store::accept_observation_backup` は実装済み（`crates/mederium-desktop/src/generation2/observation_backup_accept.rs`、版 `3fef588390d799a327e84fcd65d9282061a3f4da22e5e5460fc4b85aac36b68c`、1574 行〜）。
+- 捕捉本体 `capture_observation_backup` も実装済み（`observation_backup_capture.rs`）。
+- 未着手だったのは Native 入口・Tauri IPC・通常 UI の配線（`docs/verification/issue-258/OBSERVATION_BACKUP_ACCEPTANCE.md` の残課題と一致）。
+- 同種の既存配線は `world_set_files.rs` + `world_set/native.rs` + `resource_driver/operations/world_set.rs` + `ui/src/WorldSetFiles.tsx`。
+
+## 今回の変更
+
+### Rust（Native 入口）
+
+- `observation_backup.rs`: `format_hint` を追加（別種別 ZIP の案内コードを先頭 manifest だけで判定）、`native` サブモジュール宣言。
+- `observation_backup/native.rs`（新規）: `ObservationBackupFiles<C, D>`。
+  - `preview_export` / `export` / `preview_import` / `accept` / `cancel`。
+  - プレビューは単一有効 5 分、`world_set` と同じ `OperationContext`・`ExportGuard` の作法を踏襲。
+  - 本文は通常 IPC へ返さず、名前・件数・保存時点だけを返す。
+  - 選択パスの再読込で内容を差し替えず、プレビュー時の manifest と payload を保持して受入。
+- `resource_driver/operations/observation_backup.rs`（新規）: `capture_observation_backup` / `inspect_observation_backup` / `accept_observation_backup` / `observation_backup_now_utc`。既存の `lease()`・`require_stopped`・`check_context` を再利用。
+- `generation2/observation_backup_accept.rs`: `preview_contents`（本文を返さない範囲情報）、`observation_backup_operation_receipt`、`observation_backup_same_world_name` を追加。
+- `resident_portability/dialogs.rs`: `Selection::OpenObservationBackup` / `SaveObservationBackup` を追加（拡張子 `.mederium-observation-backup.zip`、既定ファイル名に世界名を含めない）。
+
+### Rust（IPC）
+
+- `application/observation_backup_files.rs`（新規）: 5 コマンド。
+  - `preview_observation_backup_export` / `export_observation_backup` / `preview_observation_backup_import` / `cancel_observation_backup_preview` / `accept_observation_backup`。
+  - 公開エラーコード: `ObservationBackupPreviewExpired` / `ObservationBackupTooLarge` / `ObservationBackupWorldSetFile` / `ObservationBackupResidentFile` / `UnsupportedObservationBackup`。
+- `application.rs`: `ApplicationService` に `observation_backups` を追加し、`with_commands` とスナップショット（`observation_backup_available`）へ接続。
+- `build.rs`: Tauri のコマンド許可リストへ 5 コマンドを追加。
+- `tauri.conf.json` / `scripts/check_product.py`: 対応する `allow-*` 権限 5 件を追加。
+- `application/resource_registry_tests.rs`・`application/resident_files.rs`・`application/tray/windows_test.rs`・`windows_test/retry.rs`・`tests/support/startup_lifecycle.rs`: `ApplicationService` 初期化へ `observation_backups` を追加。
+
+### UI
+
+- `ui/src/resourceApplication.ts`: `ObservationBackupPreview` / `ObservationBackupReceipt` / `ObservationBackups`、`Snapshot.observationBackupAvailable`、`ResourceApplicationService.observationBackups`。
+- `ui/src/platform/resourceTauri.ts`: `observation_backup_*` の RPC を追加し、`snapshot()` の可否フラグで有効化。
+- `ui/src/ObservationBackupFiles.tsx`（新規）: `ObservationBackupExport` / `ObservationBackupImport`。保存・復元・取消・同名・復元済み receipt の表示、新世界名の入力。
+- `ui/src/ResourceManagement.tsx`: 箱庭画面に復元パネル、世界詳細に書き出しパネルを追加。既存の `WorldSetImport` の開く処理は `openImportedWorld` に共通化。
+
+## 未検証・次の作業
+
+- Rust テストビルドの確認と、既存 `observation_backup` テスト（受入 30 件前後）の回帰。
+- 新規 Native 入口のテスト（プレビュー期限・取消・スコープ変更・差し替え・再送）。
+- UI の型チェック・ユニットテスト（`node --test`）と E2E フィクスチャ `world-sets` 相当の観察バックアップ場面追加。
+- `scripts/check_docs.py` / `scripts/check_product.py` の実行と、検証記録の追記。
+
+## 検証結果（2026-12-29）
+
+- `cargo test -p mederium-desktop --lib observation_backup`: **36 passed / 0 failed**（コンテナ 9、捕捉 5、受入 16、Native 入口 2 — レポート上の内訳、実測 36 件）。
+  - 追加 `native_flow_saves_captured_observation_and_restores_new_world_once`: 保存→ファイル→復元プレビュー→受入→再起動後の再送で既存 receipt。選択中世界が変わらないこと、プレビュー JSON に本文やパスが含まれないこと（`text` 無）を確認。
+  - 追加 `native_preview_expires_cancels_and_rejects_other_file_kinds`: ワールドセット ZIP の案内コード `ObservationBackupWorldSetFile`、プレビュー期限切れ、取消しのいずれでも出力ファイルが作られず受入されないこと。
+- `cargo check -p mederium-desktop --features app-shell`: 成功（IPC アダプタが型検査を通る）。
+- `npm test`（`tsc -p tsconfig.test.json` + `node --test ui/tests/*.test.mjs`）: **71 passed / 0 failed**。
+  - 追加: `observation backup IPC carries the reviewed scope and no plaintext body`、`observation backup stays unavailable when the snapshot closes the entry`。
+- `python -B scripts/check_product.py`: PASS（IPC 権限一覧と Tauri コマンド一覧の一致を確認）。
+- `python -B scripts/check_docs.py`: PASS（Markdown 414 件）。
+- Prettier: 新規ファイルと編集ファイルにかけて整形済み。
+
+## 未確認・残り
+
+- 通常 UI の E2E（Playwright）おける観察バックアップ場面は未追加。`ui/tests/fixtures/resource-ui.html` の `world-sets` 場面に相当する `observation-backups` 場面と `ui/tests/e2e/resource-app.spec.mjs` のシナリオが必要。
+- Windows 実機での通常版 UI 操作（ファイル選択ダイアログ、鍵なしの平文 ZIP 仕様、同名・復元済み表示、取消し、容量超過直前・超過）は未実施。
+- 独立レビューは未実施。
+- 保存した観察バックアップを別環境へ持ち出す検証（AC2 の運搬・再開・送信 0）は Fake の範囲で既存受入テストが担当し、Native 入口経由の通しは上記 1 件のみ確認。
+
+## 全体回帰の現状（2026-12-29、未解消の既知事項）
+
+- `cargo test -p mederium-desktop --lib` は実行途中で `local_evaluation::selected::multi::tests::comparison_does_not_handoff_a_valid_response_without_usage` がスタックオーバーフロー（exit code `0xc00000fd`）で終了し、全件の完走にはならなかった。
+- 同テストは単体実行（`cargo test -p mederium-desktop --lib comparison_does_not_handoff_a_valid_response_without_usage`）でも同じ終了コードで落ちる。今回の変更は `local_evaluation` に一切触れておらず、`observation_backup` 関連の 36 件は同じビルドで全件成功している。
+- この原因の調査・修正は今回の依頼範囲外かつ未着手。回帰確認としては、変更対象を含む `observation_backup` 36 件の成功と、`cargo check --features app-shell`・`npm test` 71 件・`check_product.py`・`check_docs.py` の成功を根拠とする。
+- 関連して確認した警告: `cargo test` のビルドで `observation_backup_operation_receipt`・`observation_backup_same_world_name`・`preview_contents`・`BackupContents` などが `dead_code` 警告になる。これらは `app-shell` 有効時（`application/observation_backup_files.rs` と `observation_backup/native.rs`）から使われ、test ビルドには `application` が含まれないため。テストビルド時の警告として未解消。
