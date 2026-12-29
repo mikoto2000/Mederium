@@ -5,7 +5,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     #[cfg(feature = "experiment-dev")]
     experiment_build_id();
-    #[cfg(feature = "app-shell")]
+    #[cfg(feature = "local-evaluation-cli")]
     evaluation_source_revision();
     // Headless native debug builds also need their own credential namespace.
     // Only the digest is embedded; no executable needs its source path later.
@@ -65,22 +65,15 @@ fn main() {
         } else {
             &[
                 "snapshot",
+                "set_observation_window_mode",
+                "restore_tray_confirmation",
                 "observation_history",
+                "search_observation_history",
+                "observation_context",
+                "observation_bookmarks",
+                "observation_turn_records",
+                "set_observation_bookmark",
                 "observation_companion",
-                "local_evaluation_status",
-                "start_local_evaluation",
-                "stop_local_evaluation",
-                "preview_selected_evaluation",
-                "start_selected_evaluation",
-                "selected_evaluation_status",
-                "stop_selected_evaluation",
-                "preview_comparison_evaluation",
-                "start_comparison_evaluation",
-                "comparison_evaluation_status",
-                "stop_comparison_evaluation",
-                "evaluation_history",
-                "preview_evaluation_resume",
-                "confirm_evaluation_resume",
                 "sample_definitions",
                 "load_samples",
                 "apply_change",
@@ -88,6 +81,7 @@ fn main() {
                 "select_observation_scope",
                 "transfer_local_resident",
                 "delete_profile",
+                "save_default_resident_model",
                 "delete_world",
                 "correct_definition",
                 "review_resident_registration",
@@ -158,7 +152,7 @@ fn main() {
     }
 }
 
-#[cfg(feature = "app-shell")]
+#[cfg(feature = "local-evaluation-cli")]
 fn evaluation_source_revision() {
     use std::{path::Path, process::Command};
 

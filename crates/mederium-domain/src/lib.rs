@@ -9,6 +9,8 @@ pub mod turn;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     InvalidInput,
+    EvaluationDefinitionTooLarge(usize),
+    EvaluationPlanTooLarge(usize),
     Overflow,
     Conflict,
     BudgetInsufficient,

@@ -1,0 +1,72 @@
+.compact-observation {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh;
+  max-width: none;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+
+.compact-observation-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: #fbf7ef;
+  border-bottom: 1px solid #d9c6a3;
+}
+
+.compact-observation-content {
+  overflow: auto;
+  padding: 0.75rem;
+}
+
+.compact-observation :is(h1, h2, p) {
+  margin: 0;
+}
+
+.compact-observation h1 {
+  font-size: 1.15rem;
+}
+
+.compact-observation h2 {
+  font-size: 0.9rem;
+}
+
+.compact-observation .error {
+  margin-bottom: 0.5rem;
+}
+
+.compact-observation-residents {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.compact-observation-residents li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.compact-observation-residents .resident-avatar {
+  width: 32px;
+  height: 32px;
+  font-size: 1rem;
+}
+
+.compact-observation-speech {
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  background: #fbf7ef;
+  border: 1px solid #d9c6a3;
+  border-radius: 0.5rem;
+}
+
+.compact-observation-speech p {
+  white-space: pre-wrap;
+}

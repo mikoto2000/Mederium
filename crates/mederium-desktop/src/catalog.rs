@@ -339,19 +339,25 @@ pub(crate) fn normalize_connection(mut value: ConnectionDto) -> Result<Connectio
     value.id = identifier(&value.id)?;
     ConnectionId::parse(&value.id)?;
     definition(&value.name, "", value.revision).validate()?;
-    let url = url::Url::parse(&value.url).map_err(|_| Error::InvalidInput)?;
+    if !matches!(value.auth_mode.as_str(), "none" | "bearer") {
+        return Err(Error::InvalidInput);
+    }
+    value.url = connection_base_url(&value.url)?;
+    Ok(value)
+}
+
+pub(crate) fn connection_base_url(value: &str) -> Result<String, Error> {
+    let url = url::Url::parse(value).map_err(|_| Error::InvalidInput)?;
     if !matches!(url.scheme(), "http" | "https")
         || url.host_str().is_none()
         || !url.username().is_empty()
         || url.password().is_some()
         || url.query().is_some()
         || url.fragment().is_some()
-        || !matches!(value.auth_mode.as_str(), "none" | "bearer")
     {
         return Err(Error::InvalidInput);
     }
-    value.url = url.to_string().trim_end_matches('/').into();
-    Ok(value)
+    Ok(url.to_string().trim_end_matches('/').into())
 }
 
 pub(crate) fn normalize_profile(mut value: ProfileDto) -> Result<ProfileDto, Error> {

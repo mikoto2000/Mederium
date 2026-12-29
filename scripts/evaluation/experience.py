@@ -17,7 +17,7 @@ from scripts.evaluation import (
 )
 from scripts.evaluation.experience_ballot import require, token
 from scripts.evaluation.experience_rules import AXES, axis, checked_rule, fraction, silence
-from scripts.evaluation.selected_result import START_LIMIT, natural, read_document, shape
+from scripts.evaluation.selected_result import natural, shape
 from scripts.experiment_harness import core, file_pin
 from scripts.experiment_harness.core import HarnessError, canonical, digest, read_json
 from scripts.experiment_harness.file_pin import directory_identity, pin_directory, pin_file
@@ -343,7 +343,7 @@ def main():
         with pin_output(comparison.parent, args.output) as output:
             request, request_sha = load_sidecar(args.request, 64 * 1024, "ExperienceRequestInvalid")
             with pin_directory(comparison), pin_file(comparison / "comparison-started.json"):
-                header = read_document(comparison / "comparison-started.json", START_LIMIT)
+                header = comparison_result.read_comparison_started(comparison)
                 validate_request(request, header)
                 verified, _ = comparison_result.read_comparison_result(comparison)
                 settings = (load_sidecar(args.settings, 256 * 1024, "ExperienceSettingMismatch")

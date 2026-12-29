@@ -5,18 +5,24 @@ use mederium_engine::{
 };
 use serde::Serialize;
 use serde_json::{json, Value};
+#[cfg(test)]
+use std::path::Path;
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio::sync::watch;
 use uuid::Uuid;
 
+#[path = "local_evaluation/definition_limits.rs"]
+pub(crate) mod definition_limits;
 #[path = "local_evaluation_storage.rs"]
 mod storage;
 use storage::TrialStorage;
 
+#[cfg(feature = "local-evaluation-cli")]
+pub(crate) mod cli;
 mod resume;
 pub(crate) mod selected;
 
@@ -83,19 +89,10 @@ struct TurnView {
 }
 
 impl LocalEvaluation {
+    #[cfg(test)]
     pub(super) fn in_product_data(app_data: &Path) -> Self {
         // The managed worker already excludes the product and development data trees.
         Self::new(app_data.join("local-evaluation"))
-    }
-
-    #[cfg(all(test, feature = "app-shell"))]
-    pub(crate) fn with_selected_fixture(
-        app_data: &Path,
-        wire: Arc<dyn crate::transport::RawWire>,
-    ) -> Self {
-        let mut evaluation = Self::in_product_data(app_data);
-        evaluation.selected.wire = Some(wire);
-        evaluation
     }
 
     fn new(root: PathBuf) -> Self {
@@ -120,7 +117,7 @@ impl LocalEvaluation {
         selection: selected::Selection,
         confirmation: &str,
         confirmed_unmetered: bool,
-    ) -> Result<selected::SelectedRun, &'static str> {
+    ) -> Result<selected::SelectedRun, String> {
         self.selected
             .start(
                 store,
@@ -140,6 +137,7 @@ impl LocalEvaluation {
         self.selected.comparison_probe = Some(probe);
     }
 
+    #[cfg(test)]
     pub(crate) async fn preview_comparison(
         &self,
         store: &crate::generation2::Generation2Store,
@@ -156,7 +154,7 @@ impl LocalEvaluation {
         selection: selected::multi::ComparisonSelection,
         confirmation: &str,
         confirmed_unmetered: bool,
-    ) -> Result<selected::multi::ComparisonRun, &'static str> {
+    ) -> Result<selected::multi::ComparisonRun, String> {
         self.selected
             .start_comparison(
                 store,
@@ -227,6 +225,7 @@ impl LocalEvaluation {
         self.selected.notify_power(suspended);
     }
 
+    #[cfg(test)]
     pub(super) fn shutdown_selected(&self) {
         self.selected.request_shutdown();
     }

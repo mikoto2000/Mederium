@@ -11,6 +11,10 @@ macro_rules! evidence {
         concat!(
             "WITH facts AS (
               SELECT e.id, d.execution_id IS NOT NULL AS claimed,
+                     d.execution_id IS NULL AND h.execution_id IS NULL
+                       AND c.execution_id IS NULL AND r.execution_id IS NULL
+                       AND raw.execution_id IS NULL AND u.execution_id IS NULL
+                       AND t.execution_id IS NULL AS before_dispatch,
                      n.execution_id IS NOT NULL AND c.execution_id IS NULL
                        AND h.execution_id IS NULL
                        AND (d.execution_id IS NULL OR t.evidence IS 'NotDispatched') AS unsent,
@@ -49,6 +53,155 @@ macro_rules! evidence {
 }
 
 pub(super) use evidence;
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub(crate) struct StaminaInterruption {
+    agent: String,
+    trial: crate::generation2::TrialWindowIdentity,
+    revision: i64,
+    attempts: Vec<InterruptedStaminaAttempt>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+struct InterruptedStaminaAttempt {
+    execution_id: String,
+    resident_revision: i64,
+    cancelled: bool,
+    completed: bool,
+}
+
+impl StaminaInterruption {
+    pub(crate) fn agent(&self) -> &str {
+        &self.agent
+    }
+
+    pub(crate) fn needs_recovery(&self) -> bool {
+        self.attempts
+            .last()
+            .is_some_and(|attempt| !attempt.completed)
+    }
+
+    pub(super) fn matches_window(&self, window: super::initial_deadline::InitialDeadline) -> bool {
+        self.trial.3 == window.started_at_utc_ms && self.trial.4 == window.deadline_at_utc_ms
+    }
+
+    pub(crate) async fn verify_in(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    ) -> Result<(), Error> {
+        let observed = stamina_interruption_in(tx, &self.agent).await?;
+        if observed.as_ref() != Some(self) || self.needs_recovery() {
+            return Err(Error::Conflict);
+        }
+        Ok(())
+    }
+
+    pub(super) fn after_recovery(&self) -> Result<Self, Error> {
+        let mut proof = self.clone();
+        if proof.needs_recovery() {
+            let last = proof.attempts.last_mut().ok_or(Error::InvariantViolation)?;
+            last.cancelled = true;
+            last.completed = true;
+            proof.revision = proof.revision.checked_add(1).ok_or(Error::Overflow)?;
+        }
+        Ok(proof)
+    }
+}
+
+/// The comparison binding and frozen catalog are verified by the caller. A
+/// postpaid stamina reservation before intake has no metering or account debit.
+pub(crate) async fn stamina_interruption_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    agent: &str,
+) -> Result<Option<StaminaInterruption>, Error> {
+    let rows: Vec<(String, Option<i64>, bool, bool, bool)> = sqlx::query_as(evidence!(
+        "SELECT e.id, a.resident_revision, n.execution_id IS NOT NULL, c.successful IS 0,
+            t.before_dispatch AND e.purpose='Stamina' AND e.scope='World' AND e.turn_id IS NULL
+            AND e.reservation_total IS NULL AND e.agent_id IS ?1 AND a.agent_id IS ?1
+            AND e.world_id IS r.world_id
+            AND (SELECT count(*) FROM resource_executions WHERE cohort_id=e.cohort_id)=1
+            AND json_extract(e.identity,'$.agentRevision') IS d.revision
+            AND w.held IS 0 AND w.accounted IS 0
+            AND (n.execution_id IS NULL OR n.released=0)
+            AND (c.execution_id IS NULL OR (c.successful=0 AND n.execution_id IS NOT NULL))
+            AND NOT EXISTS(SELECT 1 FROM resource_account_versions WHERE execution_id=e.id)
+            AND NOT EXISTS(SELECT 1 FROM resource_required_accounts WHERE execution_id=e.id AND account<>'World')
+            AND NOT EXISTS(SELECT 1 FROM selected_evaluation_intake WHERE execution_id=e.id)
+            AND NOT EXISTS(SELECT 1 FROM selected_evaluation_retries WHERE execution_id=e.id)
+            AND NOT EXISTS(SELECT 1 FROM resource_send_intents WHERE execution_id=e.id)
+            AND NOT EXISTS(SELECT 1 FROM stamina_candidates WHERE execution_id=e.id)
+         FROM resource_executions e JOIN terminal t ON t.id=e.id
+         JOIN resource_residents r ON r.agent_id=?1 JOIN agents d ON d.id=r.agent_id
+         LEFT JOIN stamina_attempts a ON a.execution_id=e.id
+         LEFT JOIN stamina_completions c ON c.execution_id=e.id
+         LEFT JOIN resource_unsent_receipts n ON n.execution_id=e.id
+         LEFT JOIN resource_world_account_state w ON w.execution_id=e.id
+         WHERE (e.agent_id=?1 AND e.purpose='Stamina') OR a.agent_id=?1
+         ORDER BY a.resident_revision,e.id"
+    ))
+    .bind(agent)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(|_| Error::Storage)?;
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    let trial = sqlx::query_as(
+        "SELECT trial_id,plan_sha256,started_sha256,started_at_utc_ms,deadline_at_utc_ms
+         FROM selected_evaluation_initial_window WHERE singleton=1",
+    )
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| Error::Storage)?;
+    let (state, revision, active, assessed): (String, i64, Option<String>, bool) = sqlx::query_as(
+        "SELECT state,revision,active_execution,
+         EXISTS(SELECT 1 FROM resident_assessments WHERE agent_id=?1)
+         OR EXISTS(SELECT 1 FROM resident_energy WHERE agent_id=?1)
+         FROM resource_residents WHERE agent_id=?1",
+    )
+    .bind(agent)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| Error::Storage)?;
+    let attempts = rows
+        .into_iter()
+        .map(
+            |(id, attempt, cancelled, completed, valid)| match (attempt, valid) {
+                (Some(resident_revision), true) => Ok(InterruptedStaminaAttempt {
+                    execution_id: id,
+                    resident_revision,
+                    cancelled,
+                    completed,
+                }),
+                _ => Err(Error::AccountingReviewRequired),
+            },
+        )
+        .collect::<Result<Vec<_>, _>>()?;
+    let (last, prior) = attempts.split_last().ok_or(Error::InvariantViolation)?;
+    if assessed
+        || prior.iter().any(|attempt| !attempt.completed)
+        || attempts
+            .windows(2)
+            .any(|pair| pair[0].resident_revision.checked_add(2) != Some(pair[1].resident_revision))
+        || if last.completed {
+            state != "Pending"
+                || active.is_some()
+                || last.resident_revision.checked_add(1) != Some(revision)
+        } else {
+            state != "Evaluating"
+                || active.as_ref() != Some(&last.execution_id)
+                || last.resident_revision != revision
+        }
+    {
+        return Err(Error::AccountingReviewRequired);
+    }
+    Ok(Some(StaminaInterruption {
+        agent: agent.into(),
+        trial,
+        revision,
+        attempts,
+    }))
+}
 
 pub(crate) async fn require_receipt(store: &Generation2Store, id: &str) -> Result<(), Error> {
     let resolved: bool = sqlx::query_scalar(evidence!("SELECT resolved FROM terminal WHERE id=?"))

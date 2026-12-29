@@ -1,9 +1,10 @@
 //! The evaluation namespace contains only newly allocated, fixed-format files.
+use super::definition_limits::PlanDocument;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, Write},
+    io::{self, BufReader, Read, Write},
     os::windows::{
         ffi::OsStrExt,
         fs::{MetadataExt, OpenOptionsExt},
@@ -63,13 +64,31 @@ fn denied() -> io::Error {
     )
 }
 
-fn pin_directory(path: &Path) -> io::Result<File> {
+pub(super) fn pin_directory(path: &Path) -> io::Result<File> {
     open_directory(path, FILE_SHARE_READ | FILE_SHARE_WRITE)
 }
 
 fn open_directory(path: &Path, share: u32) -> io::Result<File> {
+    open_directory_with_access(path, FILE_READ_ATTRIBUTES, share)
+}
+
+#[cfg(feature = "local-evaluation-cli")]
+pub(super) fn pin_input_directory(path: &Path) -> io::Result<File> {
+    open_directory_with_access(
+        path,
+        FILE_READ_ATTRIBUTES | windows_sys::Win32::Storage::FileSystem::FILE_LIST_DIRECTORY,
+        FILE_SHARE_READ,
+    )
+}
+
+#[cfg(feature = "local-evaluation-cli")]
+pub(super) fn pin_input_root(path: &Path) -> io::Result<Vec<File>> {
+    pin_path_with(path, pin_input_directory)
+}
+
+fn open_directory_with_access(path: &Path, access: u32, share: u32) -> io::Result<File> {
     let file = OpenOptions::new()
-        .access_mode(FILE_READ_ATTRIBUTES)
+        .access_mode(access)
         .share_mode(share)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
         .open(path)?;
@@ -80,7 +99,11 @@ fn open_directory(path: &Path, share: u32) -> io::Result<File> {
     Ok(file)
 }
 
-fn pin_existing_path(path: &Path) -> io::Result<Vec<File>> {
+pub(super) fn pin_existing_path(path: &Path) -> io::Result<Vec<File>> {
+    pin_path_with(path, pin_directory)
+}
+
+fn pin_path_with(path: &Path, pin: fn(&Path) -> io::Result<File>) -> io::Result<Vec<File>> {
     let mut components = path.components();
     let Some(Component::Prefix(prefix)) = components.next() else {
         return Err(denied());
@@ -99,10 +122,10 @@ fn pin_existing_path(path: &Path) -> io::Result<Vec<File>> {
         return Err(denied());
     }
     let ancestors: Vec<_> = path.ancestors().filter(|part| part.is_absolute()).collect();
-    ancestors.into_iter().rev().map(pin_directory).collect()
+    ancestors.into_iter().rev().map(pin).collect()
 }
 
-fn reject_managed_root(path: &Path) -> io::Result<()> {
+pub(super) fn reject_managed_root(path: &Path) -> io::Result<()> {
     // This is the existing managed storage-root record. Its presence is enough
     // to refuse the path, even if the record is malformed or is itself a link.
     match fs::symlink_metadata(path.join(".mederium-evaluation-root.json")) {
@@ -270,7 +293,7 @@ impl RootStorage {
     pub(super) fn read_comparison_started(root: &Path, id: &str) -> io::Result<Value> {
         let directory = root.join(id);
         let _pinned = pin_existing_path(&directory)?;
-        TrialStorage::read_document(&directory, "comparison-started.json", 128 * 1024)
+        TrialStorage::read_plan_document(&directory, "comparison-started", PlanDocument::Comparison)
     }
 
     pub(super) fn prior_comparison(root: &Path) -> io::Result<Option<Value>> {
@@ -362,10 +385,36 @@ impl TrialStorage {
 
     pub(super) fn read_document(directory: &Path, name: &str, limit: u64) -> io::Result<Value> {
         Self::read_published(&directory.join(name), limit, |file| {
-            serde_json::from_reader::<_, UniqueDocument>(file)
+            serde_json::from_reader::<_, UniqueDocument>(BufReader::new(file))
                 .map(|document| document.0)
                 .map_err(io::Error::from)
         })
+    }
+
+    pub(super) fn read_plan_document(
+        directory: &Path,
+        stem: &str,
+        kind: PlanDocument,
+    ) -> io::Result<Value> {
+        Self::read_published(
+            &directory.join(format!("{stem}.json")),
+            kind.limit(),
+            |file| {
+                let mut contents = Vec::with_capacity(file.metadata()?.len() as usize);
+                file.take(kind.limit() + 1).read_to_end(&mut contents)?;
+                let bytes = contents.len() as u64;
+                if bytes > kind.limit() {
+                    return Err(denied());
+                }
+                let document = serde_json::from_slice::<UniqueDocument>(&contents)?.0;
+                if kind.applies(&document) {
+                    kind.check(&document).map_err(|_| denied())?;
+                } else if bytes > kind.legacy_limit() {
+                    return Err(denied());
+                }
+                Ok(document)
+            },
+        )
     }
 
     pub(super) fn read_published<T>(
@@ -454,14 +503,9 @@ fn check_file(file: &File, limit: u64) -> io::Result<()> {
     file_identity(file, limit).map(|_| ())
 }
 
-fn file_identity(file: &File, limit: u64) -> io::Result<(u32, u32, u32)> {
+pub(super) fn file_identity(file: &File, limit: u64) -> io::Result<(u32, u32, u32)> {
     let metadata = file.metadata()?;
-    let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
-    // The API writes a handle identity record only on success.
-    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), info.as_mut_ptr()) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let info = unsafe { info.assume_init() };
+    let info = handle_information(file)?;
     if !metadata.is_file()
         || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
         || metadata.len() > limit
@@ -469,11 +513,32 @@ fn file_identity(file: &File, limit: u64) -> io::Result<(u32, u32, u32)> {
     {
         return Err(denied());
     }
-    Ok((
+    Ok(identity(&info))
+}
+
+fn handle_information(file: &File) -> io::Result<BY_HANDLE_FILE_INFORMATION> {
+    let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
+    // The API writes a handle identity record only on success.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), info.as_mut_ptr()) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(unsafe { info.assume_init() })
+}
+
+fn identity(info: &BY_HANDLE_FILE_INFORMATION) -> (u32, u32, u32) {
+    (
         info.dwVolumeSerialNumber,
         info.nFileIndexHigh,
         info.nFileIndexLow,
-    ))
+    )
+}
+
+#[cfg(feature = "local-evaluation-cli")]
+pub(super) fn directory_identity(file: &File) -> io::Result<(u32, u32, u32)> {
+    if !file.metadata()?.is_dir() {
+        return Err(denied());
+    }
+    Ok(identity(&handle_information(file)?))
 }
 
 const MAX_RECOVERY_STAGES: u32 = 64;
@@ -649,6 +714,13 @@ impl TrialDatabase {
         .await
     }
 
+    #[cfg(feature = "local-evaluation-cli")]
+    pub(super) async fn open_catalog(
+        &self,
+    ) -> Result<crate::generation2::Generation2Store, mederium_domain::Error> {
+        crate::generation2::Generation2Store::open_local_evaluation_catalog(&self.path).await
+    }
+
     pub(super) async fn open(
         &self,
     ) -> Result<crate::generation2::Generation2Store, mederium_domain::Error> {
@@ -708,7 +780,7 @@ impl TrialDatabase {
         Ok(())
     }
 
-    fn pin_fresh(directory: &Path) -> io::Result<Self> {
+    pub(super) fn pin_fresh(directory: &Path) -> io::Result<Self> {
         let directory_handle = open_directory(directory, FILE_SHARE_READ)?;
         let path = directory.join("mederium.db");
         let database = Self::create_pinned_file(&path)?;

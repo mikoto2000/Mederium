@@ -1,136 +1,64 @@
 use super::*;
 use crate::{generation2::Generation2Store, resource_driver::ResourceDriver};
-#[cfg(not(feature = "diagnostic-dev"))]
-#[test]
-fn local_evaluation_ipc_is_explicit_and_available_without_an_observation_store() {
-    let scratch =
-        std::env::temp_dir().join(format!("mederium-evaluation-ipc-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir(&scratch).unwrap();
-    let root = scratch.join("local-evaluation");
-    let sentinel = scratch.join("synthetic-observation-data");
-    std::fs::write(&sentinel, b"unchanged synthetic observation").unwrap();
-    {
-        let app = with_commands(tauri::test::mock_builder())
-            .manage(Some(LocalEvaluation::in_product_data(&scratch)))
-            .build(tauri::generate_context!())
-            .unwrap();
-        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-            .build()
-            .unwrap();
-        let other = tauri::WebviewWindowBuilder::new(&app, "other", Default::default())
-            .build()
-            .unwrap();
-        let local = "http://tauri.localhost";
-        let invoke = |window: &tauri::WebviewWindow<tauri::test::MockRuntime>,
-                      command: &str,
-                      args,
-                      origin: &str| {
-            tauri::test::get_ipc_response(
-                window,
-                tauri::webview::InvokeRequest {
-                    cmd: command.into(),
-                    callback: tauri::ipc::CallbackFn(0),
-                    error: tauri::ipc::CallbackFn(1),
-                    url: origin.parse().unwrap(),
-                    body: tauri::ipc::InvokeBody::Json(args),
-                    headers: Default::default(),
-                    invoke_key: tauri::test::INVOKE_KEY.into(),
-                },
-            )
-        };
-        let empty = serde_json::json!({});
-        let status: serde_json::Value =
-            invoke(&window, "local_evaluation_status", empty.clone(), local)
-                .unwrap()
-                .deserialize()
-                .unwrap();
-        assert!(status["run"].is_null());
-        assert_eq!(status["storageRoot"], root.to_string_lossy().as_ref());
-        assert_eq!(status["cost"], 0);
-        assert!(status["destination"].is_null());
-        assert!(invoke(&other, "start_local_evaluation", empty.clone(), local).is_err());
-        assert!(invoke(
-            &window,
-            "start_local_evaluation",
-            empty.clone(),
-            "https://remote.invalid"
-        )
-        .is_err());
-        for args in [
-            serde_json::json!({"path": "C:/outside"}),
-            serde_json::json!({"model": "other"}),
-            serde_json::json!({"endpoint": "https://invalid.example"}),
-            serde_json::json!({"turns": 4}),
-        ] {
-            assert_eq!(
-                invoke(&window, "start_local_evaluation", args, local).unwrap_err(),
-                serde_json::json!("InvalidInput")
-            );
-        }
-        assert!(!root.exists());
-        let started: serde_json::Value =
-            invoke(&window, "start_local_evaluation", empty.clone(), local)
-                .unwrap()
-                .deserialize()
-                .unwrap();
-        assert_eq!(started["run"]["state"], "running");
-        let _ = invoke(&window, "stop_local_evaluation", empty.clone(), local).unwrap();
-        let mut saved = None;
-        for _ in 0..150 {
-            let status: serde_json::Value =
-                invoke(&window, "local_evaluation_status", empty.clone(), local)
-                    .unwrap()
-                    .deserialize()
-                    .unwrap();
-            if let Some(path) = status["run"]["resultPath"].as_str() {
-                saved = Some(path.to_owned());
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        let path = saved.expect("the fixed evaluation saves an independently readable outcome");
-        assert!(std::path::Path::new(&path).starts_with(&root));
-        let result: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        assert_eq!(result["trialId"], started["run"]["trialId"]);
-        assert_eq!(
-            std::fs::read(&sentinel).unwrap(),
-            b"unchanged synthetic observation"
-        );
-        assert!(matches!(
-            result["completion"]["state"].as_str(),
-            Some("stopped" | "completed")
-        ));
-    }
-    std::fs::remove_dir_all(&scratch).unwrap();
-}
-
 #[test]
 fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands() {
+    use crate::catalog::{ConnectionDto, ProfileDto};
+
+    let profile_id = uuid::Uuid::new_v4().to_string();
     let driver = tauri::async_runtime::block_on(async {
-        ResourceDriver::new(
-            Arc::new(Generation2Store::memory().await.unwrap()),
-            SystemClock::default(),
-            SystemRandom,
-        )
-        .await
-        .unwrap()
+        let store = Generation2Store::memory().await.unwrap();
+        let connection_id = uuid::Uuid::new_v4().to_string();
+        store
+            .save_connection(ConnectionDto {
+                id: connection_id.clone(),
+                name: "Synthetic connection".into(),
+                url: "https://fixture.invalid/v1".into(),
+                auth_mode: "none".into(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+        store
+            .save_profile(ProfileDto {
+                id: profile_id.clone(),
+                connection_id,
+                model_id: "synthetic-default".into(),
+                context_limit: 4096,
+                max_output: 512,
+                count_towards_world_budget: true,
+                verification: "Manual".into(),
+                source: "Synthetic fixture".into(),
+                confirmed_at: String::new(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+        ResourceDriver::new(Arc::new(store), SystemClock::default(), SystemRandom)
+            .await
+            .unwrap()
     });
-    let app = with_commands(tauri::test::mock_builder())
-        .manage(ApplicationService {
-            driver: driver.clone(),
-            world_sets: world_set_files::WorldSets::new(driver.clone()),
-            observation_backups: observation_backup_files::ObservationBackups::new(driver.clone()),
-            native_inference_ready: true,
-            resident_files_enabled: true,
-            resident_import_previews: Default::default(),
-            credential_storage_ready: true,
-            browser_storage_disabled: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-            #[cfg(not(feature = "diagnostic-dev"))]
-            observation_open: Default::default(),
-        })
-        .build(tauri::generate_context!())
-        .unwrap();
+    let builder = with_commands(tauri::test::mock_builder()).manage(ApplicationService {
+        driver: driver.clone(),
+        world_sets: world_set_files::WorldSets::new(driver.clone()),
+        observation_backups: observation_backup_files::ObservationBackups::new(driver.clone()),
+        native_inference_ready: true,
+        resident_files_enabled: true,
+        resident_import_previews: Default::default(),
+        credential_storage_ready: true,
+        browser_storage_disabled: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        #[cfg(not(feature = "diagnostic-dev"))]
+        observation_open: Default::default(),
+    });
+    #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+    let tray_root = tempfile::tempdir().unwrap();
+    #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+    let builder = {
+        use super::tray_confirmation::{stash, ConfirmationPreference, Decision};
+        let preference = ConfirmationPreference::load(tray_root.path());
+        stash(&preference, || Decision::StashAndSuppress, || true).unwrap();
+        builder.manage(Arc::new(tray::TraySession::new(tray_root.path())))
+    };
+    let app = builder.build(tauri::generate_context!()).unwrap();
     let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
         .build()
         .unwrap();
@@ -157,9 +85,96 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
     assert!(value["operationContext"]["sessionId"].is_string());
     assert_eq!(value["operationContext"]["epoch"], "0");
     assert!(value["settings"]["worldTokens"].is_null());
+    assert_eq!(
+        value["settings"]["defaultResidentModelProfileId"],
+        serde_json::Value::Null
+    );
+    assert_eq!(value["settings"]["defaultResidentModelRevision"], 0);
+    let default_model_args = serde_json::json!({
+        "profileId": profile_id,
+        "revision": 0,
+        "operationContext": value["operationContext"],
+    });
+    assert!(invoke(
+        "save_default_resident_model",
+        default_model_args.clone(),
+        "https://remote.invalid",
+    )
+    .is_err());
+    invoke(
+        "save_default_resident_model",
+        default_model_args.clone(),
+        local,
+    )
+    .unwrap();
+    assert_eq!(
+        invoke("save_default_resident_model", default_model_args, local).unwrap_err(),
+        serde_json::json!("Conflict")
+    );
     assert_eq!(value["accountingExecutions"], serde_json::json!([]));
     assert!(value.get("budgets").is_none());
     assert!(value.get("moneyPolicy").is_none());
+    assert_eq!(value["worldSetAvailable"], true);
+    #[cfg(feature = "diagnostic-dev")]
+    {
+        assert!(value.get("trayConfirmationSuppressed").is_none());
+        assert!(invoke("restore_tray_confirmation", serde_json::json!({}), local).is_err());
+    }
+    #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+    {
+        let before_window_switch = invoke("snapshot", serde_json::json!({}), local)
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap();
+        assert_eq!(before_window_switch["observationWindowMode"], "Normal");
+        for invalid in [
+            serde_json::json!({"mode":"Large"}),
+            serde_json::json!({"mode":"Compact","width":420}),
+        ] {
+            assert_eq!(
+                invoke("set_observation_window_mode", invalid, local).unwrap_err(),
+                serde_json::json!("InvalidInput")
+            );
+        }
+        assert!(invoke(
+            "set_observation_window_mode",
+            serde_json::json!({"mode":"Compact"}),
+            "https://remote.invalid"
+        )
+        .is_err());
+        invoke(
+            "set_observation_window_mode",
+            serde_json::json!({"mode":"Normal"}),
+            local,
+        )
+        .unwrap();
+        assert_eq!(
+            invoke("snapshot", serde_json::json!({}), local)
+                .unwrap()
+                .deserialize::<serde_json::Value>()
+                .unwrap(),
+            before_window_switch
+        );
+        assert_eq!(before_window_switch["trayConfirmationSuppressed"], true);
+        assert!(invoke(
+            "restore_tray_confirmation",
+            serde_json::json!({}),
+            "https://remote.invalid"
+        )
+        .is_err());
+        assert!(tray_confirmation::ConfirmationPreference::load(tray_root.path()).suppressed());
+        invoke("restore_tray_confirmation", serde_json::json!({}), local).unwrap();
+        let mut expected = before_window_switch;
+        expected["trayConfirmationSuppressed"] = serde_json::json!(false);
+        assert_eq!(
+            invoke("snapshot", serde_json::json!({}), local)
+                .unwrap()
+                .deserialize::<serde_json::Value>()
+                .unwrap(),
+            expected
+        );
+        assert!(!tray_confirmation::ConfirmationPreference::load(tray_root.path()).suppressed());
+    }
     let old = value["operationContext"].clone();
     invoke(
         "simulation_control",
@@ -174,6 +189,46 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
     )
     .unwrap_err();
     assert_eq!(rejected, serde_json::json!("GateClosed"));
+    let old_clear = serde_json::json!({"profileId": null, "revision": 1, "operationContext": old});
+    assert_eq!(
+        invoke("save_default_resident_model", old_clear, local).unwrap_err(),
+        serde_json::json!("GateClosed")
+    );
+    let stopped = invoke("snapshot", serde_json::json!({}), local)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(
+        stopped["settings"]["defaultResidentModelProfileId"],
+        profile_id.as_str()
+    );
+    assert_eq!(stopped["settings"]["defaultResidentModelRevision"], 1);
+    #[cfg(not(feature = "diagnostic-dev"))]
+    {
+        assert_eq!(stopped["lifecycle"], "Stopped");
+        let sample = |sample_id| {
+            serde_json::json!({
+                "scope": null, "operationContext": stopped["operationContext"], "sampleId": sample_id
+            })
+        };
+        assert_eq!(
+            invoke("preview_world_set_import", sample("../WORLD.txt"), local).unwrap_err(),
+            serde_json::json!("InvalidInput")
+        );
+        let preview = invoke("preview_world_set_import", sample("rain-window"), local)
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap();
+        assert_eq!(preview["name"], "雨窓の休憩室");
+        assert_eq!(preview["places"][0]["initial"], true);
+        assert_eq!(preview["places"][0]["residents"][0]["name"], "スズ");
+        invoke(
+            "cancel_world_set_preview",
+            serde_json::json!({"previewId": preview["id"]}),
+            local,
+        )
+        .unwrap();
+    }
     let mut malformed = old.clone();
     malformed["epoch"] = serde_json::json!("00");
     assert_eq!(
@@ -205,6 +260,31 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
             "retired/foreign command {command} escaped"
         );
     }
+    for command in [
+        "local_evaluation_status",
+        "start_local_evaluation",
+        "stop_local_evaluation",
+        "preview_selected_evaluation",
+        "start_selected_evaluation",
+        "selected_evaluation_status",
+        "stop_selected_evaluation",
+        "preview_comparison_evaluation",
+        "import_comparison_evaluation_plan",
+        "recheck_comparison_evaluation_plan",
+        "start_comparison_evaluation",
+        "comparison_evaluation_status",
+        "stop_comparison_evaluation",
+        "evaluation_history",
+        "preview_evaluation_resume",
+        "confirm_evaluation_resume",
+    ] {
+        let rejected = invoke(command, serde_json::json!({}), local).unwrap_err();
+        assert!(
+            rejected == serde_json::json!(format!("{command} not allowed. Command not found"))
+                || rejected == serde_json::json!(format!("Command {command} not found")),
+            "removed evaluation command {command}: {rejected}"
+        );
+    }
     assert!(invoke("snapshot", serde_json::json!({}), "https://remote.invalid").is_err());
     let companion = serde_json::json!({"action":"profile"});
     let profile = invoke("observation_companion", companion.clone(), local)
@@ -213,20 +293,30 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         .unwrap();
     assert_eq!(profile["name"], "監視文鳥");
     assert!(invoke("observation_companion", companion, "https://remote.invalid").is_err());
-    let world_set = serde_json::json!({"previewId":"11111111-1111-4111-8111-111111111111"});
-    assert!(invoke("cancel_world_set_preview", world_set.clone(), local).is_ok());
+    #[cfg(not(feature = "diagnostic-dev"))]
+    {
+        let world_set = serde_json::json!({"previewId":"11111111-1111-4111-8111-111111111111"});
+        assert!(invoke("cancel_world_set_preview", world_set.clone(), local).is_ok());
+        assert!(invoke(
+            "cancel_world_set_preview",
+            world_set.clone(),
+            "https://remote.invalid"
+        )
+        .is_err());
+        let mut with_path = world_set;
+        with_path["path"] = serde_json::json!("C:/synthetic/outside");
+        assert_eq!(
+            invoke("cancel_world_set_preview", with_path, local).unwrap_err(),
+            serde_json::json!("InvalidInput")
+        );
+    }
+    #[cfg(feature = "diagnostic-dev")]
     assert!(invoke(
         "cancel_world_set_preview",
-        world_set.clone(),
-        "https://remote.invalid"
+        serde_json::json!({"previewId":"11111111-1111-4111-8111-111111111111"}),
+        local
     )
     .is_err());
-    let mut with_path = world_set;
-    with_path["path"] = serde_json::json!("C:/synthetic/outside");
-    assert_eq!(
-        invoke("cancel_world_set_preview", with_path, local).unwrap_err(),
-        serde_json::json!("InvalidInput")
-    );
     for input in [
         serde_json::json!({"action":"tree","sql":"SELECT * FROM agent_experiences"}),
         serde_json::json!({"action":"approve","reviewId":"11111111-1111-4111-8111-111111111111","connectionId":"forged"}),
@@ -246,6 +336,36 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         "beforeSequence": "9007199254740993"
     });
     let context_after_stop = driver.operation_context();
+    for (command, body) in [
+        (
+            "observation_bookmarks",
+            serde_json::json!({"worldId":"world","placeId":"place","beforeSequence":null}),
+        ),
+        (
+            "observation_turn_records",
+            serde_json::json!({"worldId":"world","placeId":"place","turnNumber":1}),
+        ),
+        (
+            "set_observation_bookmark",
+            serde_json::json!({"worldId":"world","placeId":"place","sequenceKey":"9007199254740993","saved":true}),
+        ),
+    ] {
+        assert_eq!(
+            invoke(command, body.clone(), local).unwrap_err(),
+            serde_json::json!("Conflict")
+        );
+        assert!(invoke(command, body.clone(), "https://remote.invalid").is_err());
+        let mut extra = body;
+        extra["text"] = serde_json::json!("RENDERER_PAYLOAD");
+        assert_eq!(
+            invoke(command, extra, local).unwrap_err(),
+            serde_json::json!("InvalidInput")
+        );
+    }
+    assert_eq!(
+        invoke("set_observation_bookmark", serde_json::json!({"worldId":"world","placeId":"place","sequenceKey":9007199254740993_u64,"saved":true}), local).unwrap_err(),
+        serde_json::json!("InvalidInput")
+    );
     assert_eq!(
         invoke("observation_history", history.clone(), local).unwrap_err(),
         serde_json::json!("Conflict"),
@@ -257,6 +377,55 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         "https://remote.invalid"
     )
     .is_err());
+    for (command, input) in [
+        (
+            "search_observation_history",
+            serde_json::json!({
+                "worldId": history["worldId"], "placeId": history["placeId"],
+                "criteria": {"keyword": "お茶%_"}, "beforeSequence": history["beforeSequence"]
+            }),
+        ),
+        (
+            "observation_context",
+            serde_json::json!({
+                "worldId": history["worldId"], "placeId": history["placeId"],
+                "sequenceKey": history["beforeSequence"]
+            }),
+        ),
+    ] {
+        assert_eq!(
+            invoke(command, input.clone(), local).unwrap_err(),
+            serde_json::json!("Conflict"),
+        );
+        assert!(invoke(command, input.clone(), "https://remote.invalid").is_err());
+        let mut extra = input;
+        extra["limit"] = serde_json::json!(1000);
+        assert_eq!(
+            invoke(command, extra, local).unwrap_err(),
+            serde_json::json!("InvalidInput"),
+        );
+    }
+    for (command, input) in [
+        (
+            "search_observation_history",
+            serde_json::json!({
+                "worldId": history["worldId"], "placeId": history["placeId"],
+                "criteria": {"firstTurn": 9007199254740993_u64}
+            }),
+        ),
+        (
+            "observation_context",
+            serde_json::json!({
+                "worldId": history["worldId"], "placeId": history["placeId"],
+                "sequenceKey": 9007199254740993_u64
+            }),
+        ),
+    ] {
+        assert_eq!(
+            invoke(command, input, local).unwrap_err(),
+            serde_json::json!("InvalidInput"),
+        );
+    }
     let mut unexpected = history.clone();
     unexpected["limit"] = serde_json::json!(10_000);
     assert_eq!(
@@ -371,6 +540,17 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
             serde_json::json!("InvalidInput")
         );
     }
+    #[cfg(feature = "diagnostic-dev")]
+    for command in ["preview_resident_file", "export_resident_file"] {
+        let error = invoke(command, serde_json::json!({}), local).unwrap_err();
+        assert!(
+            error
+                .as_str()
+                .is_some_and(|value| value.starts_with(&format!("{command} not allowed."))),
+            "{command}: {error}"
+        );
+    }
+    #[cfg(not(feature = "diagnostic-dev"))]
     for command in ["preview_resident_file", "export_resident_file"] {
         let mut request = serde_json::json!({
             "target": {
@@ -411,6 +591,69 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
             .unwrap()
     });
     assert_eq!(claims, 0);
+
+    const SEARCH_SEQUENCE: i64 = 9_007_199_254_740_993;
+    let (search_world, search_place) = tauri::async_runtime::block_on(async {
+        let store = driver.store();
+        let world = store.catalog().await.unwrap().world.unwrap().id;
+        let place = uuid::Uuid::new_v4().to_string();
+        store
+            .save_place(catalog::PlaceDto {
+                id: place.clone(),
+                world_id: world.clone(),
+                name: "合成の庭".into(),
+                markdown: "公開履歴の合成場所".into(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+        let turn = uuid::Uuid::new_v4().to_string();
+        let pool = &store.resources().pool;
+        sqlx::query(
+            "INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome)
+             VALUES(?,1,json_object('worldId',?,'placeId',?),'[]','silent')",
+        )
+        .bind(&turn)
+        .bind(&world)
+        .bind(&place)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO simulation_events(sequence,id,turn_id,visibility,kind,payload)
+             VALUES(?,?,?,'Place','SceneIntroduced',json_object('text',?,'speaker','PRIVATE_SPEAKER'))",
+        )
+        .bind(SEARCH_SEQUENCE).bind(uuid::Uuid::new_v4().to_string()).bind(&turn)
+        .bind("窓辺%_の霧").execute(pool).await.unwrap();
+        (world, place)
+    });
+    let found = invoke(
+        "search_observation_history",
+        serde_json::json!({
+            "worldId": search_world, "placeId": search_place, "criteria": {"keyword":"窓辺%_"}
+        }),
+        local,
+    )
+    .unwrap()
+    .deserialize::<serde_json::Value>()
+    .unwrap();
+    let scene = &found["events"][0];
+    assert_eq!(found["events"].as_array().unwrap().len(), 1);
+    assert_eq!(scene["sequenceKey"], SEARCH_SEQUENCE.to_string());
+    assert_eq!(scene["kind"], "SceneIntroduced");
+    assert_eq!(scene["text"], "窓辺%_の霧");
+    assert!(scene["speaker"].is_null());
+    let context = invoke(
+        "observation_context",
+        serde_json::json!({
+            "worldId": search_world, "placeId": search_place, "sequenceKey": scene["sequenceKey"]
+        }),
+        local,
+    )
+    .unwrap()
+    .deserialize::<serde_json::Value>()
+    .unwrap();
+    assert_eq!(context["events"], found["events"]);
 
     const KNOWN: i64 = 9_007_199_254_740_993;
     let store = driver.store();
@@ -642,6 +885,27 @@ fn actual_registry_keeps_browser_gate_and_sanitizes_json_and_binary_input_errors
         tauri::ipc::InvokeBody::Json(serde_json::json!({"value":catalog::sample_draft(), "operationContext":driver.operation_context()})),
     )
     .unwrap();
+    let scene = serde_json::json!({
+        "commandId": "synthetic-scene-ipc",
+        "expectedAccepted": 0,
+        "expectedApplied": 0,
+        "value": {"kind":"Scene","value":{
+            "worldId":"11111111-1111-4111-8111-111111111111",
+            "placeId":"22222222-2222-4222-8222-222222222222",
+            "text":"IPC-only synthetic mist",
+        }},
+        "worldScope":{"worldId":"11111111-1111-4111-8111-111111111111",
+                      "operationContext":driver.operation_context()},
+    });
+    for _ in 0..2 {
+        invoke("apply_change", tauri::ipc::InvokeBody::Json(scene.clone())).unwrap();
+    }
+    let mut changed = scene;
+    changed["value"]["value"]["text"] = serde_json::json!("Changed text");
+    assert_eq!(
+        invoke("apply_change", tauri::ipc::InvokeBody::Json(changed)).unwrap_err(),
+        serde_json::json!("Conflict"),
+    );
     invoke("save_world_vigor", tauri::ipc::InvokeBody::Json(serde_json::json!({
         "commandId":uuid::Uuid::new_v4().to_string(), "worldId":"11111111-1111-4111-8111-111111111111", "revision":0, "value":"Lively"
     }))).unwrap();
@@ -676,6 +940,7 @@ fn actual_registry_keeps_browser_gate_and_sanitizes_json_and_binary_input_errors
     .deserialize::<serde_json::Value>()
     .unwrap();
     assert_eq!(notified["settings"]["budgetAlerts"][0]["available"], "200");
+    assert!(!notified.to_string().contains("IPC-only synthetic mist"));
     invoke("dismiss_budget_alert",tauri::ipc::InvokeBody::Json(serde_json::json!({"worldId":alert.world_id,"periodId":alert.period_id,"alertRevision":alert.alert_revision}))).unwrap();
     let value = invoke(
         "snapshot",
@@ -830,372 +1095,6 @@ fn memory_recovery_reports_blocked_outcomes_as_errors_to_the_dialog() {
     );
 }
 
-#[cfg(not(feature = "diagnostic-dev"))]
-#[test]
-fn selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock() {
-    use crate::local_evaluation::selected::tests::{fixture, Wire};
-    use serde_json::{json, Value};
-    let scratch = std::env::temp_dir().join(format!("sel-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir(&scratch).unwrap();
-    let (source, selection) = tauri::async_runtime::block_on(fixture());
-    let driver = tauri::async_runtime::block_on(ResourceDriver::new(
-        source,
-        SystemClock::default(),
-        SystemRandom,
-    ))
-    .unwrap();
-    let wire = Arc::new(Wire::default());
-    {
-        let app = with_commands(tauri::test::mock_builder())
-            .manage(Some(LocalEvaluation::with_selected_fixture(
-                &scratch,
-                wire.clone(),
-            )))
-            .manage(ApplicationService {
-                driver: driver.clone(),
-                world_sets: world_set_files::WorldSets::new(driver.clone()),
-                observation_backups: observation_backup_files::ObservationBackups::new(
-                    driver.clone(),
-                ),
-                native_inference_ready: true,
-                resident_files_enabled: false,
-                resident_import_previews: Default::default(),
-                credential_storage_ready: true,
-                browser_storage_disabled: Arc::new(AtomicBool::new(true)),
-                #[cfg(not(feature = "diagnostic-dev"))]
-                observation_open: Default::default(),
-            })
-            .build(tauri::generate_context!())
-            .unwrap();
-        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-            .build()
-            .unwrap();
-        let invoke = |command: &str, args: Value, origin: &str| {
-            tauri::test::get_ipc_response(
-                &window,
-                tauri::webview::InvokeRequest {
-                    cmd: command.into(),
-                    callback: tauri::ipc::CallbackFn(0),
-                    error: tauri::ipc::CallbackFn(1),
-                    url: origin.parse().unwrap(),
-                    body: tauri::ipc::InvokeBody::Json(args),
-                    headers: Default::default(),
-                    invoke_key: tauri::test::INVOKE_KEY.into(),
-                },
-            )
-        };
-        let local = "http://tauri.localhost";
-        let selection = json!({"worldId": selection.world_id, "placeId": selection.place_id,
-            "residentId": selection.resident_id, "profileId": selection.profile_id, "maxTurns": 1});
-        let request = |confirmation: &str, approved: bool| {
-            json!({
-                "selection": selection, "confirmation": confirmation, "confirmedUnmetered": approved,
-            })
-        };
-        let mut extra = selection.clone();
-        extra["endpoint"] = json!("unexpected");
-        assert_eq!(
-            invoke("preview_selected_evaluation", extra, local).unwrap_err(),
-            json!("InvalidInput")
-        );
-        let preview: Value = invoke("preview_selected_evaluation", selection.clone(), local)
-            .unwrap()
-            .deserialize()
-            .unwrap();
-        assert!(preview["problem"].is_null(), "{preview}");
-        let token = preview["confirmation"].as_str().unwrap();
-        assert_eq!(
-            invoke("start_selected_evaluation", request(token, false), local).unwrap_err(),
-            json!("EvaluationCostConfirmationRequired")
-        );
-        assert!(invoke(
-            "start_selected_evaluation",
-            request(token, true),
-            "https://remote.invalid"
-        )
-        .is_err());
-        assert!(!scratch.join("local-evaluation").exists());
-        assert!(wire.seen.lock().unwrap().is_empty());
-        let started: Value = invoke("start_selected_evaluation", request(token, true), local)
-            .unwrap()
-            .deserialize()
-            .unwrap();
-        assert_eq!(started["state"], "running");
-        let done = (0..800)
-            .find_map(|_| {
-                let status: Value = invoke("selected_evaluation_status", json!({}), local)
-                    .unwrap()
-                    .deserialize()
-                    .unwrap();
-                if let Some(path) = status["resultPath"].as_str() {
-                    Some((status["state"].clone(), path.to_string()))
-                } else {
-                    std::thread::sleep(std::time::Duration::from_millis(20));
-                    None
-                }
-            })
-            .expect("selected trial did not publish a result");
-        assert_eq!(done.0, "completed");
-        let result: Value = serde_json::from_slice(&std::fs::read(done.1).unwrap()).unwrap();
-        assert_eq!(result["trialId"], started["trialId"]);
-        assert_eq!(result["kind"], "selectedFreshEvaluation");
-        assert_eq!(wire.seen.lock().unwrap().len(), 4);
-
-        let profile = selection["profileId"].as_str().unwrap();
-        let mut comparison = serde_json::to_value(
-            crate::local_evaluation::selected::multi::tests::selection(profile),
-        )
-        .unwrap();
-        comparison["repetitions"] = json!(1);
-        comparison["maxTurns"] = json!(1);
-        let mut extra = comparison.clone();
-        extra["storagePath"] = json!("refuse");
-        assert_eq!(
-            invoke("preview_comparison_evaluation", extra, local).unwrap_err(),
-            json!("InvalidInput")
-        );
-        let preview: Value = invoke("preview_comparison_evaluation", comparison.clone(), local)
-            .unwrap()
-            .deserialize()
-            .unwrap();
-        assert!(preview["problem"].is_null(), "{preview}");
-        let request = |approved| {
-            json!({
-                "selection": comparison, "confirmation": preview["confirmation"], "confirmedUnmetered": approved,
-            })
-        };
-        assert_eq!(
-            invoke("start_comparison_evaluation", request(false), local).unwrap_err(),
-            json!("EvaluationCostConfirmationRequired")
-        );
-        assert!(invoke(
-            "start_comparison_evaluation",
-            request(true),
-            "https://remote.invalid"
-        )
-        .is_err());
-        assert_eq!(wire.seen.lock().unwrap().len(), 4);
-        let start: Value = invoke("start_comparison_evaluation", request(true), local)
-            .unwrap()
-            .deserialize()
-            .unwrap();
-        assert_eq!(start["state"], "running");
-        let settled = (0..800)
-            .find_map(|_| {
-                let status: Value = invoke("comparison_evaluation_status", json!({}), local)
-                    .unwrap()
-                    .deserialize()
-                    .unwrap();
-                if matches!(status["state"].as_str(), Some("running" | "stopping")) {
-                    std::thread::sleep(std::time::Duration::from_millis(20));
-                    None
-                } else {
-                    Some(status)
-                }
-            })
-            .expect("comparison did not stop");
-        assert_eq!(settled["state"], "completed", "{settled}");
-        assert_eq!(settled["trials"][0]["normalTurns"], 1);
-        assert_eq!(settled["trials"][1]["normalTurns"], 1);
-        assert_eq!(wire.seen.lock().unwrap().len(), 24);
-    }
-    std::fs::remove_dir_all(scratch).unwrap();
-}
-
-#[cfg(not(feature = "diagnostic-dev"))]
-#[test]
-fn comparison_ipc_rejects_stale_contract_and_route_and_stops_at_handoff() {
-    use crate::local_evaluation::selected::{
-        multi::tests::{selection, ComparisonProbe, HandoffPhase},
-        tests::{fixture, Wire},
-    };
-    use serde_json::{json, Value};
-    for scenario in ["model", "route", "stop"] {
-        let scratch = std::env::temp_dir().join(format!("sel-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir(&scratch).unwrap();
-        let (source, selected) = tauri::async_runtime::block_on(fixture());
-        let driver = tauri::async_runtime::block_on(ResourceDriver::new(
-            source.clone(),
-            SystemClock::default(),
-            SystemRandom,
-        ))
-        .unwrap();
-        let wire = Arc::new(Wire::default());
-        let mut evaluation = LocalEvaluation::with_selected_fixture(&scratch, wire.clone());
-        let probe = Arc::new(ComparisonProbe::at(HandoffPhase::Verified));
-        evaluation.observe_comparison(probe.clone());
-        {
-            let app = with_commands(tauri::test::mock_builder())
-                .manage(Some(evaluation))
-                .manage(ApplicationService {
-                    driver: driver.clone(),
-                    world_sets: world_set_files::WorldSets::new(driver.clone()),
-                    observation_backups: observation_backup_files::ObservationBackups::new(
-                        driver.clone(),
-                    ),
-                    native_inference_ready: true,
-                    resident_files_enabled: false,
-                    resident_import_previews: Default::default(),
-                    credential_storage_ready: true,
-                    browser_storage_disabled: Arc::new(AtomicBool::new(true)),
-                    #[cfg(not(feature = "diagnostic-dev"))]
-                    observation_open: Default::default(),
-                })
-                .build(tauri::generate_context!())
-                .unwrap();
-            let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-                .build()
-                .unwrap();
-            let invoke = |command: &str, args: Value| {
-                tauri::test::get_ipc_response(
-                    &window,
-                    tauri::webview::InvokeRequest {
-                        cmd: command.into(),
-                        callback: tauri::ipc::CallbackFn(0),
-                        error: tauri::ipc::CallbackFn(1),
-                        url: "http://tauri.localhost".parse().unwrap(),
-                        body: tauri::ipc::InvokeBody::Json(args),
-                        headers: Default::default(),
-                        invoke_key: tauri::test::INVOKE_KEY.into(),
-                    },
-                )
-            };
-            let mut draft = serde_json::to_value(selection(&selected.profile_id)).unwrap();
-            draft["maxTurns"] = json!(1);
-            let preview: Value = invoke("preview_comparison_evaluation", draft.clone())
-                .unwrap()
-                .deserialize()
-                .unwrap();
-            assert!(preview["problem"].is_null(), "{preview}");
-            let model = &preview["plan"]["model"];
-            assert_eq!(
-                &preview["plan"]["definition"]["differences"],
-                &json!(["place"])
-            );
-            assert_eq!(
-                &preview["plan"]["reasoning"],
-                &json!({"decision":"default","utterance":"default","summary":"default"})
-            );
-            assert_eq!(
-                &preview["plan"]["measurementMethod"],
-                &json!("LocalApproximation")
-            );
-            assert_eq!(
-                (
-                    &model["contextLimit"],
-                    &model["maxOutput"],
-                    &model["generationTimeoutSeconds"]
-                ),
-                (&json!(4096), &json!(512), &json!(500))
-            );
-            let request = json!({"selection":draft,"confirmation":preview["confirmation"],"confirmedUnmetered":true});
-            let source_count = || {
-                tauri::async_runtime::block_on(async {
-                    sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_executions")
-                        .fetch_one(&source.resources().pool)
-                        .await
-                        .unwrap()
-                })
-            };
-            let original_reservations = source_count();
-            match scenario {
-                "model" => tauri::async_runtime::block_on(async {
-                    let raw: String = sqlx::query_scalar(
-                        "SELECT data FROM resource_token_model_versions WHERE profile_id=? ORDER BY revision DESC LIMIT 1")
-                        .bind(&selected.profile_id).fetch_one(&source.resources().pool).await.unwrap();
-                    let mut setting: crate::resource_model::TokenModelSetting =
-                        serde_json::from_str(&raw).unwrap();
-                    setting.model_name.push_str(" revision");
-                    source
-                        .save_token_model(&uuid::Uuid::new_v4().to_string(), setting)
-                        .await
-                        .unwrap();
-                }),
-                "route" => tauri::async_runtime::block_on(async {
-                    let mut tx = source.resources().pool.begin().await.unwrap();
-                    for statement in [
-                        "DELETE FROM route_approval_receipts WHERE connection_id=?",
-                        "DELETE FROM connection_route_approvals WHERE connection_id=?",
-                    ] {
-                        sqlx::query(statement)
-                            .bind(model["connectionId"].as_str().unwrap())
-                            .execute(&mut *tx)
-                            .await
-                            .unwrap();
-                    }
-                    tx.commit().await.unwrap();
-                }),
-                _ => (),
-            }
-            if scenario != "stop" {
-                let refreshed: Value = invoke("preview_comparison_evaluation", draft)
-                    .unwrap()
-                    .deserialize()
-                    .unwrap();
-                assert_ne!(refreshed["confirmation"], preview["confirmation"]);
-                if scenario == "route" {
-                    assert_eq!(refreshed["problem"], "ApproveRoute");
-                }
-                assert_eq!(
-                    invoke("start_comparison_evaluation", request).unwrap_err(),
-                    json!("EvaluationConfirmationChanged")
-                );
-                assert_eq!(wire.seen.lock().unwrap().len(), 0);
-                assert_eq!(source_count(), original_reservations);
-                assert!(!scratch.join("local-evaluation").exists());
-            } else {
-                let started: Value = invoke("start_comparison_evaluation", request)
-                    .unwrap()
-                    .deserialize()
-                    .unwrap();
-                tauri::async_runtime::block_on(async {
-                    tokio::time::timeout(
-                        std::time::Duration::from_secs(12),
-                        probe.arrived.notified(),
-                    )
-                    .await
-                    .unwrap();
-                });
-                let stopping: Value = invoke("stop_comparison_evaluation", json!({}))
-                    .unwrap()
-                    .deserialize()
-                    .unwrap();
-                assert_eq!(stopping["state"], "stopping");
-                probe.resume.notify_one();
-                let done: Value = (0..500)
-                    .find_map(|_| {
-                        let state: Value = invoke("comparison_evaluation_status", json!({}))
-                            .unwrap()
-                            .deserialize()
-                            .unwrap();
-                        if state["state"] == "stopped" {
-                            Some(state)
-                        } else {
-                            std::thread::sleep(std::time::Duration::from_millis(20));
-                            None
-                        }
-                    })
-                    .expect("Stop did not persist a terminal state");
-                assert_eq!(done["trials"][0]["normalTurns"], 1);
-                assert_eq!(wire.seen.lock().unwrap().len(), 10);
-                assert!(
-                    !std::path::Path::new(started["directory"].as_str().unwrap())
-                        .join("trial-2-intent.json")
-                        .exists()
-                );
-                for later in done["trials"].as_array().unwrap().iter().skip(1) {
-                    assert_eq!(later["state"], "unstarted");
-                    assert!(!scratch
-                        .join("local-evaluation")
-                        .join(later["trialId"].as_str().unwrap())
-                        .exists());
-                }
-            }
-        }
-        std::fs::remove_dir_all(&scratch).unwrap();
-    }
-}
-
 #[test]
 fn world_place_and_local_transfer_commands_use_the_main_window_and_current_native_context() {
     let driver = tauri::async_runtime::block_on(async {
@@ -1286,6 +1185,62 @@ fn world_place_and_local_transfer_commands_use_the_main_window_and_current_nativ
     );
     assert!(selected["catalog"]["agents"].as_array().unwrap().is_empty());
     assert_eq!(selected["observationWorlds"].as_array().unwrap().len(), 2);
+
+    tauri::async_runtime::block_on(async {
+        let pool = &driver.store().resources().pool;
+        sqlx::query(
+            "INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome)
+             VALUES('ipc-scene-turn',1,json_object('worldId',?,'placeId',?),'[]','silent')",
+        )
+        .bind(world_id.to_string())
+        .bind(place_id.to_string())
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO simulation_events(sequence,id,turn_id,visibility,kind,payload)
+             VALUES(9007199254740993,'ipc-scene','ipc-scene-turn','Place','SceneIntroduced',
+                    json_object('text','窓辺に霧が立つ。','private','INTERNAL_FIXTURE_MARKER'))",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+    });
+    let target = serde_json::json!({
+        "worldId":world_id, "placeId":place_id, "sequenceKey":"9007199254740993"
+    });
+    let mut save = target.clone();
+    save["saved"] = serde_json::json!(true);
+    assert!(call(&other, "set_observation_bookmark", save.clone()).is_err());
+    call(&main, "set_observation_bookmark", save.clone()).unwrap();
+    let list = serde_json::json!({"worldId":world_id,"placeId":place_id,"beforeSequence":null});
+    assert!(call(&other, "observation_bookmarks", list.clone()).is_err());
+    let saved = call(&main, "observation_bookmarks", list.clone())
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(
+        saved,
+        serde_json::json!({"records":[{
+            "sequenceKey":"9007199254740993","turnNumber":1,"kind":"SceneIntroduced",
+            "text":"窓辺に霧が立つ。","speaker":null,"saved":true
+        }],"nextBeforeSequence":null})
+    );
+    let origin = call(&main, "observation_context", target.clone())
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(origin["events"][0]["text"], saved["records"][0]["text"]);
+    assert_eq!(origin["events"][0]["sequenceKey"], target["sequenceKey"]);
+    assert!(!origin.to_string().contains("INTERNAL_FIXTURE_MARKER"));
+    save["saved"] = serde_json::json!(false);
+    call(&main, "set_observation_bookmark", save).unwrap();
+    let emptied = call(&main, "observation_bookmarks", list)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(emptied["records"], serde_json::json!([]));
+    assert!(call(&main, "observation_context", target).is_ok());
 
     let transfer = serde_json::json!({
         "operationId":uuid::Uuid::new_v4(),

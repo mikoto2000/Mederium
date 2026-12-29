@@ -25,7 +25,7 @@ use mederium_domain::{
     budget::{ClockReading, ClockStatus},
     Error,
 };
-use std::{future::Future, time::Duration};
+use std::{future::Future, pin::Pin, time::Duration};
 use tokio::sync::watch;
 // Release the admission lock after initiating transport, even if the first
 // poll has to wait. Holding it until headers would serialize in-flight work.
@@ -181,13 +181,13 @@ pub struct ResourceGateway<'a, R, N, C> {
     now: &'a C,
     limits: TransportLimits,
     default_generation_timeout: std::time::Duration,
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
     pub(crate) selected_budget: Option<&'a crate::local_evaluation::selected::RequestBudget>,
     #[cfg(feature = "experiment-dev")]
     pub(crate) experiment_budget: Option<crate::experiment::admission::DispatchBudget>,
     #[cfg(test)]
     pub(crate) test_root: Option<reqwest::Certificate>,
-    #[cfg(any(test, feature = "experiment-dev"))]
+    #[cfg(any(test, feature = "experiment-dev", feature = "local-evaluation-fixture"))]
     pub(crate) test_wire: Option<std::sync::Arc<dyn crate::transport::RawWire>>,
 }
 impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error>>
@@ -207,13 +207,13 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             now,
             limits,
             default_generation_timeout: limits.total,
-            #[cfg(all(windows, any(feature = "app-shell", test)))]
+            #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
             selected_budget: None,
             #[cfg(feature = "experiment-dev")]
             experiment_budget: None,
             #[cfg(test)]
             test_root: None,
-            #[cfg(any(test, feature = "experiment-dev"))]
+            #[cfg(any(test, feature = "experiment-dev", feature = "local-evaluation-fixture"))]
             test_wire: None,
         }
     }
@@ -312,7 +312,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         {
             return Err(ResourceGatewayFailure::Admission(Error::SendingDisabled));
         }
-        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
         if self.selected_budget.is_some() {
             if !matches!(
                 endpoint,
@@ -320,6 +320,10 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             ) {
                 return Err(ResourceGatewayFailure::Admission(Error::SendingDisabled));
             }
+        }
+        #[cfg(feature = "local-evaluation-fixture")]
+        if self.test_wire.is_none() || draft.identity().facts().credential_revision.is_some() {
+            return Err(ResourceGatewayFailure::Admission(Error::SendingDisabled));
         }
         draft.validate_source(self.store).await?;
         let fresh = dispatch_permit::guard(
@@ -383,13 +387,13 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         } else {
             transport
         };
-        #[cfg(any(test, feature = "experiment-dev"))]
+        #[cfg(any(test, feature = "experiment-dev", feature = "local-evaluation-fixture"))]
         let transport = if let Some(wire) = &self.test_wire {
             transport.with_test_wire(wire.clone())
         } else {
             transport
         };
-        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
         let transport = if let Some(window) = self
             .selected_budget
             .and_then(|budget| budget.dispatch_window())
@@ -620,7 +624,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                     .resources()
                     .generation_timeout(connection_id, self.default_generation_timeout)
                     .await?;
-                #[cfg(all(windows, any(feature = "app-shell", test)))]
+                #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
                 if let Some(budget) = self.selected_budget {
                     limits.total = limits.total.min(budget.remaining()?);
                 }
@@ -641,9 +645,105 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         crate::profile::measure(
             crate::profile::Operation::LlmRequest,
             crate::profile::Ids::execution(draft.generation_id()),
-            self.attempt_profiled(draft, reserved, flight, clock, cancel),
+            Box::pin(self.attempt_profiled(draft, reserved, flight, clock, cancel)),
         )
         .await
+    }
+
+    // The preflight/claim state drops before the transport future is polled.
+    async fn prepare_dispatch<F: DispatchPermit>(
+        &self,
+        draft: &NativeResourceDraft,
+        reserved: &ReservedResourceRequest,
+        flight: &F,
+        clock: &mut ResourceClockSession,
+        cancel: &watch::Receiver<bool>,
+    ) -> Result<
+        (
+            PinnedTransport,
+            ResourceDispatchClaim,
+            tokio::sync::MutexGuard<'_, ()>,
+            Option<std::time::Duration>,
+        ),
+        ResourceGatewayFailure,
+    > {
+        self.current(draft, flight, cancel)?;
+        Box::pin(draft.validate_dispatch_source(self.store)).await?;
+        let utc = self.refresh(clock).await?;
+        if !reserved.postpaid {
+            self.store
+                .resources()
+                .validate_reserved_count(
+                    reserved,
+                    draft.payload(),
+                    draft.token_contract(),
+                    clock,
+                    utc,
+                )
+                .await?;
+        }
+        let (limits, timeout) = self
+            .generation_limits(
+                draft.payload().purpose(),
+                &draft.identity().facts().connection_id,
+            )
+            .await?;
+        #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
+        if let Some(budget) = self.selected_budget {
+            Box::pin(budget.authorize(
+                self.store,
+                reserved.execution_id(),
+                draft.payload().purpose(),
+                utc,
+            ))
+            .await?;
+        }
+        let transport =
+            Box::pin(self.transport(draft, flight, draft.payload().endpoint(), limits)).await?;
+        let order = self.store.resources().dispatch_order.lock().await;
+        let utc = self.refresh(clock).await?;
+        self.current(draft, flight, cancel)?;
+        Box::pin(draft.validate_dispatch_source(self.store)).await?;
+        #[cfg(feature = "experiment-dev")]
+        let transport = self.guard_experiment(
+            transport,
+            draft,
+            draft.payload(),
+            reserved.execution_id(),
+            draft.payload().endpoint(),
+        )?;
+        #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
+        if let Some(budget) = self.selected_budget {
+            budget.remaining()?;
+        }
+        self.store
+            .resources()
+            .record_send_intent(reserved, clock, utc)
+            .await?;
+        let ledger = self.store.resources();
+        #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
+        if self.selected_budget.is_some() {
+            let claim = ledger
+                .claim_evaluation_dispatch(reserved, clock, utc, self.store, draft)
+                .await?;
+            return Ok((transport, claim, order, timeout));
+        }
+        let claim = if draft.turn_retry_id().is_some() {
+            ledger
+                .claim_dispatch_checked(
+                    reserved,
+                    draft.identity(),
+                    clock,
+                    utc,
+                    Some((self.store, draft)),
+                )
+                .await?
+        } else {
+            ledger
+                .claim_dispatch(reserved, draft.identity(), clock, utc)
+                .await?
+        };
+        Ok::<_, ResourceGatewayFailure>((transport, claim, order, timeout))
     }
 
     async fn attempt_profiled<F: DispatchPermit>(
@@ -665,87 +765,8 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 crate::diagnostic::observations::ExecutionStage::Reserved,
             )
             .await;
-        let before_claim = async {
-            self.current(draft, flight, &cancel)?;
-            draft.validate_dispatch_source(self.store).await?;
-            let utc = self.refresh(clock).await?;
-            if !reserved.postpaid {
-                self.store
-                    .resources()
-                    .validate_reserved_count(
-                        reserved,
-                        draft.payload(),
-                        draft.token_contract(),
-                        clock,
-                        utc,
-                    )
-                    .await?;
-            }
-            let (limits, timeout) = self
-                .generation_limits(
-                    draft.payload().purpose(),
-                    &draft.identity().facts().connection_id,
-                )
-                .await?;
-            #[cfg(all(windows, any(feature = "app-shell", test)))]
-            if let Some(budget) = self.selected_budget {
-                Box::pin(budget.authorize(
-                    self.store,
-                    reserved.execution_id(),
-                    draft.payload().purpose(),
-                    utc,
-                ))
-                .await?;
-            }
-            let transport = self
-                .transport(draft, flight, draft.payload().endpoint(), limits)
-                .await?;
-            let order = self.store.resources().dispatch_order.lock().await;
-            let utc = self.refresh(clock).await?;
-            self.current(draft, flight, &cancel)?;
-            draft.validate_dispatch_source(self.store).await?;
-            #[cfg(feature = "experiment-dev")]
-            let transport = self.guard_experiment(
-                transport,
-                draft,
-                draft.payload(),
-                reserved.execution_id(),
-                draft.payload().endpoint(),
-            )?;
-            #[cfg(all(windows, any(feature = "app-shell", test)))]
-            if let Some(budget) = self.selected_budget {
-                budget.remaining()?;
-            }
-            self.store
-                .resources()
-                .record_send_intent(reserved, clock, utc)
-                .await?;
-            let ledger = self.store.resources();
-            #[cfg(all(windows, any(feature = "app-shell", test)))]
-            if self.selected_budget.is_some() {
-                let claim = ledger
-                    .claim_evaluation_dispatch(reserved, clock, utc, self.store, draft)
-                    .await?;
-                return Ok((transport, claim, order, timeout));
-            }
-            let claim = if draft.turn_retry_id().is_some() {
-                ledger
-                    .claim_dispatch_checked(
-                        reserved,
-                        draft.identity(),
-                        clock,
-                        utc,
-                        Some((self.store, draft)),
-                    )
-                    .await?
-            } else {
-                ledger
-                    .claim_dispatch(reserved, draft.identity(), clock, utc)
-                    .await?
-            };
-            Ok::<_, ResourceGatewayFailure>((transport, claim, order, timeout))
-        }
-        .await;
+        let before_claim =
+            Box::pin(self.prepare_dispatch(draft, reserved, flight, clock, &cancel)).await;
         let (transport, claim, order, timeout) = match before_claim {
             Ok(ready) => ready,
             Err(error) => {
@@ -770,6 +791,14 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 return Err(error);
             }
         };
+        #[cfg(all(test, windows))]
+        if self.selected_budget.is_some() && draft.payload().purpose() == TokenPurpose::Stamina {
+            crate::resource_driver::selected::test_port::pause_for_process_exit(
+                "claimed",
+                reserved.execution_id(),
+            )
+            .await;
+        }
         let observer = GenerationHeaders {
             ledger: self.store.resources(),
             claim: &claim,
@@ -787,11 +816,11 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         };
         let started = std::time::Instant::now();
         let cancel_at_wire = cancel.clone();
-        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
         let selected = self.selected_budget;
-        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
         let checked_start = selected.is_some() || draft.turn_retry_id().is_some();
-        #[cfg(not(all(windows, any(feature = "app-shell", test))))]
+        #[cfg(not(all(windows, any(feature = "local-evaluation-cli", test))))]
         let checked_start = draft.turn_retry_id().is_some();
         let authorize_start = || {
             // For a normal observation retry, Stop and the initial wire poll
@@ -819,7 +848,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             Ok(order)
         };
         let acquire_start_guard = async {
-            #[cfg(all(windows, any(feature = "app-shell", test)))]
+            #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
             if let Some(budget) = selected {
                 return budget.origin_dispatch_guard().await.map(Some).map_err(
                     |error| match error {
@@ -831,22 +860,21 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             }
             Ok(None::<sqlx::Transaction<'static, sqlx::Sqlite>>)
         };
-        let response = self
-            .wait_http(
-                ordered_transport_start(
-                    order,
-                    transport.post_chat_with_start_check(
-                        draft.payload().generation_body(),
-                        &mut cancel,
-                        &permit,
-                        &observer,
-                        &authorize_start,
-                        acquire_start_guard,
-                    ),
+        // Check Send here instead of making the comparison task's future
+        // carry the full HTTP implementation type through its callers.
+        let wire: Pin<Box<dyn Future<Output = Result<TransportResponse, TransportError>> + Send>> =
+            Box::pin(ordered_transport_start(
+                order,
+                transport.post_chat_with_start_check(
+                    draft.payload().generation_body(),
+                    &mut cancel,
+                    &permit,
+                    &observer,
+                    &authorize_start,
+                    acquire_start_guard,
                 ),
-                clock,
-            )
-            .await;
+            ));
+        let response = Box::pin(self.wait_http(wire, clock)).await;
         if timeout.is_some() {
             let _ = self
                 .store
@@ -868,11 +896,11 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 // A selected claim with durable no-send proof is fenced by
                 // the evaluation ledger to its own continuation. Every other
                 // transport failure still uses the product quarantine.
-                #[cfg(all(windows, any(feature = "app-shell", test)))]
+                #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
                 let evaluation_unsent = facts.is_ok()
                     && self.selected_budget.is_some()
                     && crate::local_evaluation::selected::accounting::can_retry_unsent(&error);
-                #[cfg(not(all(windows, any(feature = "app-shell", test))))]
+                #[cfg(not(all(windows, any(feature = "local-evaluation-cli", test))))]
                 let evaluation_unsent = false;
                 let issue = (!evaluation_unsent)
                     .then(|| ResourceConnectionIssue::for_transport(error.kind))
@@ -1169,7 +1197,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             return Err(ResourceGatewayFailure::Invalidated);
         }
         diagnosed?;
-        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
         if self.selected_budget.is_some() {
             crate::local_evaluation::selected::accounting::require_receipt(
                 self.store,
@@ -1190,9 +1218,20 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         if draft.payload().purpose() != TokenPurpose::Stamina {
             return Err(Error::InvalidInput.into());
         }
-        let (claim, response) = self
-            .attempt(&draft, reserved, flight, clock, cancel.clone())
-            .await?;
+        let (claim, response) =
+            Box::pin(self.attempt(&draft, reserved, flight, clock, cancel.clone())).await?;
+        Box::pin(self.complete_stamina(&draft, reserved, flight, &cancel, claim, response)).await
+    }
+
+    async fn complete_stamina<F: DispatchPermit>(
+        &self,
+        draft: &NativeResourceDraft,
+        reserved: &ReservedResourceRequest,
+        flight: &F,
+        cancel: &watch::Receiver<bool>,
+        claim: ResourceDispatchClaim,
+        response: TransportResponse,
+    ) -> Result<(), ResourceGatewayFailure> {
         let status = response.status;
         let parsed = if reserved.postpaid {
             response.into_resource_contract_for_request(draft.payload().generation_body().len())
@@ -1274,7 +1313,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             return Err(ResourceGatewayFailure::Invalidated);
         }
         diagnosed?;
-        #[cfg(all(windows, any(feature = "app-shell", test)))]
+        #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
         if self.selected_budget.is_some() {
             crate::local_evaluation::selected::accounting::require_receipt(
                 self.store,

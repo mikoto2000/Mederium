@@ -1,3 +1,5 @@
+@import "./compactObservation.css";
+
 :root {
   --main-content-width: 1100px;
   --main-padding: 2rem;
@@ -791,6 +793,27 @@ nav {
 .action-dialog input[type="password"] {
   width: 100%;
 }
+.observation-bookmark-records {
+  list-style: none;
+  padding: 0;
+}
+.observation-bookmark-records li {
+  border-top: 1px solid #ddcfb8;
+  padding: 12px 0;
+}
+.observation-bookmark-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.observation-bookmark-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.observation-bookmark-dialog textarea {
+  display: block;
+  width: 100%;
+}
 .config-group {
   margin: 16px 0;
   padding: 16px;
@@ -1056,6 +1079,20 @@ footer {
   padding: 0;
   margin: 0;
   min-width: 0;
+}
+.avatar-paste {
+  width: fit-content;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line, #d4d7c5);
+  border-radius: 6px;
+  cursor: text;
+}
+.avatar-paste:focus {
+  outline: 3px solid #8f6740;
+  outline-offset: 3px;
+}
+.avatar-paste[aria-disabled="true"] {
+  opacity: 0.55;
 }
 .sample-review fieldset {
   min-width: 0;
@@ -1475,10 +1512,6 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
   margin-inline-start: 0.5rem;
 }
 
-.local-evaluation code {
-  overflow-wrap: anywhere;
-}
-
 .world-usage-history {
   min-width: 0;
   margin-block: 1rem;
@@ -1611,6 +1644,9 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
 .companion-tabs {
   flex-wrap: wrap;
 }
+.companion-tabs > .companion-tab-usage {
+  margin-inline-start: auto;
+}
 .companion-conversation,
 .companion-form {
   flex-direction: column;
@@ -1660,4 +1696,56 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
     max-height: 11rem;
     overflow: auto;
   }
+}
+
+.observation-history-search {
+  width: min(620px, calc(100vw - 32px));
+}
+
+.observation-history-search form,
+.observation-history-search label {
+  display: grid;
+  gap: 8px;
+}
+
+.observation-history-search input,
+.observation-history-search select {
+  width: 100%;
+  min-width: 0;
+}
+
+.observation-history-search form > button {
+  justify-self: start;
+}
+
+.observation-search-turns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.observation-search-turns > label {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.observation-search-results {
+  list-style: none;
+  padding: 0;
+}
+
+.observation-search-results > li {
+  border-block-start: 1px solid #ddcfb8;
+  padding-block: 10px;
+}
+
+.observation-search-results p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  margin-block: 6px;
+}
+
+.timeline article[data-sequence]:focus {
+  outline: 2px solid #916b30;
+  outline-offset: -2px;
 }

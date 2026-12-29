@@ -187,7 +187,9 @@ pub fn read_backup(bytes: &[u8]) -> Result<(BackupManifest, BTreeMap<String, Vec
             return Err(Error::InvalidInput);
         }
         let mut body = Vec::new();
-        entry.read_to_end(&mut body).map_err(|_| Error::InvalidInput)?;
+        entry
+            .read_to_end(&mut body)
+            .map_err(|_| Error::InvalidInput)?;
         raw.insert(name, body);
     }
     let manifest_bytes = raw.remove(MANIFEST).ok_or(Error::InvalidInput)?;
@@ -312,9 +314,7 @@ fn validate_manifest(manifest: &BackupManifest) -> Result<(), Error> {
         records = records
             .checked_add(entry.records as u64)
             .ok_or(Error::InvalidInput)?;
-        bytes = bytes
-            .checked_add(entry.bytes)
-            .ok_or(Error::InvalidInput)?;
+        bytes = bytes.checked_add(entry.bytes).ok_or(Error::InvalidInput)?;
     }
     if records > MAX_RECORDS as u64 || bytes > MAX_BACKUP_BYTES as u64 {
         return Err(Error::InvalidInput);
@@ -405,7 +405,9 @@ mod tests {
             let options = SimpleFileOptions::default()
                 .compression_method(CompressionMethod::Stored)
                 .unix_permissions(0o600);
-            writer.start_file(MANIFEST, options).expect("manifest entry");
+            writer
+                .start_file(MANIFEST, options)
+                .expect("manifest entry");
             writer
                 .write_all(&serde_json::to_vec(manifest).expect("manifest json"))
                 .expect("manifest body");
@@ -515,7 +517,9 @@ mod tests {
             let options = SimpleFileOptions::default()
                 .compression_method(CompressionMethod::Stored)
                 .unix_permissions(0o600);
-            writer.start_file(MANIFEST, options).expect("manifest entry");
+            writer
+                .start_file(MANIFEST, options)
+                .expect("manifest entry");
             writer
                 .write_all(&serde_json::to_vec(header).expect("header json"))
                 .expect("header body");

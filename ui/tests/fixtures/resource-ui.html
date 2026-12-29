@@ -13,6 +13,8 @@
       import { ResourceApp } from "/ui/src/ResourceApp.tsx";
       import { TauriResourceAdapter } from "/ui/src/platform/resourceTauri.ts";
       import "/ui/src/style.css";
+      import worldSetSamples from "/ui/src/worldSetSamples.json";
+      import { createSamplePreparation } from "./world-set-sample-preparation.mjs";
       const scene =
         new URLSearchParams(location.search).get("scene") ?? "observe";
       const worldId = "11111111-1111-4111-8111-111111111111";
@@ -62,15 +64,31 @@
         modelId: "selected-fixture-model",
         revision: 1,
       };
-      if (scene === "selected-evaluation") {
-        catalog.connections.push({
-          id: selectedProfile.connectionId,
-          name: "合成 LAN",
-          url: "http://192.168.55.44:18743/v1",
+      if (scene === "default-resident-model") {
+        catalog.connections = [
+          {
+            id: selectedProfile.connectionId,
+            name: "東",
+            url: "https://east.example.invalid/v1",
+          },
+          {
+            id: "77777777-7777-4777-8777-777777777777",
+            name: "西",
+            url: "https://west.example.invalid/v1",
+          },
+        ].map((connection) => ({
+          ...connection,
           authMode: "none",
           revision: 1,
-        });
-        catalog.profiles.push(selectedProfile);
+        }));
+        catalog.profiles = [
+          selectedProfile,
+          {
+            ...selectedProfile,
+            id: "88888888-8888-4888-8888-888888888888",
+            connectionId: catalog.connections[1].id,
+          },
+        ];
       }
       if (scene === "models" && matchMedia("(min-width: 900px)").matches) {
         catalog.connections.push({
@@ -170,6 +188,8 @@
           tokenModels: [],
           nativeMode: false,
           modeRevision: 0,
+          defaultResidentModelProfileId: null,
+          defaultResidentModelRevision: 0,
           clockReview: null,
           clockRevision: 0,
         },
@@ -189,15 +209,48 @@
         extraActivityKind: "PRIVATE_FIXTURE_KIND",
       };
 
+      import { createObservationSearchFixture } from "./observation-search.mjs";
+      import { verifyObservationBookmarks } from "./observation-bookmarks.mjs";
+      const searchFixture = createObservationSearchFixture();
       const logParams = new URLSearchParams(location.search);
+      const hasSearch =
+        scene === "observation-search" || scene === "observation-bookmarks";
+      const compactObservation =
+        (scene === "observation-paging" || hasSearch) &&
+        logParams.has("compact");
       const observationLimits = Number(logParams.get("limit") ?? 50);
+      const originalSearchPlace = catalog.place;
       const observationHistory = [];
       const observationPageRequests = [];
       let observationFailure = false;
       let observationDelay = false;
       let observationSnapshotReads = 0;
+      const queuedScenes = new Map();
+      let loseSceneReceipt = false;
       let releaseObservationPage;
       const sequenceBase = 9007199254740993n;
+      const otherSearchWorld = {
+        ...catalog.world,
+        id: "other-search-world",
+        name: "検索用の別世界",
+      };
+      const otherSearchPlace = {
+        ...originalSearchPlace,
+        id: "other-world-search-place",
+        worldId: otherSearchWorld.id,
+      };
+      const otherSearchHistory = [
+        {
+          ...quiet(100, 1),
+          sequenceKey: "100",
+          kind: "UtterancePublished",
+          text: "別世界の公開記録",
+        },
+      ];
+      const searchActivityActors = [
+        { name: "観察時のミナ", id: agentId },
+        { name: "観察時のユイ", id: "former" },
+      ];
       const indexForSequence = (sequence) =>
         Number((BigInt(sequence) - sequenceBase) / 3n);
       function appendObservation(count) {
@@ -207,31 +260,46 @@
           const turnNumber = index + 1;
           const silence =
             logParams.has("silence") || (index >= 1989 && index <= 1994);
+          const sceneRecord = hasSearch && index === 2;
+          const activityActor =
+            scene === "observation-search"
+              ? searchActivityActors[index - 3]
+              : undefined;
           const kind = silence
             ? "SilenceRecorded"
-            : index % 41 === 10
-              ? "ThemeIntroduced"
-              : index % 43 === 10
-                ? "AgentJoined"
-                : index % 47 === 10
-                  ? "AgentLeft"
-                  : "UtterancePublished";
+            : sceneRecord
+              ? "SceneIntroduced"
+              : activityActor
+                ? "ActivityChanged"
+                : index % 41 === 10
+                  ? "ThemeIntroduced"
+                  : index % 43 === 10
+                    ? "AgentJoined"
+                    : index % 47 === 10
+                      ? "AgentLeft"
+                      : "UtterancePublished";
           observationHistory.push({
-            ...quiet(Number(sequenceKey), turnNumber),
+            ...quiet(Number(sequenceKey), activityActor ? 4 : turnNumber),
             sequenceKey,
             kind,
             ...(silence
               ? {}
               : {
-                  text:
-                    "記録 " +
-                    turnNumber +
-                    " · " +
-                    "庭でいつものお茶を楽しんでいます。".repeat(
-                      ((index * 7) % 9) + 1,
-                    ),
+                  text: sceneRecord
+                    ? "窓辺の情景%_ 霧"
+                    : activityActor
+                      ? activityActor.name + ": 同じ鉢に水をやる"
+                      : "記録 " +
+                        turnNumber +
+                        " · " +
+                        "庭でいつものお茶を楽しんでいます。".repeat(
+                          ((index * 7) % 9) + 1,
+                        ),
                   speaker: kind === "UtterancePublished" ? agent.name : null,
-                  speakerId: kind === "UtterancePublished" ? agentId : null,
+                  speakerId:
+                    kind === "UtterancePublished"
+                      ? agentId
+                      : (activityActor?.id ?? null),
                 }),
           });
         }
@@ -239,7 +307,9 @@
         snapshot.timelineHasOlder =
           observationHistory.length > observationLimits;
       }
-      if (scene === "observation-paging") {
+      const observationBookmarkKeys = new Set();
+      let bookmarkPageGate;
+      if (scene === "observation-paging" || hasSearch) {
         appendObservation(Number(logParams.get("history") ?? 2042));
         window.observationFixture = {
           append: appendObservation,
@@ -249,8 +319,35 @@
           release: () => releaseObservationPage?.(),
           refresh: () => document.dispatchEvent(new Event("visibilitychange")),
           snapshotReads: () => observationSnapshotReads,
+          holdBookmarks: () => {
+            let release;
+            const pending = new Promise((resolve) => (release = resolve));
+            bookmarkPageGate = { pending, release };
+          },
+          releaseBookmarks: () => bookmarkPageGate?.release(),
+          bookmarkCalls: () =>
+            calls.filter(({ command }) => command.includes("bookmark")),
           setOpenRequest: (request) =>
             (snapshot.observationOpenRequest = request),
+          advanceOperationEpoch: () => {
+            snapshot.operationContext.epoch = String(
+              Number(snapshot.operationContext.epoch) + 1,
+            );
+          },
+          loseSceneReceipt: () => (loseSceneReceipt = true),
+          publishScenes() {
+            for (const [id, value] of queuedScenes) {
+              if (value.placeId !== catalog.place.id) continue;
+              appendObservation(1);
+              Object.assign(observationHistory.at(-1), {
+                kind: "SceneIntroduced",
+                text: value.text,
+                speaker: null,
+                speakerId: null,
+              });
+              queuedScenes.delete(id);
+            }
+          },
           replacePlace() {
             catalog.place = { ...catalog.place, id: "replacement-place" };
             observationHistory.length = 0;
@@ -544,7 +641,6 @@
           "onboarding-read-error",
           "onboarding-ready",
           "onboarding-discovery",
-          "local-evaluation",
         ].includes(scene)
       ) {
         Object.assign(catalog, {
@@ -724,46 +820,114 @@
       let failSnapshot = false;
       const calls = [],
         errors = [];
-      if (scene === "navigation") window.registrationCalls = [];
+      let failWindowSwitch = false;
+      if (compactObservation) {
+        snapshot.observationWindowMode = "Normal";
+        snapshot.observationGeneration = "1";
+        window.compactFixture = {
+          calls,
+          failNextSwitch: () => (failWindowSwitch = true),
+          replaceScope(world, place, lifecycle, resident) {
+            catalog.world = {
+              ...catalog.world,
+              id: world.id,
+              name: world.name,
+            };
+            catalog.place = { ...catalog.place, ...place, worldId: world.id };
+            catalog.agents = resident
+              ? [
+                  {
+                    ...agent,
+                    id: resident.id,
+                    name: resident.name,
+                    worldId: world.id,
+                  },
+                ]
+              : [];
+            snapshot.residents = resident
+              ? [
+                  {
+                    ...snapshot.residents[0],
+                    id: resident.id,
+                    activity: resident.activity,
+                  },
+                ]
+              : [];
+            snapshot.memberships = resident
+              ? [{ agentId: resident.id, present: true }]
+              : [];
+            snapshot.timeline = resident
+              ? [
+                  {
+                    sequence: 1,
+                    turnNumber: 1,
+                    kind: "UtterancePublished",
+                    speaker: resident.name,
+                    speakerId: resident.id,
+                    text: resident.speech,
+                  },
+                ]
+              : [];
+            snapshot.timelineHasOlder = false;
+            snapshot.lifecycle = lifecycle;
+            snapshot.runIntent = lifecycle === "Running";
+            window.observationFixture.refresh();
+          },
+          openFromTray() {
+            snapshot.observationOpenRequest = "1";
+            window.observationFixture.refresh();
+          },
+          openStopNotice(stale = false) {
+            snapshot.observationOpenRequest = "2";
+            snapshot.observationOpenTarget = {
+              worldId: stale ? "older-world" : catalog.world.id,
+              placeId: catalog.place.id,
+              runGeneration: "1",
+            };
+            snapshot.observationWindowMode = "Normal";
+            snapshot.lifecycle = "Error";
+            snapshot.runIntent = false;
+            snapshot.lastError = "ConnectionTimedOut";
+            window.observationFixture.refresh();
+          },
+        };
+      }
+      if (["navigation", "avatar-paste"].includes(scene))
+        window.registrationCalls = [];
+      if (scene === "default-resident-model") {
+        window.residentDefaultFixture = {
+          calls,
+          snapshot,
+          retire(profileId) {
+            catalog.profiles = catalog.profiles.filter(
+              ({ id }) => id !== profileId,
+            );
+            if (snapshot.settings.defaultResidentModelProfileId === profileId) {
+              snapshot.settings.defaultResidentModelProfileId = null;
+              snapshot.settings.defaultResidentModelRevision++;
+            }
+            document.dispatchEvent(new Event("visibilitychange"));
+          },
+        };
+      }
       let probeProfileId, probeReviewId;
       const check = (ok, message) => {
         if (!ok) errors.push(message);
       };
-      const localEvaluation = {
-        fixture: "庭 v1",
-        resident: "庭番",
-        maxTurns: 2,
-        cost: 0,
-        destination: null,
-        storageRoot: "C:/local-evaluation-fixture",
-        run: null,
-      };
-      const gardenTurns = [
-        {
-          number: 1,
-          outcome: "spoken",
-          speech: "芽が出ました。",
-          activity: "花壇に水をやる",
-        },
-        {
-          number: 2,
-          outcome: "silent",
-          speech: null,
-          activity: "花壇のそばで休む",
-        },
-      ];
-      if (scene === "local-evaluation") {
-        window.localEvaluationCalls = calls;
-        window.finishLocalEvaluation = () => {
-          localEvaluation.run.state = "completed";
-          localEvaluation.run.turns = gardenTurns;
-          localEvaluation.run.resultPath =
-            localEvaluation.run.directory + "/result.json";
-        };
-      }
-
       let worldSetPreview = 0;
       let worldSetReceipt = null;
+      const sampleReceipts = new Map();
+      const sampleWorlds = new Map();
+      let selectedSample = null;
+      const sampleWithDefault =
+        scene === "world-sets" &&
+        new URLSearchParams(location.search).has("sampleDefault");
+      const samplePreparation =
+        sampleWithDefault ||
+        (scene === "world-sets" &&
+          new URLSearchParams(location.search).has("samplePreparation"))
+          ? createSamplePreparation(snapshot, tokens, sampleWithDefault)
+          : null;
       const worldSetPlaces = [
         {
           name: "合成の庭",
@@ -801,7 +965,27 @@
             places: [catalog.place],
           },
         ];
+        if (
+          new URLSearchParams(location.search).get("sampleStart") === "empty"
+        ) {
+          snapshot.catalog = {
+            ...catalog,
+            world: null,
+            place: null,
+            agents: [],
+          };
+          snapshot.editingCatalog = snapshot.catalog;
+          snapshot.residents = [];
+          snapshot.timeline = [];
+          snapshot.memberships = [];
+          snapshot.editingMemberships = [];
+          snapshot.settings.worldTokens = null;
+          snapshot.observationWorlds = [];
+        }
         window.worldSetCalls = calls;
+        if (sampleWithDefault) {
+          window.readSampleDefaultSnapshot = () => structuredClone(snapshot);
+        }
       }
       let observationBackupPreview = 0;
       let observationBackupReceipt = null;
@@ -854,10 +1038,6 @@
         snapshot.busy = false;
         window.residentFileCalls = calls;
       }
-      let selectedRun = null;
-      let comparisonRun = null;
-      if (scene === "selected-evaluation")
-        window.selectedEvaluationCalls = calls;
       const gardenActionGates = new Map();
       let chartHold = false;
       let chartRelease;
@@ -958,10 +1138,14 @@
           }
         : null;
       const companionCalls = [];
+      let readCompanionTree = () => structuredClone(companionWorlds);
       if (scene === "companion") {
         catalog.profiles.push(selectedProfile);
         window.companionFixture = {
           calls: companionCalls,
+          setTree: (read) => {
+            readCompanionTree = read;
+          },
           release: () => companionResume?.(),
           ready: () => !!companionResume,
         };
@@ -970,7 +1154,7 @@
         companionCalls.push(args);
         switch (args.action) {
           case "tree":
-            return structuredClone(companionWorlds);
+            return readCompanionTree();
           case "profile":
             return structuredClone(companionProfile);
           case "saveProfile":
@@ -1100,7 +1284,24 @@
             throw new Error("Unexpected companion fixture action");
         }
       }
+      if (scene === "tray-confirmation") {
+        snapshot.trayConfirmationSuppressed = true;
+        window.trayConfirmationCalls = 0;
+      }
       const nativeCall = async (command, args) => {
+        if (
+          scene === "tray-confirmation" &&
+          command === "restore_tray_confirmation"
+        ) {
+          window.trayConfirmationCalls++;
+          if (
+            location.search.includes("fail-save") &&
+            window.trayConfirmationCalls === 1
+          )
+            throw "TrayConfirmationSaveFailed";
+          snapshot.trayConfirmationSuppressed = false;
+          return;
+        }
         if (command === "observation_companion" && scene === "companion")
           return callCompanion(args);
         if (command === "snapshot") {
@@ -1135,8 +1336,45 @@
           return result;
         }
         calls.push({ command, args });
+        if (
+          scene === "observation-paging" &&
+          command === "apply_change" &&
+          args.value.kind === "Scene"
+        ) {
+          const value = args.value.value;
+          if (
+            value.worldId !== catalog.world.id ||
+            value.placeId !== catalog.place.id ||
+            args.worldScope.operationContext.epoch !==
+              snapshot.operationContext.epoch
+          )
+            throw "Conflict";
+          queuedScenes.set(args.commandId, value);
+          if (loseSceneReceipt) {
+            loseSceneReceipt = false;
+            throw "Storage";
+          }
+          return;
+        }
+        if (compactObservation && command === "set_observation_window_mode") {
+          if (failWindowSwitch) {
+            failWindowSwitch = false;
+            throw "ObservationWindowModeUnavailable";
+          }
+          snapshot.observationWindowMode = args.mode;
+          return;
+        }
         if (scene === "garden-actions" && gardenActionGates.has(command))
           await gardenActionGates.get(command).pending;
+        if (hasSearch && searchFixture.isRead(command))
+          return searchFixture.read(
+            command,
+            args,
+            catalog,
+            catalog.world.id === otherSearchWorld.id
+              ? otherSearchHistory
+              : observationHistory,
+          );
         if (command === "observation_history") {
           observationPageRequests.push(args);
           if (scene === "multi-scope") {
@@ -1182,6 +1420,66 @@
             });
           }
           return page;
+        }
+        if (
+          (scene === "observation-paging" ||
+            scene === "observation-bookmarks") &&
+          [
+            "observation_bookmarks",
+            "observation_turn_records",
+            "set_observation_bookmark",
+          ].includes(command)
+        ) {
+          if (
+            args.worldId !== catalog.world.id ||
+            args.placeId !== catalog.place.id
+          )
+            throw "Conflict";
+          const keyFor = (key) =>
+            JSON.stringify([args.worldId, args.placeId, key]);
+          const view = ({ sequenceKey, turnNumber, kind, text, speaker }) => ({
+            sequenceKey,
+            turnNumber,
+            kind,
+            text,
+            speaker,
+            saved: observationBookmarkKeys.has(keyFor(sequenceKey)),
+          });
+          if (command === "observation_turn_records")
+            return observationHistory
+              .filter(({ turnNumber }) => args.turnNumber === turnNumber)
+              .map(view);
+          if (command === "set_observation_bookmark") {
+            if (
+              !observationHistory.some(
+                (e) => e.sequenceKey === args.sequenceKey,
+              )
+            )
+              throw "Conflict";
+            const key = keyFor(args.sequenceKey);
+            if (args.saved) observationBookmarkKeys.add(key);
+            else observationBookmarkKeys.delete(key);
+            return;
+          }
+          const saved = observationHistory
+            .slice(
+              0,
+              args.beforeSequence
+                ? indexForSequence(args.beforeSequence)
+                : undefined,
+            )
+            .map(view)
+            .filter((record) => record.saved)
+            .reverse();
+          if (bookmarkPageGate) {
+            await bookmarkPageGate.pending;
+            bookmarkPageGate = undefined;
+          }
+          return {
+            records: saved.slice(0, 50),
+            nextBeforeSequence:
+              saved.length > 50 ? saved[49].sequenceKey : null,
+          };
         }
         if (scene === "onboarding-discovery") {
           if (command === "review_connection_route") {
@@ -1355,164 +1653,37 @@
           }
           throw new Error("Unexpected multi-scope command");
         }
-        if (scene === "selected-evaluation") {
-          if (command === "selected_evaluation_status") return selectedRun;
-          if (command === "preview_selected_evaluation") {
-            return {
-              plan: {
-                definitions: {
-                  world: catalog.world,
-                  place: catalog.place,
-                  resident: catalog.agents[0],
-                },
-                model: {
-                  name: selectedProfile.modelId,
-                  destination: catalog.connections[0].url,
-                  adapter: "OpenAIChatCompletions",
-                  generationTimeoutSeconds: 500,
-                },
-                maxTurns: args.maxTurns,
-                requestLimit: 64,
-                tokenLimit: 262144,
-                turnIntervalSeconds: 180,
-                deadlineSeconds: 34080,
-                retryPolicy: {
-                  maxRetries: 3,
-                  waitSeconds: [10, 30, 60],
-                  primaryLimit: 16,
-                  requestLimit: 64,
-                  purposes: {
-                    Stamina: { primaryLimit: 1, requestLimit: 4 },
-                    MemoryTraits: { primaryLimit: 1, requestLimit: 4 },
-                    Decision: { primaryLimit: 2, requestLimit: 8 },
-                    Utterance: { primaryLimit: 2, requestLimit: 8 },
-                    Summary: { primaryLimit: 14, requestLimit: 56 },
-                  },
-                },
-                costCeiling: { currency: null, amountMicros: 0 },
-              },
-              confirmation: "fixture-confirmation",
-              problem: null,
-              storageRoot: "C:/selected-fixture",
-              dataScope: ["合成スコープ"],
-            };
-          }
-          if (command === "start_selected_evaluation") {
-            if (
-              args.confirmation !== "fixture-confirmation" ||
-              !args.confirmedUnmetered
-            )
-              throw "InvalidInput";
-            selectedRun = {
-              trialId: "selected-trial",
-              state: "completed",
-              maxTurns: args.selection.maxTurns,
-              turns: gardenTurns,
-              resultPath: "C:/selected-fixture/selected-result.json",
-            };
-            return selectedRun;
-          }
-          if (command === "comparison_evaluation_status") return comparisonRun;
-          if (command === "preview_comparison_evaluation") {
-            const order = Array.from({ length: args.repetitions }, (_, index) =>
-              ["A", "B"].map((condition) => ({
-                condition,
-                repetition: index + 1,
-              })),
-            ).flat();
-            return {
-              plan: {
-                definition: args,
-                definitionId: "fixture-definition",
-                model: {
-                  name: selectedProfile.modelId,
-                  destination: catalog.connections[0].url,
-                  revision: 1,
-                  connectionRevision: 2,
-                  contractRevision: 3,
-                  adapter: "OpenAIChatCompletions",
-                  contextLimit: 4096,
-                  maxOutput: 512,
-                  generationTimeoutSeconds: 180,
-                },
-                reasoning: {
-                  decision: "default",
-                  utterance: "low",
-                  summary: "nonReasoning",
-                },
-                measurementMethod: "LocalApproximation",
-                retryPolicy: {
-                  maxRetries: 3,
-                  waitSeconds: [10, 30, 60],
-                  primaryLimit: 142,
-                  requestLimit: 568,
-                  purposes: {
-                    Stamina: { primaryLimit: 3, requestLimit: 12 },
-                    MemoryTraits: { primaryLimit: 3, requestLimit: 12 },
-                    Decision: { primaryLimit: 6, requestLimit: 24 },
-                    Utterance: { primaryLimit: 2, requestLimit: 8 },
-                    Summary: { primaryLimit: 128, requestLimit: 512 },
-                  },
-                },
-                perTrial: {
-                  preparationRequests: 24,
-                  turnRequests: 32,
-                  memoryRequests: 512,
-                  requests: 568,
-                  tokens: 2326528,
-                  deadlineSeconds: 116742,
-                },
-                total: {
-                  trials: 4,
-                  requests: 2272,
-                  tokens: 9306112,
-                  deadlineSeconds: 466968,
-                },
-                order,
-                costCeiling: 0,
-              },
-              confirmation: "fixture-comparison",
-              problem: null,
-              storageRoot: "C:/selected-fixture",
-              dataScope: ["合成条件のWORLD・PLACE・SOUL"],
-            };
-          }
-          if (command === "start_comparison_evaluation") {
-            if (
-              args.confirmation !== "fixture-comparison" ||
-              !args.confirmedUnmetered
-            )
-              throw "InvalidInput";
-            comparisonRun = {
-              comparisonId: "comparison-fixture",
-              state: "running",
-              directory: "C:/selected-fixture/comparison",
-              resultPath: null,
-              trials: ["A1", "B1", "A2", "B2"].map((trialId, index) => ({
-                trialId,
-                condition: trialId[0],
-                repetition: Number(trialId[1]),
-                state: index === 0 ? "running" : "unstarted",
-                normalTurns: 0,
-                maxTurns: 2,
-              })),
-            };
-            return structuredClone(comparisonRun);
-          }
-          if (command === "stop_comparison_evaluation") {
-            comparisonRun.state = "stopped";
-            comparisonRun.trials[0].state = "stopped";
-            comparisonRun.resultPath =
-              comparisonRun.directory + "/comparison-result.json";
-            return structuredClone(comparisonRun);
-          }
-          throw new Error("Unexpected selected evaluation command");
-        }
-
         if (scene === "world-sets") {
           switch (command) {
             case "preview_world_set_export":
             case "preview_world_set_import":
+              selectedSample =
+                command === "preview_world_set_import"
+                  ? worldSetSamples.find(
+                      (item) => item.sampleId === args.sampleId,
+                    )
+                  : null;
+              if (selectedSample) {
+                return {
+                  id: "world-preview-" + ++worldSetPreview,
+                  version: 1,
+                  name: selectedSample.name,
+                  places: selectedSample.places.map((place) => ({
+                    name: place.name,
+                    initial: place.placeKey === selectedSample.initialPlaceKey,
+                    residents: place.residents.map(({ name }) => ({
+                      name,
+                      staminaAssessed: false,
+                      memoryAssessed: false,
+                    })),
+                  })),
+                  sameName: snapshot.observationWorlds.some(
+                    (item) => item.name === selectedSample.name,
+                  ),
+                  existing: sampleReceipts.get(selectedSample.sampleId) ?? null,
+                };
+              }
+              if (args.sampleId !== undefined) throw "InvalidInput";
               return {
                 id: "world-preview-" + ++worldSetPreview,
                 version: 1,
@@ -1525,11 +1696,46 @@
                     : null,
               };
             case "cancel_world_set_preview":
+              selectedSample = null;
               return;
             case "export_world_set":
               return true;
             case "accept_world_set": {
               const id = "new-world-" + snapshot.observationWorlds.length;
+              if (selectedSample) {
+                const sample = selectedSample;
+                if (args.additionalCopy !== sampleReceipts.has(sample.sampleId))
+                  throw "Conflict";
+                const places = sample.places.map((place, index) => ({
+                  id: id + "-place-" + index,
+                  name: place.name,
+                  revision: 1,
+                }));
+                const placeId =
+                  places[
+                    sample.places.findIndex(
+                      (place) => place.placeKey === sample.initialPlaceKey,
+                    )
+                  ].id;
+                const added = {
+                  id,
+                  name: args.name ?? sample.name,
+                  revision: 1,
+                  selectedPlaceId: placeId,
+                  places,
+                };
+                snapshot.observationWorlds.push(added);
+                sampleWorlds.set(id, sample);
+                const receipt = {
+                  worldId: id,
+                  placeId,
+                  worldName: added.name,
+                  deleted: false,
+                };
+                if (!args.additionalCopy)
+                  sampleReceipts.set(sample.sampleId, receipt);
+                return receipt;
+              }
               const place = {
                 id: id + "-place",
                 name: worldSetPlaces[0].name,
@@ -1557,14 +1763,28 @@
                 (item) => item.id === args.destination.worldId,
               );
 
-              const residents = picked.id.startsWith("new-world-")
-                ? ["a", "b"].map((suffix) => ({
-                    ...agent,
-                    id: picked.id + "-resident-" + suffix,
-                    worldId: picked.id,
-                    name: "架空の住人",
-                  }))
-                : catalog.agents;
+              const sample = sampleWorlds.get(picked.id);
+              const placeIndex = picked.places.findIndex(
+                (item) => item.id === args.destination.placeId,
+              );
+              const residents = sample
+                ? sample.places[placeIndex].residents.map(
+                    ({ name }, index) => ({
+                      ...agent,
+                      id: picked.id + "-resident-" + placeIndex + "-" + index,
+                      worldId: picked.id,
+                      name,
+                      modelProfileId: null,
+                    }),
+                  )
+                : picked.id.startsWith("new-world-")
+                  ? ["a", "b"].map((suffix) => ({
+                      ...agent,
+                      id: picked.id + "-resident-" + suffix,
+                      worldId: picked.id,
+                      name: "架空の住人",
+                    }))
+                  : catalog.agents;
               snapshot.memberships = residents.map((resident) => ({
                 agentId: resident.id,
                 present: false,
@@ -1575,14 +1795,22 @@
               snapshot.catalog = {
                 ...catalog,
                 world: { ...world, ...picked },
-                place: { ...picked.places[0], worldId: picked.id },
+                place: { ...picked.places[placeIndex], worldId: picked.id },
                 agents: residents,
               };
+              if (sample) {
+                snapshot.settings.worldTokens = null;
+                snapshot.setupResidents = [];
+                snapshot.timeline = [];
+                samplePreparation?.selected();
+              }
               snapshot.editingCatalog = snapshot.catalog;
               return;
             }
 
             case "apply_change": {
+              if (samplePreparation)
+                return samplePreparation.handle(command, args);
               const change = args.value;
               if (change.kind !== "Member") throw "InvalidInput";
               const member = snapshot.memberships.find(
@@ -1595,6 +1823,8 @@
             }
 
             default:
+              if (samplePreparation)
+                return samplePreparation.handle(command, args);
               throw new Error("Unexpected world-set command: " + command);
           }
         }
@@ -1709,29 +1939,33 @@
               throw new Error("Unexpected resident file command");
           }
         }
-        if (scene === "local-evaluation") {
-          if (Object.keys(args ?? {}).length !== 0) throw "InvalidInput";
-          if (command === "start_local_evaluation") {
-            if (localEvaluation.run?.state === "running")
-              throw "EvaluationAlreadyRunning";
-            localEvaluation.run = {
-              trialId: "fixture-run",
-              state: "running",
-              directory: localEvaluation.storageRoot + "/fixture-run",
-              resultPath: null,
-              turns: gardenTurns.slice(0, 1),
-            };
-          } else if (command === "stop_local_evaluation") {
-            localEvaluation.run.state = "stopped";
-            localEvaluation.run.resultPath =
-              localEvaluation.run.directory + "/result.json";
-          } else if (command !== "local_evaluation_status") {
-            throw new Error("Unexpected local evaluation command");
+        if (scene === "default-resident-model") {
+          if (command === "save_default_resident_model") {
+            if (
+              args.revision !== snapshot.settings.defaultResidentModelRevision
+            )
+              throw "Conflict";
+            if (
+              args.profileId !== null &&
+              !catalog.profiles.some(({ id }) => id === args.profileId)
+            )
+              throw "InvalidInput";
+            snapshot.settings.defaultResidentModelProfileId = args.profileId;
+            snapshot.settings.defaultResidentModelRevision++;
+            return;
           }
-          return structuredClone(localEvaluation);
+          if (command === "register_resident") {
+            catalog.agents.push({ ...args.value, revision: 1 });
+            return {
+              agentId: args.value.id,
+              replayed: false,
+              stamina: "NotSelected",
+              memoryTraits: "NotSelected",
+            };
+          }
         }
         if (
-          scene === "navigation" &&
+          ["navigation", "avatar-paste"].includes(scene) &&
           ["review_resident_registration", "register_resident"].includes(
             command,
           )
@@ -2449,10 +2683,37 @@
             ),
           ]
             .map((tab) => tab.textContent.trim())
+            .filter(
+              (label) => !compactObservation || label !== "コンパクト表示",
+            )
             .join("|") === "観察|箱庭|住人|観察仲間|利用量|設定",
           "the six destinations are reachable in the agreed order",
         );
-        if (scene === "multi-scope") {
+        if (scene === "observation-bookmarks" && !compactObservation) {
+          stage = "observation bookmarks";
+          await verifyObservationBookmarks({ button, check, wait, calls });
+        } else if (scene === "observation-search" && !compactObservation) {
+          stage = "observation search";
+          await searchFixture.verify({
+            button,
+            check,
+            wait,
+            calls,
+            changePlace(place) {
+              catalog.place = place
+                ? originalSearchPlace
+                : { ...originalSearchPlace, id: "other-search-place" };
+              window.observationFixture.refresh();
+            },
+            switchWorld() {
+              catalog.world = otherSearchWorld;
+              catalog.place = otherSearchPlace;
+              snapshot.timeline = otherSearchHistory;
+              snapshot.timelineHasOlder = false;
+              window.observationFixture.refresh();
+            },
+          });
+        } else if (scene === "multi-scope") {
           const control = (label) =>
             document.querySelector(`select[aria-label="${label}"]`);
           const change = (select, value) => {
@@ -2526,21 +2787,22 @@
             "the old world's history does not follow the selection",
           );
         } else if (
+          compactObservation ||
           [
-            "local-evaluation",
-            "selected-evaluation",
             "observation-paging",
+            "companion",
             "accounting-owners",
             "usage-chart",
             "resident-files",
             "resident-definition",
             "world-sets",
             "observation-backups",
+            "default-resident-model",
+            "tray-confirmation",
           ].includes(scene)
         ) {
           // Playwright operates this fixture after the first render.
         } else if (scene === "garden-actions") {
-          snapshot.localEvaluationAvailable = false;
           window.gardenActions = {
             calls,
             snapshot,
@@ -2570,6 +2832,10 @@
               release: () => releaseJourneySnapshot?.(),
             };
           }
+        } else if (scene === "avatar-paste") {
+          stage = "avatar-paste";
+          const { verifyAvatarPaste } = await import("./avatar-paste.mjs");
+          await verifyAvatarPaste({ visit, button, wait, check, calls });
         } else if (scene === "navigation") {
           observed = { viewport: [innerWidth, innerHeight] };
           await document.fonts.ready;

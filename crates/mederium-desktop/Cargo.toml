@@ -8,15 +8,19 @@ publish.workspace = true
 build = "build.rs"
 
 [features]
+local-evaluation-cli = ["windows-sys/Win32_System_Console"]
+local-evaluation-fixture = ["local-evaluation-cli"]
 app-shell = ["dep:tauri", "tauri/tray-icon", "dep:tauri-build", "dep:tauri-plugin-notification", "dep:webview2-com"]
 diagnostic-dev = ["app-shell"]
 experiment-dev = ["dep:ring", "uuid/serde", "windows-sys/Win32_Security_Authorization", "windows-sys/Win32_Storage_FileSystem", "windows-sys/Win32_System_Com", "windows-sys/Win32_System_Threading", "windows-sys/Win32_System_WindowsProgramming"]
 # Compatibility for existing native verification commands.
 desktop-shell = ["app-shell"]
+small-icon-window-proof = ["app-shell", "tauri/unstable", "windows-sys/Win32_System_StationsAndDesktops", "windows-sys/Win32_System_Threading"]
 custom-protocol = ["tauri/custom-protocol"]
 secret-boundary-proof = []
 decision-measurement = []
 playable-proof = []
+compact-window-proof = ["app-shell", "tauri/unstable"]
 memory-inspector = []
 memory-dev = ["memory-inspector", "dep:tauri", "dep:tauri-build", "dep:webview2-com"]
 
@@ -24,6 +28,11 @@ memory-dev = ["memory-inspector", "dep:tauri", "dep:tauri-build", "dep:webview2-
 name = "mederium"
 path = "src/main.rs"
 required-features = ["app-shell"]
+
+[[bin]]
+name = "mederium-local-evaluation"
+path = "src/local_evaluation_main.rs"
+required-features = ["local-evaluation-cli"]
 
 [[bin]]
 name = "mederium-experiment-dev"
@@ -97,3 +106,6 @@ windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Grap
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_System_StationsAndDesktops", "Win32_System_Threading"] }

@@ -94,9 +94,7 @@ async fn stop(store: &Generation2Store) {
         .unwrap();
 }
 
-fn select(
-    path: &Path,
-) -> impl std::future::Future<Output = Result<Option<PathBuf>, Error>> {
+fn select(path: &Path) -> impl std::future::Future<Output = Result<Option<PathBuf>, Error>> {
     std::future::ready(Ok(Some(path.to_path_buf())))
 }
 
@@ -137,10 +135,7 @@ async fn native_flow_saves_captured_observation_and_restores_new_world_once() {
     assert_eq!(json["placeNames"][0], "広場");
     assert!(json["committedAt"].as_str().unwrap().ends_with('Z'));
 
-    assert!(files
-        .export(preview.id, select(&path))
-        .await
-        .unwrap());
+    assert!(files.export(preview.id, select(&path)).await.unwrap());
     let saved = std::fs::read(&path).unwrap();
     let (manifest, _) = read_backup(&saved).unwrap();
     assert_eq!(manifest.scope, SCOPE);
@@ -206,7 +201,11 @@ async fn native_preview_expires_cancels_and_rejects_other_file_kinds() {
     // 別種別の ZIP は案内コードで拒否し、世界や台帳に触れない。
     assert!(matches!(
         files
-            .preview_import(Some(scope.clone()), native_driver.operation_context(), select(&other))
+            .preview_import(
+                Some(scope.clone()),
+                native_driver.operation_context(),
+                select(&other)
+            )
             .await,
         Err(FileError::Format("ObservationBackupWorldSetFile"))
     ));

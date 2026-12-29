@@ -81,6 +81,23 @@ export function ResourceSampleEditor({
   );
 }
 const text = (form: FormData, key: string) => String(form.get(key) ?? "");
+export function residentModelLabel(
+  profile: Profile,
+  connections: Connection[],
+) {
+  const connection = connections.find(
+    (item) => item.id === profile.connectionId,
+  );
+  if (!connection) return profile.modelId;
+  const sameName = connections.some(
+    (item) => item.id !== connection.id && item.name === connection.name,
+  );
+  const destination = sameName
+    ? `${connection.name}（${connection.url}）`
+    : connection.name;
+  return `${destination} · ${profile.modelId}`;
+}
+
 export function ResourceRecipient({
   profileId,
   profiles,
@@ -180,6 +197,7 @@ export function ResourceWorldEditor({
 
 export function ResourceResidentEditor({
   value,
+  defaultModelProfileId,
   worldId,
   profiles,
   connections,
@@ -189,6 +207,7 @@ export function ResourceResidentEditor({
   register,
 }: {
   value?: Agent;
+  defaultModelProfileId?: string | null;
   worldId: string;
   profiles: Profile[];
   connections: Connection[];
@@ -217,15 +236,20 @@ export function ResourceResidentEditor({
   const iconBusy = useRef(false);
   const submitting = useRef(false);
   const registered = !!value && value.revision > 0;
-  const [selectedProfile, setSelectedProfile] = useState(
-    value?.modelProfileId ?? "",
-  );
+  const [profileOverride, setProfileOverride] = useState<string>();
+  const initialProfile = registered
+    ? value.modelProfileId
+    : defaultModelProfileId;
+  const selectedProfile = profileOverride ?? initialProfile ?? "";
+  const unavailableProfile =
+    selectedProfile !== "" &&
+    !profiles.some(({ id }) => id === selectedProfile);
   const evaluationCount = Number(assessWhenReady) + Number(assessMemoryTraits);
   function clearRegistration() {
     setIdentity({ id: crypto.randomUUID(), commandId: crypto.randomUUID() });
     setAssessWhenReady(false);
     setAssessMemoryTraits(false);
-    setSelectedProfile("");
+    setProfileOverride(undefined);
     setIcon(null);
     setReview(null);
   }
@@ -233,7 +257,13 @@ export function ResourceResidentEditor({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (submitting.current || busy || iconBusy.current) return;
+        if (
+          submitting.current ||
+          busy ||
+          iconBusy.current ||
+          unavailableProfile
+        )
+          return;
         submitting.current = true;
         const element = event.currentTarget;
         const form = new FormData(element);
@@ -243,7 +273,7 @@ export function ResourceResidentEditor({
           name: text(form, "name"),
           markdown: registered ? value.markdown : text(form, "markdown"),
           revision: value?.revision ?? 0,
-          modelProfileId: text(form, "profile") || null,
+          modelProfileId: selectedProfile || null,
           iconDataUrl: icon,
         };
         const request = {
@@ -257,7 +287,10 @@ export function ResourceResidentEditor({
             await save?.(agent);
           } else if (evaluationCount > 0 && !review) {
             const result = await reviewRegistration?.(request);
-            if (result) setReview({ request, result });
+            if (result) {
+              setProfileOverride(selectedProfile);
+              setReview({ request, result });
+            }
           } else if (
             await register?.(review?.request ?? request, review?.result ?? null)
           ) {
@@ -275,7 +308,17 @@ export function ResourceResidentEditor({
           <AvatarPicker
             name={value?.name ?? "新しい住人"}
             value={icon}
+            disabled={busy || review !== null}
             onChange={setIcon}
+            onCancel={() => {
+              const savedIcon = value?.iconDataUrl ?? null;
+              setIcon(savedIcon);
+              setReview((current) =>
+                current?.request.value.iconDataUrl === savedIcon
+                  ? current
+                  : null,
+              );
+            }}
             onBusy={(loading) => {
               iconBusy.current = loading;
               setIconLoading(loading);
@@ -311,13 +354,19 @@ export function ResourceResidentEditor({
           <select
             name="profile"
             value={selectedProfile}
-            onChange={(event) => setSelectedProfile(event.target.value)}
+            onChange={(event) => setProfileOverride(event.target.value)}
             disabled={busy}
           >
             <option value="">あとで設定する</option>
+            {unavailableProfile && (
+              <option value={selectedProfile} disabled>
+                利用できなくなったモデル
+              </option>
+            )}
             {profiles.map((profile) => (
               <option key={profile.id} value={profile.id}>
-                {profile.modelId}
+                {residentModelLabel(profile, connections)}
+                {profile.id === defaultModelProfileId && "（登録時の既定）"}
               </option>
             ))}
           </select>
@@ -362,6 +411,13 @@ export function ResourceResidentEditor({
           </>
         )}
       </fieldset>
+      {unavailableProfile && (
+        <p role="alert">
+          選んだモデルは利用できなくなりました。
+          {review && "入力に戻り、"}
+          別のモデルか「あとで設定する」を選んでください。
+        </p>
+      )}
       {review && (
         <section aria-label="登録時の評価を確認">
           <p>{review.request.value.name}を登録します。</p>
@@ -398,7 +454,7 @@ export function ResourceResidentEditor({
       )}
       <button
         key={review ? "confirm" : "prepare"}
-        disabled={busy || iconLoading}
+        disabled={busy || iconLoading || unavailableProfile}
       >
         {registered
           ? "住人の設定を保存"

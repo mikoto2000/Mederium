@@ -22,6 +22,8 @@ mod connection_holds;
 mod executions;
 mod generation_timeout;
 pub(crate) use generation_timeout::DEFAULT_GENERATION_TIMEOUT_SECONDS;
+#[cfg(all(windows, feature = "local-evaluation-cli"))]
+pub(crate) use generation_timeout::GENERATION_TIMEOUT_RANGE;
 mod metadata_count;
 mod outcomes;
 mod result_failure;
@@ -63,7 +65,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-pub(crate) const SCHEMAS: [&str; 74] = [
+pub(crate) const SCHEMAS: [&str; 77] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -138,6 +140,9 @@ pub(crate) const SCHEMAS: [&str; 74] = [
     include_str!("../schema/resources_0072.sql"),
     include_str!("../schema/resources_0073.sql"),
     include_str!("../schema/resources_0074.sql"),
+    include_str!("../schema/resources_0075.sql"),
+    include_str!("../schema/resources_0076.sql"),
+    include_str!("../schema/resources_0077.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error
@@ -300,7 +305,7 @@ impl ResourceLedger {
         )
         .await
     }
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
     pub(crate) async fn open_fresh_trial(path: &Path) -> Result<Self, Error> {
         // The isolated caller has already exclusively created and pinned both
         // files. Persistent rollback mode keeps journaling on disk and reuses
@@ -316,24 +321,32 @@ impl ResourceLedger {
         .await
     }
 
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
     pub(crate) async fn open_existing_trial(
         path: &Path,
         expected_store: &str,
         read_only: bool,
     ) -> Result<Self, Error> {
+        let options = SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(false)
+            .read_only(read_only)
+            .foreign_keys(true)
+            .busy_timeout(Duration::from_secs(5));
+        // Both files are pinned by the trial binding. A hot journal must be
+        // rolled back in place before the first schema or identity query.
+        let options = if read_only {
+            options
+        } else {
+            options
+                .locking_mode(sqlx::sqlite::SqliteLockingMode::Exclusive)
+                .journal_mode(sqlx::sqlite::SqliteJournalMode::Persist)
+        };
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .max_lifetime(None)
             .idle_timeout(None)
-            .connect_with(
-                SqliteConnectOptions::new()
-                    .filename(path)
-                    .create_if_missing(false)
-                    .read_only(read_only)
-                    .foreign_keys(true)
-                    .busy_timeout(Duration::from_secs(5)),
-            )
+            .connect_with(options)
             .await
             .map_err(storage)?;
         let result = async {

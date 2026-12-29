@@ -104,70 +104,6 @@ for (const width of [500, 1182]) {
   }
 }
 
-test("local evaluation starts explicitly without a world and shows completed and stopped results", async ({
-  page,
-  context,
-  baseURL,
-}) => {
-  const external = [];
-  await context.route("**/*", (route) => {
-    const url = new URL(route.request().url());
-    if (url.origin === baseURL) return route.continue();
-    external.push(url.origin);
-    return route.abort();
-  });
-  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=local-evaluation");
-  await page.getByRole("button", { name: "箱庭", exact: true }).click();
-  const control = page.getByRole("button", { name: "合成評価", exact: true });
-  const calls = () => page.evaluate(() => window.localEvaluationCalls);
-  await expect(control).toBeVisible();
-  expect(await calls()).toEqual([]);
-  await control.click();
-  await expect(page.getByText("庭 v1", { exact: false })).toBeVisible();
-  await expect(page.getByText("費用 0 · 送信先 なし")).toBeVisible();
-  expect(
-    (await calls()).every(
-      ({ command }) => command === "local_evaluation_status",
-    ),
-  ).toBe(true);
-
-  const start = page.getByRole("button", { name: "評価を開始" });
-  await start.click();
-  const stop = page.getByRole("button", { name: "評価を停止" });
-  await expect(stop).toBeVisible();
-  await expect(page.getByText("芽が出ました。")).toBeVisible();
-  await page.evaluate(() => window.finishLocalEvaluation());
-  await expect(
-    page.getByText("固定2ターン完了", { exact: false }),
-  ).toBeVisible();
-  await expect(page.getByText("沈黙", { exact: true })).toBeVisible();
-  await expect(
-    page.getByText("花壇のそばで休む", { exact: false }),
-  ).toBeVisible();
-  await expect(page.getByText("結果ファイル", { exact: false })).toBeVisible();
-
-  await start.click();
-  await stop.click();
-  await expect(
-    page.getByText("ターン境界で停止しました", { exact: false }),
-  ).toBeVisible();
-  await expect(page.getByText("ターン 2", { exact: true })).toHaveCount(0);
-  const sent = await calls();
-  expect(
-    sent.filter(({ command }) => command !== "local_evaluation_status"),
-  ).toEqual([
-    { command: "start_local_evaluation", args: {} },
-    { command: "start_local_evaluation", args: {} },
-    { command: "stop_local_evaluation", args: {} },
-  ]);
-
-  await page.reload();
-  await page.getByRole("button", { name: "箱庭", exact: true }).click();
-  await expect(control).toBeVisible();
-  expect(await calls()).toEqual([]);
-  expect(external).toEqual([]);
-});
-
 test("preparation opens the exact editor and returns after a successful save", async ({
   page,
 }) => {
@@ -551,171 +487,6 @@ test("preparation requires a saved and applied world before offering an existing
     "review_connection_probe",
   ]);
   expect(calls.at(-1).args.profileId).toBe("ready-profile");
-});
-
-test("selected Fresh UI requires review and confirmation without contacting its configured model", async ({
-  page,
-  context,
-  baseURL,
-}) => {
-  const external = [];
-  await context.route("**/*", (route) => {
-    const url = new URL(route.request().url());
-    if (url.origin === baseURL) return route.continue();
-    external.push(url.origin);
-    return route.abort();
-  });
-  await page.goto(
-    "/ui/tests/fixtures/resource-ui.html?scene=selected-evaluation",
-  );
-  await page.getByRole("button", { name: "箱庭", exact: true }).click();
-  const panel = page.locator("#selected-evaluation-content");
-  const applications = () =>
-    page.evaluate(() => window.selectedEvaluationCalls);
-  expect(await applications()).toEqual([]);
-  await page.getByRole("button", { name: "設定済みの箱庭で評価" }).click();
-  await page
-    .getByRole("combobox", { name: "住人", exact: true })
-    .selectOption({ label: "アリス" });
-  await page
-    .getByRole("combobox", { name: "モデル", exact: true })
-    .selectOption({ label: "selected-fixture-model · 合成 LAN" });
-  const review = page.getByRole("button", { name: "条件を確認", exact: true });
-  await review.click();
-  await expect(panel.getByText("登録したWORLD", { exact: true })).toBeVisible();
-  await expect(panel.getByText("登録したSOUL", { exact: true })).toBeVisible();
-  await expect(panel.getByText("3分間隔 · 開始から9時間28分")).toBeVisible();
-  await expect(panel.getByText("最大3回 · 10 / 30 / 60秒")).toBeVisible();
-  await expect(
-    page.getByText("http://192.168.55.44:18743/v1", { exact: true }),
-  ).toBeVisible();
-  const start = page.getByRole("button", { name: "この条件で評価を開始" });
-  await expect(start).toBeDisabled();
-  await page.getByRole("button", { name: "取消", exact: true }).click();
-  expect(
-    (await applications()).filter(
-      ({ command }) => command === "start_selected_evaluation",
-    ),
-  ).toEqual([]);
-  await review.click();
-  await page
-    .getByRole("checkbox", {
-      name: "この自己管理接続と転送先で課金されないことを確認しました",
-    })
-    .check();
-  await start.click();
-  await expect(
-    page.getByText("C:/selected-fixture/selected-result.json"),
-  ).toBeVisible();
-  const sends = (await applications()).filter(
-    ({ command }) => command === "start_selected_evaluation",
-  );
-  expect(sends).toHaveLength(1);
-  expect(sends[0].args).toEqual({
-    selection: {
-      worldId: "11111111-1111-4111-8111-111111111111",
-      placeId: "22222222-2222-4222-8222-222222222222",
-      residentId: "33333333-3333-4333-8333-333333333333",
-      profileId: "66666666-6666-4666-8666-666666666666",
-      maxTurns: 2,
-    },
-    confirmation: "fixture-confirmation",
-    confirmedUnmetered: true,
-  });
-  expect(external).toEqual([]);
-});
-
-test("comparison Fresh UI confirms two conditions, starts once and shows unstarted trials after Stop", async ({
-  page,
-  context,
-  baseURL,
-}) => {
-  const external = [];
-  await context.route("**/*", (route) => {
-    const url = new URL(route.request().url());
-    if (url.origin === baseURL) return route.continue();
-    external.push(url.origin);
-    return route.abort();
-  });
-  await page.goto(
-    "/ui/tests/fixtures/resource-ui.html?scene=selected-evaluation",
-  );
-  await page.getByRole("button", { name: "箱庭", exact: true }).click();
-  await page.getByRole("button", { name: "設定済みの箱庭で評価" }).click();
-  const panel = page.locator("#selected-evaluation-content");
-  await panel.getByLabel("評価方法").selectOption("comparison");
-
-  for (const condition of ["A", "B"]) {
-    await panel.getByText("条件 " + condition + " の世界と場").click();
-    await panel.getByLabel(condition + " WORLD の名前").fill("合成世界");
-    await panel.getByLabel(condition + " WORLD の本文").fill("世界の本文");
-    await panel.getByLabel(condition + " PLACE の名前").fill("場 " + condition);
-    await panel
-      .getByLabel(condition + " PLACE の本文")
-      .fill("場の本文 " + condition);
-  }
-  await panel.getByText("共通の3住人", { exact: true }).click();
-  for (const resident of [1, 2, 3]) {
-    await panel
-      .getByLabel("住人 " + resident + " SOUL の名前")
-      .fill("合成 " + resident);
-    await panel
-      .getByLabel("住人 " + resident + " SOUL の本文")
-      .fill("住人の本文 " + resident);
-  }
-  await panel
-    .getByLabel("比較で使う共通モデル")
-    .selectOption({ label: "selected-fixture-model" });
-  await panel.getByLabel("条件ごとの反復").selectOption("2");
-  await panel.getByRole("button", { name: "比較条件を確認" }).click();
-  await expect(panel.getByText("A1 → B1 → A2 → B2 · 各2ターン")).toBeVisible();
-  await expect(panel.getByText("http://192.168.55.44:18743/v1")).toBeVisible();
-  await expect(
-    panel.getByText(
-      "準備 24 · ターン 32 · 記憶 512 要求。2326528 tokens · 116742秒",
-    ),
-  ).toBeVisible();
-  await expect(panel.getByText("最大3回 · 10 / 30 / 60秒")).toBeVisible();
-  await expect(panel.getByText("宣言した条件差分")).toBeVisible();
-  await expect(
-    panel.getByText("判断 default · 発話 low · 記憶 nonReasoning"),
-  ).toBeVisible();
-  await expect(panel.getByText("ローカル概算")).toBeVisible();
-  await expect(
-    panel.getByText(
-      "文脈 4096 tokens · 出力 512 tokens · 生成タイムアウト 180秒",
-    ),
-  ).toBeVisible();
-  const start = panel.getByRole("button", { name: "この条件で比較評価を開始" });
-  await expect(start).toBeDisabled();
-  const calls = () => page.evaluate(() => window.selectedEvaluationCalls);
-  expect(
-    (await calls()).filter(({ command }) => command.startsWith("start_")),
-  ).toEqual([]);
-  await panel
-    .getByRole("checkbox", {
-      name: "この自己管理接続と転送先で課金されないことを確認しました",
-    })
-    .check();
-  await start.click();
-  await expect(panel.getByRole("status").getByText("評価中")).toBeVisible();
-  await panel.getByRole("button", { name: "比較評価を停止" }).click();
-  await expect(panel.getByText("B1 · 未開始 · 0/2ターン")).toBeVisible();
-  await expect(
-    panel.getByText("C:/selected-fixture/comparison/comparison-result.json"),
-  ).toBeVisible();
-  const starts = (await calls()).filter(
-    ({ command }) => command === "start_comparison_evaluation",
-  );
-  expect(starts).toHaveLength(1);
-  expect(
-    starts[0].args.selection.residents.map(({ soul }) => soul.name),
-  ).toEqual(["合成 1", "合成 2", "合成 3"]);
-  expect(starts[0].args).toMatchObject({
-    confirmation: "fixture-comparison",
-    confirmedUnmetered: true,
-  });
-  expect(external).toEqual([]);
 });
 
 test("usage recovery identifies both owning worlds before confirming either kind of record", async ({
@@ -1208,4 +979,161 @@ test("resident definition v1 still supports confirmation, cancellation, and rece
     false,
     false,
   ]);
+});
+
+test("new resident registration copies the app default and keeps explicit choices", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const externalRequests = [];
+  await context.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === baseURL) return route.continue();
+    externalRequests.push(url.origin);
+    return route.abort();
+  });
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=default-resident-model",
+  );
+  const east = "66666666-6666-4666-8666-666666666666";
+  const west = "88888888-8888-4888-8888-888888888888";
+  const navigate = (name) =>
+    page.getByRole("button", { name, exact: true }).click();
+  const changeDefault = async (id) => {
+    await navigate("設定");
+    await navigate("登録時の既定モデルを変更");
+    const settings = page.getByRole("dialog", { name: "新規住人の既定モデル" });
+    await settings.getByRole("combobox").selectOption(id);
+    await settings.getByRole("button", { name: "既定モデルを保存" }).click();
+    await expect(settings).toBeHidden();
+    await navigate("住人");
+  };
+  const dialog = page.getByRole("dialog", { name: "新しい住人を登録" });
+  const model = dialog.getByLabel("会話に使うモデル");
+  const openRegistration = () => navigate("新しい住人を登録");
+  const portrait = dialog.locator(".avatar-picker img");
+  const pastePortrait = async (color) => {
+    await dialog.locator(".avatar-paste").evaluate(async (target, color) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 4;
+      canvas.height = 2;
+      const drawing = canvas.getContext("2d");
+      drawing.fillStyle = color;
+      drawing.fillRect(0, 0, canvas.width, canvas.height);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve));
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(
+        new File([blob], "fixture.png", { type: "image/png" }),
+      );
+      target.dispatchEvent(
+        new ClipboardEvent("paste", {
+          clipboardData,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }, color);
+    await expect(portrait).toBeVisible();
+    await expect(portrait).toHaveJSProperty("naturalWidth", 128);
+    return portrait.getAttribute("src");
+  };
+  const register = async (name) => {
+    await dialog.getByLabel("住人の名前").fill(name);
+    await dialog.getByRole("button", { name: "住人を登録確定" }).click();
+    await expect(dialog).toBeHidden();
+  };
+
+  await changeDefault(east);
+  await openRegistration();
+  await expect(model).toHaveValue(east);
+  const canceledPortrait = await pastePortrait("#bd312d");
+  await dialog.getByRole("button", { name: "閉じる" }).click();
+  await expect(dialog).toBeHidden();
+
+  let savedPortrait;
+  for (const [index, name] of ["既定の住人 一", "既定の住人 二"].entries()) {
+    await openRegistration();
+    await expect(model).toHaveValue(east);
+    await expect(portrait).toHaveCount(0);
+    if (index === 0) {
+      savedPortrait = await pastePortrait("#275991");
+      expect(savedPortrait).not.toBe(canceledPortrait);
+      await expect(model).toHaveValue(east);
+    }
+    await expect(model.locator("option:checked")).toHaveText(
+      "東 · selected-fixture-model（登録時の既定）",
+    );
+    await expect(
+      dialog.getByRole("checkbox", { name: /持続力/ }),
+    ).not.toBeChecked();
+    await expect(
+      dialog.getByRole("checkbox", { name: /記憶特性/ }),
+    ).not.toBeChecked();
+    await register(name);
+  }
+  await changeDefault(west);
+  await openRegistration();
+  await expect(model).toHaveValue(west);
+  await model.selectOption("");
+  await register("モデル未選択の住人");
+  const resident = page.locator("article").filter({
+    has: page.getByRole("heading", { name: "既定の住人 一", exact: true }),
+  });
+  await resident.getByRole("button", { name: "設定を見る" }).click();
+  const edit = page.getByRole("dialog", { name: "既定の住人 一の設定" });
+  await expect(edit.getByLabel("会話に使うモデル")).toHaveValue(east);
+  await edit.getByRole("button", { name: "閉じる" }).click();
+
+  await openRegistration();
+  await expect(model).toHaveValue(west);
+  await dialog.getByLabel("住人の設定（SOUL）").fill("保持するSOUL");
+  await page.evaluate((id) => window.residentDefaultFixture.retire(id), west);
+  await expect(dialog.getByRole("alert")).toContainText(
+    "選んだモデルは利用できなくなりました",
+  );
+  await expect(
+    dialog.getByRole("button", { name: "住人を登録確定" }),
+  ).toBeDisabled();
+  await expect(dialog.getByLabel("住人の設定（SOUL）")).toHaveValue(
+    "保持するSOUL",
+  );
+  await model.selectOption(east);
+  await register("選び直した住人");
+  await openRegistration();
+  await expect(model).toHaveValue("");
+
+  const changes = await page.evaluate(() =>
+    window.residentDefaultFixture.calls.filter(
+      ({ command }) => command !== "snapshot",
+    ),
+  );
+  expect(changes.map(({ command }) => command)).toEqual([
+    "save_default_resident_model",
+    "register_resident",
+    "register_resident",
+    "save_default_resident_model",
+    "register_resident",
+    "register_resident",
+  ]);
+  expect(
+    changes
+      .filter(({ command }) => command === "register_resident")
+      .map(({ args }) => [
+        args.value.modelProfileId,
+        args.assessWhenReady,
+        args.assessMemoryTraits,
+      ]),
+  ).toEqual([
+    [east, false, false],
+    [east, false, false],
+    [null, false, false],
+    [east, false, false],
+  ]);
+  expect(
+    changes
+      .filter(({ command }) => command === "register_resident")
+      .map(({ args }) => args.value.iconDataUrl),
+  ).toEqual([savedPortrait, null, null, null]);
+  expect(externalRequests).toEqual([]);
 });

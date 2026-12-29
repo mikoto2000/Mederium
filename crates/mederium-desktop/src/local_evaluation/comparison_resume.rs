@@ -6,7 +6,7 @@ use crate::local_evaluation::storage::{evaluation_id, RootStorage, TrialDatabase
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
-const START_LIMIT: u64 = 128 * 1024;
+use crate::local_evaluation::definition_limits::{PlanDocument, RESULT_LIMIT, START_LIMIT};
 
 pub(super) struct Continuation {
     pub slot: usize,
@@ -67,6 +67,28 @@ impl Child {
         shared::verify_setup(store, setup).await?;
         let now = InitialDeadline::utc_now()?;
         let fixture = service.uses_fixture_clock();
+        let before = shared::checkpoint(
+            store,
+            setup,
+            budget,
+            target,
+            &self.history,
+            now,
+            fixture,
+            true,
+        )
+        .await?;
+        if !(before.choice == Ok(self.mode)
+            || self.initial_publication && self.mode == Mode::Publish && before.choice.is_ok())
+            || before.boundaries != self.confirmed_checkpoint.boundaries
+            || before.usage.requests != self.confirmed_checkpoint.usage.requests
+            || before.usage.settled != self.confirmed_checkpoint.usage.settled
+            || before.usage.known != self.confirmed_checkpoint.usage.known
+            || before.stamina_interruption != self.confirmed_checkpoint.stamina_interruption
+        {
+            return Err(Error::Conflict);
+        }
+        store.recover_trial().await?;
         let current = shared::checkpoint(
             store,
             setup,
@@ -80,11 +102,31 @@ impl Child {
         .await?;
         let repaired =
             self.mode == Mode::Publish && self.confirmed_checkpoint.repair && current.usage.settled;
+        let repaired_stamina = self.mode == Mode::Publish
+            && current.usage.settled
+            && self
+                .confirmed_checkpoint
+                .stamina_interruption
+                .as_ref()
+                .is_some_and(|proof| proof.needs_recovery());
         let recover_initial =
             self.initial_publication && self.mode == Mode::Publish && current.choice.is_ok();
-        if (!repaired && !recover_initial && current.choice != Ok(self.mode))
+        let expected_stamina = self
+            .confirmed_checkpoint
+            .stamina_interruption
+            .as_ref()
+            .map(|proof| {
+                if self.mode == Mode::Publish {
+                    proof.after_recovery()
+                } else {
+                    Ok(proof.clone())
+                }
+            })
+            .transpose()?;
+        if (!repaired && !repaired_stamina && !recover_initial && current.choice != Ok(self.mode))
             || current.boundaries != self.confirmed_checkpoint.boundaries
             || current.usage.requests != self.confirmed_checkpoint.usage.requests
+            || current.stamina_interruption != expected_stamina
         {
             return Err(Error::Conflict);
         }
@@ -111,6 +153,10 @@ impl Child {
 
     pub(super) fn previous_result(&self) -> Option<&Value> {
         self.history.result.as_ref().map(|value| &value["result"])
+    }
+
+    pub(super) fn stamina_interruption(&self) -> Option<accounting::StaminaInterruption> {
+        self.confirmed_checkpoint.stamina_interruption.clone()
     }
 
     pub(super) fn verify_publication(
@@ -239,7 +285,7 @@ pub(in crate::local_evaluation::selected) fn read_parent(
     if shared::staged(directory, "comparison-started")? {
         return Err(Error::InvariantViolation);
     }
-    let mut last = shared::optional(directory, "comparison-result", START_LIMIT)?;
+    let mut last = shared::optional_plan(directory, "comparison-result", PlanDocument::Comparison)?;
     if let Some(value) = &last {
         verify_parent(header, value)?;
         if value["result"].get("segment").is_some() {
@@ -255,10 +301,10 @@ pub(in crate::local_evaluation::selected) fn read_parent(
     let ids = shared::generations(directory, "comparison-resume", "comparison-result")?;
     for (position, index) in ids.iter().copied().enumerate() {
         let intent = shared::optional(directory, &shared::stem("comparison-resume", index), 4096)?;
-        let next = shared::optional(
+        let next = shared::optional_plan(
             directory,
             &shared::stem("comparison-result", index),
-            START_LIMIT,
+            PlanDocument::Comparison,
         )?;
         let Some(intent) = intent else {
             if position + 1 != ids.len()
@@ -321,18 +367,19 @@ pub(in crate::local_evaluation::selected) fn read_parent(
 }
 
 fn verify_parent(header: &Value, report: &Value) -> Result<(), Error> {
-    let mut copy = report.clone();
-    let result = copy
-        .as_object_mut()
-        .and_then(|object| object.remove("result"))
-        .ok_or(Error::InvariantViolation)?;
+    let report = report.as_object().ok_or(Error::InvariantViolation)?;
+    let result = report.get("result").ok_or(Error::InvariantViolation)?;
+    let started = header.as_object().ok_or(Error::InvariantViolation)?;
     let planned = header["trials"]
         .as_array()
         .ok_or(Error::InvariantViolation)?;
     let actual = result["trials"]
         .as_array()
         .ok_or(Error::InvariantViolation)?;
-    if copy != *header
+    if report.len() != started.len() + 1
+        || started
+            .iter()
+            .any(|(key, value)| report.get(key) != Some(value))
         || !matches!(
             result["state"].as_str(),
             Some(
@@ -382,7 +429,7 @@ fn verify_files(directory: &Path, latest: &Value, history: &Published) -> Result
         let mut combined = Sha256::new();
         let mut bytes = 0u64;
         let mut count = 0u64;
-        if let Some(first) = shared::optional(directory, "selected-result", 2 * 1024 * 1024)? {
+        if let Some(first) = shared::optional(directory, "selected-result", RESULT_LIMIT)? {
             let metadata = &first["result"]["events"];
             result::verify_event_part(directory, "public-events", metadata, |chunk| {
                 combined.update(chunk)
@@ -398,7 +445,7 @@ fn verify_files(directory: &Path, latest: &Value, history: &Published) -> Result
             let payload = shared::optional(
                 directory,
                 &shared::stem("selected-result", index),
-                2 * 1024 * 1024,
+                RESULT_LIMIT,
             )?
             .ok_or(Error::InvariantViolation)?;
             let metadata = &payload["result"]["events"];
@@ -460,6 +507,9 @@ impl Review {
                 &child.header,
                 &child.confirmed_checkpoint.boundaries,
                 child.confirmed_checkpoint.usage.requests,
+                child.confirmed_checkpoint.usage.settled,
+                child.confirmed_checkpoint.usage.known,
+                &child.confirmed_checkpoint.stamina_interruption,
                 &child.segment.previous_result_sha256
             )),
             self.supplement,
@@ -517,9 +567,12 @@ impl SelectedEvaluation {
     ) -> Result<Review, Error> {
         let (directory, _parent_pins) =
             RootStorage::pin_trial(root, &reference.id).map_err(storage)?;
-        let header =
-            TrialStorage::read_document(&directory, "comparison-started.json", START_LIMIT)
-                .map_err(storage)?;
+        let header = TrialStorage::read_plan_document(
+            &directory,
+            "comparison-started",
+            PlanDocument::Comparison,
+        )
+        .map_err(storage)?;
         if header["kind"] != "selectedFreshComparison"
             || header["formatVersion"] != 4
             || header["comparisonId"] != reference.id
@@ -542,6 +595,12 @@ impl SelectedEvaluation {
         }
         let (previous, generation, pending) = read_parent(&directory, &header)?;
         let now = InitialDeadline::utc_now()?;
+        #[cfg(test)]
+        let now = self
+            .comparison_probe
+            .as_ref()
+            .and_then(|probe| probe.review_at_utc_ms)
+            .unwrap_or(now);
         let window = InitialDeadline::from_saved(&header["window"], now)?;
         let planned = header["trials"]
             .as_array()

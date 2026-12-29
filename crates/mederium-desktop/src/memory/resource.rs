@@ -227,7 +227,7 @@ impl From<Error> for ResourceMemoryWaveFailure {
         Self::Native(error)
     }
 }
-#[cfg(all(windows, any(feature = "app-shell", test)))]
+#[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
 pub(crate) struct EvaluationCapacityRetry {
     pub root: String,
     pub previous: String,
@@ -235,7 +235,7 @@ pub(crate) struct EvaluationCapacityRetry {
     pub elapsed_ms: i64,
 }
 
-#[cfg(all(windows, any(feature = "app-shell", test)))]
+#[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
 impl EvaluationCapacityRetry {
     async fn link_in(
         &self,
@@ -310,7 +310,7 @@ impl EvaluationCapacityRetry {
 pub(super) struct PreparedMemoryWaveDraft {
     pub draft: NativeResourceDraft,
     pub counted: Option<crate::resource_ledger::CountedResourceInput>,
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
     pub capacity_retry: Option<EvaluationCapacityRetry>,
 }
 
@@ -330,7 +330,7 @@ impl Generation2Store {
                 .map(|(draft, counted)| PreparedMemoryWaveDraft {
                     draft,
                     counted: Some(counted),
-                    #[cfg(all(windows, any(feature = "app-shell", test)))]
+                    #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
                     capacity_retry: None,
                 })
                 .collect(),
@@ -431,7 +431,7 @@ impl Generation2Store {
                     requests.push(request);
                     eligible.push((
                         proposal.draft,
-                        #[cfg(all(windows, any(feature = "app-shell", test)))]
+                        #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
                         proposal.capacity_retry,
                     ));
                 }
@@ -474,7 +474,7 @@ impl Generation2Store {
                 .execute(&mut *tx)
                 .await
                 .map_err(storage)?;
-            #[cfg(all(windows, any(feature = "app-shell", test)))]
+            #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
             if let Some(retry) = proposal.1 {
                 retry.link_in(&mut tx, &draft).await?;
                 draft.validate_dispatch_source_in(self, &mut tx).await?;
@@ -486,7 +486,7 @@ impl Generation2Store {
     }
 }
 
-#[cfg(all(windows, any(feature = "app-shell", test)))]
+#[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
 impl Generation2Store {
     pub(crate) async fn reserve_evaluation_memory_retry(
         &self,

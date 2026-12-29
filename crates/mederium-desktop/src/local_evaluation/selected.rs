@@ -19,7 +19,7 @@ pub(crate) mod resume_service;
 mod turn_boundary;
 pub(crate) use plan::{RequestBudget, Selection};
 
-use super::storage::TrialStorage;
+use super::{definition_limits::start_problem, storage::TrialStorage};
 use crate::{
     generation2::Generation2Store,
     inference_mode::InferenceMode,
@@ -49,7 +49,7 @@ use uuid::Uuid;
 pub(super) struct SelectedEvaluation {
     lifecycle: Arc<Mutex<Lifecycle>>,
     idle: Arc<Notify>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "local-evaluation-fixture"))]
     pub(super) wire: Option<Arc<dyn crate::transport::RawWire>>,
     #[cfg(test)]
     duration_override: Option<Duration>,
@@ -225,6 +225,7 @@ impl SelectedEvaluation {
         lifecycle.stop(true);
     }
 
+    #[cfg(test)]
     pub(super) fn request_shutdown(&self) {
         let mut lifecycle = self.lifecycle.lock().unwrap();
         lifecycle.closing = true;
@@ -250,25 +251,25 @@ impl SelectedEvaluation {
         selection: Selection,
         confirmation: &str,
         confirmed_unmetered: bool,
-    ) -> Result<SelectedRun, &'static str> {
+    ) -> Result<SelectedRun, String> {
         let frozen = Frozen::read(&source, &selection)
             .await
-            .map_err(|_| "EvaluationSettingsUnavailable")?;
+            .map_err(start_problem)?;
         if confirmation != frozen.confirmation {
-            return Err("EvaluationConfirmationChanged");
+            return Err("EvaluationConfirmationChanged".into());
         }
         if let Some(problem) = frozen.problem {
-            return Err(problem);
+            return Err(problem.into());
         }
         if !confirmed_unmetered {
-            return Err("EvaluationCostConfirmationRequired");
+            return Err("EvaluationCostConfirmationRequired".into());
         }
         let mut lifecycle = self.lifecycle.lock().unwrap();
         if lifecycle.closing || lifecycle.suspended {
-            return Err("EvaluationUnavailable");
+            return Err("EvaluationUnavailable".into());
         }
         if lifecycle.active() {
-            return Err("EvaluationAlreadyRunning");
+            return Err("EvaluationAlreadyRunning".into());
         }
         let trial = Uuid::new_v4().to_string();
         // The standard Win32 SQLite VFS needs room for its rollback side file.
@@ -280,7 +281,7 @@ impl SelectedEvaluation {
             .count()
             > 259
         {
-            return Err("EvaluationStorageUnavailable");
+            return Err("EvaluationStorageUnavailable".into());
         }
         let storage = TrialStorage::new(root, &trial).map_err(|error| {
             if error.kind() == std::io::ErrorKind::WouldBlock {
@@ -299,15 +300,10 @@ impl SelectedEvaluation {
             "plan": frozen.plan,
             "planSha256": value_digest(&frozen.plan).map_err(|_| "EvaluationStorageUnavailable")?,
         });
-        storage
-            .publish("selected-started", &header)
+        let started_sha = multi::result::publish_checked(&storage, "selected-started", &header)
             .map_err(|_| "EvaluationStorageUnavailable")?;
         window
-            .publish(
-                &storage,
-                &trial,
-                &value_digest(&header).map_err(|_| "EvaluationStorageUnavailable")?,
-            )
+            .publish(&storage, &trial, &started_sha)
             .map_err(|_| "EvaluationStorageUnavailable")?;
         let (stop, requested) = watch::channel(false);
         let view = SelectedRun {
@@ -530,7 +526,7 @@ impl SelectedEvaluation {
             store,
             time: &clock,
             budget,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "local-evaluation-fixture"))]
             wire: self.wire.clone(),
         };
         let state = async {

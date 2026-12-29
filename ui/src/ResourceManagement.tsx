@@ -18,8 +18,6 @@ import type {
   Snapshot,
 } from "./resourceApplication.js";
 import { ActionDialog } from "./ActionDialog.js";
-import { LocalEvaluationPanel } from "./LocalEvaluationPanel.js";
-import { SelectedEvaluationPanel } from "./SelectedEvaluationPanel.js";
 import { AgentAvatar } from "./AgentAvatar.js";
 import { ResourceGauge } from "./ResourceObserver.js";
 import { ResourceConnections } from "./ResourceConnections.js";
@@ -164,6 +162,9 @@ export function ResourceManagement({
     if (openRecovery) recovery.current?.querySelector("h3")?.focus();
   }, [openRecovery]);
   const [samples, setSamples] = useState<SampleDraft | null>(null);
+  const [defaultAtRegistrationOpen, setDefaultAtRegistrationOpen] = useState<
+    string | null
+  >(null);
   const catalog = snapshot.editingCatalog;
   const world = catalog.world;
   const fileTarget =
@@ -191,7 +192,7 @@ export function ResourceManagement({
   const observationBackups = service.observationBackups;
   const worldSetDisabled =
     snapshot.busy || snapshot.lifecycle !== "Stopped" || snapshot.runIntent;
-  const openImportedWorld = (worldId: string) => {
+  const openImportedWorld = (worldId: string, completesGuide = false) => {
     const next = snapshot.observationWorlds?.find(
       (item) => item.id === worldId,
     );
@@ -206,8 +207,8 @@ export function ResourceManagement({
           placeRevision: place.revision,
         }),
       "世界を開きました。",
-      "取り込んだ世界を開けませんでした。",
-      false,
+      "箱庭に追加した世界を開けませんでした。",
+      completesGuide,
     );
   };
   const canTransfer = snapshot.lifecycle === "Stopped" && !snapshot.runIntent;
@@ -232,28 +233,30 @@ export function ResourceManagement({
       {page === "settings" && <p className="scope-caption">アプリ共通設定</p>}
       {page === "garden" && (
         <>
-          {!guideTarget && snapshot.localEvaluationAvailable !== false && (
-            <>
-              <LocalEvaluationPanel service={service} />
-              <SelectedEvaluationPanel
-                service={service}
-                catalog={snapshot.catalog}
-              />
-            </>
-          )}
           {!world && preparation}
-          {worldSets && !guideTarget && (
-            <WorldSetImport
-              scope={worldSetScope}
-              service={worldSets}
-              busy={busy}
-              disabled={worldSetDisabled}
-              command={command}
-              openWorld={(receipt) => {
-                openImportedWorld(receipt.worldId);
-              }}
-            />
-          )}
+          {worldSets &&
+            (!guideTarget || guideTarget === "world-set-samples") &&
+            (guideTarget
+              ? (["samples"] as const)
+              : (["samples", "file"] as const)
+            ).map((source) => (
+              <WorldSetImport
+                key={source}
+                source={source}
+                fromPreparation={guideTarget === "world-set-samples"}
+                scope={worldSetScope}
+                service={worldSets}
+                busy={busy}
+                disabled={worldSetDisabled}
+                command={command}
+                openWorld={(receipt) => {
+                  openImportedWorld(
+                    receipt.worldId,
+                    guideTarget === "world-set-samples",
+                  );
+                }}
+              />
+            ))}
           {observationBackups && !guideTarget && (
             <ObservationBackupImport
               scope={worldSetScope}
@@ -634,12 +637,20 @@ export function ResourceManagement({
             )}
 
             <ActionDialog
+              key={world.id}
               title="新しい住人を登録"
               guideTarget="new-resident"
               busy={busy}
+              onOpened={() =>
+                setDefaultAtRegistrationOpen(
+                  snapshot.settings.defaultResidentModelProfileId,
+                )
+              }
             >
               <ResourceResidentEditor
+                key={world.id}
                 worldId={world.id}
+                defaultModelProfileId={defaultAtRegistrationOpen}
                 profiles={snapshot.catalog.profiles}
                 connections={snapshot.catalog.connections}
                 busy={busy}
@@ -797,6 +808,9 @@ export function ResourceManagement({
                       key={`${agent.id}:${agent.revision}`}
                       value={agent}
                       worldId={world.id}
+                      defaultModelProfileId={
+                        snapshot.settings.defaultResidentModelProfileId
+                      }
                       profiles={snapshot.catalog.profiles}
                       connections={snapshot.catalog.connections}
                       busy={busy}
@@ -1140,6 +1154,30 @@ export function ResourceManagement({
       )}
       {page === "settings" && (
         <>
+          {typeof snapshot.trayConfirmationSuppressed === "boolean" && (
+            <section className="settings-card">
+              <h3>タスクトレイ</h3>
+              {snapshot.trayConfirmationSuppressed ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void command(
+                      () => service.restoreTrayConfirmation(),
+                      "次回から格納前に確認を表示します。",
+                      () =>
+                        "確認の再表示を保存できませんでした。もう一度お試しください。",
+                      false,
+                    )
+                  }
+                >
+                  トレイ格納の確認を再表示する
+                </button>
+              ) : (
+                <p>格納前に確認を表示します。</p>
+              )}
+            </section>
+          )}
           <ResourceConnections
             snapshot={snapshot}
             service={service}

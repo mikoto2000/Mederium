@@ -8,15 +8,17 @@ use crate::{
 };
 use mederium_domain::Error;
 use std::path::Path;
+#[cfg(all(windows, feature = "local-evaluation-cli"))]
+pub(crate) mod evaluation_settings;
 mod local_resident_transfer;
 mod management;
 #[cfg(test)]
 mod memory_position_tests;
-pub mod observation_coordinator;
 #[cfg(any(test, all(windows, feature = "app-shell")))]
 pub(crate) mod observation_backup_accept;
 #[cfg(any(test, all(windows, feature = "app-shell")))]
 pub(crate) mod observation_backup_capture;
+pub mod observation_coordinator;
 #[cfg(test)]
 mod observation_scope_tests;
 mod recovery;
@@ -147,6 +149,17 @@ impl Generation2Store {
         Self::open_with_startup(app_data, StartupLifecycle::Product).await
     }
 
+    #[cfg(all(windows, feature = "local-evaluation-cli"))]
+    pub(crate) async fn open_local_evaluation_catalog(path: &Path) -> Result<Self, Error> {
+        Self::compose(
+            ResourceLedger::open_fresh_trial(path).await?,
+            None,
+            false,
+            StartupLifecycle::AlwaysPaused,
+        )
+        .await
+    }
+
     #[cfg(feature = "experiment-dev")]
     pub(crate) async fn open_experiment(app_data: &Path) -> Result<Self, Error> {
         Self::open_with_startup(app_data, StartupLifecycle::AlwaysPaused).await
@@ -170,7 +183,7 @@ impl Generation2Store {
             ResourceLedger::open_with_startup(&directory.join("mederium.db"), startup).await?;
         Self::compose(resources, Some(lock), old, startup).await
     }
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
     pub(crate) async fn open_fresh_trial(path: &Path) -> Result<Self, Error> {
         let store = Self::compose(
             ResourceLedger::open_fresh_trial(path).await?,
@@ -186,7 +199,7 @@ impl Generation2Store {
         Ok(store)
     }
 
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
     pub(crate) async fn open_existing_trial(
         path: &Path,
         expected_store: &str,
@@ -213,10 +226,6 @@ impl Generation2Store {
                 return Err(Error::Conflict);
             }
             if !read_only {
-                sqlx::query("PRAGMA journal_mode=PERSIST")
-                    .execute(&resources.pool)
-                    .await
-                    .map_err(storage)?;
                 sqlx::query("PRAGMA synchronous=FULL")
                     .execute(&resources.pool)
                     .await
@@ -229,7 +238,7 @@ impl Generation2Store {
             resources.close().await;
             return Err(error);
         }
-        let product = Self {
+        Ok(Self {
             catalog: SqliteStore {
                 pool: resources.pool.clone(),
             },
@@ -240,17 +249,12 @@ impl Generation2Store {
             trial_preparations: std::sync::Mutex::new(None),
             #[cfg(test)]
             test_credential_backend: None,
-        };
-        if !read_only {
-            if let Err(error) = product
-                .recover_runtime(StartupLifecycle::AlwaysPaused)
-                .await
-            {
-                product.resources.close().await;
-                return Err(error);
-            }
-        }
-        Ok(product)
+        })
+    }
+
+    #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
+    pub(crate) async fn recover_trial(&self) -> Result<(), Error> {
+        self.recover_runtime(StartupLifecycle::AlwaysPaused).await
     }
 
     async fn compose(
@@ -1603,5 +1607,5 @@ mod management_tests {
     }
 }
 
-#[cfg(all(windows, any(feature = "app-shell", test)))]
+#[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
 pub(crate) type TrialWindowIdentity = (String, String, String, i64, i64);

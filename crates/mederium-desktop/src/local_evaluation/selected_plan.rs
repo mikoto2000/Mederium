@@ -1,5 +1,6 @@
 //! Freeze the applied definition and the selected connection configuration.
 use super::{initial_deadline::InitialDeadline, TrialLimits};
+use crate::local_evaluation::definition_limits::{check_body, check_plan};
 use crate::{
     catalog::{AgentDto, ConnectionDto, PlaceDto, ProfileDto, WorldDto},
     generation2::Generation2Store,
@@ -89,6 +90,7 @@ pub(crate) struct RequestBudget {
     segment: u32,
     stop: Option<watch::Receiver<bool>>,
     origin: Option<RequestOrigin>,
+    pub(crate) stamina_interruption: Option<super::accounting::StaminaInterruption>,
     #[cfg(test)]
     mock_retry_clock: bool,
     pub(crate) denied: std::sync::atomic::AtomicBool,
@@ -107,6 +109,7 @@ impl RequestBudget {
             segment: 1,
             stop: None,
             origin: None,
+            stamina_interruption: None,
             #[cfg(test)]
             mock_retry_clock: false,
             denied: false.into(),
@@ -181,6 +184,50 @@ impl RequestBudget {
         written?;
         self.check_active()?;
         tx.commit().await.map_err(storage)
+    }
+
+    pub(crate) async fn reserve_recovered_stamina(
+        &self,
+        store: &Generation2Store,
+        proof: &super::accounting::StaminaInterruption,
+        preparation: crate::resource_ledger::StaminaPreparation,
+        clock: &crate::resource_ledger::ResourceClockSession,
+        utc_ms: i64,
+    ) -> Result<crate::resource_ledger::ReservedResourceRequest, Error> {
+        use crate::resource_ledger::TokenPurpose;
+        if self.segment <= 1
+            || !matches!(self.origin, Some(RequestOrigin::Comparison(..)))
+            || self.stamina_interruption.as_ref() != Some(proof)
+            || proof.needs_recovery()
+            || !proof.matches_window(self.window)
+        {
+            return Err(Error::GateClosed);
+        }
+        let _origin = self.origin_dispatch_guard().await?;
+        let mut tx = store
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        proof.verify_in(&mut tx).await?;
+        let usage = super::accounting::usage_in(&mut tx, self.ceiling()).await?;
+        if !usage.settled
+            || usage.overran
+            || u64::try_from(usage.known).map_err(|_| Error::Storage)? >= self.allowance()
+        {
+            return Err(Error::AccountingReviewRequired);
+        }
+        super::intake::require_capacity_in(&mut tx, TokenPurpose::Stamina, self.limits, true)
+            .await?;
+        self.check_active()?;
+        let reserved = store
+            .resources()
+            .reserve_evaluation_stamina_in(&mut tx, preparation, clock, utc_ms)
+            .await?;
+        self.check_active()?;
+        tx.commit().await.map_err(storage)?;
+        Ok(reserved)
     }
 
     pub(crate) async fn revalidate(&self) -> Result<(), Error> {
@@ -380,14 +427,35 @@ impl Frozen {
             &selection.place_id,
         )
         .await?;
-        let resident: AgentDto = definition(
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct ResidentDefinition {
+            id: String,
+            world_id: String,
+            revision: i64,
+            name: String,
+            markdown: String,
+        }
+        let selected: ResidentDefinition = definition(
             tx,
             "SELECT data FROM agents WHERE id=?",
             &selection.resident_id,
         )
         .await?;
+        let resident = AgentDto {
+            id: selected.id,
+            world_id: selected.world_id,
+            revision: selected.revision,
+            name: selected.name,
+            markdown: selected.markdown,
+            model_profile_id: None,
+            icon_data_url: None,
+        };
         if place.world_id != world.id || resident.world_id != world.id {
             return Err(Error::InvalidInput);
+        }
+        for markdown in [&world.markdown, &place.markdown, &resident.markdown] {
+            check_body(markdown)?;
         }
         let model = FrozenModel::read_in(tx, &selection.profile_id).await?;
         let limits = TrialLimits::single(selection.max_turns, model.profile.context_limit)?;
@@ -408,9 +476,7 @@ impl Frozen {
             "turnIntervalSeconds": world.interval_seconds, "deadlineSeconds": duration.as_secs(),
             "costCeiling": {"currency": null, "amountMicros": if model.problem.is_none() { Some(0u32) } else { None }},
         });
-        if serde_json::to_vec(&plan).map_err(|_| Error::Storage)?.len() > 120 * 1024 {
-            return Err(Error::InvalidInput);
-        }
+        check_plan(&plan)?;
         // Only the digest crosses IPC. Credential metadata never enters the artifact.
         let confirmation = value_digest(&json!({
             "plan": plan, "route": model.route,

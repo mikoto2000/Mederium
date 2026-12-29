@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from scripts.evaluation import retry_contract
+from scripts.evaluation.definition_limits import DEFINITION_LIMIT, PLAN_DOCUMENT_LIMIT, PLAN_LIMIT
 from scripts.evaluation.selected_result import (
     RESULT_LIMIT, START_LIMIT, TERMINAL, generation_inventory, natural, read_document,
     read_generations, require, shape, staged,
@@ -209,14 +210,14 @@ def verify_producer(producer):
             and (producer["sourceSha"] is None or re.fullmatch(r"[0-9a-fA-F]{40}", producer["sourceSha"])))
 
 
-def verify_text(value):
+def verify_text(value, body_limit):
     require(shape(value, "name markdown") and isinstance(value["name"], str)
             and 0 < len(value["name"].strip()) and len(value["name"]) <= 100
             and isinstance(value["markdown"], str) and bool(value["markdown"].strip())
-            and len(value["markdown"].encode("utf-8")) <= 16 * 1024)
+            and len(value["markdown"].encode("utf-8")) <= body_limit)
 
 
-def verify_definition(definition):
+def verify_definition(definition, body_limit):
     require(shape(definition, "formatVersion conditions differences residents profileId repetitions maxTurns turnIntervalSeconds")
             and natural(definition["formatVersion"], 1, 1) and identifier(definition["profileId"])
             and natural(definition["maxTurns"], 1, 100)
@@ -226,8 +227,8 @@ def verify_definition(definition):
     require(isinstance(conditions, list) and len(conditions) == 2)
     for condition in conditions:
         require(shape(condition, "world place"))
-        verify_text(condition["world"])
-        verify_text(condition["place"])
+        verify_text(condition["world"], body_limit)
+        verify_text(condition["place"], body_limit)
     differences = definition["differences"]
     require(isinstance(differences, list) and 1 <= len(differences) <= 2
             and len(set(differences)) == len(differences)
@@ -239,7 +240,7 @@ def verify_definition(definition):
         require(shape(resident, "residentKey soul")
                 and re.fullmatch(r"[a-z0-9-]{1,32}", resident["residentKey"])
                 and resident["residentKey"] not in keys)
-        verify_text(resident["soul"])
+        verify_text(resident["soul"], body_limit)
         keys.add(resident["residentKey"])
     return keys
 
@@ -247,13 +248,13 @@ def verify_definition(definition):
 def verify_plan(plan, v4=False):
     keys = "definitionId definition model reasoning promptVersions measurementMethod order costCeiling perTrial total publicScope"
     require(shape(plan, keys + (" retryPolicy" if v4 else ""))
-            and digest(plan["definition"]) == plan["definitionId"]
             and plan["measurementMethod"] == "LocalApproximation"
             and natural(plan["costCeiling"], 0, 0))
     scope = plan["publicScope"]
     require(isinstance(scope, list) and len(scope) == len(KINDS) and set(scope) == KINDS)
     definition = plan["definition"]
-    keys = verify_definition(definition)
+    keys = verify_definition(definition, DEFINITION_LIMIT if v4 else 16 * 1024)
+    require(digest(definition) == plan["definitionId"])
     model = plan["model"]
     require(shape(model, "id revision name connectionId connectionRevision contractRevision destination contextLimit maxOutput adapter generationTimeoutSeconds")
             and model["id"] == definition["profileId"] and identifier(model["connectionId"])
@@ -325,7 +326,7 @@ def parent_generations(directory, header, initial):
         if ("comparison-result", "json") not in files:
             require(generation == last_generation)
             return None
-        next_result = read_document(directory / f"comparison-result-g{generation:04}.json", START_LIMIT)
+        next_result = read_document(directory / f"comparison-result-g{generation:04}.json", PLAN_DOCUMENT_LIMIT)
         require(shape(next_result, " ".join(header) + " result")
                 and all(next_result[key] == value for key, value in header.items())
                 and next_result["result"]["segment"] == intent)
@@ -339,24 +340,30 @@ def parent_generations(directory, header, initial):
     return result
 
 
+def read_comparison_started(directory):
+    return read_document(directory / "comparison-started.json", PLAN_DOCUMENT_LIMIT, legacy_bound=START_LIMIT)
+
+
 def read_comparison_result(directory):
     directory = Path(directory)
     require(directory.is_absolute() and ".." not in directory.parts)
     with pin_directory(directory):
-        header = read_document(directory / "comparison-started.json", START_LIMIT)
+        header = read_comparison_started(directory)
         require(isinstance(header, dict))
         v4 = header.get("formatVersion") == 4
         header_keys = "kind formatVersion comparisonId producer plan planSha256 trials"
         require(shape(header, header_keys + (" window" if v4 else ""))
                 and header["kind"] == "selectedFreshComparison"
                 and natural(header["formatVersion"], 4 if v4 else 1, 4 if v4 else 1)
-                and identifier(header["comparisonId"]) == directory.name
-                and digest(header["plan"]) == header["planSha256"])
+                and identifier(header["comparisonId"]) == directory.name)
         require(not staged(directory, "comparison-started"))
         if not v4:
             require(not os.path.lexists(directory / "comparison-result.pending"))
         verify_producer(header["producer"])
         keys, order = verify_plan(header["plan"], v4)
+        encoded_plan = canonical(header["plan"])
+        require((not v4 or len(encoded_plan) <= PLAN_LIMIT)
+                and hashlib.sha256(encoded_plan).hexdigest() == header["planSha256"])
         if v4:
             retry_contract.verify_window(header["window"], header["plan"]["total"]["deadlineSeconds"])
         definition = header["plan"]["definition"]
@@ -372,7 +379,7 @@ def read_comparison_result(directory):
                     and trial["resultSha256"] is None and identifier(trial["trialId"]) not in identities)
             identities.add(trial["trialId"])
         try:
-            final = read_document(directory / "comparison-result.json", START_LIMIT)
+            final = read_document(directory / "comparison-result.json", PLAN_DOCUMENT_LIMIT if v4 else START_LIMIT)
         except FileNotFoundError:
             final = None
         if v4:

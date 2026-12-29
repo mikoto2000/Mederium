@@ -152,7 +152,13 @@ export type ResourceChange =
   | { kind: "Connection"; value: Connection }
   | { kind: "Profile"; value: Profile }
   | { kind: "Member"; value: Membership }
-  | { kind: "Theme"; value: { text: string } };
+  | { kind: "Theme"; value: { text: string } }
+  | { kind: "Scene"; value: SceneDescription };
+type SceneDescription = { worldId: string; placeId: string; text: string };
+export type SceneDraft = SceneDescription & {
+  operationContext: Snapshot["operationContext"];
+};
+export type SceneSubmission = SceneDraft & { commandId: string };
 export type TargetVersion = {
   target: string;
   acceptedRevision: number;
@@ -267,6 +273,8 @@ export type Settings = {
   retiredUsageWorldIds?: string[];
   worldTokens: WorldTokens | null;
   tokenModels: TokenModelSetting[];
+  defaultResidentModelProfileId: string | null;
+  defaultResidentModelRevision: number;
   nativeMode: boolean;
   modeRevision: number;
   clockReview: string | null;
@@ -461,9 +469,12 @@ export type ObservationDestination = {
   placeId: string;
   placeRevision: number;
 };
+export type ObservationWindowMode = "Normal" | "Compact";
 export type Snapshot = {
+  observationWindowMode?: ObservationWindowMode;
   observationOpenRequest?: string;
   observationOpenTarget?: ObservationStopTarget | null;
+  trayConfirmationSuppressed?: boolean;
   residentFileSupport?: "definition" | "memory";
   worldSetAvailable?: boolean;
   observationBackupAvailable?: boolean;
@@ -482,7 +493,6 @@ export type Snapshot = {
   officialResponsesConnectionIds: string[];
   operationContext: { sessionId: string; epoch: string };
   appVersion: string;
-  localEvaluationAvailable?: boolean;
   browserStorageDisabled: boolean;
   realInferenceEnabled: boolean;
   startPreparation?: string[];
@@ -541,169 +551,6 @@ export type Snapshot = {
   generationTimeouts?: Record<string, number>;
   recoveryResponseCheckConnectionIds?: string[];
 };
-export type LocalEvaluationView = {
-  fixture: string;
-  resident: string;
-  maxTurns: number;
-  cost: number;
-  destination: string | null;
-  storageRoot: string;
-  run: {
-    trialId: string;
-    state:
-      | "running"
-      | "stopping"
-      | "completed"
-      | "stopped"
-      | "interrupted"
-      | "storageFailed";
-    directory: string;
-    resultPath: string | null;
-    turns: {
-      number: number;
-      outcome: "spoken" | "silent";
-      speech: string | null;
-      activity: string;
-    }[];
-  } | null;
-};
-
-export type SelectedEvaluationSelection = {
-  worldId: string;
-  placeId: string;
-  residentId: string;
-  profileId: string;
-  maxTurns: number;
-};
-
-export type EvaluationRetryPolicy = {
-  maxRetries: number;
-  waitSeconds: number[];
-  primaryLimit: number;
-  requestLimit: number;
-  purposes: Record<
-    "Stamina" | "MemoryTraits" | "Decision" | "Utterance" | "Summary",
-    { primaryLimit: number; requestLimit: number }
-  >;
-};
-
-export type SelectedEvaluationPreview = {
-  plan: {
-    definitions: Record<
-      "world" | "place" | "resident",
-      Pick<World, "id" | "revision" | "name" | "markdown">
-    >;
-    model: {
-      name: string;
-      destination: string;
-      adapter: string;
-      generationTimeoutSeconds: number;
-    };
-    maxTurns: number;
-    requestLimit: number;
-    tokenLimit: number;
-    turnIntervalSeconds: number;
-    deadlineSeconds: number;
-    retryPolicy: EvaluationRetryPolicy;
-    costCeiling: { currency: string | null; amountMicros: number | null };
-  };
-  confirmation: string;
-  problem: string | null;
-  storageRoot: string;
-  dataScope: string[];
-};
-
-export type SelectedEvaluationRun = {
-  trialId: string;
-  state:
-    | "running"
-    | "stopping"
-    | "completed"
-    | "stopped"
-    | "budget"
-    | "anomaly"
-    | "interrupted"
-    | "missing"
-    | "storageFailed";
-  stopReason?: string;
-  maxTurns: number;
-  turns: {
-    number: number;
-    outcome: "spoken" | "silent";
-    speech: string | null;
-    activity: string | null;
-  }[];
-  resultPath: string | null;
-  directory: string;
-};
-
-export type EvaluationDefinition = { name: string; markdown: string };
-export type ComparisonEvaluationSelection = {
-  formatVersion: 1;
-  conditions: [
-    { world: EvaluationDefinition; place: EvaluationDefinition },
-    { world: EvaluationDefinition; place: EvaluationDefinition },
-  ];
-  differences: ("world" | "place")[];
-  residents: [
-    { residentKey: string; soul: EvaluationDefinition },
-    { residentKey: string; soul: EvaluationDefinition },
-    { residentKey: string; soul: EvaluationDefinition },
-  ];
-  profileId: string;
-  repetitions: number;
-  maxTurns: number;
-  turnIntervalSeconds: number;
-};
-
-type ComparisonLimits = {
-  requests: number;
-  tokens: number;
-  deadlineSeconds: number;
-};
-export type ComparisonEvaluationPreview = Omit<
-  SelectedEvaluationPreview,
-  "plan"
-> & {
-  plan: {
-    definitionId: string;
-    definition: ComparisonEvaluationSelection;
-    model: SelectedEvaluationPreview["plan"]["model"] & {
-      revision: number;
-      connectionRevision: number;
-      contractRevision: number;
-      contextLimit: number;
-      maxOutput: number;
-    };
-    reasoning: Pick<PurposeReasoning, "decision" | "utterance" | "summary">;
-    measurementMethod: "LocalApproximation" | null;
-    retryPolicy: EvaluationRetryPolicy;
-    order: { condition: "A" | "B"; repetition: number }[];
-    costCeiling: 0 | null;
-    perTrial: ComparisonLimits & {
-      preparationRequests: number;
-      turnRequests: number;
-      memoryRequests: number;
-    };
-    total: ComparisonLimits & { trials: number };
-  };
-};
-export type ComparisonEvaluationRun = {
-  comparisonId: string;
-  state: SelectedEvaluationRun["state"] | "unconfirmed";
-  stopReason?: string;
-  directory: string;
-  resultPath: string | null;
-  trials: {
-    trialId: string;
-    condition: "A" | "B";
-    repetition: number;
-    state: SelectedEvaluationRun["state"] | "unstarted" | "unconfirmed";
-    normalTurns: number;
-    maxTurns: number;
-  }[];
-};
-
 export interface ResidentRegistration {
   commandId: string;
   value: Agent;
@@ -735,6 +582,31 @@ export type PublishedEvent = {
 };
 
 export type ObservationPage = { events: PublishedEvent[]; hasOlder: boolean };
+export type ObservationScope = { worldId: string; placeId: string };
+export type ObservationHistoryDestination = ObservationScope & {
+  sequenceKey: string;
+};
+export type ObservationSearchCriteria = {
+  keyword: string | null;
+  agentId: string | null;
+  firstTurn: string | null;
+  lastTurn: string | null;
+};
+export type ObservationSearchPage = ObservationPage & {
+  residents: { id: string; name: string }[];
+};
+export type ObservationTurnRecord = {
+  sequenceKey: string;
+  turnNumber: number;
+  kind: string;
+  text: string;
+  speaker: string | null;
+  saved: boolean;
+};
+export type ObservationBookmarkPage = {
+  records: ObservationTurnRecord[];
+  nextBeforeSequence: string | null;
+};
 export type ResidentFileKind = "definition" | "copy";
 export type ResidentFileTarget = {
   worldId: string;
@@ -806,7 +678,10 @@ export type WorldSetPreview = {
 export interface WorldSets {
   previewExport(scope: WorldSetScope): Promise<WorldSetPreview>;
   save(previewId: string): Promise<boolean>;
-  previewImport(scope: WorldSetScope | null): Promise<WorldSetPreview | null>;
+  previewImport(
+    scope: WorldSetScope | null,
+    sampleId?: string,
+  ): Promise<WorldSetPreview | null>;
   cancel(previewId: string): Promise<void>;
   accept(
     previewId: string,
@@ -848,54 +723,43 @@ export interface ObservationBackups {
 
 export interface ResourceApplicationService {
   companion?: import("./companionApplication.js").CompanionService;
-  evaluationHistory(offset: number): Promise<{
-    entries: import("./EvaluationResumeControls.js").EvaluationHistoryEntry[];
-    previous: number | null;
-    next: number | null;
-  }>;
-  previewEvaluationResume(
-    reference: import("./EvaluationResumeControls.js").EvaluationReference,
-  ): Promise<import("./EvaluationResumeControls.js").EvaluationResumePreview>;
-  confirmEvaluationResume(
-    action: import("./EvaluationResumeControls.js").EvaluationResumeAction,
-  ): Promise<void>;
   residentFiles?: ResidentFiles;
   worldSets?: WorldSets;
   observationBackups?: ObservationBackups;
-  previewComparisonEvaluation(
-    selection: ComparisonEvaluationSelection,
-  ): Promise<ComparisonEvaluationPreview>;
-  startComparisonEvaluation(
-    selection: ComparisonEvaluationSelection,
-    confirmation: string,
-    confirmedUnmetered: boolean,
-  ): Promise<ComparisonEvaluationRun>;
-  comparisonEvaluationStatus(): Promise<ComparisonEvaluationRun | null>;
-  stopComparisonEvaluation(): Promise<ComparisonEvaluationRun | null>;
-  previewSelectedEvaluation(
-    selection: SelectedEvaluationSelection,
-  ): Promise<SelectedEvaluationPreview>;
-  startSelectedEvaluation(
-    selection: SelectedEvaluationSelection,
-    confirmation: string,
-    confirmedUnmetered: boolean,
-  ): Promise<SelectedEvaluationRun>;
-  selectedEvaluationStatus(): Promise<SelectedEvaluationRun | null>;
-  stopSelectedEvaluation(): Promise<SelectedEvaluationRun | null>;
-  localEvaluationStatus(): Promise<LocalEvaluationView>;
-  startLocalEvaluation(): Promise<LocalEvaluationView>;
-  stopLocalEvaluation(): Promise<LocalEvaluationView>;
   onObservationOpened?(open: () => void): () => void;
+  setObservationWindowMode?(mode: ObservationWindowMode): Promise<void>;
   worldUsageChart(query: WorldUsageChartQuery): Promise<WorldUsageChart>;
   queryUsage(query: UsageQuery): Promise<UsageReport>;
   exportUsage(query: UsageQuery): Promise<boolean>;
   repairKnownUsage(executionId: string, usageRevision: number): Promise<void>;
   snapshot(): Promise<Snapshot>;
+  restoreTrayConfirmation(): Promise<void>;
   observationHistory(
     worldId: string,
     placeId: string,
     beforeSequence: string,
   ): Promise<ObservationPage>;
+  searchObservationHistory(
+    scope: ObservationScope,
+    criteria: ObservationSearchCriteria | null,
+    beforeSequence?: string,
+  ): Promise<ObservationSearchPage>;
+  observationContext(
+    destination: ObservationHistoryDestination,
+  ): Promise<ObservationPage>;
+  observationBookmarks(
+    scope: ObservationScope,
+    beforeSequence: string | null,
+  ): Promise<ObservationBookmarkPage>;
+  observationTurnRecords(
+    scope: ObservationScope,
+    turnNumber: number,
+  ): Promise<ObservationTurnRecord[]>;
+  setObservationBookmark(
+    target: ObservationHistoryDestination,
+    saved: boolean,
+  ): Promise<void>;
+  copyObservationText(text: string): Promise<void>;
   sampleDefinitions(): Promise<SampleDraft>;
   loadSamples(value: SampleDraft): Promise<void>;
   transferLocalResident(
@@ -925,6 +789,10 @@ export interface ResourceApplicationService {
     seconds: number,
   ): Promise<void>;
   deleteProfile(id: string, revision: number): Promise<void>;
+  saveDefaultResidentModel(
+    profileId: string | null,
+    revision: number,
+  ): Promise<void>;
   deleteWorld(
     id: string,
     revision: number,
@@ -941,6 +809,7 @@ export interface ResourceApplicationService {
   ): Promise<ResidentRegistrationReceipt>;
   setMember(agentId: string, present: boolean): Promise<void>;
   introduceTheme(text: string): Promise<void>;
+  introduceScene(scene: SceneSubmission): Promise<void>;
   control(action: "Start" | "Pause" | "Stop"): Promise<void>;
   care(
     worldId: string,

@@ -294,7 +294,7 @@ impl SqliteStore {
         let retained_turns:i64=sqlx::query_scalar("SELECT count(*) FROM resident_memory_turns r WHERE r.agent_id=? AND r.position>? AND r.outcome IS NOT NULL")
             .bind(agent).bind(head.compacted_through).fetch_one(&mut **tx).await.map_err(storage)?;
         snapshot::check_experience_size(tx, agent, head.compacted_through, i64::MAX).await?;
-        let rows=sqlx::query("SELECT e.visibility,e.kind,e.payload,e.position,e.projected FROM resident_memory_events e WHERE e.agent_id=? AND e.position>? AND (e.projected IS NOT NULL OR (e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied'))) ORDER BY e.position,e.sequence")
+        let rows=sqlx::query("SELECT e.visibility,e.kind,e.payload,e.position,e.projected FROM resident_memory_events e WHERE e.agent_id=? AND e.position>? AND (e.projected IS NOT NULL OR (e.visibility='Place' AND e.kind IN ('ThemeIntroduced','SceneIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied'))) ORDER BY e.position,e.sequence")
             .bind(agent).bind(head.compacted_through).bind(agent).fetch_all(&mut **tx).await.map_err(storage)?;
         let mut experiences = Vec::with_capacity(rows.len());
         let mut experience_turn_ends: Vec<(i64, usize)> = Vec::new();

@@ -18,7 +18,16 @@ jobs:
       - name: Format
         run: cargo +1.99.1 fmt --all -- --check
       - name: Deterministic product tests (no real LLM)
-        run: cargo +1.99.1 test --workspace --locked
+        env:
+          RUST_MIN_STACK: '33554432'
+        run: cargo +1.99.1 test --workspace --locked -- --test-threads=1
+      - name: Fresh comparison at the Windows default stack size
+        shell: pwsh
+        run: |
+          Remove-Item Env:RUST_MIN_STACK -ErrorAction SilentlyContinue
+          cargo +1.99.1 test --locked -p mederium-desktop --lib comparison_resume_finishes_a_before_b_then_keeps_a_untouched
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +1.99.1 test --locked -p mederium-desktop --lib comparison_recovers_stamina_reserved_before_intake_after_process_exit
       - name: Test the isolated native worker and checkpoint protocol
         env:
           RUST_MIN_STACK: '8388608'
@@ -42,6 +51,8 @@ jobs:
         run: |
           Get-Command python, openssl -ErrorAction Stop | Out-Null
           cargo +1.99.1 test --locked -p mederium-desktop --features experiment-dev --lib
+      - name: Independent readers for normal-edition evaluation artifacts
+        run: python -B -m unittest scripts.tests.test_selected_evaluation_result scripts.tests.test_comparison_evaluation_result scripts.tests.test_experience_evaluation
       - name: Frontend dependencies (no lifecycle scripts)
         run: npm ci --ignore-scripts --registry https://registry.npmjs.org
       - name: Service and UI tests
@@ -59,7 +70,9 @@ jobs:
       - name: Frontend production build
         run: npm run build
       - name: Actual product command registry with mock runtime
-        run: cargo +1.99.1 test -p mederium-desktop --lib --features desktop-shell,custom-protocol,tauri/test --locked
+        env:
+          RUST_MIN_STACK: '33554432'
+        run: cargo +1.99.1 test -p mederium-desktop --lib --features desktop-shell,custom-protocol,tauri/test --locked -- --test-threads=1
       - name: Windows Tauri compilation
         run: cargo +1.99.1 build -p mederium-desktop --features desktop-shell,custom-protocol --locked
       - name: Product boundaries and permissions

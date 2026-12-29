@@ -161,9 +161,9 @@ actor mutexを保持したまま計数HTTPを待たない。判断後の発話�
 | ID | 論点 | 推奨 / 状態 | 判断時期 |
 |---|---|---|---|
 | Q41 | Phase 4完了という依頼名と実態 | mainはP2、PR #7はP3作業中、P4未開始。設計のみ先行し完了主張しない（解消方針） | P4.5着手前に再調査 |
-| Q42 | default継承と「階層上書きなし」 | app一式/個別一式だけの明示binding候補。world/place/部分継承なし | P4.5B採用判断 |
+| Q42 | default継承と「階層上書きなし」 | [#279](https://github.com/mikoto2000/Mederium/issues/279) でフォームの初期選択だけ採用。登録時に本人の利用プロファイル ID を保存。app一式/個別一式の動的bindingは当初候補 | 動的継承は未決 |
 | Q43 | default予算コピー/無料金額方式 | 新規作成時のみtemplate確認・コピー。VerifiedNoChargeの金額活動は対象外を推奨、全体0金銭は可 | P4.5B |
-| Q44 | 非互換default変更の保存 | 影響preview後save+該当agent実行block候補。Unknown/有効lease中は既存管理guard優先 | P4.5B |
+| Q44 | 非互換default変更の保存 | [#279](https://github.com/mikoto2000/Mederium/issues/279) では初期選択の有効登録 ID と更新版を照合し、退役時に解除。影響preview後の保存と実行blockは動的継承の当初候補 | 動的継承を採用する場合に判断 |
 | Q45 | DEV identifier/store/trace数値 | OS store名前空間も分離推奨、既存データ自動移動なし。JSONL/容量/rotation数値は候補 | P4.5A採用/3OS試験 |
 | Q46 | 初期MEMORY・STATEの形式 | 初期summary seed、単一state textから比較。サイズ/更新契約/採用は未決 | P4.5C、baseline後 |
 | Q47 | 通常観察の元気表示 | O01から除きM07で容量/残量/元気を運用表示する推奨案。非公開MEMORYの裏口は作らない | P4.5A/5 |
@@ -232,7 +232,7 @@ Q50追記: 後続依頼によりPR #9もローカル検証・レビューをCI�
 | AOD-Q03 | 新しい出力契約と長さ/継続表現 | 4key、publicActivity=Keep/Set、64文字/256bytesの候補。旧3keyは旧版のみ、新版で省略/nullは拒否。parser/adapter実装前 |
 | AOD-Q04 | 発話と行動の整合をどこで確定するか | A:本人stagingを既存発話inputへ、B:同じ発話callの新版応答でも行動更新。追加LLMや架空の自動書換えは使わない。契約採用前 |
 | AOD-Q05 | 部分失敗/中断/再起動/退席/ZIPで何を保つか | 正常終端transactionでだけ確定、Failed/Interruptedは旧値、再起動Pausedでlast observed、初期unknown。full保存/definitions省略案。公開/永続化実装前 |
-| AOD-Q06 | 情景を採用するか。持続/矛盾/WORLDへの権威と作用範囲 | 場の出来事として次実turnに一度公開する候補。天候変数や他者の行動強制なし。過去eventを永続現在値と同一視しない。実装前 |
+| AOD-Q06 | 次実ターンの入力と公開の時点、矛盾する情景の扱い | [#278](https://github.com/mikoto2000/Mederium/issues/278) の実装では対象場の次ターンの入力に加え、正常終了時に履歴と在席者の経験へ一度確定する。PR #27 の開始時公開案は異常終了でも公開される点で異なる。失敗・中断・休眠では保留し、本文は出来事として扱う。定義との矛盾を解消する規則は継続検討。 |
 | AOD-Q07 | 比較順序・自然さ/観察価値/消費の採否基準・実API予算 | B0は最新v2固定、E1/E2を分離。全員falseの実績からE2-firstも選択肢。実APIは接続先/回数/出力/費用/期限等の別許可後 |
 | AOD-Q08 | DEV trace形式/容量/欠損/秘密/観測負荷 | 既存JSONL/queue/rotation数値は提案。追加RNG/LLMなし、失敗はGap/DEV警告、業務結果を変更しない。writer着手前 |
 
@@ -340,6 +340,10 @@ v2 の一人・一行動・固定資源枠と、同じ3人の参加・記憶整�
 
 [#218](https://github.com/mikoto2000/Mederium/issues/218) の案Aは採用済み。実装ブランチでは初回・過去ページ各50件、閲覧窓150件、受領通知20件を選んだ。超過時は新しい端から減らし、「最新に戻る」で直近へ復帰する。新しい側へ途中区間を読み進める操作と、新着の正確な件数が必要かはレビューで判断する。 [設計](../design/OBSERVATION_LOG_PAGING.md) · [検証](../verification/observation-paging/RUN_RESULTS.md)
 
+## Issue #276 しおりの保存と移動
+
+初版では元のローカル SQLite にしおりを保存する。ワールドセットや観察状態バックアップの復元先で引き継ぐかは、公開イベントの新旧 ID 対応、欠落した参照の扱い、形式の互換性と一緒に判断する。「元のターンへ」は #275 の共通移動に接続済み。しおりの移行は #279 の `0072` に続く `0073` として候補ブランチに登録した。既存 R・AC との対応、#276 固有の受け入れ条件、採否と対応状況は IMP-102 で追跡する。 [IMP-102](IMPROVEMENT_BACKLOG.md#imp-102) · [しおり #276](https://github.com/mikoto2000/Mederium/issues/276) · [履歴移動 #275](https://github.com/mikoto2000/Mederium/issues/275) · [バックアップ #258](https://github.com/mikoto2000/Mederium/issues/258) · [検証記録](../verification/issue-276/RUN_RESULTS.md)
+
 
 <a id="issue-210-model-format-check"></a>
 
@@ -408,3 +412,13 @@ v2 の一人・一行動・固定資源枠と、同じ3人の参加・記憶整�
 2026-12-25 17:01:51 JST の依頼で第2段階の設計を再開した。観察の確定状態は利用者管理の鍵による認証付き暗号化で保存し、過去の確定消費とその時系列は参照専用として保持する。復元した新世界の稼働は新しい明示予算と現地の承認を要する。[旧完全復元案](../design/EXPORT_FORMAT.md)には未確定を含む閲覧復元と会計実績取込の案がある。第2段階の初版設計案は、世界観察の未確定が解消した時点で保存し、現在の会計・資格情報・承認を移さない。元世界の原記録と既存の復旧を保つ。
 
 利用者判断は初版の鍵管理（別保管する復号鍵ファイルを推奨。生成済みパスフレーズは代案）と、鍵生成導線の範囲。障害中に未確定を保持したまま閲覧用の保存が必要なら、別工程として整合・復旧境界の承認を要する。容量と対応環境は合成負荷で確定する。#227 の統合後に migration・R/AC 採番の確認と合同回帰を行う。実装許可・独立レビュー・実機受入は後続。[第2段階の設計と防御的な受入計画](../design/OBSERVATION_BACKUP.md)
+<a id="issue-236-windows-stop-notification"></a>
+
+## Issue #236 開発実行時の観察停止通知（調査中）
+
+2026-12-27、R43／AC124〜127 と #236 の利用報告を最新 main に照合した。既存通知設計は停止理由を Driver 側の保持として記述する。後続の場別実装では停止理由と運転世代も SQLite に保存し、通知表示とクリック先の扱いが更新された。現行コードと旧検証を区別し、報告時のバイナリがどちらの保存方式かを先に確認する。
+
+報告時の版・停止の直接原因・通知要求の有無は未確定。UI の「不明」は公開用の分類に集約され得る。開発版の実効送信元と Windows 配信の切り分け、通知履歴・バナー・設定一覧の隔離再現を次の検証で行う。原因別の修正候補は検証後に採否を判断する。正式配布時の確認は #195 で追跡する。[調査資料と試験表](../design/WINDOWS_STOP_NOTIFICATION_INVESTIGATION.md) · [#236](https://github.com/mikoto2000/Mederium/issues/236) · [#195](https://github.com/mikoto2000/Mederium/issues/195)
+
+隔離ゲストでは通常 Debug 版の起動完了を確認できなかった。メモリ DB と Fake sink の Native テスト1件に合格し、7分類で停止状態の保存、確定遷移ごとの要求1件、同じ停止の再送なしを確認した。既存の試験条件で外向き通信の遮断を確認できず、ホスト Windows の通常版起動と合成通知の発行は保留。履歴・バナー・送信元設定は未観測で、過去の停止原因は未確定。#236 の AC1・AC2・AC4 は部分確認、AC3 は未達。製品の AC124〜126 は一部確認、AC127 は未達。AC126 の世界の表示名と固定の案内という記載に対し、現行コードは場名も通知本文に含める。要件と実装の整合と実際の配信内容は未確認。[隔離ゲストの結果](../verification/issue-236/RUN_RESULTS.md#windows-replay) · [ホスト試験の実行前判定](../verification/issue-236/RUN_RESULTS.md#host-trial-result)
+

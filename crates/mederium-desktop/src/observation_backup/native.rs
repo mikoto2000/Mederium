@@ -12,13 +12,7 @@ use crate::{
 use mederium_domain::Error;
 use mederium_engine::{Clock, RandomSource};
 use serde::Serialize;
-use std::{
-    collections::BTreeMap,
-    future::Future,
-    path::PathBuf,
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::BTreeMap, future::Future, path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
@@ -230,8 +224,8 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static>
             return Ok(None);
         };
         let (manifest, payloads) = tokio::task::spawn_blocking(move || {
-            let bytes = files::read_selected_with_limit(&path, MAX_BACKUP_BYTES)
-                .map_err(|error| {
+            let bytes =
+                files::read_selected_with_limit(&path, MAX_BACKUP_BYTES).map_err(|error| {
                     if error == Error::InvalidInput {
                         FileError::TooLarge
                     } else {
@@ -280,11 +274,7 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static>
         Ok(Some(preview))
     }
 
-    pub(crate) async fn accept(
-        &self,
-        id: Uuid,
-        name: Option<&str>,
-    ) -> Result<Receipt, FileError> {
+    pub(crate) async fn accept(&self, id: Uuid, name: Option<&str>) -> Result<Receipt, FileError> {
         let Some(preview) = self.pending(id).await? else {
             return self
                 .driver

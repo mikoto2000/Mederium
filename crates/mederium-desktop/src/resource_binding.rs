@@ -1116,7 +1116,17 @@ impl Generation2Store {
             return Err(Error::GateClosed);
         }
         tx.commit().await.map_err(storage)?;
-        let draft = self.prepare_stamina_draft(agent, signal).await?;
+        Box::pin(self.prepare_pending_stamina_draft(agent, signal)).await
+    }
+
+    // Also used after a confirmed comparison interruption. Its reservation
+    // rechecks the proof and the resident revision in the write transaction.
+    pub(crate) async fn prepare_pending_stamina_draft(
+        &self,
+        agent: &str,
+        signal: SignalPermit,
+    ) -> Result<NativeResourceDraft, Error> {
+        let draft = Box::pin(self.prepare_stamina_draft(agent, signal)).await?;
         let world = self
             .resources()
             .world(draft.world_id())
@@ -1167,7 +1177,7 @@ impl Generation2Store {
         }
         let generation = uuid::Uuid::new_v4().to_string();
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
-        let source = source_in(&mut tx, agent, &generation, purpose).await?;
+        let source = Box::pin(source_in(&mut tx, agent, &generation, purpose)).await?;
         let profile = source.model.profile();
         let (payload, kind) = if purpose == SourcePurpose::MemoryTraits {
             let revision = memory_trait_revision_in(&mut tx, agent).await?;
@@ -1395,7 +1405,7 @@ impl NativeResourceDraft {
         Ok(reserved)
     }
 
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
     pub(crate) async fn reserve_evaluation_preparation_retry(
         &self,
         store: &Generation2Store,
@@ -2077,6 +2087,14 @@ pub(crate) mod tests {
         store: Generation2Store,
         url: &str,
     ) -> (Generation2Store, Arc<PermitSignal>) {
+        fixture_with_context(store, url, 4096).await
+    }
+
+    pub(crate) async fn fixture_with_context(
+        store: Generation2Store,
+        url: &str,
+        context_limit: u32,
+    ) -> (Generation2Store, Arc<PermitSignal>) {
         store
             .save_world(WorldDto {
                 id: WORLD.into(),
@@ -2102,7 +2120,7 @@ pub(crate) mod tests {
                 id: PROFILE.into(),
                 connection_id: CONNECTION.into(),
                 model_id: "fixture-2026-01-01".into(),
-                context_limit: 4096,
+                context_limit,
                 max_output: 512,
                 count_towards_world_budget: true,
                 verification: "Manual".into(),

@@ -1,17 +1,26 @@
 import { distinctName } from "./WorldSetFiles.js";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type {
   Connection,
   DiscoveredModel,
   ResourceApplicationService,
+  SceneDraft,
   Snapshot,
   ObservationWorld,
   ObservationPlace,
+  ObservationWindowMode,
 } from "./resourceApplication.js";
 import { CommandFeedbackContext, GuidedDialogContext } from "./ActionDialog.js";
 import { ResourceBudgetAlerts } from "./ResourceBudgetAlerts.js";
 import { ObservationCompanion } from "./ObservationCompanion.js";
 import { ResourceObserver } from "./ResourceObserver.js";
+import { CompactObservation } from "./CompactObservation.js";
 import type { ObservationReadingSession } from "./useObservationReading.js";
 import { ResourceManagement } from "./ResourceManagement.js";
 import type { ResourceCommand, ManagementPage } from "./ResourceManagement.js";
@@ -173,6 +182,17 @@ export function ResourceApp({
   }
   const [busy, setBusy] = useState(false);
   const [pollError, setPollError] = useState("");
+  const [switchingWindow, setSwitchingWindow] = useState(false);
+  const [windowModeError, setWindowModeError] = useState("");
+  const windowModeFlight = useRef(false);
+  const windowModeButton = useRef<HTMLButtonElement>(null);
+  const compact = snapshot?.observationWindowMode === "Compact";
+  const previousCompact = useRef(compact);
+  useLayoutEffect(() => {
+    if (switchingWindow || previousCompact.current === compact) return;
+    previousCompact.current = compact;
+    windowModeButton.current?.focus();
+  }, [compact, switchingWindow]);
   const [feedback, setFeedback] = useState({
     version: 0,
     error: "",
@@ -191,7 +211,9 @@ export function ResourceApp({
     anchor: null,
     pending: null,
   });
+  const unconfirmedScenes = useRef(new Map<string, string>());
   const observationScope = useRef("");
+  const observationScopeRevision = useRef(0);
   const loadObservationHistory = useCallback(
     (worldId: string, placeId: string, beforeSequence: string) =>
       service.observationHistory(worldId, placeId, beforeSequence),
@@ -217,6 +239,7 @@ export function ResourceApp({
         ]);
         if (observationScope.current !== scope) {
           observationScope.current = scope;
+          observationScopeRevision.current++;
           observationReading.current = {
             reading: null,
             anchor: null,
@@ -259,6 +282,27 @@ export function ResourceApp({
     fetching.current = task;
     return task;
   }, [service, navigate]);
+  async function switchObservationWindow(mode: ObservationWindowMode) {
+    if (!service.setObservationWindowMode || windowModeFlight.current) return;
+    windowModeFlight.current = true;
+    setSwitchingWindow(true);
+    setWindowModeError("");
+    try {
+      await service.setObservationWindowMode(mode);
+      // Wait for any snapshot requested before the resize to finish.
+      await fetching.current?.catch(() => {});
+      await refresh();
+      if (alive.current) setPollError("");
+    } catch {
+      if (alive.current)
+        setWindowModeError(
+          "ウィンドウの切替を確認できませんでした。もう一度お試しください。",
+        );
+    } finally {
+      windowModeFlight.current = false;
+      if (alive.current) setSwitchingWindow(false);
+    }
+  }
   useEffect(
     () =>
       service.onObservationOpened?.(() => {
@@ -414,6 +458,17 @@ export function ResourceApp({
     },
     [refresh, reportFailure, returnToPreparation],
   );
+  function introduceScene(draft: SceneDraft) {
+    return command(async () => {
+      const key = JSON.stringify([draft.worldId, draft.placeId, draft.text]);
+      const attempts = unconfirmedScenes.current;
+      const commandId = attempts.get(key) ?? crypto.randomUUID();
+      // A lost response can outlive the observation screen. Keep the ID until acknowledged.
+      attempts.set(key, commandId);
+      await service.introduceScene({ ...draft, commandId });
+      attempts.delete(key);
+    }, "情景を預かりました。");
+  }
   function isCurrent(connection: Connection, candidateScope?: string) {
     const current = latestSnapshot.current;
     const editing = current?.editingCatalog.connections.find(
@@ -592,6 +647,18 @@ export function ResourceApp({
       focusHeading={page === "preparation"}
     />
   );
+  if (compact && snapshot) {
+    return (
+      <CompactObservation
+        snapshot={snapshot}
+        onReturn={() => void switchObservationWindow("Normal")}
+        returnButton={windowModeButton}
+        switching={switchingWindow}
+        stale={!!pollError}
+        windowError={windowModeError}
+      />
+    );
+  }
   return (
     <CommandFeedbackContext.Provider
       value={{
@@ -688,6 +755,20 @@ export function ResourceApp({
             </span>
           ) : null}
           <div className="nav-group nav-admin">
+            {activePage === "observe" &&
+              snapshot?.observationWindowMode === "Normal" &&
+              service.setObservationWindowMode && (
+                <button
+                  type="button"
+                  ref={windowModeButton}
+                  disabled={
+                    switchingWindow || busy || interrupting || snapshotPending
+                  }
+                  onClick={() => void switchObservationWindow("Compact")}
+                >
+                  コンパクト表示
+                </button>
+              )}
             {tab("usage", "利用量")}
             {tab("settings", "設定")}
           </div>
@@ -717,6 +798,11 @@ export function ResourceApp({
           {pollError && pollError !== feedback.error && (
             <p role="alert" className="error">
               {pollError}
+            </p>
+          )}
+          {windowModeError && (
+            <p role="alert" className="error">
+              {windowModeError}
             </p>
           )}
           {feedback.error && (
@@ -831,12 +917,10 @@ export function ResourceApp({
             </GuidedDialogContext.Provider>
           ) : (
             <ResourceObserver
-              key={JSON.stringify([
-                snapshot.catalog.world?.id,
-                snapshot.catalog.place?.id,
-              ])}
+              key={observationScopeRevision.current}
               snapshot={snapshot}
               loadHistory={loadObservationHistory}
+              historyService={service}
               timingObservedAt={pollError ? null : snapshotReceivedAt.current}
               readingSession={observationReading}
               busy={busy || interrupting}
@@ -885,6 +969,7 @@ export function ResourceApp({
                   "話題の種を受け付けました。住人には次の会話から届きます。",
                 )
               }
+              onScene={introduceScene}
             />
           )}
         </main>

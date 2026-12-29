@@ -183,12 +183,14 @@ async fn add_publication(store: &Generation2Store, text: &str) {
         .execute(&store.resources().pool)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO publication_pending(command_id,kind,text) VALUES(?,'ThemeIntroduced',?)")
-        .bind(&command)
-        .bind(text)
-        .execute(&store.resources().pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO publication_pending(command_id,kind,text) VALUES(?,'ThemeIntroduced',?)",
+    )
+    .bind(&command)
+    .bind(text)
+    .execute(&store.resources().pool)
+    .await
+    .unwrap();
 }
 
 async fn setup_period(store: &Generation2Store, world_id: &str) -> String {
@@ -439,10 +441,7 @@ async fn capture_round_trip_keeps_confirmed_state_and_hides_preview_text() {
     assert_eq!(resident_states[0]["resourceState"], "Pending");
     assert!(resident_states[0]["stamina"].is_null());
     assert!(resident_states[0]["energy"].is_null());
-    assert_eq!(
-        resident_states[0]["memoryTraits"]["origin"],
-        "Provisional"
-    );
+    assert_eq!(resident_states[0]["memoryTraits"]["origin"], "Provisional");
     // Private evaluation details are not captured.
     let serialized_state = serde_json::to_string(&resident_states[0]).unwrap();
     assert!(!serialized_state.contains("executionId"));
@@ -849,18 +848,8 @@ async fn icon_png_is_normalized_and_captured() {
             .write_image_data(&vec![23u8; 128 * 128 * 3])
             .unwrap();
     }
-    let icon = format!(
-        "data:image/png;base64,{}",
-        STANDARD.encode(&png)
-    );
-    let agent = add_agent(
-        &store,
-        &scope.world_id,
-        "絵のある住人",
-        "SOUL",
-        Some(icon),
-    )
-    .await;
+    let icon = format!("data:image/png;base64,{}", STANDARD.encode(&png));
+    let agent = add_agent(&store, &scope.world_id, "絵のある住人", "SOUL", Some(icon)).await;
     let capture = store
         .capture_observation_backup(&scope, Uuid::new_v4(), COMMITTED)
         .await

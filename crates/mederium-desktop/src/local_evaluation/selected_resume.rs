@@ -49,6 +49,7 @@ pub(super) async fn record_binding(
 }
 
 use crate::local_evaluation::{
+    definition_limits::{PlanDocument, RESULT_LIMIT},
     resume::{
         self, GenerationWindow, NativeTurn, Preparation, ResumeBlocked, TrialAction,
         TrialCheckpoint, TurnOutcome,
@@ -57,20 +58,18 @@ use crate::local_evaluation::{
 };
 use std::{fs, io};
 
-const START_LIMIT: u64 = 128 * 1024;
-const RESULT_LIMIT: u64 = 2 * 1024 * 1024;
 pub(super) const MAX_GENERATIONS: u32 = 64;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Reference {
-    pub(super) kind: Scope,
-    pub(super) id: String,
+    pub(in crate::local_evaluation) kind: Scope,
+    pub(in crate::local_evaluation) id: String,
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) enum Scope {
+pub(in crate::local_evaluation) enum Scope {
     Single,
     Comparison,
 }
@@ -98,7 +97,23 @@ pub(super) fn stem(name: &str, generation: u32) -> String {
 }
 
 pub(super) fn optional(directory: &Path, name: &str, limit: u64) -> Result<Option<Value>, Error> {
-    match TrialStorage::read_document(directory, &format!("{name}.json"), limit) {
+    optional_read(TrialStorage::read_document(
+        directory,
+        &format!("{name}.json"),
+        limit,
+    ))
+}
+
+pub(super) fn optional_plan(
+    directory: &Path,
+    name: &str,
+    kind: PlanDocument,
+) -> Result<Option<Value>, Error> {
+    optional_read(TrialStorage::read_plan_document(directory, name, kind))
+}
+
+fn optional_read(read: io::Result<Value>) -> Result<Option<Value>, Error> {
+    match read {
         Ok(value) => Ok(Some(value)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(_) => Err(Error::Storage),
@@ -176,16 +191,21 @@ pub(super) fn result_hash(value: &Value) -> Result<String, Error> {
 }
 
 fn verify_result(header: &Value, value: &Value) -> Result<(), Error> {
-    let mut prefix = value.clone();
-    let fields = prefix.as_object_mut().ok_or(Error::InvariantViolation)?;
-    let body = fields.remove("result").ok_or(Error::InvariantViolation)?;
-    let digest = fields.remove("resultSha256");
+    let fields = value.as_object().ok_or(Error::InvariantViolation)?;
+    let started = header.as_object().ok_or(Error::InvariantViolation)?;
+    let body = fields.get("result").ok_or(Error::InvariantViolation)?;
+    let digest = fields.get("resultSha256");
     let digest_valid = if header["kind"] == "selectedFreshComparisonTrial" {
         digest.is_none()
     } else {
-        digest == Some(json!(value_digest(&body)?))
+        digest == Some(&json!(value_digest(body)?))
     };
-    if prefix != *header || !digest_valid {
+    if fields.len() != started.len() + 1 + usize::from(digest.is_some())
+        || started
+            .iter()
+            .any(|(key, value)| fields.get(key) != Some(value))
+        || !digest_valid
+    {
         return Err(Error::InvariantViolation);
     }
     let turns = body["turns"].as_array().ok_or(Error::InvariantViolation)?;
@@ -388,7 +408,14 @@ pub(super) fn read_history(directory: &Path, header: &Value) -> Result<Published
     if staged(directory, "selected-started")? {
         return Err(Error::InvariantViolation);
     }
-    let mut result = optional(directory, "selected-result", RESULT_LIMIT)?;
+    let read_result = |name: &str| {
+        if PlanDocument::SingleStarted.applies(header) {
+            optional_plan(directory, name, PlanDocument::SingleResult)
+        } else {
+            optional(directory, name, RESULT_LIMIT)
+        }
+    };
+    let mut result = read_result("selected-result")?;
     if let Some(result) = &result {
         verify_result(header, result)?;
         if result["result"]["segment"] != evidence::segment() {
@@ -407,7 +434,7 @@ pub(super) fn read_history(directory: &Path, header: &Value) -> Result<Published
     let ids = generations(directory, "resume", "selected-result")?;
     for (index, id) in ids.iter().copied().enumerate() {
         let intent = optional(directory, &stem("resume", id), 4096)?;
-        let next = optional(directory, &stem("selected-result", id), RESULT_LIMIT)?;
+        let next = read_result(&stem("selected-result", id))?;
         let Some(intent) = intent else {
             if index + 1 != ids.len()
                 || pending.is_some()
@@ -559,12 +586,12 @@ pub(crate) fn history(root: &Path, offset: usize) -> Result<Value, Error> {
         .into_iter()
         .filter_map(|id| {
             RootStorage::with_existing_trial(root, &id, |directory| {
-                for (kind, name) in [
-                    (Scope::Single, "selected"),
-                    (Scope::Comparison, "comparison"),
+                for (kind, name, document) in [
+                    (Scope::Single, "selected", PlanDocument::SingleStarted),
+                    (Scope::Comparison, "comparison", PlanDocument::Comparison),
                 ] {
                     let Ok(Some(header)) =
-                        optional(directory, &format!("{name}-started"), START_LIMIT)
+                        optional_plan(directory, &format!("{name}-started"), document)
                     else {
                         continue;
                     };
@@ -599,7 +626,12 @@ pub(crate) fn history(root: &Path, offset: usize) -> Result<Value, Error> {
                                 .unwrap_or(("unconfirmed", None))
                         }
                     } else {
-                        let result = optional(directory, &format!("{name}-result"), RESULT_LIMIT)
+                        let limit = if kind == Scope::Single {
+                            RESULT_LIMIT
+                        } else {
+                            document.legacy_limit()
+                        };
+                        let result = optional(directory, &format!("{name}-result"), limit)
                             .ok()
                             .flatten();
                         (
@@ -629,7 +661,10 @@ pub(crate) fn history(root: &Path, offset: usize) -> Result<Value, Error> {
 
 pub(super) fn reason(error: Error) -> &'static str {
     match error {
-        Error::Conflict | Error::InvalidInput => blocked_reason(ResumeBlocked::ConditionsChanged),
+        Error::Conflict
+        | Error::InvalidInput
+        | Error::EvaluationDefinitionTooLarge(_)
+        | Error::EvaluationPlanTooLarge(_) => blocked_reason(ResumeBlocked::ConditionsChanged),
         Error::AccountingReviewRequired => "settlementPending",
         Error::GateClosed => "sendingNotAllowed",
         _ => "inconsistentEvidence",
@@ -697,6 +732,7 @@ pub(super) struct Checkpoint {
     pub(super) choice: Result<Mode, ResumeBlocked>,
     pub(super) repair: bool,
     pub(super) preparation: Preparation<'static>,
+    pub(super) stamina_interruption: Option<accounting::StaminaInterruption>,
 }
 
 pub(super) async fn checkpoint(
@@ -741,6 +777,20 @@ pub(super) async fn checkpoint(
     .await
     .map_err(|_| Error::Storage)?;
     let repair = !usage.settled && accounting::resume_local_repair_in(&mut tx).await?;
+    let check_unadmitted_stamina = comparison
+        && repair
+        && sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM resource_executions e
+           WHERE e.purpose='Stamina'
+             AND NOT EXISTS(SELECT 1 FROM selected_evaluation_intake WHERE execution_id=e.id)
+             AND NOT EXISTS(SELECT 1 FROM resource_dispatch_claims WHERE execution_id=e.id)
+             AND NOT EXISTS(SELECT 1 FROM stamina_completions c
+                 JOIN resource_unsent_receipts n USING(execution_id)
+                 WHERE c.execution_id=e.id AND c.successful=0))",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| Error::Storage)?;
     tx.commit().await.map_err(|_| Error::Storage)?;
     if rows.len() > 10000 || world.0 != setup.tokens as i64 || world.1 != world.0 || world.2 < 0 {
         return Err(Error::InvariantViolation);
@@ -809,13 +859,29 @@ pub(super) async fn checkpoint(
         .as_ref()
         .is_some_and(|value| value["result"]["completion"]["state"] == "completed");
     let mut next_preparation = Preparation::Ready;
+    let mut stamina_interruption = None;
+    let mut progress = None;
+    if comparison && (usage.settled || check_unadmitted_stamina) && !completed && !memory_pending {
+        let (steps, proof) =
+            crate::resource_driver::selected::preparation_progress(store, &setup.residents, true)
+                .await?;
+        progress = Some(steps);
+        stamina_interruption = proof;
+    }
+    let save_stamina = stamina_interruption.as_ref().is_some_and(|proof| {
+        proof.needs_recovery()
+            || history
+                .result
+                .as_ref()
+                .is_none_or(|result| result["result"]["usage"]["settled"] != true)
+    });
     let choice = if completed {
         Err(ResumeBlocked::AlreadyComplete)
     } else if usage.unreported != 0 {
         Err(ResumeBlocked::UsageUnreported)
     } else if memory_pending {
         Err(ResumeBlocked::MemoryRecoveryPending)
-    } else if repair {
+    } else if repair || (usage.settled && save_stamina) {
         Ok(Mode::Publish)
     } else if usage.unknown != 0 {
         Err(ResumeBlocked::TerminalUnconfirmed)
@@ -823,8 +889,18 @@ pub(super) async fn checkpoint(
         Err(ResumeBlocked::SettlementPending)
     } else {
         use crate::resource_ledger::TokenPurpose;
-        let progress =
-            crate::resource_driver::selected::preparation_progress(store, &setup.residents).await?;
+        let progress = match progress {
+            Some(progress) => progress,
+            None => {
+                crate::resource_driver::selected::preparation_progress(
+                    store,
+                    &setup.residents,
+                    false,
+                )
+                .await?
+                .0
+            }
+        };
         let step = progress.iter().find(|done| **done != 3);
         let preparation = match step {
             Some(0) => Preparation::NextUnstarted {
@@ -931,6 +1007,7 @@ pub(super) async fn checkpoint(
         choice,
         repair,
         preparation: next_preparation,
+        stamina_interruption,
     })
 }
 
@@ -1078,8 +1155,12 @@ impl SelectedEvaluation {
     ) -> Result<(Review, Generation2Store, TrialDatabase), Error> {
         let (directory, _pins) =
             RootStorage::pin_trial(root, &reference.id).map_err(|_| Error::Storage)?;
-        let header = TrialStorage::read_document(&directory, "selected-started.json", START_LIMIT)
-            .map_err(|_| Error::Storage)?;
+        let header = TrialStorage::read_plan_document(
+            &directory,
+            "selected-started",
+            PlanDocument::SingleStarted,
+        )
+        .map_err(|_| Error::Storage)?;
         let chosen = selection(&header, &reference.id)?;
         let frozen = Frozen::read(source, &chosen).await?;
         if frozen.plan != header["plan"] || frozen.problem.is_some() {
@@ -1105,6 +1186,9 @@ impl SelectedEvaluation {
             )
             .await?;
         let result = async {
+            if !read_only {
+                store.recover_trial().await?;
+            }
             verify_setup(&store, &frozen.setup).await?;
             let budget = RequestBudget::new(frozen.limits, window);
             let fixture_clock = self.uses_fixture_clock();

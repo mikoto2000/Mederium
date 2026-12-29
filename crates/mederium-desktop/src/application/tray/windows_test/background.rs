@@ -184,13 +184,7 @@ pub(super) async fn exercise(
 
     let owner = window.hwnd().map_err(|_| "owner-hwnd")?.0 as usize;
     window.close().map_err(|_| "close-to-hide")?;
-    wait_for(|| owned_dialog(owner).is_some()).await?;
-    post(
-        owned_dialog(owner).ok_or("owned-dialog")?,
-        WM_COMMAND,
-        IDOK as usize,
-        0,
-    )?;
+    accept_confirmation(owner, false).await?;
     wait_for(|| !window.is_visible().unwrap_or(true)).await?;
     require(!driver.shutdown_started(), "hide-leaves-scheduler-live")?;
 

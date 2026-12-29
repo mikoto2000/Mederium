@@ -13,7 +13,7 @@ pub(crate) struct SelectedBackend<'a> {
     pub(crate) store: &'a Arc<Generation2Store>,
     pub(crate) time: &'a (dyn Clock + Sync),
     pub(crate) budget: &'a RequestBudget,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "local-evaluation-fixture"))]
     pub(crate) wire: Option<Arc<dyn crate::transport::RawWire>>,
 }
 
@@ -44,7 +44,7 @@ impl SelectedBackend<'_> {
         let mut gateway =
             ResourceGateway::new_product(self.store, resolver, network, clock, native::limits());
         gateway.selected_budget = Some(self.budget);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "local-evaluation-fixture"))]
         {
             gateway.test_wire = self.wire.clone();
         }
@@ -55,7 +55,7 @@ impl SelectedBackend<'_> {
         &self,
         signal: &Arc<crate::dispatch_permit::PermitSignal>,
     ) -> Result<ResourceNetworkSession, Error> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "local-evaluation-fixture"))]
         if self.wire.is_some() {
             return Ok(ResourceNetworkSession::fixture(signal.permit()));
         }
@@ -71,7 +71,16 @@ impl SelectedBackend<'_> {
         resumed: bool,
     ) -> Result<(), Error> {
         let progress = if resumed {
-            preparation_progress(self.store, residents).await?
+            let (progress, interruption) = preparation_progress(
+                self.store,
+                residents,
+                self.budget.stamina_interruption.is_some(),
+            )
+            .await?;
+            if interruption != self.budget.stamina_interruption {
+                return Err(Error::Conflict);
+            }
+            progress
         } else {
             vec![0; residents.len()]
         };
@@ -160,7 +169,8 @@ impl SelectedBackend<'_> {
 pub(crate) async fn preparation_progress(
     store: &Generation2Store,
     residents: &[crate::catalog::AgentDto],
-) -> Result<Vec<usize>, Error> {
+    comparison: bool,
+) -> Result<(Vec<usize>, Option<accounting::StaminaInterruption>), Error> {
     let mut tx = store
         .resources()
         .pool
@@ -168,6 +178,7 @@ pub(crate) async fn preparation_progress(
         .await
         .map_err(|_| Error::Storage)?;
     let mut found_unstarted = false;
+    let mut interruption = None;
     let mut progress = Vec::with_capacity(residents.len());
     for resident in residents {
         let (stamina, traits, member, stamina_attempted, traits_attempted):
@@ -179,18 +190,27 @@ pub(crate) async fn preparation_progress(
              EXISTS(SELECT 1 FROM resource_executions WHERE agent_id=?1 AND purpose='MemoryTraits')",
         ).bind(&resident.id).fetch_one(&mut *tx).await.map_err(|_| Error::Storage)?;
         let mut complete = 0;
-        for (finished, attempted) in [
+        for (step, (finished, attempted)) in [
             (stamina.is_some(), stamina_attempted),
             (traits.is_some(), traits_attempted),
             (member, false),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             if finished {
                 if found_unstarted {
                     return Err(Error::InvariantViolation);
                 }
                 complete += 1;
             } else {
-                if attempted {
+                if comparison && step == 0 && !found_unstarted {
+                    interruption =
+                        accounting::stamina_interruption_in(&mut tx, &resident.id).await?;
+                    if attempted != interruption.is_some() {
+                        return Err(Error::AccountingReviewRequired);
+                    }
+                } else if attempted {
                     return Err(Error::AccountingReviewRequired);
                 }
                 found_unstarted = true;
@@ -199,7 +219,7 @@ pub(crate) async fn preparation_progress(
         progress.push(complete);
     }
     tx.commit().await.map_err(|_| Error::Storage)?;
-    Ok(progress)
+    Ok((progress, interruption))
 }
 
 enum Assessment {
@@ -217,7 +237,7 @@ impl ResourceCycleBackend for SelectedBackend<'_> {
         cancel: watch::Receiver<bool>,
     ) -> Result<ResourceTurnOutcome, Error> {
         let read = || self.clock();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "local-evaluation-fixture"))]
         if self.wire.is_some() {
             let gateway = self.gateway(&test_port::Network, &test_port::Network, &read);
             return Box::pin(native::run_cycle_with_gateway(
@@ -254,6 +274,86 @@ struct AssessmentWork<'a> {
 }
 
 impl AssessmentWork<'_> {
+    async fn reserve<R, N, C>(
+        &self,
+        gateway: &ResourceGateway<'_, R, N, C>,
+        clock: &mut ResourceClockSession,
+        admission: &SignalPermit,
+        retry: Option<intake::RetryLink<'_>>,
+    ) -> Result<
+        (
+            crate::resource_binding::NativeResourceDraft,
+            crate::resource_ledger::ReservedResourceRequest,
+        ),
+        ResourceGatewayFailure,
+    >
+    where
+        R: crate::network_observation::AddressResolver,
+        N: crate::network_observation::NetworkSource,
+        C: Fn() -> Result<ClockReading, Error>,
+    {
+        let store = self.backend.store;
+        let recovered = self
+            .backend
+            .budget
+            .stamina_interruption
+            .as_ref()
+            .filter(|proof| proof.agent() == self.agent);
+        let draft = match (&self.consent, retry.is_some(), recovered) {
+            (Some(_), _, _) => {
+                Box::pin(store.prepare_memory_trait_draft(self.agent, admission.clone())).await?
+            }
+            (None, false, Some(proof)) => {
+                let mut tx = store
+                    .resources()
+                    .pool
+                    .begin()
+                    .await
+                    .map_err(|_| Error::Storage)?;
+                proof.verify_in(&mut tx).await?;
+                tx.commit().await.map_err(|_| Error::Storage)?;
+                Box::pin(store.prepare_pending_stamina_draft(self.agent, admission.clone())).await?
+            }
+            (None, false, None) => {
+                Box::pin(store.prepare_initial_stamina_draft(self.agent, admission.clone())).await?
+            }
+            (None, true, _) => {
+                Box::pin(store.prepare_stamina_draft(self.agent, admission.clone())).await?
+            }
+        };
+        gateway.refresh(clock).await?;
+        let utc = clock.observed_reading().ok_or(Error::GateClosed)?.utc_ms;
+        let reserved = if let Some(retry) = retry {
+            draft
+                .reserve_evaluation_preparation_retry(store, clock, utc, &retry)
+                .await?
+        } else if let Some(consent) = &self.consent {
+            draft
+                .reserve_memory_traits(store, clock, utc, consent)
+                .await?
+        } else {
+            let world = store
+                .resources()
+                .world(draft.world_id())
+                .await?
+                .ok_or(Error::GateClosed)?;
+            draft.validate_source(store).await?;
+            let preparation = draft.postpaid_stamina_preparation(world.revision)?;
+            if let Some(proof) = recovered {
+                self.backend
+                    .budget
+                    .reserve_recovered_stamina(store, proof, preparation, clock, utc)
+                    .await?
+            } else {
+                store
+                    .resources()
+                    .begin_stamina(preparation, clock, utc)
+                    .await?
+            }
+        };
+        Ok((draft, reserved))
+    }
+
     async fn evaluate<R, N, C>(
         self,
         gateway: &ResourceGateway<'_, R, N, C>,
@@ -276,70 +376,35 @@ impl AssessmentWork<'_> {
             if !admission.is_current() || !flight.is_current() || *cancel.borrow() {
                 return Err(Error::TurnInterrupted.into());
             }
-            let draft = match (&self.consent, next) {
-                (Some(_), _) => {
-                    store
-                        .prepare_memory_trait_draft(self.agent, admission.clone())
-                        .await?
-                }
-                (None, None) => {
-                    store
-                        .prepare_initial_stamina_draft(self.agent, admission.clone())
-                        .await?
-                }
-                (None, Some(_)) => {
-                    store
-                        .prepare_stamina_draft(self.agent, admission.clone())
-                        .await?
-                }
-            };
-            gateway.refresh(clock).await?;
-            let utc = clock.observed_reading().ok_or(Error::GateClosed)?.utc_ms;
-            let reserved = if let Some((ordinal, wait_ms, elapsed_ms)) = next {
-                draft
-                    .reserve_evaluation_preparation_retry(
-                        store,
-                        clock,
-                        utc,
-                        &intake::RetryLink {
-                            root: &root,
-                            previous: &previous,
-                            ordinal,
-                            wait_ms,
-                            elapsed_ms,
-                        },
-                    )
-                    .await?
-            } else if let Some(consent) = &self.consent {
-                draft
-                    .reserve_memory_traits(store, clock, utc, consent)
-                    .await?
-            } else {
-                let world = store
-                    .resources()
-                    .world(draft.world_id())
-                    .await?
-                    .ok_or(Error::GateClosed)?;
-                draft.validate_source(store).await?;
-                store
-                    .resources()
-                    .begin_stamina(
-                        draft.postpaid_stamina_preparation(world.revision)?,
-                        clock,
-                        utc,
-                    )
-                    .await?
-            };
+            let retry = next.map(|(ordinal, wait_ms, elapsed_ms)| intake::RetryLink {
+                root: &root,
+                previous: &previous,
+                ordinal,
+                wait_ms,
+                elapsed_ms,
+            });
+            // Reservation and generation have separate async state. In Debug,
+            // retaining both inline in the poll chain exhausts the Windows stack.
+            let (draft, reserved) =
+                Box::pin(self.reserve(gateway, clock, &admission, retry)).await?;
             if next.is_none() {
                 root = reserved.execution_id().to_owned();
             }
+            #[cfg(test)]
+            if self.consent.is_none() {
+                test_port::pause_before_intake(store, reserved.execution_id()).await;
+            }
             let outcome = if self.consent.is_some() {
-                gateway
-                    .execute_memory_traits(&draft, &reserved, &flight, clock, cancel.clone())
-                    .await
+                Box::pin(gateway.execute_memory_traits(
+                    &draft,
+                    &reserved,
+                    &flight,
+                    clock,
+                    cancel.clone(),
+                ))
+                .await
             } else {
-                gateway
-                    .execute_stamina(draft, &reserved, &flight, clock, cancel.clone())
+                Box::pin(gateway.execute_stamina(draft, &reserved, &flight, clock, cancel.clone()))
                     .await
             };
             let Err(error) = outcome else {
@@ -381,20 +446,17 @@ impl ResourceStoppedBackend for AssessmentWork<'_> {
     ) -> Result<(), ResourceGatewayFailure> {
         let backend = self.backend;
         let read = || backend.clock();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "local-evaluation-fixture"))]
         if backend.wire.is_some() {
             let gateway = backend.gateway(&test_port::Network, &test_port::Network, &read);
-            return self
-                .evaluate(&gateway, clock, admission, flight, cancel)
-                .await;
+            return Box::pin(self.evaluate(&gateway, clock, admission, flight, cancel)).await;
         }
         let gateway = backend.gateway(&OsAddressResolver, &NativeNetworkSource, &read);
-        self.evaluate(&gateway, clock, admission, flight, cancel)
-            .await
+        Box::pin(self.evaluate(&gateway, clock, admission, flight, cancel)).await
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "local-evaluation-fixture"))]
 pub(crate) mod test_port {
     use crate::network_observation::{
         AddressResolver, NetworkSource, ObservationFailure, ObservedNetwork,
@@ -402,6 +464,45 @@ pub(crate) mod test_port {
     use std::net::SocketAddr;
 
     pub(crate) struct Network;
+
+    #[cfg(test)]
+    pub(super) async fn pause_before_intake(
+        store: &crate::generation2::Generation2Store,
+        id: &str,
+    ) {
+        if std::env::var_os("MEDERIUM_COMPARISON_CRASH_FIXTURE").is_some()
+            && std::env::var("MEDERIUM_COMPARISON_CRASH_STAGE").as_deref() == Ok("hotJournal")
+        {
+            let mut tx = store
+                .resources()
+                .pool
+                .begin_with("BEGIN IMMEDIATE")
+                .await
+                .unwrap();
+            sqlx::raw_sql(
+                "PRAGMA cache_size=1;
+                CREATE TABLE test_hot_rollback(body BLOB);
+                INSERT INTO test_hot_rollback VALUES(zeroblob(1048576))",
+            )
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            pause_for_process_exit("hotJournal", id).await;
+            tx.rollback().await.unwrap();
+        }
+        pause_for_process_exit("reserved", id).await;
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn pause_for_process_exit(stage: &str, id: &str) {
+        if let Some(path) = std::env::var_os("MEDERIUM_COMPARISON_CRASH_FIXTURE") {
+            if std::env::var("MEDERIUM_COMPARISON_CRASH_STAGE").as_deref() == Ok(stage) {
+                let path = std::path::PathBuf::from(path);
+                std::fs::write(path.join("execution-ready"), id).unwrap();
+                std::future::pending::<()>().await;
+            }
+        }
+    }
 
     impl AddressResolver for Network {
         async fn resolve(&self, _: &str, _: u16) -> Result<Vec<SocketAddr>, ObservationFailure> {

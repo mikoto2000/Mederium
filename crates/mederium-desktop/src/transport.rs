@@ -397,10 +397,17 @@ impl TransportResponse {
 /// One use only. The actor must reobserve the approved network and guard before
 /// construction and cancel on power/network changes. This is not an execution
 /// retry API and is never exposed through a generic HTTP command.
-#[cfg(any(test, feature = "experiment-dev"))]
+#[cfg(any(test, feature = "experiment-dev", feature = "local-evaluation-fixture"))]
 pub(crate) trait RawWire: Send + Sync {
     #[cfg(test)]
     fn before_send(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
+        Box::pin(std::future::ready(()))
+    }
+
+    #[cfg(test)]
+    fn before_response(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
         Box::pin(std::future::ready(()))
     }
 
@@ -441,11 +448,11 @@ pub struct PinnedTransport {
     dispatch_window: Option<DispatchWindow>,
     #[cfg(feature = "experiment-dev")]
     experiment_reservation: Option<crate::experiment::admission::DispatchReservation>,
-    #[cfg(any(test, feature = "experiment-dev"))]
+    #[cfg(any(test, feature = "experiment-dev", feature = "local-evaluation-fixture"))]
     test_wire: Option<std::sync::Arc<dyn RawWire>>,
 }
 impl PinnedTransport {
-    #[cfg(all(windows, any(feature = "app-shell", test)))]
+    #[cfg(all(windows, any(feature = "local-evaluation-cli", test)))]
     pub(crate) fn with_dispatch_window(mut self, window: DispatchWindow) -> Self {
         self.dispatch_window = Some(window);
         self
@@ -464,7 +471,7 @@ impl PinnedTransport {
         self.experiment_reservation = Some(reservation);
         self
     }
-    #[cfg(any(test, feature = "experiment-dev"))]
+    #[cfg(any(test, feature = "experiment-dev", feature = "local-evaluation-fixture"))]
     pub(crate) fn with_test_wire(mut self, wire: std::sync::Arc<dyn RawWire>) -> Self {
         self.test_wire = Some(wire);
         self
@@ -597,7 +604,7 @@ impl PinnedTransport {
             dispatch_window: None,
             #[cfg(feature = "experiment-dev")]
             experiment_reservation: None,
-            #[cfg(any(test, feature = "experiment-dev"))]
+            #[cfg(any(test, feature = "experiment-dev", feature = "local-evaluation-fixture"))]
             test_wire: None,
         })
     }
@@ -792,6 +799,10 @@ impl PinnedTransport {
             (Some(_), reservation) if reservation.as_ref().is_none_or(|r| !r.is_socket()) => {}
             _ => return Err(TransportFailure::GateClosed),
         }
+        #[cfg(feature = "local-evaluation-fixture")]
+        if self.test_wire.is_none() || self.credential.is_some() {
+            return Err(TransportFailure::GateClosed);
+        }
         if self
             .credential
             .as_ref()
@@ -828,7 +839,7 @@ impl PinnedTransport {
         if let Some(wire) = &self.test_wire {
             wire.before_send().await;
         }
-        #[cfg(any(test, feature = "experiment-dev"))]
+        #[cfg(any(test, feature = "experiment-dev", feature = "local-evaluation-fixture"))]
         if let Some(wire) = &self.test_wire {
             // Replace only raw I/O, after the same route and credential
             // authorization. Native claims, header persistence and parsing stay.
@@ -839,6 +850,8 @@ impl PinnedTransport {
                     wire.respond(self.model_endpoint, body)
                 })
                 .await?;
+            #[cfg(test)]
+            wire.before_response().await;
             #[cfg(all(test, feature = "experiment-dev", windows))]
             crate::experiment::ir06::hit("fake-receive");
             let delay = wire.response_delay();

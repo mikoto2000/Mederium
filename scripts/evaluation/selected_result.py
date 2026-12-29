@@ -1,6 +1,7 @@
 """Verify an isolated selected-definition Fresh result without opening its database."""
 
 import argparse
+import hashlib
 import os
 import re
 import sys
@@ -8,6 +9,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from scripts.evaluation import retry_contract
+from scripts.evaluation.definition_limits import (
+    DEFINITION_LIMIT, PLAN_DOCUMENT_LIMIT, PLAN_LIMIT, RESULT_LIMIT, SINGLE_RESULT_LIMIT, START_LIMIT,
+)
 from scripts.evaluation.retry_contract import natural, require, shape
 from scripts.experiment_harness.core import HarnessError, canonical, digest, identifier, read_json
 from scripts.experiment_harness.file_pin import pin_directory, pin_file
@@ -15,16 +19,17 @@ from scripts.experiment_harness.file_pin import pin_directory, pin_file
 
 HEADER = {"kind", "formatVersion", "trialId", "producer", "plan", "planSha256"}
 TERMINAL = {"completed", "stopped", "budget", "anomaly", "interrupted", "missing"}
-START_LIMIT = 128 * 1024
-RESULT_LIMIT = 2 * 1024 * 1024
 
 
-def read_document(path, bound):
+def read_document(path, bound, *, legacy_bound=None):
     with pin_file(path) as file:
         require(os.fstat(file.fileno()).st_nlink == 1)
         data = file.read(bound + 1)
     require(0 < len(data) <= bound)
-    return read_json(data)
+    document = read_json(data)
+    if legacy_bound is not None and (not isinstance(document, dict) or document.get("formatVersion") != 4):
+        require(len(data) <= legacy_bound)
+    return document
 
 
 def verify_header(header, directory):
@@ -44,7 +49,6 @@ def verify_header(header, directory):
     if version == 4:
         plan_keys += " retryPolicy"
     require(shape(plan, plan_keys)
-            and digest(plan) == header["planSha256"]
             and natural(plan["maxTurns"], 1, 100)
             and natural(plan["requestLimit"], 1, 1632 if version == 4 else 512)
             and natural(plan["tokenLimit"], 1, 2**53 - 1))
@@ -54,6 +58,12 @@ def verify_header(header, directory):
         require(shape(entry, "id name markdown revision") and identifier(entry["id"])
                 and natural(entry["revision"], 0, 2**53 - 1)
                 and all(isinstance(entry[key], str) and bool(entry[key]) for key in ("name", "markdown")))
+        if version == 4:
+            require(len(entry["markdown"].encode("utf-8")) <= DEFINITION_LIMIT)
+    encoded_plan = canonical(plan)
+    if version == 4:
+        require(len(encoded_plan) <= PLAN_LIMIT)
+    require(hashlib.sha256(encoded_plan).hexdigest() == header["planSha256"])
     model = plan["model"]
     require(shape(model, "id revision name connectionId connectionRevision contractRevision destination contextLimit maxOutput adapter generationTimeoutSeconds")
             and identifier(model["id"]) and identifier(model["connectionId"])
@@ -155,7 +165,7 @@ def generation_inventory(directory, intent, result):
     return sorted(files.items())
 
 
-def read_generations(directory, start, primary, verify, result_digest):
+def read_generations(directory, start, primary, verify, result_digest, *, single=False):
     """Read the contiguous public ledger for one trial without opening SQLite."""
     generation_files = generation_inventory(directory, "resume", "selected-result")
     ledgers = [] if primary is None else [primary]
@@ -184,7 +194,8 @@ def read_generations(directory, start, primary, verify, result_digest):
         if ("selected-result", "json") not in files:
             pending = True
             continue
-        payload = read_document(directory / f"selected-result-g{number:04}.json", RESULT_LIMIT)
+        payload = read_document(directory / f"selected-result-g{number:04}.json",
+                                SINGLE_RESULT_LIMIT if single else RESULT_LIMIT)
         prior_chains = {} if prior_result is None else {
             chain["rootId"]: chain for chain in prior_result["retryEvidence"]["chains"]
         }
@@ -209,7 +220,10 @@ def read_generations(directory, start, primary, verify, result_digest):
                     require(all(after[key] == before[key] for key in
                                 ("requestId", "ordinal", "admitted", "claimed", "primary", "waitSeconds", "elapsedMs"))
                             and (not before["resolved"] or after == before))
-        ledgers.append(payload)
+        if single:
+            ledgers[:] = [payload]
+        else:
+            ledgers.append(payload)
         segment_number = segment["number"]
         last_utc = segment["atUtcMs"]
     return ledgers, pending
@@ -219,29 +233,38 @@ def read_selected_result(directory):
     directory = Path(directory)
     require(directory.is_absolute() and ".." not in directory.parts)
     with pin_directory(directory):
-        started = read_document(directory / "selected-started.json", START_LIMIT)
+        started = read_document(directory / "selected-started.json", PLAN_DOCUMENT_LIMIT, legacy_bound=START_LIMIT)
         verify_header(started, directory)
         try:
-            result = read_document(directory / "selected-result.json", RESULT_LIMIT)
+            result = read_document(directory / "selected-result.json",
+                                   SINGLE_RESULT_LIMIT if started["formatVersion"] == 4 else RESULT_LIMIT)
         except FileNotFoundError:
             result = None
         require(not staged(directory, "selected-started"))
         if started["formatVersion"] != 4:
             require(not staged(directory, "selected-result"))
 
+        encoded_header = canonical(started)
+
         def verify(value, prior_roots=frozenset()):
             keys = set(started)
             require(isinstance(value, dict) and set(value) == keys | {"result", "resultSha256"}
-                    and canonical({key: value[key] for key in keys}) == canonical(started)
+                    and canonical({key: value[key] for key in keys}) == encoded_header
                     and digest(value["result"]) == value["resultSha256"])
+            if started["formatVersion"] == 4:
+                require(len(canonical({key: entry for key, entry in value.items() if key != "plan"})) + 1
+                        <= RESULT_LIMIT)
             verify_result(value["result"], started["plan"], prior_roots)
+            # The header comparison proved the plan is identical. Share it across generations.
+            value["plan"] = started["plan"]
 
         if result is not None:
             verify(result)
             if started["formatVersion"] == 4:
                 require(result["result"]["segment"]["generation"] == 1)
         if started["formatVersion"] == 4:
-            ledgers, pending = read_generations(directory, started, result, verify, lambda payload: payload["resultSha256"])
+            ledgers, pending = read_generations(
+                directory, started, result, verify, lambda payload: payload["resultSha256"], single=True)
             if pending:
                 return {"trialId": started["trialId"], "state": "unconfirmed", "reason": "ResumeResultNotPublished"}, 3
             result = ledgers[-1] if ledgers else None

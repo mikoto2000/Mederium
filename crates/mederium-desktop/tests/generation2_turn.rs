@@ -8,7 +8,10 @@ use mederium_desktop::{
         RequestIdentity, ResourceClockSession, ResourceUsage, ResultFact, StaminaPreparation,
         TokenPurpose, WorldConfiguration,
     },
+    resource_management::ResourceChange,
+    resource_player::{ObservationHistoryDestination, ObservationSearchCriteria},
 };
+use mederium_domain::Error;
 use mederium_domain::{
     budget::ClockReading,
     resources::{
@@ -17,8 +20,13 @@ use mederium_domain::{
         world::{Cycle, Policy},
     },
 };
-use mederium_engine::resource_turn::{Decision, Outcome};
+use mederium_engine::{
+    resource_turn::{Decision, Outcome},
+    turn::Experience,
+};
 const WORLD: &str = "11111111-1111-4111-8111-111111111111";
+const PLACE: &str = "22222222-2222-4222-8222-222222222222";
+const SCENE: &str = "A silver mist curled through the garden.";
 const AGENTS: [&str; 2] = [
     "33333333-3333-4333-8333-333333333331",
     "33333333-3333-4333-8333-333333333332",
@@ -72,14 +80,17 @@ fn usage(tokens: i64) -> ResourceUsage {
     )
 }
 fn decision_requests() -> Vec<PreparedResourceRequest> {
+    decision_requests_for(TURN, DECISIONS)
+}
+fn decision_requests_for(turn: &str, decisions: [&str; 2]) -> Vec<PreparedResourceRequest> {
     AGENTS
         .iter()
-        .zip(DECISIONS)
+        .zip(decisions)
         .map(|(agent, id)| {
             PreparedResourceRequest::from_native_snapshot(
                 id,
                 Some(agent),
-                Some(TURN),
+                Some(turn),
                 TokenPurpose::Decision,
                 ReservationBound::new(0, 40, 200, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
                 identity(false),
@@ -87,6 +98,13 @@ fn decision_requests() -> Vec<PreparedResourceRequest> {
             .unwrap()
         })
         .collect()
+}
+fn scene_change(place_id: &str, text: &str) -> ResourceChange {
+    ResourceChange::Scene {
+        world_id: WORLD.into(),
+        place_id: place_id.into(),
+        text: text.into(),
+    }
 }
 async fn fixture(
     cap: i64,
@@ -111,7 +129,7 @@ async fn fixture(
         .unwrap();
     product
         .save_place(PlaceDto {
-            id: "22222222-2222-4222-8222-222222222222".into(),
+            id: PLACE.into(),
             world_id: WORLD.into(),
             name: "place".into(),
             markdown: "place".into(),
@@ -326,12 +344,12 @@ async fn decide_results(
             .unwrap();
         product
             .resources()
-            .settle_world(DECISIONS[i])
+            .settle_world(reserved.execution_id())
             .await
             .unwrap();
         product
             .resources()
-            .settle_energy(DECISIONS[i])
+            .settle_energy(reserved.execution_id())
             .await
             .unwrap();
         let energy = product
@@ -448,6 +466,36 @@ async fn normal_turn_commits_actions_kinds_experiences_and_exclusive_recovery_on
             .await
             .unwrap();
     assert_eq!(kinds, vec!["REST", "MAINTENANCE"]);
+    let activity = product
+        .search_observation_history(
+            WORLD,
+            PLACE,
+            Some(ObservationSearchCriteria {
+                keyword: Some("resident-0".into()),
+                agent_id: Some(AGENTS[0].into()),
+                first_turn: None,
+                last_turn: None,
+            }),
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(activity.events.len(), 1);
+    let activity = &activity.events[0];
+    assert_eq!(activity.kind, "ActivityChanged");
+    assert_eq!(activity.text, "resident-0: new-0");
+    let context = product
+        .observation_context(ObservationHistoryDestination {
+            world_id: WORLD.into(),
+            place_id: PLACE.into(),
+            sequence_key: activity.sequence_key.clone(),
+        })
+        .await
+        .unwrap();
+    assert!(context
+        .events
+        .iter()
+        .any(|event| event.sequence_key == activity.sequence_key && event.text == activity.text));
     assert_eq!(
         product
             .commit_turn_checked(&mut turn, || false)
@@ -473,7 +521,77 @@ async fn normal_turn_commits_actions_kinds_experiences_and_exclusive_recovery_on
 #[tokio::test]
 async fn failed_terminal_recovery_write_rolls_back_all_publication_but_keeps_spent_usage() {
     let (product, clock, pool, dir) = fixture(1000, 40000).await;
+    let definitions = product.catalog().await.unwrap();
+    let absent = "33333333-3333-4333-8333-333333333333";
+    product
+        .save_agent(AgentDto {
+            id: absent.into(),
+            name: "absent".into(),
+            revision: 0,
+            ..definitions.agents[0].clone()
+        })
+        .await
+        .unwrap();
+    let scene = |text: &str| scene_change(PLACE, text);
+    assert_eq!(
+        product
+            .accept_resource_change("scene-blank", scene(" \n "), 0, 0)
+            .await,
+        Err(Error::InvalidInput)
+    );
+    assert_eq!(
+        product
+            .accept_resource_change("scene-long", scene(&"字".repeat(4001)), 0, 0)
+            .await,
+        Err(Error::InvalidInput)
+    );
+    let text = format!("  {SCENE}\n");
+    for _ in 0..2 {
+        product
+            .accept_resource_change("scene", scene(&text), 0, 0)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        product
+            .accept_resource_change("scene", scene("Different scene"), 0, 0)
+            .await,
+        Err(Error::Conflict)
+    );
+    product.apply_resource_management_boundary().await.unwrap();
+    let preview = product.player_snapshot().await.unwrap();
+    assert!(preview.timeline.is_empty());
+    assert_eq!(preview.themes.len(), 1);
+    assert!(preview.pending.is_empty());
+    assert!(!preview
+        .targets
+        .iter()
+        .any(|target| target.target == "scene:scene"));
+    let scene_search = |agent_id: Option<String>| ObservationSearchCriteria {
+        keyword: Some("silver mist".into()),
+        agent_id,
+        first_turn: Some("1".into()),
+        last_turn: Some("1".into()),
+    };
+    assert!(product
+        .search_observation_history(WORLD, PLACE, Some(scene_search(None)), None)
+        .await
+        .unwrap()
+        .events
+        .is_empty());
+
     let prepared = product.prepare_turn(TURN).await.unwrap();
+    assert_eq!(prepared.contexts().len(), 2);
+    for context in prepared.contexts() {
+        assert_eq!(
+            context
+                .experiences
+                .iter()
+                .filter(|entry| matches!(entry, Experience::Public(text) if text == SCENE))
+                .count(),
+            1,
+        );
+    }
     let TurnStart::Active(mut turn) = product
         .begin_turn(prepared, decision_requests(), &clock, 1000)
         .await
@@ -508,7 +626,13 @@ async fn failed_terminal_recovery_write_rolls_back_all_publication_but_keeps_spe
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(pending, 1);
+    assert_eq!(pending, 2);
+    assert!(product
+        .search_observation_history(WORLD, PLACE, Some(scene_search(None)), None)
+        .await
+        .unwrap()
+        .events
+        .is_empty());
     assert_eq!(
         product
             .resources()
@@ -541,11 +665,102 @@ async fn failed_terminal_recovery_write_rolls_back_all_publication_but_keeps_spe
         .commit_turn_checked(&mut turn, || true)
         .await
         .unwrap();
+    product
+        .accept_resource_change("scene", scene(&text), 0, 0)
+        .await
+        .unwrap();
+    product.apply_resource_management_boundary().await.unwrap();
     let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM publication_pending")
         .fetch_one(&pool)
         .await
         .unwrap();
     assert_eq!(pending, 0);
+    let view = product.player_snapshot().await.unwrap();
+    let scenes: Vec<_> = view
+        .timeline
+        .iter()
+        .filter(|row| row.kind == "SceneIntroduced")
+        .collect();
+    assert_eq!(scenes.len(), 1);
+    let row = scenes[0];
+    assert_eq!(
+        (row.text.as_str(), &row.speaker, &row.speaker_id),
+        (SCENE, &None, &None)
+    );
+    let found = product
+        .search_observation_history(WORLD, PLACE, Some(scene_search(None)), None)
+        .await
+        .unwrap();
+    assert_eq!(found.events.len(), 1);
+    assert_eq!(found.events[0].sequence_key, row.sequence_key);
+    assert!(product
+        .search_observation_history(
+            WORLD,
+            PLACE,
+            Some(scene_search(Some(AGENTS[0].into()))),
+            None
+        )
+        .await
+        .unwrap()
+        .events
+        .is_empty());
+    let context = product
+        .observation_context(ObservationHistoryDestination {
+            world_id: WORLD.into(),
+            place_id: PLACE.into(),
+            sequence_key: found.events[0].sequence_key.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        context
+            .events
+            .iter()
+            .filter(|event| event.kind == "SceneIntroduced")
+            .map(|event| (event.sequence_key.as_str(), event.text.as_str()))
+            .collect::<Vec<_>>(),
+        [(row.sequence_key.as_str(), SCENE)]
+    );
+    let before = (row.sequence + 1).to_string();
+    let history = product
+        .observation_history(WORLD, PLACE, &before)
+        .await
+        .unwrap();
+    assert_eq!(
+        history
+            .events
+            .iter()
+            .filter(|row| row.kind == "SceneIntroduced")
+            .count(),
+        1
+    );
+    let experienced: Vec<String> = sqlx::query_scalar(
+        "SELECT x.agent_id FROM agent_experiences x JOIN simulation_events e ON e.id=x.event_id
+         WHERE e.kind='SceneIntroduced' ORDER BY x.agent_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(experienced, AGENTS.map(str::to_owned));
+    let companion: Vec<String> =
+        sqlx::query_scalar("SELECT text FROM companion_public_events WHERE kind='SceneIntroduced'")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(companion, [SCENE.to_owned()]);
+    let current = product.catalog().await.unwrap();
+    for (before, after) in [
+        (
+            definitions.world.map(|d| (d.markdown, d.revision)),
+            current.world.map(|d| (d.markdown, d.revision)),
+        ),
+        (
+            definitions.place.map(|d| (d.markdown, d.revision)),
+            current.place.map(|d| (d.markdown, d.revision)),
+        ),
+    ] {
+        assert_eq!(before, after);
+    }
     close(product, pool, dir).await;
 }
 
@@ -660,6 +875,11 @@ async fn historical_bound_overrun_does_not_block_a_fully_settled_turn() {
 async fn cancellation_at_final_fence_rolls_back_normal_changes_and_is_idempotent() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let (product, clock, pool, dir) = fixture(1000, 40000).await;
+    product
+        .accept_resource_change("before-turn", scene_change(PLACE, SCENE), 0, 0)
+        .await
+        .unwrap();
+    product.apply_resource_management_boundary().await.unwrap();
     let prepared = product.prepare_turn(TURN).await.unwrap();
     let TurnStart::Active(mut turn) = product
         .begin_turn(prepared, decision_requests(), &clock, 1000)
@@ -668,6 +888,15 @@ async fn cancellation_at_final_fence_rolls_back_normal_changes_and_is_idempotent
     else {
         panic!("cohort should fit")
     };
+    let late_scene = "A lantern lit up mid-turn.";
+    product
+        .accept_resource_change("during-turn", scene_change(PLACE, late_scene), 0, 0)
+        .await
+        .unwrap();
+    assert_eq!(
+        product.apply_resource_management_boundary().await,
+        Err(Error::Conflict)
+    );
     decide(&product, &clock, &mut turn).await;
     let calls = AtomicUsize::new(0);
     let receipt = product
@@ -701,7 +930,7 @@ async fn cancellation_at_final_fence_rolls_back_normal_changes_and_is_idempotent
             .fetch_one(&pool)
             .await
             .unwrap(),
-        1
+        2
     );
     assert_eq!(
         product
@@ -727,12 +956,81 @@ async fn cancellation_at_final_fence_rolls_back_normal_changes_and_is_idempotent
             40000
         );
     }
+    product.apply_resource_management_boundary().await.unwrap();
+    sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let next = "44444444-4444-4444-8444-444444444445";
+    let prepared = product.prepare_turn(next).await.unwrap();
+    assert!(prepared.contexts().iter().all(|context| {
+        [SCENE, late_scene].into_iter().all(|scene| {
+            context
+                .experiences
+                .iter()
+                .any(|entry| matches!(entry, Experience::Public(text) if text == scene))
+        })
+    }));
+    let requests = decision_requests_for(
+        next,
+        [
+            "77777777-7777-4777-8777-777777777773",
+            "77777777-7777-4777-8777-777777777774",
+        ],
+    );
+    let TurnStart::Active(mut resumed) = product
+        .begin_turn(prepared, requests, &clock, 1000)
+        .await
+        .unwrap()
+    else {
+        panic!("resumed cohort should fit");
+    };
+    decide(&product, &clock, &mut resumed).await;
+    let resumed_receipt = product
+        .commit_turn_checked(&mut resumed, || true)
+        .await
+        .unwrap();
+    assert_eq!(resumed_receipt.outcome, "silent");
+    let published: Vec<(String, String)> = sqlx::query_as(
+        "SELECT turn_id,json_extract(payload,'$.text') FROM simulation_events
+         WHERE kind='SceneIntroduced' ORDER BY sequence",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        published,
+        [
+            (next.to_owned(), SCENE.to_owned()),
+            (next.to_owned(), late_scene.to_owned())
+        ]
+    );
     close(product, pool, dir).await;
 }
 
 #[tokio::test]
 async fn only_the_selected_speaker_gets_one_atomic_utterance_reservation() {
     let (product, clock, pool, dir) = fixture(1000, 40000).await;
+    let other_place = "22222222-2222-4222-8222-222222222223";
+    product
+        .save_place(PlaceDto {
+            id: other_place.into(),
+            name: "Other garden".into(),
+            revision: 0,
+            ..product.catalog().await.unwrap().place.unwrap()
+        })
+        .await
+        .unwrap();
+    let elsewhere = "Seen only in the other garden.";
+    product
+        .accept_resource_change("nearby", scene_change(PLACE, SCENE), 0, 0)
+        .await
+        .unwrap();
+    product
+        .accept_resource_change("elsewhere", scene_change(other_place, elsewhere), 0, 0)
+        .await
+        .unwrap();
+    product.apply_resource_management_boundary().await.unwrap();
     let prepared = product.prepare_turn(TURN).await.unwrap();
     let TurnStart::Active(mut turn) = product
         .begin_turn(prepared, decision_requests(), &clock, 1000)
@@ -744,6 +1042,14 @@ async fn only_the_selected_speaker_gets_one_atomic_utterance_reservation() {
     decide_votes(&product, &clock, &mut turn, [7, 7], true).await;
     let context = turn.machine_mut().take_utterance().unwrap().unwrap();
     assert_eq!(context.agent_id, AGENTS[0]);
+    assert!(context
+        .experiences
+        .iter()
+        .any(|entry| matches!(entry, Experience::Public(text) if text == SCENE)));
+    assert!(!context
+        .experiences
+        .iter()
+        .any(|entry| matches!(entry, Experience::Public(text) if text == elsewhere)));
     let prepare = |id: &str, agent: &str| {
         PreparedResourceRequest::from_native_snapshot(
             id,
@@ -910,12 +1216,45 @@ async fn only_the_selected_speaker_gets_one_atomic_utterance_reservation() {
         .unwrap(),
         1
     );
+    let witnesses: Vec<String> = sqlx::query_scalar(
+        "SELECT x.agent_id FROM agent_experiences x JOIN simulation_events e ON e.id=x.event_id
+         WHERE e.kind='SceneIntroduced' ORDER BY x.agent_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(witnesses, AGENTS.map(str::to_owned));
+    let next = product
+        .prepare_turn("44444444-4444-4444-8444-444444444445")
+        .await
+        .unwrap();
+    assert!(next.contexts().iter().all(|context| {
+        context
+            .experiences
+            .iter()
+            .filter(|entry| matches!(entry, Experience::Public(text) if text == SCENE))
+            .count()
+            == 1
+            && !context
+                .experiences
+                .iter()
+                .any(|entry| matches!(entry, Experience::Public(text) if text == elsewhere))
+    }));
+    let remaining: Vec<(String, String)> = sqlx::query_as(
+        "SELECT p.place_id,q.text FROM publication_pending q JOIN publication_places p USING(sequence)"
+    ).fetch_all(&pool).await.unwrap();
+    assert_eq!(remaining, [(other_place.to_owned(), elsewhere.to_owned())]);
     close(product, pool, dir).await;
 }
 
 #[tokio::test]
-async fn one_invalid_required_decision_fails_everyone_without_recovery_or_theme_consumption() {
+async fn one_invalid_required_decision_fails_everyone_without_recovery_or_publication() {
     let (product, clock, pool, dir) = fixture(1000, 40000).await;
+    product
+        .accept_resource_change("scene", scene_change(PLACE, SCENE), 0, 0)
+        .await
+        .unwrap();
+    product.apply_resource_management_boundary().await.unwrap();
     let preparation = product.prepare_turn(TURN).await.unwrap();
     let TurnStart::Active(mut turn) = product
         .begin_turn(preparation, decision_requests(), &clock, 1000)
@@ -951,7 +1290,7 @@ async fn one_invalid_required_decision_fails_everyone_without_recovery_or_theme_
             .fetch_one(&pool)
             .await
             .unwrap(),
-        1
+        2
     );
     assert_eq!(
         product

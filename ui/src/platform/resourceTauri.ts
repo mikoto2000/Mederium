@@ -6,6 +6,7 @@ import type {
   ObservationBackupReceipt,
   ObservationBackups,
   ResourceApplicationService,
+  ObservationWindowMode,
   ResidentFiles,
   WorldSetPreview,
   WorldSetReceipt,
@@ -14,20 +15,20 @@ import type {
   ResidentFileTarget,
   ResidentFileRegistration,
   ResidentImportPreview,
-  LocalEvaluationView,
-  SelectedEvaluationPreview,
-  SelectedEvaluationSelection,
-  SelectedEvaluationRun,
-  ComparisonEvaluationSelection,
-  ComparisonEvaluationPreview,
-  ComparisonEvaluationRun,
   Snapshot,
+  ObservationHistoryDestination,
   ObservationPage,
+  ObservationScope,
+  ObservationSearchCriteria,
+  ObservationSearchPage,
+  ObservationBookmarkPage,
+  ObservationTurnRecord,
   ObservationDestination,
   LocalTransferKind,
   LocalTransferSource,
   TargetVersion,
   ResourceChange,
+  SceneSubmission,
   World,
   Place,
   Agent,
@@ -97,97 +98,8 @@ class TauriResidentFiles implements ResidentFiles {
   }
 }
 
-import type {
-  EvaluationReference,
-  EvaluationResumeAction,
-  EvaluationResumePreview,
-} from "../EvaluationResumeControls.js";
-
 /** One explicit RPC per service operation. No local rules, inference or retry. */
 export class TauriResourceAdapter implements ResourceApplicationService {
-  evaluationHistory(offset: number) {
-    return this.call<
-      Awaited<ReturnType<ResourceApplicationService["evaluationHistory"]>>
-    >("evaluation_history", { offset });
-  }
-  previewEvaluationResume(reference: EvaluationReference) {
-    return this.call<EvaluationResumePreview>("preview_evaluation_resume", {
-      reference,
-    });
-  }
-  confirmEvaluationResume(action: EvaluationResumeAction) {
-    return this.call<void>("confirm_evaluation_resume", { ...action });
-  }
-  previewSelectedEvaluation(selection: SelectedEvaluationSelection) {
-    return this.call<SelectedEvaluationPreview>(
-      "preview_selected_evaluation",
-      selection,
-    );
-  }
-  startSelectedEvaluation(
-    selection: SelectedEvaluationSelection,
-    confirmation: string,
-    confirmedUnmetered: boolean,
-  ) {
-    return this.call<SelectedEvaluationRun>("start_selected_evaluation", {
-      selection,
-      confirmation,
-      confirmedUnmetered,
-    });
-  }
-  selectedEvaluationStatus() {
-    return this.call<SelectedEvaluationRun | null>(
-      "selected_evaluation_status",
-      {},
-    );
-  }
-  stopSelectedEvaluation() {
-    return this.call<SelectedEvaluationRun | null>(
-      "stop_selected_evaluation",
-      {},
-    );
-  }
-
-  previewComparisonEvaluation(selection: ComparisonEvaluationSelection) {
-    return this.call<ComparisonEvaluationPreview>(
-      "preview_comparison_evaluation",
-      selection,
-    );
-  }
-  startComparisonEvaluation(
-    selection: ComparisonEvaluationSelection,
-    confirmation: string,
-    confirmedUnmetered: boolean,
-  ) {
-    return this.call<ComparisonEvaluationRun>("start_comparison_evaluation", {
-      selection,
-      confirmation,
-      confirmedUnmetered,
-    });
-  }
-  comparisonEvaluationStatus() {
-    return this.call<ComparisonEvaluationRun | null>(
-      "comparison_evaluation_status",
-      {},
-    );
-  }
-  stopComparisonEvaluation() {
-    return this.call<ComparisonEvaluationRun | null>(
-      "stop_comparison_evaluation",
-      {},
-    );
-  }
-
-  localEvaluationStatus() {
-    return this.call<LocalEvaluationView>("local_evaluation_status", {});
-  }
-  startLocalEvaluation() {
-    return this.call<LocalEvaluationView>("start_local_evaluation", {});
-  }
-  stopLocalEvaluation() {
-    return this.call<LocalEvaluationView>("stop_local_evaluation", {});
-  }
-
   onObservationOpened(open: () => void) {
     let disposed = false;
     const subscription = listen<void>("observation-stop-opened", () => {
@@ -198,6 +110,9 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       disposed = true;
       void subscription.then((unlisten) => unlisten()).catch(() => {});
     };
+  }
+  setObservationWindowMode(mode: ObservationWindowMode) {
+    return this.call<void>("set_observation_window_mode", { mode });
   }
   repairKnownUsage(executionId: string, usageRevision: number) {
     return this.call<void>("repair_known_usage", {
@@ -254,10 +169,11 @@ export class TauriResourceAdapter implements ResourceApplicationService {
         operationContext: this.context(),
       }),
     save: (previewId) => this.call<boolean>("export_world_set", { previewId }),
-    previewImport: (scope) =>
+    previewImport: (scope, sampleId) =>
       this.call<WorldSetPreview | null>("preview_world_set_import", {
         scope,
         operationContext: this.context(),
+        ...(sampleId !== undefined && { sampleId }),
       }),
     cancel: (previewId) =>
       this.call<void>("cancel_world_set_preview", { previewId }),
@@ -307,12 +223,63 @@ export class TauriResourceAdapter implements ResourceApplicationService {
     }
     return value;
   }
+  restoreTrayConfirmation() {
+    return this.call<void>("restore_tray_confirmation");
+  }
   observationHistory(worldId: string, placeId: string, beforeSequence: string) {
     return this.call<ObservationPage>("observation_history", {
       worldId,
       placeId,
       beforeSequence,
     });
+  }
+  searchObservationHistory(
+    scope: ObservationScope,
+    criteria: ObservationSearchCriteria | null,
+    beforeSequence?: string,
+  ) {
+    return this.call<ObservationSearchPage>("search_observation_history", {
+      ...scope,
+      criteria,
+      beforeSequence,
+    });
+  }
+  observationContext(destination: ObservationHistoryDestination) {
+    return this.call<ObservationPage>("observation_context", destination);
+  }
+  observationBookmarks(
+    { worldId, placeId }: ObservationScope,
+    beforeSequence: string | null,
+  ) {
+    return this.call<ObservationBookmarkPage>("observation_bookmarks", {
+      worldId,
+      placeId,
+      beforeSequence,
+    });
+  }
+  observationTurnRecords(
+    { worldId, placeId }: ObservationScope,
+    turnNumber: number,
+  ) {
+    return this.call<ObservationTurnRecord[]>("observation_turn_records", {
+      worldId,
+      placeId,
+      turnNumber,
+    });
+  }
+  setObservationBookmark(
+    { worldId, placeId, sequenceKey }: ObservationHistoryDestination,
+    saved: boolean,
+  ) {
+    return this.call<void>("set_observation_bookmark", {
+      worldId,
+      placeId,
+      sequenceKey,
+      saved,
+    });
+  }
+  async copyObservationText(text: string) {
+    await navigator.clipboard.writeText(text);
   }
   private context() {
     if (
@@ -466,6 +433,13 @@ export class TauriResourceAdapter implements ResourceApplicationService {
     this.operationContext = null;
     this.currentWorldId = null;
   }
+  saveDefaultResidentModel(profileId: string | null, revision: number) {
+    return this.call<void>("save_default_resident_model", {
+      profileId,
+      revision,
+      operationContext: this.context(),
+    });
+  }
   deleteProfile(id: string, revision: number) {
     return this.call<void>("delete_profile", {
       id,
@@ -517,6 +491,21 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       expectedAccepted: 0,
       expectedApplied: 0,
       worldScope: this.worldScope(),
+    });
+  }
+  async introduceScene({
+    commandId,
+    worldId,
+    placeId,
+    operationContext,
+    text,
+  }: SceneSubmission) {
+    return this.call<void>("apply_change", {
+      commandId,
+      value: { kind: "Scene", value: { worldId, placeId, text } },
+      expectedAccepted: 0,
+      expectedApplied: 0,
+      worldScope: { worldId, operationContext },
     });
   }
   async control(action: "Start" | "Pause" | "Stop") {

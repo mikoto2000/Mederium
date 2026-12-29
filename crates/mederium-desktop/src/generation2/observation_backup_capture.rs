@@ -718,22 +718,21 @@ async fn capture_snapshot_in(
             })
         })
         .transpose()?;
-        let energy: Option<EnergyRecord> = sqlx::query(
-            "SELECT capacity,raw,held,revision FROM resident_energy WHERE agent_id=?1",
-        )
-        .bind(id)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(storage)?
-        .map(|row| -> Result<EnergyRecord, Error> {
-            Ok(EnergyRecord {
-                capacity: row.get("capacity"),
-                raw: row.get("raw"),
-                held: row.get("held"),
-                revision: row.get("revision"),
-            })
-        })
-        .transpose()?;
+        let energy: Option<EnergyRecord> =
+            sqlx::query("SELECT capacity,raw,held,revision FROM resident_energy WHERE agent_id=?1")
+                .bind(id)
+                .fetch_optional(&mut **tx)
+                .await
+                .map_err(storage)?
+                .map(|row| -> Result<EnergyRecord, Error> {
+                    Ok(EnergyRecord {
+                        capacity: row.get("capacity"),
+                        raw: row.get("raw"),
+                        held: row.get("held"),
+                        revision: row.get("revision"),
+                    })
+                })
+                .transpose()?;
         if let Some(energy) = &energy {
             revisions.push((format!("energy:{id}"), energy.revision));
             if energy.held != 0 {
@@ -815,9 +814,16 @@ async fn capture_snapshot_in(
     })
     .collect();
     for state in &place_states {
-        revisions.push((format!("generation:{}", state.place_id), state.run_generation));
+        revisions.push((
+            format!("generation:{}", state.place_id),
+            state.run_generation,
+        ));
     }
-    files.add(BackupKind::Observation, "observation/states.jsonl", &place_states)?;
+    files.add(
+        BackupKind::Observation,
+        "observation/states.jsonl",
+        &place_states,
+    )?;
 
     let turn_rows = sqlx::query(
         "SELECT t.id AS turn_id,o.place_id,p.position,t.number,t.outcome,t.terminal_result,t.participant_ids
@@ -847,7 +853,11 @@ async fn capture_snapshot_in(
             participants,
         });
     }
-    files.add(BackupKind::Observation, "observation/history-turns.jsonl", &turns)?;
+    files.add(
+        BackupKind::Observation,
+        "observation/history-turns.jsonl",
+        &turns,
+    )?;
 
     let event_rows = sqlx::query(
         "SELECT e.id AS event_id,e.turn_id,e.sequence,e.subject_agent_id,e.kind,e.payload,o.place_id,p.position
@@ -882,7 +892,11 @@ async fn capture_snapshot_in(
             payload,
         });
     }
-    files.add(BackupKind::Observation, "observation/history-events.jsonl", &events)?;
+    files.add(
+        BackupKind::Observation,
+        "observation/history-events.jsonl",
+        &events,
+    )?;
 
     let publication_rows = sqlx::query(
         "SELECT q.sequence,q.kind,q.text,q.subject_agent_id,pp.place_id
@@ -905,7 +919,11 @@ async fn capture_snapshot_in(
             subject_agent_id: row.get("subject_agent_id"),
         })
         .collect();
-    files.add(BackupKind::Observation, "observation/publications.jsonl", &publications)?;
+    files.add(
+        BackupKind::Observation,
+        "observation/publications.jsonl",
+        &publications,
+    )?;
 
     let world_uuid = Uuid::parse_str(&scope.world_id).map_err(|_| Error::Storage)?;
     let mut memory_heads = Vec::new();
@@ -923,9 +941,9 @@ async fn capture_snapshot_in(
             crate::memory::transfer_snapshot::capture_in(tx, &state.resident_id, &origin).await?;
         // Validate the backup snapshot with the committed engine head checks.
         let capacity = match &state.memory_traits {
-            Some(traits) => MemoryUnits::new(
-                u64::try_from(traits.long_capacity).map_err(|_| Error::Storage)?,
-            ),
+            Some(traits) => {
+                MemoryUnits::new(u64::try_from(traits.long_capacity).map_err(|_| Error::Storage)?)
+            }
             None => MemoryUnits::new(u64::MAX / 4),
         };
         snapshot.validate(capacity)?;
@@ -993,8 +1011,16 @@ async fn capture_snapshot_in(
             });
         }
     }
-    files.add(BackupKind::ResidentMemory, "memory/heads.jsonl", &memory_heads)?;
-    files.add(BackupKind::ResidentMemory, "memory/experiences.jsonl", &experiences)?;
+    files.add(
+        BackupKind::ResidentMemory,
+        "memory/heads.jsonl",
+        &memory_heads,
+    )?;
+    files.add(
+        BackupKind::ResidentMemory,
+        "memory/experiences.jsonl",
+        &experiences,
+    )?;
 
     let settings: Option<(i64, String, Option<i64>, String, String, String)> = sqlx::query_as(
         "SELECT revision,mode,capacity,cycle,timezone,current_period FROM world_token_settings WHERE world_id=?1",
@@ -1087,7 +1113,10 @@ async fn capture_snapshot_in(
     let mut period_records = Vec::with_capacity(periods.len());
     for (mut period, id) in periods {
         let series = by_period.remove(&id).unwrap_or_default();
-        let sum: i128 = series.iter().map(|(_, _, _, delta)| i128::from(*delta)).sum();
+        let sum: i128 = series
+            .iter()
+            .map(|(_, _, _, delta)| i128::from(*delta))
+            .sum();
         // Recorded deltas must agree with the confirmed period total. Older
         // data with missing timestamps stays explicit as an incomplete series.
         if !series.is_empty() && sum != i128::from(period.consumed) {

@@ -19,10 +19,13 @@ use windows_sys::{
     core::BOOL,
     Win32::{
         Foundation::{HWND, LPARAM},
-        UI::WindowsAndMessaging::{
-            EnumThreadWindows, GetClassNameW, GetMenuItemID, GetWindow, GetWindowThreadProcessId,
-            IsWindowVisible, PostMessageW, GW_OWNER, IDOK, WM_COMMAND, WM_LBUTTONDBLCLK,
-            WM_RBUTTONDOWN,
+        UI::{
+            Controls::{TDM_CLICK_BUTTON, TDM_CLICK_VERIFICATION},
+            WindowsAndMessaging::{
+                EnumThreadWindows, GetClassNameW, GetMenuItemID, GetWindow,
+                GetWindowThreadProcessId, IsWindowVisible, PostMessageW, GW_OWNER, WM_CLOSE,
+                WM_COMMAND, WM_LBUTTONDBLCLK, WM_RBUTTONDOWN,
+            },
         },
     },
 };
@@ -46,7 +49,7 @@ fn startup_failure_requested() -> bool {
 }
 
 #[derive(Clone, Default)]
-struct FakeClock(Arc<AtomicU64>);
+pub(super) struct FakeClock(pub(super) Arc<AtomicU64>);
 impl Clock for FakeClock {
     fn monotonic_millis(&self) -> u64 {
         self.0.load(Ordering::Acquire)
@@ -57,7 +60,7 @@ impl Clock for FakeClock {
     }
 }
 
-struct NoDraw;
+pub(super) struct NoDraw;
 impl RandomSource for NoDraw {
     fn next_u64(&mut self) -> Result<u64, Error> {
         panic!("the Fake must not draw");
@@ -65,8 +68,8 @@ impl RandomSource for NoDraw {
 }
 
 #[derive(Default)]
-struct FakeCycle {
-    calls: AtomicU64,
+pub(super) struct FakeCycle {
+    pub(super) calls: AtomicU64,
     active: Notify,
     finish: Notify,
 }
@@ -186,6 +189,10 @@ fn verify_reopened_snapshot(root: &Path) {
     use crate::runtime::{SystemClock, SystemRandom};
 
     let state_root = root.join("state");
+    let tray = Arc::new(TraySession::new(&state_root));
+    let expect_suppressed =
+        background::Mode::requested().is_none() && !retry::requested() && !tray_loss_requested();
+    assert_eq!(tray.confirmation_suppressed(), expect_suppressed);
     assert!(state_root.join("generation-2/mederium.db").is_file());
     let driver = tauri::async_runtime::block_on(async {
         if let Some(mode) = background::Mode::requested() {
@@ -200,11 +207,13 @@ fn verify_reopened_snapshot(root: &Path) {
             .unwrap()
     });
     let app = with_commands(tauri::test::mock_builder())
+        .manage(tray.clone())
         .manage(ApplicationService {
             driver: driver.clone(),
             world_sets: crate::world_set::native::WorldSetFiles::new(driver.clone()),
-            observation_backups:
-                crate::observation_backup::native::ObservationBackupFiles::new(driver),
+            observation_backups: crate::observation_backup::native::ObservationBackupFiles::new(
+                driver,
+            ),
             resident_files_enabled: false,
             resident_import_previews: Default::default(),
             native_inference_ready: false,
@@ -217,21 +226,19 @@ fn verify_reopened_snapshot(root: &Path) {
     let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
         .build()
         .unwrap();
-    let snapshot: serde_json::Value = tauri::test::get_ipc_response(
-        &window,
-        tauri::webview::InvokeRequest {
-            cmd: "snapshot".into(),
-            callback: tauri::ipc::CallbackFn(0),
-            error: tauri::ipc::CallbackFn(1),
-            url: "http://tauri.localhost".parse().unwrap(),
-            body: tauri::ipc::InvokeBody::Json(serde_json::json!({})),
-            headers: Default::default(),
-            invoke_key: tauri::test::INVOKE_KEY.into(),
-        },
-    )
-    .unwrap()
-    .deserialize()
-    .unwrap();
+    let request = |command: &str| tauri::webview::InvokeRequest {
+        cmd: command.into(),
+        callback: tauri::ipc::CallbackFn(0),
+        error: tauri::ipc::CallbackFn(1),
+        url: "http://tauri.localhost".parse().unwrap(),
+        body: tauri::ipc::InvokeBody::Json(serde_json::json!({})),
+        headers: Default::default(),
+        invoke_key: tauri::test::INVOKE_KEY.into(),
+    };
+    let snapshot: serde_json::Value = tauri::test::get_ipc_response(&window, request("snapshot"))
+        .unwrap()
+        .deserialize()
+        .unwrap();
 
     println!(
         "restart-snapshot lifecycle={} run-intent={}",
@@ -241,6 +248,13 @@ fn verify_reopened_snapshot(root: &Path) {
     assert_eq!(snapshot["runIntent"], false);
     assert!(snapshot["turnTiming"].is_null());
     assert_eq!(snapshot["observationOpenRequest"], "0");
+    assert_eq!(snapshot["trayConfirmationSuppressed"], expect_suppressed);
+    if expect_suppressed {
+        tauri::test::get_ipc_response(&window, request("restore_tray_confirmation")).unwrap();
+        assert!(!tray.confirmation_suppressed());
+        assert!(!ConfirmationPreference::load(&state_root).suppressed());
+        println!("tray-confirmation-restored-by-settings-ipc");
+    }
 }
 
 fn checked_root(temp: &Path, root: &Path) -> PathBuf {
@@ -254,9 +268,12 @@ fn checked_root(temp: &Path, root: &Path) -> PathBuf {
     resolved
 }
 
+fn tray_loss_requested() -> bool {
+    std::env::var_os("MEDERIUM_IMP096_TRAY_LOSS").as_deref() == Some(std::ffi::OsStr::new("1"))
+}
+
 fn run_smoke_child(fixture_root: &Path) {
-    let lose_route =
-        std::env::var_os("MEDERIUM_IMP096_TRAY_LOSS").as_deref() == Some(std::ffi::OsStr::new("1"));
+    let lose_route = tray_loss_requested();
     let (store, network, _) = tauri::async_runtime::block_on(async {
         let store = Generation2Store::open(&fixture_root.join("state"))
             .await
@@ -293,9 +310,10 @@ fn run_smoke_child(fixture_root: &Path) {
             });
             let tray = install(
                 &window,
+                &path.join("state"),
                 setup_driver.clone(),
                 open.clone(),
-                super::super::shutdown_action(&handle, setup_driver.clone(), None),
+                super::super::shutdown_action(&handle, setup_driver.clone()),
             );
             tauri::async_runtime::spawn(async move {
                 let test = async {
@@ -385,20 +403,21 @@ fn run_smoke_child(fixture_root: &Path) {
                     )?;
                     window.unminimize().map_err(|_| "unminimize")?;
 
-                    window.close().map_err(|_| "close-to-cancel")?;
-                    wait_for(|| owned_dialog(hwnd).is_some()).await?;
-                    post(
-                        owned_dialog(hwnd).ok_or("cancel-dialog")?,
-                        WM_COMMAND,
-                        IDCANCEL as usize,
-                        0,
-                    )?;
-                    wait_for(|| owned_dialog(hwnd).is_none()).await?;
-                    require(window.is_visible().unwrap_or(false), "cancel-keeps-visible")?;
-                    require(
-                        !tray.prompted.load(Ordering::Acquire),
-                        "cancel-keeps-first-prompt",
-                    )?;
+                    for (message, parameter) in
+                        [(TDM_CLICK_BUTTON as u32, IDCANCEL as usize), (WM_CLOSE, 0)]
+                    {
+                        window.close().map_err(|_| "close-to-cancel")?;
+                        let dialog = confirmation_dialog(hwnd).await?;
+                        post(dialog, TDM_CLICK_VERIFICATION as u32, 1, 0)?;
+                        post(dialog, message, parameter, 0)?;
+                        wait_for(|| {
+                            owned_dialog(hwnd).is_none()
+                                && !tray.close_pending.load(Ordering::Acquire)
+                        })
+                        .await?;
+                        require(window.is_visible().unwrap_or(false), "cancel-keeps-visible")?;
+                        require(!tray.confirmation_suppressed(), "cancel-keeps-confirmation")?;
+                    }
 
                     clock.0.store(interval * 2 - 1, Ordering::Release);
                     require(
@@ -414,17 +433,11 @@ fn run_smoke_child(fixture_root: &Path) {
                         backend.active.notified().await;
                         let result = async {
                             window.close().map_err(|_| "close-to-hide")?;
-                            wait_for(|| owned_dialog(hwnd).is_some()).await?;
-                            post(
-                                owned_dialog(hwnd).ok_or("confirm-dialog")?,
-                                WM_COMMAND,
-                                IDOK as usize,
-                                0,
-                            )?;
+                            accept_confirmation(hwnd, false).await?;
                             wait_for(|| !window.is_visible().unwrap_or(true)).await?;
                             require(
-                                tray.prompted.load(Ordering::Acquire),
-                                "accepted-first-prompt",
+                                !tray.confirmation_suppressed(),
+                                "unchecked-confirmation-keeps-prompt",
                             )?;
                             require(
                                 !setup_driver.shutdown_started(),
@@ -489,8 +502,10 @@ fn run_smoke_child(fixture_root: &Path) {
                         window.close().map_err(|_| "fallback-close")?;
                     } else {
                         post(tray_hwnd, TRAY_CALLBACK, 0, WM_LBUTTONDBLCLK as isize)?;
-                        wait_for(|| window.is_visible().unwrap_or(false) && open.request().0 == 1)
-                            .await?;
+                        wait_for(|| {
+                            window.is_visible().unwrap_or(false) && open.request().number == 1
+                        })
+                        .await?;
                         require(
                             window.hwnd().map_err(|_| "reopened-hwnd")?.0 as usize == hwnd,
                             "same-main-hwnd",
@@ -508,13 +523,27 @@ fn run_smoke_child(fixture_root: &Path) {
                         println!("same-window-and-tray-restored");
 
                         window.close().map_err(|_| "repeat-close")?;
+                        accept_confirmation(hwnd, true).await?;
+                        wait_for(|| {
+                            !window.is_visible().unwrap_or(true) && tray.confirmation_suppressed()
+                        })
+                        .await?;
+
+                        menu_command(&tray, tray_hwnd, 0)?;
+                        wait_for(|| {
+                            window.is_visible().unwrap_or(false) && open.request().number == 2
+                        })
+                        .await?;
+                        window.close().map_err(|_| "direct-close")?;
                         wait_for(|| !window.is_visible().unwrap_or(true)).await?;
                         require(owned_dialog(hwnd).is_none(), "repeat-without-prompt")?;
                         println!("repeat-hide-confirmed");
 
                         menu_command(&tray, tray_hwnd, 0)?;
-                        wait_for(|| window.is_visible().unwrap_or(false) && open.request().0 == 2)
-                            .await?;
+                        wait_for(|| {
+                            window.is_visible().unwrap_or(false) && open.request().number == 3
+                        })
+                        .await?;
                         wait_for(|| tray.ui().ticket.is_some()).await?;
                         post(tray_hwnd, TRAY_CALLBACK, 0, WM_RBUTTONDOWN as isize)?;
                         wait_for(|| tray.ui().menu_ticket.is_some()).await?;
@@ -527,7 +556,7 @@ fn run_smoke_child(fixture_root: &Path) {
                         .await
                         .map_err(|_| "pause-not-accepted")?;
                         menu_command(&tray, tray_hwnd, 0)?;
-                        wait_for(|| open.request().0 == 3).await?;
+                        wait_for(|| open.request().number == 4).await?;
                         require(
                             !setup_driver.status().await.run_intent,
                             "reopen-does-not-start",
@@ -579,7 +608,7 @@ fn require(condition: bool, operation: &'static str) -> Result<(), &'static str>
     condition.then_some(()).ok_or(operation)
 }
 
-async fn wait_for(condition: impl Fn() -> bool) -> Result<(), &'static str> {
+pub(super) async fn wait_for(condition: impl Fn() -> bool) -> Result<(), &'static str> {
     tokio::time::timeout(Duration::from_secs(4), async {
         while !condition() {
             tokio::time::sleep(Duration::from_millis(25)).await;
@@ -589,7 +618,25 @@ async fn wait_for(condition: impl Fn() -> bool) -> Result<(), &'static str> {
     .map_err(|_| "window or tray condition timed out")
 }
 
-fn post(window: usize, message: u32, wparam: usize, lparam: isize) -> Result<(), &'static str> {
+pub(super) async fn confirmation_dialog(owner: usize) -> Result<usize, &'static str> {
+    wait_for(|| owned_dialog(owner).is_some()).await?;
+    owned_dialog(owner).ok_or("confirmation-dialog")
+}
+
+async fn accept_confirmation(owner: usize, suppress: bool) -> Result<(), &'static str> {
+    let dialog = confirmation_dialog(owner).await?;
+    if suppress {
+        post(dialog, TDM_CLICK_VERIFICATION as u32, 1, 0)?;
+    }
+    post(dialog, TDM_CLICK_BUTTON as u32, IDOK as usize, 0)
+}
+
+pub(super) fn post(
+    window: usize,
+    message: u32,
+    wparam: usize,
+    lparam: isize,
+) -> Result<(), &'static str> {
     // SAFETY: callers use only the HWNDs of this test app's window, tray, or
     // exact owned dialog. Parameters are numeric Windows message data.
     require(
@@ -607,7 +654,7 @@ fn menu_command(tray: &TraySession, window: usize, position: i32) -> Result<(), 
     post(window, WM_COMMAND, id as usize, 0)
 }
 
-fn owned_dialog(window: usize) -> Option<usize> {
+pub(super) fn owned_dialog(window: usize) -> Option<usize> {
     const DIALOG_CLASS: [u16; 6] = [
         b'#' as u16,
         b'3' as u16,

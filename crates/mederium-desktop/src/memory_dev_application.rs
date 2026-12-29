@@ -107,6 +107,7 @@ mod tests {
     use super::*;
     #[test]
     fn developer_registry_and_storage_are_separate_and_only_reads_are_registered() {
+        let webview_data = tempfile::tempdir().unwrap();
         let app = commands(tauri::test::mock_builder())
             .manage(InspectorService(None))
             .build(context(tauri::generate_context!("tauri.memory-dev.conf.json")).unwrap())
@@ -119,6 +120,7 @@ mod tests {
         assert!(!root.to_string_lossy().contains("dev.mederium.desktop"));
         assert_eq!(app.path().app_config_dir().unwrap(), root);
         let window = tauri::WebviewWindowBuilder::new(&app, "dev-memory", Default::default())
+            .data_directory(webview_data.path().join("dev-memory"))
             .build()
             .unwrap();
         let invoke = |cmd: &str, body: serde_json::Value, origin: &str| {
@@ -152,6 +154,7 @@ mod tests {
         .is_err());
         let other_window =
             tauri::WebviewWindowBuilder::new(&app, "other-window", Default::default())
+                .data_directory(webview_data.path().join("other-window"))
                 .build()
                 .unwrap();
         assert!(tauri::test::get_ipc_response(

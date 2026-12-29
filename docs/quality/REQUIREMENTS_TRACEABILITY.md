@@ -156,7 +156,7 @@ IMP-073は[記憶整理プロンプト契約](../design/MEMORY_SUMMARY_PROMPT.md
 |---|---|---|---|
 | AOD-R01 | IMP-031 | AOD-C01〜03 | 設計案のみ、現行抽選/予約は不変 |
 | AOD-R02/03 | IMP-032 | AOD-C04〜14/18 | 新契約/保存/投影は未実装 |
-| AOD-R04 | IMP-029 | AOD-C15 | Theme/Scene分離は未実装 |
+| AOD-R04 | IMP-029 | AOD-C15 | [#278 専用ブランチの実装・受入証拠](../verification/scene-introduction/RUN_RESULTS.md) |
 | AOD-R05 | IMP-006/007 | AOD-C17 | Memory Inspector以外の不足を整理、writer未実装 |
 | AOD-R06 | IMP-032/033 | AOD-C16 | 静的モックのみ、コンパクト版未採用 |
 
@@ -240,9 +240,13 @@ R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対�
 
 [#257](https://github.com/mikoto2000/Mederium/issues/257) の受入条件と設定変更・終了確認・精算・停止の境界は[設計](../design/OBSERVATION_GENERATION_RETRY_DESIGN.md)に従う。[#257 の検証記録](../verification/issue-257/RUN_RESULTS.md)に受入ごとの証拠を記録する。[#216 の検証記録](../verification/normal-turn-generation-retry/RUN_RESULTS.md)は旧一回枠の証拠として参照できる。
 
-## タスクトレイ常駐（R45 / AC132〜136 / IMP-096）
+## タスクトレイ常駐（R45 / AC132〜136 / IMP-096・IMP-100）
 
 [R45](../product/REQUIREMENTS.md#r45) と [AC132〜136](ACCEPTANCE_CRITERIA.md#ac132-136) の検証入口は [Windows 隔離 Fake の証拠計画](../design/WINDOWS_OBSERVATION_TRAY.md#windows-隔離-fake-の証拠計画)。AC132 は実機操作・時刻 Fake、AC133 は Native 投影と UI 照合、AC134 は競合・失敗注入と隔離DBの再起動、AC135 は R43 回帰・OS通知・情報境界、AC136 は既存回帰・ビルド・依存・文書で確認する。実行結果と未確認事項は [検証記録](../verification/observation-tray/RUN_RESULTS.md)、採否と対応状況は [IMP-096](../product/IMPROVEMENT_BACKLOG.md#imp-096) を参照。
+
+[IMP-100](../product/IMPROVEMENT_BACKLOG.md#imp-100) の確認表示・設定復元は AC132、取消と格納・設定保存の障害は AC134、観察と通知は AC132・AC134・AC135、権限と関連回帰は AC136 で追跡する。[Issue #290 の検証記録](../verification/issue-290/RUN_RESULTS.md)
+
+小サイズ専用アイコンの受け入れは [#284 の検証記録](../verification/windows-small-icons/RUN_RESULTS.md) を参照。トレイ投影・格納・復帰・終了・情報境界の回帰は R45／AC132〜136、停止通知の回帰は [R43／AC124〜127](ACCEPTANCE_CRITERIA.md#ac124-127) で追跡する。
 
 ## 複数世界と場（R46 / AC137〜140 / Issue #228）
 

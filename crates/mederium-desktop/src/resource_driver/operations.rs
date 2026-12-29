@@ -9,13 +9,13 @@ use crate::{
 mod format_check;
 mod memory_recovery;
 pub(super) mod model_list;
+#[cfg(any(test, all(windows, feature = "app-shell")))]
+mod observation_backup;
 mod registration;
 #[cfg(feature = "app-shell")]
 mod resident_files;
 mod routes;
 mod settings;
-#[cfg(any(test, all(windows, feature = "app-shell")))]
-mod observation_backup;
 #[cfg(any(test, all(windows, feature = "app-shell")))]
 mod world_set;
 pub use registration::{RegistrationReceipt, RegistrationRequest, RegistrationReview};
@@ -212,6 +212,16 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 "SELECT EXISTS(SELECT 1 FROM selected_resident_placements WHERE agent_id=?)",
             )
             .bind(agent_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(storage)?,
+            ResourceChange::Scene {
+                world_id, place_id, ..
+            } => sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM selected_observation_place WHERE world_id=? AND id=?)",
+            )
+            .bind(world_id)
+            .bind(place_id)
             .fetch_one(&mut *tx)
             .await
             .map_err(storage)?,
@@ -685,7 +695,11 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         .await
     }
 
-    #[cfg(any(test, feature = "experiment-dev", all(windows, feature = "app-shell")))]
+    #[cfg(any(
+        test,
+        feature = "experiment-dev",
+        all(windows, feature = "local-evaluation-cli")
+    ))]
     pub(super) async fn run_stopped<B: ResourceStoppedBackend>(
         &self,
         backend: B,
@@ -694,7 +708,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         inference_enabled: bool,
     ) -> Result<B::Output, ResourceGatewayFailure> {
         let lease = self.lease()?;
-        self.run_stopped_leased(backend, session, admission, inference_enabled, &lease)
+        Box::pin(self.run_stopped_leased(backend, session, admission, inference_enabled, &lease))
             .await
     }
     async fn run_stopped_leased<B: ResourceStoppedBackend>(
@@ -731,9 +745,8 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         let (cancel, receive) = watch::channel(false);
         *self.cancellation.lock().unwrap_or_else(|p| p.into_inner()) = Some(cancel);
         drop(state);
-        let result = backend
-            .execute(&self.store, &mut clock, admission, flight, receive)
-            .await;
+        let result =
+            Box::pin(backend.execute(&self.store, &mut clock, admission, flight, receive)).await;
         let boundary = self.care_boundary().await;
         let mut state = self.state.lock().await;
         state.clock = Some(clock);

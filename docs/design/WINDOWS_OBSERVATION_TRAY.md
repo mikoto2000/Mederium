@@ -2,6 +2,12 @@
 
 2026-12-24。調査基点はリモート `main` と照合した `f23b7bbf258a687ae2e2ebb99c8541b82bd963e5`。[Issue #220](https://github.com/mikoto2000/Mederium/issues/220) の本文とコメント全件（0件）を確認した。要求と検証条件は [R45](../product/REQUIREMENTS.md#r45)・[AC132〜136](../quality/ACCEPTANCE_CRITERIA.md#ac132-136) に記す。本書は設計時の記録を保持する。実装と現在の検証状況は [検証記録](../verification/observation-tray/RUN_RESULTS.md) を参照。
 
+## 格納確認の省略（IMP-100）
+
+Windows 通常版の同じ所有ウィンドウに `TaskDialogIndirect` で格納確認を表示する。チェックの初期値は未選択。OK で格納に成功した後、選択されていた場合に省略を保存する。キャンセル、×、Esc、Alt+F4 は同じ取消結果として扱う。ダイアログ生成失敗時は既存の OK・キャンセル確認に切り替える。
+
+Native の `app_data_dir` 内の `tray-confirmation` に版と真偽値を保存する。省略を示す既知の版と値だけを認識する。フィールドやファイルが欠ける場合、形式違い、読取失敗時は確認を表示する。同じディレクトリ内の一時ファイルから置換してからメモリ上の値を更新する。省略の保存に失敗したら同じ窓を再表示して案内する。通常版 `main` には snapshot で真偽値を投影し、設定画面から引数のない専用 IPC で確認の再表示を保存する。世界や場をまたいで使うアプリ設定で、同じ窓を使う通常表示とコンパクト表示で共有する。[Issue #290](https://github.com/mikoto2000/Mederium/issues/290) ・ [Issue #280](https://github.com/mikoto2000/Mederium/issues/280) ・ [検証記録](../verification/issue-290/RUN_RESULTS.md)
+
 ## 現行の入口と変更範囲
 
 | 場所 | 現行の契約 | 実装時の変更範囲 |
@@ -16,7 +22,7 @@ Tauri は lock 済みの v2.12.7。Windows の通常シェルが Rust の `TrayI
 ## ウィンドウと終了
 
 - トレイは一つの固定 ID を用いて起動時に一度作り、アイコン、メニュー、コールバックをアプリの寿命に結び付ける。最小化は OS の通常動作。トレイが使用可能なときの「閉じる」（Alt+F4 を含む）は、`prevent_close` の後に同じ窓を隠す。WebView・HWND・電源購読、既存の運転意図、時刻、予約、推論、設定とストレージ所有権を維持する。
-- 初回格納前に「観察は続きます。終了するにはタスクトレイから『終了』を選んでください」と案内し、格納の取消を可能にする。案内は起動ごとに一度、格納成功時に表示済みとする案を推奨する。通知許可には依存せず、DB やアプリ設定に新しい永続データを設けない。
+- 格納前に「観察は続きます。終了するにはタスクトレイから『終了』を選んでください」と案内し、格納の取消を可能にする。確認の省略は IMP-100 の操作契約に従う。
 - トレイの左ダブルクリック・「観察画面を開く」・IMP-094 の通知クリックは一つの復帰関数に集約する。OS メインスレッドで既存 `main` を表示・最小化解除・フォーカスし、対象指定イベントで観察ルートと snapshot 更新を要求する。世界なしは既存ルーターの箱庭への案内に従う。イベント名の一般化は送信・購読・テストを一緒に更新する。初期購読前のクリックを取りこぼさないよう、通常版シェルのメモリに最新の復帰要求の番号を保持し、既存 `snapshot` にその番号だけを載せる。イベントは snapshot を早く読み直すきっかけとし、画面は新しい番号に対して一度だけ遷移する。読取り競合時は次の snapshot で反映する。IPC のコマンドや権限は追加しない。画面移動で生じる未保存入力の扱いは既存の画面遷移と同じ。
 - トレイの登録・初期メニュー・必須アクションの構築に失敗したら、部分的に作成したトレイを片付け、可視窓を維持する。この状態の「閉じる」は従来の安全終了を呼ぶ。格納失敗は窓を表示したまま案内する。格納中にトレイ経路の喪失を検知した場合も窓を復帰し、閉じるから終了できるようにする。Explorer 再起動後の復元は Windows の実証対象とする。成功を示す OS 登録の結果と、実際に使える復帰導線の両方を確認する。OS のフォーカス制限時は可視窓へのタスクバー導線を確保する。隠れた窓の再生成や再起動は導線に含めない。
 - 「一時停止」は `ResourceControl::Pause` の既存の受付順序と graceful な処理を使う。進行中のターンを完了・精算でき、次の admission を閉じる。休眠中でも `run_intent` があれば操作可能とし、後の予算条件変更で動き出さないようにできる。可否は表示上の助けとし、Native で対象世界、観察の状態・世代、終了未開始を短い既存順序境界で再確認してから受付する。古いクリックは無効として表示を取り直す。同じ世界の停止と再開始を跨ぐクリックも試験する。既存 IPC の無条件 Pause/Stop の契約は継承する。
@@ -44,6 +50,27 @@ Native の停止事象は現在の停止と対応する場合に使う。IMP-094
 隠れた WebView と独立して、起動直後および Native 変更後に投影を更新する。初版は単一のシェルタスクによる最短2秒の小さな読み取りを推奨する。変更のあった OS 表示だけ反映し、前回読取完了後に次を待ち、遅延がスケジューラに波及しないようにする。時計の使用量観測、抽選、フル snapshot、資格情報の参照を伴わない。状態ロックと会計取引に OS 処理や新しい DB 待ちを持ち込まない。
 
 ツールチップは世界表示名・固定の状態文言・採番済みターン（例「ターン 12」）。Windows の長さ制約を実機で確認し、状態・番号を優先して世界名を短縮する。制御文字・方向制御文字を除き、日本語と絵文字を途中で壊さない。アイコンは観察中の再生印、一時停止／停止の休止印、休眠の月、異常／復旧の警告輪郭など形の異なる小さな印を使う。Windows の明暗テーマと高 DPI で文字と形の両方を確認する。公開名以外の任意テキスト、資格情報、プロンプト、応答本文、非公開記憶、実行ID、精算額はトレイ・通知・イベントへ渡さない。
+
+## 小サイズ専用アイコン（IMP-101）
+
+Windows 通常版では、ウィンドウ左上に深緑の角丸地・アイボリーのガラスドームと双葉を設定する。ターゲットサイズは 16・20・24・32 px。起動時と `ScaleFactorChanged` で、同じ `main` ウィンドウに倍率に応じた資産を設定する。既存 WebView が載る Tauri Window の `set_icon` は、Tauri v2.12.7 と固定依存の tauri-runtime-wry 2.12.5 と Tao 0.37.3 を通じて `ICON_SMALL` に届く。非入力デスクトップの HWND で4寸法の `ICON_SMALL` と非表示・再表示後の保持を確認した。Explorer の実行中ボタンは隔離実機で確認し、必要なら同じ HWND の `ICON_BIG` を検討する。[WM_SETICON](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-seticon)
+
+トレイの初回登録と状態変更は、共通のドームに再生・一時停止・三日月・警告を描いた32 px の資産を使う。復旧必要・異常停止・一時取得失敗の画像は警告形状を共有し、ツールチップの状態文言で区別する。倍率に応じた Explorer の縮小結果を確認する。投影、格納・復帰・終了、一時停止、通知の各操作は R45 と R43 の既存契約に従う。
+
+`icons/icon.ico` と `icons/icon.png` は EXE・配布・ショートカット向けの既存イラスト資産として保持する。固定済みボタンはショートカットや AppUserModelID に紐づく起動用アイコンを使う場合がある。旧ピン、新規ピン、未固定を隔離プロファイルで比較し、分離できない条件では既存ピンのイラストを残す案を評価する。[Windows の固定ボタンのアイコン選択](https://learn.microsoft.com/en-us/windows/win32/properties/props-system-appusermodel-relaunchiconresource)
+
+[原本と再生成手順](../../crates/mederium-desktop/icons/small/README.md)・[検証記録](../verification/windows-small-icons/RUN_RESULTS.md)
+
+### 実行中ボタンの判定と `ICON_BIG` の候補
+
+- Microsoft の公開契約では `WM_SETICON` の `ICON_SMALL` はタイトルバー用、`ICON_BIG` はウィンドウの大アイコン用で Alt+Tab にも使われる。`WM_GETICON` は各スロットの設定確認に使える。明示アイコンがない場合のクラスアイコン参照も記載されている。これらの資料から、未固定の実行中ボタンで現行 Explorer が選ぶ画像の順序は決まらない。Tao 0.37.3 には `ICON_BIG` を設定する `set_taskbar_icon` があるが、ロック済みの Tauri の `Window::set_icon` は Tao の `set_window_icon` に接続する。[WM_SETICON](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-seticon)・[WM_GETICON](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-geticon)
+- 固定ピンは別に採点する。明示 AppUserModelID を条件とする `RelaunchIconResource` は、起動中かどうかに関わらず固定済みグループに使われる。ショートカットとの紐付けと EXE へのフォールバックも関係する。既存イラストを保つ方針に沿い、この候補では AppUserModelID、再起動用アイコン属性、ICO、PNG、ショートカットを保全する。[AppUserModelID](https://learn.microsoft.com/en-us/windows/win32/shell/appids)・[RelaunchIconResource](https://learn.microsoft.com/en-us/windows/win32/properties/props-system-appusermodel-relaunchiconresource)
+
+未固定のボタンが小サイズ専用アイコンを表示すれば、現行の設定を採用する。既存イラストを表示したときは、同一の HWND を使い `ICON_BIG` だけを追加した比較候補を作る。実行中ボタンと Alt+Tab の表示を記録し、Alt+Tab にもドームが出る場合は適用範囲として判断する。大アイコン候補は既存の 32 px 図形で比較を始め、高 DPI での縮尺は別に評価する。Windows の大アイコンの基準は 100% が32 px、150% が48 px、200% が64 px。[About Icons](https://learn.microsoft.com/en-us/windows/win32/menurc/about-icons)
+
+追加する場合は通常版 Windows の所有 UI スレッドで、既存の `main` HWND へ `WM_SETICON(ICON_BIG)` を送る小さなアダプターを候補にする。先に所有コンテキストの破棄経路を登録し、新しい `HICON` を作成してから設定する。設定中はハンドルを保持し、置換後は追跡中の旧所有ハンドルだけを解放する。`WM_SETICON` が返す値は以前のハンドルで、0 はスロットが空だったことも表す。共有・借用のハンドルを解放対象から除く。終了時は `WM_NCDESTROY` で自分の設定を解除し、元の処理へメッセージを転送するまで所有ハンドルを保持してから解放する。既存の電源通知サブクラスと共存する固有 ID を使う。[WM_SETICON](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-seticon)・[DestroyIcon](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-destroyicon)・[SetWindowSubclass](https://learn.microsoft.com/en-us/windows/win32/api/commctrl/nf-commctrl-setwindowsubclass)
+
+非入力デスクトップの所有 HWND で、`WM_GETICON` の両スロット、寸法、同じ HWND での非表示・再表示、置換失敗時の既存アイコン保持、置換と終了時の所有ハンドルの解放回数を確認する。置換・終了の繰り返しでハンドルの取り残しを確認し、共有ハンドルを解放していないことも検査する。合成ケースの結果は HWND と寿命の証拠として記録し、Explorer で選ばれた画像は隔離ゲスト上の目視と撮影で判定する。
 
 ## Windows 隔離 Fake の証拠計画
 

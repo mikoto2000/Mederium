@@ -1,17 +1,11 @@
-use crate::local_evaluation::{
-    selected::{
-        multi::{ComparisonRun, ComparisonSelection},
-        Preview as SelectedPreview, SelectedRun, Selection,
-    },
-    EvaluationView, LocalEvaluation,
-};
 use crate::{
     catalog::{self, SampleDraft},
     generation2::Generation2Store,
     resource_driver::{OperationContext, ResourceControl, ResourceDriver, WorldWriteScope},
     resource_player::{
-        ObservationPage, PlayerChange, PlayerSettingsSnapshot, PlayerStoreSnapshot,
-        PlayerUsageEvidence, PlayerWorldConfiguration,
+        ObservationBookmarkPage, ObservationHistoryDestination, ObservationPage,
+        ObservationSearchCriteria, ObservationSearchPage, ObservationTurnRecord, PlayerChange,
+        PlayerSettingsSnapshot, PlayerStoreSnapshot, PlayerUsageEvidence, PlayerWorldConfiguration,
     },
     runtime::{SystemClock, SystemRandom},
 };
@@ -24,10 +18,14 @@ use std::sync::{
 use tauri::{Manager, State};
 #[cfg(not(feature = "diagnostic-dev"))]
 mod observation_window;
+#[cfg(all(windows, not(feature = "diagnostic-dev")))]
+mod small_icons;
 #[cfg(not(feature = "diagnostic-dev"))]
 mod stop_notification;
 #[cfg(all(windows, not(feature = "diagnostic-dev")))]
 mod tray;
+#[cfg(all(windows, not(feature = "diagnostic-dev")))]
+mod tray_confirmation;
 #[cfg(all(
     test,
     windows,
@@ -43,8 +41,8 @@ pub(crate) use observation_window::ObservationOpen;
 ))]
 pub(crate) use stop_notification::native_sink;
 mod companion;
-mod resident_files;
 mod observation_backup_files;
+mod resident_files;
 mod world_set_files;
 type NativeDriver = ResourceDriver<SystemClock, SystemRandom>;
 struct ApplicationService {
@@ -74,8 +72,11 @@ struct Snapshot {
     observation_open_request: String,
     #[cfg(not(feature = "diagnostic-dev"))]
     observation_open_target: Option<crate::resource_driver::ObservationStopTarget>,
+    #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+    observation_window_mode: observation_window::WindowMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tray_confirmation_suppressed: Option<bool>,
     app_version: &'static str,
-    local_evaluation_available: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     resident_file_support: Option<&'static str>,
     world_set_available: bool,
@@ -206,6 +207,11 @@ args!(TransferLocalResidentArgs {
 });
 args!(SelectObservationScopeArgs {
     destination: crate::resident_transfer::DestinationGuard,
+    operation_context: OperationContext
+});
+args!(SaveDefaultResidentModelArgs {
+    profile_id: Option<String>,
+    revision: i64,
     operation_context: OperationContext
 });
 args!(DeleteProfileArgs {
@@ -349,8 +355,118 @@ async fn observation_history(
         .map_err(safe)
 }
 
+args!(SearchObservationHistoryArgs {
+    world_id: String,
+    place_id: String,
+    criteria: Option<ObservationSearchCriteria>,
+    before_sequence: Option<String>,
+});
 #[tauri::command]
-async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, String> {
+async fn search_observation_history(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<ObservationSearchPage, String> {
+    let args: SearchObservationHistoryArgs = arguments(&request)?;
+    state
+        .driver
+        .store()
+        .search_observation_history(
+            &args.world_id,
+            &args.place_id,
+            args.criteria,
+            args.before_sequence.as_deref(),
+        )
+        .await
+        .map_err(safe)
+}
+
+#[tauri::command]
+async fn observation_context(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<ObservationPage, String> {
+    let destination: ObservationHistoryDestination = arguments(&request)?;
+    state
+        .driver
+        .store()
+        .observation_context(destination)
+        .await
+        .map_err(safe)
+}
+
+args!(ObservationBookmarksArgs {
+    world_id: String,
+    place_id: String,
+    before_sequence: Option<String>,
+});
+args!(ObservationTurnRecordsArgs {
+    world_id: String,
+    place_id: String,
+    turn_number: i64,
+});
+args!(SetObservationBookmarkArgs {
+    world_id: String,
+    place_id: String,
+    sequence_key: String,
+    saved: bool,
+});
+
+#[tauri::command]
+async fn observation_bookmarks(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<ObservationBookmarkPage, String> {
+    let args: ObservationBookmarksArgs = arguments(&request)?;
+    state
+        .driver
+        .store()
+        .observation_bookmarks(
+            &args.world_id,
+            &args.place_id,
+            args.before_sequence.as_deref(),
+        )
+        .await
+        .map_err(safe)
+}
+
+#[tauri::command]
+async fn observation_turn_records(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<Vec<ObservationTurnRecord>, String> {
+    let args: ObservationTurnRecordsArgs = arguments(&request)?;
+    state
+        .driver
+        .store()
+        .observation_turn_records(&args.world_id, &args.place_id, args.turn_number)
+        .await
+        .map_err(safe)
+}
+
+#[tauri::command]
+async fn set_observation_bookmark(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    let args: SetObservationBookmarkArgs = arguments(&request)?;
+    state
+        .driver
+        .store()
+        .set_observation_bookmark(
+            &args.world_id,
+            &args.place_id,
+            &args.sequence_key,
+            args.saved,
+        )
+        .await
+        .map_err(safe)
+}
+
+#[tauri::command]
+async fn snapshot<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    state: State<'_, ApplicationService>,
+) -> Result<Snapshot, String> {
     crate::profile::measure(
         crate::profile::Operation::Snapshot,
         crate::profile::Ids::default(),
@@ -413,16 +529,17 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
                 return Err(Error::Conflict);
             }
             #[cfg(not(feature = "diagnostic-dev"))]
-            let (observation_open_request, observation_open_target) =
-                state.observation_open.request();
+            let observation_open = state.observation_open.request();
             Ok::<_, Error>(Snapshot {
                 #[cfg(not(feature = "diagnostic-dev"))]
-                observation_open_request: observation_open_request.to_string(),
+                observation_open_request: observation_open.number.to_string(),
                 #[cfg(not(feature = "diagnostic-dev"))]
-                observation_open_target,
+                observation_open_target: observation_open.target,
+                #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+                observation_window_mode: observation_open.window_mode,
+                tray_confirmation_suppressed: tray_confirmation_suppressed(&window),
                 turn_timing: status.turn_timing,
                 app_version: env!("CARGO_PKG_VERSION"),
-                local_evaluation_available: !cfg!(feature = "diagnostic-dev"),
                 resident_file_support: state.resident_files_enabled.then_some("memory"),
                 world_set_available: state.resident_files_enabled,
                 observation_backup_available: state.resident_files_enabled,
@@ -453,6 +570,35 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
     )
     .await
     .map_err(safe)
+}
+
+fn tray_confirmation_suppressed<R: tauri::Runtime>(
+    window: &tauri::WebviewWindow<R>,
+) -> Option<bool> {
+    #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+    if window.label() == "main" {
+        return window
+            .try_state::<Arc<tray::TraySession>>()
+            .map(|tray| tray.confirmation_suppressed());
+    }
+    let _ = window;
+    None
+}
+
+#[tauri::command]
+fn restore_tray_confirmation<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+) -> Result<(), String> {
+    #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+    if window.label() == "main" {
+        if let Some(tray) = window.try_state::<Arc<tray::TraySession>>() {
+            return tray
+                .restore_confirmation()
+                .map_err(|_| "TrayConfirmationSaveFailed".into());
+        }
+    }
+    let _ = window;
+    Err(safe(Error::GateClosed))
 }
 #[tauri::command]
 async fn sample_definitions() -> SampleDraft {
@@ -547,6 +693,18 @@ async fn delete_world(
             .delete_world_scoped(&a.id, a.revision, &a.name, &a.operation_context)
             .await,
     )
+}
+#[tauri::command]
+async fn save_default_resident_model(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    let a: SaveDefaultResidentModelArgs = arguments(&request)?;
+    state
+        .driver
+        .save_default_resident_model(a.profile_id.as_deref(), a.revision, &a.operation_context)
+        .await
+        .map_err(safe)
 }
 #[tauri::command]
 async fn delete_profile(
@@ -661,6 +819,45 @@ async fn query_usage(
     let query: crate::resource_ledger::usage_report::UsageQuery = arguments(&request)?;
     output(state.driver.query_usage(&query).await)
 }
+#[tauri::command]
+async fn set_observation_window_mode<R: tauri::Runtime>(
+    state: State<'_, ApplicationService>,
+    window: tauri::WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+    {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Input {
+            mode: observation_window::WindowMode,
+        }
+        if window.label() != "main" {
+            return Err(safe(Error::InvalidInput));
+        }
+        let Input { mode } = arguments(&request)?;
+        let open = state.observation_open.clone();
+        let target = window.as_ref().window();
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        let unavailable = || "ObservationWindowModeUnavailable".to_string();
+        window
+            .run_on_main_thread(move || {
+                let _ = sender.send(open.set_window_mode(&target, mode).is_ok());
+            })
+            .map_err(|_| unavailable())?;
+        if receiver.await.map_err(|_| unavailable())? {
+            Ok(())
+        } else {
+            Err(unavailable())
+        }
+    }
+    #[cfg(not(all(windows, not(feature = "diagnostic-dev"))))]
+    {
+        let _ = (state, window, request);
+        Err("ObservationWindowModeUnavailable".into())
+    }
+}
+
 #[tauri::command]
 async fn export_usage<R: tauri::Runtime>(
     state: State<'_, ApplicationService>,
@@ -1146,248 +1343,6 @@ async fn delete_credential(
         .await
         .map_err(safe)
 }
-fn local_evaluation_request<'a, R: tauri::Runtime>(
-    window: &tauri::WebviewWindow<R>,
-    request: &tauri::ipc::Request<'_>,
-    evaluation: &'a Option<LocalEvaluation>,
-) -> Result<&'a LocalEvaluation, &'static str> {
-    if window.label() != "main" {
-        return Err("GateClosed");
-    }
-    if !matches!(request.body(), tauri::ipc::InvokeBody::Json(value) if value.as_object().is_some_and(serde_json::Map::is_empty))
-    {
-        return Err("InvalidInput");
-    }
-    evaluation.as_ref().ok_or("EvaluationStorageUnavailable")
-}
-
-#[tauri::command]
-fn local_evaluation_status<R: tauri::Runtime>(
-    window: tauri::WebviewWindow<R>,
-    request: tauri::ipc::Request<'_>,
-    evaluation: State<'_, Option<LocalEvaluation>>,
-) -> Result<EvaluationView, &'static str> {
-    Ok(local_evaluation_request(&window, &request, evaluation.inner())?.view())
-}
-
-#[tauri::command]
-async fn start_local_evaluation<R: tauri::Runtime>(
-    window: tauri::WebviewWindow<R>,
-    request: tauri::ipc::Request<'_>,
-    evaluation: State<'_, Option<LocalEvaluation>>,
-) -> Result<EvaluationView, &'static str> {
-    local_evaluation_request(&window, &request, evaluation.inner())?.start()
-}
-
-#[tauri::command]
-fn stop_local_evaluation<R: tauri::Runtime>(
-    window: tauri::WebviewWindow<R>,
-    request: tauri::ipc::Request<'_>,
-    evaluation: State<'_, Option<LocalEvaluation>>,
-) -> Result<EvaluationView, &'static str> {
-    Ok(local_evaluation_request(&window, &request, evaluation.inner())?.stop())
-}
-
-fn selected_evaluation<'a, R: tauri::Runtime>(
-    window: &tauri::WebviewWindow<R>,
-    evaluation: &'a Option<LocalEvaluation>,
-) -> Result<&'a LocalEvaluation, String> {
-    if window.label() != "main" {
-        return Err(safe(Error::GateClosed));
-    }
-    evaluation
-        .as_ref()
-        .ok_or_else(|| "EvaluationStorageUnavailable".into())
-}
-
-args!(StartSelectedEvaluation {
-    selection: Selection,
-    confirmation: String,
-    confirmed_unmetered: bool
-});
-
-#[tauri::command]
-async fn preview_selected_evaluation<R: tauri::Runtime>(
-    window: tauri::WebviewWindow<R>,
-    request: tauri::ipc::Request<'_>,
-    evaluation: State<'_, Option<LocalEvaluation>>,
-    state: State<'_, ApplicationService>,
-) -> Result<SelectedPreview, String> {
-    let service = selected_evaluation(&window, evaluation.inner())?;
-    let selection = arguments(&request)?;
-    service
-        .preview_selected(state.driver.store(), &selection)
-        .await
-        .map_err(safe)
-}
-
-#[tauri::command]
-async fn start_selected_evaluation<R: tauri::Runtime>(
-    window: tauri::WebviewWindow<R>,
-    request: tauri::ipc::Request<'_>,
-    evaluation: State<'_, Option<LocalEvaluation>>,
-    state: State<'_, ApplicationService>,
-) -> Result<SelectedRun, String> {
-    let service = selected_evaluation(&window, evaluation.inner())?;
-    let command: StartSelectedEvaluation = arguments(&request)?;
-    if !state.inference_enabled() {
-        return Err(safe(Error::SendingDisabled));
-    }
-    service
-        .start_selected(
-            state.driver.store().clone(),
-            command.selection,
-            &command.confirmation,
-            command.confirmed_unmetered,
-        )
-        .await
-        .map_err(str::to_owned)
-}
-
-#[tauri::command]
-fn selected_evaluation_status<R: tauri::Runtime>(
-    window: tauri::WebviewWindow<R>,
-    request: tauri::ipc::Request<'_>,
-    evaluation: State<'_, Option<LocalEvaluation>>,
-) -> Result<Option<SelectedRun>, &'static str> {
-    Ok(local_evaluation_request(&window, &request, evaluation.inner())?.selected_status())
-}
-
-#[tauri::command]
-fn stop_selected_evaluation<R: tauri::Runtime>(
-    window: tauri::WebviewWindow<R>,
-    request: tauri::ipc::Request<'_>,
-    evaluation: State<'_, Option<LocalEvaluation>>,
-) -> Result<Option<SelectedRun>, &'static str> {
-    Ok(local_evaluation_request(&window, &request, evaluation.inner())?.stop_selected())
-}
-
-args!(StartComparisonEvaluation {
-    selection: ComparisonSelection,
-    confirmation: String,
-    confirmed_unmetered: bool
-});
-
-#[tauri::command]
-async fn preview_comparison_evaluation<R: tauri::Runtime>(
-    window: tauri::WebviewWindow<R>,
-    request: tauri::ipc::Request<'_>,
-    evaluation: State<'_, Option<LocalEvaluation>>,
-    state: State<'_, ApplicationService>,
-) -> Result<SelectedPreview, String> {
-    let service = selected_evaluation(&window, evaluation.inner())?;
-    service
-        .preview_comparison(state.driver.store(), arguments(&request)?)
-        .await
-        .map_err(safe)
-}
-
-#[tauri::command]
-async fn start_comparison_evaluation<R: tauri::Runtime>(
-    window: tauri::WebviewWindow<R>,
-    request: tauri::ipc::Request<'_>,
-    evaluation: State<'_, Option<LocalEvaluation>>,
-    state: State<'_, ApplicationService>,
-) -> Result<ComparisonRun, String> {
-    let service = selected_evaluation(&window, evaluation.inner())?;
-    let command: StartComparisonEvaluation = arguments(&request)?;
-    if !state.inference_enabled() {
-        return Err(safe(Error::SendingDisabled));
-    }
-    service
-        .start_comparison(
-            state.driver.store().clone(),
-            command.selection,
-            &command.confirmation,
-            command.confirmed_unmetered,
-        )
-        .await
-        .map_err(str::to_owned)
-}
-
-#[tauri::command]
-fn comparison_evaluation_status<R: tauri::Runtime>(
-    window: tauri::WebviewWindow<R>,
-    request: tauri::ipc::Request<'_>,
-    evaluation: State<'_, Option<LocalEvaluation>>,
-) -> Result<Option<ComparisonRun>, String> {
-    local_evaluation_request(&window, &request, evaluation.inner())
-        .map_err(str::to_owned)?
-        .comparison_status()
-        .map_err(safe)
-}
-
-#[tauri::command]
-fn stop_comparison_evaluation<R: tauri::Runtime>(
-    window: tauri::WebviewWindow<R>,
-    request: tauri::ipc::Request<'_>,
-    evaluation: State<'_, Option<LocalEvaluation>>,
-) -> Result<Option<ComparisonRun>, &'static str> {
-    Ok(local_evaluation_request(&window, &request, evaluation.inner())?.stop_comparison())
-}
-
-args!(EvaluationHistoryRequest { offset: usize });
-args!(EvaluationResumePreviewRequest {
-    reference: crate::local_evaluation::selected::resume_service::Reference
-});
-args!(EvaluationResumeRequest {
-    reference: crate::local_evaluation::selected::resume_service::Reference,
-    confirmation_id: String,
-    kind: crate::local_evaluation::selected::resume_service::Mode,
-    confirmed_unmetered: Option<bool>
-});
-
-#[tauri::command]
-fn evaluation_history<R: tauri::Runtime>(
-    window: tauri::WebviewWindow<R>,
-    request: tauri::ipc::Request<'_>,
-    evaluation: State<'_, Option<LocalEvaluation>>,
-) -> Result<serde_json::Value, String> {
-    let service = selected_evaluation(&window, evaluation.inner())?;
-    let args: EvaluationHistoryRequest = arguments(&request)?;
-    service.evaluation_history(args.offset).map_err(safe)
-}
-
-#[tauri::command]
-async fn preview_evaluation_resume<R: tauri::Runtime>(
-    window: tauri::WebviewWindow<R>,
-    request: tauri::ipc::Request<'_>,
-    evaluation: State<'_, Option<LocalEvaluation>>,
-    state: State<'_, ApplicationService>,
-) -> Result<serde_json::Value, String> {
-    let service = selected_evaluation(&window, evaluation.inner())?;
-    let args: EvaluationResumePreviewRequest = arguments(&request)?;
-    service
-        .preview_evaluation_resume(state.driver.store(), args.reference)
-        .await
-        .map_err(safe)
-}
-
-#[tauri::command]
-async fn confirm_evaluation_resume<R: tauri::Runtime>(
-    window: tauri::WebviewWindow<R>,
-    request: tauri::ipc::Request<'_>,
-    evaluation: State<'_, Option<LocalEvaluation>>,
-    state: State<'_, ApplicationService>,
-) -> Result<(), String> {
-    use crate::local_evaluation::selected::resume_service::Mode;
-    let service = selected_evaluation(&window, evaluation.inner())?;
-    let args: EvaluationResumeRequest = arguments(&request)?;
-    if args.kind == Mode::Resume && !state.inference_enabled() {
-        return Err(safe(Error::SendingDisabled));
-    }
-    service
-        .confirm_evaluation_resume(
-            state.driver.store().clone(),
-            args.reference,
-            &args.confirmation_id,
-            args.kind,
-            args.confirmed_unmetered.unwrap_or(false),
-        )
-        .await
-        .map_err(str::to_owned)
-}
-
 fn navigation_guard() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::<tauri::Wry>::new("navigation-guard")
         .on_navigation(|_, url| {
@@ -1470,12 +1425,6 @@ pub fn run() {
     let result = builder
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
-            let evaluation = if cfg!(feature = "diagnostic-dev") {
-                None
-            } else {
-                Some(LocalEvaluation::in_product_data(&dir))
-            };
-            app.manage(evaluation.clone());
             std::fs::create_dir_all(&dir)?;
             app.manage(crate::profile::ProfileRun::from_environment(
                 &dir.join("profiles"),
@@ -1514,6 +1463,8 @@ pub fn run() {
             let window = app
                 .get_webview_window("main")
                 .ok_or_else(|| std::io::Error::other("MainWindowMissing"))?;
+            #[cfg(all(windows, not(feature = "diagnostic-dev")))]
+            small_icons::install_window_icon(&window.as_ref().window());
             let browser = Arc::new(AtomicBool::new(false));
             #[cfg(windows)]
             crate::webview_security::install(&window, browser.clone())
@@ -1522,12 +1473,8 @@ pub fn run() {
             {
                 let hwnd = window.hwnd()?;
                 let driver = driver.clone();
-                let evaluation = evaluation.clone();
                 let sink = Arc::new(move |event| {
                     let suspended = matches!(event, crate::runtime::PowerEvent::Suspend);
-                    if let Some(evaluation) = &evaluation {
-                        evaluation.notify_selected_power(suspended);
-                    }
                     driver.notify_power(suspended);
                 });
                 // SAFETY: setup runs on the owning UI thread and the live window
@@ -1535,9 +1482,15 @@ pub fn run() {
                 unsafe { crate::power::install(hwnd.0.cast(), sink) }
                     .map_err(|_| std::io::Error::other("PowerNotificationUnavailable"))?;
             }
-            let shutdown = shutdown_action(app.handle(), driver.clone(), evaluation);
+            let shutdown = shutdown_action(app.handle(), driver.clone());
             #[cfg(all(windows, not(feature = "diagnostic-dev")))]
-            tray::install(&window, driver.clone(), observation_open.clone(), shutdown);
+            app.manage(tray::install(
+                &window,
+                &dir,
+                driver.clone(),
+                observation_open.clone(),
+                shutdown,
+            ));
             #[cfg(feature = "diagnostic-dev")]
             window.on_window_event(move |event| {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -1574,7 +1527,6 @@ pub fn run() {
 fn shutdown_action<C, D>(
     handle: &tauri::AppHandle,
     driver: Arc<ResourceDriver<C, D>>,
-    evaluation: Option<LocalEvaluation>,
 ) -> Arc<dyn Fn() + Send + Sync>
 where
     C: mederium_engine::Clock + Send + Sync + 'static,
@@ -1585,23 +1537,12 @@ where
         if !driver.request_shutdown() {
             return;
         }
-        if let Some(evaluation) = &evaluation {
-            evaluation.stop();
-            evaluation.shutdown_selected();
-        }
         let driver = driver.clone();
         let handle = handle.clone();
-        let evaluation = evaluation.clone();
         tauri::async_runtime::spawn(async move {
             let _ = driver.control(ResourceControl::Stop, false).await;
-            let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-                tokio::join!(driver.wait_idle(), async {
-                    if let Some(evaluation) = evaluation {
-                        evaluation.wait_selected_idle().await;
-                    }
-                });
-            })
-            .await;
+            let _ =
+                tokio::time::timeout(std::time::Duration::from_secs(5), driver.wait_idle()).await;
             handle.exit(0);
         });
     })
@@ -1620,22 +1561,15 @@ fn application_context<R: tauri::Runtime>(
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
         snapshot,
+        set_observation_window_mode,
+        restore_tray_confirmation,
         observation_history,
+        search_observation_history,
+        observation_context,
+        observation_bookmarks,
+        observation_turn_records,
+        set_observation_bookmark,
         companion::observation_companion,
-        local_evaluation_status,
-        start_local_evaluation,
-        stop_local_evaluation,
-        preview_selected_evaluation,
-        start_selected_evaluation,
-        selected_evaluation_status,
-        stop_selected_evaluation,
-        preview_comparison_evaluation,
-        start_comparison_evaluation,
-        comparison_evaluation_status,
-        stop_comparison_evaluation,
-        evaluation_history,
-        preview_evaluation_resume,
-        confirm_evaluation_resume,
         sample_definitions,
         load_samples,
         apply_change,
@@ -1643,6 +1577,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         select_observation_scope,
         transfer_local_resident,
         delete_profile,
+        save_default_resident_model,
         delete_world,
         correct_definition,
         review_resident_registration,

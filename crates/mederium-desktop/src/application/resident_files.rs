@@ -484,8 +484,9 @@ mod tests {
             .manage(ApplicationService {
                 driver: driver.clone(),
                 world_sets: crate::world_set::native::WorldSetFiles::new(driver.clone()),
-                observation_backups:
-                    crate::observation_backup::native::ObservationBackupFiles::new(driver.clone()),
+                observation_backups: crate::observation_backup::native::ObservationBackupFiles::new(
+                    driver.clone(),
+                ),
                 native_inference_ready: false,
                 credential_storage_ready: true,
                 resident_files_enabled: true,

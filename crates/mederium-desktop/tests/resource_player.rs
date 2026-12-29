@@ -317,6 +317,67 @@ async fn observer_limits_latest_history_after_filtering_private_events() {
         ));
     }
 
+    // Search can reach records outside the current 50 and uses exact event keys.
+    use mederium_desktop::resource_player::{
+        ObservationHistoryDestination, ObservationSearchCriteria,
+    };
+    let criteria = || ObservationSearchCriteria {
+        keyword: Some("theme-".into()),
+        agent_id: None,
+        first_turn: Some("1".into()),
+        last_turn: Some("1".into()),
+    };
+    let first = store
+        .search_observation_history(world_id, place_id, Some(criteria()), None)
+        .await
+        .unwrap();
+    assert_eq!(first.events.len(), 50);
+    assert!(first.has_older);
+    assert_eq!(first.events[0].sequence_key, key(201));
+    let next = store
+        .search_observation_history(
+            world_id,
+            place_id,
+            Some(criteria()),
+            Some(&first.events[49].sequence_key),
+        )
+        .await
+        .unwrap();
+    assert_eq!(next.events.len(), 50);
+    assert_eq!(next.events[0].sequence_key, key(151));
+
+    let destination = |sequence_key: String| ObservationHistoryDestination {
+        world_id: world_id.clone(),
+        place_id: place_id.clone(),
+        sequence_key,
+    };
+    let context = store
+        .observation_context(destination(key(40)))
+        .await
+        .unwrap();
+    assert_eq!(context.events.len(), 51);
+    assert!(context.has_older);
+    assert_eq!(context.events[0].sequence_key, key(15));
+    assert_eq!(context.events[25].sequence_key, key(40));
+    assert_eq!(context.events[50].sequence_key, key(65));
+    assert!(!serde_json::to_string(&context)
+        .unwrap()
+        .contains("PRIVATE_"));
+
+    let hidden_key = (BASE + 40 * 3 + 1).to_string();
+    assert!(matches!(
+        store
+            .observation_context(destination(hidden_key.clone()))
+            .await,
+        Err(mederium_domain::Error::Conflict)
+    ));
+    assert!(matches!(
+        store
+            .search_observation_history(world_id, place_id, Some(criteria()), Some(&hidden_key))
+            .await,
+        Err(mederium_domain::Error::Conflict)
+    ));
+
     // A new event after the initial snapshot cannot enter the fixed old range.
     sqlx::query(
         "INSERT INTO simulation_events(sequence,id,turn_id,visibility,kind,payload)
@@ -398,5 +459,273 @@ async fn observer_limits_latest_history_after_filtering_private_events() {
     assert_eq!((executions, receipts), (0, 25));
     pool.close().await;
     store.close().await;
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn observation_bookmarks_keep_exact_public_references_after_reopen() {
+    use mederium_desktop::{
+        catalog::{sample_draft, ConnectionDto, ProfileDto},
+        generation2::Generation2Store,
+        resource_player::ObservationHistoryDestination,
+    };
+    use mederium_domain::Error;
+    let dir = std::env::temp_dir().join(format!("mederium-bookmarks-{}", uuid::Uuid::new_v4()));
+    let store = Generation2Store::open(&dir).await.unwrap();
+    store.register_samples(sample_draft()).await.unwrap();
+    let selected = store.player_snapshot().await.unwrap().catalog;
+    let world = selected.world.unwrap();
+    let place = selected.place.unwrap();
+    let other = mederium_desktop::catalog::PlaceDto {
+        id: uuid::Uuid::new_v4().to_string(),
+        revision: 0,
+        ..place.clone()
+    };
+    store.save_place(other.clone()).await.unwrap();
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(dir.join("generation-2/mederium.db"))
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome)
+         VALUES('public',1,json_object('worldId',?1,'placeId',?2),'[]','spoken'),
+               ('foreign',2,json_object('worldId',?1,'placeId',?3),'[]','silent'),
+               ('pending',3,json_object('worldId',?1,'placeId',?2),'[]',NULL),
+               ('failed',4,json_object('worldId',?1,'placeId',?2),'[]','failed')",
+    )
+    .bind(&world.id)
+    .bind(&place.id)
+    .bind(&other.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    const BASE: i64 = 9_007_199_254_740_993;
+    sqlx::query(
+        "INSERT INTO simulation_events(sequence,id,turn_id,visibility,kind,payload)
+         VALUES
+         (?1,'speech','public','Place','UtterancePublished',json_object('text','公開本文','speaker','住人','private','EXTRA_MARKER')),
+         (?1+1,'activity','public','Place','ActivityChanged',json_object('currentActivity','庭を歩く','text','住人: 庭を歩く','private','EXTRA_MARKER')),
+         (?1+2,'private','public','Self','ThemeIntroduced',json_object('text','PRIVATE_MARKER')),
+         (?1+3,'other','foreign','Place','SilenceRecorded','{}'),
+         (?1+4,'pending','pending','Place','ThemeIntroduced',json_object('text','PENDING_MARKER')),
+         (?1+5,'failed','failed','Place','SilenceRecorded','{}')",
+    )
+    .bind(BASE)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (VALUES(6) UNION ALL SELECT i+1 FROM n WHERE i<56)
+         INSERT INTO simulation_events(sequence,id,turn_id,visibility,kind,payload)
+         SELECT ?+i,'entry-'||i,'public','Place',
+                CASE WHEN i=56 THEN 'SceneIntroduced' ELSE 'ThemeIntroduced' END,
+                json_object('text',CASE WHEN i=56 THEN '窓辺の情景' ELSE '隣の記録' END)
+         FROM n",
+    )
+    .bind(BASE)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let latest_schema = || async {
+        sqlx::query_as::<_, (i64, String)>(
+            "SELECT version,source FROM resource_schema ORDER BY version DESC LIMIT 1",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let latest_row = (77, include_str!("../schema/resources_0077.sql").to_owned());
+    assert_eq!(latest_schema().await, latest_row);
+    assert!(store
+        .observation_bookmarks(&world.id, &place.id, None)
+        .await
+        .unwrap()
+        .records
+        .is_empty());
+    let profile = uuid::Uuid::new_v4().to_string();
+    let connection = uuid::Uuid::new_v4().to_string();
+    store
+        .save_connection(ConnectionDto {
+            id: connection.clone(),
+            name: "Synthetic connection".into(),
+            url: "https://fixture.invalid/v1".into(),
+            auth_mode: "none".into(),
+            revision: 0,
+        })
+        .await
+        .unwrap();
+    store
+        .save_profile(ProfileDto {
+            id: profile.clone(),
+            connection_id: connection,
+            model_id: "migration-fixture".into(),
+            context_limit: 4096,
+            max_output: 512,
+            count_towards_world_budget: true,
+            verification: "Manual".into(),
+            source: "Synthetic fixture".into(),
+            confirmed_at: String::new(),
+            revision: 0,
+        })
+        .await
+        .unwrap();
+    sqlx::query("UPDATE default_resident_model SET profile_id=?,revision=3 WHERE singleton=1")
+        .bind(&profile)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let event_rows = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT json_array(sequence,id,turn_id,subject_agent_id,visibility,kind,payload)
+             FROM simulation_events ORDER BY sequence",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let original_events = event_rows().await;
+    store.close().await;
+    // Recreate 0072 by reversing the bookmark and observation-backup migrations
+    // in this isolated fixture. The preceding schema sources and seeded data stay
+    // in place.
+    let mut old = pool.begin().await.unwrap();
+    sqlx::raw_sql(
+        "DROP TABLE observation_backup_remembered_memory;
+         DROP TABLE observation_backup_reference_settlements;
+         DROP TABLE observation_backup_reference_periods;
+         DROP TABLE observation_backup_reference_settings;
+         DROP TABLE observation_backup_profile_origins;
+         DROP TABLE observation_backup_receipts;
+         DROP TABLE observation_bookmarks;
+         DELETE FROM resource_schema WHERE version>=73",
+    )
+    .execute(&mut *old)
+    .await
+    .unwrap();
+    old.commit().await.unwrap();
+    assert_eq!(
+        latest_schema().await,
+        (72, include_str!("../schema/resources_0072.sql").to_owned()),
+    );
+    let store = Generation2Store::open(&dir).await.unwrap();
+    assert_eq!(latest_schema().await, latest_row);
+    assert_eq!(event_rows().await, original_events);
+    let settings = store.player_settings().await.unwrap();
+    assert_eq!(
+        settings.default_resident_model_profile_id.as_deref(),
+        Some(profile.as_str())
+    );
+    assert_eq!(settings.default_resident_model_revision, 3);
+
+    let detail = store
+        .observation_turn_records(&world.id, &place.id, 1)
+        .await
+        .unwrap();
+    assert_eq!(detail.len(), 53);
+    assert_eq!(detail[0].text, "公開本文");
+    assert_eq!(detail[0].sequence_key, BASE.to_string());
+    assert_eq!(detail[1].text, "住人: 庭を歩く");
+    assert!(detail.iter().all(|entry| !entry.saved));
+    let serialized = serde_json::to_string(&detail).unwrap();
+    assert!(!serialized.contains("_MARKER"));
+    for offset in 2..=5 {
+        assert!(matches!(
+            store
+                .set_observation_bookmark(&world.id, &place.id, &(BASE + offset).to_string(), true)
+                .await,
+            Err(Error::Conflict)
+        ));
+    }
+    assert!(matches!(
+        store
+            .observation_bookmarks(&world.id, &other.id, None)
+            .await,
+        Err(Error::Conflict)
+    ));
+    assert!(matches!(
+        store
+            .observation_bookmarks(&world.id, &place.id, Some("+1"))
+            .await,
+        Err(Error::InvalidInput)
+    ));
+    for entry in &detail {
+        store
+            .set_observation_bookmark(&world.id, &place.id, &entry.sequence_key, true)
+            .await
+            .unwrap();
+    }
+    store
+        .set_observation_bookmark(&world.id, &place.id, &BASE.to_string(), true)
+        .await
+        .unwrap();
+    store.close().await;
+
+    let reopened = Generation2Store::open(&dir).await.unwrap();
+    let latest = reopened
+        .observation_bookmarks(&world.id, &place.id, None)
+        .await
+        .unwrap();
+    assert_eq!(latest.records.len(), 50);
+    assert_eq!(latest.records[0].sequence_key, (BASE + 56).to_string());
+    let scene = &latest.records[0];
+    assert_eq!(scene.kind, "SceneIntroduced");
+    assert_eq!(scene.text, "窓辺の情景");
+    let context = reopened
+        .observation_context(ObservationHistoryDestination {
+            world_id: world.id.clone(),
+            place_id: place.id.clone(),
+            sequence_key: scene.sequence_key.clone(),
+        })
+        .await
+        .unwrap();
+    let origin = context
+        .events
+        .iter()
+        .find(|event| event.sequence_key == scene.sequence_key)
+        .unwrap();
+    assert_eq!(origin.text, scene.text);
+    assert_eq!(origin.turn_number, scene.turn_number);
+    let older = reopened
+        .observation_bookmarks(&world.id, &place.id, latest.next_before_sequence.as_deref())
+        .await
+        .unwrap();
+    assert!(older.next_before_sequence.is_none());
+    assert_eq!(older.records.len(), 3);
+    assert_eq!(older.records[1].text, "住人: 庭を歩く");
+    assert_eq!(older.records[2].text, "公開本文");
+    assert!(older.records.iter().all(|entry| entry.saved));
+    for _ in 0..2 {
+        reopened
+            .set_observation_bookmark(&world.id, &place.id, &BASE.to_string(), false)
+            .await
+            .unwrap();
+    }
+    assert_eq!(event_rows().await, original_events);
+    sqlx::query("DELETE FROM simulation_events WHERE id='activity'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        reopened
+            .observation_bookmarks(&world.id, &place.id, latest.next_before_sequence.as_deref())
+            .await
+            .unwrap()
+            .records
+            .len(),
+        1
+    );
+    let bookmarks: i64 = sqlx::query_scalar("SELECT count(*) FROM observation_bookmarks")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(bookmarks, 51);
+    pool.close().await;
+    reopened.close().await;
     std::fs::remove_dir_all(dir).unwrap();
 }

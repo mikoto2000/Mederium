@@ -1,3 +1,29 @@
+-- Remove v74 through v77 observation backup objects before replaying earlier migrations.
+DROP TRIGGER observation_backup_remembered_memory_no_update;
+DROP TABLE observation_backup_remembered_memory;
+DROP TRIGGER observation_backup_reference_settings_no_update;
+DROP TRIGGER observation_backup_reference_settings_no_delete;
+DROP TRIGGER observation_backup_reference_periods_no_update;
+DROP TRIGGER observation_backup_reference_periods_no_delete;
+DROP TRIGGER observation_backup_reference_settlements_no_update;
+DROP TRIGGER observation_backup_reference_settlements_no_delete;
+DROP TABLE observation_backup_reference_settlements;
+DROP TABLE observation_backup_reference_periods;
+DROP TABLE observation_backup_reference_settings;
+DROP TRIGGER observation_backup_profile_origin_owner;
+DROP TRIGGER observation_backup_profile_origin_no_update;
+DROP TABLE observation_backup_profile_origins;
+DROP TRIGGER observation_backup_receipt_no_update;
+DROP TRIGGER observation_backup_receipt_no_delete;
+DROP TABLE observation_backup_receipts;
+
+-- Remove v73 bookmark references before replaying earlier migrations.
+DROP TABLE observation_bookmarks;
+
+-- Remove the resident registration default before replaying earlier migrations.
+DROP TRIGGER clear_default_resident_model_after_retirement;
+DROP TABLE default_resident_model;
+
 -- Remove v68 through v70 companion objects before replaying the pre-companion schema.
 DROP TABLE companion_stale_contracts;
 DROP TABLE companion_usage_corrections;

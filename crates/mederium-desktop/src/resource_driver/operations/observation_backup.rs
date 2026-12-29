@@ -36,7 +36,8 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         require_stopped(&state)?;
         self.check_context(context, &lease)?;
         let observation = ObservationScope::parse(&scope.world_id, &scope.place_id)?;
-        let (run_generation, _) = observation_runtime::read(&self.store, Some(&observation)).await?;
+        let (run_generation, _) =
+            observation_runtime::read(&self.store, Some(&observation)).await?;
         let capture_scope = Scope {
             world_id: scope.world_id.clone(),
             world_revision: scope.world_revision,
@@ -65,13 +66,21 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         self.observe_epoch(&mut state);
         require_stopped(&state)?;
         self.check_context(context, &lease)?;
-        self.store.observation_backup_acceptance_boundary(scope).await?;
-        let prior = self.store.observation_backup_prior_acceptance(operation, manifest).await?;
+        self.store
+            .observation_backup_acceptance_boundary(scope)
+            .await?;
+        let prior = self
+            .store
+            .observation_backup_prior_acceptance(operation, manifest)
+            .await?;
         let existing = match prior {
             PriorAcceptance::Existing(receipt) => Some(receipt),
             PriorAcceptance::New => None,
         };
-        let same_name = self.store.observation_backup_same_world_name(world_name).await?;
+        let same_name = self
+            .store
+            .observation_backup_same_world_name(world_name)
+            .await?;
         self.check_context(context, &lease)?;
         Ok((same_name, existing))
     }

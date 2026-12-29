@@ -6,13 +6,13 @@
 //! 世界・場・住人・履歴・記憶・参考会計を新しい世界へ復元する。
 //! 受入の入口（Native・IPC・UI）もこの責務に含めない。
 
-use super::*;
 use super::observation_backup_capture::{
     AccountingPeriodRecord, AccountingSettingsRecord, ExperienceRecord, ExperienceVisibility,
     MemoryHeadRecord, PlaceRecord, PlaceStateRecord, PublicEventRecord, PublicationRecord,
     ResidentDefinitionRecord, ResidentStateRecord, RetiredSpeakerRecord, SettlementRecord,
     TurnRecord, WorldRecord,
 };
+use super::*;
 use crate::observation_backup::{BackupKind, BackupManifest};
 use crate::resident_transfer::{
     EventOrigin, ExperienceOrigin, ExperienceTurn, H1Snapshot, ProjectedEvent, Projection,
@@ -371,7 +371,11 @@ pub(crate) async fn restore_place_states_in(
         .execute(&mut **tx)
         .await
         .map_err(storage)?;
-        let lifecycle = if state.opened_once { "Paused" } else { "Stopped" };
+        let lifecycle = if state.opened_once {
+            "Paused"
+        } else {
+            "Stopped"
+        };
         let changed = sqlx::query(
             "UPDATE place_checkpoints SET lifecycle=?,run_intent=0,opened_once=? WHERE place_id=?",
         )
@@ -504,9 +508,7 @@ pub(crate) async fn restore_resident_states_in(
                     {
                         return Err(Error::Conflict);
                     }
-                    let agent_id = residents
-                        .get(&state.resident_id)
-                        .ok_or(Error::Conflict)?;
+                    let agent_id = residents.get(&state.resident_id).ok_or(Error::Conflict)?;
                     let actual: String = sqlx::query_scalar(
                         "SELECT soul_sha256 FROM resource_residents WHERE agent_id=? AND world_id=?",
                     )
@@ -529,21 +531,17 @@ pub(crate) async fn restore_resident_states_in(
 
     let operation_id = operation.to_string();
     for state in states {
-        let agent_id = residents
-            .get(&state.resident_id)
-            .ok_or(Error::Conflict)?;
+        let agent_id = residents.get(&state.resident_id).ok_or(Error::Conflict)?;
         let place_id = places.get(&state.place_id).ok_or(Error::Conflict)?;
 
-        let changed = sqlx::query(
-            "UPDATE memberships SET present=?,revision=? WHERE agent_id=?",
-        )
-        .bind(i64::from(state.membership_present))
-        .bind(state.membership_revision)
-        .bind(agent_id)
-        .execute(&mut **tx)
-        .await
-        .map_err(storage)?
-        .rows_affected();
+        let changed = sqlx::query("UPDATE memberships SET present=?,revision=? WHERE agent_id=?")
+            .bind(i64::from(state.membership_present))
+            .bind(state.membership_revision)
+            .bind(agent_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?
+            .rows_affected();
         if changed != 1 {
             return Err(Error::InvariantViolation);
         }
@@ -560,27 +558,21 @@ pub(crate) async fn restore_resident_states_in(
         }
 
         if let Some(activity) = &state.activity {
-            let turn_id = turn_ids
-                .get(&activity.turn_id)
-                .ok_or(Error::Conflict)?;
-            sqlx::query(
-                "INSERT INTO current_activities(agent_id,text,turn_id) VALUES(?,?,?)",
-            )
-            .bind(agent_id)
-            .bind(&activity.text)
-            .bind(turn_id)
-            .execute(&mut **tx)
-            .await
-            .map_err(storage)?;
-            sqlx::query(
-                "INSERT INTO current_activity_kinds(agent_id,kind,turn_id) VALUES(?,?,?)",
-            )
-            .bind(agent_id)
-            .bind(&activity.kind)
-            .bind(turn_id)
-            .execute(&mut **tx)
-            .await
-            .map_err(storage)?;
+            let turn_id = turn_ids.get(&activity.turn_id).ok_or(Error::Conflict)?;
+            sqlx::query("INSERT INTO current_activities(agent_id,text,turn_id) VALUES(?,?,?)")
+                .bind(agent_id)
+                .bind(&activity.text)
+                .bind(turn_id)
+                .execute(&mut **tx)
+                .await
+                .map_err(storage)?;
+            sqlx::query("INSERT INTO current_activity_kinds(agent_id,kind,turn_id) VALUES(?,?,?)")
+                .bind(agent_id)
+                .bind(&activity.kind)
+                .bind(turn_id)
+                .execute(&mut **tx)
+                .await
+                .map_err(storage)?;
         }
 
         let stamina_assessed = state.stamina.is_some();
@@ -800,13 +792,12 @@ pub(crate) async fn restore_resident_memory_in(
             high_water: head.high_water,
             recent,
         };
-        let long_capacity: Option<i64> = sqlx::query_scalar(
-            "SELECT long_capacity FROM resident_memory_traits WHERE agent_id=?",
-        )
-        .bind(&agent_id)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(storage)?;
+        let long_capacity: Option<i64> =
+            sqlx::query_scalar("SELECT long_capacity FROM resident_memory_traits WHERE agent_id=?")
+                .bind(&agent_id)
+                .fetch_optional(&mut **tx)
+                .await
+                .map_err(storage)?;
         let long_capacity = match long_capacity {
             Some(value) => MemoryUnits::new(u64::try_from(value).map_err(|_| Error::Conflict)?),
             None => MemoryUnits::new(u64::MAX / 4),
@@ -927,7 +918,9 @@ pub(crate) async fn restore_reference_accounting_in(
             || settlement.usage_revision <= 0
             || settlement.execution_id.is_empty()
             || settlement.execution_id.len() > 128
-            || settlement.settled_ms.is_some_and(|time| time < period.starts_ms)
+            || settlement
+                .settled_ms
+                .is_some_and(|time| time < period.starts_ms)
             || !seen_settlements
                 .insert((settlement.execution_id.clone(), settlement.usage_revision))
             || !seen_revisions.insert((settlement.period_id.as_str(), settlement.period_revision))
@@ -1340,9 +1333,7 @@ pub(crate) async fn restore_public_events_in(
         if turn_place != new_place || *turn_position != event.position {
             return Err(Error::Conflict);
         }
-        if event.kind == "UtterancePublished"
-            && !utterance_turns.insert(event.turn_id.as_str())
-        {
+        if event.kind == "UtterancePublished" && !utterance_turns.insert(event.turn_id.as_str()) {
             return Err(Error::Conflict);
         }
         let payload_text =
@@ -1449,9 +1440,7 @@ pub(crate) async fn restore_publications_in(
     let mut sequences = HashMap::new();
     for publication in ordered {
         let new_command_id = fresh_acceptance_id(tx, &mut new_id, &mut allocated).await?;
-        let new_place = places
-            .get(&publication.place_id)
-            .ok_or(Error::Conflict)?;
+        let new_place = places.get(&publication.place_id).ok_or(Error::Conflict)?;
         let subject =
             mapped_acceptance_subject(&publication.subject_agent_id, residents, retired_speakers)?;
         let fingerprint_material = serde_json::json!({
@@ -1533,7 +1522,10 @@ const BACKUP_FILES: [(&str, BackupKind); 14] = [
     ("memory/experiences.jsonl", BackupKind::ResidentMemory),
     ("accounting/settings.jsonl", BackupKind::ReferenceAccounting),
     ("accounting/periods.jsonl", BackupKind::ReferenceAccounting),
-    ("accounting/settlements.jsonl", BackupKind::ReferenceAccounting),
+    (
+        "accounting/settlements.jsonl",
+        BackupKind::ReferenceAccounting,
+    ),
 ];
 
 /// manifest と payload が相互に一致し、既知の論理ファイルだけを含むことを確認する。
@@ -1555,8 +1547,7 @@ fn verify_manifest_payloads(
             return Err(Error::InvalidInput);
         }
         let body = payloads.get(&entry.path).ok_or(Error::InvalidInput)?;
-        if body.len() as u64 != entry.bytes
-            || format!("{:x}", Sha256::digest(body)) != entry.sha256
+        if body.len() as u64 != entry.bytes || format!("{:x}", Sha256::digest(body)) != entry.sha256
         {
             return Err(Error::InvalidInput);
         }

@@ -1,5 +1,8 @@
 //! A bounded projection of one stopped trial's committed public events.
 use super::{storage, value_digest, Error, Generation2Store, TrialStorage, Uuid, Value};
+use crate::local_evaluation::definition_limits::{
+    json_size, PlanDocument, RESULT_LIMIT, START_LIMIT,
+};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::Row;
@@ -11,7 +14,6 @@ use std::{
 const PAGE: i64 = 128;
 const MAX_EVENTS: i64 = 4096;
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
-const HEADER_LIMIT: u64 = 128 * 1024;
 
 pub(in crate::local_evaluation::selected) fn publish_checked(
     store: &TrialStorage,
@@ -27,10 +29,7 @@ pub(in crate::local_evaluation::selected) fn publish_result(
     value: &Value,
     recover: bool,
 ) -> Result<String, Error> {
-    let limit = document_limit(stem, value);
-    if serde_json::to_vec(value).map_err(storage)?.len() as u64 >= limit {
-        return Err(Error::Storage);
-    }
+    check_publication_size(stem, value)?;
     if recover {
         store.publish_recovered(stem, value).map_err(storage)?;
     } else {
@@ -44,11 +43,14 @@ pub(super) fn verify_publication(
     stem: &str,
     value: &Value,
 ) -> Result<String, Error> {
-    let read = TrialStorage::read_document(
-        &store.directory,
-        &format!("{stem}.json"),
-        document_limit(stem, value),
-    )
+    let read = match plan_document(stem, value) {
+        Some(kind) => TrialStorage::read_plan_document(&store.directory, stem, kind),
+        None => TrialStorage::read_document(
+            &store.directory,
+            &format!("{stem}.json"),
+            small_document_limit(stem, value),
+        ),
+    }
     .map_err(storage)?;
     if read != *value {
         return Err(Error::InvariantViolation);
@@ -56,13 +58,40 @@ pub(super) fn verify_publication(
     value_digest(&read)
 }
 
-fn document_limit(stem: &str, value: &Value) -> u64 {
+fn plan_document(stem: &str, value: &Value) -> Option<PlanDocument> {
+    let kind = match stem {
+        "selected-started" => PlanDocument::SingleStarted,
+        "comparison-started" | "comparison-result" => PlanDocument::Comparison,
+        _ if stem.starts_with("comparison-result-g") => PlanDocument::Comparison,
+        _ if stem == "selected-result" || stem.starts_with("selected-result-g") => {
+            PlanDocument::SingleResult
+        }
+        _ => return None,
+    };
+    kind.applies(value).then_some(kind)
+}
+
+pub(super) fn check_publication_size(stem: &str, value: &Value) -> Result<(), Error> {
+    let limit = if let Some(kind) = plan_document(stem, value) {
+        kind.check(value)?;
+        kind.limit()
+    } else {
+        small_document_limit(stem, value)
+    };
+    // The publisher appends one LF.
+    if json_size(value).map_err(storage)? as u64 >= limit {
+        return Err(Error::Storage);
+    }
+    Ok(())
+}
+
+fn small_document_limit(stem: &str, value: &Value) -> u64 {
     if (stem == "selected-result" || stem.starts_with("selected-result-g"))
         && value["formatVersion"] == 4
     {
-        2 * 1024 * 1024
+        RESULT_LIMIT
     } else {
-        HEADER_LIMIT
+        START_LIMIT
     }
 }
 

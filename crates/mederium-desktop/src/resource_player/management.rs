@@ -26,6 +26,11 @@ pub enum PlayerChange {
     Theme {
         text: String,
     },
+    Scene {
+        world_id: String,
+        place_id: String,
+        text: String,
+    },
 }
 impl From<PlayerChange> for ResourceChange {
     fn from(value: PlayerChange) -> Self {
@@ -45,6 +50,15 @@ impl From<PlayerChange> for ResourceChange {
                 revision,
             },
             PlayerChange::Theme { text } => Self::Theme { text },
+            PlayerChange::Scene {
+                world_id,
+                place_id,
+                text,
+            } => Self::Scene {
+                world_id,
+                place_id,
+                text,
+            },
         }
     }
 }
@@ -66,6 +80,15 @@ impl From<ResourceChange> for PlayerChange {
                 revision,
             },
             ResourceChange::Theme { text } => Self::Theme { text },
+            ResourceChange::Scene {
+                world_id,
+                place_id,
+                text,
+            } => Self::Scene {
+                world_id,
+                place_id,
+                text,
+            },
         }
     }
 }
@@ -132,7 +155,7 @@ fn apply_preview(
                 members.push(value);
             }
         }
-        PlayerChange::Theme { .. } => {}
+        PlayerChange::Theme { .. } | PlayerChange::Scene { .. } => {}
     }
 }
 pub(super) async fn project_in(
@@ -141,6 +164,7 @@ pub(super) async fn project_in(
     memberships: &[Membership],
 ) -> Result<ManagementProjection, Error> {
     let rows=sqlx::query("SELECT target,accepted_revision,applied_revision,preview FROM management_targets WHERE target NOT LIKE 'theme:%'
+      AND target NOT LIKE 'scene:%'
       AND NOT EXISTS(SELECT 1 FROM resident_retirements r WHERE target IN ('agent:'||r.agent_id,'membership:'||r.agent_id))
       ORDER BY target").fetch_all(&mut **tx).await.map_err(storage)?;
     let mut targets = Vec::new();
@@ -186,7 +210,7 @@ pub(super) async fn project_in(
             preview,
         });
     }
-    let pending=sqlx::query("SELECT id,target,status,safe_code FROM pending_commands ORDER BY accept_sequence DESC LIMIT 100").fetch_all(&mut **tx).await.map_err(storage)?.into_iter().map(|r|PendingView{id:r.get("id"),target:r.get("target"),status:r.get("status"),safe_code:r.get("safe_code")}).collect();
+    let pending=sqlx::query("SELECT id,target,status,safe_code FROM pending_commands WHERE target NOT LIKE 'scene:%' ORDER BY accept_sequence DESC LIMIT 100").fetch_all(&mut **tx).await.map_err(storage)?.into_iter().map(|r|PendingView{id:r.get("id"),target:r.get("target"),status:r.get("status"),safe_code:r.get("safe_code")}).collect();
     let mut theme_rows = sqlx::query(
         "SELECT id,text FROM (
              SELECT c.id,json_extract(c.payload,'$.value.text') text,c.accept_sequence ordering

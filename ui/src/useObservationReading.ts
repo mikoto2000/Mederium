@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type {
+  ObservationHistoryDestination,
   ObservationPage,
   PublishedEvent,
   ResourceApplicationService,
@@ -20,9 +21,11 @@ type Reading = {
   events: PublishedEvent[];
   themes: Snapshot["themes"];
   themesOmitted: boolean;
+  knownThemeIds: Set<string>;
   latestAtStart: string | undefined;
   hadOlder: boolean;
   hasOlder: boolean;
+  contextKey?: string;
 };
 
 export type ObservationReadingSession = {
@@ -57,7 +60,7 @@ function readAnchor(log: HTMLDivElement): Anchor | null {
   return null;
 }
 
-function anchorScrollTop(log: HTMLDivElement, anchor: Anchor) {
+function rowForAnchor(log: HTMLDivElement, anchor: Anchor) {
   for (const row of log.querySelectorAll<HTMLElement>(
     "article[data-sequence], article[data-theme-id]",
   )) {
@@ -68,14 +71,17 @@ function anchorScrollTop(log: HTMLDivElement, anchor: Anchor) {
         lastSequence !== undefined &&
         compareSequence(sequence, anchor.rowId) <= 0 &&
         compareSequence(lastSequence, anchor.rowId) >= 0;
-    if (matches) {
-      const box = row.getBoundingClientRect();
-      // A row may become shorter when the window is widened.
-      const offset = Math.max(anchor.offset, 1 - box.height);
-      return log.scrollTop + box.top - log.getBoundingClientRect().top - offset;
-    }
+    if (matches) return row;
   }
-  return log.scrollTop;
+}
+
+function anchorScrollTop(log: HTMLDivElement, anchor: Anchor) {
+  const row = rowForAnchor(log, anchor);
+  if (!row) return log.scrollTop;
+  const box = row.getBoundingClientRect();
+  // A row may become shorter when the window is widened.
+  const offset = Math.max(anchor.offset, 1 - box.height);
+  return log.scrollTop + box.top - log.getBoundingClientRect().top - offset;
 }
 
 export function useObservationReading(
@@ -94,6 +100,7 @@ export function useObservationReading(
   const mounted = useRef(false);
   const alignedGeometry = useRef("");
   const adjustedTop = useRef<number | null>(null);
+  const focusContext = useRef(false);
 
   const events = reading?.events ?? snapshot.timeline;
   const themes = reading?.themes ?? snapshot.themes;
@@ -107,9 +114,7 @@ export function useObservationReading(
     ((latest !== undefined &&
       (reading.latestAtStart === undefined ||
         compareSequence(latest, reading.latestAtStart) > 0)) ||
-      snapshot.themes.some(
-        ({ id }) => !reading.themes.some((theme) => theme.id === id),
-      ));
+      snapshot.themes.some(({ id }) => !reading.knownThemeIds.has(id)));
 
   function enterReading(log: HTMLDivElement) {
     if (session.reading) return session.reading;
@@ -117,6 +122,7 @@ export function useObservationReading(
       events: snapshot.timeline,
       themes: snapshot.themes,
       themesOmitted: snapshot.themesOmitted,
+      knownThemeIds: new Set(snapshot.themes.map(({ id }) => id)),
       latestAtStart: latest,
       hadOlder: snapshot.timelineHasOlder,
       hasOlder: snapshot.timelineHasOlder,
@@ -127,7 +133,44 @@ export function useObservationReading(
     return frozen;
   }
 
+  function showContext(
+    destination: ObservationHistoryDestination,
+    page: ObservationPage,
+  ) {
+    if (
+      !mounted.current ||
+      (sharedSession && sharedSession.current !== session) ||
+      destination.worldId !== worldId ||
+      destination.placeId !== placeId ||
+      !page.events.some(
+        ({ sequenceKey }) => sequenceKey === destination.sequenceKey,
+      )
+    )
+      return false;
+    const context: Reading = {
+      events: page.events,
+      themes: [],
+      themesOmitted: false,
+      knownThemeIds: new Set(snapshot.themes.map(({ id }) => id)),
+      latestAtStart: latest,
+      hadOlder: false,
+      hasOlder: false,
+      contextKey: destination.sequenceKey,
+    };
+    session.reading = context;
+    session.anchor = {
+      rowId: destination.sequenceKey,
+      theme: false,
+      offset: 0,
+    };
+    focusContext.current = true;
+    setReading(context);
+    setMessage("");
+    return true;
+  }
+
   function followLatest() {
+    focusContext.current = false;
     session.reading = null;
     session.anchor = null;
     setReading(null);
@@ -151,7 +194,7 @@ export function useObservationReading(
       if (!atBottom) enterReading(log);
       return;
     }
-    if (atBottom) {
+    if (atBottom && !frozen.contextKey) {
       const newestVisible = frozen.events.at(-1)?.sequenceKey;
       const reachesLatest =
         newestVisible === undefined
@@ -199,6 +242,16 @@ export function useObservationReading(
     loading,
     message,
   ]);
+  useLayoutEffect(() => {
+    const log = history.current;
+    if (!log || !focusContext.current || !reading?.contextKey) return;
+    focusContext.current = false;
+    rowForAnchor(log, {
+      rowId: reading.contextKey,
+      theme: false,
+      offset: 0,
+    })?.focus({ preventScroll: true });
+  }, [reading]);
   useLayoutEffect(() => {
     const log = history.current;
     if (!log) return;
@@ -296,6 +349,8 @@ export function useObservationReading(
   return {
     history,
     reading: reading !== null,
+    contextKey: reading?.contextKey,
+    showContext,
     events,
     themes,
     themesOmitted,

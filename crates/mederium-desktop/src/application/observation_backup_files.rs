@@ -12,7 +12,8 @@ use serde::Deserialize;
 use tauri::State;
 use uuid::Uuid;
 
-pub(super) type ObservationBackups = ObservationBackupFiles<super::SystemClock, super::SystemRandom>;
+pub(super) type ObservationBackups =
+    ObservationBackupFiles<super::SystemClock, super::SystemRandom>;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

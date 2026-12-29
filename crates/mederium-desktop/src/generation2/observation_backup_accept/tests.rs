@@ -85,15 +85,17 @@ async fn receipt_schema_accepts_one_first_acceptance_and_keeps_receipts_immutabl
     .bind(&place_id)
     .execute(&store.resources().pool)
     .await;
-    assert!(duplicate.is_err(), "same package id must stay a single first acceptance");
+    assert!(
+        duplicate.is_err(),
+        "same package id must stay a single first acceptance"
+    );
 
-    let update = sqlx::query(
-        "UPDATE observation_backup_receipts SET fingerprint=? WHERE operation_id=?",
-    )
-    .bind("0".repeat(64))
-    .bind(&operation)
-    .execute(&store.resources().pool)
-    .await;
+    let update =
+        sqlx::query("UPDATE observation_backup_receipts SET fingerprint=? WHERE operation_id=?")
+            .bind("0".repeat(64))
+            .bind(&operation)
+            .execute(&store.resources().pool)
+            .await;
     assert!(update.is_err(), "receipt must be immutable");
 
     let delete = sqlx::query("DELETE FROM observation_backup_receipts WHERE operation_id=?")
@@ -176,7 +178,14 @@ async fn deleted_first_acceptance_reports_minimal_receipt_state() {
     let package = Uuid::new_v4().to_string();
     let manifest = manifest(&package, b"{\"synthetic\":true}\n");
     let operation = Uuid::new_v4();
-    record_receipt(&store, &operation.to_string(), &manifest, &world_id, &place_id).await;
+    record_receipt(
+        &store,
+        &operation.to_string(),
+        &manifest,
+        &world_id,
+        &place_id,
+    )
+    .await;
 
     // 世界の削除は worlds の行を墓標化する（purge_world.sql と同じ順序）。
     sqlx::query("UPDATE checkpoint SET lifecycle='Stopped',run_intent=0 WHERE singleton=1")
@@ -210,7 +219,6 @@ async fn deleted_first_acceptance_reports_minimal_receipt_state() {
     assert!(receipt.deleted);
     assert!(receipt.world_name.is_none());
 }
-
 
 async fn current_scope(
     store: &Generation2Store,
@@ -318,7 +326,6 @@ async fn acceptance_boundary_rechecks_stopped_state_revisions_and_scope() {
     );
 }
 
-
 #[tokio::test]
 async fn restore_turns_keeps_order_positions_and_minimal_snapshot() {
     let (store, world_id, place_id) = world().await;
@@ -384,18 +391,16 @@ async fn restore_turns_keeps_order_positions_and_minimal_snapshot() {
     assert_eq!(participants, vec![new_person]);
     assert_eq!(rows[0].4, "spoken");
     assert!(rows[1].5.is_some());
-    let terminal: serde_json::Value =
-        serde_json::from_str(rows[1].5.as_deref().unwrap()).unwrap();
+    let terminal: serde_json::Value = serde_json::from_str(rows[1].5.as_deref().unwrap()).unwrap();
     assert_eq!(terminal["outcome"], "interrupted");
     assert_eq!(terminal["reason"], "restart");
     assert!(terminal.get("proposalHash").is_none());
 
-    let positions: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT turn_id,position FROM observation_turn_positions ORDER BY position",
-    )
-    .fetch_all(&store.resources().pool)
-    .await
-    .unwrap();
+    let positions: Vec<(String, i64)> =
+        sqlx::query_as("SELECT turn_id,position FROM observation_turn_positions ORDER BY position")
+            .fetch_all(&store.resources().pool)
+            .await
+            .unwrap();
     assert_eq!(positions, vec![(first.clone(), 1), (second, 2)]);
     let origins: Vec<(String, String, String)> = sqlx::query_as(
         "SELECT turn_id,world_id,place_id FROM observation_turn_origins ORDER BY turn_id",
@@ -470,7 +475,6 @@ async fn restore_turns_rejects_broken_order_or_missing_references_before_writing
     tx.rollback().await.unwrap();
 }
 
-
 #[tokio::test]
 async fn restore_definitions_makes_new_local_ids_without_making_retired_speakers_agents() {
     let (store, _, _) = world().await;
@@ -539,10 +543,7 @@ async fn restore_definitions_makes_new_local_ids_without_making_retired_speakers
     assert_ne!(restored.world_id, source_world);
     assert_eq!(restored.world_name, "新しい世界名");
     assert_eq!(restored.places.len(), 2);
-    assert_eq!(
-        restored.selected_place_id,
-        restored.places[&selected_place]
-    );
+    assert_eq!(restored.selected_place_id, restored.places[&selected_place]);
     assert_ne!(
         restored.places[&first_place],
         restored.places[&selected_place]
@@ -552,14 +553,13 @@ async fn restore_definitions_makes_new_local_ids_without_making_retired_speakers
     assert_eq!(restored.retired_speakers.len(), 1);
     assert_ne!(restored.retired_speakers[&retired], retired);
 
-    let (name, singleton, revision, markdown): (String, Option<i64>, i64, String) =
-        sqlx::query_as(
-            "SELECT data->>'name',singleton,revision,data->>'markdown' FROM worlds WHERE id=?",
-        )
-        .bind(&restored.world_id)
-        .fetch_one(&store.resources().pool)
-        .await
-        .unwrap();
+    let (name, singleton, revision, markdown): (String, Option<i64>, i64, String) = sqlx::query_as(
+        "SELECT data->>'name',singleton,revision,data->>'markdown' FROM worlds WHERE id=?",
+    )
+    .bind(&restored.world_id)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
     assert_eq!(name, "新しい世界名");
     assert_eq!(singleton, None);
     assert_eq!(revision, 1);
@@ -627,7 +627,13 @@ async fn restore_definitions_makes_new_local_ids_without_making_retired_speakers
         .unwrap();
     assert_ne!(selected_world, restored.world_id);
 
-    for id in [&source_world, &first_place, &selected_place, &resident, &retired] {
+    for id in [
+        &source_world,
+        &first_place,
+        &selected_place,
+        &resident,
+        &retired,
+    ] {
         let exists: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM worlds WHERE id=?1) OR EXISTS(SELECT 1 FROM places WHERE id=?1) OR EXISTS(SELECT 1 FROM agents WHERE id=?1)",
         )
@@ -692,15 +698,9 @@ async fn restore_definitions_rejects_invalid_references_and_id_reuse_before_writ
     let mut tx = store.resources().pool.begin().await.unwrap();
     let source_for_id = source_world.clone();
     assert!(matches!(
-        restore_definitions_in(
-            &mut tx,
-            &world_record,
-            &places,
-            &[],
-            &[],
-            None,
-            move || Uuid::parse_str(&source_for_id).unwrap(),
-        )
+        restore_definitions_in(&mut tx, &world_record, &places, &[], &[], None, move || {
+            Uuid::parse_str(&source_for_id).unwrap()
+        },)
         .await,
         Err(Error::Conflict)
     ));
@@ -711,7 +711,6 @@ async fn restore_definitions_rejects_invalid_references_and_id_reuse_before_writ
         .unwrap();
     assert_eq!(before, after);
 }
-
 
 #[tokio::test]
 async fn restore_place_states_sets_paused_or_stopped_and_preserves_generation_and_last_turn() {
@@ -1003,7 +1002,6 @@ async fn restore_place_states_rejects_wrong_last_turn_and_run_intent_before_writ
     assert_eq!(details, 0);
 }
 
-
 #[tokio::test]
 async fn restore_resident_states_restores_assessed_energy_memory_and_receipt_origin() {
     use sha2::{Digest, Sha256};
@@ -1192,13 +1190,12 @@ async fn restore_resident_states_restores_assessed_energy_memory_and_receipt_ori
     .unwrap();
     assert_eq!(assessment, (None, 2, 1000, 1, None));
 
-    let energy: (i64, i64, i64, i64) = sqlx::query_as(
-        "SELECT capacity,raw,held,revision FROM resident_energy WHERE agent_id=?",
-    )
-    .bind(agent_id)
-    .fetch_one(&store.resources().pool)
-    .await
-    .unwrap();
+    let energy: (i64, i64, i64, i64) =
+        sqlx::query_as("SELECT capacity,raw,held,revision FROM resident_energy WHERE agent_id=?")
+            .bind(agent_id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
     assert_eq!(energy, (1000, -5, 0, 2));
 
     let traits: (
@@ -1389,7 +1386,6 @@ async fn restore_resident_states_accepts_pending_provisional_without_origin() {
     assert_eq!(traits.3, "table-v1");
     assert_eq!(traits.4, None);
 }
-
 
 #[tokio::test]
 async fn restore_public_events_maps_turns_subjects_and_preserves_place_order() {
@@ -1748,15 +1744,14 @@ async fn restore_pending_publications_keeps_captured_place_and_world_owned_recei
             .bytes()
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')));
     }
-    let correct_places: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM publication_places WHERE sequence IN (?,?,?)",
-    )
-    .bind(sequences[&40])
-    .bind(sequences[&41])
-    .bind(sequences[&55])
-    .fetch_one(&store.resources().pool)
-    .await
-    .unwrap();
+    let correct_places: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM publication_places WHERE sequence IN (?,?,?)")
+            .bind(sequences[&40])
+            .bind(sequences[&41])
+            .bind(sequences[&55])
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
     assert_eq!(correct_places, 3);
     let wrong_scopes: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM management_receipt_scopes WHERE command_id IN (?,?,?) AND world_id<>?",
@@ -1772,7 +1767,6 @@ async fn restore_pending_publications_keeps_captured_place_and_world_owned_recei
     assert_ne!(definitions.world_id, old_world);
     assert_ne!(definitions.places[&place_a], old_place);
 }
-
 
 #[tokio::test]
 async fn restore_resident_memory_keeps_summary_recent_experiences_and_cursor() {
@@ -1913,13 +1907,12 @@ async fn restore_resident_memory_keeps_summary_recent_experiences_and_cursor() {
     );
     assert_eq!(snapshot["recent"][0]["position"].as_i64(), Some(2));
 
-    let high_water: i64 = sqlx::query_scalar(
-        "SELECT high_water FROM resident_memory_cursors WHERE agent_id=?",
-    )
-    .bind(&agent)
-    .fetch_one(&store.resources().pool)
-    .await
-    .unwrap();
+    let high_water: i64 =
+        sqlx::query_scalar("SELECT high_water FROM resident_memory_cursors WHERE agent_id=?")
+            .bind(&agent)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
     assert_eq!(high_water, 2);
     let head_row: (i64, Option<String>, i64) = sqlx::query_as(
         "SELECT revision,summary_source_id,compacted_through FROM memory_heads WHERE agent_id=?",
@@ -1938,9 +1931,7 @@ async fn restore_resident_memory_keeps_summary_recent_experiences_and_cursor() {
     assert!(store.has_resource_memory_source(&agent).await.unwrap());
 }
 
-async fn restore_empty_memory_fixture(
-    store: &Generation2Store,
-) -> (String, String, String) {
+async fn restore_empty_memory_fixture(store: &Generation2Store) -> (String, String, String) {
     let source_world = Uuid::new_v4();
     let source_place = Uuid::new_v4();
     let source_resident = Uuid::new_v4();
@@ -2273,20 +2264,19 @@ async fn restore_reference_accounting_keeps_history_owned_by_new_world() {
     assert_eq!(current_settings, 0);
     assert_eq!(current_periods, 0);
 
-    let update = sqlx::query(
-        "UPDATE observation_backup_reference_periods SET consumed=1 WHERE world_id=?",
-    )
-    .bind(&world_id)
-    .execute(pool)
-    .await;
+    let update =
+        sqlx::query("UPDATE observation_backup_reference_periods SET consumed=1 WHERE world_id=?")
+            .bind(&world_id)
+            .execute(pool)
+            .await;
     assert!(update.is_err(), "reference periods must be immutable");
-    let delete = sqlx::query("DELETE FROM observation_backup_reference_settlements WHERE world_id=?")
-        .bind(&world_id)
-        .execute(pool)
-        .await;
+    let delete =
+        sqlx::query("DELETE FROM observation_backup_reference_settlements WHERE world_id=?")
+            .bind(&world_id)
+            .execute(pool)
+            .await;
     assert!(delete.is_err(), "reference settlements must be immutable");
 }
-
 
 async fn accept_source_agent(
     store: &Generation2Store,
@@ -2682,23 +2672,21 @@ async fn accept_observation_backup_restores_captured_world_and_replays_receipt()
     assert_eq!(source_selection, fix.place_id);
 
     // 場は元の選択場へ対応し、2場とも新しいローカル ID になる。
-    let restored_places: Vec<String> =
-        sqlx::query_scalar("SELECT id FROM places WHERE world_id=?")
-            .bind(&new_world)
-            .fetch_all(pool)
-            .await
-            .unwrap();
+    let restored_places: Vec<String> = sqlx::query_scalar("SELECT id FROM places WHERE world_id=?")
+        .bind(&new_world)
+        .fetch_all(pool)
+        .await
+        .unwrap();
     assert_eq!(restored_places.len(), 2);
     assert!(restored_places.contains(&receipt.selected_place_id));
     assert!(!restored_places.contains(&fix.place_id));
 
     // 退役話者は agents として復元されない。
-    let restored_agents: Vec<String> =
-        sqlx::query_scalar("SELECT id FROM agents WHERE world_id=?")
-            .bind(&new_world)
-            .fetch_all(pool)
-            .await
-            .unwrap();
+    let restored_agents: Vec<String> = sqlx::query_scalar("SELECT id FROM agents WHERE world_id=?")
+        .bind(&new_world)
+        .fetch_all(pool)
+        .await
+        .unwrap();
     assert_eq!(restored_agents.len(), 1);
     let restored_agent = restored_agents[0].clone();
     assert_ne!(restored_agent, fix.agent_id);
@@ -3082,12 +3070,11 @@ async fn accept_observation_backup_rejects_broken_archive_scope_and_boundary_wit
     assert_eq!(receipt.world_name.as_deref(), Some("合成の世界"));
     assert_ne!(receipt.world_id, world_id);
     assert_ne!(receipt.selected_place_id, place_id);
-    let restored_places: Vec<String> =
-        sqlx::query_scalar("SELECT id FROM places WHERE world_id=?")
-            .bind(&receipt.world_id)
-            .fetch_all(pool)
-            .await
-            .unwrap();
+    let restored_places: Vec<String> = sqlx::query_scalar("SELECT id FROM places WHERE world_id=?")
+        .bind(&receipt.world_id)
+        .fetch_all(pool)
+        .await
+        .unwrap();
     assert_eq!(restored_places.len(), 1);
     assert!(restored_places.contains(&receipt.selected_place_id));
     let worlds: i64 = sqlx::query_scalar("SELECT count(*) FROM worlds")

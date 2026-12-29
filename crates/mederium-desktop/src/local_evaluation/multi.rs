@@ -1,5 +1,6 @@
 use super::*;
 use crate::catalog::{AgentDto, PlaceDto, WorldDto};
+use crate::local_evaluation::definition_limits::{check_body, check_plan, start_problem};
 #[cfg(test)]
 use accounting::handoff_settled;
 use plan::FrozenModel;
@@ -9,6 +10,10 @@ use std::{
     io,
     time::Instant,
 };
+
+#[cfg(feature = "local-evaluation-cli")]
+#[path = "comparison_import.rs"]
+pub(crate) mod import;
 
 #[path = "multi_result.rs"]
 pub(super) mod result;
@@ -41,9 +46,9 @@ struct Condition {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct TextDefinition {
-    name: String,
-    markdown: String,
+pub(in crate::local_evaluation) struct TextDefinition {
+    pub(in crate::local_evaluation) name: String,
+    pub(in crate::local_evaluation) markdown: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
@@ -62,12 +67,13 @@ struct Resident {
 
 impl TextDefinition {
     fn validate(&self) -> Result<(), Error> {
-        if self.markdown.trim().is_empty() || self.markdown.len() > 16 * 1024 {
+        check_body(&self.markdown)?;
+        if self.markdown.trim().is_empty() {
             return Err(Error::InvalidInput);
         }
         mederium_domain::configuration::Definition {
             name: self.name.clone(),
-            markdown: self.markdown.clone(),
+            markdown: String::new(),
             revision: 0,
         }
         .validate()
@@ -139,7 +145,6 @@ impl Comparison {
             memory_requests,
         )?;
         let definitions = serde_json::to_value(&selection).map_err(storage)?;
-        let definition_id = value_digest(&definitions)?;
         let order: Vec<Value> = (1..=selection.repetitions)
             .flat_map(|repetition| {
                 ["A", "B"]
@@ -149,8 +154,8 @@ impl Comparison {
         let problem = comparison_problem(&model);
         let settings: crate::resource_model::TokenModelSetting =
             serde_json::from_str(&model.token_model.3).map_err(storage)?;
-        let plan = json!({
-            "definitionId": definition_id, "definition": definitions, "model": model.plan,
+        let mut plan = json!({
+            "definitionId": "0".repeat(64), "definition": definitions, "model": model.plan,
             "reasoning": {
                 "decision": settings.reasoning.mode_for(crate::resource_ledger::TokenPurpose::Decision),
                 "utterance": settings.reasoning.mode_for(crate::resource_ledger::TokenPurpose::Utterance),
@@ -178,9 +183,8 @@ impl Comparison {
             },
             "publicScope": ["UtterancePublished","ActivityChanged","AgentJoined","AgentLeft","SilenceRecorded"],
         });
-        if serde_json::to_vec(&plan).map_err(storage)?.len() > 120 * 1024 {
-            return Err(Error::InvalidInput);
-        }
+        check_plan(&plan)?;
+        plan["definitionId"] = json!(value_digest(&plan["definition"])?);
         let confirmation =
             value_digest(&json!({"plan": plan, "modelConfirmation": model.confirmation}))?;
         Ok(Self {
@@ -451,31 +455,31 @@ impl SelectedEvaluation {
         selection: ComparisonSelection,
         confirmation: &str,
         confirmed_unmetered: bool,
-    ) -> Result<ComparisonRun, &'static str> {
+    ) -> Result<ComparisonRun, String> {
         use super::super::storage::RootStorage;
         let comparison =
             Comparison::read(&source, root, selection, self.comparison_memory_allowance())
                 .await
-                .map_err(|_| "EvaluationSettingsUnavailable")?;
+                .map_err(start_problem)?;
         if confirmation != comparison.preview.confirmation {
-            return Err("EvaluationConfirmationChanged");
+            return Err("EvaluationConfirmationChanged".into());
         }
         if let Some(problem) = comparison.preview.problem {
-            return Err(problem);
+            return Err(problem.into());
         }
         if !confirmed_unmetered {
-            return Err("EvaluationCostConfirmationRequired");
+            return Err("EvaluationCostConfirmationRequired".into());
         }
         let mut lifecycle = self.lifecycle.lock().unwrap();
         if lifecycle.closing || lifecycle.suspended {
-            return Err("EvaluationUnavailable");
+            return Err("EvaluationUnavailable".into());
         }
         if lifecycle.active() {
-            return Err("EvaluationAlreadyRunning");
+            return Err("EvaluationAlreadyRunning".into());
         }
         let id = Uuid::new_v4().to_string();
         if !database_path_fits(root, &id) {
-            return Err("EvaluationStorageUnavailable");
+            return Err("EvaluationStorageUnavailable".into());
         }
         let owner = RootStorage::lock(root).map_err(|error| {
             if error.kind() == io::ErrorKind::WouldBlock {
@@ -829,7 +833,7 @@ impl SelectedEvaluation {
         db: super::super::storage::TrialDatabase,
         mut header: Value,
         frozen: TrialSetup,
-        budget: RequestBudget,
+        mut budget: RequestBudget,
         target: u16,
         keys: &BTreeMap<String, String>,
         confirmation: &str,
@@ -866,6 +870,9 @@ impl SelectedEvaluation {
             store.resources().close().await;
             return ("storageFailed", 0, None, false, None);
         };
+        budget.stamina_interruption = resumed
+            .as_ref()
+            .and_then(resumed::Child::stamina_interruption);
         #[cfg(test)]
         let _held_database = match &self.comparison_probe {
             Some(probe) => probe.before_run(&store, &child.directory).await,
@@ -989,15 +996,17 @@ impl SelectedEvaluation {
         {
             return ("storageFailed", turns.len(), None, false, None);
         }
-        let publication = if resumed
-            .as_ref()
-            .is_some_and(resumed::Child::publication_only)
-        {
-            child.publish_recovered(&name, &header)
-        } else {
-            child.publish(&name, &header)
-        }
-        .map_err(storage);
+        let publication = result::check_publication_size(&name, &header).and_then(|()| {
+            if resumed
+                .as_ref()
+                .is_some_and(resumed::Child::publication_only)
+            {
+                child.publish_recovered(&name, &header)
+            } else {
+                child.publish(&name, &header)
+            }
+            .map_err(storage)
+        });
         #[cfg(test)]
         if let Some(probe) = &self.comparison_probe {
             probe.pause(tests::HandoffPhase::Published).await;

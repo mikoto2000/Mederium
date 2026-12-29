@@ -72,6 +72,8 @@ pub struct PlayerSettingsSnapshot {
     pub world_tokens: Option<PlayerWorldTokens>,
     pub retired_usage_world_ids: Vec<String>,
     pub token_models: Vec<TokenModelSetting>,
+    pub default_resident_model_profile_id: Option<String>,
+    pub default_resident_model_revision: i64,
     pub native_mode: bool,
     pub mode_revision: i64,
     pub clock_review: Option<String>,
@@ -169,6 +171,12 @@ impl Generation2Store {
         .fetch_all(&mut *tx)
         .await
         .map_err(storage)?;
+        let (default_resident_model_profile_id, default_resident_model_revision) = sqlx::query_as(
+            "SELECT profile_id,revision FROM default_resident_model WHERE singleton=1",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
         tx.commit().await.map_err(storage)?;
         Ok(PlayerSettingsSnapshot {
             budget_alerts,
@@ -176,6 +184,8 @@ impl Generation2Store {
             world_tokens,
             retired_usage_world_ids,
             token_models,
+            default_resident_model_profile_id,
+            default_resident_model_revision,
             native_mode: mode == "Native",
             mode_revision,
             clock_review,
