@@ -12,6 +12,9 @@ use std::{future::Future, path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
+#[cfg(test)]
+mod initial_memory;
+
 pub(crate) const PREVIEW_TTL_MS: u64 = 300_000;
 type Previews = Arc<Mutex<Option<Pending>>>;
 
@@ -51,6 +54,8 @@ enum Action {
         package: Box<CheckedPackage>,
         existing: bool,
     },
+    #[cfg(test)]
+    Memory(initial_memory::MemoryAction),
 }
 
 #[derive(Serialize)]

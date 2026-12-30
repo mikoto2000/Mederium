@@ -377,12 +377,13 @@ async fn balance(store: &Generation2Store, world: &str) -> i64 {
 #[tokio::test]
 async fn world_set_memory_h1_commits_reexports_and_fences_legacy_transfer() {
     use crate::{
-        generation2::world_set_storage::{initial_memory_tests::accept_fixture, Scope},
+        generation2::world_set_storage::{
+            initial_memory_tests::accept_fixture, ExportRoster, Scope,
+        },
         resident_portability::initial_memory as portable_memory,
         resident_transfer::LocalTransferKind,
-        world_set::initial_memory_archive,
+        world_set::{initial_memory_archive, native::WorldSetFiles},
     };
-    use std::collections::BTreeMap;
 
     for retain_initial in [true, false] {
         let root = tempfile::tempdir().unwrap();
@@ -553,8 +554,6 @@ async fn world_set_memory_h1_commits_reexports_and_fences_legacy_transfer() {
         assert_eq!(committed.revision, before.revision + 2);
         assert_eq!(committed.summary.contains(&seed), retain_initial);
 
-        // The synthetic exporter binds only the committed body and uses the
-        // stopped definitions capture and the isolated v2 codec.
         driver.control(ResourceControl::Stop, false).await.unwrap();
         // The forced H1 pressure used smaller fixture capacities. Exercise the
         // legacy wire and transfer contracts with the original assessed values.
@@ -596,27 +595,29 @@ async fn world_set_memory_h1_commits_reexports_and_fences_legacy_transfer() {
             catalog.world.as_ref().unwrap(),
             catalog.place.as_ref().unwrap(),
         );
-        let package = store
-            .capture_world_set(&to_scope(&current), Uuid::new_v4())
-            .await
-            .unwrap()
-            .package;
-        let key = package
-            .metadata
-            .residents
+        let mut ids: Vec<_> = catalog
+            .agents
             .iter()
-            .zip(&package.residents)
-            .find(|(_, body)| body.soul == "合成 SOUL 3")
-            .unwrap()
-            .0
-            .resident_key
-            .clone();
-        let copy = initial_memory_archive::encode(
-            &package,
-            &BTreeMap::from([(key.clone(), committed.summary.clone())]),
-        )
-        .unwrap();
-        let roundtrip = initial_memory_archive::decode(&copy).unwrap();
+            .filter(|agent| agent.world_id == current.world_id)
+            .map(|agent| agent.id.as_str())
+            .collect();
+        ids.sort_unstable();
+        let key = ExportRoster::resident_key(ids.iter().position(|id| *id == resident).unwrap());
+        let native = WorldSetFiles::new(driver.clone());
+        let roster = native
+            .preview_export(to_scope(&current), driver.operation_context())
+            .await
+            .unwrap();
+        let review = native
+            .review_memory_export(roster.id, vec![key.clone()], vec![key.clone()])
+            .await
+            .unwrap();
+        let path = root.path().join("confirmed-current.zip");
+        assert!(native
+            .export_reviewed_memory(review.id, async { Ok(Some(path.clone())) })
+            .await
+            .unwrap());
+        let roundtrip = initial_memory_archive::decode(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(roundtrip.body(&key), Some(committed.summary.as_str()));
         assert_eq!(
             roundtrip.body(&key).unwrap().contains(&seed),

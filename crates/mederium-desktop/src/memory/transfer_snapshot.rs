@@ -9,6 +9,26 @@ use mederium_domain::memory::MemoryUnits;
 use sqlx::{Row, Sqlite, Transaction};
 use uuid::Uuid;
 
+#[cfg(test)]
+pub(crate) async fn committed_body_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+) -> Result<(i64, String), Error> {
+    let head = snapshot::head_in(tx, agent).await?;
+    h1::result_in(tx, agent, &head).await?;
+    let saved: Option<(String, String)> = sqlx::query_as(
+        "SELECT s.content_hash,j.agent_id FROM memory_heads h JOIN memory_sources s ON s.id=h.summary_source_id
+         JOIN memory_jobs j ON j.id=s.job_id
+         WHERE h.agent_id=?",
+    ).bind(agent).fetch_optional(&mut **tx).await.map_err(storage)?;
+    if saved
+        .is_some_and(|(checksum, owner)| owner != agent || checksum != super::hash(&head.summary))
+    {
+        return Err(Error::Conflict);
+    }
+    Ok((head.revision, head.summary))
+}
+
 pub(super) async fn remembered_in(
     tx: &mut Transaction<'_, Sqlite>,
     agent: &str,

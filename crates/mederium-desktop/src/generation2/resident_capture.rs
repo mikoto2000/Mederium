@@ -256,7 +256,14 @@ pub(super) async fn check_source_quiescent(
     tx: &mut Transaction<'_, Sqlite>,
     guard: &SourceGuard,
 ) -> Result<(), Error> {
-    let agent = &guard.resident_id;
+    check_resident_quiescent(tx, &guard.scope.world_id, &guard.resident_id).await
+}
+
+pub(super) async fn check_resident_quiescent(
+    tx: &mut Transaction<'_, Sqlite>,
+    world: &str,
+    agent: &str,
+) -> Result<(), Error> {
     let blocked: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM memory_jobs WHERE agent_id=?1 AND status NOT IN ('Committed','Superseded'))
               OR EXISTS(SELECT 1 FROM resident_energy WHERE agent_id=?1 AND held<>0)
@@ -273,7 +280,7 @@ pub(super) async fn check_source_quiescent(
                           WHERE v.execution_id=e.id AND v.account=a.account AND v.usage_revision=u.revision))))",
         )
         .bind(agent)
-        .bind(&guard.scope.world_id)
+        .bind(world)
         .fetch_one(&mut **tx)
         .await
         .map_err(storage)?;

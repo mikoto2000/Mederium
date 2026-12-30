@@ -832,6 +832,241 @@ async fn native_preview_keeps_world_set_initial_memory_disabled() {
     assert_empty_destination(&store).await;
 }
 
+#[tokio::test]
+async fn native_review_shares_only_selected_current_memory_and_accepts_it_without_runtime_state() {
+    use super::initial_memory_archive as archive;
+    use crate::generation2::world_set_storage::{initial_memory as storage, ExportRoster};
+
+    let root = tempfile::tempdir().unwrap();
+    let seed_file = root.path().join("seed.zip");
+    let output = root.path().join("reviewed.zip");
+    let fixture = fixture_definitions();
+    let text = [
+        "[E001] 共有を承認した合成本文\r\n📖",
+        "定義だけに選んだ住人の非公開合成本文",
+        "選ばなかった住人の非公開合成本文",
+    ];
+    let bodies = fixture
+        .metadata
+        .residents
+        .iter()
+        .zip(text)
+        .map(|(resident, body)| (resident.resident_key.clone(), body.to_owned()))
+        .collect();
+    std::fs::write(&seed_file, archive::encode(&fixture, &bodies).unwrap()).unwrap();
+    let source = Arc::new(Generation2Store::memory().await.unwrap());
+    storage::install_fixture(&source).await.unwrap();
+    let clock = FakeClock::default();
+    let source_driver = driver(source.clone(), clock.clone()).await;
+    source_driver
+        .control(crate::resource_driver::ResourceControl::Stop, false)
+        .await
+        .unwrap();
+    let source_native = WorldSetFiles::new(source_driver.clone());
+    let context = || source_driver.operation_context();
+    let seed_review = source_native
+        .review_memory_import(None, context(), select(&seed_file))
+        .await
+        .unwrap()
+        .unwrap();
+    let described = serde_json::to_string(&seed_review).unwrap();
+    assert!(described.contains("\"includesPrivateMemory\":true"));
+    assert!(!text.iter().any(|body| described.contains(body)));
+    let seed = source_native
+        .accept_reviewed_memory(seed_review.id, false, None)
+        .await
+        .unwrap();
+    let scope = Scope {
+        world_id: seed.world_id,
+        world_revision: 1,
+        place_id: seed.place_id,
+        place_revision: 1,
+    };
+    source_driver
+        .select_observation_scope(&destination(&scope), &context())
+        .await
+        .unwrap();
+    let mut agents = source.catalog().await.unwrap().agents;
+    agents.sort_by(|a, b| a.id.cmp(&b.id));
+    let choice: Vec<_> = fixture
+        .residents
+        .iter()
+        .map(|body| {
+            let index = agents
+                .iter()
+                .position(|agent| agent.markdown == body.soul)
+                .unwrap();
+            (ExportRoster::resident_key(index), &agents[index].id)
+        })
+        .collect();
+    let definitions = vec![choice[0].0.clone(), choice[1].0.clone()];
+    let memory = vec![choice[0].0.clone()];
+
+    let roster = source_native
+        .preview_export(scope.clone(), context())
+        .await
+        .unwrap();
+    assert!(matches!(
+        source_native
+            .review_memory_export(roster.id, definitions.clone(), vec![choice[2].0.clone()])
+            .await,
+        Err(FileError::Domain(Error::InvalidInput))
+    ));
+    let roster = source_native
+        .preview_export(scope.clone(), context())
+        .await
+        .unwrap();
+    let review = source_native
+        .review_memory_export(roster.id, definitions.clone(), memory.clone())
+        .await
+        .unwrap();
+    let serialized = serde_json::to_string(&review).unwrap();
+    assert!(serialized.contains("\"plainZip\":true"));
+    assert!(serialized.contains("\"includesPrivateMemory\":true"));
+    assert!(!serialized.contains("共有を承認した合成本文"));
+    source_native.cancel(review.id).await;
+    assert_eq!(
+        source_native
+            .export_reviewed_memory(review.id, select(&output))
+            .await,
+        Err(FileError::Expired)
+    );
+    assert!(!output.exists());
+
+    let roster = source_native
+        .preview_export(scope.clone(), context())
+        .await
+        .unwrap();
+    let review = source_native
+        .review_memory_export(roster.id, definitions.clone(), memory.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        source_native
+            .export_reviewed_memory(review.id, async {
+                sqlx::query(
+                    "INSERT INTO memory_heads(agent_id,revision,compacted_through) VALUES(?,1,0)
+                         ON CONFLICT(agent_id) DO UPDATE SET revision=revision+1",
+                )
+                .bind(choice[0].1)
+                .execute(&source.resources().pool)
+                .await
+                .unwrap();
+                Ok(Some(output.clone()))
+            })
+            .await,
+        Err(FileError::Domain(Error::Conflict))
+    );
+    assert!(!output.exists());
+    let roster = source_native
+        .preview_export(scope.clone(), context())
+        .await
+        .unwrap();
+    let review = source_native
+        .review_memory_export(roster.id, definitions, memory)
+        .await
+        .unwrap();
+    assert!(source_native
+        .export_reviewed_memory(review.id, select(&output))
+        .await
+        .unwrap());
+    let bytes = std::fs::read(&output).unwrap();
+    let shared = archive::decode(&bytes).unwrap();
+    assert_eq!(shared.package().world, fixture.world);
+    let mut places = fixture.places.clone();
+    places.sort();
+    let mut shared_places = shared.package().places.clone();
+    shared_places.sort();
+    assert_eq!(shared_places, places);
+    assert_eq!(shared.package().residents.len(), 2);
+    assert_eq!(shared.body(&choice[0].0), Some(text[0]));
+    assert_eq!(shared.body(&choice[1].0), None);
+    assert_eq!(shared.body(&choice[2].0), None);
+    for marker in [
+        text[1],
+        text[2],
+        fixture.residents[2].soul.as_str(),
+        choice[2].0.as_str(),
+    ] {
+        assert!(!bytes
+            .windows(marker.len())
+            .any(|part| part == marker.as_bytes()));
+    }
+
+    let target = Arc::new(Generation2Store::memory().await.unwrap());
+    storage::install_fixture(&target).await.unwrap();
+    let previous = existing_world(&target, 8800).await;
+    let target_driver = driver(target.clone(), clock.clone()).await;
+    target_driver
+        .control(crate::resource_driver::ResourceControl::Stop, false)
+        .await
+        .unwrap();
+    target_driver
+        .select_observation_scope(&destination(&previous), &target_driver.operation_context())
+        .await
+        .unwrap();
+    let prior = existing_state(&target, &previous, &previous).await;
+    let target_native = WorldSetFiles::new(target_driver.clone());
+    let context = || target_driver.operation_context();
+    let expired = target_native
+        .review_memory_import(Some(previous.clone()), context(), select(&output))
+        .await
+        .unwrap()
+        .unwrap();
+    clock.0.store(PREVIEW_TTL_MS, Ordering::Relaxed);
+    assert_eq!(
+        target_native
+            .accept_reviewed_memory(expired.id, false, None)
+            .await,
+        Err(FileError::Expired)
+    );
+    assert_eq!(count_receipts(&target).await, 0);
+    let review = target_native
+        .review_memory_import(Some(previous.clone()), context(), select(&output))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!serde_json::to_string(&review)
+        .unwrap()
+        .contains("共有を承認した合成本文"));
+    let new_world = target_native
+        .accept_reviewed_memory(review.id, false, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        target_native
+            .accept_reviewed_memory(review.id, false, None)
+            .await
+            .unwrap(),
+        new_world
+    );
+    assert_ne!(new_world.world_id, previous.world_id);
+    assert_eq!(existing_state(&target, &previous, &previous).await, prior);
+    let owners: Vec<(String, String, Option<String>, bool)> = sqlx::query_as(
+        "SELECT a.id,a.data->>'markdown',a.model_profile_id,m.present
+         FROM agents a JOIN memberships m ON m.agent_id=a.id WHERE a.world_id=? ORDER BY a.id",
+    )
+    .bind(&new_world.world_id)
+    .fetch_all(&target.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(owners.len(), 2);
+    for (id, soul, model, present) in owners {
+        assert!(model.is_none() && !present);
+        let received = target
+            .read_initial_world_memory(&new_world.world_id, &id)
+            .await
+            .unwrap();
+        if soul == fixture.residents[0].soul {
+            assert_eq!(received.unwrap().body().as_bytes(), text[0].as_bytes());
+        } else {
+            assert_eq!(soul, fixture.residents[1].soul);
+            assert!(received.is_none());
+        }
+    }
+    assert_empty_destination(&target).await;
+}
+
 // Fixtures have distinct bodies while their names can repeat. Use body identity
 // to compare every placement and field independently of randomized local IDs.
 fn definitions_by_body(package: &Package) -> serde_json::Value {

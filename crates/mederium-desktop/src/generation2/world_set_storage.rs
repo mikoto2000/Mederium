@@ -48,6 +48,8 @@ pub(crate) struct Acceptance<'a> {
 pub(crate) struct Capture {
     pub package: Package,
     pub revisions: Vec<(String, i64)>,
+    #[cfg(test)]
+    pub memory: initial_memory::ExportedMemory,
 }
 
 struct Intake<'a> {
@@ -87,7 +89,32 @@ impl Generation2Store {
         previewed: &ExportRoster,
         resident_keys: &[String],
     ) -> Result<Capture, Error> {
+        self.capture_world_set_selection(
+            scope,
+            package_id,
+            previewed,
+            resident_keys,
+            #[cfg(test)]
+            &[],
+        )
+        .await
+    }
+
+    pub(crate) async fn capture_world_set_selection(
+        &self,
+        scope: &Scope,
+        package_id: Uuid,
+        previewed: &ExportRoster,
+        resident_keys: &[String],
+        #[cfg(test)] memory_keys: &[String],
+    ) -> Result<Capture, Error> {
         let selected = previewed.selected(resident_keys)?;
+        #[cfg(test)]
+        let memory_selection = previewed.selected(memory_keys)?;
+        #[cfg(test)]
+        if memory_selection.keys().any(|id| !selected.contains_key(id)) {
+            return Err(Error::InvalidInput);
+        }
         let selected_ids = serde_json::to_string(&selected.keys().collect::<Vec<_>>())
             .map_err(|_| Error::Storage)?;
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
@@ -207,13 +234,30 @@ impl Generation2Store {
             places: place_texts,
             residents: bodies,
         };
+        #[cfg(test)]
+        let memory = initial_memory::capture_selected_in(&mut tx, scope, &memory_selection).await?;
         tx.commit().await.map_err(storage)?;
-        Ok(Capture { package, revisions })
+        Ok(Capture {
+            package,
+            revisions,
+            #[cfg(test)]
+            memory,
+        })
     }
 
     pub(crate) async fn preview_world_set(
         &self,
         package: &CheckedPackage,
+        scope: Option<&Scope>,
+    ) -> Result<(bool, Option<Receipt>), Error> {
+        self.inspect_world_set(&package.package, &package.fingerprint, scope)
+            .await
+    }
+
+    pub(super) async fn inspect_world_set(
+        &self,
+        package: &Package,
+        fingerprint: &str,
         scope: Option<&Scope>,
     ) -> Result<(bool, Option<Receipt>), Error> {
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
@@ -222,11 +266,11 @@ impl Generation2Store {
             "SELECT EXISTS(SELECT 1 FROM worlds w WHERE w.data->>'name'=? AND
                  NOT EXISTS(SELECT 1 FROM retired_worlds r WHERE r.id=w.id))",
         )
-        .bind(&package.package.metadata.name)
+        .bind(&package.metadata.name)
         .fetch_one(&mut *tx)
         .await
         .map_err(storage)?;
-        let previous = first_receipt(&mut tx, &package.package.id, &package.fingerprint).await?;
+        let previous = first_receipt(&mut tx, &package.id, fingerprint).await?;
         tx.commit().await.map_err(storage)?;
         Ok((same_name, previous))
     }

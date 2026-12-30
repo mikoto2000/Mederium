@@ -4,6 +4,40 @@ use super::*;
 use crate::resident_transfer::initial_memory::Placement;
 use crate::world_set::initial_memory_archive::Decoded;
 use mederium_domain::memory::MemoryUnits;
+use std::collections::BTreeMap;
+
+pub(crate) struct ExportedMemory {
+    pub bodies: BTreeMap<String, String>,
+    pub revisions: BTreeMap<String, i64>,
+}
+
+pub(super) async fn capture_selected_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    scope: &Scope,
+    selected: &HashMap<String, String>,
+) -> Result<ExportedMemory, Error> {
+    let mut bodies = BTreeMap::new();
+    let mut revisions = BTreeMap::new();
+    let mut total = 0;
+    for (owner, key) in selected {
+        crate::generation2::resident_capture::check_resident_quiescent(tx, &scope.world_id, owner)
+            .await?;
+        let (revision, body) =
+            crate::memory::transfer_snapshot::committed_body_in(tx, owner).await?;
+        if body.len() > world_set::BODY_LIMIT {
+            return Err(Error::InvalidInput);
+        }
+        total += body.len();
+        if total > world_set::FILE_LIMIT {
+            return Err(Error::InvalidInput);
+        }
+        revisions.insert(key.clone(), revision);
+        if !body.is_empty() {
+            bodies.insert(key.clone(), body);
+        }
+    }
+    Ok(ExportedMemory { bodies, revisions })
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -175,6 +209,15 @@ pub(super) async fn insert_in(
 }
 
 impl Generation2Store {
+    pub(crate) async fn inspect_initial_world_set(
+        &self,
+        package: &Decoded,
+        scope: Option<&Scope>,
+    ) -> Result<(bool, Option<Receipt>), Error> {
+        self.inspect_world_set(package.package(), package.fingerprint(), scope)
+            .await
+    }
+
     pub(crate) async fn accept_initial_world_set(
         &self,
         package: &Decoded,
