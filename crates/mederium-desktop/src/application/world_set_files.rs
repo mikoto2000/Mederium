@@ -56,6 +56,7 @@ fn public_error(error: FileError) -> String {
         FileError::Expired => "WorldSetPreviewExpired".into(),
         FileError::TooLarge => "WorldSetTooLarge".into(),
         FileError::Format(code) => code.into(),
+        FileError::AlreadyStarted => "WorldSetPreviewAlreadyStarted".into(),
     }
 }
 

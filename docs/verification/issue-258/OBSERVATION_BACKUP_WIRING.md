@@ -141,7 +141,7 @@
 
 ### この工程で見つけた残課題
 
-- 前回記録のまま: `Capture.manifest` の未使用警告、受入トランザクション内の期限・文脈再確認（認可閉包）、Playwright の `observation-backups` E2E 場面、Windows 実機のダイアログ操作、独立レビュー、`local_evaluation` 系のスタックオーバーフロー切り分け（2026-12-30 に解消。末尾の節を参照）。
+- 前回記録のまま: `Capture.manifest` の未使用警告、受入トランザクション内の期限・文脈再確認（認可閉包）、Playwright の `observation-backups` E2E 場面、Windows 実機のダイアログ操作、独立レビュー、`local_evaluation` 系のスタックオーバーフロー切り分け（2026-12-30 に現行構成の対象から外れた。原因解消の実測はない。末尾の節を参照）。
 - 新規: なし。アダプター層の契約は Native と一致していて、追加修正は不要だった。
 
 ## 観察バックアップ E2E 場面の追加（2026-12-29）
@@ -181,7 +181,7 @@
 
 ### 残課題（更新）
 
-- `Capture.manifest` の未使用警告、受入トランザクション内の認可閉包、Windows 実機のダイアログ操作、独立レビュー、`local_evaluation` 系のスタックオーバーフロー切り分け（2026-12-30 に解消。末尾の節を参照）。
+- `Capture.manifest` の未使用警告、受入トランザクション内の認可閉包、Windows 実機のダイアログ操作、独立レビュー、`local_evaluation` 系のスタックオーバーフロー切り分け（2026-12-30 に現行構成の対象から外れた。原因解消の実測はない。末尾の節を参照）。
 
 ## Native 往復・空データ・失敗時非反映の対象テスト確認（2026-12-29）
 
@@ -252,7 +252,7 @@ base `d6f25175aa2bc5dd73439a868dd577d55c0851ee` から HEAD までが 46 ファ�
 3. ~~形式ヒントの厳密さが world-set と非対称~~ → 解消（同）。
 4. Windows 実機でのダイアログ操作と鍵まわりの実操作は未確認。
 5. 独立レビューは未実施。
-6. ~~`local_evaluation` 系のスタックオーバーフローは切り分け未完了。~~ → 解消（末尾の「main とのマージ後の再実行と記録の更新（2026-12-30）」）。
+6. ~~`local_evaluation` 系のスタックオーバーフローは切り分け未完了。~~ → 現行構成の対象から外れた（2026-12-30 の main マージで評価コマンドが削除され、旧テストは `--lib` から外れた。原因解消の実測はない。末尾の節を参照）。
 
 ## 残 3 件の対応（2026-12-29）
 
@@ -309,3 +309,66 @@ cargo test --locked -p mederium-desktop --lib --features app-shell,custom-protoc
 
 - main のマージで評価コマンド自体が削除された影響で、以前の `application::tests::comparison_ipc_rejects_stale_contract_and_route_and_stops_at_handoff` と `application::tests::selected_evaluation_ipc_requires_confirmation_and_runs_only_the_mock` は現在の `application::tests`（5 件構成）に含まれていない。この 2 件の再現は未確認。
 - `local_evaluation::selected::multi::tests::comparison_does_not_handoff_a_valid_response_without_usage` も `--lib` の対象には残っていない（同名の関数が `crates/mederium-desktop/tests/support/multi_fresh.rs` に統合テスト側で残るのみ）。`--lib` 全体の完走はこの記録では再確認していない。
+- 以前の節や未解決点にある「解消」は、原因を解消した実測ではなく、現行構成で対象外になったことを指す。旧失敗 2 件と旧 `--lib` テスト 1 件の原因解消は未確認のままである。
+
+## 独立レビュー指摘への対応（2026-12-30）
+
+PR #300 の独立レビュー（HEAD `132cb9cdd624a459bf04a818013c884f7041abf4`、main `67877adfd1f2ebe38054b60f57ea46167054dd9e` の公開差分）の指摘に対する対応をまとめる。
+
+### 高: 保存先と中断時の機密性
+
+- 保存画面（`ui/src/ObservationBackupFiles.tsx`）に、保存の操作を始める前に次を表示するようにした。
+  - このバックアップファイルは暗号化されないこと。パスワードや鍵を付けないため、ファイルを読める人は保存した本文を読めること。
+  - アクセスを制限したローカルのフォルダへ保存し、共有・同期・クラウドのフォルダを避けること。
+  - 保存中にアプリが強制終了すると、保存先と同じフォルダに「.mederium-resident-」で始まり「.tmp」で終わる一時ファイルが、暗号化されない内容のまま残ることがあること。残っていれば削除し、同じフォルダへ次に保存したときに 1 時間より古い一時ファイルは自動で削除されること。
+- `resident_portability/files.rs` に `cleanup_stale_staging` を追加し、`publish_checked` が保存のたびに同じディレクトリの `.mederium-resident-*.tmp` のうち 1 時間より古いものだけを削除するようにした。公開済みファイルと新しい一時ファイルは削除しない。
+  - 追加テスト `resident_portability::tests::stale_staging_residue_is_removed_without_touching_fresh_or_published_files`: 古い一時ファイルだけが消え、新しい一時ファイルと既存ファイルは残ることを確認。
+  - Windows の強制終了テスト（`tests/support/resident_file_interruption.rs`）に、子プロセス停止後に残った一時ファイルが `cleanup_stale_staging` で消え、既存ファイルが変わらないことの確認を追加。
+- 保存先のファイル権限は、アプリが ACL を設定するのではなく、OS のフォルダ権限を利用者が管理する前提。画面では「アクセスを制限したローカルのフォルダ」を明示するに留める。設計 `docs/design/OBSERVATION_BACKUP.md` に「初版の保護状態と保存先」を追加し、初版は暗号化しないこと、保存先のアクセス制御は利用者管理、ページング・クラッシュダンプ・侵害済み端末は運用上の別境界であることを記録した。
+
+### 中: 取消と確定の競合
+
+- `observation_backup/native.rs` の `PreviewsState` を `pending` と `running` に分け、`begin` がプレビューを取り出して開始した ID を記録し、`finish` が解除するようにした。
+- `cancel` は処理開始後（`running` が同じ ID）なら `FileError::AlreadyStarted` を返す。開始前・完了後は成功する（開始前は保留枠を消し、完了後は対象が無いため何もせず成功する）。
+- `preview_import` は処理中（`running` あり）なら `AlreadyStarted` を返す。
+- `application/observation_backup_files.rs` は `AlreadyStarted` を `ObservationBackupPreviewAlreadyStarted` に変換し、`ui/src/ObservationBackupFiles.tsx` は「このプレビューは処理を開始済みのため取り消せません。完了を待ってください。」と表示する。
+- `world_set::native::FileError` に `AlreadyStarted` を追加し、`application/world_set_files.rs` の網羅マッチを `WorldSetPreviewAlreadyStarted` に対応させた（world-set の取消処理そのものは変更していない）。
+- 追加テスト:
+  - `observation_backup::native::native_tests::cancel_is_rejected_after_export_starts_and_does_not_prevent_commit`: 保存先選択中の `cancel` が `AlreadyStarted` を返し、そのまま確定が成功し、完了後の `cancel` は成功することを確認。保存結果が `read_backup` で読めることも確認。
+  - `observation_backup::native::native_tests::cancel_is_rejected_while_accept_holds_the_started_preview`: 受入がプレビューを取得した状態で `cancel` が `AlreadyStarted` を返し、`finish` 後は成功することを確認。
+  - 開始前取消の既存テスト `native_preview_expires_cancels_and_rejects_other_file_kinds` は従来どおり成功。
+
+### 中: 既存 DB と原本の障害時保全
+
+- 追加テスト `generation2::observation_backup_accept::tests::interruption::forced_exit_distinguishes_uncommitted_and_committed_observation_backup_acceptance`（Windows 限定、`#[cfg(windows)]`）: 子プロセスで受入を実行し、`before-commit`（認可閉包の 2 回目の呼出し）で停止した場合は世界 1 件・受入 receipt 0 件、`after-commit` で停止した場合は世界 2 件・受入 receipt 1 件になることを、親が子を強制終了して DB を再オープンして確認。
+- 追加テスト `observation_backup::native::native_tests::export_fails_without_leaving_a_partial_file_when_the_destination_is_missing`: 保存先ディレクトリが無い場合に `Error::Storage` となり、部分ファイルも一時ファイルも残さないことを確認。
+- 既存 DB の移行は `ResourceLedger::initialize_schema`（`resource_ledger.rs` 526 行〜）が未適用スキーマを単一の `BEGIN IMMEDIATE` トランザクションで順に適用し、末尾の `tx.commit()` で確定する実装であることをコードで確認した。途中失敗・中断は SQLite のトランザクション破棄でロールバックされる。移行途中の強制終了を再現する実測テストは追加しておらず未検証。
+- ディスク満杯などの障害注入も未実施。今回確認したのは、保存先ディレクトリ欠落時の失敗と、受入のコミット前後 2 点での強制終了。
+- `OBSERVATION_BACKUP_ACCEPTANCE.md` の「強制終了・receipt 書込み失敗は未確認」の記述に、追加テストの結果と残る未確認（ディスク障害・移行中断）を追記した。
+
+### 中: 別環境搬送のゼロ送信
+
+- 追加テスト `observation_backup::native::native_tests::separate_store_restore_restart_and_world_switch_never_draw_for_inference`: 独立した 2 つのストアで、A で保存 → B で取込・受入 → 世界切替（`select_observation_scope`）→ ストア再オープン（再起動相当）までを実行。乱数が呼ばれた回数を数える `NoDraw` を `ResourceDriver` に渡し、draw 0 回、`resource_executions` 0 件、`world_token_settings` / `world_token_periods` 0 件、受入直後の `worlds.singleton` は NULL、場は `Stopped` または `Paused` で `run_intent=0` を確認。
+- 確認できた範囲は同一プロセス内の独立ストアと Fake 時計・合成データ。別マシン・別 OS への実搬送、実モデル設定下での明示再開、実 UI からの現地承認は未確認。
+
+### 検証記録の旧評価系の表現修正
+
+- `OBSERVATION_BACKUP_WIRING.md` の `local_evaluation` 系スタックオーバーフローに関する「解消」の表現を「現行構成の対象から外れた（評価コマンドが main のマージで削除され、旧テストは `--lib` から外れた。原因解消の実測はない）」に改めた。以前の節の「解消」が原因解消の実測を指さないことも末尾に注記した。
+
+### 実行した検証
+
+| 検証 | 結果 |
+| --- | --- |
+| `cargo test --locked -p mederium-desktop --lib --features app-shell,custom-protocol,tauri/test observation_backup` | **43 passed / 0 failed / 1 ignored**（15.40s） |
+| `cargo test --locked -p mederium-desktop --lib --features app-shell,custom-protocol,tauri/test resident_portability` | **21 passed / 0 failed / 1 ignored**（1.29s） |
+| `npm test` | **75 passed / 0 failed** |
+| `cargo fmt --all -- --check` | 成功（変更ファイルを `cargo fmt --all` で整形後） |
+| `npm run format:check` | 成功（`ui/src/ObservationBackupFiles.tsx` を Prettier で整形後） |
+| `npm run build` | 成功（`tsc --noEmit && vite build`） |
+| `npx playwright test -g "observation backup previews"` | **1 passed**（保護状態の文言の可視確認を追加した E2E 場面） |
+| `python -B scripts/check_docs.py` | PASS（Markdown 438 件） |
+| `python -B scripts/check_product.py` | PASS |
+| `cargo test --locked -p mederium-desktop --lib --features app-shell,custom-protocol,tauri/test world_set::native` | **4 passed / 1 failed**（`native_definition_round_trip_omits_local_state_and_stays_stopped` が v67 巻き戻し後の `Generation2Store::open` で `Storage`） |
+| `npm run test:resources-ui` | `reasoning` 場面で失敗（「The browser did not return a layout result.」）。`navigation`〜`models` の 20 場面は成功。 |
+
+`npm run test:resources-ui` の `reasoning` 場面の失敗は、今回変更したファイル（`ui/src/ObservationBackupFiles.tsx` と E2E 仕様）と無関係な、`origin/main` と同一の `reasoning` 場面・`ResourceConnections.tsx`・`scripts/test_resource_ui.mjs` で、ローカル Chrome 159 で 2 回再現した。保存が `ModelReasoningUnavailable` で拒否された後の警告表示を待つところで停止しており、DOM には `[role=alert]` が出ていない。

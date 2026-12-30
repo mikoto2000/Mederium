@@ -49,6 +49,30 @@ fn selected_file_is_written_once_without_replacing_an_existing_file() {
     assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 1);
 }
 
+#[test]
+fn stale_staging_residue_is_removed_without_touching_fresh_or_published_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let stale = dir.path().join(".mederium-resident-stale.tmp");
+    let fresh = dir.path().join(".mederium-resident-fresh.tmp");
+    let published = dir.path().join("saved.mederium-resident.zip");
+    for path in [&stale, &fresh, &published] {
+        std::fs::write(path, b"plain text").unwrap();
+    }
+    std::fs::File::options()
+        .write(true)
+        .open(&stale)
+        .unwrap()
+        .set_modified(
+            std::time::SystemTime::now()
+                - std::time::Duration::from_secs(files::STALE_STAGING_SECS + 60),
+        )
+        .unwrap();
+    files::cleanup_stale_staging(dir.path(), std::time::SystemTime::now());
+    assert!(!stale.exists());
+    assert!(fresh.exists());
+    assert!(published.exists());
+}
+
 fn zip_with_header(version: u32, scope: &str, format: &str) -> Vec<u8> {
     use std::io::{Cursor, Write};
     let manifest = serde_json::to_vec(&serde_json::json!({

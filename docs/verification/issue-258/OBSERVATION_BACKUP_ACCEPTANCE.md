@@ -143,10 +143,13 @@
 - 強制終了の検証は Windows 限定の `world_set::tests::interruption::forced_exit_preserves_source_and_distinguishes_uncommitted_from_committed_import`（428-479 行、`#[cfg(windows)]` は 361-362 行）が `accept_world_set` について `before-commit` で receipt なし・world 0、`after-commit` で receipt あり・world 1 を確認しているが、観測バックアップ受入での強制終了・再起動後の状態は未確認。
 - 大容量データや複数ファイルにわたる失敗、タイムアウト、参照対応表の部分書込み時の巻戻しを検証するテストは見当たらない。
 
+> 2026-12-30 追記（独立レビュー指摘への対応）: Windows 限定の `generation2::observation_backup_accept::tests::interruption::forced_exit_distinguishes_uncommitted_and_committed_observation_backup_acceptance` を追加し、受入のコミット前後で子プロセスを強制終了した場合の世界・受入 receipt の有無を確認した（`before-commit`: 世界 1 件・receipt 0 件、`after-commit`: 世界 2 件・receipt 1 件）。`export_fails_without_leaving_a_partial_file_when_the_destination_is_missing` は保存先ディレクトリ欠落時に `Error::Storage` となり部分ファイル・一時ファイルを残さないことを確認した。ディスク満杯などの障害注入と、既存 DB の移行途中の強制終了を再現する実測テストは未実施（移行は `ResourceLedger::initialize_schema` の単一トランザクションでロールバックされる実装をコードで確認）。詳細は `OBSERVATION_BACKUP_WIRING.md` の「独立レビュー指摘への対応（2026-12-30）」を参照。
+
 ### 結論（現在の検証範囲）
 
 - 受入の途中失敗で receipt を残さず巻き戻すこと、同一 operation の冪等性、`additional_copy` による複製は、既存の `accept_world_set` テストで確認されている。
 - 観測バックアップ受入の復元後履歴（ターン・イベント・記憶参照・順序・終端結果）と、receipt 書込み失敗・プロセス強制終了時の状態は、対応するテストが存在しないため未確認。
+  - 2026-12-30 追記: プロセス強制終了は Windows 限定の追加テストで確認済み。復元後履歴は通しテスト `accept_observation_backup_restores_captured_world_and_replays_receipt` で確認済み。receipt 書込み失敗の巻戻しは引き続き未確認。詳細は `OBSERVATION_BACKUP_WIRING.md` の「独立レビュー指摘への対応（2026-12-30）」を参照。
 
 
 ## 受入側の最小実装単位: 受入 receipt と冪等照合（2026-12-27 01:30 JST）

@@ -110,3 +110,15 @@
 
 - `world_set.rs`・`world_set/native.rs`・`application/world_set_files.rs` は履歴上 `6929ce6` 以降変更がない（`git log --oneline -- <3 files>` が `6929ce6` / `e14cfc7` / `e66b8bb` のみ）。
 - 今回のコミット `09d9e19` が world-set 側へ入れた変更は、`resident_portability/dialogs.rs` への `Selection` 2 件追加と `save` 判定への追加、`application.rs` の初期化箇所・コマンド登録、`application/resident_files.rs` ほかの `ApplicationService` 初期化への `observation_backups` 追加だけ（`git show --stat 09d9e19` と差分で確認）。world-set のコマンド・プレビュー・受入ロジックには触れていない。
+
+
+## 取消と確定の競合の契約変更（2026-12-30）
+
+独立レビュー指摘（取消と確定の競合）への対応で、`ObservationBackupFiles` のプレビュー状態と取消の契約を次のように変えた。上の確認時点の記述（`cancel` は同じ `clear` を使い成功を返す）は 2026-12-29 時点の記録として残す。
+
+- `observation_backup/native.rs` の `PreviewsState` は `pending: Option<Pending>` と `running: Option<Uuid>` を持つ。`begin` が対象の `pending` を取り出して `running = Some(id)` を記録し、`finish(id)` が解除する。
+- `cancel(id)` は `running == Some(id)` の間 `FileError::AlreadyStarted` を返す。開始前は保留枠を消して `Ok(())`、完了後は対象が無いので `Ok(())`。
+- `preview_import` は `running.is_some()` の間 `FileError::AlreadyStarted` を返し、新しいプレビューを作らない。
+- `application/observation_backup_files.rs` の `cancel_observation_backup_preview` は `cancel` の結果を `public_error` で変換し、`AlreadyStarted` は IPC コード `ObservationBackupPreviewAlreadyStarted` になる。UI は「このプレビューは処理を開始済みのため取り消せません。完了を待ってください。」と表示する。
+- `world_set::native::FileError` にも `AlreadyStarted` を追加し、`application/world_set_files.rs` は `WorldSetPreviewAlreadyStarted` に変換する（world-set の取消処理の挙動は従来どおり）。
+- 追加テストは `cancel_is_rejected_after_export_starts_and_does_not_prevent_commit` と `cancel_is_rejected_while_accept_holds_the_started_preview`（`observation_backup_native_tests.rs`）。

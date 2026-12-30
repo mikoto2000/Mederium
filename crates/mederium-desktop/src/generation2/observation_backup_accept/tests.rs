@@ -3175,3 +3175,163 @@ async fn accept_observation_backup_authorize_runs_before_writes_and_before_commi
         .unwrap();
     assert_eq!(replay, accepted);
 }
+
+#[cfg(windows)]
+mod interruption {
+    use super::*;
+    use crate::{
+        catalog::{PlaceDto, WorldDto},
+        generation2::Generation2Store,
+    };
+    use std::{
+        path::Path,
+        process::{Command, Stdio},
+        sync::atomic::{AtomicUsize, Ordering},
+        thread,
+        time::{Duration, Instant},
+    };
+
+    const ROOT: &str = "MEDERIUM_TEST_OBSERVATION_BACKUP_INTERRUPT_ROOT";
+    const PHASE: &str = "MEDERIUM_TEST_OBSERVATION_BACKUP_INTERRUPT_PHASE";
+
+    fn reach_stop(root: &Path) {
+        std::fs::write(root.join("ready"), b"ready").unwrap();
+        thread::park_timeout(Duration::from_secs(30));
+        panic!("the parent must stop only the isolated child");
+    }
+
+    async fn file_world(root: &Path) -> (Generation2Store, String, String) {
+        let store = Generation2Store::open(root).await.unwrap();
+        let world_id = Uuid::new_v4().to_string();
+        let place_id = Uuid::new_v4().to_string();
+        store
+            .create_observation_world(
+                WorldDto {
+                    id: world_id.clone(),
+                    name: "合成の世界".into(),
+                    markdown: "WORLD-BODY".into(),
+                    revision: 0,
+                    interval_seconds: 5,
+                },
+                PlaceDto {
+                    id: place_id.clone(),
+                    world_id: world_id.clone(),
+                    name: "広場".into(),
+                    markdown: "PLACE-BODY".into(),
+                    revision: 0,
+                },
+                || Ok(()),
+            )
+            .await
+            .unwrap();
+        (store, world_id, place_id)
+    }
+
+    #[tokio::test]
+    #[ignore = "isolated child invoked by the observation-backup interruption test"]
+    async fn interrupted_observation_backup_child() {
+        let directory = std::path::PathBuf::from(std::env::var_os(ROOT).unwrap());
+        let phase = std::env::var(PHASE).unwrap();
+        let (store, world_id, place_id) = file_world(&directory.join("database")).await;
+        let world_revision: i64 = sqlx::query_scalar("SELECT revision FROM worlds WHERE id=?")
+            .bind(&world_id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        let place_revision: i64 = sqlx::query_scalar("SELECT revision FROM places WHERE id=?")
+            .bind(&place_id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        let scope = crate::generation2::world_set_storage::Scope {
+            world_id: world_id.clone(),
+            world_revision,
+            place_id: place_id.clone(),
+            place_revision,
+        };
+        let capture_scope = crate::generation2::observation_backup_capture::Scope {
+            world_id,
+            world_revision,
+            place_id,
+            place_revision,
+            run_generation: 0,
+        };
+        let capture = store
+            .capture_observation_backup(&capture_scope, Uuid::new_v4(), COMMITTED)
+            .await
+            .unwrap();
+        let (manifest, payloads) = observation_backup::read_backup(&capture.bytes).unwrap();
+        sqlx::query("UPDATE checkpoint SET lifecycle='Stopped',run_intent=0 WHERE singleton=1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let calls = AtomicUsize::new(0);
+        store
+            .accept_observation_backup(
+                &manifest,
+                &payloads,
+                Uuid::new_v4(),
+                Some(&scope),
+                None,
+                Uuid::new_v4,
+                || {
+                    if calls.fetch_add(1, Ordering::Relaxed) == 1 && phase == "before-commit" {
+                        reach_stop(&directory);
+                    }
+                    Ok(())
+                },
+            )
+            .await
+            .unwrap();
+        reach_stop(&directory);
+    }
+
+    #[tokio::test]
+    async fn forced_exit_distinguishes_uncommitted_and_committed_observation_backup_acceptance() {
+        for phase in ["before-commit", "after-commit"] {
+            let directory = tempfile::tempdir().unwrap();
+            let mut child = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--ignored",
+                    "--exact",
+                    "generation2::observation_backup_accept::tests::interruption::interrupted_observation_backup_child",
+                ])
+                .env(ROOT, directory.path())
+                .env(PHASE, phase)
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            let deadline = Instant::now() + Duration::from_secs(12);
+            let marker = directory.path().join("ready");
+            while !marker.is_file()
+                && Instant::now() < deadline
+                && child.try_wait().unwrap().is_none()
+            {
+                thread::sleep(Duration::from_millis(10));
+            }
+            let stopped = child.kill();
+            let exit = child.wait().unwrap();
+            assert!(
+                marker.is_file() && stopped.is_ok() && !exit.success(),
+                "{phase}"
+            );
+            let store = Generation2Store::open(&directory.path().join("database"))
+                .await
+                .unwrap();
+            let worlds: i64 = sqlx::query_scalar("SELECT count(*) FROM worlds")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap();
+            let receipts: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM observation_backup_receipts")
+                    .fetch_one(&store.resources().pool)
+                    .await
+                    .unwrap();
+            if phase == "before-commit" {
+                assert!(worlds == 1 && receipts == 0, "{phase}");
+            } else {
+                assert!(worlds == 2 && receipts == 1, "{phase}");
+            }
+        }
+    }
+}

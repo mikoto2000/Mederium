@@ -837,6 +837,8 @@ test("observation backup previews, shows busy and errors, and restores without s
 
   await page.getByRole("button", { name: "観察状態をバックアップ" }).click();
   const output = page.getByRole("dialog", { name: "観察状態をバックアップ" });
+  await expect(output.getByText(/暗号化されません/)).toBeVisible();
+  await expect(output.getByText(/\.mederium-resident-/)).toBeVisible();
   await output.getByRole("button", { name: "書き出す構成を確認" }).click();
   await expect(output.getByText("観察状態 v1", { exact: false })).toBeVisible();
   await expect(

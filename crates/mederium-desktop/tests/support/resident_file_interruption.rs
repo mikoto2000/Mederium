@@ -56,8 +56,14 @@ fn windows_process_exit_before_publication_does_not_publish_a_partial_file() {
     let exit = child.wait().unwrap();
     assert!(killed.is_ok() && !exit.success());
     let staged = staged.expect("the child must reach the synced staging boundary");
-    assert_eq!(std::fs::read(staged).unwrap(), CONTENT);
+    assert_eq!(std::fs::read(&staged).unwrap(), CONTENT);
     assert!(!named.exists());
+    assert_eq!(std::fs::read(&existing).unwrap(), b"previous export");
+    cleanup_stale_staging(
+        root.path(),
+        std::time::SystemTime::now() + Duration::from_secs(STALE_STAGING_SECS + 1),
+    );
+    assert!(!staged.exists());
     assert_eq!(std::fs::read(&existing).unwrap(), b"previous export");
     assert!(publish(Some(&named), CONTENT).unwrap());
     assert_eq!(std::fs::read(&named).unwrap(), CONTENT);

@@ -21,6 +21,8 @@ function errorMessage(error: unknown) {
     case "ObservationBackupPreviewExpired":
     case "GateClosed":
       return "観察を停止して、バックアップの内容をもう一度確認してください。";
+    case "ObservationBackupPreviewAlreadyStarted":
+      return "このプレビューは処理を開始済みのため取り消せません。完了を待ってください。";
     case "Conflict":
       return "対象の構成、パッケージ、保存先のいずれかが競合しました。内容を確認し、別の保存先で再試行してください。";
     case "AccountingReviewRequired":
@@ -102,6 +104,17 @@ export function ObservationBackupExport({
       <p>
         確定した観察の記憶・経験・公開履歴・過去の確定消費を一つの ZIP
         に保存します。自由記述に機密を含めている場合、その本文もファイルに入ります。
+      </p>
+      <p>
+        このバックアップファイルは暗号化されません。パスワードや鍵を付けないため、
+        ファイルを読める人は誰でも保存した本文を読めます。アクセスを制限したローカルの
+        フォルダへ保存し、共有・同期・クラウドのフォルダは避けてください。
+      </p>
+      <p>
+        保存中にアプリが強制終了すると、保存先と同じフォルダに「.mederium-resident-」で始まり
+        「.tmp」で終わる一時ファイルが、暗号化されない内容のまま残ることがあります。残っている場合は削除してください。
+        同じフォルダへ次に保存したときに、1
+        時間より古い一時ファイルは自動で削除されます。
       </p>
       <p>
         接続先や認証の設定、未確定の利用量は含まれません。保存しただけでは送信も課金も起きません。

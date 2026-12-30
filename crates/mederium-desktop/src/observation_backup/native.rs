@@ -17,7 +17,14 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 pub(crate) const PREVIEW_TTL_MS: u64 = 300_000;
-type Previews = Arc<Mutex<Option<Pending>>>;
+
+#[derive(Default)]
+struct PreviewsState {
+    pending: Option<Pending>,
+    running: Option<Uuid>,
+}
+
+type Previews = Arc<Mutex<PreviewsState>>;
 
 /// 内容の範囲・時点・件数・名前だけを示すプレビュー。本文やパスを含めない。
 #[derive(Debug, Serialize)]
@@ -77,13 +84,16 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static>
         action: Action,
     ) -> Result<(), FileError> {
         let mut slot = self.previews.lock().await;
+        if slot.running.is_some() {
+            return Err(FileError::AlreadyStarted);
+        }
         self.driver.check_world_set_context(&context)?;
         let expires = self
             .driver
             .world_set_now()
             .checked_add(PREVIEW_TTL_MS)
             .ok_or(Error::Overflow)?;
-        *slot = Some(Pending {
+        slot.pending = Some(Pending {
             id,
             context,
             expires,
@@ -92,33 +102,58 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static>
         let previews = self.previews.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(PREVIEW_TTL_MS)).await;
-            clear(&previews, id).await;
+            expire(&previews, id).await;
         });
         Ok(())
     }
 
-    async fn pending(&self, id: Uuid) -> Result<Option<Pending>, FileError> {
+    /// プレビューを取り出して操作を開始する。実行中の ID を記録し、取消を受け付けない。
+    async fn begin(&self, id: Uuid) -> Result<Option<Pending>, FileError> {
         let mut slot = self.previews.lock().await;
-        if slot.as_ref().is_none_or(|current| current.id != id) {
+        if slot.pending.as_ref().is_none_or(|current| current.id != id) {
             return Ok(None);
         }
-        let current = slot.take().ok_or(Error::InvariantViolation)?;
+        let current = slot.pending.take().ok_or(Error::InvariantViolation)?;
         if self.driver.world_set_now() >= current.expires {
             return Err(FileError::Expired);
         }
         self.driver.check_world_set_context(&current.context)?;
+        slot.running = Some(id);
         Ok(Some(current))
     }
 
-    pub(crate) async fn cancel(&self, id: Uuid) {
-        clear(&self.previews, id).await;
+    async fn finish(&self, id: Uuid) {
+        let mut slot = self.previews.lock().await;
+        if slot.running == Some(id) {
+            slot.running = None;
+        }
+    }
+
+    /// 開始前のプレビューだけを取り消す。処理開始後は `AlreadyStarted` を返す。
+    pub(crate) async fn cancel(&self, id: Uuid) -> Result<(), FileError> {
+        let mut slot = self.previews.lock().await;
+        if slot.running == Some(id) {
+            return Err(FileError::AlreadyStarted);
+        }
+        if slot
+            .pending
+            .as_ref()
+            .is_some_and(|preview| preview.id == id)
+        {
+            slot.pending = None;
+        }
+        Ok(())
     }
 }
 
-async fn clear(slot: &Previews, id: Uuid) {
+async fn expire(slot: &Previews, id: Uuid) {
     let mut slot = slot.lock().await;
-    if slot.as_ref().is_some_and(|preview| preview.id == id) {
-        *slot = None;
+    if slot
+        .pending
+        .as_ref()
+        .is_some_and(|preview| preview.id == id)
+    {
+        slot.pending = None;
     }
 }
 
@@ -172,7 +207,19 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static>
         id: Uuid,
         select: impl Future<Output = Result<Option<PathBuf>, Error>>,
     ) -> Result<bool, FileError> {
-        let preview = self.pending(id).await?.ok_or(FileError::Expired)?;
+        let Some(preview) = self.begin(id).await? else {
+            return Err(FileError::Expired);
+        };
+        let result = self.export_started(preview, select).await;
+        self.finish(id).await;
+        result
+    }
+
+    async fn export_started(
+        &self,
+        preview: Pending,
+        select: impl Future<Output = Result<Option<PathBuf>, Error>>,
+    ) -> Result<bool, FileError> {
         let Action::Export {
             scope,
             committed_at,
@@ -219,7 +266,13 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static>
         select: impl Future<Output = Result<Option<PathBuf>, Error>>,
     ) -> Result<Option<Preview>, FileError> {
         self.driver.check_world_set_context(&context)?;
-        *self.previews.lock().await = None;
+        {
+            let mut slot = self.previews.lock().await;
+            if slot.running.is_some() {
+                return Err(FileError::AlreadyStarted);
+            }
+            slot.pending = None;
+        }
         let Some(path) = select.await? else {
             return Ok(None);
         };
@@ -275,7 +328,7 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static>
     }
 
     pub(crate) async fn accept(&self, id: Uuid, name: Option<&str>) -> Result<Receipt, FileError> {
-        let Some(preview) = self.pending(id).await? else {
+        let Some(preview) = self.begin(id).await? else {
             return self
                 .driver
                 .store()
@@ -283,6 +336,16 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static>
                 .await?
                 .ok_or(FileError::Expired);
         };
+        let result = self.accept_started(preview, name).await;
+        self.finish(id).await;
+        result
+    }
+
+    async fn accept_started(
+        &self,
+        preview: Pending,
+        name: Option<&str>,
+    ) -> Result<Receipt, FileError> {
         let Action::Import {
             scope,
             manifest,

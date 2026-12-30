@@ -21,6 +21,8 @@ pub(crate) enum FileError {
     Expired,
     TooLarge,
     Format(&'static str),
+    /// プレビューは処理を開始済みで、取り消せない。
+    AlreadyStarted,
 }
 
 impl From<Error> for FileError {

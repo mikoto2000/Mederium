@@ -49,6 +49,7 @@ fn public_error(error: FileError) -> String {
         FileError::Expired => "ObservationBackupPreviewExpired".into(),
         FileError::TooLarge => "ObservationBackupTooLarge".into(),
         FileError::Format(code) => code.into(),
+        FileError::AlreadyStarted => "ObservationBackupPreviewAlreadyStarted".into(),
     }
 }
 
@@ -119,8 +120,11 @@ pub(super) async fn cancel_observation_backup_preview(
 ) -> Result<(), String> {
     let PreviewId { preview_id } = arguments(&request)?;
     available(&state)?;
-    state.observation_backups.cancel(preview_id).await;
-    Ok(())
+    state
+        .observation_backups
+        .cancel(preview_id)
+        .await
+        .map_err(public_error)
 }
 
 #[tauri::command]
