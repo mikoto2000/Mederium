@@ -1,0 +1,225 @@
+//! Isolated first H1 organization for a validated world-set memory record.
+//! Results can be checked against the frozen inputs without making a model
+//! request or publishing a memory head.
+use super::*;
+use crate::generation2::world_set_storage::initial_memory::{InitialMemory, InitialMemoryOrigin};
+
+pub(super) const MIXED_SELECTION: &str = "h1-selection-with-initial-memory-v1";
+
+pub(super) enum FirstOrganization {
+    Unchanged,
+    Legacy { body: String, entries: Vec<Entry> },
+    Mixed(MixedResult),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MixedResult {
+    pub body: String,
+    pub entries: Vec<MixedEntry>,
+    pub selection: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MixedEntry {
+    start: usize,
+    end: usize,
+    checksum: String,
+    source: Source,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+enum Source {
+    InitialMemory { origin: InitialMemoryOrigin },
+    Experience { turn: i64, origins: Vec<Origin> },
+}
+
+fn check_experiences(experiences: &[Candidate], through: i64) -> Result<(), Error> {
+    let mut positions = BTreeSet::new();
+    if through < 0
+        || experiences.iter().any(|candidate| {
+            !(1..=through).contains(&candidate.turn)
+                || candidate.origins.is_empty()
+                || candidate.text.trim().is_empty()
+                || !positions.insert(candidate.turn)
+        })
+    {
+        return Err(Error::Conflict);
+    }
+    Ok(())
+}
+
+pub(super) fn input(
+    seed: &InitialMemory,
+    experiences: &[Candidate],
+    through: i64,
+) -> Result<String, Error> {
+    check_experiences(experiences, through)?;
+    let initial = serde_json::json!({"id":h1::INITIAL_MEMORY_ID,"text":seed.body()});
+    let rows: Vec<_> = std::iter::once(initial)
+        .chain(
+            experiences
+                .iter()
+                .map(|experience| serde_json::json!({"id":experience.id(),"text":experience.text})),
+        )
+        .collect();
+    serde_json::to_string(&rows).map_err(|_| Error::Storage)
+}
+
+pub(super) fn organize(
+    seed: &InitialMemory,
+    experiences: &[Candidate],
+    through: i64,
+    rating_body: &str,
+    capacity: MemoryUnits,
+) -> Result<FirstOrganization, Error> {
+    check_experiences(experiences, through)?;
+    if experiences.is_empty() {
+        return if MemoryUnits::from_text(seed.body()).fits_within(capacity) {
+            Ok(FirstOrganization::Unchanged)
+        } else {
+            Err(Error::MemoryCapacityExceeded)
+        };
+    }
+
+    let ids: Vec<_> = experiences.iter().map(Candidate::id).collect();
+    let scores = ratings(
+        rating_body,
+        std::iter::once(h1::INITIAL_MEMORY_ID).chain(ids.iter().map(String::as_str)),
+    )?;
+    let by_id: BTreeMap<_, _> = ids.iter().map(String::as_str).zip(experiences).collect();
+    let rated: Vec<_> = ids
+        .iter()
+        .zip(experiences)
+        .zip(scores.iter().copied().skip(1))
+        .map(|((id, experience), rank)| {
+            (
+                h1::Block {
+                    id,
+                    text: &experience.text,
+                    parent: experience.parent,
+                },
+                rank,
+            )
+        })
+        .collect();
+    let chosen = h1::select_with_initial_memory(&rated, (seed.body(), scores[0]), capacity)?;
+    if chosen.is_empty() {
+        return Err(Error::MemoryCapacityExceeded);
+    }
+
+    let mut body = String::new();
+    let mut entries = Vec::with_capacity(chosen.len());
+    let mut kept_initial = false;
+    for block in chosen {
+        if !entries.is_empty() {
+            body.push('\n');
+        }
+        let source = if block.id == h1::INITIAL_MEMORY_ID {
+            kept_initial = true;
+            Source::InitialMemory {
+                origin: seed.origin().clone(),
+            }
+        } else {
+            let experience = by_id.get(block.id).ok_or(Error::InvariantViolation)?;
+            body.push_str(&format!("[{}] ", block.id));
+            Source::Experience {
+                turn: experience.turn,
+                origins: experience.origins.clone(),
+            }
+        };
+        let start = body.len();
+        body.push_str(block.text);
+        entries.push(MixedEntry {
+            start,
+            end: body.len(),
+            checksum: hash(block.text),
+            source,
+        });
+    }
+    if !MemoryUnits::from_text(&body).fits_within(capacity) {
+        return Err(Error::MemoryCapacityExceeded);
+    }
+    if kept_initial {
+        let result = MixedResult {
+            body,
+            entries,
+            selection: MIXED_SELECTION.into(),
+        };
+        validate_mixed(&result, seed, experiences, through, capacity)?;
+        return Ok(FirstOrganization::Mixed(result));
+    }
+
+    let entries = entries
+        .into_iter()
+        .map(|entry| match entry.source {
+            Source::Experience { turn, origins } => Ok(Entry {
+                turn,
+                origins,
+                start: entry.start,
+                end: entry.end,
+                checksum: entry.checksum,
+            }),
+            Source::InitialMemory { .. } => Err(Error::InvariantViolation),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    read(&body, entries.clone(), through)?;
+    Ok(FirstOrganization::Legacy { body, entries })
+}
+
+pub(super) fn validate_mixed(
+    result: &MixedResult,
+    seed: &InitialMemory,
+    experiences: &[Candidate],
+    through: i64,
+    capacity: MemoryUnits,
+) -> Result<(), Error> {
+    check_experiences(experiences, through)?;
+    if result.selection != MIXED_SELECTION {
+        return Err(Error::Conflict);
+    }
+    if !MemoryUnits::from_text(&result.body).fits_within(capacity) {
+        return Err(Error::MemoryCapacityExceeded);
+    }
+
+    let by_turn: BTreeMap<_, _> = experiences
+        .iter()
+        .map(|value| (value.turn, value))
+        .collect();
+    let mut retained = BTreeSet::new();
+    let mut body = String::new();
+    let mut seen_initial = false;
+    for (index, entry) in result.entries.iter().enumerate() {
+        if index > 0 {
+            body.push('\n');
+        }
+        let text = match &entry.source {
+            Source::InitialMemory { origin } if !seen_initial && origin == seed.origin() => {
+                seen_initial = true;
+                seed.body()
+            }
+            Source::Experience { turn, origins } if retained.insert(*turn) => {
+                let candidate = by_turn.get(turn).ok_or(Error::Conflict)?;
+                if *origins != candidate.origins {
+                    return Err(Error::Conflict);
+                }
+                body.push_str(&format!("[{}] ", candidate.id()));
+                candidate.text.as_str()
+            }
+            _ => return Err(Error::Conflict),
+        };
+        if entry.start != body.len() || hash(text) != entry.checksum {
+            return Err(Error::Conflict);
+        }
+        body.push_str(text);
+        if entry.end != body.len() {
+            return Err(Error::Conflict);
+        }
+    }
+    if !seen_initial || body != result.body {
+        return Err(Error::Conflict);
+    }
+    Ok(())
+}

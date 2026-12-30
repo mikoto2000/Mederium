@@ -407,3 +407,10 @@ pub(super) async fn record_commit(
 #[cfg(test)]
 #[path = "h1_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "h1_initial_memory_tests.rs"]
+mod initial_memory_tests;
+
+#[cfg(test)]
+mod initial_memory;
