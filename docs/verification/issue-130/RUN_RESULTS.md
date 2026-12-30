@@ -2,7 +2,11 @@
 
 基点は公開 main `67877adfd1f2ebe38054b60f57ea46167054dd9e`。対象は [Issue #130](https://github.com/mikoto2000/Mederium/issues/130)、[IMP-077](../../product/IMPROVEMENT_BACKLOG.md#imp-077)、R09／AC09、NFR01／AC14。通常シェルの macOS・Linux 対応は G6 未達。
 
-初回候補は `7b37e3492b5b70de2b1c6f3ca8ee0207bb6252f7`。修正候補のブランチは `codex/issue-130-os-credential-adapters`。初回候補の独立レビューでは Linux の書き込み先と検索範囲の不一致が必須修正だった。候補 `14340de5ebc71ac3d1edba44cc1fd351dc211b40` の独立再レビューでは一操作内の範囲が確認され、再起動をまたぐ既定ストア変更時の削除確認が必須修正になった。世代別ストア識別情報を追加した今回の候補は独立再レビュー待ち。
+初回候補は `7b37e3492b5b70de2b1c6f3ca8ee0207bb6252f7`。修正候補のブランチは `codex/issue-130-os-credential-adapters`。初回候補の独立レビューでは Linux の書き込み先と検索範囲の不一致が必須修正だった。候補 `14340de5ebc71ac3d1edba44cc1fd351dc211b40` の独立再レビューでは一操作内の範囲が確認され、再起動をまたぐ既定ストア変更時の削除確認が必須修正になった。世代別ストア識別情報を追加した `0669dee90d9e8b997683511a2fe1e74d0e74b488` は、アダプターの限定先行統合について独立レビューで GO 判定を得た。
+
+利用者はアダプター部分の先行 PR・マージと、Issue #130 を開いたままにする方針を承認した。この差分は push・PR 前の再確認に渡すためのローカル候補。公開 `main` は上記基点と一致し、公開側の移行は `0073` まで。#130 の `0074` を維持する。#301 も別候補で `0074` を使用するため、両候補の統合では先に `main` に入った番号を維持し、後続だけ改番する。公開側の版と番号が確定した時点で合成 DB の `0073 → 0075` と公開済み `0074 → 0075` をそれぞれ検証する。
+
+先行統合準備の差分はこの検証記録と改善台帳の2文書。再検証では Windows 資格情報合成 34 件（実ストア試験 2 件は ignored）、WSL Linux 合成 39 件、既存の移行回帰 2 件、Windows 起動構成 4 件、UI 76 件、台帳 12 件が合格した。合成 `0073 → 0074`、Windows 通常入口と macOS アダプターの型検査、UI ビルド、文書・製品構成検査、書式検査も合格した。ローカル証跡は `.workflow-state/issue-130-evidence/integration-prep-*.txt`。実ユーザーのデータ・資格情報、実 OS ストア、実 LLM は使用していない。
 
 ## 差分
 
@@ -28,7 +32,7 @@
 
 ## セキュリティと依存関係
 
-- OS 標準の利用者セッションと認証プロンプトを使う。アクセス失敗を返して送信を閉じる。秘密・生 OS エラーの再表示経路、平文保存、メモリ保存への代替経路の追加がないことを差分レビューで確認した。SQLite スキーマ、ZIP、Tauri の権限・IPC、上位の送信サービスに差分はない。
+- OS 標準の利用者セッションと認証プロンプトを使う。アクセス失敗を返して送信を閉じる。秘密・生 OS エラーの再表示経路、平文保存、メモリ保存への代替経路の追加がないことを差分レビューで確認した。SQLite には移行 `0074` で `credential_store_bindings` を追加し、操作 ID、非秘密のストア識別値、世代の削除確認だけを保持する。API キー、ストアの生パス、マーカー本体は格納しない。ZIP 形式、Tauri の権限・IPC、上位の送信サービスは既存の契約を適用する。
 - 依存の採用理由、固定版と feature は [依存方針](../../development/DEPENDENCY_POLICY.md#130-資格情報アダプターの-os-別依存)。公開基点からのロック追加は 22 版、置換した旧版は 3 件。初回候補から `zbus-secret-service-keyring-store 2.1.0` と `apple-native-keyring-store 1.0.3` を除いた。既存の `secret-service 6.0.0` と macOS の既存の Security.framework バインディングを直接使い、今回の修正で新しい解決版は加えていない。配布時の全体 SBOM と NOTICE は G6 の残件。
 - 初回候補の 2026-12-31 の対象限定 OSV 照会は新規・関連版 31 件（比較用の旧版と、修正時に削除したラッパーを含む）。資格情報の `zbus` は `6.7.0` から `6.10.0` に更新し、対象の 2 件を再照会した。修正候補も同じ解決版を使う。`tauri-plugin-notification` が Linux 通常シェルで使う `zbus 5.19.0` は別経路で同じ 2 件の指摘が残る。 [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724.html) · [RUSTSEC-2026-0740](https://api.osv.dev/v1/vulns/RUSTSEC-2026-0740)
 - Linux 通常シェルの `cargo tree -i glib@0.18.5 --features app-shell` で、`glib 0.18.5` への GTK／WebKitGTK／トレイ経路を確認した。資格情報アダプターだけの依存グラフには現れない。RustSec の修正版は 0.20 以上。既存の GTK 系スタックに対して上流の修正または検証済みの対処が必要で、製品の Linux ゲートは閉じたまま。 [RUSTSEC-2024-0429](https://rustsec.org/advisories/RUSTSEC-2024-0429.html)
@@ -91,6 +95,6 @@ macOS ではユーザードメインの既定 Keychain の同じハンドルを�
 | macOS Apple Silicon と Linux x64 のアダプター型検査 | 両対象で合格。通常シェルや実ストアは起動していない | `store-binding-aarch64-apple-darwin.txt`、`store-binding-x86_64-unknown-linux-gnu.txt` |
 | 文書・製品構成・台帳検査 | 文書と製品構成に合格。台帳回帰 12 件合格 | `check_docs.py`、`check_product.py`、`test_backlog_contract.py` |
 
-再起動テストの追加時に、保存先照合を扱うトレイトが未実装だったため Windows コンパイルで Red を確認した。実行はすべて合成データ・Fake を使い、実ユーザーのストア、資格情報、DB、キー、実 LLM にアクセスしていない。独立再レビュー、実 OS ストアでの認証・永続性と Windows の実ストア互換、実 WebView は未確認。G6 は未達。
+再起動テストの追加時に、保存先照合を扱うトレイトが未実装だったため Windows コンパイルで Red を確認した。実行はすべて合成データ・Fake を使い、実ユーザーのストア、資格情報、DB、キー、実 LLM にアクセスしていない。先行統合の範囲はアダプター部分。実 OS ストアでの認証・永続性、Windows の実ストア互換、macOS の実機リンク、実 WebView の秘密入力保護は未確認。Linux 通常シェルの `glib 0.18.5` と通知経路の `zbus 5.19.0` の指摘は G6 の残件。通常シェルの OS 制限と WebView の秘密入力ゲートを適用し、G6 は未達とする。
 
 G6 の実機検証では、専用 OS ユーザーまたは隔離デスクトップセッション、所有ダミー、専用 DB と WebView プロファイルを用いる。OS／CPU／WebView／ストアの版、成果物の digest、署名・更新状態、合否・cleanup を記録する。試験では初回の未登録、正常な削除、OS のロック・拒否・未提供、異なるビルドと接続世代、承認と経路不一致、WebView の自動入力と保存、IPC・DB／WAL・ZIP・ログの漏洩境界を判定する。 [G6 と配布条件](../../adr/0012-phase-zero-evidence-and-gates.md) · [Windows の隔離検証入口](../../../verification/product-secret-boundary/README.md)
