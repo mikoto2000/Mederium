@@ -3,9 +3,35 @@ use zeroize::Zeroizing;
 
 #[cfg(target_os = "linux")]
 #[path = "credentials/linux.rs"]
-mod linux;
-#[cfg(target_os = "linux")]
-use linux::{native_delete, native_read, native_set};
+mod platform;
+#[cfg(target_os = "macos")]
+#[path = "credentials/keychain.rs"]
+mod platform;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use platform::{native_delete, native_read, native_set};
+
+pub(crate) type StoreBinding = [u8; 32];
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+const STORE_MARKER_ACCOUNT: &str = "store-binding-v1";
+
+#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+fn store_fingerprint(platform: &[u8], path: &[u8], marker: &[u8]) -> Result<StoreBinding, Error> {
+    use sha2::{Digest, Sha256};
+
+    let marker = std::str::from_utf8(marker).map_err(|_| Error::CredentialUnavailable)?;
+    let id = uuid::Uuid::parse_str(marker).map_err(|_| Error::CredentialUnavailable)?;
+    if id.is_nil() || id.to_string() != marker || path.is_empty() || path.contains(&0) {
+        return Err(Error::CredentialUnavailable);
+    }
+    // Only the OS object path and the non-secret store marker are hashed.
+    let mut digest = Sha256::new();
+    digest.update(platform);
+    digest.update([0]);
+    digest.update(path);
+    digest.update([0]);
+    digest.update(id.as_bytes());
+    Ok(digest.finalize().into())
+}
 #[cfg(feature = "local-evaluation-cli")]
 const GENERATION2_NAMESPACE: &str = "Mederium.LocalEvaluationCli.Generation2";
 #[cfg(feature = "experiment-dev")]
@@ -94,50 +120,94 @@ fn credential_namespace_is_fixed_by_the_build_and_never_selected_at_runtime() {
 
 /// Set/delete only. No Serialize, Debug, return-secret or plaintext fallback.
 pub(crate) struct Generation2CredentialVault;
-macro_rules! fixed_vault {
-    ($vault:ty,$namespace:expr) => {
-        impl $vault {
-            const NAMESPACE: &'static str = $namespace;
-            pub(crate) fn read_for_dispatch(
-                &self,
-                connection: &str,
-                generation: i64,
-            ) -> Result<Zeroizing<String>, Error> {
-                ConnectionId::parse(connection)?;
-                if generation <= 0 {
-                    return Err(Error::InvalidInput);
-                }
-                native_read(Self::NAMESPACE, connection, generation)
-            }
-            pub fn set(
-                &self,
-                connection: &str,
-                revision: i64,
-                secret: Zeroizing<String>,
-            ) -> Result<(), Error> {
-                ConnectionId::parse(connection)?;
-                if revision <= 0
-                    || secret.is_empty()
-                    || secret.len() > 16384
-                    || !secret.bytes().all(|b| b.is_ascii_graphic())
-                {
-                    return Err(Error::InvalidInput);
-                }
-                native_set(Self::NAMESPACE, connection, revision, secret.as_str())
-            }
-            pub fn delete(&self, connection: &str, revision: i64) -> Result<(), Error> {
-                ConnectionId::parse(connection)?;
-                if revision <= 0 {
-                    return Err(Error::InvalidInput);
-                }
-                native_delete(Self::NAMESPACE, connection, revision)
-            }
-        }
-    };
-}
-fixed_vault!(Generation2CredentialVault, GENERATION2_NAMESPACE);
+impl Generation2CredentialVault {
+    const NAMESPACE: &'static str = GENERATION2_NAMESPACE;
 
-#[cfg(any(windows, target_os = "macos"))]
+    pub(crate) fn capture_store_binding(&self) -> Result<StoreBinding, Error> {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            platform::capture_store_binding(Self::NAMESPACE)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        Err(Error::CredentialUnavailable)
+    }
+
+    pub(crate) fn read_bound(
+        &self,
+        connection: &str,
+        generation: i64,
+        binding: Option<&StoreBinding>,
+    ) -> Result<Zeroizing<String>, Error> {
+        ConnectionId::parse(connection)?;
+        if generation <= 0 {
+            return Err(Error::InvalidInput);
+        }
+        native_read(Self::NAMESPACE, connection, generation, binding)
+    }
+
+    pub(crate) fn set_bound(
+        &self,
+        connection: &str,
+        revision: i64,
+        secret: Zeroizing<String>,
+        binding: Option<&StoreBinding>,
+    ) -> Result<(), Error> {
+        ConnectionId::parse(connection)?;
+        if revision <= 0
+            || secret.is_empty()
+            || secret.len() > 16384
+            || !secret.bytes().all(|b| b.is_ascii_graphic())
+        {
+            return Err(Error::InvalidInput);
+        }
+        native_set(
+            Self::NAMESPACE,
+            connection,
+            revision,
+            secret.as_str(),
+            binding,
+        )
+    }
+
+    pub(crate) fn delete_bound(
+        &self,
+        connection: &str,
+        revision: i64,
+        binding: Option<&StoreBinding>,
+    ) -> Result<(), Error> {
+        ConnectionId::parse(connection)?;
+        if revision <= 0 {
+            return Err(Error::InvalidInput);
+        }
+        native_delete(Self::NAMESPACE, connection, revision, binding)
+    }
+
+    #[cfg(all(windows, any(test, feature = "experiment-dev")))]
+    pub(crate) fn read_for_dispatch(
+        &self,
+        connection: &str,
+        generation: i64,
+    ) -> Result<Zeroizing<String>, Error> {
+        self.read_bound(connection, generation, None)
+    }
+
+    #[cfg(all(windows, any(test, feature = "experiment-dev")))]
+    pub fn set(
+        &self,
+        connection: &str,
+        revision: i64,
+        secret: Zeroizing<String>,
+    ) -> Result<(), Error> {
+        self.set_bound(connection, revision, secret, None)
+    }
+
+    #[cfg(all(windows, any(test, feature = "experiment-dev")))]
+    pub fn delete(&self, connection: &str, revision: i64) -> Result<(), Error> {
+        self.delete_bound(connection, revision, None)
+    }
+}
+
+#[cfg(windows)]
 fn os_result<T>(result: keyring_core::Result<T>) -> Result<T, Error> {
     // Even encoding/validation errors may contain input bytes. Never forward
     // their Display/Debug/source to IPC, logs or persistence.
@@ -199,32 +269,16 @@ fn entry(
     ))
 }
 
-#[cfg(target_os = "macos")]
-fn credential_account(connection: &str, generation: i64) -> String {
-    format!("{connection}.{generation}")
-}
-
-#[cfg(target_os = "macos")]
-fn entry(
-    namespace: &'static str,
-    connection: &str,
-    generation: i64,
-) -> Result<keyring_core::Entry, Error> {
-    let store: std::sync::Arc<keyring_core::CredentialStore> =
-        os_result(apple_native_keyring_store::keychain::Store::new())?;
-    os_result(keyring_core::Entry::new_in_store(
-        &store,
-        namespace,
-        &credential_account(connection, generation),
-    ))
-}
-
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(windows)]
 fn native_read(
     namespace: &'static str,
     connection: &str,
     generation: i64,
+    binding: Option<&StoreBinding>,
 ) -> Result<Zeroizing<String>, Error> {
+    if binding.is_some() {
+        return Err(Error::CredentialUnavailable);
+    }
     #[cfg(all(test, feature = "experiment-dev", windows))]
     if let Some(result) =
         crate::experiment::ir06::credential("credential-read", connection, generation, None)
@@ -234,16 +288,25 @@ fn native_read(
     os_result(entry(namespace, connection, generation)?.get_password()).map(Zeroizing::new)
 }
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-fn native_read(_: &'static str, _: &str, _: i64) -> Result<Zeroizing<String>, Error> {
+fn native_read(
+    _: &'static str,
+    _: &str,
+    _: i64,
+    _: Option<&StoreBinding>,
+) -> Result<Zeroizing<String>, Error> {
     Err(Error::CredentialUnavailable)
 }
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(windows)]
 fn native_set(
     namespace: &'static str,
     connection: &str,
     revision: i64,
     secret: &str,
+    binding: Option<&StoreBinding>,
 ) -> Result<(), Error> {
+    if binding.is_some() {
+        return Err(Error::CredentialUnavailable);
+    }
     #[cfg(all(test, feature = "experiment-dev", windows))]
     if let Some(result) =
         crate::experiment::ir06::credential("credential-set", connection, revision, Some(secret))
@@ -252,8 +315,16 @@ fn native_set(
     }
     os_result(entry(namespace, connection, revision)?.set_password(secret))
 }
-#[cfg(any(windows, target_os = "macos"))]
-fn native_delete(namespace: &'static str, connection: &str, revision: i64) -> Result<(), Error> {
+#[cfg(windows)]
+fn native_delete(
+    namespace: &'static str,
+    connection: &str,
+    revision: i64,
+    binding: Option<&StoreBinding>,
+) -> Result<(), Error> {
+    if binding.is_some() {
+        return Err(Error::CredentialUnavailable);
+    }
     #[cfg(all(test, feature = "experiment-dev", windows))]
     if let Some(result) =
         crate::experiment::ir06::credential("credential-delete", connection, revision, None)
@@ -263,7 +334,7 @@ fn native_delete(namespace: &'static str, connection: &str, revision: i64) -> Re
     finish_delete(entry(namespace, connection, revision)?.delete_credential())
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(windows)]
 fn finish_delete(result: keyring_core::Result<()>) -> Result<(), Error> {
     match result {
         Err(keyring_core::Error::NoEntry) => Ok(()),
@@ -272,11 +343,17 @@ fn finish_delete(result: keyring_core::Result<()>) -> Result<(), Error> {
 }
 
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-fn native_set(_: &'static str, _: &str, _: i64, _: &str) -> Result<(), Error> {
+fn native_set(
+    _: &'static str,
+    _: &str,
+    _: i64,
+    _: &str,
+    _: Option<&StoreBinding>,
+) -> Result<(), Error> {
     Err(Error::CredentialUnavailable)
 }
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-fn native_delete(_: &'static str, _: &str, _: i64) -> Result<(), Error> {
+fn native_delete(_: &'static str, _: &str, _: i64, _: Option<&StoreBinding>) -> Result<(), Error> {
     Err(Error::CredentialUnavailable)
 }
 
@@ -285,7 +362,29 @@ mod tests {
     use super::*;
 
     #[test]
-    #[cfg(any(windows, target_os = "macos"))]
+    fn credential_store_fingerprint_requires_both_path_and_marker() {
+        let marker = b"11111111-1111-4111-8111-111111111111";
+        let fingerprint = store_fingerprint(b"fixture", b"/A", marker).unwrap();
+        for (path, marker) in [
+            (b"/B".as_slice(), marker.as_slice()),
+            (
+                b"/A".as_slice(),
+                b"22222222-2222-4222-8222-222222222222".as_slice(),
+            ),
+        ] {
+            assert_ne!(
+                store_fingerprint(b"fixture", path, marker).unwrap(),
+                fingerprint
+            );
+        }
+        assert_eq!(
+            store_fingerprint(b"fixture", b"/A", b"invalid"),
+            Err(Error::CredentialUnavailable)
+        );
+    }
+
+    #[test]
+    #[cfg(windows)]
     fn delete_is_idempotent_only_for_missing_entries() {
         use keyring_core::Error as OsError;
 
@@ -298,17 +397,6 @@ mod tests {
         ] {
             assert_eq!(finish_delete(Err(error)), Err(Error::CredentialUnavailable));
         }
-    }
-
-    #[test]
-    #[cfg(target_os = "macos")]
-    fn keychain_accounts_keep_generation_and_connection_separate() {
-        let first = "11111111-1111-4111-8111-111111111111";
-        let second = "22222222-2222-4222-8222-222222222222";
-        let account = credential_account(first, 7);
-        assert_eq!(account, format!("{first}.7"));
-        assert_ne!(account, credential_account(first, 8));
-        assert_ne!(account, credential_account(second, 7));
     }
 
     #[test]
@@ -329,12 +417,16 @@ mod tests {
     #[test]
     fn deleting_invalid_revision_never_reaches_os_store() {
         assert_eq!(
-            Generation2CredentialVault.delete("11111111-1111-4111-8111-111111111111", 0),
+            Generation2CredentialVault.delete_bound(
+                "11111111-1111-4111-8111-111111111111",
+                0,
+                None
+            ),
             Err(Error::InvalidInput)
         );
     }
     #[test]
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(windows)]
     fn all_os_failure_details_are_discarded() {
         use keyring_core::Error as OsError;
         let marker = "DUMMY-SECRET-IN-OS-ERROR";
@@ -362,10 +454,11 @@ mod tests {
     #[test]
     fn invalid_secret_never_reaches_os_store() {
         assert_eq!(
-            Generation2CredentialVault.set(
+            Generation2CredentialVault.set_bound(
                 "11111111-1111-4111-8111-111111111111",
                 1,
-                Zeroizing::new("dummy\r\ninjected".into())
+                Zeroizing::new("dummy\r\ninjected".into()),
+                None,
             ),
             Err(Error::InvalidInput)
         );

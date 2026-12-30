@@ -1,4 +1,4 @@
-use super::Error;
+use super::{store_fingerprint, Error, StoreBinding, STORE_MARKER_ACCOUNT};
 use secret_service::{
     blocking::{Collection, Item, SecretService},
     EncryptionType,
@@ -159,8 +159,16 @@ fn write(collection: &impl CollectionAccess, slot: &Slot<'_>, secret: &[u8]) -> 
         item.check_unlocked()?;
         return item.write(secret);
     }
+    create_owned_item(collection, slot, secret)
+}
+
+fn create_owned_item(
+    collection: &impl CollectionAccess,
+    slot: &Slot<'_>,
+    data: &[u8],
+) -> Result<(), Error> {
     let label = format!("keyring:{}@{}", slot.account, slot.service);
-    let created = collection.create(&label, slot.attributes(), secret)?;
+    let created = collection.create(&label, slot.attributes(), data)?;
     if !direct_child(collection.path(), created.path()) {
         return Err(Error::CredentialUnavailable);
     }
@@ -188,12 +196,59 @@ fn with_default_collection<T>(
     operation(&collection)
 }
 
+fn marker_slot(namespace: &str) -> Slot<'_> {
+    Slot {
+        service: namespace,
+        account: STORE_MARKER_ACCOUNT.into(),
+    }
+}
+
+fn fingerprint(collection: &impl CollectionAccess, namespace: &str) -> Result<StoreBinding, Error> {
+    let marker = read(collection, &marker_slot(namespace))?;
+    store_fingerprint(
+        b"linux-secret-service-v1",
+        collection.path().as_bytes(),
+        marker.as_bytes(),
+    )
+}
+
+pub(super) fn capture_store_binding(namespace: &str) -> Result<StoreBinding, Error> {
+    with_default_collection(|collection| {
+        let slot = marker_slot(namespace);
+        if find_item(collection, &slot)?.is_none() {
+            let marker = uuid::Uuid::new_v4().to_string();
+            create_owned_item(collection, &slot, marker.as_bytes())?;
+        }
+        fingerprint(collection, namespace)
+    })
+}
+
+fn with_bound_collection<T>(
+    namespace: &str,
+    binding: Option<&StoreBinding>,
+    operation: impl FnOnce(&Collection<'_>) -> Result<T, Error>,
+) -> Result<T, Error> {
+    let expected = binding.ok_or(Error::CredentialUnavailable)?;
+    with_default_collection(|collection| {
+        if fingerprint(collection, namespace)? != *expected {
+            return Err(Error::CredentialUnavailable);
+        }
+        let result = operation(collection)?;
+        // A provider change or loss of the marker cannot confirm a deletion.
+        if fingerprint(collection, namespace)? != *expected {
+            return Err(Error::CredentialUnavailable);
+        }
+        Ok(result)
+    })
+}
+
 pub(super) fn native_read(
     namespace: &'static str,
     connection: &str,
     generation: i64,
+    binding: Option<&StoreBinding>,
 ) -> Result<Zeroizing<String>, Error> {
-    with_default_collection(|collection| {
+    with_bound_collection(namespace, binding, |collection| {
         read(collection, &Slot::new(namespace, connection, generation))
     })
 }
@@ -203,8 +258,9 @@ pub(super) fn native_set(
     connection: &str,
     generation: i64,
     secret: &str,
+    binding: Option<&StoreBinding>,
 ) -> Result<(), Error> {
-    with_default_collection(|collection| {
+    with_bound_collection(namespace, binding, |collection| {
         write(
             collection,
             &Slot::new(namespace, connection, generation),
@@ -217,8 +273,9 @@ pub(super) fn native_delete(
     namespace: &'static str,
     connection: &str,
     generation: i64,
+    binding: Option<&StoreBinding>,
 ) -> Result<(), Error> {
-    with_default_collection(|collection| {
+    with_bound_collection(namespace, binding, |collection| {
         delete(collection, &Slot::new(namespace, connection, generation))
     })
 }
