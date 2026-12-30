@@ -95,6 +95,7 @@ pub(super) struct PendingImport {
 enum ImportPackage {
     Definition(DefinitionPackage),
     Remembered(Box<RememberedPackage>),
+    RememberedWithProvenance(Box<crate::resident_transfer::initial_memory::Package>),
 }
 
 impl ImportPackage {
@@ -102,6 +103,7 @@ impl ImportPackage {
         match self {
             Self::Definition(package) => &package.definition,
             Self::Remembered(package) => &package.resident.definition,
+            Self::RememberedWithProvenance(package) => &package.base().resident.definition,
         }
     }
 
@@ -112,13 +114,16 @@ impl ImportPackage {
         match self {
             Self::Definition(package) => store.known_definition_file(package).await,
             Self::Remembered(package) => store.known_remembered_file(package).await,
+            Self::RememberedWithProvenance(package) => {
+                store.known_resident_with_initial(package).await
+            }
         }
     }
 
     fn kind(&self) -> &'static str {
         match self {
             Self::Definition(_) => "definition",
-            Self::Remembered(_) => "copy",
+            Self::Remembered(_) | Self::RememberedWithProvenance(_) => "copy",
         }
     }
 }
@@ -213,7 +218,7 @@ pub(super) async fn export_resident_file<R: tauri::Runtime>(
         ExportKind::Copy => {
             let captured = state
                 .driver
-                .capture_remembered(
+                .capture_resident_with_initial(
                     &SourceGuard {
                         scope: args.target.destination(),
                         resident_id: args.resident_id,
@@ -224,8 +229,14 @@ pub(super) async fn export_resident_file<R: tauri::Runtime>(
                 .await
                 .map_err(safe)?;
             tokio::task::spawn_blocking(move || {
-                let bytes = encode_captured_remembered(Uuid::new_v4(), &captured)?;
-                files::publish(Some(&path), &bytes)
+                let id = Uuid::new_v4();
+                if captured.requires_v3()? {
+                    let bytes = crate::resident_portability::initial_memory::encode(id, &captured)?;
+                    files::publish(Some(&path), &bytes)
+                } else {
+                    let bytes = encode_captured_remembered(id, &captured.base)?;
+                    files::publish(Some(&path), &bytes)
+                }
             })
         }
     };
@@ -262,6 +273,9 @@ pub(super) async fn preview_resident_file<R: tauri::Runtime>(
                 .map_err(safe),
             Ok(ResidentFile::Remembered(file)) => {
                 Ok(ImportPackage::Remembered(Box::new(file.package)))
+            }
+            Ok(ResidentFile::RememberedWithProvenance(package)) => {
+                Ok(ImportPackage::RememberedWithProvenance(package))
             }
             Err(RejectedResidentFile::Unsupported) => Err(UNSUPPORTED_RESIDENT_FILE.to_owned()),
             Err(RejectedResidentFile::Invalid) => Err(safe(Error::InvalidInput)),
@@ -386,6 +400,12 @@ pub(super) async fn accept_resident_file(
                     state
                         .driver
                         .accept_remembered_package(id, &package, &destination, copy, context)
+                        .await
+                }
+                ImportPackage::RememberedWithProvenance(package) => {
+                    state
+                        .driver
+                        .accept_resident_with_initial(id, &package, &destination, copy, context)
                         .await
                 }
             }

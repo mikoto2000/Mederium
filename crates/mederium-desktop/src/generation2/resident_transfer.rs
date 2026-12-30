@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 const ACCEPT_DEFINITION: &str = "AcceptResidentDefinition";
 const ACCEPT_REMEMBERED: &str = "AcceptRememberedResident";
+const ACCEPT_WITH_PROVENANCE: &str = "AcceptResidentWithProvenance";
 
 impl Generation2Store {
     #[cfg(any(
@@ -29,7 +30,7 @@ impl Generation2Store {
         &self,
         package: &DefinitionPackage,
     ) -> Result<Option<AcceptanceReceipt>, Error> {
-        self.known_file(package, None).await
+        self.known_file(package, None, None).await
     }
 
     #[cfg(any(test, feature = "app-shell"))]
@@ -38,7 +39,22 @@ impl Generation2Store {
         package: &RememberedPackage,
     ) -> Result<Option<AcceptanceReceipt>, Error> {
         let definition = remembered_definition(package);
-        self.known_file(&definition, Some(&package.resident)).await
+        self.known_file(&definition, Some(&package.resident), None)
+            .await
+    }
+
+    #[cfg(all(windows, feature = "app-shell"))]
+    pub(crate) async fn known_resident_with_initial(
+        &self,
+        package: &crate::resident_transfer::initial_memory::Package,
+    ) -> Result<Option<AcceptanceReceipt>, Error> {
+        let base = package.base();
+        self.known_file(
+            &remembered_definition(base),
+            Some(&base.resident),
+            Some(package),
+        )
+        .await
     }
 
     #[cfg(any(test, feature = "app-shell"))]
@@ -46,9 +62,10 @@ impl Generation2Store {
         &self,
         package: &DefinitionPackage,
         remembered: Option<&RememberedResident>,
+        provenance: Option<&crate::resident_transfer::initial_memory::Package>,
     ) -> Result<Option<AcceptanceReceipt>, Error> {
         let agent = definition_agent(package, &package.origin.world_id.to_string())?;
-        let fingerprint = package_fingerprint(package, &agent, remembered)?;
+        let (_, fingerprint) = acceptance_identity(package, &agent, remembered, provenance)?;
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
         let Some((id, previous)) = prior_acceptance_in(
             &mut tx,
@@ -76,12 +93,13 @@ impl Generation2Store {
             "SELECT a.id,a.prior_acceptance_id IS NOT NULL
              FROM resource_commands c JOIN resident_transfer_acceptances a
              ON a.id=json_extract(c.receipt,'$.acceptanceId')
-             WHERE c.id=? AND c.operation IN (?,?)
+             WHERE c.id=? AND c.operation IN (?,?,?)
                AND NOT EXISTS(SELECT 1 FROM local_resident_transfers l WHERE l.acceptance_id=a.id)",
         )
         .bind(operation_id.to_string())
         .bind(ACCEPT_DEFINITION)
         .bind(ACCEPT_REMEMBERED)
+        .bind(ACCEPT_WITH_PROVENANCE)
         .fetch_optional(&mut *tx)
         .await
         .map_err(storage)?;
@@ -156,7 +174,6 @@ impl Generation2Store {
             (destination, true),
             copy,
             authorize,
-            #[cfg(test)]
             None,
         )
         .await?;
@@ -182,13 +199,11 @@ pub(super) async fn accept_remembered_in(
         target,
         copy,
         authorize,
-        #[cfg(test)]
         None,
     )
     .await
 }
 
-#[cfg(test)]
 pub(super) async fn accept_with_initial_in(
     tx: &mut Transaction<'_, Sqlite>,
     operation: Uuid,
@@ -211,8 +226,8 @@ pub(super) async fn accept_with_initial_in(
     .await
 }
 
-#[cfg(test)]
 impl Generation2Store {
+    #[cfg(any(test, all(windows, feature = "app-shell")))]
     pub(crate) async fn accept_resident_with_initial(
         &self,
         operation: Uuid,
@@ -249,7 +264,7 @@ async fn accept_package_in(
     (destination, selected): (&DestinationGuard, bool),
     copy: PackageCopy,
     authorize: impl FnOnce() -> Result<(), Error>,
-    #[cfg(test)] provenance: Option<&crate::resident_transfer::initial_memory::Package>,
+    provenance: Option<&crate::resident_transfer::initial_memory::Package>,
 ) -> Result<AcceptanceReceipt, Error> {
     package.origin.validate()?;
     if operation_id.is_nil()
@@ -267,20 +282,8 @@ async fn accept_package_in(
     let source_world_id = package.origin.world_id.to_string();
     let source_place_id = package.origin.place_id.map(|id| id.to_string());
     let source_resident_id = package.origin.resident_id.to_string();
-    let operation_type = if remembered.is_some() {
-        ACCEPT_REMEMBERED
-    } else {
-        ACCEPT_DEFINITION
-    };
-    let fingerprint = package_fingerprint(package, &agent, remembered)?;
-    #[cfg(test)]
-    let (operation_type, fingerprint) = match provenance {
-        Some(provenance) => (
-            "AcceptResidentWithProvenance",
-            hash(&json!([fingerprint, provenance.initial()]))?,
-        ),
-        None => (operation_type, fingerprint),
-    };
+    let (operation_type, fingerprint) =
+        acceptance_identity(package, &agent, remembered, provenance)?;
     let prior = match copy {
         PackageCopy::Existing => None,
         PackageCopy::Additional(id) => Some(id.to_string()),
@@ -350,7 +353,6 @@ async fn accept_package_in(
             .await
             .map_err(storage)?;
         if let Some(snapshot) = remembered {
-            #[cfg(test)]
             let energy = if let Some(provenance) = provenance {
                 if provenance.initial().is_some() {
                     snapshot
@@ -365,8 +367,6 @@ async fn accept_package_in(
             } else {
                 snapshot.validate_assessment_and_memory()?
             };
-            #[cfg(not(test))]
-            let energy = snapshot.validate_assessment_and_memory()?;
             super::resident_remembered::install_remembered_in(
                 tx,
                 &agent.id,
@@ -375,9 +375,8 @@ async fn accept_package_in(
                 energy,
             )
             .await?;
-            #[cfg(test)]
             if let Some(placement) = provenance.and_then(|package| package.initial()) {
-                super::world_set_storage::initial_memory::install_transferred_in(
+                super::initial_memory_storage::install_transferred_in(
                     tx,
                     &agent.id,
                     &operation_id,
@@ -397,6 +396,23 @@ async fn accept_package_in(
         .await
         .map_err(storage)?;
     receipt_in(tx, &acceptance_id).await
+}
+
+fn acceptance_identity(
+    package: &DefinitionPackage,
+    agent: &AgentDto,
+    remembered: Option<&RememberedResident>,
+    provenance: Option<&crate::resident_transfer::initial_memory::Package>,
+) -> Result<(&'static str, String), Error> {
+    let fingerprint = package_fingerprint(package, agent, remembered)?;
+    Ok(match provenance {
+        Some(provenance) => (
+            ACCEPT_WITH_PROVENANCE,
+            hash(&json!([fingerprint, provenance.initial()]))?,
+        ),
+        None if remembered.is_some() => (ACCEPT_REMEMBERED, fingerprint),
+        None => (ACCEPT_DEFINITION, fingerprint),
+    })
 }
 
 fn definition_agent(package: &DefinitionPackage, world_id: &str) -> Result<AgentDto, Error> {

@@ -91,7 +91,6 @@ impl H1Snapshot {
         self.validate_layout(long_capacity, false)
     }
 
-    #[cfg(test)]
     pub(crate) fn validate_with_initial(&self, long_capacity: MemoryUnits) -> Result<(), Error> {
         self.validate_layout(long_capacity, true)
     }

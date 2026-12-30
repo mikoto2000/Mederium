@@ -39,7 +39,7 @@ fn initial_memory_archive_keeps_the_exact_body_with_the_selected_resident() {
     );
     assert!(decode_initial(&definitions).is_err());
     assert!(decode(&bytes).is_err());
-    assert_eq!(format_hint(&bytes), Some("UnsupportedWorldSet"));
+    assert!(read_header(&bytes).unwrap().is_initial_memory());
     assert_eq!(decode(&definitions).unwrap().package, package);
 }
 

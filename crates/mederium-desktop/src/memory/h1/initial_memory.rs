@@ -1,8 +1,8 @@
-//! Isolated first H1 organization for a validated world-set memory record.
+//! H1 organization for an owner-bound initial memory record.
 //! Results can be checked against the frozen inputs without making a model
 //! request or publishing a memory head.
 use super::*;
-use crate::generation2::world_set_storage::initial_memory::{
+use crate::generation2::initial_memory_storage::{
     self as seed_storage, InitialMemory, InitialMemoryOrigin,
 };
 use crate::resident_transfer::initial_memory::Placement;
@@ -76,10 +76,9 @@ pub(in crate::memory) async fn verify_frozen_in(
     job: &MemoryJob,
     head: &MemoryHead,
 ) -> Result<(), Error> {
-    if let Some(expected) = &job.context.initial_memory {
-        if for_job_in(tx, &job.agent_id, head).await?.as_ref() != Some(expected) {
-            return Err(Error::Conflict);
-        }
+    let actual = for_job_in(tx, &job.agent_id, head).await?;
+    if actual != job.context.initial_memory || (actual.is_some() && !job.is_h1()) {
+        return Err(Error::Conflict);
     }
     Ok(())
 }

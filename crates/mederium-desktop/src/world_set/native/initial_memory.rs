@@ -1,5 +1,4 @@
-//! The private memory workflow is exercised through the Native file boundary.
-//! The current IPC only exposes the definitions workflow.
+//! The Native review owns the memory selection, the source snapshot and the file bytes.
 use super::*;
 use crate::{
     generation2::world_set_storage::Capture,
@@ -32,8 +31,6 @@ pub(crate) struct MemoryReview {
     plain_zip: bool,
     includes_private_memory: bool,
     residents: Vec<MemoryResident>,
-    existing: Option<Receipt>,
-    same_name: bool,
 }
 
 #[derive(Serialize)]
@@ -79,8 +76,6 @@ impl MemoryReview {
             plain_zip: true,
             includes_private_memory: residents.iter().any(|resident| resident.included),
             residents,
-            existing: None,
-            same_name: false,
         })
     }
 }
@@ -136,7 +131,7 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
         if self.driver.world_set_now() >= roster_preview.expires {
             return Err(FileError::Expired);
         }
-        self.remember(
+        self.remember_after(
             id,
             roster_preview.context,
             Action::Memory(MemoryAction::Export {
@@ -148,6 +143,7 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
                 memory_revisions,
                 digest,
             }),
+            Some(&roster_preview.current),
         )
         .await?;
         Ok(review)
@@ -188,7 +184,9 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
                 return Err(Error::Conflict.into());
             }
             Ok(files::publish_checked(Some(&path), &bytes, || {
-                if driver.world_set_now() >= preview.expires {
+                if driver.world_set_now() >= preview.expires
+                    || !preview.current.load(Ordering::Acquire)
+                {
                     return Err(Error::GateClosed);
                 }
                 driver.check_world_set_context(&preview.context)
@@ -198,33 +196,18 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
         .map_err(|_| Error::Storage)?
     }
 
-    pub(crate) async fn review_memory_import(
+    pub(super) async fn preview_checked_memory(
         &self,
         scope: Option<Scope>,
         context: OperationContext,
-        select: impl Future<Output = Result<Option<PathBuf>, Error>>,
-    ) -> Result<Option<MemoryReview>, FileError> {
-        self.clear_import_slot(&context).await?;
-        let Some(path) = select.await? else {
-            return Ok(None);
-        };
-        let package = tokio::task::spawn_blocking(move || {
-            let bytes = files::read_selected_with_limit(&path, world_set::FILE_LIMIT)?;
-            initial_memory_archive::decode(&bytes)
-        })
-        .await
-        .map_err(|_| Error::Storage)??;
+        package: Box<Decoded>,
+    ) -> Result<Preview, FileError> {
         let (same_name, existing) = self
             .driver
             .inspect_world_memory(&package, scope.as_ref(), &context)
             .await?;
         let id = Uuid::new_v4();
-        let mut review = MemoryReview::new(
-            id,
-            package.package(),
-            |key| package.body(key).is_some(),
-            |key| package.body(key).is_some(),
-        )?;
+        let mut review = Preview::new(id, package.package(), Some(&package));
         review.same_name = same_name;
         review.existing = existing;
         self.remember(
@@ -232,48 +215,11 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
             context,
             Action::Memory(MemoryAction::Import {
                 scope,
-                package: Box::new(package),
+                package,
                 existing: review.existing.is_some(),
             }),
         )
         .await?;
-        Ok(Some(review))
-    }
-
-    pub(crate) async fn accept_reviewed_memory(
-        &self,
-        id: Uuid,
-        additional_copy: bool,
-        name: Option<&str>,
-    ) -> Result<Receipt, FileError> {
-        let Some(preview) = self.pending(id).await? else {
-            return self
-                .driver
-                .store()
-                .world_set_operation_receipt(id)
-                .await?
-                .ok_or(FileError::Expired);
-        };
-        let Action::Memory(MemoryAction::Import {
-            scope,
-            package,
-            existing,
-        }) = preview.action
-        else {
-            return Err(Error::InvalidInput.into());
-        };
-        if additional_copy != existing {
-            return Err(Error::Conflict.into());
-        }
-        let acceptance = Acceptance {
-            operation: preview.id,
-            scope: scope.as_ref(),
-            additional_copy,
-            name,
-        };
-        Ok(self
-            .driver
-            .accept_world_memory(&package, acceptance, &preview.context, preview.expires)
-            .await?)
+        Ok(review)
     }
 }

@@ -13,7 +13,6 @@ use sqlx::{Row, Sqlite, Transaction};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
-#[cfg(test)]
 pub(crate) mod initial_memory;
 #[cfg(test)]
 pub(crate) mod initial_memory_tests;
@@ -48,14 +47,12 @@ pub(crate) struct Acceptance<'a> {
 pub(crate) struct Capture {
     pub package: Package,
     pub revisions: Vec<(String, i64)>,
-    #[cfg(test)]
     pub memory: initial_memory::ExportedMemory,
 }
 
 struct Intake<'a> {
     definitions: &'a Package,
     fingerprint: &'a str,
-    #[cfg(test)]
     initial_memory: Option<&'a world_set::initial_memory_archive::Decoded>,
 }
 
@@ -82,6 +79,7 @@ impl Generation2Store {
             .await
     }
 
+    #[cfg(test)]
     pub(crate) async fn capture_selected_world_set(
         &self,
         scope: &Scope,
@@ -89,15 +87,8 @@ impl Generation2Store {
         previewed: &ExportRoster,
         resident_keys: &[String],
     ) -> Result<Capture, Error> {
-        self.capture_world_set_selection(
-            scope,
-            package_id,
-            previewed,
-            resident_keys,
-            #[cfg(test)]
-            &[],
-        )
-        .await
+        self.capture_world_set_selection(scope, package_id, previewed, resident_keys, &[])
+            .await
     }
 
     pub(crate) async fn capture_world_set_selection(
@@ -106,12 +97,10 @@ impl Generation2Store {
         package_id: Uuid,
         previewed: &ExportRoster,
         resident_keys: &[String],
-        #[cfg(test)] memory_keys: &[String],
+        memory_keys: &[String],
     ) -> Result<Capture, Error> {
         let selected = previewed.selected(resident_keys)?;
-        #[cfg(test)]
         let memory_selection = previewed.selected(memory_keys)?;
-        #[cfg(test)]
         if memory_selection.keys().any(|id| !selected.contains_key(id)) {
             return Err(Error::InvalidInput);
         }
@@ -234,13 +223,11 @@ impl Generation2Store {
             places: place_texts,
             residents: bodies,
         };
-        #[cfg(test)]
         let memory = initial_memory::capture_selected_in(&mut tx, scope, &memory_selection).await?;
         tx.commit().await.map_err(storage)?;
         Ok(Capture {
             package,
             revisions,
-            #[cfg(test)]
             memory,
         })
     }
@@ -294,7 +281,6 @@ impl Generation2Store {
             Intake {
                 definitions: &package.package,
                 fingerprint: &package.fingerprint,
-                #[cfg(test)]
                 initial_memory: None,
             },
             acceptance,
@@ -432,12 +418,11 @@ impl Generation2Store {
                 .await
                 .map_err(storage)?;
             install_profile(&mut tx, &operation, &agent, &resident.initial_profile).await?;
-            #[cfg(test)]
             if let Some(text) = intake
                 .initial_memory
                 .and_then(|archive| archive.body(&resident.resident_key))
             {
-                initial_memory::insert_in(
+                super::initial_memory_storage::insert_world_seed_in(
                     &mut tx,
                     &operation,
                     &agent,

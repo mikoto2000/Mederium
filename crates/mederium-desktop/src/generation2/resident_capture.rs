@@ -1,6 +1,5 @@
 //! Captures Native-owned transfer data without obtaining a network or execution permit.
 use super::*;
-#[cfg(test)]
 use crate::resident_transfer::{AssessmentKind, WorldSetAssessment, WorldSetAssessmentReceipt};
 use crate::{
     memory_trait_contract::{Assessment, Axis, Basis},
@@ -30,7 +29,7 @@ impl Generation2Store {
         Ok(captured)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, all(windows, feature = "app-shell")))]
     pub(crate) async fn capture_remembered_with_initial(
         &self,
         guard: &SourceGuard,
@@ -39,7 +38,7 @@ impl Generation2Store {
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
         super::resident_transfer::check_destination(&mut tx, &guard.scope).await?;
         authorize()?;
-        let captured = capture_with_initial_in(&mut tx, guard).await?;
+        let captured = capture_for_portability_in(&mut tx, guard).await?;
         authorize()?;
         tx.commit().await.map_err(storage)?;
         Ok(captured)
@@ -50,32 +49,14 @@ pub(super) async fn capture_remembered_in(
     tx: &mut Transaction<'_, Sqlite>,
     guard: &SourceGuard,
 ) -> Result<CapturedRemembered, Error> {
-    Ok(capture_in(
-        tx,
-        guard,
-        #[cfg(test)]
-        false,
-    )
-    .await?
-    .base)
+    Ok(capture_in(tx, guard, false).await?.base)
 }
 
-#[cfg(test)]
-pub(super) async fn capture_with_initial_in(
+pub(super) async fn capture_for_portability_in(
     tx: &mut Transaction<'_, Sqlite>,
     guard: &SourceGuard,
 ) -> Result<crate::resident_transfer::initial_memory::Captured, Error> {
     let captured = capture_in(tx, guard, true).await?;
-    if captured.initial.is_none()
-        && captured
-            .base
-            .resident
-            .assessment
-            .world_set_receipt()?
-            .is_none()
-    {
-        return Err(Error::Conflict);
-    }
     Ok(crate::resident_transfer::initial_memory::Captured {
         base: captured.base,
         initial: captured.initial,
@@ -84,14 +65,13 @@ pub(super) async fn capture_with_initial_in(
 
 struct Capture {
     base: CapturedRemembered,
-    #[cfg(test)]
     initial: Option<crate::resident_transfer::initial_memory::Placement>,
 }
 
 async fn capture_in(
     tx: &mut Transaction<'_, Sqlite>,
     guard: &SourceGuard,
-    #[cfg(test)] allow_initial: bool,
+    allow_initial: bool,
 ) -> Result<Capture, Error> {
     let agent = &guard.resident_id;
     let source = sqlx::query(
@@ -133,7 +113,6 @@ async fn capture_in(
     {
         return Err(Error::Conflict);
     }
-    #[cfg(test)]
     let static_profile = if allow_initial {
         static_profile_in(tx, &origin, source.get("soul_sha256")).await?
     } else {
@@ -156,7 +135,6 @@ async fn capture_in(
                     source.get("trait_origin"),
                     source.get("evaluation_version"),
                     soul_sha256,
-                    #[cfg(test)]
                     static_profile
                         .as_ref()
                         .filter(|(_, _, traits)| *traits)
@@ -176,7 +154,6 @@ async fn capture_in(
             source.get("stamina_origin"),
             crate::stamina_contract::VERSION,
             soul_sha256,
-            #[cfg(test)]
             static_profile
                 .as_ref()
                 .filter(|(_, stamina, _)| *stamina)
@@ -189,14 +166,8 @@ async fn capture_in(
         long_capacity: units(source.get("long_capacity"))?,
         traits,
     };
-    let head = crate::memory::transfer_snapshot::capture_in(
-        tx,
-        &agent.id,
-        &origin,
-        #[cfg(test)]
-        allow_initial,
-    )
-    .await?;
+    let head =
+        crate::memory::transfer_snapshot::capture_in(tx, &agent.id, &origin, allow_initial).await?;
     let state_stamp = Sha256::digest(
         serde_json::to_vec(&json!([
             &guard.scope.world_id,
@@ -225,7 +196,6 @@ async fn capture_in(
         assessment,
         memory: head.memory,
     };
-    #[cfg(test)]
     if head.initial.is_some() {
         resident.assessment.validate(&resident.definition.soul)?;
         resident
@@ -239,15 +209,12 @@ async fn capture_in(
     } else {
         resident.validate_assessment_and_memory()?;
     }
-    #[cfg(not(test))]
-    resident.validate_assessment_and_memory()?;
     Ok(Capture {
         base: CapturedRemembered {
             origin,
             resident,
             state_stamp,
         },
-        #[cfg(test)]
         initial: head.initial,
     })
 }
@@ -297,7 +264,7 @@ fn provenance(
     transferred: Option<&str>,
     version: &str,
     soul_sha256: [u8; 32],
-    #[cfg(test)] static_source: Option<(&WorldSetAssessmentReceipt, AssessmentKind)>,
+    static_source: Option<(&WorldSetAssessmentReceipt, AssessmentKind)>,
 ) -> Result<AssessmentOrigin, Error> {
     if let Some(id) = execution {
         return Ok(AssessmentProvenance {
@@ -311,7 +278,6 @@ fn provenance(
     if let Some(transferred) = transferred {
         return serde_json::from_str(transferred).map_err(|_| Error::Storage);
     }
-    #[cfg(test)]
     if let Some((receipt, kind)) = static_source {
         return Ok(AssessmentOrigin::WorldSet(WorldSetAssessment {
             receipt: receipt.clone(),
@@ -323,7 +289,6 @@ fn provenance(
     Err(Error::Conflict)
 }
 
-#[cfg(test)]
 async fn static_profile_in(
     tx: &mut Transaction<'_, Sqlite>,
     owner: &ResidentOrigin,

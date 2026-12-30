@@ -1,5 +1,4 @@
 //! Platform-neutral world-set archive validation and definition-only v1 format.
-#[cfg(test)]
 pub(crate) mod initial_memory_archive;
 pub(crate) mod native;
 mod samples;
@@ -13,6 +12,10 @@ use mederium_domain::{
     resources::energy::StaminaLevel,
     Error,
 };
+#[cfg(all(test, windows, feature = "app-shell", feature = "custom-protocol"))]
+pub(crate) fn sample_fixture(id: &str) -> Result<CheckedPackage, Error> {
+    samples::package(id)
+}
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -583,6 +586,37 @@ fn read_zip(bytes: &[u8], format: &ArchiveFormat) -> Result<Files, Error> {
 mod tests;
 
 pub(crate) fn format_hint(bytes: &[u8]) -> Option<&'static str> {
+    let header = read_header(bytes)?;
+    match (
+        header.format.as_str(),
+        header.format_version,
+        header.scope.as_str(),
+    ) {
+        ("mederium-resident", _, _) => Some("WorldSetResidentFile"),
+        (FORMAT, VERSION, SCOPE) => None,
+        _ if header.is_initial_memory() => None,
+        _ => Some("UnsupportedWorldSet"),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Header {
+    format: String,
+    format_version: u32,
+    scope: String,
+}
+
+impl Header {
+    fn is_initial_memory(&self) -> bool {
+        let version = &initial_memory_archive::INITIAL_MEMORY;
+        self.format == FORMAT
+            && self.format_version == version.version
+            && self.scope == version.scope
+    }
+}
+
+fn read_header(bytes: &[u8]) -> Option<Header> {
     // Inspect only the bounded manifest. No schema or contents from another
     // file kind are accepted by this entry point.
     let end = bytes.get(bytes.len().checked_sub(22)?..)?;
@@ -591,8 +625,8 @@ pub(crate) fn format_hint(bytes: &[u8]) -> Option<&'static str> {
     let central_offset = u32::from_le_bytes(end[16..20].try_into().ok()?) as usize;
     if bytes.len() > FILE_LIMIT
         || &end[..8] != b"PK\x05\x06\0\0\0\0"
-        || !(1..=ENTRY_LIMIT).contains(&count)
-        || central_size > count * (46 + LONGEST_PATH)
+        || !(1..=initial_memory_archive::INITIAL_MEMORY.max_entries).contains(&count)
+        || central_size > count * (46 + initial_memory_archive::INITIAL_MEMORY.longest_path)
         || central_offset.checked_add(central_size + 22) != Some(bytes.len())
     {
         return None;
@@ -611,23 +645,7 @@ pub(crate) fn format_hint(bytes: &[u8]) -> Option<&'static str> {
         .take(JSON_LIMIT as u64 + 1)
         .read_to_end(&mut contents)
         .ok()?;
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Header {
-        format: String,
-        format_version: u32,
-        scope: String,
-    }
-    let header: Header = serde_json::from_slice(&contents).ok()?;
-    match (
-        header.format.as_str(),
-        header.format_version,
-        header.scope.as_str(),
-    ) {
-        ("mederium-resident", _, _) => Some("WorldSetResidentFile"),
-        (FORMAT, VERSION, SCOPE) => None,
-        _ => Some("UnsupportedWorldSet"),
-    }
+    serde_json::from_slice(&contents).ok()
 }
 #[cfg(test)]
 #[path = "world_set_native_tests.rs"]

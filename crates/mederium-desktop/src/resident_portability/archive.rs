@@ -11,7 +11,6 @@ use std::{
 use zeroize::Zeroizing;
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
-#[cfg(test)]
 pub(crate) mod initial_memory;
 
 const FORMAT: &str = "mederium-resident";
@@ -466,6 +465,7 @@ struct ManifestHeader {
 pub(super) enum FormatPair {
     DefinitionV1,
     MemoryV2,
+    MemoryV3,
     Unsupported,
 }
 
@@ -482,6 +482,9 @@ pub(super) fn format_pair(bytes: &[u8]) -> Result<FormatPair, Error> {
     Ok(match (header.scope.as_str(), header.format_version) {
         ("definition", DEFINITION_VERSION) => FormatPair::DefinitionV1,
         ("memory", MEMORY_VERSION) => FormatPair::MemoryV2,
+        (scope, version) if initial_memory::matches_manifest(scope, version) => {
+            FormatPair::MemoryV3
+        }
         (_, _) => FormatPair::Unsupported,
     })
 }

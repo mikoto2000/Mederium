@@ -16,50 +16,6 @@ impl Generation2Store {
         kind: LocalTransferKind,
         authorize: impl FnOnce() -> Result<(), Error> + Send,
     ) -> Result<LocalTransferReceipt, Error> {
-        self.transfer_local_resident_in_scope(
-            operation_id,
-            source,
-            destination,
-            kind,
-            authorize,
-            #[cfg(test)]
-            false,
-        )
-        .await
-    }
-
-    #[cfg(test)]
-    pub(crate) async fn transfer_local_resident_with_initial(
-        &self,
-        operation_id: Uuid,
-        source: &SourceGuard,
-        destination: &DestinationGuard,
-        kind: LocalTransferKind,
-        authorize: impl FnOnce() -> Result<(), Error> + Send,
-    ) -> Result<LocalTransferReceipt, Error> {
-        if kind == LocalTransferKind::Relocate {
-            return Err(Error::InvalidInput);
-        }
-        self.transfer_local_resident_in_scope(
-            operation_id,
-            source,
-            destination,
-            kind,
-            authorize,
-            true,
-        )
-        .await
-    }
-
-    async fn transfer_local_resident_in_scope(
-        &self,
-        operation_id: Uuid,
-        source: &SourceGuard,
-        destination: &DestinationGuard,
-        kind: LocalTransferKind,
-        authorize: impl FnOnce() -> Result<(), Error> + Send,
-        #[cfg(test)] include_initial: bool,
-    ) -> Result<LocalTransferReceipt, Error> {
         use LocalTransferKind::{Copy, Move, Relocate};
         mederium_domain::configuration::AgentId::parse(&source.resident_id)?;
         let same_world = source.scope.world_id == destination.world_id;
@@ -82,12 +38,6 @@ impl Generation2Store {
             destination.place_revision,
             kind,
         ]))?;
-        #[cfg(test)]
-        let fingerprint = if include_initial {
-            super::scene::hash(&json!([fingerprint, "initial-memory"]))?
-        } else {
-            fingerprint
-        };
         let command = operation_id.to_string();
         let mut tx = self
             .resources()
@@ -137,16 +87,15 @@ impl Generation2Store {
                 .map_err(storage)?;
             (source.resident_id.clone(), None)
         } else {
-            #[cfg(test)]
-            let copied_with_initial = if include_initial {
-                let captured =
-                    super::resident_capture::capture_with_initial_in(&mut tx, source).await?;
+            let captured =
+                super::resident_capture::capture_for_portability_in(&mut tx, source).await?;
+            let acceptance_id = Uuid::new_v4();
+            let accepted = if captured.requires_v3()? {
                 let package = crate::resident_transfer::initial_memory::Package::from_capture(
                     operation_id,
                     captured,
                 )?;
-                let acceptance_id = Uuid::new_v4();
-                let accepted = super::resident_transfer::accept_with_initial_in(
+                super::resident_transfer::accept_with_initial_in(
                     &mut tx,
                     acceptance_id,
                     &package,
@@ -154,20 +103,24 @@ impl Generation2Store {
                     PackageCopy::Existing,
                     || Ok(()),
                 )
-                .await?;
-                Some((acceptance_id, accepted))
+                .await?
             } else {
-                None
+                let package = RememberedPackage {
+                    origin: captured.base.origin,
+                    resident: captured.base.resident,
+                    fingerprint: captured.base.state_stamp,
+                    package_id: operation_id,
+                };
+                super::resident_transfer::accept_remembered_in(
+                    &mut tx,
+                    acceptance_id,
+                    &package,
+                    (destination, false),
+                    PackageCopy::Existing,
+                    || Ok(()),
+                )
+                .await?
             };
-            #[cfg(test)]
-            let (acceptance_id, accepted) = if let Some(accepted) = copied_with_initial {
-                accepted
-            } else {
-                copy_legacy_in(&mut tx, operation_id, source, destination).await?
-            };
-            #[cfg(not(test))]
-            let (acceptance_id, accepted) =
-                copy_legacy_in(&mut tx, operation_id, source, destination).await?;
             if accepted.acceptance_id != acceptance_id {
                 return Err(Error::Conflict);
             }
@@ -197,32 +150,6 @@ impl Generation2Store {
         tx.commit().await.map_err(storage)?;
         Ok(receipt(operation_id, resident_id, destination, kind))
     }
-}
-
-async fn copy_legacy_in(
-    tx: &mut Transaction<'_, Sqlite>,
-    operation_id: Uuid,
-    source: &SourceGuard,
-    destination: &DestinationGuard,
-) -> Result<(Uuid, crate::resident_transfer::AcceptanceReceipt), Error> {
-    let captured = super::resident_capture::capture_remembered_in(tx, source).await?;
-    let package = RememberedPackage {
-        origin: captured.origin,
-        resident: captured.resident,
-        fingerprint: captured.state_stamp,
-        package_id: operation_id,
-    };
-    let acceptance = Uuid::new_v4();
-    let accepted = super::resident_transfer::accept_remembered_in(
-        tx,
-        acceptance,
-        &package,
-        (destination, false),
-        PackageCopy::Existing,
-        || Ok(()),
-    )
-    .await?;
-    Ok((acceptance, accepted))
 }
 
 async fn depart(

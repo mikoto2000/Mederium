@@ -28,10 +28,8 @@ pub(super) async fn head_in(
             summary: String::new(),
         },
     };
-    #[cfg(test)]
     if let Some(initial) =
-        crate::generation2::world_set_storage::initial_memory::pending_placement_in(tx, agent)
-            .await?
+        crate::generation2::initial_memory_storage::pending_placement_in(tx, agent).await?
     {
         let summary = match super::transfer_snapshot::remembered_in(tx, agent).await? {
             Some(memory)
@@ -401,6 +399,10 @@ pub(super) async fn capture_job_in(
         .map_err(storage)?;
     let place: PlaceDto = serde_json::from_str(&place_json).map_err(|_| Error::Storage)?;
     let head = head_in(tx, agent).await?;
+    let initial_memory = super::h1::initial_memory::for_job_in(tx, agent, &head).await?;
+    if initial_memory.is_some() && !h1 {
+        return Err(Error::GateClosed);
+    }
     let mut h1_candidates = if h1 {
         super::h1::head_candidates(tx, agent, &head).await?
     } else {
@@ -427,7 +429,11 @@ pub(super) async fn capture_job_in(
             options.token_pressure || reevaluation,
         )?
     };
-    if count == 0 && (!options.token_pressure || head.summary.is_empty()) {
+    if count == 0
+        && (!options.token_pressure
+            || head.summary.is_empty()
+            || (initial_memory.is_some() && h1_candidates.is_empty()))
+    {
         return Ok(None);
     }
     let selected = &turns[..count];
@@ -480,12 +486,7 @@ pub(super) async fn capture_job_in(
         }
         .into(),
         h1_candidates: Vec::new(),
-        #[cfg(test)]
-        initial_memory: if h1 {
-            super::h1::initial_memory::for_job_in(tx, agent, &head).await?
-        } else {
-            None
-        },
+        initial_memory,
     };
     let mut sources: Vec<(String, Option<String>, i64, String)> = vec![];
     if !head.summary.is_empty() {

@@ -801,41 +801,9 @@ fn fixture_definitions() -> Package {
 }
 
 #[tokio::test]
-async fn native_preview_keeps_world_set_initial_memory_disabled() {
-    let package = fixture();
-    let key = package.metadata.residents[0].resident_key.clone();
-    let bodies = BTreeMap::from([(key, "[E001] 合成のみの記憶".into())]);
-    let archive = super::initial_memory_archive::encode(&package, &bodies).unwrap();
-    let root = tempfile::tempdir().unwrap();
-    let file = root
-        .path()
-        .join("synthetic-initial-memory.mederium-world-set.zip");
-    std::fs::write(&file, archive).unwrap();
-    let store = Arc::new(Generation2Store::open(root.path()).await.unwrap());
-    let driver = driver(store.clone(), FakeClock::default()).await;
-    let native = WorldSetFiles::new(driver.clone());
-    assert!(matches!(
-        native
-            .preview_import(None, driver.operation_context(), select(&file))
-            .await,
-        Err(FileError::Format("UnsupportedWorldSet"))
-    ));
-    assert_eq!(count_receipts(&store).await, 0);
-    let definitions: (i64, i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM worlds), (SELECT count(*) FROM places),
-                (SELECT count(*) FROM agents)",
-    )
-    .fetch_one(&store.resources().pool)
-    .await
-    .unwrap();
-    assert_eq!(definitions, (0, 0, 0));
-    assert_empty_destination(&store).await;
-}
-
-#[tokio::test]
 async fn native_review_shares_only_selected_current_memory_and_accepts_it_without_runtime_state() {
     use super::initial_memory_archive as archive;
-    use crate::generation2::world_set_storage::{initial_memory as storage, ExportRoster};
+    use crate::generation2::world_set_storage::ExportRoster;
 
     let root = tempfile::tempdir().unwrap();
     let seed_file = root.path().join("seed.zip");
@@ -855,7 +823,6 @@ async fn native_review_shares_only_selected_current_memory_and_accepts_it_withou
         .collect();
     std::fs::write(&seed_file, archive::encode(&fixture, &bodies).unwrap()).unwrap();
     let source = Arc::new(Generation2Store::memory().await.unwrap());
-    storage::install_fixture(&source).await.unwrap();
     let clock = FakeClock::default();
     let source_driver = driver(source.clone(), clock.clone()).await;
     source_driver
@@ -865,7 +832,7 @@ async fn native_review_shares_only_selected_current_memory_and_accepts_it_withou
     let source_native = WorldSetFiles::new(source_driver.clone());
     let context = || source_driver.operation_context();
     let seed_review = source_native
-        .review_memory_import(None, context(), select(&seed_file))
+        .preview_import(None, context(), select(&seed_file))
         .await
         .unwrap()
         .unwrap();
@@ -873,7 +840,7 @@ async fn native_review_shares_only_selected_current_memory_and_accepts_it_withou
     assert!(described.contains("\"includesPrivateMemory\":true"));
     assert!(!text.iter().any(|body| described.contains(body)));
     let seed = source_native
-        .accept_reviewed_memory(seed_review.id, false, None)
+        .accept(seed_review.id, false, None)
         .await
         .unwrap();
     let scope = Scope {
@@ -944,6 +911,25 @@ async fn native_review_shares_only_selected_current_memory_and_accepts_it_withou
     assert_eq!(
         source_native
             .export_reviewed_memory(review.id, async {
+                source_native.cancel(review.id).await;
+                Ok(Some(output.clone()))
+            })
+            .await,
+        Err(FileError::Domain(Error::GateClosed))
+    );
+    assert!(!output.exists());
+
+    let roster = source_native
+        .preview_export(scope.clone(), context())
+        .await
+        .unwrap();
+    let review = source_native
+        .review_memory_export(roster.id, definitions.clone(), memory.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        source_native
+            .export_reviewed_memory(review.id, async {
                 sqlx::query(
                     "INSERT INTO memory_heads(agent_id,revision,compacted_through) VALUES(?,1,0)
                          ON CONFLICT(agent_id) DO UPDATE SET revision=revision+1",
@@ -994,7 +980,6 @@ async fn native_review_shares_only_selected_current_memory_and_accepts_it_withou
     }
 
     let target = Arc::new(Generation2Store::memory().await.unwrap());
-    storage::install_fixture(&target).await.unwrap();
     let previous = existing_world(&target, 8800).await;
     let target_driver = driver(target.clone(), clock.clone()).await;
     target_driver
@@ -1009,35 +994,27 @@ async fn native_review_shares_only_selected_current_memory_and_accepts_it_withou
     let target_native = WorldSetFiles::new(target_driver.clone());
     let context = || target_driver.operation_context();
     let expired = target_native
-        .review_memory_import(Some(previous.clone()), context(), select(&output))
+        .preview_import(Some(previous.clone()), context(), select(&output))
         .await
         .unwrap()
         .unwrap();
     clock.0.store(PREVIEW_TTL_MS, Ordering::Relaxed);
     assert_eq!(
-        target_native
-            .accept_reviewed_memory(expired.id, false, None)
-            .await,
+        target_native.accept(expired.id, false, None).await,
         Err(FileError::Expired)
     );
     assert_eq!(count_receipts(&target).await, 0);
     let review = target_native
-        .review_memory_import(Some(previous.clone()), context(), select(&output))
+        .preview_import(Some(previous.clone()), context(), select(&output))
         .await
         .unwrap()
         .unwrap();
     assert!(!serde_json::to_string(&review)
         .unwrap()
         .contains("共有を承認した合成本文"));
-    let new_world = target_native
-        .accept_reviewed_memory(review.id, false, None)
-        .await
-        .unwrap();
+    let new_world = target_native.accept(review.id, false, None).await.unwrap();
     assert_eq!(
-        target_native
-            .accept_reviewed_memory(review.id, false, None)
-            .await
-            .unwrap(),
+        target_native.accept(review.id, false, None).await.unwrap(),
         new_world
     );
     assert_ne!(new_world.world_id, previous.world_id);

@@ -501,6 +501,12 @@ async fn world_set_memory_h1_commits_reexports_and_fences_legacy_transfer() {
             Err(Error::GateClosed)
         ));
         fixture_experience(&store, &destination, resident, 1001, NEW_REFLECTION).await;
+        assert!(matches!(
+            store
+                .begin_legacy_memory_job_fixture("legacy-seed-fence", resident, false)
+                .await,
+            Err(Error::GateClosed)
+        ));
         crate::resource_binding::tests::set_test_short_capacity(&store, resident, 1).await;
         if !retain_initial {
             sqlx::query("UPDATE resident_memory_traits SET long_capacity=60 WHERE agent_id=?")
@@ -639,20 +645,6 @@ async fn world_set_memory_h1_commits_reexports_and_fences_legacy_transfer() {
             .await;
         if retain_initial {
             assert!(matches!(captured, Err(Error::GateClosed)));
-            for kind in [LocalTransferKind::Copy, LocalTransferKind::Move] {
-                assert!(matches!(
-                    driver
-                        .transfer_local_resident(
-                            Uuid::new_v4(),
-                            &guard,
-                            &old_scope,
-                            kind,
-                            &driver.operation_context(),
-                        )
-                        .await,
-                    Err(Error::GateClosed)
-                ));
-            }
             let effects: (i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM local_resident_transfers), (SELECT count(*) FROM resident_retirements)")
                 .fetch_one(&store.resources().pool).await.unwrap();
             assert_eq!(effects, (0, 0));
@@ -753,13 +745,10 @@ async fn check_v3_transfers(
     guard: &SourceGuard,
     old_scope: &DestinationGuard,
     committed: &str,
-    imported: &crate::generation2::world_set_storage::initial_memory::InitialMemory,
+    imported: &crate::generation2::initial_memory_storage::InitialMemory,
 ) {
     use crate::{
-        generation2::world_set_storage::initial_memory as storage,
-        resident_portability::{
-            decode_resident_file, initial_memory as portable, RejectedResidentFile,
-        },
+        resident_portability::{decode_resident_file, initial_memory as portable, ResidentFile},
         resident_transfer::LocalTransferKind,
     };
     let captured = driver
@@ -767,11 +756,10 @@ async fn check_v3_transfers(
         .await
         .unwrap();
     let bytes = portable::encode(Uuid::new_v4(), &captured).unwrap();
-    assert!(matches!(
-        decode_resident_file(&bytes),
-        Err(RejectedResidentFile::Unsupported)
-    ));
-    let decoded = portable::decode(&bytes).unwrap();
+    let ResidentFile::RememberedWithProvenance(decoded) = decode_resident_file(&bytes).unwrap()
+    else {
+        panic!("the resident dispatcher must retain the v3 provenance");
+    };
     portable::assert_rejects_invalid_metadata(&bytes);
     assert_eq!(decoded.body().unwrap().as_bytes(), committed.as_bytes());
     assert_eq!(decoded.initial().unwrap().seed.origin(), imported.origin());
@@ -795,8 +783,9 @@ async fn check_v3_transfers(
     let operation = Uuid::new_v4();
     let context = receiver_driver.operation_context();
     let before = transfer_side_effects(&receiver).await;
-    // The deliberately absent fixture table makes final installation fail after the
-    // definition has been staged. The acceptance transaction must roll it all back.
+    sqlx::raw_sql("CREATE TRIGGER fixture_fail_initial_install BEFORE INSERT ON resident_transfer_initial_memory
+                    BEGIN SELECT RAISE(ABORT,'InjectedFixtureFailure'); END;")
+        .execute(&receiver.resources().pool).await.unwrap();
     assert!(matches!(
         receiver_driver
             .accept_resident_with_initial(
@@ -813,7 +802,10 @@ async fn check_v3_transfers(
         receiver.catalog().await.unwrap().agents.len(),
         catalog.agents.len()
     );
-    storage::install_fixture(&receiver).await.unwrap();
+    sqlx::raw_sql("DROP TRIGGER fixture_fail_initial_install")
+        .execute(&receiver.resources().pool)
+        .await
+        .unwrap();
     assert!(matches!(
         receiver
             .accept_resident_with_initial(
@@ -999,12 +991,12 @@ async fn check_v3_transfers(
         let operation = Uuid::new_v4();
         let context = driver.operation_context();
         let moved = driver
-            .transfer_local_resident_with_initial(operation, guard, old_scope, kind, &context)
+            .transfer_local_resident(operation, guard, old_scope, kind, &context)
             .await
             .unwrap();
         assert_eq!(
             driver
-                .transfer_local_resident_with_initial(operation, guard, old_scope, kind, &context)
+                .transfer_local_resident(operation, guard, old_scope, kind, &context)
                 .await
                 .unwrap(),
             moved

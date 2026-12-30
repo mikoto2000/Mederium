@@ -915,6 +915,10 @@
         if (!ok) errors.push(message);
       };
       let worldSetPreview = 0;
+      const worldSetWithMemory = new URLSearchParams(location.search).has(
+        "memory",
+      );
+      let worldSetMemoryReview = null;
       let worldSetReceipt = null;
       const sampleReceipts = new Map();
       const sampleWorlds = new Map();
@@ -1652,10 +1656,13 @@
                 };
               }
               if (args.sampleId !== undefined) throw "InvalidInput";
+              const importingMemory =
+                command === "preview_world_set_import" && worldSetWithMemory;
               return {
                 id: "world-preview-" + ++worldSetPreview,
-                version: 1,
+                version: importingMemory ? 2 : 1,
                 name: world.name,
+                includesPrivateMemory: importingMemory,
                 places:
                   command === "preview_world_set_export"
                     ? worldSetPlaces.map((place, index) => ({
@@ -1665,7 +1672,13 @@
                           selectionKey: `world-set-resident-${index === 0 ? "a" : "b"}`,
                         })),
                       }))
-                    : worldSetPlaces,
+                    : worldSetPlaces.map((place, index) => ({
+                        ...place,
+                        residents: place.residents.map((resident) => ({
+                          ...resident,
+                          initialMemory: importingMemory && index === 1,
+                        })),
+                      })),
                 sameName: command === "preview_world_set_import",
                 existing:
                   command === "preview_world_set_import"
@@ -1674,8 +1687,42 @@
               };
             case "cancel_world_set_preview":
               selectedSample = null;
+              if (worldSetMemoryReview === args.previewId)
+                worldSetMemoryReview = null;
               return;
             case "export_world_set":
+              return true;
+            case "review_world_set_export": {
+              if (
+                !args.memoryKeys.every((key) => args.residentKeys.includes(key))
+              )
+                throw "InvalidInput";
+              worldSetMemoryReview = "memory-review-" + ++worldSetPreview;
+              const residents = worldSetPlaces.flatMap((place, index) =>
+                place.residents
+                  .filter(() =>
+                    args.memoryKeys.includes(
+                      `world-set-resident-${index === 0 ? "a" : "b"}`,
+                    ),
+                  )
+                  .map(({ name }) => ({
+                    name,
+                    place: place.name,
+                    included: true,
+                  })),
+              );
+              return {
+                id: worldSetMemoryReview,
+                worldName: world.name,
+                plainZip: true,
+                includesPrivateMemory: residents.length > 0,
+                residents,
+              };
+            }
+            case "export_reviewed_world_set":
+              if (args.previewId !== worldSetMemoryReview)
+                throw "WorldSetPreviewExpired";
+              worldSetMemoryReview = null;
               return true;
             case "accept_world_set": {
               const id = "new-world-" + snapshot.observationWorlds.length;

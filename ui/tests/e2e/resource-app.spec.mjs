@@ -736,7 +736,7 @@ test("world set confirms export and new-world import without changing the curren
   await expect(
     output.getByText("（初期表示場）", { exact: false }),
   ).toBeVisible();
-  const residents = output.getByRole("checkbox", { name: /架空の住人/ });
+  const residents = output.getByRole("checkbox", { name: /架空の住人.*）$/ });
   await expect(residents).toHaveCount(2);
   await expect(residents.nth(0)).not.toBeChecked();
   await expect(residents.nth(1)).not.toBeChecked();
@@ -829,6 +829,84 @@ test("world set confirms export and new-world import without changing the curren
   ]);
 
   expect(external).toEqual([]);
+});
+
+test("world-set memory is unchecked per resident and requires a bound plaintext review", async ({
+  page,
+}) => {
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=world-sets&memory",
+  );
+  await page.getByRole("button", { name: "箱庭", exact: true }).click();
+  const calls = () => page.evaluate(() => window.worldSetCalls);
+  await page.getByRole("button", { name: "ワールドセットを書き出す" }).click();
+  const output = page.getByRole("dialog", { name: "ワールドセットを書き出す" });
+  await output.getByRole("button", { name: "書き出す構成を確認" }).click();
+  await expect(
+    output.getByRole("checkbox", { name: /長期記憶本文/ }),
+  ).toHaveCount(0);
+  await output.getByRole("button", { name: "住人を全選択" }).click();
+  const memory = output.getByRole("checkbox", { name: /長期記憶本文/ });
+  await expect(memory).toHaveCount(2);
+  await expect(memory.nth(0)).not.toBeChecked();
+  await expect(memory.nth(1)).not.toBeChecked();
+  await memory.nth(1).check();
+  await output.getByRole("button", { name: "住人の選択を解除" }).click();
+  await output.getByRole("button", { name: "住人を全選択" }).click();
+  await expect(memory.nth(1)).not.toBeChecked();
+  await memory.nth(1).check();
+  await output.getByRole("button", { name: "共有する長期記憶を確認" }).click();
+  await expect(output.getByText(/保存先は平文 ZIP/)).toBeVisible();
+  expect(
+    (await calls()).some(
+      (entry) => entry.command === "export_reviewed_world_set",
+    ),
+  ).toBe(false);
+  const first = (await calls()).find(
+    (entry) => entry.command === "review_world_set_export",
+  );
+  expect(first.args.residentKeys).toEqual([
+    "world-set-resident-a",
+    "world-set-resident-b",
+  ]);
+  expect(first.args.memoryKeys).toEqual(["world-set-resident-b"]);
+  await output.getByRole("button", { name: "構成を選び直す" }).click();
+  await expect(
+    output.getByRole("checkbox", { name: /長期記憶本文/ }),
+  ).toHaveCount(0);
+  await output.getByRole("button", { name: "住人を全選択" }).click();
+  await memory.nth(1).check();
+  await output.getByRole("button", { name: "共有する長期記憶を確認" }).click();
+  await output
+    .getByRole("button", { name: "平文 ZIP の共有を確認して保存先を選ぶ" })
+    .click();
+  await expect(output).not.toBeVisible();
+  const saves = (await calls()).filter(
+    (entry) => entry.command === "export_reviewed_world_set",
+  );
+  expect(saves).toHaveLength(1);
+  expect(Object.keys(saves[0].args)).toEqual(["previewId"]);
+  expect(saves[0].args.previewId).toMatch(/^memory-review-/);
+  expect(
+    (await calls()).some((entry) => entry.command === "export_world_set"),
+  ).toBe(false);
+
+  await page.getByRole("button", { name: "ワールドセットを取り込む" }).click();
+  const input = page.getByRole("dialog", { name: "ワールドセットを取り込む" });
+  await input.getByRole("button", { name: "ファイルを選ぶ" }).click();
+  await expect(
+    input.getByText(/本人専用の初期長期記憶として保存/),
+  ).toBeVisible();
+  expect(
+    (await calls()).some((entry) => entry.command === "accept_world_set"),
+  ).toBe(false);
+  await input
+    .getByRole("button", { name: "長期記憶を含めて新しい世界として追加する" })
+    .click();
+  await expect(input).not.toBeVisible();
+  await expect(page.getByRole("combobox", { name: "世界を選択" })).toHaveValue(
+    "11111111-1111-4111-8111-111111111111",
+  );
 });
 
 test("resident definition v1 still supports confirmation, cancellation, and receipt replay", async ({

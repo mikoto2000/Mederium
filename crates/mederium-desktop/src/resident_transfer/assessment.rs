@@ -23,7 +23,6 @@ pub struct AssessmentProvenance {
 #[serde(untagged)]
 pub enum AssessmentOrigin {
     Execution(AssessmentProvenance),
-    #[cfg(test)]
     WorldSet(WorldSetAssessment),
 }
 
@@ -40,7 +39,6 @@ pub(crate) enum AssessmentKind {
     MemoryTraits,
 }
 
-#[cfg(test)]
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorldSetAssessment {
@@ -50,7 +48,6 @@ pub struct WorldSetAssessment {
     pub(crate) kind: AssessmentKind,
 }
 
-#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorldSetAssessmentReceipt {
@@ -63,7 +60,6 @@ pub struct WorldSetAssessmentReceipt {
 }
 
 impl AssessmentOrigin {
-    #[cfg(test)]
     pub(crate) fn world_set_receipt(&self) -> Option<&WorldSetAssessmentReceipt> {
         match self {
             Self::Execution(_) => None,
@@ -74,7 +70,6 @@ impl AssessmentOrigin {
     pub(crate) fn execution(&self) -> Result<&AssessmentProvenance, Error> {
         match self {
             Self::Execution(origin) => Ok(origin),
-            #[cfg(test)]
             Self::WorldSet(_) => Err(Error::GateClosed),
         }
     }
@@ -82,7 +77,6 @@ impl AssessmentOrigin {
     pub(crate) fn version(&self) -> &str {
         match self {
             Self::Execution(origin) => &origin.version,
-            #[cfg(test)]
             Self::WorldSet(origin) => &origin.version,
         }
     }
@@ -90,7 +84,6 @@ impl AssessmentOrigin {
     pub(crate) fn soul_sha256(&self) -> &[u8; 32] {
         match self {
             Self::Execution(origin) => &origin.soul_sha256,
-            #[cfg(test)]
             Self::WorldSet(origin) => &origin.soul_sha256,
         }
     }
@@ -103,7 +96,6 @@ impl AssessmentOrigin {
                     return Err(Error::InvalidInput);
                 }
             }
-            #[cfg(test)]
             Self::WorldSet(origin) => origin.validate(_kind)?,
         }
         if self.soul_sha256() != expected {
@@ -113,7 +105,6 @@ impl AssessmentOrigin {
     }
 }
 
-#[cfg(test)]
 impl WorldSetAssessment {
     fn validate(&self, kind: AssessmentKind) -> Result<(), Error> {
         let receipt = &self.receipt;
@@ -159,7 +150,6 @@ pub struct AssessedState {
 }
 
 impl AssessedState {
-    #[cfg(test)]
     pub(crate) fn world_set_receipt(&self) -> Result<Option<&WorldSetAssessmentReceipt>, Error> {
         let stamina = self.stamina_origin.world_set_receipt();
         let traits = match &self.traits {
@@ -175,7 +165,6 @@ impl AssessedState {
     }
 
     pub fn validate(&self, soul: &str) -> Result<Energy, Error> {
-        #[cfg(test)]
         self.world_set_receipt()?;
         let soul_hash = Sha256::digest(soul.as_bytes()).into();
         self.stamina_origin

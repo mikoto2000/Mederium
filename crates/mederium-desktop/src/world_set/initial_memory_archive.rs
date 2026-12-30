@@ -1,10 +1,10 @@
-//! Isolated proposal for the world-set archive with initial long-term memory.
+//! World-set archive with initial long-term memory.
 //! A decoded archive has its own type. The definitions-only acceptance path
 //! cannot receive it or accidentally discard the memory bodies.
 use super::*;
 use mederium_domain::memory::MemoryUnits;
 
-const INITIAL_MEMORY: ArchiveFormat = ArchiveFormat {
+pub(super) const INITIAL_MEMORY: ArchiveFormat = ArchiveFormat {
     version: 2,
     scope: "definitions-with-initial-memory",
     entry_limit: initial_memory_entry_limit,

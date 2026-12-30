@@ -222,7 +222,7 @@ impl MemoryEntries {
         Self::write_h1(traits, snapshot)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, all(windows, feature = "app-shell")))]
     pub(crate) fn from_h1_with_initial(
         traits: Zeroizing<Vec<u8>>,
         snapshot: &H1Snapshot,
@@ -256,7 +256,6 @@ impl MemoryEntries {
         Ok(snapshot)
     }
 
-    #[cfg(test)]
     pub(crate) fn decode_h1_with_initial(
         &self,
         long_capacity: MemoryUnits,

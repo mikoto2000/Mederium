@@ -235,7 +235,6 @@ impl MemoryEntries {
     }
 }
 
-#[cfg(test)]
 mod v3 {
     use super::*;
     use crate::resident_transfer::WorldSetAssessment;
@@ -253,6 +252,7 @@ mod v3 {
         world_set: WorldSetAssessment,
     }
 
+    #[cfg(any(test, all(windows, feature = "app-shell")))]
     pub(in crate::resident_portability) fn encode(
         assessment: &AssessedState,
         soul: &str,
@@ -282,5 +282,5 @@ mod v3 {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, all(windows, feature = "app-shell")))]
 pub(super) use v3::encode as encode_traits_v3;

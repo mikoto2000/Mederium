@@ -1,18 +1,27 @@
-//! Isolated format candidate. Native resident-file dispatch still supports v1 and v2.
+//! Resident copy ZIPs that carry initial memory or a world-set assessment receipt.
 use super::*;
 use crate::{
-    generation2::world_set_storage::initial_memory::{InitialMemory, InitialMemoryOrigin},
-    resident_portability::{remembered::source_for_capture, traits::encode_traits_v3},
+    generation2::initial_memory_storage::{InitialMemory, InitialMemoryOrigin},
     resident_transfer::{
-        initial_memory::{Captured, Package, Placement},
+        initial_memory::{Package, Placement},
         RememberedPackage, RememberedResident,
     },
 };
+#[cfg(any(test, all(windows, feature = "app-shell")))]
+use crate::{
+    resident_portability::{remembered::source_for_capture, traits::encode_traits_v3},
+    resident_transfer::initial_memory::Captured,
+};
+#[cfg(any(test, all(windows, feature = "app-shell")))]
 use uuid::Uuid;
 
 const VERSION: u32 = 3;
 const SCOPE: &str = "memory-with-initial-memory";
 const ASSESSMENT_SCOPE: &str = "memory-with-world-set-assessment";
+
+pub(super) fn matches_manifest(scope: &str, version: u32) -> bool {
+    version == VERSION && matches!(scope, SCOPE | ASSESSMENT_SCOPE)
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -38,6 +47,7 @@ struct Initial {
     bytes: usize,
 }
 
+#[cfg(any(test, all(windows, feature = "app-shell")))]
 pub(crate) fn encode(id: Uuid, capture: &Captured) -> Result<Zeroizing<Vec<u8>>, Error> {
     let resident = &capture.base.resident;
     let definition = Definition::from_data_url(
@@ -195,6 +205,7 @@ fn separate_initial(
     })
 }
 
+#[cfg(test)]
 pub(crate) fn assert_rejects_invalid_metadata(bytes: &[u8]) {
     let mut files = read_zip(bytes, true).unwrap();
     let original = take(&mut files, MANIFEST).unwrap();

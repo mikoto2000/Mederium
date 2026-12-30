@@ -504,6 +504,12 @@ test("world-set IPC carries only the selected scope and a Native confirmation to
   await adapter.worldSets.previewExport(scope);
   await adapter.worldSets.save("preview-selection", ["resident-key"]);
   await adapter.worldSets.save("preview-empty", []);
+  await adapter.worldSets.reviewExport(
+    "preview-with-memory",
+    ["resident-key", "definition-only"],
+    ["resident-key"],
+  );
+  await adapter.worldSets.saveReviewed("memory-confirmation");
   await adapter.worldSets.accept("preview-c", false, "合成世界");
   assert.deepEqual(calls.slice(1), [
     { command: "preview_world_set_import", args: { scope, operationContext } },
@@ -520,6 +526,18 @@ test("world-set IPC carries only the selected scope and a Native confirmation to
     {
       command: "export_world_set",
       args: { previewId: "preview-empty", residentKeys: [] },
+    },
+    {
+      command: "review_world_set_export",
+      args: {
+        previewId: "preview-with-memory",
+        residentKeys: ["resident-key", "definition-only"],
+        memoryKeys: ["resident-key"],
+      },
+    },
+    {
+      command: "export_reviewed_world_set",
+      args: { previewId: "memory-confirmation" },
     },
     {
       command: "accept_world_set",

@@ -662,6 +662,7 @@ export type WorldSetPreview = {
   id: string;
   version: number;
   name: string;
+  includesPrivateMemory?: boolean;
   places: {
     name: string;
     initial: boolean;
@@ -670,14 +671,28 @@ export type WorldSetPreview = {
       selectionKey?: string;
       staminaAssessed?: boolean;
       memoryAssessed?: boolean;
+      initialMemory?: boolean;
     }[];
   }[];
   sameName: boolean;
   existing: WorldSetReceipt | null;
 };
+export type WorldSetMemoryReview = {
+  id: string;
+  worldName: string;
+  plainZip: boolean;
+  includesPrivateMemory: boolean;
+  residents: { name: string; place: string; included: boolean }[];
+};
 export interface WorldSets {
   previewExport(scope: WorldSetScope): Promise<WorldSetPreview>;
   save(previewId: string, residentKeys: string[]): Promise<boolean>;
+  reviewExport(
+    previewId: string,
+    residentKeys: string[],
+    memoryKeys: string[],
+  ): Promise<WorldSetMemoryReview>;
+  saveReviewed(previewId: string): Promise<boolean>;
   previewImport(
     scope: WorldSetScope | null,
     sampleId?: string,

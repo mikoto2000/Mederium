@@ -8,15 +8,39 @@ use crate::{
 use mederium_domain::Error;
 use mederium_engine::{Clock, RandomSource};
 use serde::Serialize;
-use std::{future::Future, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    future::Future,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
-#[cfg(test)]
 mod initial_memory;
+#[cfg(all(windows, feature = "app-shell"))]
+pub(crate) use initial_memory::MemoryReview;
 
 pub(crate) const PREVIEW_TTL_MS: u64 = 300_000;
-type Previews = Arc<Mutex<Option<Pending>>>;
+type Previews = Arc<Mutex<PreviewState>>;
+
+#[derive(Default)]
+struct PreviewState {
+    pending: Option<Pending>,
+    active: Option<(Uuid, Arc<AtomicBool>)>,
+}
+
+impl PreviewState {
+    fn cancel_active(&mut self) {
+        if let Some((_, current)) = self.active.take() {
+            current.store(false, Ordering::Release);
+        }
+        self.pending = None;
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum FileError {
@@ -42,6 +66,7 @@ struct Pending {
     context: OperationContext,
     expires: u64,
     action: Action,
+    current: Arc<AtomicBool>,
 }
 
 enum Action {
@@ -54,8 +79,12 @@ enum Action {
         package: Box<CheckedPackage>,
         existing: bool,
     },
-    #[cfg(test)]
     Memory(initial_memory::MemoryAction),
+}
+
+enum ImportFile {
+    Definitions(Box<CheckedPackage>),
+    Memory(Box<world_set::initial_memory_archive::Decoded>),
 }
 
 #[derive(Serialize)]
@@ -65,6 +94,7 @@ pub(crate) struct Preview {
     version: u32,
     name: String,
     places: Vec<PlacePreview>,
+    includes_private_memory: bool,
     same_name: bool,
     existing: Option<Receipt>,
 }
@@ -87,6 +117,8 @@ struct ResidentPreview {
     stamina_assessed: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     memory_assessed: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    initial_memory: Option<bool>,
 }
 
 impl Preview {
@@ -111,20 +143,26 @@ impl Preview {
                             selection_key: Some(ExportRoster::resident_key(number)),
                             stamina_assessed: None,
                             memory_assessed: None,
+                            initial_memory: None,
                         })
                         .collect(),
                 })
                 .collect(),
             same_name: false,
             existing: None,
+            includes_private_memory: false,
         }
     }
 
-    fn new(id: Uuid, package: &Package) -> Self {
+    fn new(
+        id: Uuid,
+        package: &Package,
+        memory: Option<&world_set::initial_memory_archive::Decoded>,
+    ) -> Self {
         let metadata = &package.metadata;
         Self {
             id,
-            version: 1,
+            version: if memory.is_some() { 2 } else { 1 },
             name: metadata.name.clone(),
             places: metadata
                 .places
@@ -147,12 +185,15 @@ impl Preview {
                                 resident.initial_profile.memory,
                                 MemoryCapacity::Assessed { .. }
                             )),
+                            initial_memory: memory
+                                .map(|file| file.body(&resident.resident_key).is_some()),
                         })
                         .collect(),
                 })
                 .collect(),
             same_name: false,
             existing: None,
+            includes_private_memory: memory.is_some(),
         }
     }
 
@@ -180,18 +221,35 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
         context: OperationContext,
         action: Action,
     ) -> Result<(), FileError> {
+        self.remember_after(id, context, action, None).await
+    }
+
+    async fn remember_after(
+        &self,
+        id: Uuid,
+        context: OperationContext,
+        action: Action,
+        replacing: Option<&AtomicBool>,
+    ) -> Result<(), FileError> {
         let mut slot = self.previews.lock().await;
+        if replacing.is_some_and(|current| !current.load(Ordering::Acquire)) {
+            return Err(Error::GateClosed.into());
+        }
         self.driver.check_world_set_context(&context)?;
         let expires = self
             .driver
             .world_set_now()
             .checked_add(PREVIEW_TTL_MS)
             .ok_or(Error::Overflow)?;
-        *slot = Some(Pending {
+        slot.cancel_active();
+        let current = Arc::new(AtomicBool::new(true));
+        slot.active = Some((id, current.clone()));
+        slot.pending = Some(Pending {
             id,
             context,
             expires,
             action,
+            current,
         });
         let previews = self.previews.clone();
         tokio::spawn(async move {
@@ -203,11 +261,12 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
 
     async fn pending(&self, id: Uuid) -> Result<Option<Pending>, FileError> {
         let mut slot = self.previews.lock().await;
-        if slot.as_ref().is_none_or(|current| current.id != id) {
+        if slot.pending.as_ref().is_none_or(|current| current.id != id) {
             return Ok(None);
         }
-        let current = slot.take().ok_or(Error::InvariantViolation)?;
+        let current = slot.pending.take().ok_or(Error::InvariantViolation)?;
         if self.driver.world_set_now() >= current.expires {
+            slot.cancel_active();
             return Err(FileError::Expired);
         }
         self.driver.check_world_set_context(&current.context)?;
@@ -276,7 +335,9 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
             }
             world_set::decode(&bytes)?;
             Ok(files::publish_checked(Some(&path), &bytes, || {
-                if driver.world_set_now() >= preview.expires {
+                if driver.world_set_now() >= preview.expires
+                    || !preview.current.load(Ordering::Acquire)
+                {
                     return Err(Error::GateClosed);
                 }
                 driver.check_world_set_context(&preview.context)
@@ -305,15 +366,30 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
                         error.into()
                     }
                 })?;
-            world_set::decode(&bytes).map_err(|error| {
-                world_set::format_hint(&bytes).map_or(FileError::Domain(error), FileError::Format)
-            })
+            if world_set::read_header(&bytes).is_some_and(|header| header.is_initial_memory()) {
+                world_set::initial_memory_archive::decode(&bytes)
+                    .map(|package| ImportFile::Memory(Box::new(package)))
+                    .map_err(FileError::Domain)
+            } else {
+                world_set::decode(&bytes)
+                    .map(|package| ImportFile::Definitions(Box::new(package)))
+                    .map_err(|error| {
+                        world_set::format_hint(&bytes)
+                            .map_or(FileError::Domain(error), FileError::Format)
+                    })
+            }
         })
         .await
         .map_err(|_| Error::Storage)??;
-        Ok(Some(
-            self.preview_checked_import(scope, context, package).await?,
-        ))
+        Ok(Some(match package {
+            ImportFile::Definitions(package) => {
+                self.preview_checked_import(scope, context, *package)
+                    .await?
+            }
+            ImportFile::Memory(package) => {
+                self.preview_checked_memory(scope, context, package).await?
+            }
+        }))
     }
 
     pub(crate) async fn preview_sample(
@@ -329,7 +405,7 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
 
     async fn clear_import_slot(&self, context: &OperationContext) -> Result<(), FileError> {
         self.driver.check_world_set_context(context)?;
-        *self.previews.lock().await = None;
+        self.previews.lock().await.cancel_active();
         Ok(())
     }
 
@@ -344,7 +420,7 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
             .inspect_world_set(&package, scope.as_ref(), &context)
             .await?;
         let id = Uuid::new_v4();
-        let mut preview = Preview::new(id, &package.package);
+        let mut preview = Preview::new(id, &package.package, None);
         preview.same_name = same_name;
         preview.existing = existing;
         self.remember(
@@ -374,13 +450,18 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
                 .await?
                 .ok_or(FileError::Expired);
         };
-        let Action::Import {
-            scope,
-            package,
-            existing,
-        } = preview.action
-        else {
-            return Err(Error::InvalidInput.into());
+        let (scope, existing, package) = match preview.action {
+            Action::Import {
+                scope,
+                package,
+                existing,
+            } => (scope, existing, ImportFile::Definitions(package)),
+            Action::Memory(initial_memory::MemoryAction::Import {
+                scope,
+                package,
+                existing,
+            }) => (scope, existing, ImportFile::Memory(package)),
+            _ => return Err(Error::InvalidInput.into()),
         };
         if additional_copy != existing {
             return Err(Error::Conflict.into());
@@ -391,16 +472,40 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
             additional_copy,
             name,
         };
-        Ok(self
-            .driver
-            .accept_world_definitions(&package, acceptance, &preview.context, preview.expires)
-            .await?)
+        Ok(match package {
+            ImportFile::Definitions(package) => {
+                self.driver
+                    .accept_world_definitions(
+                        &package,
+                        acceptance,
+                        &preview.context,
+                        preview.expires,
+                        || preview.current.load(Ordering::Acquire),
+                    )
+                    .await?
+            }
+            ImportFile::Memory(package) => {
+                self.driver
+                    .accept_world_memory(
+                        &package,
+                        acceptance,
+                        &preview.context,
+                        preview.expires,
+                        || preview.current.load(Ordering::Acquire),
+                    )
+                    .await?
+            }
+        })
     }
 }
 
 async fn clear(slot: &Previews, id: Uuid) {
     let mut slot = slot.lock().await;
-    if slot.as_ref().is_some_and(|preview| preview.id == id) {
-        *slot = None;
+    if slot
+        .active
+        .as_ref()
+        .is_some_and(|(active, _)| *active == id)
+    {
+        slot.cancel_active();
     }
 }

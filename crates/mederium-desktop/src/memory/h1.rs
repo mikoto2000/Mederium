@@ -171,7 +171,6 @@ pub(super) struct Materialized {
 }
 
 pub(super) fn request_input(job: &MemoryJob) -> Result<String, Error> {
-    #[cfg(test)]
     if let Some(seed) = &job.context.initial_memory {
         return initial_memory::input(seed, &job.context.h1_candidates, job.compacted_through);
     }
@@ -180,7 +179,6 @@ pub(super) fn request_input(job: &MemoryJob) -> Result<String, Error> {
 
 pub(super) fn rating_ids(job: &MemoryJob) -> Vec<String> {
     let candidates = job.context.h1_candidates.iter().map(Candidate::id);
-    #[cfg(test)]
     if job.context.initial_memory.is_some() {
         return std::iter::once(h1::INITIAL_MEMORY_ID.to_owned())
             .chain(candidates)
@@ -191,13 +189,11 @@ pub(super) fn rating_ids(job: &MemoryJob) -> Vec<String> {
 
 pub(super) fn rating_count(job: &MemoryJob) -> usize {
     let count = job.context.h1_candidates.len();
-    #[cfg(test)]
     let count = count + usize::from(job.context.initial_memory.is_some());
     count
 }
 
 pub(super) fn materialize_job(job: &MemoryJob, ratings: &str) -> Result<Materialized, Error> {
-    #[cfg(test)]
     if let Some(seed) = &job.context.initial_memory {
         return match initial_memory::organize(
             seed,
@@ -336,8 +332,7 @@ pub(super) async fn head_candidates(
         Some(candidates) => Ok(candidates),
         None if head.summary.is_empty() => Ok(Vec::new()),
         None => {
-            #[cfg(test)]
-            if crate::generation2::world_set_storage::initial_memory::pending_in(tx, agent)
+            if crate::generation2::initial_memory_storage::pending_in(tx, agent)
                 .await?
                 .is_some()
             {
@@ -353,7 +348,6 @@ pub(super) async fn result_in(
     agent: &str,
     head: &MemoryHead,
 ) -> Result<Option<Vec<Candidate>>, Error> {
-    #[cfg(test)]
     if let Some(mixed) = initial_memory::retained_in(tx, agent, head).await? {
         return Ok(Some(mixed.experiences));
     }
@@ -385,32 +379,22 @@ pub(super) async fn result_in(
         None if head.summary.is_empty() => Ok(None),
         None => {
             let portable = super::transfer_snapshot::remembered_in(tx, agent).await?;
-            #[cfg(test)]
             let initial =
-                crate::generation2::world_set_storage::initial_memory::pending_placement_in(
-                    tx, agent,
-                )
-                .await?;
-            #[cfg(test)]
+                crate::generation2::initial_memory_storage::pending_placement_in(tx, agent).await?;
             if portable.is_none() && initial.is_some() {
                 return Ok(None);
             }
             let portable = portable.ok_or(Error::Storage)?;
-            #[cfg(test)]
             let complete = initial
                 .as_ref()
                 .map(|placement| placement.compose(&portable, MemoryUnits::new(u64::MAX)))
                 .transpose()?;
-            #[cfg(test)]
             let expected = complete
                 .as_ref()
                 .map_or(portable.canonical.as_str(), |(body, _)| body);
-            #[cfg(not(test))]
-            let expected = portable.canonical.as_str();
             if expected != head.summary || portable.compacted_through != head.compacted_through {
                 return Err(Error::Conflict);
             }
-            #[cfg(test)]
             if initial.is_some() && portable.blocks.is_empty() && portable.canonical.is_empty() {
                 return Ok(Some(Vec::new()));
             }
@@ -449,7 +433,6 @@ pub(super) async fn record_commit(
     prior: &MemoryHead,
 ) -> Result<(), Error> {
     let head = super::snapshot::head_in(tx, &job.agent_id).await?;
-    #[cfg(test)]
     let selection = if initial_memory::retained_in(tx, &job.agent_id, &head)
         .await?
         .is_some()
@@ -458,8 +441,6 @@ pub(super) async fn record_commit(
     } else {
         SELECTION
     };
-    #[cfg(not(test))]
-    let selection = SELECTION;
     let retained = head_candidates(tx, &job.agent_id, &head).await?;
     let retained_ids: BTreeSet<_> = retained.iter().map(|candidate| candidate.turn).collect();
     let mut original = [0i64; 2];
@@ -527,5 +508,4 @@ mod tests;
 #[path = "h1_initial_memory_tests.rs"]
 mod initial_memory_tests;
 
-#[cfg(test)]
 pub(super) mod initial_memory;

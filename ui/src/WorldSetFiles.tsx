@@ -4,6 +4,7 @@ import samples from "./worldSetSamples.json" with { type: "json" };
 import type { ResourceCommand } from "./ResourceManagement.js";
 import type {
   WorldSetPreview,
+  WorldSetMemoryReview,
   WorldSetReceipt,
   WorldSetScope,
   WorldSets,
@@ -14,7 +15,7 @@ function errorMessage(error: unknown) {
     case "WorldSetResidentFile":
       return "住人ファイルです。「住人」画面のファイル取り込みを使ってください。";
     case "UnsupportedWorldSet":
-      return "この種別・版のワールドセットは取り込めません。ワールドセット v1 を選んでください。";
+      return "この種別・版のワールドセットは取り込めません。ワールドセット v1 または v2 を選んでください。";
     case "WorldSetTooLarge":
       return "128 MiB を超えるファイルは取り込めません。";
     case "WorldSetPreviewExpired":
@@ -24,13 +25,17 @@ function errorMessage(error: unknown) {
       return "対象の構成、パッケージ、保存先のいずれかが競合しました。内容を確認し、別の保存先で再試行してください。";
     case "InvalidInput":
       return "ファイルの構成・参照・文字列・上限を確認してください。";
+    case "MemoryCapacityExceeded":
+      return "選んだ長期記憶本文が受入先の初期長期記憶の容量を超えています。";
     default:
       return "ファイル操作を完了できませんでした。元のファイルや既存の世界を確認してから再試行してください。";
   }
 }
 
-function usePreview(service: WorldSets) {
-  const [preview, setPreview] = useState<WorldSetPreview | null>(null);
+function usePreview<T extends { id: string } = WorldSetPreview>(
+  service: WorldSets,
+) {
+  const [preview, setPreview] = useState<T | null>(null);
   const current = useRef<string | null>(null);
   const mounted = useRef(false);
   useEffect(() => {
@@ -41,7 +46,7 @@ function usePreview(service: WorldSets) {
       current.current = null;
     };
   }, [service]);
-  function update(value: WorldSetPreview | null) {
+  function update(value: T | null) {
     if (current.current && current.current !== value?.id) {
       void service.cancel(current.current).catch(() => {});
     }
@@ -75,8 +80,10 @@ function Contents({
   importing?: boolean;
   selection?: {
     keys: ReadonlySet<string>;
+    memoryKeys: ReadonlySet<string>;
     disabled: boolean;
     change: (key: string, included: boolean) => void;
+    changeMemory: (key: string, included: boolean) => void;
   };
 }) {
   return (
@@ -112,6 +119,23 @@ function Contents({
                       ) : (
                         name
                       )}
+                      {selection && key && selection.keys.has(key) && (
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={selection.memoryKeys.has(key)}
+                            disabled={selection.disabled}
+                            onChange={(event) =>
+                              selection.changeMemory(
+                                key,
+                                event.currentTarget.checked,
+                              )
+                            }
+                            aria-label={`${name}（${distinctName(preview.places, index)}）の長期記憶本文を含める`}
+                          />
+                          長期記憶本文を含める
+                        </label>
+                      )}
                       {importing && (
                         <>
                           {" · "}
@@ -123,6 +147,8 @@ function Contents({
                             ? "容量評価済み"
                             : "暫定容量"}
                           {" · モデル未設定"}
+                          {resident.initialMemory &&
+                            " · 本人専用の初期長期記憶あり"}
                         </>
                       )}
                     </li>
@@ -153,7 +179,10 @@ export function WorldSetExport({
   command,
 }: Controls) {
   const { preview, update } = usePreview(service);
+  const { preview: review, update: updateReview } =
+    usePreview<WorldSetMemoryReview>(service);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [memory, setMemory] = useState<Set<string>>(() => new Set());
   const residentKeys =
     preview?.places.flatMap((place) =>
       place.residents.flatMap(({ selectionKey }) =>
@@ -161,12 +190,46 @@ export function WorldSetExport({
       ),
     ) ?? [];
   const savedNotice = "ワールドセットを保存しました。";
+  function beginSelection() {
+    if (!scope) return;
+    updateReview(null);
+    void command(
+      async () => {
+        const next = await service.previewExport(scope);
+        setSelected(new Set());
+        setMemory(new Set());
+        update(next);
+      },
+      "",
+      errorMessage,
+      false,
+    );
+  }
+  function publish(save: () => Promise<boolean>) {
+    let saved = false;
+    void command(
+      async () => {
+        try {
+          saved = await save();
+        } finally {
+          update(null);
+          updateReview(null);
+        }
+      },
+      () => (saved ? savedNotice : ""),
+      errorMessage,
+      false,
+    );
+  }
   return (
     <ActionDialog
       title="ワールドセットを書き出す"
       busy={busy}
       disabled={disabled || !scope}
-      onClosed={() => update(null)}
+      onClosed={() => {
+        update(null);
+        updateReview(null);
+      }}
       closeOnSuccess={savedNotice}
     >
       <p>
@@ -174,8 +237,42 @@ export function WorldSetExport({
         ZIP に保存します。自由記述の WORLD・PLACE・SOUL
         に機密を書いている場合はファイルにも含まれます。共有する本文を確認してください。
       </p>
-      <p>記憶・経験・観察履歴・消費・接続と認証の設定は含まれません。</p>
-      {preview ? (
+      <p>
+        長期記憶本文は住人ごとに選べます。経験・観察履歴・消費・接続と認証の設定は含まれません。
+      </p>
+      {review ? (
+        <>
+          <p>{review.worldName} の長期記憶の共有範囲</p>
+          {review.includesPrivateMemory && (
+            <p>
+              保存先は平文 ZIP
+              です。選んだ現在の長期記憶本文には、過去の発話や内面が含まれることがあります。ファイルを渡した相手は本文を読めます。
+            </p>
+          )}
+          <ul>
+            {review.residents.map((resident, index) => (
+              <li key={index}>
+                {distinctName(review.residents, index)}（{resident.place}） ·{" "}
+                {resident.included
+                  ? "長期記憶本文を含む"
+                  : "確定済み長期記憶本文なし"}
+              </li>
+            ))}
+          </ul>
+          <button type="button" disabled={busy} onClick={beginSelection}>
+            構成を選び直す
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => publish(() => service.saveReviewed(review.id))}
+          >
+            {review.includesPrivateMemory
+              ? "平文 ZIP の共有を確認して保存先を選ぶ"
+              : "保存先を選ぶ"}
+          </button>
+        </>
+      ) : preview ? (
         <>
           {residentKeys.length > 0 && (
             <div aria-label="書き出す住人の選択">
@@ -190,7 +287,10 @@ export function WorldSetExport({
               <button
                 type="button"
                 disabled={busy || selected.size === 0}
-                onClick={() => setSelected(new Set())}
+                onClick={() => {
+                  setSelected(new Set());
+                  setMemory(new Set());
+                }}
               >
                 住人の選択を解除
               </button>
@@ -200,9 +300,25 @@ export function WorldSetExport({
             preview={preview}
             selection={{
               keys: selected,
+              memoryKeys: memory,
               disabled: busy,
               change: (key, included) => {
                 setSelected((current) => {
+                  const next = new Set(current);
+                  if (included) next.add(key);
+                  else next.delete(key);
+                  return next;
+                });
+                if (!included) {
+                  setMemory((current) => {
+                    const next = new Set(current);
+                    next.delete(key);
+                    return next;
+                  });
+                }
+              },
+              changeMemory: (key, included) => {
+                setMemory((current) => {
                   const next = new Set(current);
                   if (included) next.add(key);
                   else next.delete(key);
@@ -215,41 +331,38 @@ export function WorldSetExport({
             type="button"
             disabled={busy}
             onClick={() => {
-              let saved = false;
+              if (memory.size === 0) {
+                publish(() => service.save(preview.id, [...selected]));
+                return;
+              }
               void command(
                 async () => {
                   try {
-                    saved = await service.save(preview.id, [...selected]);
+                    updateReview(
+                      await service.reviewExport(
+                        preview.id,
+                        [...selected],
+                        [...memory],
+                      ),
+                    );
                   } finally {
                     update(null);
                   }
                 },
-                () => (saved ? savedNotice : ""),
+                "",
                 errorMessage,
                 false,
               );
             }}
           >
-            保存先を選ぶ
+            {memory.size > 0 ? "共有する長期記憶を確認" : "保存先を選ぶ"}
           </button>
         </>
       ) : (
         <button
           type="button"
           disabled={busy || !scope}
-          onClick={() => {
-            if (!scope) return;
-            void command(
-              async () => {
-                const next = await service.previewExport(scope);
-                setSelected(new Set());
-                update(next);
-              },
-              "",
-              errorMessage,
-              false,
-            );
-          }}
+          onClick={beginSelection}
         >
           書き出す構成を確認
         </button>
@@ -350,6 +463,12 @@ export function WorldSetImport({
         ) : (
           <>
             <Contents preview={preview} importing />
+            {preview.includesPrivateMemory && (
+              <p>
+                平文 ZIP
+                に含まれる長期記憶本文を、表示した住人の本人専用の初期長期記憶として保存します。過去の発話や内面が本文に含まれることがあります。追加時は停止中で、観察・推論・課金は始まりません。
+              </p>
+            )}
             {choosingSample && (
               <button
                 type="button"
@@ -421,9 +540,11 @@ export function WorldSetImport({
                 />
               </label>
               <button type="submit" disabled={busy}>
-                {preview.existing
-                  ? "別の世界として追加する"
-                  : "新しい世界として追加する"}
+                {preview.includesPrivateMemory
+                  ? "長期記憶を含めて新しい世界として追加する"
+                  : preview.existing
+                    ? "別の世界として追加する"
+                    : "新しい世界として追加する"}
               </button>
             </form>
           </>

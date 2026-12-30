@@ -44,12 +44,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         selected: &[String],
         context: &OperationContext,
     ) -> Result<Capture, Error> {
-        #[cfg(test)]
-        return self
-            .capture_world_selection(scope, id, previewed, selected, &[], context)
-            .await;
-        #[cfg(not(test))]
-        self.capture_world_selection(scope, id, previewed, selected, context)
+        self.capture_world_selection(scope, id, previewed, selected, &[], context)
             .await
     }
 
@@ -59,7 +54,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         id: Uuid,
         previewed: &ExportRoster,
         selected: &[String],
-        #[cfg(test)] memory_keys: &[String],
+        memory_keys: &[String],
         context: &OperationContext,
     ) -> Result<Capture, Error> {
         let lease = self.lease()?;
@@ -70,21 +65,14 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             return Err(Error::GateClosed);
         }
         self.check_context(context, &lease)?;
-        #[cfg(test)]
         let capture = self
             .store
             .capture_world_set_selection(scope, id, previewed, selected, memory_keys)
-            .await?;
-        #[cfg(not(test))]
-        let capture = self
-            .store
-            .capture_selected_world_set(scope, id, previewed, selected)
             .await?;
         self.check_context(context, &lease)?;
         Ok(capture)
     }
 
-    #[cfg(test)]
     pub(crate) async fn inspect_world_memory(
         &self,
         package: &crate::world_set::initial_memory_archive::Decoded,
@@ -95,18 +83,19 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         let mut state = self.state.lock().await;
         self.observe_epoch(&mut state);
         require_stopped(&state)?;
+        self.check_context(context, &lease)?;
         let inspected = self.store.inspect_initial_world_set(package, scope).await?;
         self.check_context(context, &lease)?;
         Ok(inspected)
     }
 
-    #[cfg(test)]
     pub(crate) async fn accept_world_memory(
         &self,
         package: &crate::world_set::initial_memory_archive::Decoded,
         acceptance: Acceptance<'_>,
         context: &OperationContext,
         expires: u64,
+        current: impl Fn() -> bool + Send + Sync,
     ) -> Result<Receipt, Error> {
         let lease = self.lease()?;
         let mut state = self.state.lock().await;
@@ -114,7 +103,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         require_stopped(&state)?;
         self.store
             .accept_initial_world_set(package, acceptance, Uuid::new_v4, || {
-                if self.world_set_now() >= expires {
+                if self.world_set_now() >= expires || !current() {
                     return Err(Error::GateClosed);
                 }
                 self.check_context(context, &lease)
@@ -144,6 +133,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         acceptance: Acceptance<'_>,
         context: &OperationContext,
         expires: u64,
+        current: impl Fn() -> bool + Send + Sync,
     ) -> Result<Receipt, Error> {
         let lease = self.lease()?;
         let mut state = self.state.lock().await;
@@ -151,7 +141,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         require_stopped(&state)?;
         self.store
             .accept_world_set(package, acceptance, Uuid::new_v4, || {
-                if self.world_set_now() >= expires {
+                if self.world_set_now() >= expires || !current() {
                     return Err(Error::GateClosed);
                 }
                 self.check_context(context, &lease)

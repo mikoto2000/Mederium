@@ -1,5 +1,5 @@
 use super::{CapturedRemembered, H1Snapshot, RememberedPackage};
-use crate::generation2::world_set_storage::initial_memory::InitialMemory;
+use crate::generation2::initial_memory_storage::InitialMemory;
 use mederium_domain::{memory::MemoryUnits, Error};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -62,7 +62,13 @@ pub(crate) struct Captured {
     pub initial: Option<Placement>,
 }
 
-pub(crate) struct Package {
+impl Captured {
+    pub(crate) fn requires_v3(&self) -> Result<bool, Error> {
+        Ok(self.initial.is_some() || self.base.resident.assessment.world_set_receipt()?.is_some())
+    }
+}
+
+pub struct Package {
     base: RememberedPackage,
     initial: Option<Placement>,
 }

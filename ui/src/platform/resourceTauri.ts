@@ -6,6 +6,7 @@ import type {
   ObservationWindowMode,
   ResidentFiles,
   WorldSetPreview,
+  WorldSetMemoryReview,
   WorldSetReceipt,
   WorldSets,
   ResidentFileKind,
@@ -148,6 +149,14 @@ export class TauriResourceAdapter implements ResourceApplicationService {
         previewId,
         residentKeys,
       }),
+    reviewExport: (previewId, residentKeys, memoryKeys) =>
+      this.call<WorldSetMemoryReview>("review_world_set_export", {
+        previewId,
+        residentKeys,
+        memoryKeys,
+      }),
+    saveReviewed: (previewId) =>
+      this.call<boolean>("export_reviewed_world_set", { previewId }),
     previewImport: (scope, sampleId) =>
       this.call<WorldSetPreview | null>("preview_world_set_import", {
         scope,

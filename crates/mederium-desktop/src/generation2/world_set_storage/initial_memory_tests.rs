@@ -8,6 +8,25 @@ use std::{
 const BODY: &str = "[E001] 合成の本文\r\n📖\r\n";
 
 #[tokio::test]
+async fn world_set_memory_tables_are_managed_by_the_store_schema() {
+    let store = Generation2Store::memory().await.unwrap();
+    let tables: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM sqlite_schema WHERE type='table'
+         AND name IN ('world_set_initial_memory','resident_transfer_initial_memory') ORDER BY name",
+    )
+    .fetch_all(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        tables,
+        [
+            "resident_transfer_initial_memory",
+            "world_set_initial_memory"
+        ]
+    );
+}
+
+#[tokio::test]
 async fn file_and_local_copy_preserve_static_assessment_and_initial_memory() {
     use crate::{
         memory_trait_contract::Basis,
@@ -22,9 +41,6 @@ async fn file_and_local_copy_preserve_static_assessment_and_initial_memory() {
 
     let store = Generation2Store::memory().await.unwrap();
     stopped(&store).await;
-    super::initial_memory::install_fixture(&store)
-        .await
-        .unwrap();
     let mut source_draft = draft();
     let soul_sha256 = world_set::sha256(source_draft.residents[0].soul.as_bytes());
     let profile = &mut source_draft.metadata.residents[0].initial_profile;
@@ -152,12 +168,6 @@ async fn file_and_local_copy_preserve_static_assessment_and_initial_memory() {
         matches!(&assessment.traits, TransferMemoryTraits::Assessed { axes, origin }
         if axes.short.level == short_level && axes.long.level == long_level && origin.execution().is_err())
     );
-    assert!(matches!(
-        store
-            .transfer_local_resident(id(21), &guard, &scope, LocalTransferKind::Copy, || Ok(()))
-            .await,
-        Err(Error::Conflict)
-    ));
     assert_eq!(counts(&store).await, effects);
     let profile: (String, Option<String>) = sqlx::query_as(
         "SELECT w.operation_id,r.execution_id FROM world_set_profile_origins w
@@ -207,7 +217,7 @@ async fn file_and_local_copy_preserve_static_assessment_and_initial_memory() {
         place_revision: 1,
     };
     let local_copy = store
-        .transfer_local_resident_with_initial(
+        .transfer_local_resident(
             id(25),
             &guard,
             &destination,
@@ -217,7 +227,7 @@ async fn file_and_local_copy_preserve_static_assessment_and_initial_memory() {
         .await
         .unwrap();
     let local_move = store
-        .transfer_local_resident_with_initial(
+        .transfer_local_resident(
             id(26),
             &guard,
             &destination,
@@ -409,7 +419,10 @@ async fn counts(store: &Generation2Store) -> (i64, i64, i64, i64, i64) {
 
 pub(crate) async fn store_with_initial_body(
     body: &str,
-) -> (Generation2Store, super::initial_memory::InitialMemory) {
+) -> (
+    Generation2Store,
+    crate::generation2::initial_memory_storage::InitialMemory,
+) {
     let store = Generation2Store::memory().await.unwrap();
     stopped(&store).await;
     let (_, memory) = accept_fixture(&store, None, body).await;
@@ -420,8 +433,10 @@ pub(crate) async fn accept_fixture(
     store: &Generation2Store,
     scope: Option<&Scope>,
     body: &str,
-) -> (Receipt, super::initial_memory::InitialMemory) {
-    super::initial_memory::install_fixture(store).await.unwrap();
+) -> (
+    Receipt,
+    crate::generation2::initial_memory_storage::InitialMemory,
+) {
     let receipt = store
         .accept_initial_world_set(
             &checked(body),
@@ -447,9 +462,6 @@ async fn initial_memory_receipt_binds_exact_bytes_to_the_new_resident_on_reopen(
     let directory = tempfile::tempdir().unwrap();
     let store = Generation2Store::open(directory.path()).await.unwrap();
     stopped(&store).await;
-    super::initial_memory::install_fixture(&store)
-        .await
-        .unwrap();
     let archive = checked(BODY);
     let receipt = store
         .accept_initial_world_set(&archive, selection(20), fresh_ids(100), || Ok(()))
@@ -520,9 +532,6 @@ async fn initial_memory_receipt_binds_exact_bytes_to_the_new_resident_on_reopen(
 async fn initial_memory_acceptance_rolls_back_cancellation_and_capacity_failure() {
     let store = Generation2Store::memory().await.unwrap();
     stopped(&store).await;
-    super::initial_memory::install_fixture(&store)
-        .await
-        .unwrap();
     let approved = AtomicUsize::new(0);
     let acceptance = store
         .accept_initial_world_set(&checked(BODY), selection(20), fresh_ids(100), || {
