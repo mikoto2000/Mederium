@@ -63,7 +63,7 @@ R02/AC02の開始間隔はARCHITECTURE/SIMULATION_RULESの`max(前開始+180,前
 
 2026-11-28 の [Tauri公式WebDriver資料](https://v2.tauri.app/develop/tests/webdriver/) は WebdriverIO / @wdio/tauri-service を案内し、embedded方式で3OS、native tauri-driver方式はWindows/Linuxを対象としている。Phase 0でembeddedのsecurity/production除外と実行安定性を比較検証する。Playwright等のブラウザcomponentテストだけでnative E2E達成としない。
 
-推奨一次対象は Windows 11 x64、macOS Apple Silicon、Linux Ubuntu LTS x64。macOS Intel / Windows ARM64 / Linux ARM64はQ03で別判定。OS最小版・WebView/runtime版・CPU・store実装・installer署名状態を結果に必須記録。Windows Credential Manager、macOS Keychain、Linux Secret Serviceのロック/未提供/拒否と明示メモリ保持、実sleep/wake、2プロセス、disk full、非ASCII保存先を各OSで確認する。
+推奨一次対象は Windows 11 x64、macOS Apple Silicon、Linux Ubuntu LTS x64。macOS Intel / Windows ARM64 / Linux ARM64はQ03で別判定。OS最小版・WebView/runtime版・CPU・store実装・installer署名状態を結果に必須記録。Windows Credential Manager、macOS Keychain、Linux Secret Service のロック・未提供・拒否・正常な未登録、実sleep/wake、2プロセス、disk full、非ASCII保存先を各OSで確認する。資格情報の試験には隔離した OS ユーザーまたはデスクトップセッション、試験専用 DB・WebView プロファイルと所有ダミーだけを使う。 [#130 の受入・検証記録](../verification/issue-130/RUN_RESULTS.md)
 
 結果の保存先は `docs/verification/phase-N/` を実装時に作る。各結果に要件/AC/ケースID、commit、OS/版、コマンド、期待/実測、Red/Green、未検証、セキュリティ所見を付ける。実APIはプロバイダー/モデル/用途/最大金額/最大回数/期限が明示承認されるまで実施しない。
 

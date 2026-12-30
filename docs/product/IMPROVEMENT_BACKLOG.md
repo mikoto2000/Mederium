@@ -128,7 +128,7 @@
 | IMP-074 | 行動描写の定型化 | QUALITY | 2026-12-11体験評価 ver.2（AI提案・利用者登録判断） | P1（案） | 保留 | 調査中 | 未定 | 未採番（候補） | 未採番（候補） |
 | IMP-075 | 場と住人の経過時間の認識 | QUALITY | 2026-12-11体験評価 ver.2（AI提案・利用者登録判断） | P2（案） | 保留 | 調査中 | 未定 | 未採番（候補） | 未採番（候補） |
 | IMP-076 | 自由入力と記憶整理のセキュリティ境界の回帰確認 | QUALITY/SECURITY | AI暫定セキュリティレビュー・2026-12-12利用者登録依頼 | P0（案） | 未決定 | 未着手 | Phase 3e 開発中の確認・main 統合後の専用レビュー | R06/R14/R17/R23/R27/R33/R39/R40（既存契約） | AC39/AC55/AC59〜63/AC95〜100/AC117/AC118（関連） |
-| IMP-077 | macOS・Linux の OS キーストア対応 | FEATURE/SECURITY | 2026-12-12ユーザー要望・[#130](https://github.com/mikoto2000/Mederium/issues/130) | 未定 | 未決定 | 未着手 | 未定 | R09 | AC09（関連） |
+| IMP-077 | macOS・Linux の OS キーストア対応 | FEATURE/SECURITY | 2026-12-12ユーザー要望・[#130](https://github.com/mikoto2000/Mederium/issues/130) | 未定 | 未決定 | 一部実装済み | 未定 | R09 | AC09（関連） |
 | IMP-078 | SOULの記述量と長期記憶力の評価を切り分ける | QUALITY | 2026-12-12利用者登録依頼・Phase 3e-3b | 未定 | 未決定 | 未着手 | 未定 | R23（関連） | AC55（関連） |
 | IMP-079 | DEV feature 有効時の通信テスト整合・受信待ちの有限化 | QUALITY | 2026-12-12利用者登録依頼・Phase 3a最終回帰・[#139](https://github.com/mikoto2000/Mederium/issues/139) | P2（案） | 採用 | 完了 | Phase 3a 後続（Phase 3bの開始条件外） | 未採番 | 未採番 |
 | IMP-080 | 世界の削除と新しい世界の作成 | FEATURE/UX | 2026-12-17ユーザー要望・AI提案・登録依頼 | P1（案） | 採用 | 完了 | Alpha世界管理 | R41 | AC119〜122 |
@@ -4419,7 +4419,7 @@ Phase 3e 開発中に採用された実装の同意・予算・記憶の保全�
 - 登録日: 2026-12-12
 - 優先度: 未定
 - 採否: 未決定
-- 対応状況: 未着手
+- 対応状況: 一部実装済み
 - 対応フェーズ: 未定
 - 関連要求: R09
 - 関連受け入れ条件: AC09（関連）
@@ -4438,23 +4438,24 @@ macOS の Keychain と Linux の Secret Service を既存の資格情報アダ�
 
 ### 採否・判断根拠
 
-利用者が対応を要望し、Issue と台帳への登録を依頼した。採否・優先度・対応フェーズは未決定で、製品実装の着手許可は別途扱う。
+利用者が対応を要望し、Issue と台帳への登録を依頼した。後続の #130 依頼で OS 資格情報アダプターの実装と隔離検証に着手した。macOS・Linux の製品提供は G6 の判定を要し、採否・優先度・対応フェーズは未決定。
 
 ### 現在の実装状況
 
-macOS と Linux のストア実装は未着手。Windows では既存アダプターを使用している。
+専用のローカルブランチに macOS Keychain と Linux Secret Service のアダプターを実装した。Windows は既存のストア設定と保存形式を使用する。main への統合および macOS・Linux の通常シェルの解放は保留。
 
 ### 実装・検証の根拠
 
-[現行の資格情報アダプター](../../crates/mederium-desktop/src/credentials.rs)、[セキュリティ設計](../design/SECURITY.md)、[対応内容と受け入れ条件の Issue #130](https://github.com/mikoto2000/Mederium/issues/130)。macOS・Linux の対応を示す製品検証結果はまだない。
+[資格情報アダプター](../../crates/mederium-desktop/src/credentials.rs)、[セキュリティ設計](../design/SECURITY.md)、[対象別の合成検証と残件](../verification/issue-130/RUN_RESULTS.md)。
 
 ### 残作業・未検証事項
 
-両 OS の実機でダミーキーによる登録、アプリ再起動後の読み出し、更新、削除、ストア利用不可時の失敗を確認する。キー本体が SQLite・ログ・ZIP・UI 返却値に含まれないことと、Windows の回帰を確認する。Linux の既知のネイティブ依存関係の問題を確認し、OS 対応は G6 の製品検証結果で判断する。
+隔離した実機で macOS・Linux の永続 CRUD、正常な未登録とロック・拒否・未提供、Windows の基準版からのダミー互換を確認する。実 WebView と保存領域の漏洩検査、Linux 通常シェルの依存問題への対処、G6、レビュー・CI・main 統合後の回帰が残る。
 
 ### 更新履歴
 
 - 2026-12-12: 利用者の依頼により [#130](https://github.com/mikoto2000/Mederium/issues/130) を未決定／未着手として登録。
+- 2026-12-30: #130 の実装・検証依頼により、3 OS の資格情報アダプターをローカル候補に反映。採否は未決定、対応状況は一部実装済み。 [検証記録](../verification/issue-130/RUN_RESULTS.md)
 
 <a id="imp-078"></a>
 

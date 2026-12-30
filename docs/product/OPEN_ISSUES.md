@@ -414,3 +414,6 @@ v2 の一人・一行動・固定資源枠と、同じ3人の参加・記憶整�
 報告時の版・停止の直接原因・通知要求の有無は未確定。UI の「不明」は公開用の分類に集約され得る。開発版の実効送信元と Windows 配信の切り分け、通知履歴・バナー・設定一覧の隔離再現を次の検証で行う。原因別の修正候補は検証後に採否を判断する。正式配布時の確認は #195 で追跡する。[調査資料と試験表](../design/WINDOWS_STOP_NOTIFICATION_INVESTIGATION.md) · [#236](https://github.com/mikoto2000/Mederium/issues/236) · [#195](https://github.com/mikoto2000/Mederium/issues/195)
 
 隔離ゲストでは通常 Debug 版の起動完了を確認できなかった。メモリ DB と Fake sink の Native テスト1件に合格し、7分類で停止状態の保存、確定遷移ごとの要求1件、同じ停止の再送なしを確認した。既存の試験条件で外向き通信の遮断を確認できず、ホスト Windows の通常版起動と合成通知の発行は保留。履歴・バナー・送信元設定は未観測で、過去の停止原因は未確定。#236 の AC1・AC2・AC4 は部分確認、AC3 は未達。製品の AC124〜126 は一部確認、AC127 は未達。AC126 の世界の表示名と固定の案内という記載に対し、現行コードは場名も通知本文に含める。要件と実装の整合と実際の配信内容は未確認。[隔離ゲストの結果](../verification/issue-236/RUN_RESULTS.md#windows-replay) · [ホスト試験の実行前判定](../verification/issue-236/RUN_RESULTS.md#host-trial-result)
+## Q03 補足（Issue #130）
+
+旧 Phase 0 の明示メモリ保持案と旧参照保持案は、#130 の契約と現行の世代付き資格情報操作と一致しなかった。現行の操作意図・`Indeterminate`・`CleanupPending`、エラー時の送信停止、OS に限定した永続化を [SECURITY](../design/SECURITY.md#資格情報接続ポリシー) に反映した。macOS・Linux の通常シェルは G6 未達。WebView の秘密入力保護、隔離した実機の操作・永続性、Linux GTK 系依存への対処、配布時の検証は [#130 の検証記録](../verification/issue-130/RUN_RESULTS.md) で追跡する。
