@@ -375,6 +375,322 @@ async fn balance(store: &Generation2Store, world: &str) -> i64 {
 }
 
 #[tokio::test]
+async fn world_set_memory_h1_commits_reexports_and_fences_legacy_transfer() {
+    use crate::{
+        generation2::world_set_storage::{initial_memory_tests::accept_fixture, Scope},
+        resident_transfer::LocalTransferKind,
+        world_set::initial_memory_archive,
+    };
+    use std::collections::BTreeMap;
+
+    for retain_initial in [true, false] {
+        let root = tempfile::tempdir().unwrap();
+        let (store, signal, clock) = crate::resource_binding::tests::assessed_fixture_on(
+            Generation2Store::open(root.path()).await.unwrap(),
+        )
+        .await;
+        let store = Arc::new(store);
+        let driver = ResourceDriver::new(store.clone(), FixtureClock, FixtureRandom)
+            .await
+            .unwrap();
+        driver.control(ResourceControl::Stop, false).await.unwrap();
+        allow_fixture_route(&store).await;
+        let fixture = store.catalog().await.unwrap();
+        let model = fixture.agents[0].model_profile_id.clone();
+        let old_scope = scope(&fixture.world.unwrap(), &fixture.place.unwrap());
+        let to_scope = |scope: &DestinationGuard| Scope {
+            world_id: scope.world_id.clone(),
+            world_revision: scope.world_revision,
+            place_id: scope.place_id.clone(),
+            place_revision: scope.place_revision,
+        };
+        let seed = format!("[E001] 合成の初期本文 ✳\r\n{}", "合成の記録".repeat(90));
+        let (receipt, imported) = accept_fixture(&store, Some(&to_scope(&old_scope)), &seed).await;
+        let resident = imported.origin().resident_id();
+        let destination = DestinationGuard {
+            world_id: receipt.world_id,
+            world_revision: 1,
+            place_id: receipt.place_id,
+            place_revision: 1,
+        };
+        driver
+            .select_observation_scope(&destination, &driver.operation_context())
+            .await
+            .unwrap();
+        store
+            .resources()
+            .configure(
+                &id(),
+                &destination.world_id,
+                0,
+                WorldConfiguration {
+                    policy: Policy::capped(100_000, Cycle::Manual).unwrap(),
+                    cycle: Cycle::Manual,
+                    timezone: "UTC".into(),
+                    alert_enabled: false,
+                    alert_threshold: 20,
+                },
+                1000,
+            )
+            .await
+            .unwrap();
+        let mut owner = store
+            .catalog()
+            .await
+            .unwrap()
+            .agents
+            .into_iter()
+            .find(|agent| agent.id == resident)
+            .unwrap();
+        owner.model_profile_id = model;
+        driver
+            .accept_change(&id(), ResourceChange::Agent(owner), 1, 1)
+            .await
+            .unwrap();
+        crate::resource_binding::tests::assess_registered_fixture(
+            &store, resident, &signal, &clock,
+        )
+        .await;
+        let assessed_capacity: (i64, i64) = sqlx::query_as(
+            "SELECT short_capacity,long_capacity FROM resident_memory_traits WHERE agent_id=?",
+        )
+        .bind(resident)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+        invite(&driver, resident).await;
+        driver.start_fixture(signal.permit()).await.unwrap();
+        fixture_experience(&store, &destination, resident, 1001, NEW_REFLECTION).await;
+        crate::resource_binding::tests::set_test_short_capacity(&store, resident, 1).await;
+        if !retain_initial {
+            sqlx::query("UPDATE resident_memory_traits SET long_capacity=60 WHERE agent_id=?")
+                .bind(resident)
+                .execute(&store.resources().pool)
+                .await
+                .unwrap();
+        }
+        let mut inner = memory_network(&store, fresh_clock(&store).await);
+        let mut network = ObservedH1 {
+            network: &mut inner,
+            inputs: Vec::new(),
+        };
+        let before = store.native_catalog().memory_head(resident).await.unwrap();
+        assert_eq!(before.summary, seed);
+        commit_h1(&store, &mut network, &signal, resident, None).await;
+        assert_eq!(network.inputs.len(), 1);
+        assert!(network.inputs[0].contains("合成の初期本文"));
+        let first = store.native_catalog().memory_head(resident).await.unwrap();
+        assert_eq!(first.revision, before.revision + 1);
+        assert!(first.summary.contains(NEW_REFLECTION));
+        assert_eq!(first.summary.contains(&seed), retain_initial);
+        let (completed_job, output_step): (String, String) = sqlx::query_as(
+            "SELECT j.id,s.id FROM memory_jobs j JOIN memory_steps s ON s.job_id=j.id
+             WHERE j.agent_id=? AND j.status='Committed' AND s.status='Accepted'",
+        )
+        .bind(resident)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+        assert!(store
+            .native_catalog()
+            .commit_memory_head(&completed_job, 1, &output_step)
+            .await
+            .is_err());
+        assert_eq!(
+            store
+                .native_catalog()
+                .memory_head(resident)
+                .await
+                .unwrap()
+                .summary,
+            first.summary
+        );
+
+        fixture_experience(&store, &destination, resident, 1002, "固有の新しい合成経験").await;
+        commit_h1(&store, &mut network, &signal, resident, None).await;
+        assert_eq!(network.inputs.len(), 2);
+        assert_eq!(network.inputs[1].contains("合成の初期本文"), retain_initial);
+        let committed = store.native_catalog().memory_head(resident).await.unwrap();
+        assert_eq!(committed.revision, before.revision + 2);
+        assert_eq!(committed.summary.contains(&seed), retain_initial);
+
+        // The synthetic exporter binds only the committed body and uses the
+        // stopped definitions capture and the isolated v2 codec.
+        driver.control(ResourceControl::Stop, false).await.unwrap();
+        // The forced H1 pressure used smaller fixture capacities. Exercise the
+        // legacy wire and transfer contracts with the original assessed values.
+        sqlx::query(
+            "UPDATE resident_memory_traits SET short_capacity=?,long_capacity=? WHERE agent_id=?",
+        )
+        .bind(assessed_capacity.0)
+        .bind(assessed_capacity.1)
+        .bind(resident)
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+        drop(network);
+        drop(inner);
+        drop(driver);
+        Arc::try_unwrap(store).ok().unwrap().close().await;
+        let store = Arc::new(Generation2Store::open(root.path()).await.unwrap());
+        let persisted = store.native_catalog().memory_head(resident).await.unwrap();
+        assert_eq!(
+            (persisted.revision, persisted.compacted_through),
+            (committed.revision, committed.compacted_through)
+        );
+        assert_eq!(persisted.summary, committed.summary);
+        assert_eq!(
+            store
+                .native_catalog()
+                .active_memory(resident)
+                .await
+                .unwrap()
+                .summary
+                .contains(&seed),
+            retain_initial
+        );
+        let driver = ResourceDriver::new(store.clone(), FixtureClock, FixtureRandom)
+            .await
+            .unwrap();
+        let catalog = store.catalog().await.unwrap();
+        let current = scope(
+            catalog.world.as_ref().unwrap(),
+            catalog.place.as_ref().unwrap(),
+        );
+        let package = store
+            .capture_world_set(&to_scope(&current), Uuid::new_v4())
+            .await
+            .unwrap()
+            .package;
+        let key = package
+            .metadata
+            .residents
+            .iter()
+            .zip(&package.residents)
+            .find(|(_, body)| body.soul == "合成 SOUL 3")
+            .unwrap()
+            .0
+            .resident_key
+            .clone();
+        let copy = initial_memory_archive::encode(
+            &package,
+            &BTreeMap::from([(key.clone(), committed.summary.clone())]),
+        )
+        .unwrap();
+        let roundtrip = initial_memory_archive::decode(&copy).unwrap();
+        assert_eq!(roundtrip.body(&key), Some(committed.summary.as_str()));
+        assert_eq!(
+            roundtrip.body(&key).unwrap().contains(&seed),
+            retain_initial
+        );
+
+        let guard = SourceGuard {
+            scope: current,
+            resident_id: resident.into(),
+            resident_revision: catalog
+                .agents
+                .iter()
+                .find(|agent| agent.id == resident)
+                .unwrap()
+                .revision,
+        };
+        let captured = driver
+            .capture_remembered(&guard, &driver.operation_context())
+            .await;
+        if retain_initial {
+            assert!(matches!(captured, Err(Error::GateClosed)));
+            for kind in [LocalTransferKind::Copy, LocalTransferKind::Move] {
+                assert!(matches!(
+                    driver
+                        .transfer_local_resident(
+                            Uuid::new_v4(),
+                            &guard,
+                            &old_scope,
+                            kind,
+                            &driver.operation_context(),
+                        )
+                        .await,
+                    Err(Error::GateClosed)
+                ));
+            }
+            let effects: (i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM local_resident_transfers), (SELECT count(*) FROM resident_retirements)")
+                .fetch_one(&store.resources().pool).await.unwrap();
+            assert_eq!(effects, (0, 0));
+            assert_eq!(
+                store
+                    .native_catalog()
+                    .memory_head(resident)
+                    .await
+                    .unwrap()
+                    .summary,
+                committed.summary
+            );
+            let place = PlaceDto {
+                id: id(),
+                world_id: guard.scope.world_id.clone(),
+                name: "合成の移動先".into(),
+                markdown: "合成 PLACE".into(),
+                revision: 0,
+            };
+            store.save_place(place.clone()).await.unwrap();
+            let same_world = DestinationGuard {
+                place_id: place.id,
+                place_revision: 1,
+                ..guard.scope.clone()
+            };
+            let relocated = driver
+                .transfer_local_resident(
+                    Uuid::new_v4(),
+                    &guard,
+                    &same_world,
+                    LocalTransferKind::Relocate,
+                    &driver.operation_context(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(relocated.resident_id, resident);
+            assert_eq!(
+                store
+                    .native_catalog()
+                    .memory_head(resident)
+                    .await
+                    .unwrap()
+                    .summary,
+                committed.summary
+            );
+        } else {
+            let captured = captured.unwrap();
+            let v2 = encode_captured_remembered(Uuid::new_v4(), &captured).unwrap();
+            let remembered = decode_remembered(&v2).unwrap();
+            assert_eq!(
+                remembered.package.resident.memory.canonical,
+                committed.summary
+            );
+            for kind in [LocalTransferKind::Copy, LocalTransferKind::Move] {
+                let transferred = driver
+                    .transfer_local_resident(
+                        Uuid::new_v4(),
+                        &guard,
+                        &old_scope,
+                        kind,
+                        &driver.operation_context(),
+                    )
+                    .await
+                    .unwrap();
+                assert_ne!(transferred.resident_id, resident);
+                let head = store
+                    .native_catalog()
+                    .memory_head(&transferred.resident_id)
+                    .await
+                    .unwrap();
+                assert_eq!(head.summary, committed.summary);
+                assert!(!head.summary.contains(&seed));
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn protected_copy_lives_through_turns_both_h1_paths_restart_and_source_deletion() {
     let (source, a_signal, _) = crate::resource_binding::tests::assessed_fixture().await;
     let source = Arc::new(source);

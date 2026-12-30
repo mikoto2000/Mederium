@@ -164,6 +164,75 @@ pub(super) fn materialize(
     Ok((body, entries))
 }
 
+pub(super) struct Materialized {
+    pub body: String,
+    pub version: &'static str,
+    pub entries: String,
+}
+
+pub(super) fn request_input(job: &MemoryJob) -> Result<String, Error> {
+    #[cfg(test)]
+    if let Some(seed) = &job.context.initial_memory {
+        return initial_memory::input(seed, &job.context.h1_candidates, job.compacted_through);
+    }
+    input(&job.context.h1_candidates)
+}
+
+pub(super) fn rating_ids(job: &MemoryJob) -> Vec<String> {
+    let candidates = job.context.h1_candidates.iter().map(Candidate::id);
+    #[cfg(test)]
+    if job.context.initial_memory.is_some() {
+        return std::iter::once(h1::INITIAL_MEMORY_ID.to_owned())
+            .chain(candidates)
+            .collect();
+    }
+    candidates.collect()
+}
+
+pub(super) fn rating_count(job: &MemoryJob) -> usize {
+    let count = job.context.h1_candidates.len();
+    #[cfg(test)]
+    let count = count + usize::from(job.context.initial_memory.is_some());
+    count
+}
+
+pub(super) fn materialize_job(job: &MemoryJob, ratings: &str) -> Result<Materialized, Error> {
+    #[cfg(test)]
+    if let Some(seed) = &job.context.initial_memory {
+        return match initial_memory::organize(
+            seed,
+            &job.context.h1_candidates,
+            job.compacted_through,
+            ratings,
+            job.long_capacity()?,
+        )? {
+            initial_memory::FirstOrganization::Unchanged => Err(Error::Conflict),
+            initial_memory::FirstOrganization::Legacy { body, entries } => {
+                encoded(body, SELECTION, &entries)
+            }
+            initial_memory::FirstOrganization::Mixed(result) => encoded(
+                result.body,
+                initial_memory::MIXED_SELECTION,
+                &result.entries,
+            ),
+        };
+    }
+    let (body, entries) = materialize(&job.context.h1_candidates, ratings, job.long_capacity()?)?;
+    encoded(body, SELECTION, &entries)
+}
+
+fn encoded(
+    body: String,
+    version: &'static str,
+    entries: &impl Serialize,
+) -> Result<Materialized, Error> {
+    Ok(Materialized {
+        body,
+        version,
+        entries: serde_json::to_string(entries).map_err(|_| Error::Storage)?,
+    })
+}
+
 pub(super) fn read(body: &str, entries: Vec<Entry>, through: i64) -> Result<Vec<Candidate>, Error> {
     let mut ids = BTreeSet::new();
     let mut cursor = 0;
@@ -266,7 +335,16 @@ pub(super) async fn head_candidates(
     match result_in(tx, agent, head).await? {
         Some(candidates) => Ok(candidates),
         None if head.summary.is_empty() => Ok(Vec::new()),
-        None => Err(Error::GateClosed),
+        None => {
+            #[cfg(test)]
+            if crate::generation2::world_set_storage::initial_memory::pending_in(tx, agent)
+                .await?
+                .is_some()
+            {
+                return Ok(Vec::new());
+            }
+            Err(Error::GateClosed)
+        }
     }
 }
 
@@ -275,6 +353,10 @@ pub(super) async fn result_in(
     agent: &str,
     head: &MemoryHead,
 ) -> Result<Option<Vec<Candidate>>, Error> {
+    #[cfg(test)]
+    if let Some(mixed) = initial_memory::retained_in(tx, agent, head).await? {
+        return Ok(Some(mixed.experiences));
+    }
     type HeadResultRow = (
         String,
         Option<String>,
@@ -302,6 +384,13 @@ pub(super) async fn result_in(
         Some((revision, None, None, None, _)) if revision != REVISION => Ok(None),
         None if head.summary.is_empty() => Ok(None),
         None => {
+            #[cfg(test)]
+            if crate::generation2::world_set_storage::initial_memory::pending_in(tx, agent)
+                .await?
+                .is_some()
+            {
+                return Ok(None);
+            }
             let portable = super::transfer_snapshot::remembered_in(tx, agent)
                 .await?
                 .ok_or(Error::Storage)?;
@@ -345,6 +434,17 @@ pub(super) async fn record_commit(
     prior: &MemoryHead,
 ) -> Result<(), Error> {
     let head = super::snapshot::head_in(tx, &job.agent_id).await?;
+    #[cfg(test)]
+    let selection = if initial_memory::retained_in(tx, &job.agent_id, &head)
+        .await?
+        .is_some()
+    {
+        initial_memory::MIXED_SELECTION
+    } else {
+        SELECTION
+    };
+    #[cfg(not(test))]
+    let selection = SELECTION;
     let retained = head_candidates(tx, &job.agent_id, &head).await?;
     let retained_ids: BTreeSet<_> = retained.iter().map(|candidate| candidate.turn).collect();
     let mut original = [0i64; 2];
@@ -388,7 +488,7 @@ pub(super) async fn record_commit(
     let units = |size| i64::try_from(size).map_err(|_| Error::Overflow);
     sqlx::query("INSERT INTO memory_h1_commits VALUES(?,?,?,?,?,?,?,?,?,?,?)")
         .bind(&job.id)
-        .bind(SELECTION)
+        .bind(selection)
         .bind(units(sizes[0])?)
         .bind(units(sizes[1])?)
         .bind(units(MemoryUnits::from_text(&prior.summary).get())?)
@@ -413,4 +513,4 @@ mod tests;
 mod initial_memory_tests;
 
 #[cfg(test)]
-mod initial_memory;
+pub(super) mod initial_memory;

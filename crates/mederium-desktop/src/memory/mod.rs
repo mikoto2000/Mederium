@@ -118,6 +118,9 @@ pub(super) struct MemoryContext {
     pub prompt_revision: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     h1_candidates: Vec<h1::Candidate>,
+    #[cfg(test)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    initial_memory: Option<crate::generation2::world_set_storage::initial_memory::InitialMemory>,
 }
 pub struct MemorySource {
     pub id: String,

@@ -98,11 +98,26 @@ pub(crate) async fn store_with_initial_body(
 ) -> (Generation2Store, super::initial_memory::InitialMemory) {
     let store = Generation2Store::memory().await.unwrap();
     stopped(&store).await;
-    super::initial_memory::install_fixture(&store)
-        .await
-        .unwrap();
+    let (_, memory) = accept_fixture(&store, None, body).await;
+    (store, memory)
+}
+
+pub(crate) async fn accept_fixture(
+    store: &Generation2Store,
+    scope: Option<&Scope>,
+    body: &str,
+) -> (Receipt, super::initial_memory::InitialMemory) {
+    super::initial_memory::install_fixture(store).await.unwrap();
     let receipt = store
-        .accept_initial_world_set(&checked(body), selection(20), fresh_ids(100), || Ok(()))
+        .accept_initial_world_set(
+            &checked(body),
+            Acceptance {
+                scope,
+                ..selection(20)
+            },
+            fresh_ids(100),
+            || Ok(()),
+        )
         .await
         .unwrap();
     let memory = store
@@ -110,7 +125,7 @@ pub(crate) async fn store_with_initial_body(
         .await
         .unwrap()
         .unwrap();
-    (store, memory)
+    (receipt, memory)
 }
 
 #[tokio::test]

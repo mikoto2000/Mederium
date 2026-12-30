@@ -16,7 +16,7 @@ pub(super) async fn head_in(
          LEFT JOIN resident_remembered_transfers m ON m.agent_id=h.agent_id AND h.summary_source_id IS NULL
          WHERE h.agent_id=?")
         .bind(agent).fetch_optional(&mut **tx).await.map_err(storage)?;
-    Ok(match row {
+    let head = match row {
         Some((revision, compacted_through, summary)) => MemoryHead {
             revision,
             compacted_through,
@@ -27,7 +27,19 @@ pub(super) async fn head_in(
             compacted_through: 0,
             summary: String::new(),
         },
-    })
+    };
+    #[cfg(test)]
+    if head.summary.is_empty() {
+        if let Some(seed) =
+            crate::generation2::world_set_storage::initial_memory::pending_in(tx, agent).await?
+        {
+            return Ok(MemoryHead {
+                summary: seed.body().to_owned(),
+                ..head
+            });
+        }
+    }
+    Ok(head)
 }
 pub(super) async fn job_in(tx: &mut Transaction<'_, Sqlite>, id: &str) -> Result<MemoryJob, Error> {
     load_job_in(tx, id, true).await
@@ -462,6 +474,12 @@ pub(super) async fn capture_job_in(
         }
         .into(),
         h1_candidates: Vec::new(),
+        #[cfg(test)]
+        initial_memory: if h1 {
+            super::h1::initial_memory::for_job_in(tx, agent, &head).await?
+        } else {
+            None
+        },
     };
     let mut sources: Vec<(String, Option<String>, i64, String)> = vec![];
     if !head.summary.is_empty() {

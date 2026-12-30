@@ -366,6 +366,8 @@ mod tests {
             contract_revision: None,
             prompt_revision: RESOURCE_SUMMARY_REVISION.into(),
             h1_candidates: Vec::new(),
+            #[cfg(test)]
+            initial_memory: None,
         };
         sqlx::query("INSERT INTO memory_jobs(id,agent_id,expected_head_revision,source_turn_count,compacted_through,context_json,snapshot_hash,generation,started_steps,status,failure) VALUES('fixture-job',?,0,0,0,?,'fixture',2,3,'LimitReached','MemoryLimitReached')")
             .bind(&agent.id).bind(serde_json::to_string(&context).unwrap()).execute(&store.resources().pool).await.unwrap();

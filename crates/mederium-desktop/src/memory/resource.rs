@@ -171,13 +171,7 @@ pub(super) async fn binding_in(
         steps::is_capacity_retry_in(tx, execution).await?,
     )?;
     let fingerprint=hash(&serde_json::json!({"job":job.id,"jobGeneration":job.generation,"expectedHead":job.expected_head_revision,"step":step.id,"stepGeneration":step.generation,"inputHash":hash(&request.input),"output":request.max_output}).to_string());
-    let rating_ids = job.is_h1().then(|| {
-        job.context
-            .h1_candidates
-            .iter()
-            .map(super::h1::Candidate::id)
-            .collect()
-    });
+    let rating_ids = job.is_h1().then(|| super::h1::rating_ids(&job));
     let contextual = job.is_h1() && job.options().token_pressure;
     Ok(MemoryDraftSource {
         job: job.id,

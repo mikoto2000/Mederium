@@ -2,7 +2,10 @@
 //! Results can be checked against the frozen inputs without making a model
 //! request or publishing a memory head.
 use super::*;
-use crate::generation2::world_set_storage::initial_memory::{InitialMemory, InitialMemoryOrigin};
+use crate::generation2::world_set_storage::initial_memory::{
+    self as seed_storage, InitialMemory, InitialMemoryOrigin,
+};
+use sqlx::{Sqlite, Transaction};
 
 pub(super) const MIXED_SELECTION: &str = "h1-selection-with-initial-memory-v1";
 
@@ -34,6 +37,103 @@ pub(super) struct MixedEntry {
 enum Source {
     InitialMemory { origin: InitialMemoryOrigin },
     Experience { turn: i64, origins: Vec<Origin> },
+}
+
+pub(in crate::memory) struct Retained {
+    seed: InitialMemory,
+    pub experiences: Vec<Candidate>,
+    pub summary: String,
+}
+
+pub(in crate::memory) async fn for_job_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+    head: &MemoryHead,
+) -> Result<Option<InitialMemory>, Error> {
+    if let Some(mixed) = retained_in(tx, agent, head).await? {
+        return Ok(Some(mixed.seed));
+    }
+    seed_storage::pending_in(tx, agent).await
+}
+
+pub(in crate::memory) async fn verify_frozen_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    job: &MemoryJob,
+    head: &MemoryHead,
+) -> Result<(), Error> {
+    if let Some(expected) = &job.context.initial_memory {
+        if for_job_in(tx, &job.agent_id, head).await?.as_ref() != Some(expected) {
+            return Err(Error::Conflict);
+        }
+    }
+    Ok(())
+}
+
+pub(in crate::memory) async fn retained_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+    head: &MemoryHead,
+) -> Result<Option<Retained>, Error> {
+    let row: Option<(String, String, String, String)> = sqlx::query_as(
+        "SELECT s.job_id,r.entries,r.entries_sha256,s.content_hash
+         FROM memory_heads h JOIN memory_sources s ON s.id=h.summary_source_id
+         JOIN memory_h1_results r ON r.source_id=s.id
+         WHERE h.agent_id=? AND r.selection_version=?",
+    )
+    .bind(agent)
+    .bind(MIXED_SELECTION)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?;
+    let Some((job_id, entries, entries_hash, body_hash)) = row else {
+        return Ok(None);
+    };
+    if hash(&entries) != entries_hash || hash(&head.summary) != body_hash {
+        return Err(Error::Conflict);
+    }
+    let job = crate::memory::snapshot::job_in(tx, &job_id).await?;
+    if !job.is_h1() || job.agent_id != agent || job.compacted_through > head.compacted_through {
+        return Err(Error::Conflict);
+    }
+    let frozen = job.context.initial_memory.as_ref().ok_or(Error::Conflict)?;
+    let seed = seed_storage::read_in(tx, frozen.origin().world_id(), agent)
+        .await?
+        .filter(|seed| seed == frozen)
+        .ok_or(Error::Conflict)?;
+    let mixed = MixedResult {
+        body: head.summary.clone(),
+        entries: serde_json::from_str(&entries).map_err(|_| Error::Storage)?,
+        selection: MIXED_SELECTION.into(),
+    };
+    validate_mixed(
+        &mixed,
+        &seed,
+        &job.context.h1_candidates,
+        job.compacted_through,
+        job.long_capacity()?,
+    )?;
+    let mut experiences = Vec::new();
+    let mut parts = Vec::with_capacity(mixed.entries.len());
+    for entry in mixed.entries {
+        let text = mixed
+            .body
+            .get(entry.start..entry.end)
+            .ok_or(Error::Conflict)?;
+        parts.push(text);
+        if let Source::Experience { turn, origins } = entry.source {
+            experiences.push(Candidate {
+                turn,
+                parent: true,
+                text: text.to_owned(),
+                origins,
+            });
+        }
+    }
+    Ok(Some(Retained {
+        seed,
+        experiences,
+        summary: parts.join("\n"),
+    }))
 }
 
 fn check_experiences(experiences: &[Candidate], through: i64) -> Result<(), Error> {

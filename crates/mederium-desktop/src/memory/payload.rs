@@ -37,7 +37,7 @@ pub(crate) fn summary_request(
         {
             return Err(Error::InvalidInput);
         }
-        let input = super::h1::input(&job.context.h1_candidates)?;
+        let input = super::h1::request_input(job)?;
         if input.len() > 1024 * 1024 {
             return Err(Error::InvalidInput);
         }

@@ -37,6 +37,8 @@ impl InitialMemoryOrigin {
     }
 }
 
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct InitialMemory {
     origin: InitialMemoryOrigin,
     body: String,
@@ -137,7 +139,44 @@ impl Generation2Store {
         world_id: &str,
         resident_id: &str,
     ) -> Result<Option<InitialMemory>, Error> {
-        let row: Option<(String, String, String, String, String)> = sqlx::query_as(
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        read_in(&mut tx, world_id, resident_id).await
+    }
+}
+
+pub(crate) async fn pending_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    resident_id: &str,
+) -> Result<Option<InitialMemory>, Error> {
+    let fixture_installed: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='world_set_initial_memory')",
+    )
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if !fixture_installed {
+        return Ok(None);
+    }
+    let world: Option<String> = sqlx::query_scalar(
+        "SELECT m.world_id FROM world_set_initial_memory m WHERE m.agent_id=?
+         AND NOT EXISTS(SELECT 1 FROM memory_heads h WHERE h.agent_id=m.agent_id AND h.summary_source_id IS NOT NULL)",
+    )
+    .bind(resident_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?;
+    match world {
+        Some(world) => read_in(tx, &world, resident_id).await,
+        None => Ok(None),
+    }
+}
+
+pub(crate) async fn read_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    world_id: &str,
+    resident_id: &str,
+) -> Result<Option<InitialMemory>, Error> {
+    let row: Option<(String, String, String, String, String)> = sqlx::query_as(
             "SELECT store.id,m.operation_id,m.resident_key,m.body,m.body_sha256
              FROM world_set_initial_memory m JOIN agents a ON a.id=m.agent_id AND a.world_id=m.world_id
              CROSS JOIN resource_store_identity store
@@ -147,25 +186,24 @@ impl Generation2Store {
         )
         .bind(world_id)
         .bind(resident_id)
-        .fetch_optional(&self.resources().pool)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(storage)?;
-        let Some((store_id, operation_id, resident_key, body, body_sha256)) = row else {
-            return Ok(None);
-        };
-        if body.trim().is_empty() || world_set::sha256(body.as_bytes()) != body_sha256 {
-            return Err(Error::Storage);
-        }
-        Ok(Some(InitialMemory {
-            origin: InitialMemoryOrigin {
-                store_id,
-                operation_id,
-                world_id: world_id.to_owned(),
-                resident_id: resident_id.to_owned(),
-                resident_key,
-                body_sha256,
-            },
-            body,
-        }))
+    let Some((store_id, operation_id, resident_key, body, body_sha256)) = row else {
+        return Ok(None);
+    };
+    if body.trim().is_empty() || world_set::sha256(body.as_bytes()) != body_sha256 {
+        return Err(Error::Storage);
     }
+    Ok(Some(InitialMemory {
+        origin: InitialMemoryOrigin {
+            store_id,
+            operation_id,
+            world_id: world_id.to_owned(),
+            resident_id: resident_id.to_owned(),
+            resident_key,
+            body_sha256,
+        },
+        body,
+    }))
 }

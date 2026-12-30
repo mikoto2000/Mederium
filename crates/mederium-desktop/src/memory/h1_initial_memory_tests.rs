@@ -11,6 +11,31 @@ const KEEP: &str = r#"{"items":[{"id":"E001","importance":4},{"id":"I","importan
 const PREFER_EXPERIENCE: &str =
     r#"{"items":[{"id":"I","importance":1},{"id":"E001","importance":5}]}"#;
 
+#[tokio::test]
+async fn initial_memory_h1_loads_the_unorganized_body_only_for_its_owner() {
+    let (store, seed) = store_with_initial_body(SEED).await;
+    let owner = seed.origin().resident_id();
+    let head = store.native_catalog().memory_head(owner).await.unwrap();
+    assert_eq!((head.revision, head.compacted_through), (0, 0));
+    assert_eq!(head.summary, SEED);
+    let active = store.native_catalog().active_memory(owner).await.unwrap();
+    assert_eq!(active.summary, SEED);
+    assert!(active.experiences.is_empty());
+    let other = sqlx::query_scalar::<_, String>("SELECT id FROM agents WHERE world_id=? AND id<>?")
+        .bind(seed.origin().world_id())
+        .bind(owner)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    assert!(store
+        .native_catalog()
+        .active_memory(&other)
+        .await
+        .unwrap()
+        .summary
+        .is_empty());
+}
+
 fn experience() -> Candidate {
     Candidate {
         turn: 1,

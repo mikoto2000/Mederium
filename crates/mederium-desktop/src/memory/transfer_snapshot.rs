@@ -29,6 +29,15 @@ pub(crate) async fn capture_in(
     origin: &ResidentOrigin,
 ) -> Result<(i64, H1Snapshot), Error> {
     let head = snapshot::head_in(tx, agent).await?;
+    #[cfg(test)]
+    if h1::initial_memory::for_job_in(tx, agent, &head)
+        .await?
+        .is_some()
+    {
+        // The legacy resident package requires real experience origins for every
+        // retained block. It cannot represent an active world-set origin.
+        return Err(Error::GateClosed);
+    }
     let imported = remembered_in(tx, agent).await?;
     let candidates = h1::head_candidates(tx, agent, &head).await?;
     let mut blocks = Vec::with_capacity(candidates.len());
