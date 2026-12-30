@@ -234,16 +234,6 @@ pub(crate) struct CheckedPackage {
 }
 
 impl Package {
-    fn retain_residents(&mut self, selected: &HashSet<String>) {
-        let residents = std::mem::take(&mut self.metadata.residents);
-        let bodies = std::mem::take(&mut self.residents);
-        (self.metadata.residents, self.residents) = residents
-            .into_iter()
-            .zip(bodies)
-            .filter(|(resident, _)| selected.contains(&resident.resident_key))
-            .unzip();
-    }
-
     fn validate(&self) -> Result<(), Error> {
         if !canonical_key(&self.id)
             || self.metadata.places.len() != self.places.len()

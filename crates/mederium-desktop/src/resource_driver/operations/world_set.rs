@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    generation2::world_set_storage::{Acceptance, Capture, Receipt, Scope},
+    generation2::world_set_storage::{Acceptance, Capture, ExportRoster, Receipt, Scope},
     world_set::CheckedPackage,
 };
 use uuid::Uuid;
@@ -18,10 +18,30 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         }
     }
 
+    pub(crate) async fn world_set_export_roster(
+        &self,
+        scope: &Scope,
+        context: &OperationContext,
+    ) -> Result<ExportRoster, Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        require_stopped(&state)?;
+        if state.run.state() != RunState::Stopped {
+            return Err(Error::GateClosed);
+        }
+        self.check_context(context, &lease)?;
+        let roster = self.store.preview_world_set_roster(scope).await?;
+        self.check_context(context, &lease)?;
+        Ok(roster)
+    }
+
     pub(crate) async fn capture_world_definitions(
         &self,
         scope: &Scope,
         id: Uuid,
+        previewed: &ExportRoster,
+        selected: &[String],
         context: &OperationContext,
     ) -> Result<Capture, Error> {
         let lease = self.lease()?;
@@ -32,7 +52,10 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             return Err(Error::GateClosed);
         }
         self.check_context(context, &lease)?;
-        let capture = self.store.capture_world_set(scope, id).await?;
+        let capture = self
+            .store
+            .capture_selected_world_set(scope, id, previewed, selected)
+            .await?;
         self.check_context(context, &lease)?;
         Ok(capture)
     }

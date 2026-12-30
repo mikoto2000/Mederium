@@ -38,7 +38,21 @@ struct PreviewId {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Save {
     preview_id: Uuid,
-    resident_keys: Option<Vec<String>>,
+    resident_keys: Vec<String>,
+}
+
+#[cfg(test)]
+#[test]
+fn world_set_save_ipc_requires_an_explicit_array_even_when_empty() {
+    let preview = Uuid::new_v4();
+    for args in [
+        serde_json::json!({"previewId": preview}),
+        serde_json::json!({"previewId": preview, "residentKeys": null}),
+    ] {
+        assert!(serde_json::from_value::<Save>(args).is_err());
+    }
+    let empty = serde_json::json!({"previewId": preview, "residentKeys": []});
+    assert!(serde_json::from_value::<Save>(empty).is_ok());
 }
 
 #[derive(Deserialize)]

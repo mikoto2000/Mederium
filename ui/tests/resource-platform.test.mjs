@@ -502,7 +502,6 @@ test("world-set IPC carries only the selected scope and a Native confirmation to
   await adapter.worldSets.previewImport(null, "rain-window");
   await adapter.worldSets.cancel("preview-a");
   await adapter.worldSets.previewExport(scope);
-  await adapter.worldSets.save("preview-b");
   await adapter.worldSets.save("preview-selection", ["resident-key"]);
   await adapter.worldSets.save("preview-empty", []);
   await adapter.worldSets.accept("preview-c", false, "合成世界");
@@ -514,7 +513,6 @@ test("world-set IPC carries only the selected scope and a Native confirmation to
     },
     { command: "cancel_world_set_preview", args: { previewId: "preview-a" } },
     { command: "preview_world_set_export", args: { scope, operationContext } },
-    { command: "export_world_set", args: { previewId: "preview-b" } },
     {
       command: "export_world_set",
       args: { previewId: "preview-selection", residentKeys: ["resident-key"] },

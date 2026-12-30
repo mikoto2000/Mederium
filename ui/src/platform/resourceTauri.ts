@@ -146,7 +146,7 @@ export class TauriResourceAdapter implements ResourceApplicationService {
     save: (previewId, residentKeys) =>
       this.call<boolean>("export_world_set", {
         previewId,
-        ...(residentKeys !== undefined && { residentKeys }),
+        residentKeys,
       }),
     previewImport: (scope, sampleId) =>
       this.call<WorldSetPreview | null>("preview_world_set_import", {

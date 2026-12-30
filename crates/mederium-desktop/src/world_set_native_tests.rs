@@ -394,7 +394,7 @@ async fn native_preview_guards_expiry_scope_replacement_and_response_loss() {
     let missing_output = directory.path().join("must-not-publish.zip");
     assert!(matches!(
         native
-            .export(preview.id, Some(vec![]), async {
+            .export(preview.id, vec![], async {
                 native_driver
                     .select_observation_scope(&destination(&a), &native_driver.operation_context())
                     .await?;
@@ -1100,7 +1100,7 @@ async fn registered_portrait_survives_both_definition_zip_round_trips() {
         .await
         .unwrap();
     assert!(native_source
-        .export(preview.id, None, select(&world_zip))
+        .export(preview.id, preview.selection_keys(), select(&world_zip))
         .await
         .unwrap());
     let native_target = WorldSetFiles::new(target_driver.clone());
@@ -1159,6 +1159,106 @@ async fn registered_portrait_survives_both_definition_zip_round_trips() {
 }
 
 #[tokio::test]
+async fn native_world_set_limits_the_chosen_package_not_the_resident_roster() {
+    use crate::catalog::AgentDto;
+
+    let root = tempfile::tempdir().unwrap();
+    let store = Arc::new(Generation2Store::open(root.path()).await.unwrap());
+    let mut package = fixture();
+    let extra_place = fixture_id(52).to_string();
+    package.metadata.places.push(Place {
+        place_key: extra_place,
+        name: "二つ目の合成場".into(),
+    });
+    package.places.push("二つ目の合成場の本文".into());
+    let package = decode(&encode(&package).unwrap()).unwrap();
+    let scope = seed_package(&store, &package, 800).await;
+    let driver = driver(store.clone(), FakeClock::default()).await;
+    driver
+        .select_observation_scope(&destination(&scope), &driver.operation_context())
+        .await
+        .unwrap();
+    for index in 0..RESIDENT_LIMIT {
+        store
+            .save_agent(AgentDto {
+                id: fixture_id(10_000 + index as u128).to_string(),
+                world_id: scope.world_id.clone(),
+                name: format!("合成住人 {index}"),
+                markdown: if index == 0 {
+                    "x".repeat(BODY_LIMIT + 1)
+                } else {
+                    format!("合成の SOUL {index}")
+                },
+                revision: 0,
+                icon_data_url: None,
+                model_profile_id: None,
+            })
+            .await
+            .unwrap();
+    }
+
+    let native = WorldSetFiles::new(driver.clone());
+    let preview = native
+        .preview_export(scope.clone(), driver.operation_context())
+        .await
+        .unwrap();
+    let list = serde_json::to_value(&preview).unwrap();
+    let keys: Vec<_> = list["places"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|place| place["residents"].as_array().unwrap())
+        .map(|resident| resident["selectionKey"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(keys.len(), RESIDENT_LIMIT + 1);
+    let oversized = list["places"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|place| place["residents"].as_array().unwrap())
+        .find(|resident| resident["name"] == "合成住人 0")
+        .unwrap()["selectionKey"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        native
+            .export(preview.id, keys, async {
+                panic!("the resident limit must be enforced before the save dialog")
+            })
+            .await,
+        Err(FileError::Domain(Error::InvalidInput))
+    );
+
+    let preview = native
+        .preview_export(scope.clone(), driver.operation_context())
+        .await
+        .unwrap();
+    assert_eq!(
+        native
+            .export(preview.id, vec![oversized], async {
+                panic!("the body limit must be enforced before the save dialog")
+            })
+            .await,
+        Err(FileError::Domain(Error::InvalidInput))
+    );
+
+    let preview = native
+        .preview_export(scope, driver.operation_context())
+        .await
+        .unwrap();
+    let output = root.path().join("world-and-places.mederium-world-set.zip");
+    assert!(native
+        .export(preview.id, vec![], select(&output))
+        .await
+        .unwrap());
+    let saved = decode(&std::fs::read(&output).unwrap()).unwrap().package;
+    assert_eq!(saved.world, package.package.world);
+    assert_eq!(saved.places, package.package.places);
+    assert!(saved.metadata.residents.is_empty() && saved.residents.is_empty());
+}
+
+#[tokio::test]
 async fn native_world_set_exports_only_selected_residents_and_every_place() {
     let source_root = tempfile::tempdir().unwrap();
     let target_root = tempfile::tempdir().unwrap();
@@ -1179,7 +1279,7 @@ async fn native_world_set_exports_only_selected_residents_and_every_place() {
     let public_preview = serde_json::to_value(&preview).unwrap();
     let full = source_root.path().join("all.mederium-world-set.zip");
     native
-        .export(preview.id, None, select(&full))
+        .export(preview.id, preview.selection_keys(), select(&full))
         .await
         .unwrap();
     let all = decode(&std::fs::read(&full).unwrap()).unwrap().package;
@@ -1214,7 +1314,7 @@ async fn native_world_set_exports_only_selected_residents_and_every_place() {
             .unwrap();
         assert_eq!(
             native
-                .export(preview.id, Some(invalid), async {
+                .export(preview.id, invalid, async {
                     panic!("invalid selection must not open the save dialog")
                 })
                 .await,
@@ -1227,12 +1327,12 @@ async fn native_world_set_exports_only_selected_residents_and_every_place() {
         .await
         .unwrap();
     assert!(!native
-        .export(canceled.id, Some(chosen.clone()), async { Ok(None) })
+        .export(canceled.id, chosen.clone(), async { Ok(None) })
         .await
         .unwrap());
     assert_eq!(
         native
-            .export(canceled.id, Some(chosen.clone()), select(&output))
+            .export(canceled.id, chosen.clone(), select(&output))
             .await,
         Err(FileError::Expired)
     );
@@ -1241,7 +1341,7 @@ async fn native_world_set_exports_only_selected_residents_and_every_place() {
         .await
         .unwrap();
     assert!(native
-        .export(preview.id, Some(chosen), select(&output))
+        .export(preview.id, chosen, select(&output))
         .await
         .unwrap());
     let bytes = std::fs::read(&output).unwrap();
@@ -1299,7 +1399,7 @@ async fn native_world_set_exports_only_selected_residents_and_every_place() {
         .path()
         .join("no-residents.mederium-world-set.zip");
     native
-        .export(preview.id, Some(vec![]), select(&empty))
+        .export(preview.id, vec![], select(&empty))
         .await
         .unwrap();
     let empty = decode(&std::fs::read(empty).unwrap()).unwrap().package;
@@ -1364,7 +1464,7 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
         .unwrap();
     stopped_tick(&source_driver, &fake).await;
     assert!(native_source
-        .export(preview.id, None, select(&output))
+        .export(preview.id, preview.selection_keys(), select(&output))
         .await
         .unwrap());
     stopped_tick(&source_driver, &fake).await;
@@ -1653,7 +1753,11 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
         .unwrap();
     let destination_zip = target_root.path().join("recapture.mederium-world-set.zip");
     assert!(native_target
-        .export(recaptured.id, None, select(&destination_zip))
+        .export(
+            recaptured.id,
+            recaptured.selection_keys(),
+            select(&destination_zip)
+        )
         .await
         .unwrap());
     assert_eq!(

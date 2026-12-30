@@ -112,13 +112,19 @@ function Contents({
                       ) : (
                         name
                       )}
-                      {" · "}
-                      {resident.staminaAssessed
-                        ? "持続力評価済み"
-                        : "持続力未評価"}
-                      {" · "}
-                      {resident.memoryAssessed ? "容量評価済み" : "暫定容量"}
-                      {importing && " · モデル未設定"}
+                      {importing && (
+                        <>
+                          {" · "}
+                          {resident.staminaAssessed
+                            ? "持続力評価済み"
+                            : "持続力未評価"}
+                          {" · "}
+                          {resident.memoryAssessed
+                            ? "容量評価済み"
+                            : "暫定容量"}
+                          {" · モデル未設定"}
+                        </>
+                      )}
                     </li>
                   );
                 })}

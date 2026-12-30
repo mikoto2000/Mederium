@@ -17,6 +17,8 @@ use uuid::Uuid;
 pub(crate) mod initial_memory;
 #[cfg(test)]
 pub(crate) mod initial_memory_tests;
+mod roster;
+pub(crate) use roster::ExportRoster;
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -56,13 +58,43 @@ struct Intake<'a> {
 }
 
 impl Generation2Store {
+    pub(crate) async fn preview_world_set_roster(
+        &self,
+        scope: &Scope,
+    ) -> Result<ExportRoster, Error> {
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        check_boundary(&mut tx, Some(scope)).await?;
+        let result = roster::load_in(&mut tx, scope).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(result)
+    }
+
+    #[cfg(test)]
     pub(crate) async fn capture_world_set(
         &self,
         scope: &Scope,
         package_id: Uuid,
     ) -> Result<Capture, Error> {
+        let roster = self.preview_world_set_roster(scope).await?;
+        self.capture_selected_world_set(scope, package_id, &roster, &roster.all_keys())
+            .await
+    }
+
+    pub(crate) async fn capture_selected_world_set(
+        &self,
+        scope: &Scope,
+        package_id: Uuid,
+        previewed: &ExportRoster,
+        resident_keys: &[String],
+    ) -> Result<Capture, Error> {
+        let selected = previewed.selected(resident_keys)?;
+        let selected_ids = serde_json::to_string(&selected.keys().collect::<Vec<_>>())
+            .map_err(|_| Error::Storage)?;
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
         check_boundary(&mut tx, Some(scope)).await?;
+        if roster::load_in(&mut tx, scope).await? != *previewed {
+            return Err(Error::Conflict);
+        }
         let world: WorldDto = sqlx::query_scalar::<_, String>("SELECT data FROM worlds WHERE id=?")
             .bind(&scope.world_id)
             .fetch_one(&mut *tx)
@@ -76,7 +108,8 @@ impl Generation2Store {
              ), selected_agents AS (
                 SELECT length(CAST(data->>'markdown' AS BLOB)) AS bytes,
                        COALESCE(length(data->>'iconDataUrl'),0) AS icon_bytes FROM agents a
-                WHERE a.world_id=?1 AND NOT EXISTS(SELECT 1 FROM resident_retirements r WHERE r.agent_id=a.id)
+                WHERE a.world_id=?1 AND a.id IN (SELECT value FROM json_each(?2))
+                  AND NOT EXISTS(SELECT 1 FROM resident_retirements r WHERE r.agent_id=a.id)
              )
              SELECT (SELECT count(*) FROM selected_places),(SELECT count(*) FROM selected_agents),
                     (SELECT COALESCE(sum(bytes),0) FROM selected_places)
@@ -84,7 +117,7 @@ impl Generation2Store {
                     MAX((SELECT COALESCE(max(bytes),0) FROM selected_places),
                         (SELECT COALESCE(max(bytes),0) FROM selected_agents)),
                     (SELECT COALESCE(max(icon_bytes),0) FROM selected_agents)",
-        ).bind(&scope.world_id).fetch_one(&mut *tx).await.map_err(storage)?;
+        ).bind(&scope.world_id).bind(&selected_ids).fetch_one(&mut *tx).await.map_err(storage)?;
         if !(1..=world_set::PLACE_LIMIT as i64).contains(&sizes.0)
             || sizes.1 > world_set::RESIDENT_LIMIT as i64
             || sizes.2 > world_set::FILE_LIMIT as i64 + 12 * 1024 * 1024
@@ -128,15 +161,18 @@ impl Generation2Store {
              LEFT JOIN resource_residents r ON r.agent_id=a.id AND r.world_id=a.world_id
              LEFT JOIN resident_assessments s ON s.agent_id=r.agent_id
              LEFT JOIN resident_memory_traits t ON t.agent_id=a.id
-             WHERE a.world_id=? AND NOT EXISTS(SELECT 1 FROM resident_retirements x WHERE x.agent_id=a.id)
+             WHERE a.world_id=?1 AND a.id IN (SELECT value FROM json_each(?2))
+               AND NOT EXISTS(SELECT 1 FROM resident_retirements x WHERE x.agent_id=a.id)
              ORDER BY a.id",
-        ).bind(&scope.world_id).fetch_all(&mut *tx).await.map_err(storage)?;
-        if rows.len() != sizes.1 as usize {
+        ).bind(&scope.world_id).bind(&selected_ids).fetch_all(&mut *tx).await.map_err(storage)?;
+        if rows.len() != selected.len() || rows.len() != sizes.1 as usize {
             return Err(Error::Conflict);
         }
         let mut residents = Vec::with_capacity(rows.len());
         let mut bodies = Vec::with_capacity(rows.len());
-        for (index, row) in rows.into_iter().enumerate() {
+        for row in rows {
+            let resident_id: String = row.get("id");
+            let resident_key = selected.get(&resident_id).ok_or(Error::Conflict)?.clone();
             let name: String = row.get("name");
             let soul: String = row.get("soul");
             let definition = Definition::from_data_url(&name, &soul, row.get("icon"))?;
@@ -144,9 +180,9 @@ impl Generation2Store {
                 .get(row.get::<&str, _>("place_id"))
                 .ok_or(Error::Conflict)?;
             let initial_profile = capture_profile(&row, &soul)?;
-            revisions.push((row.get("id"), row.get("revision")));
+            revisions.push((resident_id, row.get("revision")));
             residents.push(world_set::Resident {
-                resident_key: local_key(world_set::PLACE_LIMIT + index + 1),
+                resident_key,
                 name,
                 place_key: place.clone(),
                 has_icon: definition.icon_png.is_some(),
