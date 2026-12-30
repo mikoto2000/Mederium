@@ -849,14 +849,27 @@ test("world-set memory is unchecked per resident and requires a bound plaintext 
   const memory = output.getByRole("checkbox", { name: /長期記憶本文/ });
   await expect(memory).toHaveCount(2);
   await expect(memory.nth(0)).not.toBeChecked();
-  await expect(memory.nth(1)).not.toBeChecked();
-  await memory.nth(1).check();
+  const secondResident = output.getByRole("checkbox", {
+    name: "架空の住人（2）（合成の庭）",
+    exact: true,
+  });
+  const secondMemory = output.getByRole("checkbox", {
+    name: "架空の住人（2）（合成の庭）の長期記憶本文を含める",
+    exact: true,
+  });
+  await expect(secondMemory).not.toBeChecked();
+  await secondMemory.check();
   await output.getByRole("button", { name: "住人の選択を解除" }).click();
   await output.getByRole("button", { name: "住人を全選択" }).click();
-  await expect(memory.nth(1)).not.toBeChecked();
-  await memory.nth(1).check();
+  await expect(secondMemory).not.toBeChecked();
+  await secondMemory.check();
   await output.getByRole("button", { name: "共有する長期記憶を確認" }).click();
   await expect(output.getByText(/保存先は平文 ZIP/)).toBeVisible();
+  const reviewedResident = output.getByText(
+    "架空の住人（2）（合成の庭） · 長期記憶本文を含む",
+    { exact: true },
+  );
+  await expect(reviewedResident).toBeVisible();
   expect(
     (await calls()).some(
       (entry) => entry.command === "export_reviewed_world_set",
@@ -874,9 +887,15 @@ test("world-set memory is unchecked per resident and requires a bound plaintext 
   await expect(
     output.getByRole("checkbox", { name: /長期記憶本文/ }),
   ).toHaveCount(0);
-  await output.getByRole("button", { name: "住人を全選択" }).click();
-  await memory.nth(1).check();
+  await secondResident.check();
+  await secondMemory.check();
   await output.getByRole("button", { name: "共有する長期記憶を確認" }).click();
+  await expect(reviewedResident).toBeVisible();
+  const reviews = (await calls()).filter(
+    (entry) => entry.command === "review_world_set_export",
+  );
+  expect(reviews[1].args.residentKeys).toEqual(["world-set-resident-b"]);
+  expect(reviews[1].args.memoryKeys).toEqual(["world-set-resident-b"]);
   await output
     .getByRole("button", { name: "平文 ZIP の共有を確認して保存先を選ぶ" })
     .click();

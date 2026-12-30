@@ -36,6 +36,7 @@ pub(crate) struct MemoryReview {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct MemoryResident {
+    selection_key: String,
     name: String,
     place: String,
     included: bool,
@@ -61,6 +62,7 @@ impl MemoryReview {
             .filter(|resident| requested(&resident.resident_key))
             .map(|resident| {
                 Ok(MemoryResident {
+                    selection_key: resident.resident_key.clone(),
                     name: resident.name.clone(),
                     place: places
                         .get(&resident.place_key)

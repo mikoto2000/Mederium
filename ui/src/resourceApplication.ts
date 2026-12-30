@@ -682,7 +682,12 @@ export type WorldSetMemoryReview = {
   worldName: string;
   plainZip: boolean;
   includesPrivateMemory: boolean;
-  residents: { name: string; place: string; included: boolean }[];
+  residents: {
+    selectionKey: string;
+    name: string;
+    place: string;
+    included: boolean;
+  }[];
 };
 export interface WorldSets {
   previewExport(scope: WorldSetScope): Promise<WorldSetPreview>;

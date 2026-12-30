@@ -932,28 +932,31 @@
           new URLSearchParams(location.search).has("samplePreparation"))
           ? createSamplePreparation(snapshot, tokens, sampleWithDefault)
           : null;
+      const worldSetResidents = [
+        {
+          name: "架空の住人",
+          selectionKey: "world-set-resident-a",
+          staminaAssessed: true,
+          memoryAssessed: false,
+        },
+        {
+          name: "架空の住人",
+          selectionKey: "world-set-resident-b",
+          staminaAssessed: false,
+          memoryAssessed: false,
+        },
+      ];
+      const gardenCount = worldSetWithMemory ? 2 : 1;
       const worldSetPlaces = [
         {
           name: "合成の庭",
           initial: true,
-          residents: [
-            {
-              name: "架空の住人",
-              staminaAssessed: true,
-              memoryAssessed: false,
-            },
-          ],
+          residents: worldSetResidents.slice(0, gardenCount),
         },
         {
           name: "合成の窓辺",
           initial: false,
-          residents: [
-            {
-              name: "架空の住人",
-              staminaAssessed: false,
-              memoryAssessed: false,
-            },
-          ],
+          residents: worldSetResidents.slice(gardenCount),
         },
       ];
       if (scene === "world-sets") {
@@ -1665,19 +1668,17 @@
                 includesPrivateMemory: importingMemory,
                 places:
                   command === "preview_world_set_export"
-                    ? worldSetPlaces.map((place, index) => ({
+                    ? worldSetPlaces
+                    : worldSetPlaces.map((place) => ({
                         ...place,
-                        residents: place.residents.map((resident) => ({
-                          ...resident,
-                          selectionKey: `world-set-resident-${index === 0 ? "a" : "b"}`,
-                        })),
-                      }))
-                    : worldSetPlaces.map((place, index) => ({
-                        ...place,
-                        residents: place.residents.map((resident) => ({
-                          ...resident,
-                          initialMemory: importingMemory && index === 1,
-                        })),
+                        residents: place.residents.map(
+                          ({ selectionKey, ...resident }) => ({
+                            ...resident,
+                            initialMemory:
+                              importingMemory &&
+                              selectionKey === "world-set-resident-b",
+                          }),
+                        ),
                       })),
                 sameName: command === "preview_world_set_import",
                 existing:
@@ -1698,15 +1699,14 @@
               )
                 throw "InvalidInput";
               worldSetMemoryReview = "memory-review-" + ++worldSetPreview;
-              const residents = worldSetPlaces.flatMap((place, index) =>
+              const residents = worldSetPlaces.flatMap((place) =>
                 place.residents
-                  .filter(() =>
-                    args.memoryKeys.includes(
-                      `world-set-resident-${index === 0 ? "a" : "b"}`,
-                    ),
+                  .filter(({ selectionKey }) =>
+                    args.memoryKeys.includes(selectionKey),
                   )
-                  .map(({ name }) => ({
+                  .map(({ name, selectionKey }) => ({
                     name,
+                    selectionKey,
                     place: place.name,
                     included: true,
                   })),

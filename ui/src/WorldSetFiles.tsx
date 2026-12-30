@@ -71,6 +71,14 @@ export function distinctName(
     : name;
 }
 
+function residentLabel(
+  name: string,
+  places: WorldSetPreview["places"],
+  placeIndex: number,
+) {
+  return `${name}（${distinctName(places, placeIndex)}）`;
+}
+
 function Contents({
   preview,
   importing,
@@ -100,6 +108,7 @@ function Contents({
               <ul>
                 {place.residents.map((resident, residentIndex) => {
                   const name = distinctName(place.residents, residentIndex);
+                  const label = residentLabel(name, preview.places, index);
                   const key = resident.selectionKey;
                   return (
                     <li key={key ?? residentIndex}>
@@ -112,7 +121,7 @@ function Contents({
                             onChange={(event) =>
                               selection.change(key, event.currentTarget.checked)
                             }
-                            aria-label={`${name}（${distinctName(preview.places, index)}）`}
+                            aria-label={label}
                           />
                           {name}
                         </label>
@@ -131,7 +140,7 @@ function Contents({
                                 event.currentTarget.checked,
                               )
                             }
-                            aria-label={`${name}（${distinctName(preview.places, index)}）の長期記憶本文を含める`}
+                            aria-label={`${label}の長期記憶本文を含める`}
                           />
                           長期記憶本文を含める
                         </label>
@@ -171,6 +180,10 @@ type Controls = {
   command: ResourceCommand;
 };
 
+type DisplayedMemoryReview = Omit<WorldSetMemoryReview, "residents"> & {
+  residents: { selectionKey: string; label: string; included: boolean }[];
+};
+
 export function WorldSetExport({
   scope,
   service,
@@ -180,15 +193,28 @@ export function WorldSetExport({
 }: Controls) {
   const { preview, update } = usePreview(service);
   const { preview: review, update: updateReview } =
-    usePreview<WorldSetMemoryReview>(service);
+    usePreview<DisplayedMemoryReview>(service);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [memory, setMemory] = useState<Set<string>>(() => new Set());
-  const residentKeys =
-    preview?.places.flatMap((place) =>
-      place.residents.flatMap(({ selectionKey }) =>
-        selectionKey ? [selectionKey] : [],
+  const residentLabels = new Map(
+    preview?.places.flatMap((place, placeIndex) =>
+      place.residents.flatMap(({ selectionKey }, residentIndex) =>
+        selectionKey
+          ? [
+              [
+                selectionKey,
+                residentLabel(
+                  distinctName(place.residents, residentIndex),
+                  preview.places,
+                  placeIndex,
+                ),
+              ] as const,
+            ]
+          : [],
       ),
-    ) ?? [];
+    ),
+  );
+  const residentKeys = [...residentLabels.keys()];
   const savedNotice = "ワールドセットを保存しました。";
   function beginSelection() {
     if (!scope) return;
@@ -250,9 +276,9 @@ export function WorldSetExport({
             </p>
           )}
           <ul>
-            {review.residents.map((resident, index) => (
-              <li key={index}>
-                {distinctName(review.residents, index)}（{resident.place}） ·{" "}
+            {review.residents.map((resident) => (
+              <li key={resident.selectionKey}>
+                {resident.label} ·{" "}
                 {resident.included
                   ? "長期記憶本文を含む"
                   : "確定済み長期記憶本文なし"}
@@ -338,13 +364,29 @@ export function WorldSetExport({
               void command(
                 async () => {
                   try {
-                    updateReview(
-                      await service.reviewExport(
-                        preview.id,
-                        [...selected],
-                        [...memory],
-                      ),
+                    const next = await service.reviewExport(
+                      preview.id,
+                      [...selected],
+                      [...memory],
                     );
+                    const residents = next.residents.flatMap((resident) => {
+                      const { selectionKey, included } = resident;
+                      const label = residentLabels.get(selectionKey);
+                      return label && memory.has(selectionKey)
+                        ? [{ selectionKey, label, included }]
+                        : [];
+                    });
+                    const keys = new Set(
+                      residents.map(({ selectionKey }) => selectionKey),
+                    );
+                    if (
+                      next.residents.length !== memory.size ||
+                      keys.size !== memory.size
+                    ) {
+                      await service.cancel(next.id);
+                      throw "Conflict";
+                    }
+                    updateReview({ ...next, residents });
                   } finally {
                     update(null);
                   }

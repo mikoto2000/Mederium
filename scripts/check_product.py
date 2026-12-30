@@ -27,6 +27,7 @@ expected = {
     "delete-profile", "save-default-resident-model", "delete-world", "correct-definition", "review-resident-registration", "register-resident",
     "export-resident-file", "preview-resident-file", "cancel-resident-file-preview", "accept-resident-file",
     "preview-world-set-export", "export-world-set", "preview-world-set-import",
+    "review-world-set-export", "export-reviewed-world-set",
     "cancel-world-set-preview", "accept-world-set",
     "create-observation-world", "select-observation-scope", "transfer-local-resident",
     "simulation-control", "care", "save-world-tokens", "save-world-vigor", "dismiss-budget-alert", "world-usage-chart", "query-usage", "export-usage", "repair-known-usage", "renew-world-period", "save-token-model", "save-generation-timeout",
@@ -42,10 +43,14 @@ assert permissions == {
     *(f"allow-{name}" for name in expected),
 }
 assert security["capabilities"][0]["windows"] == ["main"]
+memory_export_permissions = {"allow-review-world-set-export", "allow-export-reviewed-world-set"}
+for capability in security["capabilities"]:
+    if memory_export_permissions.intersection(capability["permissions"]):
+        assert capability["windows"] == ["main"] and not capability.get("webviews"), capability["identifier"]
 for dev_config in ("tauri.diagnostic-dev.conf.json", "tauri.memory-dev.conf.json"):
     dev = json.loads((root / "crates/mederium-desktop" / dev_config).read_text(encoding="utf-8"))
     assert all(
-        "allow-set-observation-window-mode" not in capability["permissions"]
+        not (memory_export_permissions | {"allow-set-observation-window-mode"}).intersection(capability["permissions"])
         for capability in dev["app"]["security"]["capabilities"]
     ), dev_config
 application = (root / "crates/mederium-desktop/src/application.rs").read_text(encoding="utf-8-sig")

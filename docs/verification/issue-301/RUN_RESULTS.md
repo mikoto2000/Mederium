@@ -1,6 +1,10 @@
 # Issue #301 ワールドセットの選択書き出し
 
-公開 `main` の `67877adfd1f2ebe38054b60f57ea46167054dd9e` を基点とするローカル候補。定義の選択書き出しを実装し、初期長期記憶の引継ぎは未実装。[Issue #301](https://github.com/mikoto2000/Mederium/issues/301) · [関連要件 R48](../../product/REQUIREMENTS.md#r48) · [AC146〜148](../../quality/ACCEPTANCE_CRITERIA.md#ac146148)
+公開 `main` の `67877adfd1f2ebe38054b60f57ea46167054dd9e` を基点とするローカル候補の検証記録。定義の選択書き出しと初期長期記憶の引継ぎを含む統合候補の結果は[通常版の取り込みと共有確認](#通常版の取り込みと共有確認)に記載する。[Issue #301](https://github.com/mikoto2000/Mederium/issues/301) · [関連要件 R48](../../product/REQUIREMENTS.md#r48) · [AC146〜148](../../quality/ACCEPTANCE_CRITERIA.md#ac146148)
+
+## 先行候補の検証記録
+
+「利用手順」から「初期長期記憶の残作業」までは、定義の選択書き出しを先に検証した時点の記録。この時点で初期長期記憶の引継ぎは未実装だった。
 
 ## 利用手順
 
@@ -145,3 +149,15 @@ SQLite の段階は `3b1b7935f7d6d7e16155d256a650404b1ed751e4`。H1 の容量・
 主な検証は `world_set_memory_ipc_binds_an_explicit_plaintext_review_and_creates_a_stopped_world`、`world_set_save_ipc_requires_an_explicit_array_even_when_empty`、`world_set_memory_h1_commits_reexports_and_fences_legacy_transfer`、`file_and_local_copy_preserve_static_assessment_and_initial_memory`、`initial_memory_acceptance_rolls_back_cancellation_and_capacity_failure`。Chrome では住人と本文の選択から平文共有の確認、保存、取込確認までを Fake IPC で検証した。
 
 配布用インストーラーからの起動と Windows の実ファイルダイアログ操作、独立レビューと CI は未実施。
+
+## 通常版の独立レビュー指摘への修正
+
+候補 `6e9868c2010874394a46bda637ae7922eebe92fd` の再レビューで、同じ場にいる同名住人の番号が、長期記憶の共有確認で消えることを確認した。Chrome の合成試験で再現し、Native が返す選択キーと、選択画面の完全な一覧で作った表示を結び付けた。二人の定義を選んで二人目の本文だけを選んだ場合と、二人目の定義・本文だけを選んだ場合の両方で「架空の住人（2）」を表示する。
+
+標準の製品境界検査の期待値に確認・保存の2コマンドを追加した。通常版メイン画面の許可と登録を照合し、他の画面と診断版・記憶検査版では許可しないことを検査する。
+
+通常版 Tauri を含む Rust 回帰は133件成功、失敗0件、既定の ignored 8件。Chrome の Fake IPC は106件、UI 単体は76件、診断 IPC 契約は3件、台帳契約は12件が成功した。製品境界、文書433件、Rustfmt、Prettier、UI ビルド、Windows 通常版の `desktop-shell,custom-protocol` 構成も検査を通過した。
+
+`npm run test:resources-ui` は20ケース成功後、`reasoning` のブラウザー結果が空のため中断した。残る `reasoning` と `recovery` の4ケースは同じフィクスチャー・画面寸法で Playwright から実行し、すべて成功した。
+
+公開 `main` の参照は `67877adfd1f2ebe38054b60f57ea46167054dd9e`。#130 の別候補も移行番号 `0074` を使用するため、後から統合する側で番号を `0075` に変更し、既存のスキーマ 73 と 74 の両方から 75 への移行を回帰する。この候補では移行番号を変更していない。

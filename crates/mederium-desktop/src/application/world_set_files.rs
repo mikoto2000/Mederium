@@ -286,21 +286,26 @@ mod tests {
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
-        let invoke = |cmd: &str, body: Value| {
-            test::get_ipc_response(
-                &window,
-                tauri::webview::InvokeRequest {
-                    cmd: cmd.into(),
-                    callback: tauri::ipc::CallbackFn(0),
-                    error: tauri::ipc::CallbackFn(1),
-                    url: "http://tauri.localhost".parse().unwrap(),
-                    body: tauri::ipc::InvokeBody::Json(body),
-                    headers: Default::default(),
-                    invoke_key: test::INVOKE_KEY.into(),
-                },
-            )
-            .map(|response| response.deserialize::<Value>().unwrap())
-        };
+        let other_window = tauri::WebviewWindowBuilder::new(&app, "other", Default::default())
+            .build()
+            .unwrap();
+        let invoke_from =
+            |window: &tauri::WebviewWindow<test::MockRuntime>, cmd: &str, body: Value| {
+                test::get_ipc_response(
+                    window,
+                    tauri::webview::InvokeRequest {
+                        cmd: cmd.into(),
+                        callback: tauri::ipc::CallbackFn(0),
+                        error: tauri::ipc::CallbackFn(1),
+                        url: "http://tauri.localhost".parse().unwrap(),
+                        body: tauri::ipc::InvokeBody::Json(body),
+                        headers: Default::default(),
+                        invoke_key: test::INVOKE_KEY.into(),
+                    },
+                )
+                .map(|response| response.deserialize::<Value>().unwrap())
+            };
+        let invoke = |cmd, body| invoke_from(&window, cmd, body);
         let service = app.state::<ApplicationService>();
         // The file chooser is the only boundary replaced by the synthetic path.
         let import = block_on(service.world_sets.preview_import(
@@ -371,12 +376,30 @@ mod tests {
             .clone();
         let invalid = json!({"previewId": preview["id"], "residentKeys": [resident_key.clone()]});
         assert!(invoke("review_world_set_export", invalid).is_err());
-        let review = invoke("review_world_set_export", json!({
+        let selection = json!({
             "previewId": preview["id"], "residentKeys": [resident_key.clone()], "memoryKeys": [resident_key.clone()],
-        })).unwrap();
+        });
+        let review = invoke("review_world_set_export", selection.clone()).unwrap();
+        for (command, args) in [
+            ("review_world_set_export", selection),
+            (
+                "export_reviewed_world_set",
+                json!({"previewId": Uuid::nil()}),
+            ),
+        ] {
+            let rejection = invoke_from(&other_window, command, args).unwrap_err();
+            assert!(
+                rejection.as_str().is_some_and(|message| {
+                    message.starts_with(&format!("{command} not allowed on window \"other\","))
+                        || message == format!("Command {command} not allowed by ACL")
+                }),
+                "{command}: {rejection}"
+            );
+        }
         assert_eq!(review["plainZip"], true);
         assert_eq!(review["includesPrivateMemory"], true);
         assert_eq!(review["residents"][0]["name"], name);
+        assert_eq!(review["residents"][0]["selectionKey"], resident_key);
         assert!(!review.to_string().contains("IPC の合成本文"));
         let id = Uuid::parse_str(review["id"].as_str().unwrap()).unwrap();
         assert!(block_on(
