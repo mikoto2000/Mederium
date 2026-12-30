@@ -13,6 +13,11 @@ use sqlx::{Row, Sqlite, Transaction};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
+#[cfg(test)]
+pub(crate) mod initial_memory;
+#[cfg(test)]
+pub(crate) mod initial_memory_tests;
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Scope {
@@ -41,6 +46,13 @@ pub(crate) struct Acceptance<'a> {
 pub(crate) struct Capture {
     pub package: Package,
     pub revisions: Vec<(String, i64)>,
+}
+
+struct Intake<'a> {
+    definitions: &'a Package,
+    fingerprint: &'a str,
+    #[cfg(test)]
+    initial_memory: Option<&'a world_set::initial_memory_archive::Decoded>,
 }
 
 impl Generation2Store {
@@ -178,7 +190,7 @@ impl Generation2Store {
         .fetch_one(&mut *tx)
         .await
         .map_err(storage)?;
-        let previous = first_receipt(&mut tx, package).await?;
+        let previous = first_receipt(&mut tx, &package.package.id, &package.fingerprint).await?;
         tx.commit().await.map_err(storage)?;
         Ok((same_name, previous))
     }
@@ -195,6 +207,27 @@ impl Generation2Store {
         &self,
         package: &CheckedPackage,
         acceptance: Acceptance<'_>,
+        new_id: impl FnMut() -> Uuid + Send,
+        authorize: impl Fn() -> Result<(), Error> + Send,
+    ) -> Result<Receipt, Error> {
+        self.accept_world_set_intake(
+            Intake {
+                definitions: &package.package,
+                fingerprint: &package.fingerprint,
+                #[cfg(test)]
+                initial_memory: None,
+            },
+            acceptance,
+            new_id,
+            authorize,
+        )
+        .await
+    }
+
+    async fn accept_world_set_intake(
+        &self,
+        intake: Intake<'_>,
+        acceptance: Acceptance<'_>,
         mut new_id: impl FnMut() -> Uuid + Send,
         authorize: impl Fn() -> Result<(), Error> + Send,
     ) -> Result<Receipt, Error> {
@@ -208,7 +241,7 @@ impl Generation2Store {
         if let Some((previous_package, previous_hash, was_copy)) = sqlx::query_as::<_, (String, String, bool)>(
             "SELECT package_id,fingerprint,additional_copy FROM world_set_receipts WHERE operation_id=?"
         ).bind(&operation).fetch_optional(&mut *tx).await.map_err(storage)? {
-            if previous_package != package.package.id || previous_hash != package.fingerprint || was_copy != acceptance.additional_copy {
+            if previous_package != intake.definitions.id || previous_hash != intake.fingerprint || was_copy != acceptance.additional_copy {
                 return Err(Error::Conflict);
             }
             return receipt(&mut tx, &operation).await?.ok_or(Error::InvariantViolation);
@@ -217,15 +250,16 @@ impl Generation2Store {
         check_boundary(&mut tx, acceptance.scope).await?;
         authorize()?;
         match (
-            first_receipt(&mut tx, package).await?,
+            first_receipt(&mut tx, &intake.definitions.id, intake.fingerprint).await?,
             acceptance.additional_copy,
         ) {
             (Some(existing), false) => return Ok(existing),
             (None, true) => return Err(Error::Conflict),
             _ => {}
         }
-        let package_id = &package.package.id;
-        let metadata = &package.package.metadata;
+        let package = intake.definitions;
+        let package_id = &package.id;
+        let metadata = &package.metadata;
         let mut allocated = HashSet::from([package_id.clone()]);
         allocated.extend(metadata.places.iter().map(|place| place.place_key.clone()));
         allocated.extend(
@@ -238,7 +272,7 @@ impl Generation2Store {
         let world = catalog::normalize_world(WorldDto {
             id: world_id.clone(),
             name: acceptance.name.unwrap_or(&metadata.name).to_owned(),
-            markdown: package.package.world.clone(),
+            markdown: package.world.clone(),
             revision: 0,
             interval_seconds: metadata.interval_seconds,
         })?;
@@ -254,7 +288,7 @@ impl Generation2Store {
             .map_err(storage)?;
 
         let mut places = HashMap::new();
-        for (place, body) in metadata.places.iter().zip(&package.package.places) {
+        for (place, body) in metadata.places.iter().zip(&package.places) {
             let id = fresh_id(&mut tx, &mut new_id, &mut allocated).await?;
             catalog::write_record(
                 &mut tx,
@@ -282,7 +316,7 @@ impl Generation2Store {
         sqlx::query("INSERT INTO world_set_receipts VALUES(?,?,?,?,?,?)")
             .bind(&operation)
             .bind(package_id)
-            .bind(&package.fingerprint)
+            .bind(intake.fingerprint)
             .bind(&world_id)
             .bind(initial_place)
             .bind(acceptance.additional_copy)
@@ -290,7 +324,7 @@ impl Generation2Store {
             .await
             .map_err(storage)?;
 
-        for (resident, body) in metadata.residents.iter().zip(&package.package.residents) {
+        for (resident, body) in metadata.residents.iter().zip(&package.residents) {
             let id = fresh_id(&mut tx, &mut new_id, &mut allocated).await?;
             let definition = Definition {
                 name: resident.name.clone(),
@@ -318,6 +352,20 @@ impl Generation2Store {
                 .await
                 .map_err(storage)?;
             install_profile(&mut tx, &operation, &agent, &resident.initial_profile).await?;
+            #[cfg(test)]
+            if let Some(text) = intake
+                .initial_memory
+                .and_then(|archive| archive.body(&resident.resident_key))
+            {
+                initial_memory::insert_in(
+                    &mut tx,
+                    &operation,
+                    &agent,
+                    &resident.resident_key,
+                    text,
+                )
+                .await?;
+            }
         }
         authorize()?;
         tx.commit().await.map_err(storage)?;
@@ -400,15 +448,16 @@ async fn fresh_id(
 
 async fn first_receipt(
     tx: &mut Transaction<'_, Sqlite>,
-    package: &CheckedPackage,
+    package_id: &str,
+    fingerprint: &str,
 ) -> Result<Option<Receipt>, Error> {
     let existing: Option<(String, String)> = sqlx::query_as(
         "SELECT operation_id,fingerprint FROM world_set_receipts WHERE package_id=? AND additional_copy=0"
-    ).bind(&package.package.id).fetch_optional(&mut **tx).await.map_err(storage)?;
+    ).bind(package_id).fetch_optional(&mut **tx).await.map_err(storage)?;
     let Some((operation, hash)) = existing else {
         return Ok(None);
     };
-    if hash != package.fingerprint {
+    if hash != fingerprint {
         return Err(Error::Conflict);
     }
     receipt(tx, &operation).await

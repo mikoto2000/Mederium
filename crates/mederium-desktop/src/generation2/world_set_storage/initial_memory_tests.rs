@@ -1,0 +1,247 @@
+use super::*;
+use crate::world_set::{initial_memory_archive, Metadata, Place, Resident};
+use std::{
+    collections::BTreeMap,
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+const BODY: &str = "[E001] 合成の本文\r\n📖\r\n";
+
+fn id(number: u128) -> Uuid {
+    Uuid::from_u128((0x4000_u128 << 64) | (0x8000_u128 << 48) | number)
+}
+
+fn draft() -> Package {
+    let place_key = id(2).to_string();
+    Package {
+        id: id(1).to_string(),
+        metadata: Metadata {
+            name: "合成世界".into(),
+            interval_seconds: 30,
+            initial_place_key: place_key.clone(),
+            places: vec![Place {
+                place_key: place_key.clone(),
+                name: "合成の場".into(),
+            }],
+            residents: (3..=4)
+                .map(|number| Resident {
+                    resident_key: id(number).to_string(),
+                    name: "同じ名前".into(),
+                    place_key: place_key.clone(),
+                    has_icon: false,
+                    initial_profile: InitialProfile {
+                        stamina: Stamina::Unassessed,
+                        memory: MemoryCapacity::Provisional,
+                    },
+                })
+                .collect(),
+        },
+        world: "合成 WORLD".into(),
+        places: vec!["合成 PLACE".into()],
+        residents: (3..=4)
+            .map(|number| ResidentBody {
+                soul: format!("合成 SOUL {number}"),
+                icon: None,
+            })
+            .collect(),
+    }
+}
+
+fn checked(body: &str) -> initial_memory_archive::Decoded {
+    let bodies = BTreeMap::from([(id(3).to_string(), body.to_owned())]);
+    checked_bodies(&bodies)
+}
+
+fn checked_bodies(bodies: &BTreeMap<String, String>) -> initial_memory_archive::Decoded {
+    initial_memory_archive::decode(&initial_memory_archive::encode(&draft(), bodies).unwrap())
+        .unwrap()
+}
+
+fn selection(operation: u128) -> Acceptance<'static> {
+    Acceptance {
+        operation: id(operation),
+        scope: None,
+        additional_copy: false,
+        name: None,
+    }
+}
+
+fn fresh_ids(first: u128) -> impl FnMut() -> Uuid {
+    let mut next = first;
+    move || {
+        let id = id(next);
+        next += 1;
+        id
+    }
+}
+
+async fn stopped(store: &Generation2Store) {
+    sqlx::query("UPDATE checkpoint SET lifecycle='Stopped' WHERE singleton=1")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+}
+
+async fn counts(store: &Generation2Store) -> (i64, i64, i64, i64, i64) {
+    sqlx::query_as(
+        "SELECT (SELECT count(*) FROM worlds), (SELECT count(*) FROM places),
+        (SELECT count(*) FROM agents), (SELECT count(*) FROM world_set_receipts),
+        (SELECT count(*) FROM world_set_initial_memory)",
+    )
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap()
+}
+
+pub(crate) async fn store_with_initial_body(
+    body: &str,
+) -> (Generation2Store, super::initial_memory::InitialMemory) {
+    let store = Generation2Store::memory().await.unwrap();
+    stopped(&store).await;
+    super::initial_memory::install_fixture(&store)
+        .await
+        .unwrap();
+    let receipt = store
+        .accept_initial_world_set(&checked(body), selection(20), fresh_ids(100), || Ok(()))
+        .await
+        .unwrap();
+    let memory = store
+        .read_initial_world_memory(&receipt.world_id, &id(102).to_string())
+        .await
+        .unwrap()
+        .unwrap();
+    (store, memory)
+}
+
+#[tokio::test]
+async fn initial_memory_receipt_binds_exact_bytes_to_the_new_resident_on_reopen() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = Generation2Store::open(directory.path()).await.unwrap();
+    stopped(&store).await;
+    super::initial_memory::install_fixture(&store)
+        .await
+        .unwrap();
+    let archive = checked(BODY);
+    let receipt = store
+        .accept_initial_world_set(&archive, selection(20), fresh_ids(100), || Ok(()))
+        .await
+        .unwrap();
+    assert_eq!(counts(&store).await, (1, 1, 2, 1, 1));
+    let (owner, other) = (id(102).to_string(), id(103).to_string());
+    drop(store);
+
+    let store = Generation2Store::open(directory.path()).await.unwrap();
+    stopped(&store).await;
+    let seed = store
+        .read_initial_world_memory(&receipt.world_id, &owner)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(seed.body(), BODY);
+    assert_eq!(seed.origin().world_id(), receipt.world_id);
+    assert_eq!(seed.origin().resident_id(), owner);
+    assert_eq!(seed.origin().operation_id(), id(20).to_string());
+    assert_eq!(seed.origin().resident_key(), id(3).to_string());
+    assert_eq!(
+        seed.origin().body_sha256(),
+        world_set::sha256(BODY.as_bytes())
+    );
+    assert!(store
+        .read_initial_world_memory(&receipt.world_id, &other)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(store
+        .read_initial_world_memory(&id(37).to_string(), &owner)
+        .await
+        .unwrap()
+        .is_none());
+
+    for operation in [20, 21] {
+        let replay = store
+            .accept_initial_world_set(&archive, selection(operation), fresh_ids(200), || Ok(()))
+            .await
+            .unwrap();
+        assert_eq!(replay, receipt);
+    }
+    for operation in [20, 21] {
+        assert_eq!(
+            store
+                .accept_initial_world_set(
+                    &checked("別の合成本文"),
+                    selection(operation),
+                    fresh_ids(200),
+                    || Ok(())
+                )
+                .await,
+            Err(Error::Conflict)
+        );
+    }
+    assert_eq!(counts(&store).await, (1, 1, 2, 1, 1));
+    let runtime: (i64, i64, i64, i64, i64, i64) = sqlx::query_as("SELECT
+        (SELECT count(*) FROM memory_heads WHERE compacted_through<>0 OR summary_source_id IS NOT NULL),
+        (SELECT count(*) FROM memory_sources), (SELECT count(*) FROM resident_memory_turns),
+        (SELECT count(*) FROM simulation_turns), (SELECT count(*) FROM resource_executions),
+        (SELECT count(*) FROM world_token_periods)")
+        .fetch_one(&store.resources().pool).await.unwrap();
+    assert_eq!(runtime, (0, 0, 0, 0, 0, 0));
+}
+
+#[tokio::test]
+async fn initial_memory_acceptance_rolls_back_cancellation_and_capacity_failure() {
+    let store = Generation2Store::memory().await.unwrap();
+    stopped(&store).await;
+    super::initial_memory::install_fixture(&store)
+        .await
+        .unwrap();
+    let approved = AtomicUsize::new(0);
+    let acceptance = store
+        .accept_initial_world_set(&checked(BODY), selection(20), fresh_ids(100), || {
+            if approved.fetch_add(1, Ordering::Relaxed) == 0 {
+                Ok(())
+            } else {
+                Err(Error::GateClosed)
+            }
+        })
+        .await;
+    assert_eq!(acceptance, Err(Error::GateClosed));
+    assert_eq!(approved.load(Ordering::Relaxed), 2);
+    assert_eq!(counts(&store).await, (0, 0, 0, 0, 0));
+
+    sqlx::query(
+        "CREATE TRIGGER test_tighten_capacity AFTER INSERT ON resident_memory_traits
+        WHEN (SELECT data->>'markdown' FROM agents WHERE id=NEW.agent_id)='合成 SOUL 4'
+        BEGIN UPDATE resident_memory_traits SET long_capacity=1 WHERE agent_id=NEW.agent_id; END",
+    )
+    .execute(&store.resources().pool)
+    .await
+    .unwrap();
+    let bodies = BTreeMap::from([
+        (id(3).to_string(), "先に保存される合成本文".into()),
+        (id(4).to_string(), "後で容量検査に失敗する合成本文".into()),
+    ]);
+    let acceptance = store
+        .accept_initial_world_set(
+            &checked_bodies(&bodies),
+            selection(20),
+            fresh_ids(100),
+            || Ok(()),
+        )
+        .await;
+    assert_eq!(acceptance, Err(Error::MemoryCapacityExceeded));
+    assert_eq!(counts(&store).await, (0, 0, 0, 0, 0));
+}
+
+#[tokio::test]
+async fn initial_memory_origins_are_distinct_between_stores_with_identical_local_ids() {
+    let (_, first) = store_with_initial_body(BODY).await;
+    let (_, second) = store_with_initial_body(BODY).await;
+    assert_eq!(
+        first.origin().operation_id(),
+        second.origin().operation_id()
+    );
+    assert_eq!(first.origin().world_id(), second.origin().world_id());
+    assert_eq!(first.origin().resident_id(), second.origin().resident_id());
+    assert_eq!(first.origin().body_sha256(), second.origin().body_sha256());
+    assert_ne!(first.origin(), second.origin());
+}

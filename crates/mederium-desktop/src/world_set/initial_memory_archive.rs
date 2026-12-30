@@ -14,10 +14,24 @@ const INITIAL_MEMORY: ArchiveFormat = ArchiveFormat {
 const MEMORY_DIRECTORY: &str = "residents/";
 const MEMORY_FILE: &str = "/MEMORY.txt";
 
-pub(super) struct Decoded {
-    pub package: Package,
-    pub bodies: BTreeMap<String, String>,
-    pub fingerprint: String,
+pub(crate) struct Decoded {
+    package: Package,
+    bodies: BTreeMap<String, String>,
+    fingerprint: String,
+}
+
+impl Decoded {
+    pub(crate) fn package(&self) -> &Package {
+        &self.package
+    }
+
+    pub(crate) fn fingerprint(&self) -> &str {
+        &self.fingerprint
+    }
+
+    pub(crate) fn body(&self, resident_key: &str) -> Option<&str> {
+        self.bodies.get(resident_key).map(String::as_str)
+    }
 }
 
 fn initial_memory_entry_limit(path: &str) -> Option<usize> {
@@ -61,7 +75,7 @@ fn validate_bodies(package: &Package, bodies: &BTreeMap<String, String>) -> Resu
     Ok(())
 }
 
-pub(super) fn encode(
+pub(crate) fn encode(
     package: &Package,
     bodies: &BTreeMap<String, String>,
 ) -> Result<Vec<u8>, Error> {
@@ -75,7 +89,7 @@ pub(super) fn encode(
     encode_archive(&package.id, files, &INITIAL_MEMORY)
 }
 
-pub(super) fn decode(bytes: &[u8]) -> Result<Decoded, Error> {
+pub(crate) fn decode(bytes: &[u8]) -> Result<Decoded, Error> {
     let (id, digests, mut files) = checked_entries(bytes, &INITIAL_MEMORY)?;
     let package = take_definitions(id, &mut files)?;
     let mut bodies = BTreeMap::new();

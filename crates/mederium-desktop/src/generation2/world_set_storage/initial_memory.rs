@@ -1,0 +1,171 @@
+//! Isolated storage contract. There is no product migration or Native command
+//! for this record. The candidate uses the same acceptance transaction as v1.
+use super::*;
+use crate::world_set::initial_memory_archive::Decoded;
+use mederium_domain::memory::MemoryUnits;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct InitialMemoryOrigin {
+    store_id: String,
+    operation_id: String,
+    world_id: String,
+    resident_id: String,
+    resident_key: String,
+    body_sha256: String,
+}
+
+impl InitialMemoryOrigin {
+    pub(crate) fn world_id(&self) -> &str {
+        &self.world_id
+    }
+
+    pub(crate) fn operation_id(&self) -> &str {
+        &self.operation_id
+    }
+
+    pub(crate) fn resident_id(&self) -> &str {
+        &self.resident_id
+    }
+
+    pub(crate) fn resident_key(&self) -> &str {
+        &self.resident_key
+    }
+
+    pub(crate) fn body_sha256(&self) -> &str {
+        &self.body_sha256
+    }
+}
+
+pub(crate) struct InitialMemory {
+    origin: InitialMemoryOrigin,
+    body: String,
+}
+
+impl InitialMemory {
+    pub(crate) fn origin(&self) -> &InitialMemoryOrigin {
+        &self.origin
+    }
+
+    pub(crate) fn body(&self) -> &str {
+        &self.body
+    }
+}
+
+pub(crate) async fn install_fixture(store: &Generation2Store) -> Result<(), Error> {
+    sqlx::raw_sql(
+        "CREATE TABLE world_set_initial_memory (
+            agent_id TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+            operation_id TEXT NOT NULL,
+            world_id TEXT NOT NULL,
+            resident_key TEXT NOT NULL,
+            body TEXT NOT NULL CHECK(length(CAST(body AS BLOB)) BETWEEN 1 AND 1048576),
+            body_sha256 TEXT NOT NULL CHECK(length(body_sha256)=64 AND body_sha256 NOT GLOB '*[^0-9a-f]*'),
+            UNIQUE(operation_id,resident_key),
+            FOREIGN KEY(operation_id,world_id) REFERENCES world_set_receipts(operation_id,world_id)
+        ) STRICT;
+        CREATE TRIGGER world_set_initial_memory_owner BEFORE INSERT ON world_set_initial_memory
+        WHEN NOT EXISTS (
+            SELECT 1 FROM agents a JOIN memberships m ON m.agent_id=a.id
+            WHERE a.id=NEW.agent_id AND a.world_id=NEW.world_id AND a.model_profile_id IS NULL
+              AND m.present=0
+              AND NOT EXISTS(SELECT 1 FROM resident_retirements r WHERE r.agent_id=a.id)
+        )
+        BEGIN SELECT RAISE(ABORT,'WorldSetInitialMemoryOwnerRequired'); END;
+        CREATE TRIGGER world_set_initial_memory_immutable BEFORE UPDATE ON world_set_initial_memory
+        BEGIN SELECT RAISE(ABORT,'WorldSetInitialMemoryImmutable'); END;",
+    )
+    .execute(&store.resources().pool)
+    .await
+    .map_err(storage)?;
+    Ok(())
+}
+
+pub(super) async fn insert_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    operation: &str,
+    owner: &AgentDto,
+    resident_key: &str,
+    body: &str,
+) -> Result<(), Error> {
+    let capacity: i64 =
+        sqlx::query_scalar("SELECT long_capacity FROM resident_memory_traits WHERE agent_id=?")
+            .bind(&owner.id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(storage)?;
+    let capacity = MemoryUnits::new(u64::try_from(capacity).map_err(|_| Error::Storage)?);
+    if !MemoryUnits::from_text(body).fits_within(capacity) {
+        return Err(Error::MemoryCapacityExceeded);
+    }
+    sqlx::query("INSERT INTO world_set_initial_memory VALUES(?,?,?,?,?,?)")
+        .bind(&owner.id)
+        .bind(operation)
+        .bind(&owner.world_id)
+        .bind(resident_key)
+        .bind(body)
+        .bind(world_set::sha256(body.as_bytes()))
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+    Ok(())
+}
+
+impl Generation2Store {
+    pub(crate) async fn accept_initial_world_set(
+        &self,
+        package: &Decoded,
+        acceptance: Acceptance<'_>,
+        new_id: impl FnMut() -> Uuid + Send,
+        authorize: impl Fn() -> Result<(), Error> + Send,
+    ) -> Result<Receipt, Error> {
+        self.accept_world_set_intake(
+            Intake {
+                definitions: package.package(),
+                fingerprint: package.fingerprint(),
+                initial_memory: Some(package),
+            },
+            acceptance,
+            new_id,
+            authorize,
+        )
+        .await
+    }
+
+    pub(crate) async fn read_initial_world_memory(
+        &self,
+        world_id: &str,
+        resident_id: &str,
+    ) -> Result<Option<InitialMemory>, Error> {
+        let row: Option<(String, String, String, String, String)> = sqlx::query_as(
+            "SELECT store.id,m.operation_id,m.resident_key,m.body,m.body_sha256
+             FROM world_set_initial_memory m JOIN agents a ON a.id=m.agent_id AND a.world_id=m.world_id
+             CROSS JOIN resource_store_identity store
+             WHERE m.world_id=? AND m.agent_id=? AND store.singleton=1
+               AND NOT EXISTS(SELECT 1 FROM retired_worlds r WHERE r.id=m.world_id)
+               AND NOT EXISTS(SELECT 1 FROM resident_retirements r WHERE r.agent_id=m.agent_id)",
+        )
+        .bind(world_id)
+        .bind(resident_id)
+        .fetch_optional(&self.resources().pool)
+        .await
+        .map_err(storage)?;
+        let Some((store_id, operation_id, resident_key, body, body_sha256)) = row else {
+            return Ok(None);
+        };
+        if body.trim().is_empty() || world_set::sha256(body.as_bytes()) != body_sha256 {
+            return Err(Error::Storage);
+        }
+        Ok(Some(InitialMemory {
+            origin: InitialMemoryOrigin {
+                store_id,
+                operation_id,
+                world_id: world_id.to_owned(),
+                resident_id: resident_id.to_owned(),
+                resident_key,
+                body_sha256,
+            },
+            body,
+        }))
+    }
+}

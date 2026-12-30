@@ -25,16 +25,16 @@ fn initial_memory_archive_keeps_the_exact_body_with_the_selected_resident() {
     let memory = BTreeMap::from([(selected.clone(), "[E001] 合成の記憶\r\n📖\r\n".to_owned())]);
     let bytes = encode_initial(&package, &memory).unwrap();
     let decoded = decode_initial(&bytes).unwrap();
-    assert_eq!(decoded.package, package);
-    assert_eq!(decoded.bodies, memory);
-    assert!(!decoded.bodies.contains_key(&definitions_only));
+    assert_eq!(decoded.package(), &package);
+    assert_eq!(decoded.body(&selected), Some(memory[&selected].as_str()));
+    assert_eq!(decoded.body(&definitions_only), None);
     assert!(bytes
         .windows(memory[&selected].len())
         .any(|bytes| bytes == memory[&selected].as_bytes()));
 
     let definitions = encode(&package).unwrap();
     assert_ne!(
-        decoded.fingerprint,
+        decoded.fingerprint(),
         decode(&definitions).unwrap().fingerprint
     );
     assert!(decode_initial(&definitions).is_err());
@@ -53,7 +53,10 @@ fn initial_memory_archive_checks_the_destination_capacity_and_requires_a_selecte
     let memory = |body| BTreeMap::from([(key.clone(), body)]);
     let at_provisional_limit = memory("界".repeat(8_000));
     let bytes = encode_initial(&package, &at_provisional_limit).unwrap();
-    assert_eq!(decode_initial(&bytes).unwrap().bodies, at_provisional_limit);
+    assert_eq!(
+        decode_initial(&bytes).unwrap().body(&key),
+        Some(at_provisional_limit[&key].as_str())
+    );
     assert!(matches!(
         encode_initial(&package, &memory("界".repeat(8_001))),
         Err(Error::MemoryCapacityExceeded)

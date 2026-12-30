@@ -1,6 +1,6 @@
 //! Platform-neutral world-set archive validation and definition-only v1 format.
 #[cfg(test)]
-mod initial_memory_archive;
+pub(crate) mod initial_memory_archive;
 pub(crate) mod native;
 mod samples;
 use crate::{
