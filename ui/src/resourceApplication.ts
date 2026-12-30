@@ -667,6 +667,7 @@ export type WorldSetPreview = {
     initial: boolean;
     residents: {
       name: string;
+      selectionKey?: string;
       staminaAssessed: boolean;
       memoryAssessed: boolean;
     }[];
@@ -676,7 +677,7 @@ export type WorldSetPreview = {
 };
 export interface WorldSets {
   previewExport(scope: WorldSetScope): Promise<WorldSetPreview>;
-  save(previewId: string): Promise<boolean>;
+  save(previewId: string, residentKeys?: string[]): Promise<boolean>;
   previewImport(
     scope: WorldSetScope | null,
     sampleId?: string,

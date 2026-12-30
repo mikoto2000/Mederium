@@ -36,6 +36,13 @@ struct PreviewId {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Save {
+    preview_id: Uuid,
+    resident_keys: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Accept {
     preview_id: Uuid,
     additional_copy: bool,
@@ -81,12 +88,15 @@ pub(super) async fn export_world_set<R: tauri::Runtime>(
     window: tauri::WebviewWindow<R>,
     request: tauri::ipc::Request<'_>,
 ) -> Result<bool, String> {
-    let PreviewId { preview_id } = arguments(&request)?;
+    let Save {
+        preview_id,
+        resident_keys,
+    } = arguments(&request)?;
     available(&state)?;
     let _guard = ExportGuard::acquire().map_err(safe)?;
     state
         .world_sets
-        .export(preview_id, async {
+        .export(preview_id, resident_keys, async {
             super::resident_files::native_dialog(&window, |owner| {
                 choose_file(owner, Selection::SaveWorldSet)
             })

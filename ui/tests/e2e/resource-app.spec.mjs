@@ -736,9 +736,26 @@ test("world set confirms export and new-world import without changing the curren
   await expect(
     output.getByText("（初期表示場）", { exact: false }),
   ).toBeVisible();
+  const residents = output.getByRole("checkbox", { name: /架空の住人/ });
+  await expect(residents).toHaveCount(2);
+  await expect(residents.nth(0)).not.toBeChecked();
+  await expect(residents.nth(1)).not.toBeChecked();
+  await output.getByRole("button", { name: "住人を全選択" }).click();
+  await expect(residents.nth(0)).toBeChecked();
+  await expect(residents.nth(1)).toBeChecked();
+  await output.getByRole("button", { name: "住人の選択を解除" }).click();
+  await expect(residents.nth(0)).not.toBeChecked();
+  await expect(residents.nth(1)).not.toBeChecked();
+  await residents.nth(1).check();
   expect(await calls()).not.toContain("export_world_set");
   await output.getByRole("button", { name: "保存先を選ぶ" }).click();
   await expect(output).not.toBeVisible();
+  const exports = await page.evaluate(() =>
+    window.worldSetCalls.filter((call) => call.command === "export_world_set"),
+  );
+  expect(exports.map((call) => call.args.residentKeys)).toEqual([
+    ["world-set-resident-b"],
+  ]);
 
   const opener = page.getByRole("button", { name: "ワールドセットを取り込む" });
   await opener.click();

@@ -8,7 +8,7 @@ use crate::{
 use mederium_domain::Error;
 use mederium_engine::{Clock, RandomSource};
 use serde::Serialize;
-use std::{future::Future, path::PathBuf, sync::Arc, time::Duration};
+use std::{collections::HashSet, future::Future, path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
@@ -46,6 +46,7 @@ enum Action {
         scope: Scope,
         revisions: Vec<(String, i64)>,
         digest: String,
+        resident_keys: HashSet<String>,
     },
     Import {
         scope: Option<Scope>,
@@ -77,12 +78,14 @@ struct PlacePreview {
 #[serde(rename_all = "camelCase")]
 struct ResidentPreview {
     name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    selection_key: Option<String>,
     stamina_assessed: bool,
     memory_assessed: bool,
 }
 
 impl Preview {
-    fn new(id: Uuid, package: &Package) -> Self {
+    fn new(id: Uuid, package: &Package, selecting_residents: bool) -> Self {
         let metadata = &package.metadata;
         Self {
             id,
@@ -100,6 +103,8 @@ impl Preview {
                         .filter(|resident| resident.place_key == place.place_key)
                         .map(|resident| ResidentPreview {
                             name: resident.name.clone(),
+                            selection_key: selecting_residents
+                                .then(|| resident.resident_key.clone()),
                             stamina_assessed: matches!(
                                 resident.initial_profile.stamina,
                                 Stamina::Assessed { .. }
@@ -180,7 +185,14 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
             .driver
             .capture_world_definitions(&scope, id, &context)
             .await?;
-        let preview = Preview::new(id, &capture.package);
+        let preview = Preview::new(id, &capture.package, true);
+        let resident_keys = capture
+            .package
+            .metadata
+            .residents
+            .iter()
+            .map(|resident| resident.resident_key.clone())
+            .collect();
         let digest = tokio::task::spawn_blocking(move || {
             world_set::encode(&capture.package).map(|bytes| world_set::sha256(&bytes))
         })
@@ -193,6 +205,7 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
                 scope,
                 revisions: capture.revisions,
                 digest,
+                resident_keys,
             },
         )
         .await?;
@@ -202,6 +215,7 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
     pub(crate) async fn export(
         &self,
         id: Uuid,
+        selected: Option<Vec<String>>,
         select: impl Future<Output = Result<Option<PathBuf>, Error>>,
     ) -> Result<bool, FileError> {
         let preview = self.pending(id).await?.ok_or(FileError::Expired)?;
@@ -209,9 +223,23 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
             scope,
             revisions,
             digest,
+            resident_keys,
         } = preview.action
         else {
             return Err(Error::InvalidInput.into());
+        };
+        let selected = if let Some(selected) = selected {
+            let count = selected.len();
+            if count > resident_keys.len() {
+                return Err(Error::InvalidInput.into());
+            }
+            let selected: HashSet<_> = selected.into_iter().collect();
+            if selected.len() != count || !selected.is_subset(&resident_keys) {
+                return Err(Error::InvalidInput.into());
+            }
+            (count < resident_keys.len()).then_some(selected)
+        } else {
+            None
         };
         let Some(path) = select.await? else {
             return Ok(false);
@@ -225,10 +253,18 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
         }
         let driver = self.driver.clone();
         tokio::task::spawn_blocking(move || -> Result<bool, FileError> {
-            let bytes = world_set::encode(&capture.package)?;
+            let mut package = capture.package;
+            let bytes = world_set::encode(&package)?;
             if world_set::sha256(&bytes) != digest {
                 return Err(Error::Conflict.into());
             }
+            let bytes = if let Some(selected) = selected {
+                drop(bytes);
+                package.retain_residents(&selected);
+                world_set::encode(&package)?
+            } else {
+                bytes
+            };
             world_set::decode(&bytes)?;
             Ok(files::publish_checked(Some(&path), &bytes, || {
                 if driver.world_set_now() >= preview.expires {
@@ -299,7 +335,7 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
             .inspect_world_set(&package, scope.as_ref(), &context)
             .await?;
         let id = Uuid::new_v4();
-        let mut preview = Preview::new(id, &package.package);
+        let mut preview = Preview::new(id, &package.package, false);
         preview.same_name = same_name;
         preview.existing = existing;
         self.remember(

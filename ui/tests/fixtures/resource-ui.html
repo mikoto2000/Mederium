@@ -1656,7 +1656,16 @@
                 id: "world-preview-" + ++worldSetPreview,
                 version: 1,
                 name: world.name,
-                places: worldSetPlaces,
+                places:
+                  command === "preview_world_set_export"
+                    ? worldSetPlaces.map((place, index) => ({
+                        ...place,
+                        residents: place.residents.map((resident) => ({
+                          ...resident,
+                          selectionKey: `world-set-resident-${index === 0 ? "a" : "b"}`,
+                        })),
+                      }))
+                    : worldSetPlaces,
                 sameName: command === "preview_world_set_import",
                 existing:
                   command === "preview_world_set_import"

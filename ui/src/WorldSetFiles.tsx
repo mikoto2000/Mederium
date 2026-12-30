@@ -69,9 +69,15 @@ export function distinctName(
 function Contents({
   preview,
   importing,
+  selection,
 }: {
   preview: WorldSetPreview;
   importing?: boolean;
+  selection?: {
+    keys: ReadonlySet<string>;
+    disabled: boolean;
+    change: (key: string, included: boolean) => void;
+  };
 }) {
   return (
     <>
@@ -85,18 +91,37 @@ function Contents({
             {place.initial && "（初期表示場）"}
             {place.residents.length > 0 && (
               <ul>
-                {place.residents.map((resident, residentIndex) => (
-                  <li key={residentIndex}>
-                    {distinctName(place.residents, residentIndex)}
-                    {" · "}
-                    {resident.staminaAssessed
-                      ? "持続力評価済み"
-                      : "持続力未評価"}
-                    {" · "}
-                    {resident.memoryAssessed ? "容量評価済み" : "暫定容量"}
-                    {importing && " · モデル未設定"}
-                  </li>
-                ))}
+                {place.residents.map((resident, residentIndex) => {
+                  const name = distinctName(place.residents, residentIndex);
+                  const key = resident.selectionKey;
+                  return (
+                    <li key={key ?? residentIndex}>
+                      {selection && key ? (
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={selection.keys.has(key)}
+                            disabled={selection.disabled}
+                            onChange={(event) =>
+                              selection.change(key, event.currentTarget.checked)
+                            }
+                            aria-label={`${name}（${distinctName(preview.places, index)}）`}
+                          />
+                          {name}
+                        </label>
+                      ) : (
+                        name
+                      )}
+                      {" · "}
+                      {resident.staminaAssessed
+                        ? "持続力評価済み"
+                        : "持続力未評価"}
+                      {" · "}
+                      {resident.memoryAssessed ? "容量評価済み" : "暫定容量"}
+                      {importing && " · モデル未設定"}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </li>
@@ -122,6 +147,13 @@ export function WorldSetExport({
   command,
 }: Controls) {
   const { preview, update } = usePreview(service);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const residentKeys =
+    preview?.places.flatMap((place) =>
+      place.residents.flatMap(({ selectionKey }) =>
+        selectionKey ? [selectionKey] : [],
+      ),
+    ) ?? [];
   const savedNotice = "ワールドセットを保存しました。";
   return (
     <ActionDialog
@@ -132,14 +164,47 @@ export function WorldSetExport({
       closeOnSuccess={savedNotice}
     >
       <p>
-        世界・場・住人の定義、初期配置、利用できる静的な評価を一つの ZIP
-        に保存します。自由記述の WORLD・PLACE・SOUL
+        世界と全ての場、選んだ住人の定義・初期配置・利用できる静的な評価を一つの
+        ZIP に保存します。自由記述の WORLD・PLACE・SOUL
         に機密を書いている場合はファイルにも含まれます。共有する本文を確認してください。
       </p>
       <p>記憶・経験・観察履歴・消費・接続と認証の設定は含まれません。</p>
       {preview ? (
         <>
-          <Contents preview={preview} />
+          {residentKeys.length > 0 && (
+            <div aria-label="書き出す住人の選択">
+              <p>書き出す住人を選んでください。現在 {selected.size} 人です。</p>
+              <button
+                type="button"
+                disabled={busy || selected.size === residentKeys.length}
+                onClick={() => setSelected(new Set(residentKeys))}
+              >
+                住人を全選択
+              </button>
+              <button
+                type="button"
+                disabled={busy || selected.size === 0}
+                onClick={() => setSelected(new Set())}
+              >
+                住人の選択を解除
+              </button>
+            </div>
+          )}
+          <Contents
+            preview={preview}
+            selection={{
+              keys: selected,
+              disabled: busy,
+              change: (key, included) => {
+                setSelected((current) => {
+                  const next = new Set(current);
+                  if (included) next.add(key);
+                  else next.delete(key);
+                  return next;
+                });
+              },
+            }}
+          />
           <button
             type="button"
             disabled={busy}
@@ -148,7 +213,7 @@ export function WorldSetExport({
               void command(
                 async () => {
                   try {
-                    saved = await service.save(preview.id);
+                    saved = await service.save(preview.id, [...selected]);
                   } finally {
                     update(null);
                   }
@@ -169,7 +234,11 @@ export function WorldSetExport({
           onClick={() => {
             if (!scope) return;
             void command(
-              async () => update(await service.previewExport(scope)),
+              async () => {
+                const next = await service.previewExport(scope);
+                setSelected(new Set());
+                update(next);
+              },
               "",
               errorMessage,
               false,
