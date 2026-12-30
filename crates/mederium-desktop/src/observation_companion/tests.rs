@@ -1512,17 +1512,33 @@ async fn companion_credential_read_failure_isolates_both_uses_until_the_existing
         reads: AtomicUsize,
     }
     impl CredentialBackend for Vault {
-        fn read(&self, _: &str, _: i64) -> Result<Zeroizing<String>, Error> {
+        fn read(
+            &self,
+            _: &str,
+            _: i64,
+            _: Option<&crate::credentials::StoreBinding>,
+        ) -> Result<Zeroizing<String>, Error> {
             self.reads.fetch_add(1, Ordering::Relaxed);
             if !self.available.load(Ordering::Relaxed) {
                 return Err(Error::CredentialUnavailable);
             }
             Ok(Zeroizing::new(uuid::Uuid::new_v4().to_string()))
         }
-        fn store(&self, _: &str, _: i64, _: &str) -> Result<(), Error> {
+        fn store(
+            &self,
+            _: &str,
+            _: i64,
+            _: &str,
+            _: Option<&crate::credentials::StoreBinding>,
+        ) -> Result<(), Error> {
             panic!("the fixture never mutates the credential store")
         }
-        fn delete(&self, _: &str, _: i64) -> Result<(), Error> {
+        fn delete(
+            &self,
+            _: &str,
+            _: i64,
+            _: Option<&crate::credentials::StoreBinding>,
+        ) -> Result<(), Error> {
             panic!("the fixture never mutates the credential store")
         }
     }

@@ -44,6 +44,21 @@ Zustand、ZIP、汎用agent framework、追加UI test runnerは未導入。node:
 
 [OSV監査](../verification/phase-1/advisories.json)はRust460packageの公開名/版だけを照会し、glib0.18.5の既知問題、chrono/proc-macro-error保守停止通知を検出。Phase 0と同じ3packageで、Windows逆依存到達性を別途確認する。Linux native gateは閉じたまま。npm install監査は既知0、[runtime監査](../verification/phase-1/npm-runtime-audit.json)も既知0。監査時点の既知情報であり将来の安全性保証ではない。
 
+## #130 資格情報アダプターの OS 別依存
+
+| 対象 | 直接依存と feature | 用途と主要な推移依存 |
+|---|---|---|
+| Windows | `keyring-core =1.1.0`、既定 feature | OS ストアの選択を desktop の資格情報アダプター内に限定する。 |
+| Windows | `windows-native-keyring-store =1.1.0`、既定 feature（`search` を含む） | 従来の Credential Manager の形式を使用する。対象の指定には明示 target と `Local` を渡す。 |
+| macOS | `security-framework =3.7.0`、`security-framework-sys =2.17.0`、`core-foundation =0.10.1`、既定 feature | ユーザードメインの既定 Keychain の単一ハンドルで識別情報の取得と項目操作を行う。 |
+| Linux | `secret-service =6.0.0`、既定 feature 無効、`rt-default, crypto-rust` | セッション D-Bus の Secret Service。同じ既定コレクションの検索・作成・不存在確認を公式のコレクション API で行う。 |
+
+初回候補の `zbus-secret-service-keyring-store 2.1.0` は、固定版で既定コレクションへの作成とサービス全体の検索を組み合わせていた。独立レビューを受け、既存の `secret-service 6.0.0` にコレクション操作を統一した。ロックからラッパーを除き、残る依存の版と Windows の対象別 feature グラフは初回候補と一致する。
+
+既定 Keychain を操作ごとに解決する `apple-native-keyring-store 1.0.3` を外し、既にロックにあった macOS 依存3件を直接使う。ストアのパスの取得には、現行のファイルベース Keychain に対応する Apple の `SecKeychainGetPath` を同一ハンドルに対して呼ぶ。これは非推奨 API であり、対象 macOS でのリンクと実機動作は G6 の残件。 [Apple の API 仕様](https://developer.apple.com/documentation/security/seckeychaingetpath(_:_:_:))
+
+macOS の直接依存3件のライセンス表記は MIT OR Apache-2.0。Windows のターゲット依存構成は既存のものを使用する。Linux のストア経路は Rust の D-Bus セッションを使い、OpenSSL や libdbus のネイティブリンクを追加しない。資格情報アダプターが利用する `zbus 6.7.0` は [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724.html) と [RUSTSEC-2026-0740](https://api.osv.dev/v1/vulns/RUSTSEC-2026-0740) の修正版を含む `6.10.0` に更新した。Linux の通常シェルには、同じ指摘が出た通知用 `zbus 5.19.0` と、[RUSTSEC-2024-0429](https://rustsec.org/advisories/RUSTSEC-2024-0429.html) の対象となる GTK 系 `glib 0.18.5` が残る。対象別グラフ、ライセンス照合と G6 の残件は [#130 の検証記録](../verification/issue-130/RUN_RESULTS.md) に記録する。
+
 ## Phase 2 Windows adapter
 
 Phase 2では既存lock内の`windows-sys = 0.61.2`をnativeの直接依存へ追加する。WindowsのCSPRNG（BCryptGenRandom）とsuspend/resume通知の登録・window subclassだけに使い、agentへOS APIを公開しない。featureはFoundation/Security_Cryptography/System_Power/UI_Shell/UI_WindowsAndMessaging。registry同梱manifestとMIT/Apache-2.0本文を照合済みで、lockのpackage集合/版は増減しない。既存のlicense棚卸しを引き継ぎ、unsafe境界・Windows実機確認をPhase 2で追加する。

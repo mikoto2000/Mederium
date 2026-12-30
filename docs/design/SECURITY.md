@@ -6,11 +6,11 @@
 
 Windows dummy keystore CRUD、Tauri custom command権限/不正引数/IPC拒否/CSP/外部遷移の12項目を確認した。Windows storeの既定Enterpriseを暗黙使用せず、明示target・Local保存・同一entry直列化を候補にする。Tauri AppManifest::commandsで生成したpermissionのうち業務allowlistだけをcapabilityへ許可し、fs/http/shell pluginは追加しない。script/img/connectの遮断はCSPイベントを観測した。raw HTML無効と外部画像/リンクrenderer制限を別に保つ。
 
-製品の実キー再取得/漏洩全行列・release bridge不存在、TLS/DNS race/LAN、sleep/排他、Linux依存の解消は未検証。[V01/V04/V07/V10](../verification/phase-0/README.md)と[ADR0012](../adr/0012-phase-zero-evidence-and-gates.md)のgateを満たすまで該当操作は無効。OSメモリfallbackは明示セッション保持をP1で試験し、保存失敗で平文永続化しない。probeのreport/forbiddenコマンドを製品へ組み込まない。
+Phase 0 時点では、製品の実キー再取得/漏洩全行列・release bridge不存在、TLS/DNS race/LAN、sleep/排他、Linux依存の解消は未検証だった。[V01/V04/V07/V10](../verification/phase-0/README.md)と[ADR0012](../adr/0012-phase-zero-evidence-and-gates.md)のgateを満たすまで該当操作は無効。Phase 0 で候補に挙げた明示セッション保持は、後述の現行の資格情報ポリシーで置き換えた。probeのreport/forbiddenコマンドを製品へ組み込まない。
 
 脅威: WebView XSS、悪意ある Markdown/LLM 出力、資格情報漏洩、不正課金、任意URLへのキー送信、ZIP Slip/爆弾、依存関係・配布改ざん、DB破損・多重実行。
 
-- Rust 側のみで API キーを使用。OS キーストア（Windows Credential Manager / macOS Keychain / Linux Secret Service）候補を検証する。利用不可時は明示的メモリ保持のみ。平文への自動フォールバック禁止。
+- Rust 側のみで API キーを使用する。永続化は OS キーストアに限定し、利用不可時は操作を失敗として扱い、送信を止める。
 - 登録時の WebView 入力は最短寿命にし、保存後は値を返さない。秘密を SQLite、ログ、エラー、エクスポート、テスト、プロンプトに格納しない。任意入力の本文に利用者が秘密を書いた場合の注意も表示する。
 - Tauri capabilities と IPC の最小権限、CSP、外部ナビゲーション禁止、安全な Markdown レンダリング、任意 HTML/JS 禁止。汎用シェル・ファイル・HTTP コマンドを公開しない。
 - 接続先はユーザーの明示設定のみ。キーと正規化URLを結び付け、変更時再確認、リダイレクトで資格情報を転送しない。外部HTTPS、ローカルHTTPは明示許可。TLS検証を無効化しない。
@@ -38,9 +38,17 @@ Windows dummy keystore CRUD、Tauri custom command権限/不正引数/IPC拒否/
 
 ## 資格情報・接続ポリシー
 
-Windows Credential Manager、macOS Keychain、Linux Secret Service を候補とする。keyring の現行公式資料は、storeを選ぶアプリへ keyring-core と具体的storeの利用を案内しているため、古いall-in-one利用を前提にしない。[公式keyring資料](https://docs.rs/keyring/latest/keyring/)（2026-11-28）。Phase 0 で選定・feature・ライセンスとOS実機を検証する。
+製品の資格情報操作は `Generation2CredentialVault` を経由する。Windows Credential Manager の Generic Credential は従来の明示 target と `Local`、UTF-16LE のパスワード形式を引き継ぐ。#130 の macOS アダプターはユーザードメインの既定ログイン Keychain、Linux アダプターはセッション D-Bus 上の Secret Service の既定コレクションを使う。両者の service にビルド固有の名前空間、account/username に接続 ID と資格情報世代を設定する。OS のアクセス制御と認証プロンプトに従う。対象 OS の製品提供は [G6](../adr/0012-phase-zero-evidence-and-gates.md) の証拠で判定する。 [#130 の検証記録](../verification/issue-130/RUN_RESULTS.md)
 
-storeロック/未提供/拒否時は推論を止め、利用者が明示選択した場合だけプロセスメモリに保持。再起動で失効、平文fallbackなし。キー保存とDB設定は跨ストアtransactionにできないため、新キー保存→DB参照切替→旧キー削除。失敗時は旧参照保持、orphanは所有prefixに限定して後で清掃する。削除失敗は成功と偽らず通知。
+Linux は各操作の開始時に `default` を実コレクションのオブジェクトパスへ解決する。同じハンドルで検索・作成・削除後の確認を行い、取得・更新・削除の対象はそのコレクション直下の項目に限定する。検索の前後にコレクションが利用可能でロックされていないことを確認する。対象内の不存在を確認できた場合に限り削除を成功とする。ロック時は OS の解除手順を案内し、項目操作に OS が要求する認証・許可は OS に委ねる。 [Secret Service のコレクション API](https://specifications.freedesktop.org/secret-service/latest/org.freedesktop.Secret.Collection.html)
+
+macOS と Linux では、操作意図を確定してから、個々の既定ストア内にビルドの名前空間ごとの非秘密マーカーを確認または作成する。OS のストアパスとマーカーから得た識別値を、新しい資格情報世代への書込み前に SQLite に保存する。SQLite にはストアの生パス、マーカー本体、API キーを記録しない。再起動後は現在の既定ストアを同じ識別値と照合し、一致したハンドルだけを取得・削除に使う。既定先が変わった場合、別のストアが空でも対象世代の不存在とは扱わない。識別値がない旧 macOS／Linux 世代、マーカーの消失、照合不能は操作を失敗として扱い、OS ストアの横断検索は行わない。
+
+削除済みと確認できた世代はローカルに記録し、途中で別ストアの清掃に失敗しても再操作で確定済み世代を繰り返し処理しない。照合できない世代があれば `Empty` や清掃完了を確定しない。Windows は従来の固定ストアと明示 target を使い、世代のストア識別値は不要とする。 [#130 の検証記録](../verification/issue-130/RUN_RESULTS.md)
+
+更新時は操作意図と `Indeterminate` を DB に確定し、新世代の書込み後に参照を切り替えて旧世代を削除する。新世代の書込みに失敗した場合は送信を閉じる。旧世代の削除だけが失敗した場合は新世代と `CleanupPending` を保持する。明示再試行は別コマンド ID で行い、書き込むキーには新世代を割り当てる。削除は記録済みの所有世代を対象とし、対象の不存在を確認できた場合だけ冪等成功とする。ロック、拒否、利用不可、判別不能なエラーでは操作を失敗として扱う。
+
+送信時だけ承認済み経路と各リビジョンを照合して対象世代を Rust 内で取得する。取得失敗時に送信せず、保存済みの状態を未登録へ書き換えない。IPC 応答、ログ、DB、ZIP にはキー本体や生の OS エラーを含めない。WebView の秘密入力保護と通常シェルの OS ゲートは既存の判定を適用する。
 
 接続先は人間がM06で明示登録する。HTTPSを標準、loopback/LAN HTTPの許可条件は下表。URLのuserinfo/query/fragment、外部リンク自動取得、LLM出力からのURL登録/変更は拒否する。TLS検証無効化/HTTP redirect追従は禁止。
 
