@@ -4442,7 +4442,7 @@ macOS の Keychain と Linux の Secret Service を既存の資格情報アダ�
 
 ### 現在の実装状況
 
-専用のローカルブランチに macOS Keychain と Linux Secret Service のアダプターを実装した。Windows は既存のストア設定と保存形式を使用する。main への統合および macOS・Linux の通常シェルの解放は保留。
+専用のローカルブランチに macOS Keychain と Linux Secret Service のアダプターを実装した。初回候補の独立レビュー指摘を受け、Linux の操作を同一の既定コレクションに限定する修正候補を作成した。Windows は既存のストア設定と保存形式を使用する。main への統合および macOS・Linux の通常シェルの解放は保留。
 
 ### 実装・検証の根拠
 
@@ -4450,12 +4450,13 @@ macOS の Keychain と Linux の Secret Service を既存の資格情報アダ�
 
 ### 残作業・未検証事項
 
-隔離した実機で macOS・Linux の永続 CRUD、正常な未登録とロック・拒否・未提供、Windows の基準版からのダミー互換を確認する。実 WebView と保存領域の漏洩検査、Linux 通常シェルの依存問題への対処、G6、レビュー・CI・main 統合後の回帰が残る。
+隔離した実機で macOS・Linux の永続 CRUD、正常な未登録とロック・拒否・未提供、Windows の基準版からのダミー互換を確認する。実 WebView と保存領域の漏洩検査、Linux 通常シェルの依存問題への対処、G6、修正候補の独立再レビュー・CI・main 統合後の回帰が残る。
 
 ### 更新履歴
 
 - 2026-12-12: 利用者の依頼により [#130](https://github.com/mikoto2000/Mederium/issues/130) を未決定／未着手として登録。
 - 2026-12-30: #130 の実装・検証依頼により、3 OS の資格情報アダプターをローカル候補に反映。採否は未決定、対応状況は一部実装済み。 [検証記録](../verification/issue-130/RUN_RESULTS.md)
+- 2026-12-31: 初回候補 `7b37e349` の独立レビューで Linux の格納先と操作範囲の不一致を確認。修正候補で同一コレクションの CRUD と削除確認を実装し、独立再レビューに引き継ぐ。 [検証記録](../verification/issue-130/RUN_RESULTS.md)
 
 <a id="imp-078"></a>
 

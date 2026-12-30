@@ -40,6 +40,8 @@ Phase 0 時点では、製品の実キー再取得/漏洩全行列・release bri
 
 製品の資格情報操作は `Generation2CredentialVault` を経由する。Windows Credential Manager の Generic Credential は従来の明示 target と `Local`、UTF-16LE のパスワード形式を引き継ぐ。#130 の macOS アダプターはユーザードメインの既定ログイン Keychain、Linux アダプターはセッション D-Bus 上の Secret Service の既定コレクションを使う。両者の service にビルド固有の名前空間、account/username に接続 ID と資格情報世代を設定する。OS のアクセス制御と認証プロンプトに従う。対象 OS の製品提供は [G6](../adr/0012-phase-zero-evidence-and-gates.md) の証拠で判定する。 [#130 の検証記録](../verification/issue-130/RUN_RESULTS.md)
 
+Linux は各操作の開始時に `default` を実コレクションのオブジェクトパスへ解決する。同じハンドルで検索・作成・削除後の確認を行い、取得・更新・削除の対象はそのコレクション直下の項目に限定する。検索の前後にコレクションが利用可能でロックされていないことを確認する。対象内の不存在を確認できた場合に限り削除を成功とする。ロック時は OS の解除手順を案内し、項目操作に OS が要求する認証・許可は OS に委ねる。 [Secret Service のコレクション API](https://specifications.freedesktop.org/secret-service/latest/org.freedesktop.Secret.Collection.html)
+
 更新時は操作意図と `Indeterminate` を DB に確定し、新世代の書込み後に参照を切り替えて旧世代を削除する。新世代の書込みに失敗した場合は送信を閉じる。旧世代の削除だけが失敗した場合は新世代と `CleanupPending` を保持する。明示再試行は別コマンド ID で行い、書き込むキーには新世代を割り当てる。削除は記録済みの所有世代を対象とし、対象の不存在を確認できた場合だけ冪等成功とする。ロック、拒否、利用不可、判別不能なエラーでは操作を失敗として扱う。
 
 送信時だけ承認済み経路と各リビジョンを照合して対象世代を Rust 内で取得する。取得失敗時に送信せず、保存済みの状態を未登録へ書き換えない。IPC 応答、ログ、DB、ZIP にはキー本体や生の OS エラーを含めない。WebView の秘密入力保護と通常シェルの OS ゲートは既存の判定を適用する。

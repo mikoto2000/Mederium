@@ -2,12 +2,12 @@
 
 基点は公開 main `67877adfd1f2ebe38054b60f57ea46167054dd9e`。対象は [Issue #130](https://github.com/mikoto2000/Mederium/issues/130)、[IMP-077](../../product/IMPROVEMENT_BACKLOG.md#imp-077)、R09／AC09、NFR01／AC14。通常シェルの macOS・Linux 対応は G6 未達。
 
-実装コミットは `00cd6768f525e8f464caba2b973b4f285a352b59`。ブランチは `codex/issue-130-os-credential-adapters`。
+初回候補は `7b37e3492b5b70de2b1c6f3ca8ee0207bb6252f7`。修正候補のブランチは `codex/issue-130-os-credential-adapters`。初回候補の独立レビューでは、Linux の書き込み先と検索範囲の不一致が、アダプター単独統合の必須修正だった。修正候補の独立再レビューは未実施。
 
 ## 差分
 
 - `Generation2CredentialVault` の内部で OS ごとにストアを選び、エントリーの所属先を引数で明示する。Windows は従来と同じ `Store::new`、Generic Credential の明示 target、`Local`、`set_password`／`get_password` の UTF-16LE を使用する。実験・評価 CLI の接尾辞と各ビルドの名前空間定義は従来のものを使用する。
-- macOS はユーザードメインの既定ログイン Keychain、Linux はセッションの Secret Service の既定コレクションを使う。service はビルドの名前空間、account／username は `<接続ID>.<世代>`。Linux の空検索から削除済みと判断する場合は、既定コレクションが存在し、ロックされていないことを確認する。
+- macOS はユーザードメインの既定ログイン Keychain、Linux はセッションの Secret Service の既定コレクションを使う。service はビルドの名前空間、account／username は `<接続ID>.<世代>`。Linux は操作ごとに一度だけ既定コレクションを解決し、そのコレクションに検索と作成を限定する。検索結果の項目パスがコレクション直下にあることを確認してから取得・更新・削除する。検索の前後にロックを確認し、削除後も同じコレクションの検索で不存在を確認する。
 - OS のロック、拒否、未提供、失敗や重複候補は固定の `CredentialUnavailable` に変換する。既存の画面に OS ストアとアクセス許可の確認先を追加した。既存の未登録判定、世代付き更新と明示再試行、送信承認、set-only IPC を使用する。
 - 通常シェルの非 Windows `compile_error!` と Windows x64／WebView2 の秘密入力保護の読戻し条件を適用する。
 
@@ -20,18 +20,18 @@
 | OS 固有の依存・初期化・エラーを資格情報アダプター内に隔離 | 合格。3 対象のロック済み feature グラフと資格情報アダプターの型検査で確認。上位の操作と送信は共通インターフェースを使用する。 |
 | Windows 互換・回帰 | 合成検証合格。ストアの in-memory descriptor で明示 target と `Local` を確認。名前空間と更新・削除の失敗／明示再試行を既存の Fake で確認。隔離した実 Credential Manager で基準版が保存した値の別プロセスからの取得・削除は未確認。 |
 | macOS・Linux で接続先別 CRUD・再起動後の永続性 | 実機未確認。macOS Apple Silicon の Keychain、Ubuntu LTS x64 のデスクトップ Secret Service で、所有する 2 接続のダミー登録、再起動後の取得、新世代への更新、削除、再起動後の不存在を確認する。Linux ではデスクトップ再ログイン後も確認する。 |
-| 正常な未登録と、ロック・拒否・未提供の区別 | 合成検証合格。`NoEntry` の確認成功時だけ冪等削除を許し、アクセス失敗・利用不可・重複では状態を空にしない。正規 OS プロンプトとロック／拒否時の応答および永続状態は実機未確認。 |
+| コレクション分離と、正常な未登録／ロック／拒否／未提供の区別 | 修正候補は合成検証で確認。同属性の別コレクションの項目に触れず、同じ既定コレクションの確定した不存在だけを削除成功とする。対象外の項目パス、重複、アクセス・検索・確認エラーは失敗。正規 OS プロンプトとロック／拒否時の応答および永続状態は実機未確認。 |
 | 送信承認、set-only、SQLite・ログ・ZIP・UI 返却値への混入防止 | 合成回帰と差分レビューに合格。未承認、資格情報のリビジョン不一致、取得失敗では送信を閉じる。実 WebView／実 OS の全経路は未確認。 |
 | 依存の版・feature・ライセンス、Linux の既知問題、G6 | 固定版・対象グラフ・対象依存のライセンスの照合は合格。Linux 通常シェルの依存指摘と、各 OS の実ストア、実 WebView、署名・配布・sleep/wake の証拠が残り、G6 は未達。 |
 
 ## セキュリティと依存関係
 
 - OS 標準の利用者セッションと認証プロンプトを使う。アクセス失敗を返して送信を閉じる。秘密・生 OS エラーの再表示経路、平文保存、メモリ保存への代替経路の追加がないことを差分レビューで確認した。SQLite スキーマ、ZIP、Tauri の権限・IPC、上位の送信サービスに差分はない。
-- 依存の採用理由、固定版と feature は [依存方針](../../development/DEPENDENCY_POLICY.md#130-資格情報アダプターの-os-別依存)。ロック追加の版は 24 件、置換した旧版は 3 件。追加版のレジストリ manifest のライセンス表記は MIT、MIT OR Apache-2.0、Apache-2.0 OR MIT。配布時の全体 SBOM と NOTICE は G6 の残件。
-- 2026-12-31 の対象限定 OSV 照会は新規・関連版 31 件（比較用の旧版を含む）。資格情報の `zbus` は `6.7.0` から `6.10.0` に更新し、対象の 2 件を再照会した。`tauri-plugin-notification` が Linux 通常シェルで使う `zbus 5.19.0` は別経路で同じ 2 件の指摘が残る。 [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724.html) · [RUSTSEC-2026-0740](https://api.osv.dev/v1/vulns/RUSTSEC-2026-0740)
+- 依存の採用理由、固定版と feature は [依存方針](../../development/DEPENDENCY_POLICY.md#130-資格情報アダプターの-os-別依存)。公開基点からのロック追加は 23 版、置換した旧版は 3 件。初回候補からは、コレクション範囲を限定できないラッパー `zbus-secret-service-keyring-store 2.1.0` を除いた。既存の `secret-service 6.0.0` を同じ feature で直接使う。追加版のレジストリ manifest のライセンス表記は MIT、MIT OR Apache-2.0、Apache-2.0 OR MIT。配布時の全体 SBOM と NOTICE は G6 の残件。
+- 初回候補の 2026-12-31 の対象限定 OSV 照会は新規・関連版 31 件（比較用の旧版と、修正候補で削除したラッパーを含む）。資格情報の `zbus` は `6.7.0` から `6.10.0` に更新し、対象の 2 件を再照会した。修正候補も同じ解決版を使う。`tauri-plugin-notification` が Linux 通常シェルで使う `zbus 5.19.0` は別経路で同じ 2 件の指摘が残る。 [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724.html) · [RUSTSEC-2026-0740](https://api.osv.dev/v1/vulns/RUSTSEC-2026-0740)
 - Linux 通常シェルの `cargo tree -i glib@0.18.5 --features app-shell` で、`glib 0.18.5` への GTK／WebKitGTK／トレイ経路を確認した。資格情報アダプターだけの依存グラフには現れない。RustSec の修正版は 0.20 以上。既存の GTK 系スタックに対して上流の修正または検証済みの対処が必要で、製品の Linux ゲートは閉じたまま。 [RUSTSEC-2024-0429](https://rustsec.org/advisories/RUSTSEC-2024-0429.html)
 
-## 実行結果とローカル証跡
+## 初回候補の実行結果とローカル証跡
 
 証跡は専用 worktree 内の `.workflow-state/issue-130-evidence/` に保存した。実鍵、キーのハッシュ、生の OS ストア応答は含めていない。
 
@@ -48,5 +48,25 @@
 | 文書検査、製品構成検査、台帳の回帰、変更行の書式検査 | 合格。台帳の回帰 12 件 | `python scripts/check_docs.py`、`python scripts/check_product.py`、`python -B -m unittest discover -s scripts -p test_backlog_contract.py -v`、`cargo fmt --all --check`、変更した UI の Prettier 検査、`git diff --check` |
 
 追加の削除テストが存在しない処理を呼ぶ段階で Red を確認した。実装後は確定した欠落、確認失敗および OS エラーを別々に検証した。Windows の初回ビルドで起きた MSVC のサンドボックス内ファイルアクセス失敗は、承認済みの隔離出力先で再実行して解消した。
+
+## 独立レビューと修正候補の再検証
+
+初回候補 `7b37e349` の独立レビューでは Windows アダプター合成 6 件、起動構成 3 件、台帳 12 件、文書・製品構成検査、macOS／Linux のアダプター型検査に合格した。独立環境での Windows ライブラリ全体と起動構成の残り 1 件は MSVC のアクセスエラー、Linux の再実行は WSL のアクセス拒否、UI の再実行は npm の `EPERM` で止まった。独立レビューは初回候補の実装側の証跡を照合した。
+
+修正候補では、既定コレクションを操作ごとに一度解決し、`Collection.SearchItems` と `Collection.CreateItem` を使用する。別コレクションの項目パスが返った場合も項目操作を始める前に拒否する。同属性の項目が別コレクションだけにある場合、対象コレクションで確認した不存在に基づいて再削除を成功とする。ロックや許可の取得は OS の手順に従う。 [Collection API](https://specifications.freedesktop.org/secret-service/latest/org.freedesktop.Secret.Collection.html) · [オブジェクトパス](https://specifications.freedesktop.org/secret-service/latest/object-paths.html)
+
+| 修正候補の実行 | 結果 | ローカル証跡 |
+|---|---|---|
+| Linux 合成回帰の Red | Linux 対象で新しいコレクション操作の実装が存在しないことによるコンパイル失敗を確認 | `collection-review-red.txt` |
+| 初回 Linux 合成回帰 | 34 件合格、1 件失敗。削除後の再検索で対象内に項目が残る場合に項目のロック状態まで照会していたため、再検索は存在の確認に限定した | `collection-review-linux-first-test.txt` |
+| Linux x64（WSL Ubuntu 24.04）`cargo test --offline --locked -p mederium-desktop --lib credential -- --test-threads=1` | 35 件合格（追加 8 件）、失敗 0。実コレクションの代わりに Fake で検証。既存の `runtime.rs` のテスト用 import 警告 2 件 | `collection-review-linux-tests.txt` |
+| Windows `cargo test --offline --locked -p mederium-desktop --lib credential -- --test-threads=1` | 30 件合格、失敗 0、実ストア用 2 ignored | `collection-review-windows-tests.txt` |
+| Windows 通常入口の `cargo check` と起動構成回帰 | 通常入口の型検査と起動構成 4 件に合格。通常シェル・WebView の製品ゲートに差分なし | `collection-review-windows-product.txt`、`collection-review-windows-startup.txt` |
+| macOS Apple Silicon と Linux x64 のアダプター `cargo check --tests` | 両対象が合格。Linux の依存は `secret-service 6.0.0` と `zbus 6.10.0` を使用 | `collection-review-aarch64-apple-darwin.txt`、`collection-review-x86_64-unknown-linux-gnu.txt`、`collection-review-zbus.txt` |
+| `npm test` と `npm run build` | 76 件合格、失敗 0、通常フロントエンドのビルド合格 | `collection-review-ui-tests.txt`、`collection-review-ui-build.txt` |
+| ロック済みの対象別 feature グラフ | 3 対象で解決。Windows は初回候補のグラフと一致。ロックから外した依存は Linux 用のラッパー 1 件 | `collection-review-tree-*.txt` |
+| 文書・製品構成・台帳検査 | 文書と製品構成に合格、台帳の回帰 12 件合格 | `check_docs.py`、`check_product.py`、`test_backlog_contract.py` |
+
+上の再実行は修正候補の実装側の検証結果。実 OS ストア、実ユーザーの資格情報・DB・キー、実 LLM へのアクセスは 0 件。修正候補の独立再レビュー、実機の永続性・認証、Windows の実ストア互換、実 WebView と G6 は未確認または未達。
 
 G6 の実機検証では、専用 OS ユーザーまたは隔離デスクトップセッション、所有ダミー、専用 DB と WebView プロファイルを用いる。OS／CPU／WebView／ストアの版、成果物の digest、署名・更新状態、合否・cleanup を記録する。試験では初回の未登録、正常な削除、OS のロック・拒否・未提供、異なるビルドと接続世代、承認と経路不一致、WebView の自動入力と保存、IPC・DB／WAL・ZIP・ログの漏洩境界を判定する。 [G6 と配布条件](../../adr/0012-phase-zero-evidence-and-gates.md) · [Windows の隔離検証入口](../../../verification/product-secret-boundary/README.md)

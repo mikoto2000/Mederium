@@ -48,10 +48,12 @@ Zustand、ZIP、汎用agent framework、追加UI test runnerは未導入。node:
 
 | 対象 | 直接依存と feature | 用途と主要な推移依存 |
 |---|---|---|
-| Windows・macOS・Linux | `keyring-core =1.1.0`、既定 feature | OS ストアの選択を desktop の資格情報アダプター内に限定する。 |
+| Windows・macOS | `keyring-core =1.1.0`、既定 feature | OS ストアの選択を desktop の資格情報アダプター内に限定する。 |
 | Windows | `windows-native-keyring-store =1.1.0`、既定 feature（`search` を含む） | 従来の Credential Manager の形式を使用する。対象の指定には明示 target と `Local` を渡す。 |
 | macOS | `apple-native-keyring-store =1.0.3`、既定 feature 無効、`keychain` | `security-framework 3.7.0` と `security-framework-sys 2.17.0` 経由でユーザードメインの既定 Keychain を使用する。 |
-| Linux | `zbus-secret-service-keyring-store =2.1.0`、既定 feature 無効、`rt-default, crypto-rust`。 `secret-service =6.0.0` は既定 feature 無効 | セッション D-Bus の Secret Service。直接参照する `secret-service` は削除対象が見つからない場合の既定コレクション確認に使い、ストアと同一の解決版を共有する。 |
+| Linux | `secret-service =6.0.0`、既定 feature 無効、`rt-default, crypto-rust` | セッション D-Bus の Secret Service。同じ既定コレクションの検索・作成・不存在確認を公式のコレクション API で行う。 |
+
+初回候補の `zbus-secret-service-keyring-store 2.1.0` は、固定版で既定コレクションへの作成とサービス全体の検索を組み合わせていた。独立レビューを受け、既存の `secret-service 6.0.0` にコレクション操作を統一した。ロックからラッパーを除き、残る依存の版と Windows の対象別 feature グラフは初回候補と一致する。
 
 直接依存はすべて MIT OR Apache-2.0。Windows の対象別依存に新ストアは入らない。Linux のストア経路は Rust の D-Bus セッションを使い、OpenSSL や libdbus のネイティブリンクを追加しない。資格情報アダプターが利用する `zbus 6.7.0` は [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724.html) と [RUSTSEC-2026-0740](https://api.osv.dev/v1/vulns/RUSTSEC-2026-0740) の修正版を含む `6.10.0` に更新した。Linux の通常シェルには、同じ指摘が出た通知用 `zbus 5.19.0` と、[RUSTSEC-2024-0429](https://rustsec.org/advisories/RUSTSEC-2024-0429.html) の対象となる GTK 系 `glib 0.18.5` が残る。対象別グラフ、ライセンス照合と G6 の残件は [#130 の検証記録](../verification/issue-130/RUN_RESULTS.md) に記録する。
 

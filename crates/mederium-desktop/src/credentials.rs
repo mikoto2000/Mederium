@@ -1,5 +1,11 @@
 use mederium_domain::{configuration::ConnectionId, Error};
 use zeroize::Zeroizing;
+
+#[cfg(target_os = "linux")]
+#[path = "credentials/linux.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux::{native_delete, native_read, native_set};
 #[cfg(feature = "local-evaluation-cli")]
 const GENERATION2_NAMESPACE: &str = "Mederium.LocalEvaluationCli.Generation2";
 #[cfg(feature = "experiment-dev")]
@@ -131,7 +137,7 @@ macro_rules! fixed_vault {
 }
 fixed_vault!(Generation2CredentialVault, GENERATION2_NAMESPACE);
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[cfg(any(windows, target_os = "macos"))]
 fn os_result<T>(result: keyring_core::Result<T>) -> Result<T, Error> {
     // Even encoding/validation errors may contain input bytes. Never forward
     // their Display/Debug/source to IPC, logs or persistence.
@@ -193,25 +199,19 @@ fn entry(
     ))
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(target_os = "macos")]
 fn credential_account(connection: &str, generation: i64) -> String {
     format!("{connection}.{generation}")
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(target_os = "macos")]
 fn entry(
     namespace: &'static str,
     connection: &str,
     generation: i64,
 ) -> Result<keyring_core::Entry, Error> {
-    #[cfg(target_os = "macos")]
-    let store = apple_native_keyring_store::keychain::Store::new();
-    #[cfg(target_os = "linux")]
-    let store = zbus_secret_service_keyring_store::Store::new();
-
-    // The backends choose the login Keychain or default Secret Service
-    // collection. Use service/account, without Windows target modifiers.
-    let store: std::sync::Arc<keyring_core::CredentialStore> = os_result(store)?;
+    let store: std::sync::Arc<keyring_core::CredentialStore> =
+        os_result(apple_native_keyring_store::keychain::Store::new())?;
     os_result(keyring_core::Entry::new_in_store(
         &store,
         namespace,
@@ -219,7 +219,7 @@ fn entry(
     ))
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[cfg(any(windows, target_os = "macos"))]
 fn native_read(
     namespace: &'static str,
     connection: &str,
@@ -237,7 +237,7 @@ fn native_read(
 fn native_read(_: &'static str, _: &str, _: i64) -> Result<Zeroizing<String>, Error> {
     Err(Error::CredentialUnavailable)
 }
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[cfg(any(windows, target_os = "macos"))]
 fn native_set(
     namespace: &'static str,
     connection: &str,
@@ -252,7 +252,7 @@ fn native_set(
     }
     os_result(entry(namespace, connection, revision)?.set_password(secret))
 }
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[cfg(any(windows, target_os = "macos"))]
 fn native_delete(namespace: &'static str, connection: &str, revision: i64) -> Result<(), Error> {
     #[cfg(all(test, feature = "experiment-dev", windows))]
     if let Some(result) =
@@ -260,46 +260,15 @@ fn native_delete(namespace: &'static str, connection: &str, revision: i64) -> Re
     {
         return result.map(|_| ());
     }
-    finish_delete(
-        entry(namespace, connection, revision)?.delete_credential(),
-        || {
-            #[cfg(target_os = "linux")]
-            {
-                confirm_secret_service_absence()
-            }
-            #[cfg(not(target_os = "linux"))]
-            Ok(())
-        },
-    )
+    finish_delete(entry(namespace, connection, revision)?.delete_credential())
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-fn finish_delete(
-    result: keyring_core::Result<()>,
-    confirm_absence: impl FnOnce() -> Result<(), Error>,
-) -> Result<(), Error> {
+#[cfg(any(windows, target_os = "macos"))]
+fn finish_delete(result: keyring_core::Result<()>) -> Result<(), Error> {
     match result {
-        Err(keyring_core::Error::NoEntry) => confirm_absence(),
+        Err(keyring_core::Error::NoEntry) => Ok(()),
         result => os_result(result),
     }
-}
-
-#[cfg(target_os = "linux")]
-fn confirm_secret_service_absence() -> Result<(), Error> {
-    use secret_service::{blocking::SecretService, EncryptionType};
-
-    // An empty item search does not prove the default collection exists or is
-    // unlocked. Check its state before recording a successful deletion.
-    let service =
-        SecretService::connect(EncryptionType::Dh).map_err(|_| Error::CredentialUnavailable)?;
-    let locked = service
-        .get_default_collection()
-        .and_then(|collection| collection.is_locked())
-        .map_err(|_| Error::CredentialUnavailable)?;
-    if locked {
-        return Err(Error::CredentialUnavailable);
-    }
-    Ok(())
 }
 
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
@@ -316,32 +285,24 @@ mod tests {
     use super::*;
 
     #[test]
-    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-    fn delete_is_idempotent_only_for_confirmed_missing_entries() {
+    #[cfg(any(windows, target_os = "macos"))]
+    fn delete_is_idempotent_only_for_missing_entries() {
         use keyring_core::Error as OsError;
 
-        let unexpected_check = || panic!("only a missing item needs confirmation");
-        assert_eq!(finish_delete(Ok(()), unexpected_check), Ok(()));
-        assert_eq!(finish_delete(Err(OsError::NoEntry), || Ok(())), Ok(()));
-        assert_eq!(
-            finish_delete(Err(OsError::NoEntry), || Err(Error::CredentialUnavailable)),
-            Err(Error::CredentialUnavailable)
-        );
+        assert_eq!(finish_delete(Ok(())), Ok(()));
+        assert_eq!(finish_delete(Err(OsError::NoEntry)), Ok(()));
         for error in [
             OsError::NoStorageAccess(Box::new(std::io::Error::other("synthetic access error"))),
             OsError::PlatformFailure(Box::new(std::io::Error::other("synthetic store error"))),
             OsError::Ambiguous(Vec::new()),
         ] {
-            assert_eq!(
-                finish_delete(Err(error), unexpected_check),
-                Err(Error::CredentialUnavailable)
-            );
+            assert_eq!(finish_delete(Err(error)), Err(Error::CredentialUnavailable));
         }
     }
 
     #[test]
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    fn keychain_and_secret_service_accounts_keep_generation_and_connection_separate() {
+    #[cfg(target_os = "macos")]
+    fn keychain_accounts_keep_generation_and_connection_separate() {
         let first = "11111111-1111-4111-8111-111111111111";
         let second = "22222222-2222-4222-8222-222222222222";
         let account = credential_account(first, 7);
@@ -373,7 +334,7 @@ mod tests {
         );
     }
     #[test]
-    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    #[cfg(any(windows, target_os = "macos"))]
     fn all_os_failure_details_are_discarded() {
         use keyring_core::Error as OsError;
         let marker = "DUMMY-SECRET-IN-OS-ERROR";

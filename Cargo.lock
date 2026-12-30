@@ -2523,7 +2523,6 @@ dependencies = [
  "windows",
  "windows-native-keyring-store",
  "windows-sys 0.61.2",
- "zbus-secret-service-keyring-store",
  "zeroize",
  "zip",
 ]
@@ -5993,18 +5992,6 @@ dependencies = [
  "zcheapstr",
  "zocket 0.2.1",
  "zruntime 0.3.1",
-]
-
-[[package]]
-name = "zbus-secret-service-keyring-store"
-version = "2.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8339f3935326ecb70e6a4aed1b144e60a6e805c8b4da18f0e9fab9c798a3042"
-dependencies = [
- "futures-util",
- "keyring-core",
- "secret-service",
- "zbus 6.10.0",
 ]
 
 [[package]]
