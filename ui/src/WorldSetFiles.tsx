@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ActionDialog } from "./ActionDialog.js";
 import samples from "./worldSetSamples.json" with { type: "json" };
 import type { ResourceCommand } from "./ResourceManagement.js";
@@ -71,12 +71,35 @@ export function distinctName(
     : name;
 }
 
-function residentLabel(
-  name: string,
-  places: WorldSetPreview["places"],
-  placeIndex: number,
-) {
-  return `${name}（${distinctName(places, placeIndex)}）`;
+type ExportResidentIdentity = {
+  number: number;
+  name: string;
+  place: string;
+};
+
+function ResidentIdentity({
+  id,
+  identity,
+}: {
+  id?: string;
+  identity: ExportResidentIdentity;
+}) {
+  return (
+    <dl id={id} className="world-set-resident-identity">
+      <div>
+        <dt>一覧番号</dt>
+        <dd>{identity.number}</dd>
+      </div>
+      <div>
+        <dt>名前</dt>
+        <dd dir="auto">{identity.name}</dd>
+      </div>
+      <div>
+        <dt>場</dt>
+        <dd dir="auto">{identity.place}</dd>
+      </div>
+    </dl>
+  );
 }
 
 function Contents({
@@ -87,6 +110,7 @@ function Contents({
   preview: WorldSetPreview;
   importing?: boolean;
   selection?: {
+    identities: ReadonlyMap<string, ExportResidentIdentity>;
     keys: ReadonlySet<string>;
     memoryKeys: ReadonlySet<string>;
     disabled: boolean;
@@ -94,6 +118,7 @@ function Contents({
     changeMemory: (key: string, included: boolean) => void;
   };
 }) {
+  const id = useId();
   return (
     <>
       <p>
@@ -107,12 +132,13 @@ function Contents({
             {place.residents.length > 0 && (
               <ul>
                 {place.residents.map((resident, residentIndex) => {
-                  const name = distinctName(place.residents, residentIndex);
-                  const label = residentLabel(name, preview.places, index);
                   const key = resident.selectionKey;
-                  return (
-                    <li key={key ?? residentIndex}>
-                      {selection && key ? (
+                  const identity = key && selection?.identities.get(key);
+                  if (selection && key && identity) {
+                    const detailsId = `${id}-${identity.number}`;
+                    return (
+                      <li key={key}>
+                        <ResidentIdentity id={detailsId} identity={identity} />
                         <label>
                           <input
                             type="checkbox"
@@ -121,30 +147,35 @@ function Contents({
                             onChange={(event) =>
                               selection.change(key, event.currentTarget.checked)
                             }
-                            aria-label={label}
+                            aria-label={`一覧番号 ${identity.number} の住人の定義を含める`}
+                            aria-describedby={detailsId}
                           />
-                          {name}
+                          定義を含める
                         </label>
-                      ) : (
-                        name
-                      )}
-                      {selection && key && selection.keys.has(key) && (
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={selection.memoryKeys.has(key)}
-                            disabled={selection.disabled}
-                            onChange={(event) =>
-                              selection.changeMemory(
-                                key,
-                                event.currentTarget.checked,
-                              )
-                            }
-                            aria-label={`${label}の長期記憶本文を含める`}
-                          />
-                          長期記憶本文を含める
-                        </label>
-                      )}
+                        {selection.keys.has(key) && (
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={selection.memoryKeys.has(key)}
+                              disabled={selection.disabled}
+                              onChange={(event) =>
+                                selection.changeMemory(
+                                  key,
+                                  event.currentTarget.checked,
+                                )
+                              }
+                              aria-label={`一覧番号 ${identity.number} の長期記憶本文を含める`}
+                              aria-describedby={detailsId}
+                            />
+                            長期記憶本文を含める
+                          </label>
+                        )}
+                      </li>
+                    );
+                  }
+                  return (
+                    <li key={residentIndex}>
+                      {distinctName(place.residents, residentIndex)}
                       {importing && (
                         <>
                           {" · "}
@@ -181,7 +212,11 @@ type Controls = {
 };
 
 type DisplayedMemoryReview = Omit<WorldSetMemoryReview, "residents"> & {
-  residents: { selectionKey: string; label: string; included: boolean }[];
+  residents: {
+    selectionKey: string;
+    identity: ExportResidentIdentity;
+    included: boolean;
+  }[];
 };
 
 export function WorldSetExport({
@@ -196,25 +231,19 @@ export function WorldSetExport({
     usePreview<DisplayedMemoryReview>(service);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [memory, setMemory] = useState<Set<string>>(() => new Set());
-  const residentLabels = new Map(
-    preview?.places.flatMap((place, placeIndex) =>
-      place.residents.flatMap(({ selectionKey }, residentIndex) =>
-        selectionKey
-          ? [
-              [
-                selectionKey,
-                residentLabel(
-                  distinctName(place.residents, residentIndex),
-                  preview.places,
-                  placeIndex,
-                ),
-              ] as const,
-            ]
-          : [],
-      ),
-    ),
-  );
-  const residentKeys = [...residentLabels.keys()];
+  const identities = new Map<string, ExportResidentIdentity>();
+  preview?.places.forEach((place, index) => {
+    const placeName = distinctName(preview.places, index);
+    for (const { selectionKey, name } of place.residents) {
+      if (!selectionKey) continue;
+      identities.set(selectionKey, {
+        number: identities.size + 1,
+        name,
+        place: placeName,
+      });
+    }
+  });
+  const residentKeys = [...identities.keys()];
   const savedNotice = "ワールドセットを保存しました。";
   function beginSelection() {
     if (!scope) return;
@@ -278,7 +307,7 @@ export function WorldSetExport({
           <ul>
             {review.residents.map((resident) => (
               <li key={resident.selectionKey}>
-                {resident.label} ·{" "}
+                <ResidentIdentity identity={resident.identity} />
                 {resident.included
                   ? "長期記憶本文を含む"
                   : "確定済み長期記憶本文なし"}
@@ -325,6 +354,7 @@ export function WorldSetExport({
           <Contents
             preview={preview}
             selection={{
+              identities,
               keys: selected,
               memoryKeys: memory,
               disabled: busy,
@@ -371,9 +401,9 @@ export function WorldSetExport({
                     );
                     const residents = next.residents.flatMap((resident) => {
                       const { selectionKey, included } = resident;
-                      const label = residentLabels.get(selectionKey);
-                      return label && memory.has(selectionKey)
-                        ? [{ selectionKey, label, included }]
+                      const identity = identities.get(selectionKey);
+                      return identity && memory.has(selectionKey)
+                        ? [{ selectionKey, identity, included }]
                         : [];
                     });
                     const keys = new Set(
@@ -386,6 +416,9 @@ export function WorldSetExport({
                       await service.cancel(next.id);
                       throw "Conflict";
                     }
+                    residents.sort(
+                      (a, b) => a.identity.number - b.identity.number,
+                    );
                     updateReview({ ...next, residents });
                   } finally {
                     update(null);

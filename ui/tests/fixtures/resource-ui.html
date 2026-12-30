@@ -945,8 +945,24 @@
           staminaAssessed: false,
           memoryAssessed: false,
         },
+        ...(worldSetWithMemory
+          ? [
+              {
+                name: "架空の住人（2）",
+                selectionKey: "world-set-resident-c",
+                staminaAssessed: false,
+                memoryAssessed: false,
+              },
+              {
+                name: "架空の住人",
+                selectionKey: "world-set-resident-d",
+                staminaAssessed: false,
+                memoryAssessed: false,
+              },
+            ]
+          : []),
       ];
-      const gardenCount = worldSetWithMemory ? 2 : 1;
+      const gardenCount = worldSetWithMemory ? 3 : 1;
       const worldSetPlaces = [
         {
           name: "合成の庭",
@@ -1699,18 +1715,20 @@
               )
                 throw "InvalidInput";
               worldSetMemoryReview = "memory-review-" + ++worldSetPreview;
-              const residents = worldSetPlaces.flatMap((place) =>
-                place.residents
-                  .filter(({ selectionKey }) =>
-                    args.memoryKeys.includes(selectionKey),
-                  )
-                  .map(({ name, selectionKey }) => ({
-                    name,
-                    selectionKey,
-                    place: place.name,
-                    included: true,
-                  })),
-              );
+              const residents = worldSetPlaces
+                .flatMap((place) =>
+                  place.residents
+                    .filter(({ selectionKey }) =>
+                      args.memoryKeys.includes(selectionKey),
+                    )
+                    .map(({ name, selectionKey }) => ({
+                      name,
+                      selectionKey,
+                      place: place.name,
+                      included: true,
+                    })),
+                )
+                .reverse();
               return {
                 id: worldSetMemoryReview,
                 worldName: world.name,

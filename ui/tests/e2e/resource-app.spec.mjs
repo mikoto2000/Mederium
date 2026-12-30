@@ -736,7 +736,9 @@ test("world set confirms export and new-world import without changing the curren
   await expect(
     output.getByText("（初期表示場）", { exact: false }),
   ).toBeVisible();
-  const residents = output.getByRole("checkbox", { name: /架空の住人.*）$/ });
+  const residents = output.getByRole("checkbox", {
+    name: /一覧番号 .*の住人の定義を含める$/,
+  });
   await expect(residents).toHaveCount(2);
   await expect(residents.nth(0)).not.toBeChecked();
   await expect(residents.nth(1)).not.toBeChecked();
@@ -831,9 +833,10 @@ test("world set confirms export and new-world import without changing the curren
   expect(external).toEqual([]);
 });
 
-test("world-set memory is unchecked per resident and requires a bound plaintext review", async ({
+test("world-set memory review preserves unique roster numbers for same and suffixed names", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 500, height: 650 });
   await page.goto(
     "/ui/tests/fixtures/resource-ui.html?scene=world-sets&memory",
   );
@@ -842,34 +845,55 @@ test("world-set memory is unchecked per resident and requires a bound plaintext 
   await page.getByRole("button", { name: "ワールドセットを書き出す" }).click();
   const output = page.getByRole("dialog", { name: "ワールドセットを書き出す" });
   await output.getByRole("button", { name: "書き出す構成を確認" }).click();
+  const identities = output.locator(".world-set-resident-identity");
+  const expectIdentities = async (rows) => {
+    await expect(identities).toHaveCount(rows.length);
+    for (const [index, row] of rows.entries()) {
+      await expect(identities.nth(index).locator("dt")).toHaveText([
+        "一覧番号",
+        "名前",
+        "場",
+      ]);
+      await expect(identities.nth(index).locator("dd")).toHaveText(row);
+    }
+  };
+  const roster = [
+    ["1", "架空の住人", "合成の庭"],
+    ["2", "架空の住人", "合成の庭"],
+    ["3", "架空の住人（2）", "合成の庭"],
+    ["4", "架空の住人", "合成の窓辺"],
+  ];
+  await expectIdentities(roster);
   await expect(
     output.getByRole("checkbox", { name: /長期記憶本文/ }),
   ).toHaveCount(0);
   await output.getByRole("button", { name: "住人を全選択" }).click();
   const memory = output.getByRole("checkbox", { name: /長期記憶本文/ });
-  await expect(memory).toHaveCount(2);
+  await expect(memory).toHaveCount(4);
   await expect(memory.nth(0)).not.toBeChecked();
-  const secondResident = output.getByRole("checkbox", {
-    name: "架空の住人（2）（合成の庭）",
+  const thirdResident = output.getByRole("checkbox", {
+    name: "一覧番号 3 の住人の定義を含める",
     exact: true,
   });
-  const secondMemory = output.getByRole("checkbox", {
-    name: "架空の住人（2）（合成の庭）の長期記憶本文を含める",
-    exact: true,
-  });
+  await expect(thirdResident).toHaveAccessibleDescription(
+    /名前 架空の住人（2） 場 合成の庭/,
+  );
+  const selectMemory = (number) =>
+    output.getByRole("checkbox", {
+      name: `一覧番号 ${number} の長期記憶本文を含める`,
+      exact: true,
+    });
+  const secondMemory = selectMemory(2);
   await expect(secondMemory).not.toBeChecked();
   await secondMemory.check();
   await output.getByRole("button", { name: "住人の選択を解除" }).click();
   await output.getByRole("button", { name: "住人を全選択" }).click();
   await expect(secondMemory).not.toBeChecked();
   await secondMemory.check();
+  await selectMemory(4).check();
   await output.getByRole("button", { name: "共有する長期記憶を確認" }).click();
   await expect(output.getByText(/保存先は平文 ZIP/)).toBeVisible();
-  const reviewedResident = output.getByText(
-    "架空の住人（2）（合成の庭） · 長期記憶本文を含む",
-    { exact: true },
-  );
-  await expect(reviewedResident).toBeVisible();
+  await expectIdentities([roster[1], roster[3]]);
   expect(
     (await calls()).some(
       (entry) => entry.command === "export_reviewed_world_set",
@@ -881,21 +905,27 @@ test("world-set memory is unchecked per resident and requires a bound plaintext 
   expect(first.args.residentKeys).toEqual([
     "world-set-resident-a",
     "world-set-resident-b",
+    "world-set-resident-c",
+    "world-set-resident-d",
   ]);
-  expect(first.args.memoryKeys).toEqual(["world-set-resident-b"]);
+  expect(first.args.memoryKeys).toEqual([
+    "world-set-resident-b",
+    "world-set-resident-d",
+  ]);
   await output.getByRole("button", { name: "構成を選び直す" }).click();
   await expect(
     output.getByRole("checkbox", { name: /長期記憶本文/ }),
   ).toHaveCount(0);
-  await secondResident.check();
-  await secondMemory.check();
+  await thirdResident.check();
+  await selectMemory(3).check();
+  await expectIdentities(roster);
   await output.getByRole("button", { name: "共有する長期記憶を確認" }).click();
-  await expect(reviewedResident).toBeVisible();
+  await expectIdentities([roster[2]]);
   const reviews = (await calls()).filter(
     (entry) => entry.command === "review_world_set_export",
   );
-  expect(reviews[1].args.residentKeys).toEqual(["world-set-resident-b"]);
-  expect(reviews[1].args.memoryKeys).toEqual(["world-set-resident-b"]);
+  expect(reviews[1].args.residentKeys).toEqual(["world-set-resident-c"]);
+  expect(reviews[1].args.memoryKeys).toEqual(["world-set-resident-c"]);
   await output
     .getByRole("button", { name: "平文 ZIP の共有を確認して保存先を選ぶ" })
     .click();
