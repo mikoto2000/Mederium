@@ -56,7 +56,8 @@ export function resourceErrorMessage(error: unknown): string {
       "確認を開いてから設定や利用状況が変わりました。画面を閉じ、今回の内容と上限を確認し直してください。",
     GateClosed:
       "会話を止めて、接続・モデル・世界の上限と住人の準備を確認してください。",
-    CredentialUnavailable: "接続先のAPIキー登録を確認してください。",
+    CredentialUnavailable:
+      "OSの資格情報ストアのロックとアクセス許可、および接続先のAPIキー登録を確認してください。",
     ConnectionTimedOut:
       "モデルからの応答を待つ間に通信がタイムアウトしました。",
     TurnCommunicationFailed: "接続先との通信を正常に完了できませんでした。",

@@ -97,12 +97,22 @@ png = "=0.18.1"
 zip = { version = "=9.10.1", default-features = false }
 tempfile = "=3.27.0"
 
+[target.'cfg(any(windows, target_os = "macos", target_os = "linux"))'.dependencies]
+keyring-core = "=1.1.0"
+
 [target.'cfg(windows)'.dependencies]
 webview2-com = { version = "=0.39.1", optional = true }
 windows = { version = "=0.62.2", features = ["Win32_Networking_NetworkListManager", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_System_Com"] }
-keyring-core = "=1.1.0"
 windows-native-keyring-store = "=1.1.0"
 windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Power", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_Controls_Dialogs"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "=1.0.3", default-features = false, features = ["keychain"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus-secret-service-keyring-store = { version = "=2.1.0", default-features = false, features = ["rt-default", "crypto-rust"] }
+# Confirm the default collection is accessible before acknowledging a missing item.
+secret-service = { version = "=6.0.0", default-features = false }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }

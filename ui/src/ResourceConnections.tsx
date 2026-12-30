@@ -336,7 +336,7 @@ function connectionFailure(operation: "送信先を承認" | "モデル一覧を
     RouteApprovalRequired:
       "現在の送信経路の承認を確認できませんでした。「送信先を承認」を開き、現在の経路を確認して承認してください。",
     CredentialUnavailable:
-      "登録済みのAPIキーを利用できませんでした。この接続先のAPIキーの登録状態を確認し、必要なら登録し直してください。",
+      "APIキーの操作を完了できませんでした。OSの資格情報ストアが利用できるか確認し、ロックやアクセス許可の案内があればOSの手順に従ってください。その後、この接続先の登録状態を確認してください。",
     ModelListAuthenticationRejected:
       "接続先が認証またはアクセスを拒否しました。APIキーの登録状態と、モデル一覧を読み取る権限を確認してください。",
     ModelListEndpointNotFound:
