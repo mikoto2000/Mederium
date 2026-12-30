@@ -92,6 +92,8 @@ fn main() {
                 "accept_resident_file",
                 "preview_world_set_export",
                 "export_world_set",
+                "review_world_set_export",
+                "export_reviewed_world_set",
                 "preview_world_set_import",
                 "cancel_world_set_preview",
                 "accept_world_set",

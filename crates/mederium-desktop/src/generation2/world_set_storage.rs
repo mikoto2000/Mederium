@@ -13,6 +13,12 @@ use sqlx::{Row, Sqlite, Transaction};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
+pub(crate) mod initial_memory;
+#[cfg(test)]
+pub(crate) mod initial_memory_tests;
+mod roster;
+pub(crate) use roster::ExportRoster;
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Scope {
@@ -41,16 +47,70 @@ pub(crate) struct Acceptance<'a> {
 pub(crate) struct Capture {
     pub package: Package,
     pub revisions: Vec<(String, i64)>,
+    pub memory: initial_memory::ExportedMemory,
+}
+
+struct Intake<'a> {
+    definitions: &'a Package,
+    fingerprint: &'a str,
+    initial_memory: Option<&'a world_set::initial_memory_archive::Decoded>,
 }
 
 impl Generation2Store {
+    pub(crate) async fn preview_world_set_roster(
+        &self,
+        scope: &Scope,
+    ) -> Result<ExportRoster, Error> {
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        check_boundary(&mut tx, Some(scope)).await?;
+        let result = roster::load_in(&mut tx, scope).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(result)
+    }
+
+    #[cfg(test)]
     pub(crate) async fn capture_world_set(
         &self,
         scope: &Scope,
         package_id: Uuid,
     ) -> Result<Capture, Error> {
+        let roster = self.preview_world_set_roster(scope).await?;
+        self.capture_selected_world_set(scope, package_id, &roster, &roster.all_keys())
+            .await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn capture_selected_world_set(
+        &self,
+        scope: &Scope,
+        package_id: Uuid,
+        previewed: &ExportRoster,
+        resident_keys: &[String],
+    ) -> Result<Capture, Error> {
+        self.capture_world_set_selection(scope, package_id, previewed, resident_keys, &[])
+            .await
+    }
+
+    pub(crate) async fn capture_world_set_selection(
+        &self,
+        scope: &Scope,
+        package_id: Uuid,
+        previewed: &ExportRoster,
+        resident_keys: &[String],
+        memory_keys: &[String],
+    ) -> Result<Capture, Error> {
+        let selected = previewed.selected(resident_keys)?;
+        let memory_selection = previewed.selected(memory_keys)?;
+        if memory_selection.keys().any(|id| !selected.contains_key(id)) {
+            return Err(Error::InvalidInput);
+        }
+        let selected_ids = serde_json::to_string(&selected.keys().collect::<Vec<_>>())
+            .map_err(|_| Error::Storage)?;
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
         check_boundary(&mut tx, Some(scope)).await?;
+        if roster::load_in(&mut tx, scope).await? != *previewed {
+            return Err(Error::Conflict);
+        }
         let world: WorldDto = sqlx::query_scalar::<_, String>("SELECT data FROM worlds WHERE id=?")
             .bind(&scope.world_id)
             .fetch_one(&mut *tx)
@@ -64,7 +124,8 @@ impl Generation2Store {
              ), selected_agents AS (
                 SELECT length(CAST(data->>'markdown' AS BLOB)) AS bytes,
                        COALESCE(length(data->>'iconDataUrl'),0) AS icon_bytes FROM agents a
-                WHERE a.world_id=?1 AND NOT EXISTS(SELECT 1 FROM resident_retirements r WHERE r.agent_id=a.id)
+                WHERE a.world_id=?1 AND a.id IN (SELECT value FROM json_each(?2))
+                  AND NOT EXISTS(SELECT 1 FROM resident_retirements r WHERE r.agent_id=a.id)
              )
              SELECT (SELECT count(*) FROM selected_places),(SELECT count(*) FROM selected_agents),
                     (SELECT COALESCE(sum(bytes),0) FROM selected_places)
@@ -72,7 +133,7 @@ impl Generation2Store {
                     MAX((SELECT COALESCE(max(bytes),0) FROM selected_places),
                         (SELECT COALESCE(max(bytes),0) FROM selected_agents)),
                     (SELECT COALESCE(max(icon_bytes),0) FROM selected_agents)",
-        ).bind(&scope.world_id).fetch_one(&mut *tx).await.map_err(storage)?;
+        ).bind(&scope.world_id).bind(&selected_ids).fetch_one(&mut *tx).await.map_err(storage)?;
         if !(1..=world_set::PLACE_LIMIT as i64).contains(&sizes.0)
             || sizes.1 > world_set::RESIDENT_LIMIT as i64
             || sizes.2 > world_set::FILE_LIMIT as i64 + 12 * 1024 * 1024
@@ -116,15 +177,18 @@ impl Generation2Store {
              LEFT JOIN resource_residents r ON r.agent_id=a.id AND r.world_id=a.world_id
              LEFT JOIN resident_assessments s ON s.agent_id=r.agent_id
              LEFT JOIN resident_memory_traits t ON t.agent_id=a.id
-             WHERE a.world_id=? AND NOT EXISTS(SELECT 1 FROM resident_retirements x WHERE x.agent_id=a.id)
+             WHERE a.world_id=?1 AND a.id IN (SELECT value FROM json_each(?2))
+               AND NOT EXISTS(SELECT 1 FROM resident_retirements x WHERE x.agent_id=a.id)
              ORDER BY a.id",
-        ).bind(&scope.world_id).fetch_all(&mut *tx).await.map_err(storage)?;
-        if rows.len() != sizes.1 as usize {
+        ).bind(&scope.world_id).bind(&selected_ids).fetch_all(&mut *tx).await.map_err(storage)?;
+        if rows.len() != selected.len() || rows.len() != sizes.1 as usize {
             return Err(Error::Conflict);
         }
         let mut residents = Vec::with_capacity(rows.len());
         let mut bodies = Vec::with_capacity(rows.len());
-        for (index, row) in rows.into_iter().enumerate() {
+        for row in rows {
+            let resident_id: String = row.get("id");
+            let resident_key = selected.get(&resident_id).ok_or(Error::Conflict)?.clone();
             let name: String = row.get("name");
             let soul: String = row.get("soul");
             let definition = Definition::from_data_url(&name, &soul, row.get("icon"))?;
@@ -132,9 +196,9 @@ impl Generation2Store {
                 .get(row.get::<&str, _>("place_id"))
                 .ok_or(Error::Conflict)?;
             let initial_profile = capture_profile(&row, &soul)?;
-            revisions.push((row.get("id"), row.get("revision")));
+            revisions.push((resident_id, row.get("revision")));
             residents.push(world_set::Resident {
-                resident_key: local_key(world_set::PLACE_LIMIT + index + 1),
+                resident_key,
                 name,
                 place_key: place.clone(),
                 has_icon: definition.icon_png.is_some(),
@@ -159,13 +223,28 @@ impl Generation2Store {
             places: place_texts,
             residents: bodies,
         };
+        let memory = initial_memory::capture_selected_in(&mut tx, scope, &memory_selection).await?;
         tx.commit().await.map_err(storage)?;
-        Ok(Capture { package, revisions })
+        Ok(Capture {
+            package,
+            revisions,
+            memory,
+        })
     }
 
     pub(crate) async fn preview_world_set(
         &self,
         package: &CheckedPackage,
+        scope: Option<&Scope>,
+    ) -> Result<(bool, Option<Receipt>), Error> {
+        self.inspect_world_set(&package.package, &package.fingerprint, scope)
+            .await
+    }
+
+    pub(super) async fn inspect_world_set(
+        &self,
+        package: &Package,
+        fingerprint: &str,
         scope: Option<&Scope>,
     ) -> Result<(bool, Option<Receipt>), Error> {
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
@@ -174,11 +253,11 @@ impl Generation2Store {
             "SELECT EXISTS(SELECT 1 FROM worlds w WHERE w.data->>'name'=? AND
                  NOT EXISTS(SELECT 1 FROM retired_worlds r WHERE r.id=w.id))",
         )
-        .bind(&package.package.metadata.name)
+        .bind(&package.metadata.name)
         .fetch_one(&mut *tx)
         .await
         .map_err(storage)?;
-        let previous = first_receipt(&mut tx, package).await?;
+        let previous = first_receipt(&mut tx, &package.id, fingerprint).await?;
         tx.commit().await.map_err(storage)?;
         Ok((same_name, previous))
     }
@@ -195,6 +274,26 @@ impl Generation2Store {
         &self,
         package: &CheckedPackage,
         acceptance: Acceptance<'_>,
+        new_id: impl FnMut() -> Uuid + Send,
+        authorize: impl Fn() -> Result<(), Error> + Send,
+    ) -> Result<Receipt, Error> {
+        self.accept_world_set_intake(
+            Intake {
+                definitions: &package.package,
+                fingerprint: &package.fingerprint,
+                initial_memory: None,
+            },
+            acceptance,
+            new_id,
+            authorize,
+        )
+        .await
+    }
+
+    async fn accept_world_set_intake(
+        &self,
+        intake: Intake<'_>,
+        acceptance: Acceptance<'_>,
         mut new_id: impl FnMut() -> Uuid + Send,
         authorize: impl Fn() -> Result<(), Error> + Send,
     ) -> Result<Receipt, Error> {
@@ -208,7 +307,7 @@ impl Generation2Store {
         if let Some((previous_package, previous_hash, was_copy)) = sqlx::query_as::<_, (String, String, bool)>(
             "SELECT package_id,fingerprint,additional_copy FROM world_set_receipts WHERE operation_id=?"
         ).bind(&operation).fetch_optional(&mut *tx).await.map_err(storage)? {
-            if previous_package != package.package.id || previous_hash != package.fingerprint || was_copy != acceptance.additional_copy {
+            if previous_package != intake.definitions.id || previous_hash != intake.fingerprint || was_copy != acceptance.additional_copy {
                 return Err(Error::Conflict);
             }
             return receipt(&mut tx, &operation).await?.ok_or(Error::InvariantViolation);
@@ -217,15 +316,16 @@ impl Generation2Store {
         check_boundary(&mut tx, acceptance.scope).await?;
         authorize()?;
         match (
-            first_receipt(&mut tx, package).await?,
+            first_receipt(&mut tx, &intake.definitions.id, intake.fingerprint).await?,
             acceptance.additional_copy,
         ) {
             (Some(existing), false) => return Ok(existing),
             (None, true) => return Err(Error::Conflict),
             _ => {}
         }
-        let package_id = &package.package.id;
-        let metadata = &package.package.metadata;
+        let package = intake.definitions;
+        let package_id = &package.id;
+        let metadata = &package.metadata;
         let mut allocated = HashSet::from([package_id.clone()]);
         allocated.extend(metadata.places.iter().map(|place| place.place_key.clone()));
         allocated.extend(
@@ -238,7 +338,7 @@ impl Generation2Store {
         let world = catalog::normalize_world(WorldDto {
             id: world_id.clone(),
             name: acceptance.name.unwrap_or(&metadata.name).to_owned(),
-            markdown: package.package.world.clone(),
+            markdown: package.world.clone(),
             revision: 0,
             interval_seconds: metadata.interval_seconds,
         })?;
@@ -254,7 +354,7 @@ impl Generation2Store {
             .map_err(storage)?;
 
         let mut places = HashMap::new();
-        for (place, body) in metadata.places.iter().zip(&package.package.places) {
+        for (place, body) in metadata.places.iter().zip(&package.places) {
             let id = fresh_id(&mut tx, &mut new_id, &mut allocated).await?;
             catalog::write_record(
                 &mut tx,
@@ -282,7 +382,7 @@ impl Generation2Store {
         sqlx::query("INSERT INTO world_set_receipts VALUES(?,?,?,?,?,?)")
             .bind(&operation)
             .bind(package_id)
-            .bind(&package.fingerprint)
+            .bind(intake.fingerprint)
             .bind(&world_id)
             .bind(initial_place)
             .bind(acceptance.additional_copy)
@@ -290,7 +390,7 @@ impl Generation2Store {
             .await
             .map_err(storage)?;
 
-        for (resident, body) in metadata.residents.iter().zip(&package.package.residents) {
+        for (resident, body) in metadata.residents.iter().zip(&package.residents) {
             let id = fresh_id(&mut tx, &mut new_id, &mut allocated).await?;
             let definition = Definition {
                 name: resident.name.clone(),
@@ -318,6 +418,19 @@ impl Generation2Store {
                 .await
                 .map_err(storage)?;
             install_profile(&mut tx, &operation, &agent, &resident.initial_profile).await?;
+            if let Some(text) = intake
+                .initial_memory
+                .and_then(|archive| archive.body(&resident.resident_key))
+            {
+                super::initial_memory_storage::insert_world_seed_in(
+                    &mut tx,
+                    &operation,
+                    &agent,
+                    &resident.resident_key,
+                    text,
+                )
+                .await?;
+            }
         }
         authorize()?;
         tx.commit().await.map_err(storage)?;
@@ -400,15 +513,16 @@ async fn fresh_id(
 
 async fn first_receipt(
     tx: &mut Transaction<'_, Sqlite>,
-    package: &CheckedPackage,
+    package_id: &str,
+    fingerprint: &str,
 ) -> Result<Option<Receipt>, Error> {
     let existing: Option<(String, String)> = sqlx::query_as(
         "SELECT operation_id,fingerprint FROM world_set_receipts WHERE package_id=? AND additional_copy=0"
-    ).bind(&package.package.id).fetch_optional(&mut **tx).await.map_err(storage)?;
+    ).bind(package_id).fetch_optional(&mut **tx).await.map_err(storage)?;
     let Some((operation, hash)) = existing else {
         return Ok(None);
     };
-    if hash != package.fingerprint {
+    if hash != fingerprint {
         return Err(Error::Conflict);
     }
     receipt(tx, &operation).await
@@ -569,7 +683,8 @@ async fn install_profile(
         .await
         .map_err(storage)?;
     } else {
-        let default_level = mederium_domain::memory::MemoryLevel::try_from(3)?;
+        let default_level =
+            mederium_domain::memory::MemoryLevel::try_from(world_set::PROVISIONAL_MEMORY_LEVEL)?;
         sqlx::query("INSERT INTO resident_memory_traits(agent_id,revision,origin,short_capacity,long_capacity,table_version)
                      VALUES(?,1,'Provisional',?,?,?)")
             .bind(&agent.id)

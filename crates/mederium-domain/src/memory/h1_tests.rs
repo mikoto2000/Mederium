@@ -1,6 +1,46 @@
 use super::*;
 
 #[test]
+fn initial_memory_competes_using_its_exact_bytes_without_a_turn_prefix() {
+    let local = [(
+        Block {
+            id: "E001",
+            text: "abcde",
+            parent: false,
+        },
+        4,
+    )];
+    let borrowed_body = "日本🌿\r\n";
+    assert_eq!(borrowed_body.len(), 12);
+    let both = select_with_initial_memory(&local, (borrowed_body, 5), MemoryUnits::new(7)).unwrap();
+    assert_eq!(
+        both.iter().map(|block| block.id).collect::<Vec<_>>(),
+        [INITIAL_MEMORY_ID, "E001"]
+    );
+    assert_eq!(
+        select_with_initial_memory(&local, (borrowed_body, 5), MemoryUnits::new(6))
+            .unwrap()
+            .len(),
+        1
+    );
+    let only_initial =
+        select_with_initial_memory(&local, (borrowed_body, 5), MemoryUnits::new(3)).unwrap();
+    assert_eq!(only_initial.len(), 1);
+    assert_eq!(only_initial[0].text, borrowed_body);
+    let only_local =
+        select_with_initial_memory(&local, (borrowed_body, 1), MemoryUnits::new(3)).unwrap();
+    assert_eq!(only_local, vec![local[0].0]);
+    let invalid = [(
+        Block {
+            id: INITIAL_MEMORY_ID,
+            ..local[0].0
+        },
+        4,
+    )];
+    assert!(select_with_initial_memory(&invalid, (borrowed_body, 5), MemoryUnits::new(6)).is_err());
+}
+
+#[test]
 fn research_order_whitespace_dedup_and_exact_capacity() {
     let a = Block {
         id: "E1000",

@@ -11,6 +11,8 @@ use std::{
 use zeroize::Zeroizing;
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
+pub(crate) mod initial_memory;
+
 const FORMAT: &str = "mederium-resident";
 const MANIFEST: &str = "manifest.json";
 const SOUL: &str = "SOUL.txt";
@@ -463,6 +465,7 @@ struct ManifestHeader {
 pub(super) enum FormatPair {
     DefinitionV1,
     MemoryV2,
+    MemoryV3,
     Unsupported,
 }
 
@@ -479,6 +482,9 @@ pub(super) fn format_pair(bytes: &[u8]) -> Result<FormatPair, Error> {
     Ok(match (header.scope.as_str(), header.format_version) {
         ("definition", DEFINITION_VERSION) => FormatPair::DefinitionV1,
         ("memory", MEMORY_VERSION) => FormatPair::MemoryV2,
+        (scope, version) if initial_memory::matches_manifest(scope, version) => {
+            FormatPair::MemoryV3
+        }
         (_, _) => FormatPair::Unsupported,
     })
 }
@@ -608,13 +614,7 @@ pub(super) fn encode_memory_zip(
         .as_deref()
         .map(normalize_icon)
         .transpose()?;
-    let mut files = definition_files(definition, &icon);
-    files.extend([
-        (TRAITS, &memory.traits[..]),
-        (INDEX, &memory.index[..]),
-        (SHORT, &memory.short[..]),
-        (H1, &memory.h1[..]),
-    ]);
+    let mut files = memory_files(definition, &icon, memory);
     if let Some(long) = &memory.long {
         files.push((LONG, long));
     }
@@ -640,6 +640,21 @@ pub(super) fn encode_memory_zip(
     Ok(result)
 }
 
+fn memory_files<'a>(
+    definition: &'a Definition,
+    icon: &'a Option<Vec<u8>>,
+    memory: &'a MemoryEntries,
+) -> Vec<(&'static str, &'a [u8])> {
+    let mut files = definition_files(definition, icon);
+    files.extend([
+        (TRAITS, &memory.traits[..]),
+        (INDEX, &memory.index[..]),
+        (SHORT, &memory.short[..]),
+        (H1, &memory.h1[..]),
+    ]);
+    files
+}
+
 pub(super) fn decode_memory_zip(bytes: &[u8]) -> Result<MemoryPackage, Error> {
     let mut files = read_zip(bytes, true)?;
     let manifest = take(&mut files, MANIFEST)?;
@@ -662,13 +677,7 @@ pub(super) fn decode_memory_zip(bytes: &[u8]) -> Result<MemoryPackage, Error> {
     };
     source.validate()?;
     let definition = take_definition(&mut files, meta.name)?;
-    let memory = MemoryEntries {
-        traits: take(&mut files, TRAITS)?,
-        index: take(&mut files, INDEX)?,
-        short: take(&mut files, SHORT)?,
-        h1: take(&mut files, H1)?,
-        long: files.remove(LONG),
-    };
+    let memory = take_memory(&mut files)?;
     for document in [&memory.traits, &memory.index] {
         let raw =
             serde_json::from_slice::<&serde_json::value::RawValue>(document).map_err(invalid)?;
@@ -695,6 +704,16 @@ pub(super) fn decode_memory_zip(bytes: &[u8]) -> Result<MemoryPackage, Error> {
         },
         source,
         memory,
+    })
+}
+
+fn take_memory(files: &mut ArchiveFiles) -> Result<MemoryEntries, Error> {
+    Ok(MemoryEntries {
+        traits: take(files, TRAITS)?,
+        index: take(files, INDEX)?,
+        short: take(files, SHORT)?,
+        h1: take(files, H1)?,
+        long: files.remove(LONG),
     })
 }
 #[cfg(test)]

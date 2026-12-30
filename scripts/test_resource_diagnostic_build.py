@@ -35,6 +35,8 @@ class DiagnosticBuildTests(unittest.TestCase):
             "allow-accept-resident-file",
             "allow-preview-world-set-export",
             "allow-export-world-set",
+            "allow-review-world-set-export",
+            "allow-export-reviewed-world-set",
             "allow-preview-world-set-import",
             "allow-cancel-world-set-preview",
             "allow-accept-world-set",

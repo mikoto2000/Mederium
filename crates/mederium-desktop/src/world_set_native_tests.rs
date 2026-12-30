@@ -394,7 +394,7 @@ async fn native_preview_guards_expiry_scope_replacement_and_response_loss() {
     let missing_output = directory.path().join("must-not-publish.zip");
     assert!(matches!(
         native
-            .export(preview.id, async {
+            .export(preview.id, vec![], async {
                 native_driver
                     .select_observation_scope(&destination(&a), &native_driver.operation_context())
                     .await?;
@@ -800,6 +800,250 @@ fn fixture_definitions() -> Package {
     draft
 }
 
+#[tokio::test]
+async fn native_review_shares_only_selected_current_memory_and_accepts_it_without_runtime_state() {
+    use super::initial_memory_archive as archive;
+    use crate::generation2::world_set_storage::ExportRoster;
+
+    let root = tempfile::tempdir().unwrap();
+    let seed_file = root.path().join("seed.zip");
+    let output = root.path().join("reviewed.zip");
+    let fixture = fixture_definitions();
+    let text = [
+        "[E001] 共有を承認した合成本文\r\n📖",
+        "定義だけに選んだ住人の非公開合成本文",
+        "選ばなかった住人の非公開合成本文",
+    ];
+    let bodies = fixture
+        .metadata
+        .residents
+        .iter()
+        .zip(text)
+        .map(|(resident, body)| (resident.resident_key.clone(), body.to_owned()))
+        .collect();
+    std::fs::write(&seed_file, archive::encode(&fixture, &bodies).unwrap()).unwrap();
+    let source = Arc::new(Generation2Store::memory().await.unwrap());
+    let clock = FakeClock::default();
+    let source_driver = driver(source.clone(), clock.clone()).await;
+    source_driver
+        .control(crate::resource_driver::ResourceControl::Stop, false)
+        .await
+        .unwrap();
+    let source_native = WorldSetFiles::new(source_driver.clone());
+    let context = || source_driver.operation_context();
+    let seed_review = source_native
+        .preview_import(None, context(), select(&seed_file))
+        .await
+        .unwrap()
+        .unwrap();
+    let described = serde_json::to_string(&seed_review).unwrap();
+    assert!(described.contains("\"includesPrivateMemory\":true"));
+    assert!(!text.iter().any(|body| described.contains(body)));
+    let seed = source_native
+        .accept(seed_review.id, false, None)
+        .await
+        .unwrap();
+    let scope = Scope {
+        world_id: seed.world_id,
+        world_revision: 1,
+        place_id: seed.place_id,
+        place_revision: 1,
+    };
+    source_driver
+        .select_observation_scope(&destination(&scope), &context())
+        .await
+        .unwrap();
+    let mut agents = source.catalog().await.unwrap().agents;
+    agents.sort_by(|a, b| a.id.cmp(&b.id));
+    let choice: Vec<_> = fixture
+        .residents
+        .iter()
+        .map(|body| {
+            let index = agents
+                .iter()
+                .position(|agent| agent.markdown == body.soul)
+                .unwrap();
+            (ExportRoster::resident_key(index), &agents[index].id)
+        })
+        .collect();
+    let definitions = vec![choice[0].0.clone(), choice[1].0.clone()];
+    let memory = vec![choice[0].0.clone()];
+
+    let roster = source_native
+        .preview_export(scope.clone(), context())
+        .await
+        .unwrap();
+    assert!(matches!(
+        source_native
+            .review_memory_export(roster.id, definitions.clone(), vec![choice[2].0.clone()])
+            .await,
+        Err(FileError::Domain(Error::InvalidInput))
+    ));
+    let roster = source_native
+        .preview_export(scope.clone(), context())
+        .await
+        .unwrap();
+    let review = source_native
+        .review_memory_export(roster.id, definitions.clone(), memory.clone())
+        .await
+        .unwrap();
+    let serialized = serde_json::to_string(&review).unwrap();
+    assert!(serialized.contains("\"plainZip\":true"));
+    assert!(serialized.contains("\"includesPrivateMemory\":true"));
+    assert!(!serialized.contains("共有を承認した合成本文"));
+    source_native.cancel(review.id).await;
+    assert_eq!(
+        source_native
+            .export_reviewed_memory(review.id, select(&output))
+            .await,
+        Err(FileError::Expired)
+    );
+    assert!(!output.exists());
+
+    let roster = source_native
+        .preview_export(scope.clone(), context())
+        .await
+        .unwrap();
+    let review = source_native
+        .review_memory_export(roster.id, definitions.clone(), memory.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        source_native
+            .export_reviewed_memory(review.id, async {
+                source_native.cancel(review.id).await;
+                Ok(Some(output.clone()))
+            })
+            .await,
+        Err(FileError::Domain(Error::GateClosed))
+    );
+    assert!(!output.exists());
+
+    let roster = source_native
+        .preview_export(scope.clone(), context())
+        .await
+        .unwrap();
+    let review = source_native
+        .review_memory_export(roster.id, definitions.clone(), memory.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        source_native
+            .export_reviewed_memory(review.id, async {
+                sqlx::query(
+                    "INSERT INTO memory_heads(agent_id,revision,compacted_through) VALUES(?,1,0)
+                         ON CONFLICT(agent_id) DO UPDATE SET revision=revision+1",
+                )
+                .bind(choice[0].1)
+                .execute(&source.resources().pool)
+                .await
+                .unwrap();
+                Ok(Some(output.clone()))
+            })
+            .await,
+        Err(FileError::Domain(Error::Conflict))
+    );
+    assert!(!output.exists());
+    let roster = source_native
+        .preview_export(scope.clone(), context())
+        .await
+        .unwrap();
+    let review = source_native
+        .review_memory_export(roster.id, definitions, memory)
+        .await
+        .unwrap();
+    assert!(source_native
+        .export_reviewed_memory(review.id, select(&output))
+        .await
+        .unwrap());
+    let bytes = std::fs::read(&output).unwrap();
+    let shared = archive::decode(&bytes).unwrap();
+    assert_eq!(shared.package().world, fixture.world);
+    let mut places = fixture.places.clone();
+    places.sort();
+    let mut shared_places = shared.package().places.clone();
+    shared_places.sort();
+    assert_eq!(shared_places, places);
+    assert_eq!(shared.package().residents.len(), 2);
+    assert_eq!(shared.body(&choice[0].0), Some(text[0]));
+    assert_eq!(shared.body(&choice[1].0), None);
+    assert_eq!(shared.body(&choice[2].0), None);
+    for marker in [
+        text[1],
+        text[2],
+        fixture.residents[2].soul.as_str(),
+        choice[2].0.as_str(),
+    ] {
+        assert!(!bytes
+            .windows(marker.len())
+            .any(|part| part == marker.as_bytes()));
+    }
+
+    let target = Arc::new(Generation2Store::memory().await.unwrap());
+    let previous = existing_world(&target, 8800).await;
+    let target_driver = driver(target.clone(), clock.clone()).await;
+    target_driver
+        .control(crate::resource_driver::ResourceControl::Stop, false)
+        .await
+        .unwrap();
+    target_driver
+        .select_observation_scope(&destination(&previous), &target_driver.operation_context())
+        .await
+        .unwrap();
+    let prior = existing_state(&target, &previous, &previous).await;
+    let target_native = WorldSetFiles::new(target_driver.clone());
+    let context = || target_driver.operation_context();
+    let expired = target_native
+        .preview_import(Some(previous.clone()), context(), select(&output))
+        .await
+        .unwrap()
+        .unwrap();
+    clock.0.store(PREVIEW_TTL_MS, Ordering::Relaxed);
+    assert_eq!(
+        target_native.accept(expired.id, false, None).await,
+        Err(FileError::Expired)
+    );
+    assert_eq!(count_receipts(&target).await, 0);
+    let review = target_native
+        .preview_import(Some(previous.clone()), context(), select(&output))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!serde_json::to_string(&review)
+        .unwrap()
+        .contains("共有を承認した合成本文"));
+    let new_world = target_native.accept(review.id, false, None).await.unwrap();
+    assert_eq!(
+        target_native.accept(review.id, false, None).await.unwrap(),
+        new_world
+    );
+    assert_ne!(new_world.world_id, previous.world_id);
+    assert_eq!(existing_state(&target, &previous, &previous).await, prior);
+    let owners: Vec<(String, String, Option<String>, bool)> = sqlx::query_as(
+        "SELECT a.id,a.data->>'markdown',a.model_profile_id,m.present
+         FROM agents a JOIN memberships m ON m.agent_id=a.id WHERE a.world_id=? ORDER BY a.id",
+    )
+    .bind(&new_world.world_id)
+    .fetch_all(&target.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(owners.len(), 2);
+    for (id, soul, model, present) in owners {
+        assert!(model.is_none() && !present);
+        let received = target
+            .read_initial_world_memory(&new_world.world_id, &id)
+            .await
+            .unwrap();
+        if soul == fixture.residents[0].soul {
+            assert_eq!(received.unwrap().body().as_bytes(), text[0].as_bytes());
+        } else {
+            assert_eq!(soul, fixture.residents[1].soul);
+            assert!(received.is_none());
+        }
+    }
+    assert_empty_destination(&target).await;
+}
+
 // Fixtures have distinct bodies while their names can repeat. Use body identity
 // to compare every placement and field independently of randomized local IDs.
 fn definitions_by_body(package: &Package) -> serde_json::Value {
@@ -1068,7 +1312,7 @@ async fn registered_portrait_survives_both_definition_zip_round_trips() {
         .await
         .unwrap();
     assert!(native_source
-        .export(preview.id, select(&world_zip))
+        .export(preview.id, preview.selection_keys(), select(&world_zip))
         .await
         .unwrap());
     let native_target = WorldSetFiles::new(target_driver.clone());
@@ -1124,6 +1368,255 @@ async fn registered_portrait_survives_both_definition_zip_round_trips() {
     let frame = reader.next_frame(&mut pixels).unwrap();
     assert_eq!((frame.width, frame.height), (128, 128));
     assert_eq!(pixels, vec![23; 128 * 128 * 3]);
+}
+
+#[tokio::test]
+async fn native_world_set_limits_the_chosen_package_not_the_resident_roster() {
+    use crate::catalog::AgentDto;
+
+    let root = tempfile::tempdir().unwrap();
+    let store = Arc::new(Generation2Store::open(root.path()).await.unwrap());
+    let mut package = fixture();
+    let extra_place = fixture_id(52).to_string();
+    package.metadata.places.push(Place {
+        place_key: extra_place,
+        name: "二つ目の合成場".into(),
+    });
+    package.places.push("二つ目の合成場の本文".into());
+    let package = decode(&encode(&package).unwrap()).unwrap();
+    let scope = seed_package(&store, &package, 800).await;
+    let driver = driver(store.clone(), FakeClock::default()).await;
+    driver
+        .select_observation_scope(&destination(&scope), &driver.operation_context())
+        .await
+        .unwrap();
+    for index in 0..RESIDENT_LIMIT {
+        store
+            .save_agent(AgentDto {
+                id: fixture_id(10_000 + index as u128).to_string(),
+                world_id: scope.world_id.clone(),
+                name: format!("合成住人 {index}"),
+                markdown: if index == 0 {
+                    "x".repeat(BODY_LIMIT + 1)
+                } else {
+                    format!("合成の SOUL {index}")
+                },
+                revision: 0,
+                icon_data_url: None,
+                model_profile_id: None,
+            })
+            .await
+            .unwrap();
+    }
+
+    let native = WorldSetFiles::new(driver.clone());
+    let preview = native
+        .preview_export(scope.clone(), driver.operation_context())
+        .await
+        .unwrap();
+    let list = serde_json::to_value(&preview).unwrap();
+    let keys: Vec<_> = list["places"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|place| place["residents"].as_array().unwrap())
+        .map(|resident| resident["selectionKey"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(keys.len(), RESIDENT_LIMIT + 1);
+    let oversized = list["places"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|place| place["residents"].as_array().unwrap())
+        .find(|resident| resident["name"] == "合成住人 0")
+        .unwrap()["selectionKey"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        native
+            .export(preview.id, keys, async {
+                panic!("the resident limit must be enforced before the save dialog")
+            })
+            .await,
+        Err(FileError::Domain(Error::InvalidInput))
+    );
+
+    let preview = native
+        .preview_export(scope.clone(), driver.operation_context())
+        .await
+        .unwrap();
+    assert_eq!(
+        native
+            .export(preview.id, vec![oversized], async {
+                panic!("the body limit must be enforced before the save dialog")
+            })
+            .await,
+        Err(FileError::Domain(Error::InvalidInput))
+    );
+
+    let preview = native
+        .preview_export(scope, driver.operation_context())
+        .await
+        .unwrap();
+    let output = root.path().join("world-and-places.mederium-world-set.zip");
+    assert!(native
+        .export(preview.id, vec![], select(&output))
+        .await
+        .unwrap());
+    let saved = decode(&std::fs::read(&output).unwrap()).unwrap().package;
+    assert_eq!(saved.world, package.package.world);
+    assert_eq!(saved.places, package.package.places);
+    assert!(saved.metadata.residents.is_empty() && saved.residents.is_empty());
+}
+
+#[tokio::test]
+async fn native_world_set_exports_only_selected_residents_and_every_place() {
+    let source_root = tempfile::tempdir().unwrap();
+    let target_root = tempfile::tempdir().unwrap();
+    let store = Arc::new(Generation2Store::open(source_root.path()).await.unwrap());
+    let fixture = decode(&encode(&fixture_definitions()).unwrap()).unwrap();
+    let scope = seed_package(&store, &fixture, 650).await;
+    let source_driver = driver(store, FakeClock::default()).await;
+    source_driver
+        .select_observation_scope(&destination(&scope), &source_driver.operation_context())
+        .await
+        .unwrap();
+    let native = WorldSetFiles::new(source_driver.clone());
+    let output = source_root.path().join("selected.mederium-world-set.zip");
+    let preview = native
+        .preview_export(scope.clone(), source_driver.operation_context())
+        .await
+        .unwrap();
+    let public_preview = serde_json::to_value(&preview).unwrap();
+    let full = source_root.path().join("all.mederium-world-set.zip");
+    native
+        .export(preview.id, preview.selection_keys(), select(&full))
+        .await
+        .unwrap();
+    let all = decode(&std::fs::read(&full).unwrap()).unwrap().package;
+    let selected_keys: Vec<_> = public_preview["places"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|place| place["residents"].as_array().unwrap())
+        .map(|resident| resident["selectionKey"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(selected_keys.len(), 3);
+    let (excluded, excluded_body) = all
+        .metadata
+        .residents
+        .iter()
+        .zip(&all.residents)
+        .find(|(resident, _)| resident.has_icon)
+        .unwrap();
+    let chosen: Vec<_> = selected_keys
+        .into_iter()
+        .filter(|key| *key != excluded.resident_key)
+        .collect();
+    assert_eq!(chosen.len(), 2);
+
+    for invalid in [
+        vec![fixture_id(69).to_string()],
+        vec![chosen[0].clone(), chosen[0].clone()],
+    ] {
+        let preview = native
+            .preview_export(scope.clone(), source_driver.operation_context())
+            .await
+            .unwrap();
+        assert_eq!(
+            native
+                .export(preview.id, invalid, async {
+                    panic!("invalid selection must not open the save dialog")
+                })
+                .await,
+            Err(FileError::Domain(Error::InvalidInput))
+        );
+    }
+    assert!(!output.exists());
+    let canceled = native
+        .preview_export(scope.clone(), source_driver.operation_context())
+        .await
+        .unwrap();
+    assert!(!native
+        .export(canceled.id, chosen.clone(), async { Ok(None) })
+        .await
+        .unwrap());
+    assert_eq!(
+        native
+            .export(canceled.id, chosen.clone(), select(&output))
+            .await,
+        Err(FileError::Expired)
+    );
+    let preview = native
+        .preview_export(scope.clone(), source_driver.operation_context())
+        .await
+        .unwrap();
+    assert!(native
+        .export(preview.id, chosen, select(&output))
+        .await
+        .unwrap());
+    let bytes = std::fs::read(&output).unwrap();
+    for marker in [
+        excluded.resident_key.as_bytes(),
+        excluded_body.soul.as_bytes(),
+        excluded_body.icon.as_deref().unwrap(),
+    ] {
+        assert!(!bytes.windows(marker.len()).any(|part| part == marker));
+    }
+    let mut expected = definitions_by_body(&all);
+    expected["residents"]
+        .as_object_mut()
+        .unwrap()
+        .remove(&excluded_body.soul);
+    assert_eq!(
+        definitions_by_body(&decode(&bytes).unwrap().package),
+        expected
+    );
+
+    let target = Arc::new(Generation2Store::open(target_root.path()).await.unwrap());
+    let target_driver = driver(target, FakeClock::default()).await;
+    let target_native = WorldSetFiles::new(target_driver.clone());
+    let import = target_native
+        .preview_import(None, target_driver.operation_context(), select(&output))
+        .await
+        .unwrap()
+        .unwrap();
+    let receipt = target_native.accept(import.id, false, None).await.unwrap();
+    let target_scope = Scope {
+        world_id: receipt.world_id,
+        place_id: receipt.place_id,
+        world_revision: 1,
+        place_revision: 1,
+    };
+    target_driver
+        .select_observation_scope(
+            &destination(&target_scope),
+            &target_driver.operation_context(),
+        )
+        .await
+        .unwrap();
+    let added = target_driver
+        .store()
+        .capture_world_set(&target_scope, fixture_id(680))
+        .await
+        .unwrap();
+    assert_eq!(definitions_by_body(&added.package), expected);
+
+    let preview = native
+        .preview_export(scope, source_driver.operation_context())
+        .await
+        .unwrap();
+    let empty = source_root
+        .path()
+        .join("no-residents.mederium-world-set.zip");
+    native
+        .export(preview.id, vec![], select(&empty))
+        .await
+        .unwrap();
+    let empty = decode(&std::fs::read(empty).unwrap()).unwrap().package;
+    expected["residents"] = serde_json::json!({});
+    assert_eq!(definitions_by_body(&empty), expected);
 }
 
 #[tokio::test]
@@ -1183,7 +1676,7 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
         .unwrap();
     stopped_tick(&source_driver, &fake).await;
     assert!(native_source
-        .export(preview.id, select(&output))
+        .export(preview.id, preview.selection_keys(), select(&output))
         .await
         .unwrap());
     stopped_tick(&source_driver, &fake).await;
@@ -1472,7 +1965,11 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
         .unwrap();
     let destination_zip = target_root.path().join("recapture.mederium-world-set.zip");
     assert!(native_target
-        .export(recaptured.id, select(&destination_zip))
+        .export(
+            recaptured.id,
+            recaptured.selection_keys(),
+            select(&destination_zip)
+        )
         .await
         .unwrap());
     assert_eq!(

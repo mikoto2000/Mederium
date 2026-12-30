@@ -1,10 +1,11 @@
 //! Captures Native-owned transfer data without obtaining a network or execution permit.
 use super::*;
+use crate::resident_transfer::{AssessmentKind, WorldSetAssessment, WorldSetAssessmentReceipt};
 use crate::{
     memory_trait_contract::{Assessment, Axis, Basis},
     resident_transfer::{
-        AssessedState, AssessmentProvenance, CapturedRemembered, RememberedResident,
-        ResidentDefinition, ResidentOrigin, SourceGuard, TransferMemoryTraits,
+        AssessedState, AssessmentOrigin, AssessmentProvenance, CapturedRemembered,
+        RememberedResident, ResidentDefinition, ResidentOrigin, SourceGuard, TransferMemoryTraits,
     },
 };
 use mederium_domain::{
@@ -27,12 +28,51 @@ impl Generation2Store {
         tx.commit().await.map_err(storage)?;
         Ok(captured)
     }
+
+    #[cfg(any(test, all(windows, feature = "app-shell")))]
+    pub(crate) async fn capture_remembered_with_initial(
+        &self,
+        guard: &SourceGuard,
+        authorize: impl Fn() -> Result<(), Error>,
+    ) -> Result<crate::resident_transfer::initial_memory::Captured, Error> {
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        super::resident_transfer::check_destination(&mut tx, &guard.scope).await?;
+        authorize()?;
+        let captured = capture_for_portability_in(&mut tx, guard).await?;
+        authorize()?;
+        tx.commit().await.map_err(storage)?;
+        Ok(captured)
+    }
 }
 
 pub(super) async fn capture_remembered_in(
     tx: &mut Transaction<'_, Sqlite>,
     guard: &SourceGuard,
 ) -> Result<CapturedRemembered, Error> {
+    Ok(capture_in(tx, guard, false).await?.base)
+}
+
+pub(super) async fn capture_for_portability_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    guard: &SourceGuard,
+) -> Result<crate::resident_transfer::initial_memory::Captured, Error> {
+    let captured = capture_in(tx, guard, true).await?;
+    Ok(crate::resident_transfer::initial_memory::Captured {
+        base: captured.base,
+        initial: captured.initial,
+    })
+}
+
+struct Capture {
+    base: CapturedRemembered,
+    initial: Option<crate::resident_transfer::initial_memory::Placement>,
+}
+
+async fn capture_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    guard: &SourceGuard,
+    allow_initial: bool,
+) -> Result<Capture, Error> {
     let agent = &guard.resident_id;
     let source = sqlx::query(
             "SELECT a.data,st.execution_id,st.stamina_level,e.capacity,e.raw,e.held,
@@ -73,6 +113,11 @@ pub(super) async fn capture_remembered_in(
     {
         return Err(Error::Conflict);
     }
+    let static_profile = if allow_initial {
+        static_profile_in(tx, &origin, source.get("soul_sha256")).await?
+    } else {
+        None
+    };
     let traits = match source.get::<&str, _>("origin") {
         "Provisional" => TransferMemoryTraits::Provisional,
         "Assessed" => {
@@ -90,6 +135,10 @@ pub(super) async fn capture_remembered_in(
                     source.get("trait_origin"),
                     source.get("evaluation_version"),
                     soul_sha256,
+                    static_profile
+                        .as_ref()
+                        .filter(|(_, _, traits)| *traits)
+                        .map(|(receipt, _, _)| (receipt, AssessmentKind::MemoryTraits)),
                 )?,
             }
         }
@@ -105,6 +154,10 @@ pub(super) async fn capture_remembered_in(
             source.get("stamina_origin"),
             crate::stamina_contract::VERSION,
             soul_sha256,
+            static_profile
+                .as_ref()
+                .filter(|(_, stamina, _)| *stamina)
+                .map(|(receipt, _, _)| (receipt, AssessmentKind::Stamina)),
         )?,
         energy_capacity: source.get("capacity"),
         raw_energy: source.get("raw"),
@@ -113,7 +166,8 @@ pub(super) async fn capture_remembered_in(
         long_capacity: units(source.get("long_capacity"))?,
         traits,
     };
-    let head = crate::memory::transfer_snapshot::capture_in(tx, &agent.id, &origin).await?;
+    let head =
+        crate::memory::transfer_snapshot::capture_in(tx, &agent.id, &origin, allow_initial).await?;
     let state_stamp = Sha256::digest(
         serde_json::to_vec(&json!([
             &guard.scope.world_id,
@@ -126,9 +180,9 @@ pub(super) async fn capture_remembered_in(
             source.get::<i64, _>("energy_revision"),
             source.get::<i64, _>("membership_revision"),
             source.get::<i64, _>("trait_revision"),
-            head.0,
-            head.1.high_water,
-            head.1.compacted_through
+            head.revision,
+            head.memory.high_water,
+            head.memory.compacted_through
         ]))
         .map_err(|_| Error::Storage)?,
     )
@@ -140,13 +194,28 @@ pub(super) async fn capture_remembered_in(
             icon_data_url: agent.icon_data_url,
         },
         assessment,
-        memory: head.1,
+        memory: head.memory,
     };
-    resident.validate_assessment_and_memory()?;
-    Ok(CapturedRemembered {
-        origin,
-        resident,
-        state_stamp,
+    if head.initial.is_some() {
+        resident.assessment.validate(&resident.definition.soul)?;
+        resident
+            .memory
+            .validate_with_initial(resident.assessment.long_capacity)?;
+    } else if allow_initial {
+        resident.assessment.validate(&resident.definition.soul)?;
+        resident
+            .memory
+            .validate(resident.assessment.long_capacity)?;
+    } else {
+        resident.validate_assessment_and_memory()?;
+    }
+    Ok(Capture {
+        base: CapturedRemembered {
+            origin,
+            resident,
+            state_stamp,
+        },
+        initial: head.initial,
     })
 }
 
@@ -154,7 +223,14 @@ pub(super) async fn check_source_quiescent(
     tx: &mut Transaction<'_, Sqlite>,
     guard: &SourceGuard,
 ) -> Result<(), Error> {
-    let agent = &guard.resident_id;
+    check_resident_quiescent(tx, &guard.scope.world_id, &guard.resident_id).await
+}
+
+pub(super) async fn check_resident_quiescent(
+    tx: &mut Transaction<'_, Sqlite>,
+    world: &str,
+    agent: &str,
+) -> Result<(), Error> {
     let blocked: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM memory_jobs WHERE agent_id=?1 AND status NOT IN ('Committed','Superseded'))
               OR EXISTS(SELECT 1 FROM resident_energy WHERE agent_id=?1 AND held<>0)
@@ -171,7 +247,7 @@ pub(super) async fn check_source_quiescent(
                           WHERE v.execution_id=e.id AND v.account=a.account AND v.usage_revision=u.revision))))",
         )
         .bind(agent)
-        .bind(&guard.scope.world_id)
+        .bind(world)
         .fetch_one(&mut **tx)
         .await
         .map_err(storage)?;
@@ -188,18 +264,64 @@ fn provenance(
     transferred: Option<&str>,
     version: &str,
     soul_sha256: [u8; 32],
-) -> Result<AssessmentProvenance, Error> {
-    match execution {
-        Some(id) => Ok(AssessmentProvenance {
+    static_source: Option<(&WorldSetAssessmentReceipt, AssessmentKind)>,
+) -> Result<AssessmentOrigin, Error> {
+    if let Some(id) = execution {
+        return Ok(AssessmentProvenance {
             resident: resident.clone(),
             execution_id: uuid(id)?,
             version: version.into(),
             soul_sha256,
-        }),
-        None => {
-            serde_json::from_str(transferred.ok_or(Error::Conflict)?).map_err(|_| Error::Storage)
         }
+        .into());
     }
+    if let Some(transferred) = transferred {
+        return serde_json::from_str(transferred).map_err(|_| Error::Storage);
+    }
+    if let Some((receipt, kind)) = static_source {
+        return Ok(AssessmentOrigin::WorldSet(WorldSetAssessment {
+            receipt: receipt.clone(),
+            version: version.into(),
+            soul_sha256,
+            kind,
+        }));
+    }
+    Err(Error::Conflict)
+}
+
+async fn static_profile_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    owner: &ResidentOrigin,
+    soul_sha256: &str,
+) -> Result<Option<(WorldSetAssessmentReceipt, bool, bool)>, Error> {
+    let source: Option<(String, String, String, bool, bool)> = sqlx::query_as(
+        "SELECT r.operation_id,r.package_id,r.fingerprint,p.stamina_assessed,p.traits_assessed
+         FROM world_set_profile_origins p JOIN world_set_receipts r
+           ON r.operation_id=p.operation_id AND r.world_id=p.world_id
+         WHERE p.agent_id=? AND p.world_id=? AND p.soul_sha256=?",
+    )
+    .bind(owner.resident_id.to_string())
+    .bind(owner.world_id.to_string())
+    .bind(soul_sha256)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?;
+    source
+        .map(|(acceptance, package, package_sha256, stamina, traits)| {
+            Ok((
+                WorldSetAssessmentReceipt {
+                    store_id: owner.store_id,
+                    world_id: owner.world_id,
+                    resident_id: owner.resident_id,
+                    acceptance_id: uuid(&acceptance)?,
+                    package_id: uuid(&package)?,
+                    package_sha256,
+                },
+                stamina,
+                traits,
+            ))
+        })
+        .transpose()
 }
 
 fn axis(level: i64, basis: &str) -> Result<Axis, Error> {

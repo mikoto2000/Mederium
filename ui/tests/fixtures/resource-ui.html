@@ -915,6 +915,10 @@
         if (!ok) errors.push(message);
       };
       let worldSetPreview = 0;
+      const worldSetWithMemory = new URLSearchParams(location.search).has(
+        "memory",
+      );
+      let worldSetMemoryReview = null;
       let worldSetReceipt = null;
       const sampleReceipts = new Map();
       const sampleWorlds = new Map();
@@ -928,28 +932,47 @@
           new URLSearchParams(location.search).has("samplePreparation"))
           ? createSamplePreparation(snapshot, tokens, sampleWithDefault)
           : null;
+      const worldSetResidents = [
+        {
+          name: "架空の住人",
+          selectionKey: "world-set-resident-a",
+          staminaAssessed: true,
+          memoryAssessed: false,
+        },
+        {
+          name: "架空の住人",
+          selectionKey: "world-set-resident-b",
+          staminaAssessed: false,
+          memoryAssessed: false,
+        },
+        ...(worldSetWithMemory
+          ? [
+              {
+                name: "架空の住人（2）",
+                selectionKey: "world-set-resident-c",
+                staminaAssessed: false,
+                memoryAssessed: false,
+              },
+              {
+                name: "架空の住人",
+                selectionKey: "world-set-resident-d",
+                staminaAssessed: false,
+                memoryAssessed: false,
+              },
+            ]
+          : []),
+      ];
+      const gardenCount = worldSetWithMemory ? 3 : 1;
       const worldSetPlaces = [
         {
           name: "合成の庭",
           initial: true,
-          residents: [
-            {
-              name: "架空の住人",
-              staminaAssessed: true,
-              memoryAssessed: false,
-            },
-          ],
+          residents: worldSetResidents.slice(0, gardenCount),
         },
         {
           name: "合成の窓辺",
           initial: false,
-          residents: [
-            {
-              name: "架空の住人",
-              staminaAssessed: false,
-              memoryAssessed: false,
-            },
-          ],
+          residents: worldSetResidents.slice(gardenCount),
         },
       ];
       if (scene === "world-sets") {
@@ -1652,11 +1675,27 @@
                 };
               }
               if (args.sampleId !== undefined) throw "InvalidInput";
+              const importingMemory =
+                command === "preview_world_set_import" && worldSetWithMemory;
               return {
                 id: "world-preview-" + ++worldSetPreview,
-                version: 1,
+                version: importingMemory ? 2 : 1,
                 name: world.name,
-                places: worldSetPlaces,
+                includesPrivateMemory: importingMemory,
+                places:
+                  command === "preview_world_set_export"
+                    ? worldSetPlaces
+                    : worldSetPlaces.map((place) => ({
+                        ...place,
+                        residents: place.residents.map(
+                          ({ selectionKey, ...resident }) => ({
+                            ...resident,
+                            initialMemory:
+                              importingMemory &&
+                              selectionKey === "world-set-resident-b",
+                          }),
+                        ),
+                      })),
                 sameName: command === "preview_world_set_import",
                 existing:
                   command === "preview_world_set_import"
@@ -1665,8 +1704,43 @@
               };
             case "cancel_world_set_preview":
               selectedSample = null;
+              if (worldSetMemoryReview === args.previewId)
+                worldSetMemoryReview = null;
               return;
             case "export_world_set":
+              return true;
+            case "review_world_set_export": {
+              if (
+                !args.memoryKeys.every((key) => args.residentKeys.includes(key))
+              )
+                throw "InvalidInput";
+              worldSetMemoryReview = "memory-review-" + ++worldSetPreview;
+              const residents = worldSetPlaces
+                .flatMap((place) =>
+                  place.residents
+                    .filter(({ selectionKey }) =>
+                      args.memoryKeys.includes(selectionKey),
+                    )
+                    .map(({ name, selectionKey }) => ({
+                      name,
+                      selectionKey,
+                      place: place.name,
+                      included: true,
+                    })),
+                )
+                .reverse();
+              return {
+                id: worldSetMemoryReview,
+                worldName: world.name,
+                plainZip: true,
+                includesPrivateMemory: residents.length > 0,
+                residents,
+              };
+            }
+            case "export_reviewed_world_set":
+              if (args.previewId !== worldSetMemoryReview)
+                throw "WorldSetPreviewExpired";
+              worldSetMemoryReview = null;
               return true;
             case "accept_world_set": {
               const id = "new-world-" + snapshot.observationWorlds.length;

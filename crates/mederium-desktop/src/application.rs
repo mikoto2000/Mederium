@@ -1579,6 +1579,8 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         resident_files::accept_resident_file,
         world_set_files::preview_world_set_export,
         world_set_files::export_world_set,
+        world_set_files::review_world_set_export,
+        world_set_files::export_reviewed_world_set,
         world_set_files::preview_world_set_import,
         world_set_files::cancel_world_set_preview,
         world_set_files::accept_world_set,

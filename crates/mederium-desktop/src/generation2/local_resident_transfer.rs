@@ -87,23 +87,40 @@ impl Generation2Store {
                 .map_err(storage)?;
             (source.resident_id.clone(), None)
         } else {
-            let captured = super::resident_capture::capture_remembered_in(&mut tx, source).await?;
-            let package = RememberedPackage {
-                origin: captured.origin,
-                resident: captured.resident,
-                fingerprint: captured.state_stamp,
-                package_id: operation_id,
-            };
+            let captured =
+                super::resident_capture::capture_for_portability_in(&mut tx, source).await?;
             let acceptance_id = Uuid::new_v4();
-            let accepted = super::resident_transfer::accept_remembered_in(
-                &mut tx,
-                acceptance_id,
-                &package,
-                (destination, false),
-                PackageCopy::Existing,
-                || Ok(()),
-            )
-            .await?;
+            let accepted = if captured.requires_v3()? {
+                let package = crate::resident_transfer::initial_memory::Package::from_capture(
+                    operation_id,
+                    captured,
+                )?;
+                super::resident_transfer::accept_with_initial_in(
+                    &mut tx,
+                    acceptance_id,
+                    &package,
+                    (destination, false),
+                    PackageCopy::Existing,
+                    || Ok(()),
+                )
+                .await?
+            } else {
+                let package = RememberedPackage {
+                    origin: captured.base.origin,
+                    resident: captured.base.resident,
+                    fingerprint: captured.base.state_stamp,
+                    package_id: operation_id,
+                };
+                super::resident_transfer::accept_remembered_in(
+                    &mut tx,
+                    acceptance_id,
+                    &package,
+                    (destination, false),
+                    PackageCopy::Existing,
+                    || Ok(()),
+                )
+                .await?
+            };
             if accepted.acceptance_id != acceptance_id {
                 return Err(Error::Conflict);
             }

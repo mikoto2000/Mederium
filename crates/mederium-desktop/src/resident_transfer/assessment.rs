@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 #[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AssessmentProvenance {
     pub resident: ResidentOrigin,
     /// Opaque source metadata. Never use it as a local execution ID.
@@ -18,14 +19,112 @@ pub struct AssessmentProvenance {
     pub soul_sha256: [u8; 32],
 }
 
-impl AssessmentProvenance {
-    fn validate_soul(&self, expected: &[u8; 32]) -> Result<(), Error> {
-        self.resident.validate()?;
-        if self.execution_id.is_nil() {
-            return Err(Error::InvalidInput);
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum AssessmentOrigin {
+    Execution(AssessmentProvenance),
+    WorldSet(WorldSetAssessment),
+}
+
+impl From<AssessmentProvenance> for AssessmentOrigin {
+    fn from(origin: AssessmentProvenance) -> Self {
+        Self::Execution(origin)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum AssessmentKind {
+    Stamina,
+    MemoryTraits,
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorldSetAssessment {
+    pub receipt: WorldSetAssessmentReceipt,
+    pub version: String,
+    pub soul_sha256: [u8; 32],
+    pub(crate) kind: AssessmentKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorldSetAssessmentReceipt {
+    pub store_id: Uuid,
+    pub world_id: Uuid,
+    pub resident_id: Uuid,
+    pub acceptance_id: Uuid,
+    pub package_id: Uuid,
+    pub package_sha256: String,
+}
+
+impl AssessmentOrigin {
+    pub(crate) fn world_set_receipt(&self) -> Option<&WorldSetAssessmentReceipt> {
+        match self {
+            Self::Execution(_) => None,
+            Self::WorldSet(origin) => Some(&origin.receipt),
         }
-        if &self.soul_sha256 != expected {
+    }
+
+    pub(crate) fn execution(&self) -> Result<&AssessmentProvenance, Error> {
+        match self {
+            Self::Execution(origin) => Ok(origin),
+            Self::WorldSet(_) => Err(Error::GateClosed),
+        }
+    }
+
+    pub(crate) fn version(&self) -> &str {
+        match self {
+            Self::Execution(origin) => &origin.version,
+            Self::WorldSet(origin) => &origin.version,
+        }
+    }
+
+    pub(crate) fn soul_sha256(&self) -> &[u8; 32] {
+        match self {
+            Self::Execution(origin) => &origin.soul_sha256,
+            Self::WorldSet(origin) => &origin.soul_sha256,
+        }
+    }
+
+    fn validate_soul(&self, expected: &[u8; 32], _kind: AssessmentKind) -> Result<(), Error> {
+        match self {
+            Self::Execution(origin) => {
+                origin.resident.validate()?;
+                if origin.execution_id.is_nil() {
+                    return Err(Error::InvalidInput);
+                }
+            }
+            Self::WorldSet(origin) => origin.validate(_kind)?,
+        }
+        if self.soul_sha256() != expected {
             return Err(Error::Conflict);
+        }
+        Ok(())
+    }
+}
+
+impl WorldSetAssessment {
+    fn validate(&self, kind: AssessmentKind) -> Result<(), Error> {
+        let receipt = &self.receipt;
+        if self.kind != kind
+            || [
+                receipt.store_id,
+                receipt.world_id,
+                receipt.resident_id,
+                receipt.acceptance_id,
+                receipt.package_id,
+            ]
+            .iter()
+            .any(Uuid::is_nil)
+            || receipt.package_sha256.len() != 64
+            || !receipt
+                .package_sha256
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return Err(Error::InvalidInput);
         }
         Ok(())
     }
@@ -35,13 +134,13 @@ pub enum TransferMemoryTraits {
     Provisional,
     Assessed {
         axes: memory_trait_contract::Assessment,
-        origin: AssessmentProvenance,
+        origin: AssessmentOrigin,
     },
 }
 
 pub struct AssessedState {
     pub stamina: StaminaLevel,
-    pub stamina_origin: AssessmentProvenance,
+    pub stamina_origin: AssessmentOrigin,
     pub energy_capacity: i64,
     pub raw_energy: i64,
     pub memory_table_version: String,
@@ -51,10 +150,26 @@ pub struct AssessedState {
 }
 
 impl AssessedState {
+    pub(crate) fn world_set_receipt(&self) -> Result<Option<&WorldSetAssessmentReceipt>, Error> {
+        let stamina = self.stamina_origin.world_set_receipt();
+        let traits = match &self.traits {
+            TransferMemoryTraits::Assessed { origin, .. } => origin.world_set_receipt(),
+            TransferMemoryTraits::Provisional => None,
+        };
+        if let (Some(stamina), Some(traits)) = (stamina, traits) {
+            if stamina != traits {
+                return Err(Error::Conflict);
+            }
+        }
+        Ok(stamina.or(traits))
+    }
+
     pub fn validate(&self, soul: &str) -> Result<Energy, Error> {
+        self.world_set_receipt()?;
         let soul_hash = Sha256::digest(soul.as_bytes()).into();
-        self.stamina_origin.validate_soul(&soul_hash)?;
-        if self.stamina_origin.version != stamina_contract::VERSION
+        self.stamina_origin
+            .validate_soul(&soul_hash, AssessmentKind::Stamina)?;
+        if self.stamina_origin.version() != stamina_contract::VERSION
             || self.memory_table_version != MEMORY_CAPACITY_TABLE_VERSION
             || (soul.trim().is_empty() && self.stamina.value() != 3)
         {
@@ -67,9 +182,9 @@ impl AssessedState {
                 (default.short_capacity(), default.long_capacity())
             }
             TransferMemoryTraits::Assessed { axes, origin } => {
-                origin.validate_soul(&soul_hash)?;
+                origin.validate_soul(&soul_hash, AssessmentKind::MemoryTraits)?;
                 if !matches!(
-                    origin.version.as_str(),
+                    origin.version(),
                     memory_trait_contract::VERSION | memory_trait_contract::RESPONSE_SCHEMA_VERSION
                 ) {
                     return Err(Error::InvalidInput);
@@ -98,6 +213,10 @@ pub struct RememberedResident {
 impl RememberedResident {
     /// Source quiescence and destination authorization are checked separately in storage.
     pub fn validate_assessment_and_memory(&self) -> Result<Energy, Error> {
+        self.assessment.stamina_origin.execution()?;
+        if let TransferMemoryTraits::Assessed { origin, .. } = &self.assessment.traits {
+            origin.execution()?;
+        }
         let energy = self.assessment.validate(&self.definition.soul)?;
         self.memory.validate(self.assessment.long_capacity)?;
         Ok(energy)

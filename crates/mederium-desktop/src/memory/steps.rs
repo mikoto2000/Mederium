@@ -682,15 +682,13 @@ impl SqliteStore {
             if !super::h1::covers_all(&job, &step.ranges) {
                 return Err(Error::InvalidInput);
             }
-            Some(super::h1::materialize(
-                &job.context.h1_candidates,
-                text,
-                job.long_capacity()?,
-            )?)
+            Some(super::h1::materialize_job(&job, text)?)
         } else {
             None
         };
-        let text = selected.as_ref().map_or(text, |(body, _)| body.as_str());
+        let text = selected
+            .as_ref()
+            .map_or(text, |result| result.body.as_str());
         let frontier = frontier::read_in(&mut tx, &job).await?;
         if frontier
             .nodes
@@ -711,13 +709,12 @@ impl SqliteStore {
         let output_source = format!("{}:output", step.id);
         sqlx::query("INSERT INTO memory_sources(id,job_id,ordinal,kind,turn_number,text,content_hash,producer_step_id) VALUES(?,?,?,'Staging',0,?,?,?)")
             .bind(&output_source).bind(&job.id).bind(ordinal).bind(text).bind(hash(text)).bind(&step.id).execute(&mut *tx).await.map_err(storage)?;
-        if let Some((_, entries)) = &selected {
-            let encoded = serde_json::to_string(entries).map_err(|_| Error::Storage)?;
+        if let Some(result) = &selected {
             sqlx::query("INSERT INTO memory_h1_results VALUES(?,?,?,?)")
                 .bind(&output_source)
-                .bind(super::h1::SELECTION)
-                .bind(&encoded)
-                .bind(hash(&encoded))
+                .bind(result.version)
+                .bind(&result.entries)
+                .bind(hash(&result.entries))
                 .execute(&mut *tx)
                 .await
                 .map_err(storage)?;

@@ -166,6 +166,7 @@ impl SqliteStore {
         {
             return Err(Error::Conflict);
         }
+        h1::initial_memory::verify_frozen_in(&mut tx, &job, &head).await?;
         let changed = sqlx::query("UPDATE memory_heads SET revision=revision+1,compacted_through=? WHERE agent_id=? AND revision=?")
             .bind(job.compacted_through).bind(&job.agent_id).bind(head.revision).execute(&mut *tx).await.map_err(storage)?.rows_affected();
         if changed != 1 {
@@ -259,6 +260,7 @@ impl SqliteStore {
         if !units.fits_within(job.long_capacity()?) {
             return Err(Error::MemoryCapacityExceeded);
         }
+        h1::initial_memory::verify_frozen_in(&mut tx, &job, &head).await?;
         let changed=sqlx::query("UPDATE memory_heads SET revision=revision+1,summary_source_id=?,compacted_through=? WHERE agent_id=? AND revision=? AND compacted_through<=?")
             .bind(root.output_source.ok_or(Error::Conflict)?).bind(job.compacted_through).bind(&job.agent_id).bind(head.revision).bind(job.compacted_through).execute(&mut *tx).await.map_err(storage)?.rows_affected();
         if changed != 1 {
@@ -315,16 +317,40 @@ impl SqliteStore {
                 _ => experience_turn_ends.push((number, experiences.len())),
             }
         }
-        Ok(ActiveMemory {
-            experience_turn_ends,
-            summary: match super::h1::result_in(tx, agent, &head).await? {
-                Some(candidates) => candidates
+        if let Some(mixed) = h1::initial_memory::retained_in(tx, agent, &head).await? {
+            return Ok(ActiveMemory {
+                experience_turn_ends,
+                summary: mixed.summary,
+                experiences,
+                retained_turns,
+            });
+        }
+        let summary = match super::h1::result_in(tx, agent, &head).await? {
+            Some(candidates) => {
+                let parts = candidates
                     .into_iter()
                     .map(|candidate| candidate.text)
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-                None => head.summary,
-            },
+                    .collect::<Vec<_>>();
+                let parts = if let Some(initial) =
+                    crate::generation2::initial_memory_storage::pending_placement_in(tx, agent)
+                        .await?
+                {
+                    if initial.slot > parts.len() {
+                        return Err(Error::Conflict);
+                    }
+                    let mut parts = parts;
+                    parts.insert(initial.slot, initial.seed.body().to_owned());
+                    parts
+                } else {
+                    parts
+                };
+                parts.join("\n")
+            }
+            None => head.summary,
+        };
+        Ok(ActiveMemory {
+            experience_turn_ends,
+            summary,
             experiences,
             retained_turns,
         })

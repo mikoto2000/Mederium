@@ -2,6 +2,7 @@
 //! belong to the resident transfer service.
 
 mod archive;
+pub(crate) use archive::initial_memory;
 #[cfg(test)]
 mod compatibility_tests;
 #[cfg(windows)]
@@ -39,6 +40,7 @@ pub fn is_legacy_protected_resident_file(bytes: &[u8]) -> bool {
 pub enum ResidentFile {
     Definition(DefinitionPackage),
     Remembered(Box<RememberedFile>),
+    RememberedWithProvenance(Box<crate::resident_transfer::initial_memory::Package>),
 }
 
 /// Why a selected resident file cannot be used by this version.
@@ -63,6 +65,9 @@ pub fn decode_resident_file(bytes: &[u8]) -> Result<ResidentFile, RejectedReside
             .map_err(|_| RejectedResidentFile::Invalid),
         archive::FormatPair::MemoryV2 => decode_remembered(bytes)
             .map(|file| ResidentFile::Remembered(Box::new(file)))
+            .map_err(|_| RejectedResidentFile::Invalid),
+        archive::FormatPair::MemoryV3 => initial_memory::decode(bytes)
+            .map(|package| ResidentFile::RememberedWithProvenance(Box::new(package)))
             .map_err(|_| RejectedResidentFile::Invalid),
         archive::FormatPair::Unsupported => Err(RejectedResidentFile::Unsupported),
     }

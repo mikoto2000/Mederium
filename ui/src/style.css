@@ -793,6 +793,22 @@ nav {
 .action-dialog input[type="password"] {
   width: 100%;
 }
+.world-set-resident-identity {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 8px 0 4px;
+}
+.world-set-resident-identity > div {
+  min-width: 0;
+}
+.world-set-resident-identity dt {
+  font-size: 0.875em;
+}
+.world-set-resident-identity dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .observation-bookmark-records {
   list-style: none;
   padding: 0;

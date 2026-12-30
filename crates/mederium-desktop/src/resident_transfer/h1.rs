@@ -88,12 +88,20 @@ impl H1Snapshot {
     /// Validates the already projected snapshot. The producer must also prove visibility
     /// from Native experience rows. File provenance is a claim, never an authorization.
     pub fn validate(&self, long_capacity: MemoryUnits) -> Result<(), Error> {
+        self.validate_layout(long_capacity, false)
+    }
+
+    pub(crate) fn validate_with_initial(&self, long_capacity: MemoryUnits) -> Result<(), Error> {
+        self.validate_layout(long_capacity, true)
+    }
+
+    fn validate_layout(&self, long_capacity: MemoryUnits, has_initial: bool) -> Result<(), Error> {
         if self.revision != H1_REVISION
             || self.selection != H1_SELECTION
             || self.compacted_through < 0
             || self.high_water < self.compacted_through
             || self.high_water == i64::MAX
-            || self.blocks.is_empty() != (self.compacted_through == 0)
+            || (!has_initial && self.blocks.is_empty() != (self.compacted_through == 0))
             || self
                 .recent
                 .last()

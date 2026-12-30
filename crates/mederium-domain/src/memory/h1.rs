@@ -3,6 +3,9 @@ use super::MemoryUnits;
 use crate::Error;
 use std::collections::BTreeSet;
 
+/// A rating identifier outside the observed experience ID namespace.
+pub const INITIAL_MEMORY_ID: &str = "I";
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Block<'a> {
     pub id: &'a str,
@@ -17,6 +20,35 @@ fn research_whitespace(c: char) -> bool {
 pub fn select<'a>(
     candidates: &[(Block<'a>, u8)],
     capacity: MemoryUnits,
+) -> Result<Vec<Block<'a>>, Error> {
+    select_blocks(candidates, capacity, None)
+}
+
+/// Applies the same ranking, duplicate handling and capacity limit as H1.
+/// The imported candidate already has canonical text, so it takes no new
+/// turn label in the final summary.
+pub fn select_with_initial_memory<'a>(
+    experiences: &[(Block<'a>, u8)],
+    initial: (&'a str, u8),
+    capacity: MemoryUnits,
+) -> Result<Vec<Block<'a>>, Error> {
+    let mut candidates = Vec::with_capacity(experiences.len() + 1);
+    candidates.extend_from_slice(experiences);
+    candidates.push((
+        Block {
+            id: INITIAL_MEMORY_ID,
+            text: initial.0,
+            parent: true,
+        },
+        initial.1,
+    ));
+    select_blocks(&candidates, capacity, Some(INITIAL_MEMORY_ID))
+}
+
+fn select_blocks<'a>(
+    candidates: &[(Block<'a>, u8)],
+    capacity: MemoryUnits,
+    unprefixed_id: Option<&str>,
 ) -> Result<Vec<Block<'a>>, Error> {
     let mut ids = BTreeSet::new();
     if capacity.get() == 0
@@ -36,8 +68,12 @@ pub fn select<'a>(
         if key.is_empty() || texts.contains(key) {
             continue;
         }
-        let added =
-            block.id.len() as u64 + block.text.len() as u64 + 3 + u64::from(!chosen.is_empty());
+        let prefix_bytes = if unprefixed_id == Some(block.id) {
+            0
+        } else {
+            block.id.len() as u64 + 3
+        };
+        let added = prefix_bytes + block.text.len() as u64 + u64::from(!chosen.is_empty());
         let next = bytes.checked_add(added).ok_or(Error::Overflow)?;
         if MemoryUnits::from_bytes(next).fits_within(capacity) {
             bytes = next;

@@ -16,7 +16,7 @@ pub(super) async fn head_in(
          LEFT JOIN resident_remembered_transfers m ON m.agent_id=h.agent_id AND h.summary_source_id IS NULL
          WHERE h.agent_id=?")
         .bind(agent).fetch_optional(&mut **tx).await.map_err(storage)?;
-    Ok(match row {
+    let head = match row {
         Some((revision, compacted_through, summary)) => MemoryHead {
             revision,
             compacted_through,
@@ -27,7 +27,23 @@ pub(super) async fn head_in(
             compacted_through: 0,
             summary: String::new(),
         },
-    })
+    };
+    if let Some(initial) =
+        crate::generation2::initial_memory_storage::pending_placement_in(tx, agent).await?
+    {
+        let summary = match super::transfer_snapshot::remembered_in(tx, agent).await? {
+            Some(memory)
+                if memory.canonical == head.summary
+                    && memory.compacted_through == head.compacted_through =>
+            {
+                initial.compose(&memory, MemoryUnits::new(u64::MAX))?.0
+            }
+            None if head.summary.is_empty() && initial.slot == 0 => initial.seed.body().to_owned(),
+            _ => return Err(Error::Conflict),
+        };
+        return Ok(MemoryHead { summary, ..head });
+    }
+    Ok(head)
 }
 pub(super) async fn job_in(tx: &mut Transaction<'_, Sqlite>, id: &str) -> Result<MemoryJob, Error> {
     load_job_in(tx, id, true).await
@@ -383,6 +399,10 @@ pub(super) async fn capture_job_in(
         .map_err(storage)?;
     let place: PlaceDto = serde_json::from_str(&place_json).map_err(|_| Error::Storage)?;
     let head = head_in(tx, agent).await?;
+    let initial_memory = super::h1::initial_memory::for_job_in(tx, agent, &head).await?;
+    if initial_memory.is_some() && !h1 {
+        return Err(Error::GateClosed);
+    }
     let mut h1_candidates = if h1 {
         super::h1::head_candidates(tx, agent, &head).await?
     } else {
@@ -409,7 +429,11 @@ pub(super) async fn capture_job_in(
             options.token_pressure || reevaluation,
         )?
     };
-    if count == 0 && (!options.token_pressure || head.summary.is_empty()) {
+    if count == 0
+        && (!options.token_pressure
+            || head.summary.is_empty()
+            || (initial_memory.is_some() && h1_candidates.is_empty()))
+    {
         return Ok(None);
     }
     let selected = &turns[..count];
@@ -462,6 +486,7 @@ pub(super) async fn capture_job_in(
         }
         .into(),
         h1_candidates: Vec::new(),
+        initial_memory,
     };
     let mut sources: Vec<(String, Option<String>, i64, String)> = vec![];
     if !head.summary.is_empty() {

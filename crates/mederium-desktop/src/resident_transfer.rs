@@ -1,9 +1,11 @@
 //! Native resident-transfer boundary. The file codec never receives a store handle.
 mod assessment;
 mod h1;
+pub(crate) mod initial_memory;
 pub use assessment::{
-    AssessedState, AssessmentProvenance, RememberedResident, TransferMemoryTraits,
+    AssessedState, AssessmentOrigin, AssessmentProvenance, RememberedResident, TransferMemoryTraits,
 };
+pub(crate) use assessment::{AssessmentKind, WorldSetAssessment, WorldSetAssessmentReceipt};
 pub use h1::{
     EventOrigin, ExperienceOrigin, ExperienceTurn, H1Snapshot, ProjectedEvent, Projection,
     RetainedBlock, H1_REVISION, H1_SELECTION,

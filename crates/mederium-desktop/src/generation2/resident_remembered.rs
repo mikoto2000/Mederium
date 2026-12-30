@@ -53,8 +53,8 @@ pub(super) async fn install_remembered_in(
                 Some(i64::from(axes.long.level.get())),
                 Some(axes.short.basis.storage()),
                 Some(axes.long.basis.storage()),
-                Some(hex(&origin.soul_sha256)),
-                Some(origin.version.as_str()),
+                Some(hex(origin.soul_sha256())),
+                Some(origin.version()),
             ),
         };
     sqlx::query("INSERT INTO resident_memory_traits VALUES(?,1,?,?,?,?,?,?,?,?,?,?,NULL)")
