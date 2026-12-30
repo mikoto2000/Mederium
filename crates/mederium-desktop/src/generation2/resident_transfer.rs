@@ -206,7 +206,7 @@ pub(super) async fn accept_with_initial_in(
         target,
         copy,
         authorize,
-        Some(package.initial()),
+        Some(package),
     )
     .await
 }
@@ -249,7 +249,7 @@ async fn accept_package_in(
     (destination, selected): (&DestinationGuard, bool),
     copy: PackageCopy,
     authorize: impl FnOnce() -> Result<(), Error>,
-    #[cfg(test)] initial: Option<&crate::resident_transfer::initial_memory::Placement>,
+    #[cfg(test)] provenance: Option<&crate::resident_transfer::initial_memory::Package>,
 ) -> Result<AcceptanceReceipt, Error> {
     package.origin.validate()?;
     if operation_id.is_nil()
@@ -274,10 +274,10 @@ async fn accept_package_in(
     };
     let fingerprint = package_fingerprint(package, &agent, remembered)?;
     #[cfg(test)]
-    let (operation_type, fingerprint) = match initial {
-        Some(initial) => (
-            "AcceptResidentWithInitialMemory",
-            hash(&json!([fingerprint, initial]))?,
+    let (operation_type, fingerprint) = match provenance {
+        Some(provenance) => (
+            "AcceptResidentWithProvenance",
+            hash(&json!([fingerprint, provenance.initial()]))?,
         ),
         None => (operation_type, fingerprint),
     };
@@ -351,10 +351,16 @@ async fn accept_package_in(
             .map_err(storage)?;
         if let Some(snapshot) = remembered {
             #[cfg(test)]
-            let energy = if initial.is_some() {
-                snapshot
-                    .memory
-                    .validate_with_initial(snapshot.assessment.long_capacity)?;
+            let energy = if let Some(provenance) = provenance {
+                if provenance.initial().is_some() {
+                    snapshot
+                        .memory
+                        .validate_with_initial(snapshot.assessment.long_capacity)?;
+                } else {
+                    snapshot
+                        .memory
+                        .validate(snapshot.assessment.long_capacity)?;
+                }
                 snapshot.assessment.validate(&snapshot.definition.soul)?
             } else {
                 snapshot.validate_assessment_and_memory()?
@@ -370,7 +376,7 @@ async fn accept_package_in(
             )
             .await?;
             #[cfg(test)]
-            if let Some(placement) = initial {
+            if let Some(placement) = provenance.and_then(|package| package.initial()) {
                 super::world_set_storage::initial_memory::install_transferred_in(
                     tx,
                     &agent.id,

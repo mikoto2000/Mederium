@@ -404,7 +404,7 @@ fn traits_file_preserves_negative_energy_and_reexports_the_same_opaque_origin() 
     use crate::resident_transfer::TransferMemoryTraits;
     let soul = "本人のSOUL";
     let assessment = assessment_fixture(soul, -125);
-    let id = assessment.stamina_origin.execution_id;
+    let id = assessment.stamina_origin.execution().unwrap().execution_id;
     let entries = MemoryEntries {
         traits: traits::encode_traits(&assessment, soul).unwrap(),
         index: Vec::new().into(),
@@ -419,9 +419,23 @@ fn traits_file_preserves_negative_energy_and_reexports_the_same_opaque_origin() 
     assert_eq!(decoded.raw_energy, -125);
     assert_eq!(decoded.energy_capacity, assessment.energy_capacity);
     assert!(matches!(decoded.traits, TransferMemoryTraits::Provisional));
-    assert_eq!(decoded.stamina_origin.execution_id.get_version_num(), 8);
     assert_eq!(
-        decoded.stamina_origin.resident.store_id.to_string(),
+        decoded
+            .stamina_origin
+            .execution()
+            .unwrap()
+            .execution_id
+            .get_version_num(),
+        8
+    );
+    assert_eq!(
+        decoded
+            .stamina_origin
+            .execution()
+            .unwrap()
+            .resident
+            .store_id
+            .to_string(),
         SOURCE_STORE
     );
     assert_eq!(
@@ -453,7 +467,8 @@ fn assessment_fixture(soul: &str, raw: i64) -> crate::resident_transfer::Assesse
             execution_id: Uuid::new_v4(),
             version: crate::stamina_contract::VERSION.into(),
             soul_sha256: Sha256::digest(soul.as_bytes()).into(),
-        },
+        }
+        .into(),
         energy_capacity: 100_000,
         raw_energy: raw,
         memory_table_version: MEMORY_CAPACITY_TABLE_VERSION.into(),
@@ -766,6 +781,8 @@ async fn remembers_a_stopped_resident_without_changing_the_source() {
             .resident
             .assessment
             .stamina_origin
+            .execution()
+            .unwrap()
             .resident
             .store_id,
         captured.origin.store_id
@@ -776,12 +793,16 @@ async fn remembers_a_stopped_resident_without_changing_the_source() {
             .resident
             .assessment
             .stamina_origin
+            .execution()
+            .unwrap()
             .execution_id,
         restored
             .package
             .resident
             .assessment
             .stamina_origin
+            .execution()
+            .unwrap()
             .execution_id
     );
     assert_eq!(

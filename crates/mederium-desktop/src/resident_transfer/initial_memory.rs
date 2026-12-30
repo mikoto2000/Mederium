@@ -59,16 +59,19 @@ impl Placement {
 
 pub(crate) struct Captured {
     pub base: CapturedRemembered,
-    pub initial: Placement,
+    pub initial: Option<Placement>,
 }
 
 pub(crate) struct Package {
     base: RememberedPackage,
-    initial: Placement,
+    initial: Option<Placement>,
 }
 
 impl Package {
-    pub(crate) fn checked(base: RememberedPackage, initial: Placement) -> Result<Self, Error> {
+    pub(crate) fn checked(
+        base: RememberedPackage,
+        initial: Option<Placement>,
+    ) -> Result<Self, Error> {
         base.origin.validate()?;
         if base.package_id.is_nil() {
             return Err(Error::InvalidInput);
@@ -76,9 +79,24 @@ impl Package {
         base.resident
             .assessment
             .validate(&base.resident.definition.soul)?;
-        base.resident
-            .memory
-            .validate_with_initial(base.resident.assessment.long_capacity)?;
+        let receipt = base.resident.assessment.world_set_receipt()?;
+        match initial.as_ref() {
+            Some(initial) => {
+                if receipt.is_some_and(|receipt| {
+                    !initial.seed.origin().same_world_set_acceptance(receipt)
+                }) {
+                    return Err(Error::Conflict);
+                }
+                base.resident
+                    .memory
+                    .validate_with_initial(base.resident.assessment.long_capacity)?;
+            }
+            None if receipt.is_some() => base
+                .resident
+                .memory
+                .validate(base.resident.assessment.long_capacity)?,
+            None => return Err(Error::InvalidInput),
+        }
         let package = Self { base, initial };
         package.body()?;
         Ok(package)
@@ -100,16 +118,19 @@ impl Package {
         &self.base
     }
 
-    pub(crate) fn initial(&self) -> &Placement {
-        &self.initial
+    pub(crate) fn initial(&self) -> Option<&Placement> {
+        self.initial.as_ref()
     }
 
     pub(crate) fn body(&self) -> Result<String, Error> {
-        self.initial
-            .compose(
-                &self.base.resident.memory,
-                self.base.resident.assessment.long_capacity,
-            )
-            .map(|(body, _)| body)
+        match self.initial.as_ref() {
+            Some(initial) => initial
+                .compose(
+                    &self.base.resident.memory,
+                    self.base.resident.assessment.long_capacity,
+                )
+                .map(|(body, _)| body),
+            None => Ok(self.base.resident.memory.canonical.clone()),
+        }
     }
 }

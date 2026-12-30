@@ -17,6 +17,16 @@ pub(crate) struct InitialMemoryOrigin {
 }
 
 impl InitialMemoryOrigin {
+    pub(crate) fn same_world_set_acceptance(
+        &self,
+        receipt: &crate::resident_transfer::WorldSetAssessmentReceipt,
+    ) -> bool {
+        self.store_id == receipt.store_id.to_string()
+            && self.world_id == receipt.world_id.to_string()
+            && self.resident_id == receipt.resident_id.to_string()
+            && self.operation_id == receipt.acceptance_id.to_string()
+    }
+
     pub(crate) fn world_id(&self) -> &str {
         &self.world_id
     }

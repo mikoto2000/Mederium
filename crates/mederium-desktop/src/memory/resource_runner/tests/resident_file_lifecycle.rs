@@ -773,7 +773,7 @@ async fn check_v3_transfers(
     let decoded = portable::decode(&bytes).unwrap();
     portable::assert_rejects_invalid_metadata(&bytes);
     assert_eq!(decoded.body().unwrap().as_bytes(), committed.as_bytes());
-    assert_eq!(decoded.initial().seed.origin(), imported.origin());
+    assert_eq!(decoded.initial().unwrap().seed.origin(), imported.origin());
     assert_eq!(decoded.base().resident.memory.blocks.len(), 2);
 
     let receiving_root = tempfile::tempdir().unwrap();
@@ -920,7 +920,10 @@ async fn check_v3_transfers(
         .capture_resident_with_initial(&reexport_guard, &context)
         .await
         .unwrap();
-    assert_eq!(reexport.initial.seed.origin(), imported.origin());
+    assert_eq!(
+        reexport.initial.as_ref().unwrap().seed.origin(),
+        imported.origin()
+    );
     assert_eq!(
         &reexport.base.resident.memory.blocks[0].origin.turn_id,
         &decoded.base().resident.memory.blocks[0].origin.turn_id

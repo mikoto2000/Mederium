@@ -7,7 +7,7 @@ use mederium_domain::{
 };
 use sha2::{Digest, Sha256};
 
-fn provenance(soul: &str, version: &str) -> AssessmentProvenance {
+fn provenance(soul: &str, version: &str) -> AssessmentOrigin {
     AssessmentProvenance {
         resident: ResidentOrigin {
             store_id: Uuid::new_v4(),
@@ -19,6 +19,7 @@ fn provenance(soul: &str, version: &str) -> AssessmentProvenance {
         version: version.into(),
         soul_sha256: Sha256::digest(soul.as_bytes()).into(),
     }
+    .into()
 }
 
 fn state(soul: &str, raw: i64) -> AssessedState {

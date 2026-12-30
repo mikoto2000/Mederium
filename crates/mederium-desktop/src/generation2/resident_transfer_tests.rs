@@ -522,8 +522,22 @@ async fn remembered_acceptance_persists_an_owned_head_short_memory_and_exact_ene
         .unwrap();
     assert_eq!(copied.origin.store_id, receipt.store_id);
     assert_eq!(
-        copied.resident.assessment.stamina_origin.resident.store_id,
-        package.resident.assessment.stamina_origin.resident.store_id
+        copied
+            .resident
+            .assessment
+            .stamina_origin
+            .execution()
+            .unwrap()
+            .resident
+            .store_id,
+        package
+            .resident
+            .assessment
+            .stamina_origin
+            .execution()
+            .unwrap()
+            .resident
+            .store_id
     );
     assert!(copied.resident.memory.blocks[0].origin == package.resident.memory.blocks[0].origin);
     assert_eq!(

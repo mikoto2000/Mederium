@@ -1,10 +1,12 @@
 //! Captures Native-owned transfer data without obtaining a network or execution permit.
 use super::*;
+#[cfg(test)]
+use crate::resident_transfer::{AssessmentKind, WorldSetAssessment, WorldSetAssessmentReceipt};
 use crate::{
     memory_trait_contract::{Assessment, Axis, Basis},
     resident_transfer::{
-        AssessedState, AssessmentProvenance, CapturedRemembered, RememberedResident,
-        ResidentDefinition, ResidentOrigin, SourceGuard, TransferMemoryTraits,
+        AssessedState, AssessmentOrigin, AssessmentProvenance, CapturedRemembered,
+        RememberedResident, ResidentDefinition, ResidentOrigin, SourceGuard, TransferMemoryTraits,
     },
 };
 use mederium_domain::{
@@ -64,9 +66,19 @@ pub(super) async fn capture_with_initial_in(
     guard: &SourceGuard,
 ) -> Result<crate::resident_transfer::initial_memory::Captured, Error> {
     let captured = capture_in(tx, guard, true).await?;
+    if captured.initial.is_none()
+        && captured
+            .base
+            .resident
+            .assessment
+            .world_set_receipt()?
+            .is_none()
+    {
+        return Err(Error::Conflict);
+    }
     Ok(crate::resident_transfer::initial_memory::Captured {
         base: captured.base,
-        initial: captured.initial.ok_or(Error::Conflict)?,
+        initial: captured.initial,
     })
 }
 
@@ -121,6 +133,12 @@ async fn capture_in(
     {
         return Err(Error::Conflict);
     }
+    #[cfg(test)]
+    let static_profile = if allow_initial {
+        static_profile_in(tx, &origin, source.get("soul_sha256")).await?
+    } else {
+        None
+    };
     let traits = match source.get::<&str, _>("origin") {
         "Provisional" => TransferMemoryTraits::Provisional,
         "Assessed" => {
@@ -138,6 +156,11 @@ async fn capture_in(
                     source.get("trait_origin"),
                     source.get("evaluation_version"),
                     soul_sha256,
+                    #[cfg(test)]
+                    static_profile
+                        .as_ref()
+                        .filter(|(_, _, traits)| *traits)
+                        .map(|(receipt, _, _)| (receipt, AssessmentKind::MemoryTraits)),
                 )?,
             }
         }
@@ -153,6 +176,11 @@ async fn capture_in(
             source.get("stamina_origin"),
             crate::stamina_contract::VERSION,
             soul_sha256,
+            #[cfg(test)]
+            static_profile
+                .as_ref()
+                .filter(|(_, stamina, _)| *stamina)
+                .map(|(receipt, _, _)| (receipt, AssessmentKind::Stamina)),
         )?,
         energy_capacity: source.get("capacity"),
         raw_energy: source.get("raw"),
@@ -203,6 +231,11 @@ async fn capture_in(
         resident
             .memory
             .validate_with_initial(resident.assessment.long_capacity)?;
+    } else if allow_initial {
+        resident.assessment.validate(&resident.definition.soul)?;
+        resident
+            .memory
+            .validate(resident.assessment.long_capacity)?;
     } else {
         resident.validate_assessment_and_memory()?;
     }
@@ -257,18 +290,66 @@ fn provenance(
     transferred: Option<&str>,
     version: &str,
     soul_sha256: [u8; 32],
-) -> Result<AssessmentProvenance, Error> {
-    match execution {
-        Some(id) => Ok(AssessmentProvenance {
+    #[cfg(test)] static_source: Option<(&WorldSetAssessmentReceipt, AssessmentKind)>,
+) -> Result<AssessmentOrigin, Error> {
+    if let Some(id) = execution {
+        return Ok(AssessmentProvenance {
             resident: resident.clone(),
             execution_id: uuid(id)?,
             version: version.into(),
             soul_sha256,
-        }),
-        None => {
-            serde_json::from_str(transferred.ok_or(Error::Conflict)?).map_err(|_| Error::Storage)
         }
+        .into());
     }
+    if let Some(transferred) = transferred {
+        return serde_json::from_str(transferred).map_err(|_| Error::Storage);
+    }
+    #[cfg(test)]
+    if let Some((receipt, kind)) = static_source {
+        return Ok(AssessmentOrigin::WorldSet(WorldSetAssessment {
+            receipt: receipt.clone(),
+            version: version.into(),
+            soul_sha256,
+            kind,
+        }));
+    }
+    Err(Error::Conflict)
+}
+
+#[cfg(test)]
+async fn static_profile_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    owner: &ResidentOrigin,
+    soul_sha256: &str,
+) -> Result<Option<(WorldSetAssessmentReceipt, bool, bool)>, Error> {
+    let source: Option<(String, String, String, bool, bool)> = sqlx::query_as(
+        "SELECT r.operation_id,r.package_id,r.fingerprint,p.stamina_assessed,p.traits_assessed
+         FROM world_set_profile_origins p JOIN world_set_receipts r
+           ON r.operation_id=p.operation_id AND r.world_id=p.world_id
+         WHERE p.agent_id=? AND p.world_id=? AND p.soul_sha256=?",
+    )
+    .bind(owner.resident_id.to_string())
+    .bind(owner.world_id.to_string())
+    .bind(soul_sha256)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?;
+    source
+        .map(|(acceptance, package, package_sha256, stamina, traits)| {
+            Ok((
+                WorldSetAssessmentReceipt {
+                    store_id: owner.store_id,
+                    world_id: owner.world_id,
+                    resident_id: owner.resident_id,
+                    acceptance_id: uuid(&acceptance)?,
+                    package_id: uuid(&package)?,
+                    package_sha256,
+                },
+                stamina,
+                traits,
+            ))
+        })
+        .transpose()
 }
 
 fn axis(level: i64, basis: &str) -> Result<Axis, Error> {

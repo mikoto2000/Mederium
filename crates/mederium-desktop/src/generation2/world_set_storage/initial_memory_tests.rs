@@ -8,16 +8,27 @@ use std::{
 const BODY: &str = "[E001] 合成の本文\r\n📖\r\n";
 
 #[tokio::test]
-async fn file_and_local_copy_leave_static_assessment_and_initial_memory_intact() {
-    use crate::resident_transfer::{DestinationGuard, LocalTransferKind, SourceGuard};
+async fn file_and_local_copy_preserve_static_assessment_and_initial_memory() {
+    use crate::{
+        memory_trait_contract::Basis,
+        resident_portability::initial_memory as portable,
+        resident_transfer::{
+            AssessmentKind, AssessmentOrigin, DestinationGuard, LocalTransferKind, PackageCopy,
+            SourceGuard, TransferMemoryTraits,
+        },
+        world_set::TraitAxis,
+    };
+    use mederium_domain::memory::{MemoryLevel, MEMORY_CAPACITY_TABLE_VERSION};
 
     let store = Generation2Store::memory().await.unwrap();
     stopped(&store).await;
     super::initial_memory::install_fixture(&store)
         .await
         .unwrap();
-    let mut draft = draft();
-    draft.metadata.residents[0].initial_profile.stamina = Stamina::Assessed {
+    let mut source_draft = draft();
+    let soul_sha256 = world_set::sha256(source_draft.residents[0].soul.as_bytes());
+    let profile = &mut source_draft.metadata.residents[0].initial_profile;
+    profile.stamina = Stamina::Assessed {
         level: 3,
         capacity: mederium_domain::resources::energy::StaminaLevel::new(3)
             .unwrap()
@@ -25,11 +36,40 @@ async fn file_and_local_copy_leave_static_assessment_and_initial_memory_intact()
             .to_string(),
         evaluation_version: crate::stamina_contract::VERSION.into(),
         policy_version: 1,
-        soul_sha256: world_set::sha256(draft.residents[0].soul.as_bytes()),
+        soul_sha256: soul_sha256.clone(),
     };
-    let bytes =
-        initial_memory_archive::encode(&draft, &BTreeMap::from([(id(3).to_string(), BODY.into())]))
-            .unwrap();
+    let short_level = MemoryLevel::try_from(2).unwrap();
+    let long_level = MemoryLevel::try_from(4).unwrap();
+    profile.memory = MemoryCapacity::Assessed {
+        short: TraitAxis {
+            level: short_level.get(),
+            basis: Basis::Supported,
+            capacity: short_level.short_capacity().get().to_string(),
+        },
+        long: TraitAxis {
+            level: long_level.get(),
+            basis: Basis::Supported,
+            capacity: long_level.long_capacity().get().to_string(),
+        },
+        evaluation_version: crate::memory_trait_contract::VERSION.into(),
+        table_version: MEMORY_CAPACITY_TABLE_VERSION.into(),
+        soul_sha256,
+    };
+    source_draft.metadata.residents[1].initial_profile.stamina = Stamina::Assessed {
+        level: 3,
+        capacity: mederium_domain::resources::energy::StaminaLevel::new(3)
+            .unwrap()
+            .capacity()
+            .to_string(),
+        evaluation_version: crate::stamina_contract::VERSION.into(),
+        policy_version: 1,
+        soul_sha256: world_set::sha256(source_draft.residents[1].soul.as_bytes()),
+    };
+    let bytes = initial_memory_archive::encode(
+        &source_draft,
+        &BTreeMap::from([(id(3).to_string(), BODY.into())]),
+    )
+    .unwrap();
     let checked = initial_memory_archive::decode(&bytes).unwrap();
     let receipt = store
         .accept_initial_world_set(&checked, selection(20), fresh_ids(100), || Ok(()))
@@ -51,21 +91,70 @@ async fn file_and_local_copy_leave_static_assessment_and_initial_memory_intact()
         resident_revision: 1,
     };
     let effects = counts(&store).await;
+    assert!(store.capture_remembered(&guard).await.is_err());
+    let mut captured = store
+        .capture_remembered_with_initial(&guard, || Ok(()))
+        .await
+        .unwrap();
+    assert!(
+        crate::resident_portability::encode_captured_remembered(id(22), &captured.base).is_err()
+    );
+    let bytes = portable::encode(id(22), &captured).unwrap();
+    if let AssessmentOrigin::WorldSet(origin) =
+        &mut captured.base.resident.assessment.stamina_origin
+    {
+        origin.kind = AssessmentKind::MemoryTraits;
+    }
+    assert!(portable::encode(id(22), &captured).is_err());
+    let mut captured = store
+        .capture_remembered_with_initial(&guard, || Ok(()))
+        .await
+        .unwrap();
+    if let AssessmentOrigin::WorldSet(origin) =
+        &mut captured.base.resident.assessment.stamina_origin
+    {
+        origin.receipt.acceptance_id = id(99);
+    }
+    assert!(portable::encode(id(22), &captured).is_err());
+    let static_only = SourceGuard {
+        scope: scope.clone(),
+        resident_id: id(103).to_string(),
+        resident_revision: 1,
+    };
+    let capture = store
+        .capture_remembered_with_initial(&static_only, || Ok(()))
+        .await
+        .unwrap();
+    let static_only = portable::decode(&portable::encode(id(28), &capture).unwrap()).unwrap();
+    assert!(static_only.initial().is_none());
+    assert!(static_only.body().unwrap().is_empty());
+    assert_eq!(
+        static_only
+            .base()
+            .resident
+            .assessment
+            .world_set_receipt()
+            .unwrap()
+            .unwrap()
+            .resident_id,
+        id(103)
+    );
+    let decoded = portable::decode(&bytes).unwrap();
+    assert_eq!(decoded.body().unwrap(), BODY);
+    let assessment = &decoded.base().resident.assessment;
+    let proof = assessment.world_set_receipt().unwrap().unwrap();
+    assert_eq!(proof.acceptance_id, id(20));
+    assert_eq!(proof.package_id, id(1));
+    assert_eq!(proof.world_id, id(100));
+    assert_eq!(proof.resident_id, id(102));
+    assert!(assessment.stamina_origin.execution().is_err());
+    assert!(
+        matches!(&assessment.traits, TransferMemoryTraits::Assessed { axes, origin }
+        if axes.short.level == short_level && axes.long.level == long_level && origin.execution().is_err())
+    );
     assert!(matches!(
         store
-            .capture_remembered_with_initial(&guard, || Ok(()))
-            .await,
-        Err(Error::Conflict)
-    ));
-    assert!(matches!(
-        store
-            .transfer_local_resident_with_initial(
-                id(21),
-                &guard,
-                &scope,
-                LocalTransferKind::Copy,
-                || Ok(())
-            )
+            .transfer_local_resident(id(21), &guard, &scope, LocalTransferKind::Copy, || Ok(()))
             .await,
         Err(Error::Conflict)
     ));
@@ -88,6 +177,148 @@ async fn file_and_local_copy_leave_static_assessment_and_initial_memory_intact()
             .body(),
         BODY
     );
+
+    let mut destination_draft = draft();
+    destination_draft.id = id(23).to_string();
+    let destination_package =
+        world_set::decode(&world_set::encode(&destination_draft).unwrap()).unwrap();
+    let selected = Scope {
+        world_id: scope.world_id.clone(),
+        world_revision: scope.world_revision,
+        place_id: scope.place_id.clone(),
+        place_revision: scope.place_revision,
+    };
+    let destination_receipt = store
+        .accept_world_set(
+            &destination_package,
+            Acceptance {
+                scope: Some(&selected),
+                ..selection(24)
+            },
+            fresh_ids(200),
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    let destination = DestinationGuard {
+        world_id: destination_receipt.world_id,
+        world_revision: 1,
+        place_id: destination_receipt.place_id,
+        place_revision: 1,
+    };
+    let local_copy = store
+        .transfer_local_resident_with_initial(
+            id(25),
+            &guard,
+            &destination,
+            LocalTransferKind::Copy,
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    let local_move = store
+        .transfer_local_resident_with_initial(
+            id(26),
+            &guard,
+            &destination,
+            LocalTransferKind::Move,
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    assert!(local_move.source_retired);
+    assert!(store
+        .read_initial_world_memory(&scope.world_id, &guard.resident_id)
+        .await
+        .unwrap()
+        .is_none());
+    store
+        .select_observation_scope(&destination, || Ok(()))
+        .await
+        .unwrap();
+    let accepted = store
+        .accept_resident_with_initial(
+            id(27),
+            &decoded,
+            &destination,
+            PackageCopy::Existing,
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    let static_accepted = store
+        .accept_resident_with_initial(
+            id(29),
+            &static_only,
+            &destination,
+            PackageCopy::Existing,
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    let static_capture = store
+        .capture_remembered_with_initial(
+            &SourceGuard {
+                scope: destination.clone(),
+                resident_id: static_accepted.resident_id,
+                resident_revision: 1,
+            },
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    assert!(static_capture.initial.is_none());
+    assert_eq!(
+        static_capture
+            .base
+            .resident
+            .assessment
+            .world_set_receipt()
+            .unwrap(),
+        static_only
+            .base()
+            .resident
+            .assessment
+            .world_set_receipt()
+            .unwrap()
+    );
+    for resident_id in [
+        local_copy.resident_id,
+        local_move.resident_id,
+        accepted.resident_id,
+    ] {
+        let recaptured = store
+            .capture_remembered_with_initial(
+                &SourceGuard {
+                    scope: destination.clone(),
+                    resident_id: resident_id.clone(),
+                    resident_revision: 1,
+                },
+                || Ok(()),
+            )
+            .await
+            .unwrap();
+        let bytes = portable::encode(Uuid::new_v4(), &recaptured).unwrap();
+        let file = portable::decode(&bytes).unwrap();
+        assert_eq!(file.body().unwrap(), BODY);
+        assert_eq!(
+            file.base().resident.assessment.world_set_receipt().unwrap(),
+            Some(proof)
+        );
+        assert_eq!(
+            file.initial().unwrap().seed.origin(),
+            decoded.initial().unwrap().seed.origin()
+        );
+        let executions: (Option<String>, Option<String>) = sqlx::query_as(
+            "SELECT s.execution_id,t.execution_id FROM resident_assessments s
+             JOIN resident_memory_traits t ON t.agent_id=s.agent_id WHERE s.agent_id=?",
+        )
+        .bind(resident_id)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+        assert_eq!(executions, (None, None));
+    }
 }
 
 fn id(number: u128) -> Uuid {

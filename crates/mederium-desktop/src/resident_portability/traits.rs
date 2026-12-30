@@ -3,7 +3,7 @@ use super::{invalid, parse_sha256, valid_uuid, wire_decimal, DefinitionOrigin, M
 use crate::{
     memory_trait_contract::{Assessment, Axis, Basis},
     resident_transfer::{
-        AssessedState, AssessmentProvenance, ResidentOrigin, TransferMemoryTraits,
+        AssessedState, AssessmentOrigin, AssessmentProvenance, ResidentOrigin, TransferMemoryTraits,
     },
 };
 use mederium_domain::{
@@ -20,16 +20,16 @@ const ENERGY_CAPACITY_VERSION: &str = "resident-energy-capacity-v1";
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Traits {
+struct Traits<O> {
     stamina_level: u8,
-    stamina_origin: EvaluationOrigin,
+    stamina_origin: O,
     energy_capacity_version: String,
     energy_capacity: String,
     energy_raw: String,
     memory_table_version: String,
     short_capacity: String,
     long_capacity: String,
-    memory: Memory,
+    memory: Memory<O>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -43,12 +43,12 @@ struct EvaluationOrigin {
 
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "status", rename_all = "camelCase", deny_unknown_fields)]
-enum Memory {
+enum Memory<O> {
     Provisional,
     Assessed {
         short: WireAxis,
         long: WireAxis,
-        origin: EvaluationOrigin,
+        origin: O,
     },
 }
 
@@ -156,18 +156,28 @@ pub(super) fn encode_traits(
     assessment: &AssessedState,
     soul: &str,
 ) -> Result<Zeroizing<Vec<u8>>, Error> {
+    encode_with(assessment, soul, |origin| {
+        origin.execution().map(EvaluationOrigin::from)
+    })
+}
+
+fn encode_with<O: Serialize>(
+    assessment: &AssessedState,
+    soul: &str,
+    encode_origin: impl Fn(&AssessmentOrigin) -> Result<O, Error>,
+) -> Result<Zeroizing<Vec<u8>>, Error> {
     assessment.validate(soul)?;
     let memory = match &assessment.traits {
         TransferMemoryTraits::Provisional => Memory::Provisional,
         TransferMemoryTraits::Assessed { axes, origin } => Memory::Assessed {
             short: (&axes.short).into(),
             long: (&axes.long).into(),
-            origin: origin.into(),
+            origin: encode_origin(origin)?,
         },
     };
     let traits = Traits {
         stamina_level: assessment.stamina.value(),
-        stamina_origin: (&assessment.stamina_origin).into(),
+        stamina_origin: encode_origin(&assessment.stamina_origin)?,
         energy_capacity_version: ENERGY_CAPACITY_VERSION.into(),
         energy_capacity: assessment.energy_capacity.to_string(),
         energy_raw: assessment.raw_energy.to_string(),
@@ -183,13 +193,23 @@ pub(super) fn encode_traits(
 
 impl MemoryEntries {
     pub fn decode_traits(&self, soul: &str) -> Result<AssessedState, Error> {
-        let traits: Traits = serde_json::from_slice(&self.traits).map_err(invalid)?;
+        self.decode_with(soul, |origin: EvaluationOrigin| {
+            AssessmentProvenance::try_from(origin).map(AssessmentOrigin::from)
+        })
+    }
+
+    fn decode_with<O: serde::de::DeserializeOwned>(
+        &self,
+        soul: &str,
+        decode_origin: impl Fn(O) -> Result<AssessmentOrigin, Error>,
+    ) -> Result<AssessedState, Error> {
+        let traits: Traits<O> = serde_json::from_slice(&self.traits).map_err(invalid)?;
         if traits.energy_capacity_version != ENERGY_CAPACITY_VERSION {
             return Err(Error::InvalidInput);
         }
         let traits = AssessedState {
             stamina: StaminaLevel::new(traits.stamina_level)?,
-            stamina_origin: traits.stamina_origin.try_into()?,
+            stamina_origin: decode_origin(traits.stamina_origin)?,
             energy_capacity: wire_decimal(&traits.energy_capacity)?,
             raw_energy: wire_decimal(&traits.energy_raw)?,
             memory_table_version: traits.memory_table_version,
@@ -206,7 +226,7 @@ impl MemoryEntries {
                         short: short.try_into()?,
                         long: long.try_into()?,
                     },
-                    origin: origin.try_into()?,
+                    origin: decode_origin(origin)?,
                 },
             },
         };
@@ -214,3 +234,53 @@ impl MemoryEntries {
         Ok(traits)
     }
 }
+
+#[cfg(test)]
+mod v3 {
+    use super::*;
+    use crate::resident_transfer::WorldSetAssessment;
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(untagged)]
+    enum Origin {
+        WorldSet(Static),
+        Execution(EvaluationOrigin),
+    }
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Static {
+        world_set: WorldSetAssessment,
+    }
+
+    pub(in crate::resident_portability) fn encode(
+        assessment: &AssessedState,
+        soul: &str,
+    ) -> Result<Zeroizing<Vec<u8>>, Error> {
+        encode_with(assessment, soul, |origin| {
+            Ok(match origin {
+                AssessmentOrigin::Execution(execution) => Origin::Execution(execution.into()),
+                AssessmentOrigin::WorldSet(origin) => Origin::WorldSet(Static {
+                    world_set: origin.clone(),
+                }),
+            })
+        })
+    }
+
+    impl MemoryEntries {
+        pub(in crate::resident_portability) fn decode_traits_v3(
+            &self,
+            soul: &str,
+        ) -> Result<AssessedState, Error> {
+            self.decode_with(soul, |origin| match origin {
+                Origin::Execution(execution) => {
+                    AssessmentProvenance::try_from(execution).map(AssessmentOrigin::from)
+                }
+                Origin::WorldSet(value) => Ok(AssessmentOrigin::WorldSet(value.world_set)),
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+pub(super) use v3::encode as encode_traits_v3;
