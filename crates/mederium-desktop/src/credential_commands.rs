@@ -1,13 +1,19 @@
 //! Credential operation metadata only. Secrets never enter a durable command.
 use crate::{
-    credential_lease::CredentialLease, credentials::Generation2CredentialVault,
-    route_policy::RouteSnapshot, storage::SqliteStore,
+    credential_lease::CredentialLease,
+    credentials::{Generation2CredentialVault, StoreBinding},
+    route_policy::RouteSnapshot,
+    storage::SqliteStore,
 };
 use mederium_domain::{configuration::ConnectionId, Error};
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use tokio::sync::Mutex;
 use zeroize::Zeroizing;
+
+#[cfg(test)]
+#[path = "credential_store_binding_tests.rs"]
+mod store_binding_tests;
 
 // The process datastore lock prevents a second application owner. This lock
 // also serializes all OS effects across independent pools in the same process.
@@ -49,21 +55,110 @@ pub struct CredentialState {
 }
 
 pub(crate) trait CredentialBackend: Send + Sync {
-    fn read(&self, connection: &str, generation: i64) -> Result<Zeroizing<String>, Error>;
-    fn store(&self, connection: &str, generation: i64, secret: &str) -> Result<(), Error>;
-    fn delete(&self, connection: &str, generation: i64) -> Result<(), Error>;
+    fn requires_store_binding(&self) -> bool {
+        false
+    }
+    fn prepare_store_binding(&self) -> Result<StoreBinding, Error> {
+        Err(Error::CredentialUnavailable)
+    }
+    fn read(
+        &self,
+        connection: &str,
+        generation: i64,
+        binding: Option<&StoreBinding>,
+    ) -> Result<Zeroizing<String>, Error>;
+    fn store(
+        &self,
+        connection: &str,
+        generation: i64,
+        secret: &str,
+        binding: Option<&StoreBinding>,
+    ) -> Result<(), Error>;
+    fn delete(
+        &self,
+        connection: &str,
+        generation: i64,
+        binding: Option<&StoreBinding>,
+    ) -> Result<(), Error>;
 }
 impl CredentialBackend for Generation2CredentialVault {
-    fn read(&self, connection: &str, generation: i64) -> Result<Zeroizing<String>, Error> {
-        self.read_for_dispatch(connection, generation)
+    fn requires_store_binding(&self) -> bool {
+        cfg!(any(target_os = "macos", target_os = "linux"))
     }
-    fn store(&self, connection: &str, generation: i64, secret: &str) -> Result<(), Error> {
-        self.set(connection, generation, Zeroizing::new(secret.into()))
+    fn prepare_store_binding(&self) -> Result<StoreBinding, Error> {
+        self.capture_store_binding()
     }
-    fn delete(&self, connection: &str, generation: i64) -> Result<(), Error> {
-        Generation2CredentialVault::delete(self, connection, generation)
+    fn read(
+        &self,
+        connection: &str,
+        generation: i64,
+        binding: Option<&StoreBinding>,
+    ) -> Result<Zeroizing<String>, Error> {
+        self.read_bound(connection, generation, binding)
+    }
+    fn store(
+        &self,
+        connection: &str,
+        generation: i64,
+        secret: &str,
+        binding: Option<&StoreBinding>,
+    ) -> Result<(), Error> {
+        self.set_bound(
+            connection,
+            generation,
+            Zeroizing::new(secret.into()),
+            binding,
+        )
+    }
+    fn delete(
+        &self,
+        connection: &str,
+        generation: i64,
+        binding: Option<&StoreBinding>,
+    ) -> Result<(), Error> {
+        self.delete_bound(connection, generation, binding)
     }
 }
+
+enum GenerationStore {
+    FixedOrLegacy,
+    NoWrite,
+    Bound(StoreBinding),
+    Removed,
+}
+
+impl GenerationStore {
+    fn saved(fingerprint: Option<Vec<u8>>, removed: Option<bool>) -> Result<Self, Error> {
+        match (fingerprint, removed) {
+            (None, None) => Ok(Self::FixedOrLegacy),
+            (None, Some(false)) => Ok(Self::NoWrite),
+            (Some(bytes), Some(removed)) => {
+                let binding = bytes.try_into().map_err(|_| Error::CredentialUnavailable)?;
+                Ok(if removed {
+                    Self::Removed
+                } else {
+                    Self::Bound(binding)
+                })
+            }
+            _ => Err(Error::CredentialUnavailable),
+        }
+    }
+
+    fn binding(&self, scoped: bool) -> Result<Option<&StoreBinding>, Error> {
+        match (self, scoped) {
+            (Self::FixedOrLegacy, false) => Ok(None),
+            (Self::Bound(binding), true) => Ok(Some(binding)),
+            _ => Err(Error::CredentialUnavailable),
+        }
+    }
+}
+
+struct SavedGeneration {
+    number: i64,
+    command_id: String,
+    store: GenerationStore,
+}
+
 impl SqliteStore {
     async fn lease_with<B: CredentialBackend + ?Sized>(
         &self,
@@ -79,7 +174,10 @@ impl SqliteStore {
             return Err(Error::InvalidInput);
         }
         let _operation = CREDENTIAL_OPERATIONS.lock().await;
-        let row=sqlx::query("SELECT c.revision,json_extract(c.data,'$.url'),json_extract(c.data,'$.authMode'),s.config_revision,s.revision,s.generation,s.state FROM connections c JOIN credential_states s ON s.connection_id=c.id WHERE c.id=?")
+        let row=sqlx::query("SELECT c.revision,json_extract(c.data,'$.url'),json_extract(c.data,'$.authMode'),s.config_revision,s.revision,s.generation,s.state,b.fingerprint,b.removed
+            FROM connections c JOIN credential_states s ON s.connection_id=c.id
+            LEFT JOIN credential_operations o ON o.connection_id=c.id AND o.kind='Set' AND o.generation=s.generation
+            LEFT JOIN credential_store_bindings b ON b.command_id=o.command_id WHERE c.id=?")
             .bind(&reference.connection_id).fetch_optional(&self.pool).await.map_err(storage)?.ok_or(Error::CredentialUnavailable)?;
         if row.get::<i64, _>(0) != reference.connection_revision
             || row.get::<i64, _>(3) != reference.connection_revision
@@ -94,9 +192,11 @@ impl SqliteStore {
             return Err(Error::CredentialUnavailable);
         }
         let generation: Option<i64> = row.get(5);
+        let scope = GenerationStore::saved(row.get(7), row.get(8))?;
         let secret = backend.read(
             &reference.connection_id,
             generation.ok_or(Error::CredentialUnavailable)?,
+            scope.binding(backend.requires_store_binding())?,
         )?;
         // Config edits are actor-serialized. Recheck after the OS call as a
         // defensive CAS for independent native storage users as well.
@@ -108,6 +208,37 @@ impl SqliteStore {
         }
         CredentialLease::new(secret, route.clone(), reference.consent_revision)
     }
+
+    async fn remove_generations<B: CredentialBackend>(
+        &self,
+        connection: &str,
+        generations: &[SavedGeneration],
+        backend: &B,
+    ) -> Result<(), Error> {
+        let scoped = backend.requires_store_binding();
+        for generation in generations {
+            if scoped
+                && matches!(
+                    generation.store,
+                    GenerationStore::NoWrite | GenerationStore::Removed
+                )
+            {
+                continue;
+            }
+            let binding = generation.store.binding(scoped)?;
+            backend.delete(connection, generation.number, binding)?;
+            if let Some(binding) = binding {
+                let updated = sqlx::query("UPDATE credential_store_bindings SET removed=1 WHERE command_id=? AND fingerprint=? AND removed=0")
+                    .bind(&generation.command_id).bind(binding.as_slice())
+                    .execute(&self.pool).await.map_err(storage)?;
+                if updated.rows_affected() != 1 {
+                    return Err(Error::Conflict);
+                }
+            }
+        }
+        Ok(())
+    }
+
     async fn mutate_credential_checked<B: CredentialBackend>(
         &self,
         command: &CredentialMutation,
@@ -193,13 +324,22 @@ impl SqliteStore {
             .credential_revision
             .checked_add(1)
             .ok_or(Error::Overflow)?;
-        let old_generations:Vec<i64>=sqlx::query_scalar("SELECT generation FROM credential_operations WHERE connection_id=? AND kind='Set' ORDER BY generation")
-            .bind(&command.connection_id).fetch_all(&mut *tx).await.map_err(storage)?;
+        let old_generations = sqlx::query("SELECT o.generation,o.command_id,b.fingerprint,b.removed
+            FROM credential_operations o LEFT JOIN credential_store_bindings b ON b.command_id=o.command_id
+            WHERE o.connection_id=? AND o.kind='Set' ORDER BY o.generation")
+            .bind(&command.connection_id).fetch_all(&mut *tx).await.map_err(storage)?
+            .into_iter()
+            .map(|row| Ok(SavedGeneration {
+                number: row.get(0),
+                command_id: row.get(1),
+                store: GenerationStore::saved(row.get(2), row.get(3))?,
+            }))
+            .collect::<Result<Vec<_>, Error>>()?;
         let generation = if secret.is_some() {
             Some(
                 old_generations
                     .last()
-                    .copied()
+                    .map(|generation| generation.number)
                     .unwrap_or(0)
                     .checked_add(1)
                     .ok_or(Error::Overflow)?,
@@ -218,27 +358,45 @@ impl SqliteStore {
             .execute(&mut *tx)
             .await
             .map_err(storage)?;
+        let scoped_write = secret.is_some() && backend.requires_store_binding();
+        if scoped_write {
+            sqlx::query("INSERT INTO credential_store_bindings(command_id) VALUES(?)")
+                .bind(&command.command_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(storage)?;
+        }
         sqlx::query("INSERT INTO credential_states VALUES(?,?,?,?,'Indeterminate') ON CONFLICT(connection_id) DO UPDATE SET config_revision=excluded.config_revision,revision=excluded.revision,generation=excluded.generation,state='Indeterminate'")
             .bind(&command.connection_id).bind(config_revision).bind(result_revision).bind(generation)
             .execute(&mut *tx).await.map_err(storage)?;
         // Persist disabled state before touching the OS. A crash cannot expose
         // an unconfirmed replacement or silently fall back to the prior key.
         tx.commit().await.map_err(storage)?;
-        let os_result = (|| {
+        let os_result = async {
             if let Some(secret) = secret {
+                let binding = if scoped_write {
+                    let binding = backend.prepare_store_binding()?;
+                    let updated = sqlx::query("UPDATE credential_store_bindings SET fingerprint=? WHERE command_id=? AND fingerprint IS NULL AND removed=0")
+                        .bind(binding.as_slice()).bind(&command.command_id)
+                        .execute(&self.pool).await.map_err(storage)?;
+                    if updated.rows_affected() != 1 {
+                        return Err(Error::Conflict);
+                    }
+                    Some(binding)
+                } else {
+                    None
+                };
                 backend.store(
                     &command.connection_id,
                     generation.ok_or(Error::InvalidInput)?,
                     secret,
+                    binding.as_ref(),
                 )?;
-            }
-            if secret.is_none() {
-                for generation in &old_generations {
-                    backend.delete(&command.connection_id, *generation)?;
-                }
+            } else {
+                self.remove_generations(&command.connection_id, &old_generations, backend).await?;
             }
             Ok::<_, Error>(())
-        })();
+        }.await;
         if os_result.is_err() {
             sqlx::query("UPDATE credential_operations SET state='Failed' WHERE command_id=? AND state='Prepared'")
                 .bind(&command.command_id).execute(&self.pool).await.map_err(storage)?;
@@ -286,9 +444,9 @@ impl SqliteStore {
         // durable. Cleanup has a persisted pending state before OS deletion.
         // A failed cleanup does not misreport the confirmed new key as absent.
         if cleanup_pending {
-            let cleaned = old_generations
-                .iter()
-                .try_for_each(|generation| backend.delete(&command.connection_id, *generation));
+            let cleaned = self
+                .remove_generations(&command.connection_id, &old_generations, backend)
+                .await;
             if cleaned.is_ok() {
                 cleanup_pending=sqlx::query("UPDATE credential_operations SET state='Applied' WHERE connection_id=? AND state='CleanupPending'")
                     .bind(&command.connection_id).execute(&self.pool).await.is_err();
@@ -399,7 +557,12 @@ mod tests {
     #[derive(Default)]
     struct Fake(Mutex<Contents>);
     impl CredentialBackend for Fake {
-        fn read(&self, c: &str, g: i64) -> Result<Zeroizing<String>, Error> {
+        fn read(
+            &self,
+            c: &str,
+            g: i64,
+            _: Option<&StoreBinding>,
+        ) -> Result<Zeroizing<String>, Error> {
             let mut data = self.0.lock().unwrap();
             data.reads += 1;
             data.keys
@@ -407,7 +570,7 @@ mod tests {
                 .map(|value| Zeroizing::new(value.to_string()))
                 .ok_or(Error::CredentialUnavailable)
         }
-        fn store(&self, c: &str, g: i64, s: &str) -> Result<(), Error> {
+        fn store(&self, c: &str, g: i64, s: &str, _: Option<&StoreBinding>) -> Result<(), Error> {
             let mut data = self.0.lock().unwrap();
             data.writes += 1;
             if data.fail {
@@ -416,7 +579,7 @@ mod tests {
             data.keys.insert((c.into(), g), Zeroizing::new(s.into()));
             Ok(())
         }
-        fn delete(&self, c: &str, g: i64) -> Result<(), Error> {
+        fn delete(&self, c: &str, g: i64, _: Option<&StoreBinding>) -> Result<(), Error> {
             let mut data = self.0.lock().unwrap();
             if data.fail_delete {
                 return Err(Error::CredentialUnavailable);
@@ -682,18 +845,29 @@ mod tests {
             entered: tokio::sync::Notify,
         }
         impl CredentialBackend for Delayed {
-            fn read(&self, c: &str, g: i64) -> Result<Zeroizing<String>, Error> {
-                self.base.read(c, g)
+            fn read(
+                &self,
+                c: &str,
+                g: i64,
+                binding: Option<&StoreBinding>,
+            ) -> Result<Zeroizing<String>, Error> {
+                self.base.read(c, g, binding)
             }
-            fn store(&self, c: &str, g: i64, s: &str) -> Result<(), Error> {
+            fn store(
+                &self,
+                c: &str,
+                g: i64,
+                s: &str,
+                binding: Option<&StoreBinding>,
+            ) -> Result<(), Error> {
                 if g == 1 {
                     self.entered.notify_one();
                     std::thread::sleep(std::time::Duration::from_millis(100));
                 }
-                self.base.store(c, g, s)
+                self.base.store(c, g, s, binding)
             }
-            fn delete(&self, c: &str, g: i64) -> Result<(), Error> {
-                self.base.delete(c, g)
+            fn delete(&self, c: &str, g: i64, binding: Option<&StoreBinding>) -> Result<(), Error> {
+                self.base.delete(c, g, binding)
             }
         }
         let (s, c, _) = fixture().await;

@@ -1,6 +1,7 @@
--- Remove v74 initial memory and v73 bookmarks before replaying earlier migrations.
+-- Remove v75 initial memory, v74 credential store bindings, and v73 bookmarks.
 DROP TABLE resident_transfer_initial_memory;
 DROP TABLE world_set_initial_memory;
+DROP TABLE credential_store_bindings;
 DROP TABLE observation_bookmarks;
 
 -- Remove the resident registration default before replaying earlier migrations.

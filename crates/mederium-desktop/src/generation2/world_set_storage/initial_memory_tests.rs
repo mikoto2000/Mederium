@@ -27,6 +27,221 @@ async fn world_set_memory_tables_are_managed_by_the_store_schema() {
 }
 
 #[tokio::test]
+async fn world_set_upgrade_from_schema_73_preserves_legacy_credentials_and_memory_transfer() {
+    check_world_set_upgrade(73).await;
+}
+
+#[tokio::test]
+async fn world_set_upgrade_from_schema_74_preserves_store_binding_and_memory_transfer() {
+    check_world_set_upgrade(74).await;
+}
+
+async fn check_world_set_upgrade(previous: i64) {
+    const SCHEMA_74: &str = include_str!("../../../schema/resources_0074.sql");
+    const SCHEMA_75: &str = include_str!("../../../schema/resources_0075.sql");
+    let directory = tempfile::tempdir().unwrap();
+    let store = Generation2Store::open(directory.path()).await.unwrap();
+    store
+        .register_samples(crate::catalog::sample_draft())
+        .await
+        .unwrap();
+    stopped(&store).await;
+    let connection = id(31).to_string();
+    let command = id(32).to_string();
+    store
+        .save_connection(crate::catalog::ConnectionDto {
+            id: connection.clone(),
+            name: "移行検証用の合成接続".into(),
+            url: "https://fixture.invalid/v1".into(),
+            auth_mode: "bearer".into(),
+            revision: 0,
+        })
+        .await
+        .unwrap();
+    let pool = &store.resources().pool;
+    sqlx::query("INSERT INTO credential_states VALUES(?,1,1,1,'Stored')")
+        .bind(&connection)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO credential_operations VALUES(?,?,1,0,1,'Set',1,'Applied')")
+        .bind(&command)
+        .bind(&connection)
+        .execute(pool)
+        .await
+        .unwrap();
+    let catalog = store.catalog().await.unwrap();
+    let legacy_catalog = serde_json::to_value(&catalog).unwrap();
+    let world = catalog.world.unwrap();
+    let place = catalog.place.unwrap();
+    let legacy_scope = Scope {
+        world_id: world.id,
+        world_revision: world.revision,
+        place_id: place.id,
+        place_revision: place.revision,
+    };
+    let legacy_state =
+        serde_json::to_value(store.credential_state(&connection).await.unwrap()).unwrap();
+
+    // Recreate the two published schema shapes in a scratch DB. The
+    // credential fixtures contain metadata only and never access a vault.
+    let mut old = pool.begin().await.unwrap();
+    sqlx::raw_sql(
+        "DROP TABLE IF EXISTS resident_transfer_initial_memory;
+         DROP TABLE IF EXISTS world_set_initial_memory;",
+    )
+    .execute(&mut *old)
+    .await
+    .unwrap();
+    let fingerprint = vec![74_u8; 32];
+    let mut expected_bindings = Vec::new();
+    if previous == 74 {
+        sqlx::query("INSERT INTO credential_store_bindings VALUES(?,?,0)")
+            .bind(&command)
+            .bind(&fingerprint)
+            .execute(&mut *old)
+            .await
+            .unwrap();
+        expected_bindings.push((command.clone(), fingerprint, 0_i64));
+    } else {
+        sqlx::query("DROP TABLE credential_store_bindings")
+            .execute(&mut *old)
+            .await
+            .unwrap();
+    }
+    sqlx::query("DELETE FROM resource_schema WHERE version > ?")
+        .bind(previous)
+        .execute(&mut *old)
+        .await
+        .unwrap();
+    old.commit().await.unwrap();
+    let old_tip: i64 = sqlx::query_scalar("SELECT max(version) FROM resource_schema")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(old_tip, previous);
+    store.close().await;
+
+    let upgraded = Generation2Store::open(directory.path()).await.unwrap();
+    let pool = &upgraded.resources().pool;
+    let migrations: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT version,source FROM resource_schema WHERE version >= 74 ORDER BY version",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        migrations,
+        [(74, SCHEMA_74.to_owned()), (75, SCHEMA_75.to_owned())]
+    );
+    assert_eq!(
+        serde_json::to_value(upgraded.catalog().await.unwrap()).unwrap(),
+        legacy_catalog
+    );
+
+    stopped(&upgraded).await;
+    let archive = checked(BODY);
+    assert_eq!(
+        upgraded
+            .accept_initial_world_set(&archive, selection(20), fresh_ids(100), || Ok(()))
+            .await,
+        Err(Error::Conflict)
+    );
+    let acceptance = || Acceptance {
+        scope: Some(&legacy_scope),
+        ..selection(20)
+    };
+    let receipt = upgraded
+        .accept_initial_world_set(&archive, acceptance(), fresh_ids(100), || Ok(()))
+        .await
+        .unwrap();
+    let mut catalog_with_import = upgraded.catalog().await.unwrap();
+    let all_residents = catalog_with_import.agents.len();
+    catalog_with_import
+        .agents
+        .retain(|resident| resident.world_id != receipt.world_id);
+    assert_eq!(all_residents - catalog_with_import.agents.len(), 2);
+    assert_eq!(
+        serde_json::to_value(catalog_with_import).unwrap(),
+        legacy_catalog
+    );
+    assert_eq!(
+        upgraded
+            .accept_initial_world_set(&archive, acceptance(), fresh_ids(200), || Ok(()))
+            .await
+            .unwrap(),
+        receipt
+    );
+    let owner = id(102).to_string();
+    let seed = upgraded
+        .read_initial_world_memory(&receipt.world_id, &owner)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(seed.body(), BODY);
+    assert_eq!(seed.origin().operation_id(), id(20).to_string());
+    assert_eq!(seed.origin().resident_id(), owner);
+    assert!(upgraded
+        .read_initial_world_memory(&receipt.world_id, &id(103).to_string())
+        .await
+        .unwrap()
+        .is_none());
+
+    let scope = Scope {
+        world_id: receipt.world_id,
+        world_revision: 1,
+        place_id: receipt.place_id,
+        place_revision: 1,
+    };
+    upgraded
+        .select_observation_scope(
+            &crate::resident_transfer::DestinationGuard {
+                world_id: scope.world_id.clone(),
+                world_revision: scope.world_revision,
+                place_id: scope.place_id.clone(),
+                place_revision: scope.place_revision,
+            },
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    let roster = upgraded.preview_world_set_roster(&scope).await.unwrap();
+    let keys = [ExportRoster::resident_key(0)];
+    let captured = upgraded
+        .capture_world_set_selection(&scope, id(21), &roster, &keys, &keys)
+        .await
+        .unwrap();
+    let bytes = initial_memory_archive::encode(&captured.package, &captured.memory.bodies).unwrap();
+    let exported = initial_memory_archive::decode(&bytes).unwrap();
+    assert_eq!(exported.package().metadata.residents.len(), 1);
+    assert_eq!(exported.body(&keys[0]), Some(BODY));
+
+    assert_eq!(
+        serde_json::to_value(upgraded.credential_state(&connection).await.unwrap()).unwrap(),
+        legacy_state
+    );
+    let operation: (String, i64, i64, i64, String, Option<i64>, String) = sqlx::query_as(
+        "SELECT connection_id,config_revision,expected_revision,result_revision,kind,generation,state
+         FROM credential_operations WHERE command_id=?",
+    )
+    .bind(&command)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        operation,
+        (connection, 1, 0, 1, "Set".into(), Some(1), "Applied".into())
+    );
+    let bindings: Vec<(String, Vec<u8>, i64)> =
+        sqlx::query_as("SELECT command_id,fingerprint,removed FROM credential_store_bindings")
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    assert_eq!(bindings, expected_bindings);
+    upgraded.close().await;
+}
+
+#[tokio::test]
 async fn file_and_local_copy_preserve_static_assessment_and_initial_memory() {
     use crate::{
         memory_trait_contract::Basis,

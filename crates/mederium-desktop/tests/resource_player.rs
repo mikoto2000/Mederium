@@ -540,8 +540,8 @@ async fn observation_bookmarks_keep_exact_public_references_after_reopen() {
         .await
         .unwrap()
     };
-    let schema_74 = (74, include_str!("../schema/resources_0074.sql").to_owned());
-    assert_eq!(latest_schema().await, schema_74);
+    let schema_75 = (75, include_str!("../schema/resources_0075.sql").to_owned());
+    assert_eq!(latest_schema().await, schema_75);
     assert!(store
         .observation_bookmarks(&world.id, &place.id, None)
         .await
@@ -596,6 +596,7 @@ async fn observation_bookmarks_keep_exact_public_references_after_reopen() {
     let mut old = pool.begin().await.unwrap();
     sqlx::raw_sql(
         "DROP TABLE resident_transfer_initial_memory; DROP TABLE world_set_initial_memory;
+                   DROP TABLE credential_store_bindings;
                    DROP TABLE observation_bookmarks; DELETE FROM resource_schema WHERE version>=73",
     )
     .execute(&mut *old)
@@ -607,7 +608,7 @@ async fn observation_bookmarks_keep_exact_public_references_after_reopen() {
         (72, include_str!("../schema/resources_0072.sql").to_owned()),
     );
     let store = Generation2Store::open(&dir).await.unwrap();
-    assert_eq!(latest_schema().await, schema_74);
+    assert_eq!(latest_schema().await, schema_75);
     assert_eq!(event_rows().await, original_events);
     let settings = store.player_settings().await.unwrap();
     assert_eq!(
