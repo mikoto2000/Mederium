@@ -2,6 +2,93 @@ use super::*;
 use mederium_domain::Error;
 
 #[test]
+fn initial_memory_archive_keeps_the_exact_body_with_the_selected_resident() {
+    use super::initial_memory_archive::{decode as decode_initial, encode as encode_initial};
+
+    let mut package = fixture();
+    let selected = package.metadata.residents[0].resident_key.clone();
+    let definitions_only = fixture_id(45).to_string();
+    package.metadata.residents.push(Resident {
+        resident_key: definitions_only.clone(),
+        name: package.metadata.residents[0].name.clone(),
+        place_key: package.metadata.initial_place_key.clone(),
+        has_icon: false,
+        initial_profile: InitialProfile {
+            stamina: Stamina::Unassessed,
+            memory: MemoryCapacity::Provisional,
+        },
+    });
+    package.residents.push(ResidentBody {
+        soul: "合成 SOUL 2".into(),
+        icon: None,
+    });
+    let memory = BTreeMap::from([(selected.clone(), "[E001] 合成の記憶\r\n📖\r\n".to_owned())]);
+    let bytes = encode_initial(&package, &memory).unwrap();
+    let decoded = decode_initial(&bytes).unwrap();
+    assert_eq!(decoded.package, package);
+    assert_eq!(decoded.bodies, memory);
+    assert!(!decoded.bodies.contains_key(&definitions_only));
+    assert!(bytes
+        .windows(memory[&selected].len())
+        .any(|bytes| bytes == memory[&selected].as_bytes()));
+
+    let definitions = encode(&package).unwrap();
+    assert_ne!(
+        decoded.fingerprint,
+        decode(&definitions).unwrap().fingerprint
+    );
+    assert!(decode_initial(&definitions).is_err());
+    assert!(decode(&bytes).is_err());
+    assert_eq!(format_hint(&bytes), Some("UnsupportedWorldSet"));
+    assert_eq!(decode(&definitions).unwrap().package, package);
+}
+
+#[test]
+fn initial_memory_archive_checks_the_destination_capacity_and_requires_a_selected_resident() {
+    use super::initial_memory_archive::{decode as decode_initial, encode as encode_initial};
+
+    let mut package = fixture();
+    let resident = &package.metadata.residents[0];
+    let key = resident.resident_key.clone();
+    let memory = |body| BTreeMap::from([(key.clone(), body)]);
+    let at_provisional_limit = memory("界".repeat(8_000));
+    let bytes = encode_initial(&package, &at_provisional_limit).unwrap();
+    assert_eq!(decode_initial(&bytes).unwrap().bodies, at_provisional_limit);
+    assert!(matches!(
+        encode_initial(&package, &memory("界".repeat(8_001))),
+        Err(Error::MemoryCapacityExceeded)
+    ));
+    assert!(encode_initial(&package, &memory(" \r\n".into())).is_err());
+    assert!(encode_initial(&package, &BTreeMap::new()).is_err());
+    assert!(encode_initial(
+        &package,
+        &BTreeMap::from([(fixture_id(99).to_string(), "合成の記憶".to_owned())])
+    )
+    .is_err());
+
+    package.metadata.residents[0].initial_profile.memory = MemoryCapacity::Assessed {
+        short: TraitAxis {
+            level: 1,
+            basis: Basis::Supported,
+            capacity: "8000".into(),
+        },
+        long: TraitAxis {
+            level: 1,
+            basis: Basis::Supported,
+            capacity: "4000".into(),
+        },
+        evaluation_version: memory_trait_contract::VERSION.into(),
+        table_version: MEMORY_CAPACITY_TABLE_VERSION.into(),
+        soul_sha256: sha256(package.residents[0].soul.as_bytes()),
+    };
+    assert!(encode_initial(&package, &memory("x".repeat(16_000))).is_ok());
+    assert!(matches!(
+        encode_initial(&package, &memory("x".repeat(16_001))),
+        Err(Error::MemoryCapacityExceeded)
+    ));
+}
+
+#[test]
 fn v1_round_trip_preserves_local_references_and_rejects_an_unknown_place() {
     let mut package = fixture();
     let encoded = encode(&package).unwrap();
@@ -175,7 +262,7 @@ fn v1_rejects_damage_unknown_metadata_and_size_limits() {
     prefixed.extend_from_slice(&encoded);
     assert!(decode(&prefixed).is_err());
 
-    let original = read_zip(&encoded).unwrap();
+    let original = read_zip(&encoded, &DEFINITIONS).unwrap();
     let manifest = std::str::from_utf8(&original[MANIFEST]).unwrap();
     for replacement in [
         manifest.replace("\"formatVersion\":1", "\"formatVersion\":2"),
@@ -190,12 +277,15 @@ fn v1_rejects_damage_unknown_metadata_and_size_limits() {
         manifest.replace("\"sha256\":", "\"unknown\":"),
     ] {
         assert_ne!(replacement, manifest);
-        let checked = write_zip(&BTreeMap::from_iter(
-            original
-                .clone()
-                .into_iter()
-                .chain([(MANIFEST.into(), replacement.into_bytes())]),
-        ))
+        let checked = write_zip(
+            &BTreeMap::from_iter(
+                original
+                    .clone()
+                    .into_iter()
+                    .chain([(MANIFEST.into(), replacement.into_bytes())]),
+            ),
+            &DEFINITIONS,
+        )
         .unwrap();
         assert!(decode(&checked).is_err());
     }
@@ -207,7 +297,7 @@ fn v1_rejects_damage_unknown_metadata_and_size_limits() {
         ),
         icon(),
     );
-    assert!(decode(&write_zip(&undeclared).unwrap()).is_err());
+    assert!(decode(&write_zip(&undeclared, &DEFINITIONS).unwrap()).is_err());
 
     package.world = "x".repeat(BODY_LIMIT);
     assert!(decode(&encode(&package).unwrap()).is_ok());

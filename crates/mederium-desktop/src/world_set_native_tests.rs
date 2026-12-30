@@ -800,6 +800,38 @@ fn fixture_definitions() -> Package {
     draft
 }
 
+#[tokio::test]
+async fn native_preview_keeps_world_set_initial_memory_disabled() {
+    let package = fixture();
+    let key = package.metadata.residents[0].resident_key.clone();
+    let bodies = BTreeMap::from([(key, "[E001] 合成のみの記憶".into())]);
+    let archive = super::initial_memory_archive::encode(&package, &bodies).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let file = root
+        .path()
+        .join("synthetic-initial-memory.mederium-world-set.zip");
+    std::fs::write(&file, archive).unwrap();
+    let store = Arc::new(Generation2Store::open(root.path()).await.unwrap());
+    let driver = driver(store.clone(), FakeClock::default()).await;
+    let native = WorldSetFiles::new(driver.clone());
+    assert!(matches!(
+        native
+            .preview_import(None, driver.operation_context(), select(&file))
+            .await,
+        Err(FileError::Format("UnsupportedWorldSet"))
+    ));
+    assert_eq!(count_receipts(&store).await, 0);
+    let definitions: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM worlds), (SELECT count(*) FROM places),
+                (SELECT count(*) FROM agents)",
+    )
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(definitions, (0, 0, 0));
+    assert_empty_destination(&store).await;
+}
+
 // Fixtures have distinct bodies while their names can repeat. Use body identity
 // to compare every placement and field independently of randomized local IDs.
 fn definitions_by_body(package: &Package) -> serde_json::Value {

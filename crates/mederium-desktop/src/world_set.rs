@@ -1,4 +1,6 @@
-//! Definition-only, platform-neutral world-set v1 format.
+//! Platform-neutral world-set archive validation and definition-only v1 format.
+#[cfg(test)]
+mod initial_memory_archive;
 pub(crate) mod native;
 mod samples;
 use crate::{
@@ -27,6 +29,7 @@ const ICON_LIMIT: usize = 128 * 1024;
 const ENTRY_LIMIT: usize = 640;
 pub(crate) const PLACE_LIMIT: usize = 64;
 pub(crate) const RESIDENT_LIMIT: usize = 256;
+pub(crate) const PROVISIONAL_MEMORY_LEVEL: u8 = 3;
 const FORMAT: &str = "mederium-world-set";
 const VERSION: u32 = 1;
 const SCOPE: &str = "definitions";
@@ -34,6 +37,22 @@ const MANIFEST: &str = "manifest.json";
 const WORLD_METADATA: &str = "world.json";
 const WORLD: &str = "WORLD.txt";
 const LONGEST_PATH: usize = "residents/00000000-0000-0000-0000-000000000000/SOUL.txt".len();
+
+struct ArchiveFormat {
+    version: u32,
+    scope: &'static str,
+    entry_limit: fn(&str) -> Option<usize>,
+    max_entries: usize,
+    longest_path: usize,
+}
+
+const DEFINITIONS: ArchiveFormat = ArchiveFormat {
+    version: VERSION,
+    scope: SCOPE,
+    entry_limit,
+    max_entries: ENTRY_LIMIT,
+    longest_path: LONGEST_PATH,
+};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Package {
@@ -325,6 +344,10 @@ fn entry_limit(path: &str) -> Option<usize> {
 }
 
 pub(crate) fn encode(package: &Package) -> Result<Vec<u8>, Error> {
+    encode_archive(&package.id, definition_entries(package)?, &DEFINITIONS)
+}
+
+fn definition_entries(package: &Package) -> Result<Files, Error> {
     package.validate()?;
     let metadata = serde_json::to_vec(&package.metadata).map_err(invalid)?;
     let mut files = BTreeMap::from([
@@ -347,11 +370,15 @@ pub(crate) fn encode(package: &Package) -> Result<Vec<u8>, Error> {
             );
         }
     }
+    Ok(files)
+}
+
+fn encode_archive(id: &str, mut files: Files, format: &ArchiveFormat) -> Result<Vec<u8>, Error> {
     let manifest = Manifest {
         format: FORMAT.into(),
-        format_version: VERSION,
-        scope: SCOPE.into(),
-        package_id: package.id.clone(),
+        format_version: format.version,
+        scope: format.scope.into(),
+        package_id: id.to_owned(),
         files: files
             .iter()
             .map(|(path, contents)| Entry {
@@ -366,17 +393,17 @@ pub(crate) fn encode(package: &Package) -> Result<Vec<u8>, Error> {
         MANIFEST.into(),
         serde_json::to_vec(&manifest).map_err(invalid)?,
     );
-    write_zip(&files)
+    write_zip(&files, format)
 }
 
-fn write_zip(files: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>, Error> {
+fn write_zip(files: &Files, format: &ArchiveFormat) -> Result<Vec<u8>, Error> {
     let size = files.iter().try_fold(22, |size, (path, data)| {
-        if data.len() > entry_limit(path).ok_or(Error::InvalidInput)? {
+        if data.len() > (format.entry_limit)(path).ok_or(Error::InvalidInput)? {
             return Err(Error::InvalidInput);
         }
         Ok(size + 76 + 2 * path.len() + data.len())
     })?;
-    if files.len() > ENTRY_LIMIT || size > FILE_LIMIT {
+    if files.len() > format.max_entries || size > FILE_LIMIT {
         return Err(Error::InvalidInput);
     }
     let mut zip = ZipWriter::new(Cursor::new(Vec::with_capacity(size)));
@@ -395,12 +422,24 @@ fn write_zip(files: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>, Error> {
 }
 
 pub(crate) fn decode(bytes: &[u8]) -> Result<CheckedPackage, Error> {
-    let mut files = read_zip(bytes)?;
+    let (id, fingerprint, mut files) = checked_entries(bytes, &DEFINITIONS)?;
+    let package = take_definitions(id, &mut files)?;
+    if !files.is_empty() {
+        return Err(Error::InvalidInput);
+    }
+    Ok(CheckedPackage {
+        package,
+        fingerprint,
+    })
+}
+
+fn checked_entries(bytes: &[u8], format: &ArchiveFormat) -> Result<(String, String, Files), Error> {
+    let mut files = read_zip(bytes, format)?;
     let manifest: Manifest =
         serde_json::from_slice(&take(&mut files, MANIFEST)?).map_err(invalid)?;
     if manifest.format != FORMAT
-        || manifest.format_version != VERSION
-        || manifest.scope != SCOPE
+        || manifest.format_version != format.version
+        || manifest.scope != format.scope
         || !canonical_key(&manifest.package_id)
         || manifest.files.len() != files.len()
     {
@@ -417,44 +456,42 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<CheckedPackage, Error> {
         }
     }
     let fingerprint = sha256(&serde_json::to_vec(&declarations).map_err(invalid)?);
+    Ok((manifest.package_id, fingerprint, files))
+}
+
+fn take_definitions(id: String, files: &mut Files) -> Result<Package, Error> {
     let metadata: Metadata =
-        serde_json::from_slice(&take(&mut files, WORLD_METADATA)?).map_err(invalid)?;
+        serde_json::from_slice(&take(files, WORLD_METADATA)?).map_err(invalid)?;
     metadata.validate()?;
-    let world = take_text(&mut files, WORLD)?;
+    let world = take_text(files, WORLD)?;
     let mut places = Vec::with_capacity(metadata.places.len());
     for place in &metadata.places {
         places.push(take_text(
-            &mut files,
+            files,
             &format!("places/{}/PLACE.txt", place.place_key),
         )?);
     }
     let mut residents = Vec::with_capacity(metadata.residents.len());
     for resident in &metadata.residents {
         let prefix = format!("residents/{}", resident.resident_key);
-        let soul = take_text(&mut files, &format!("{prefix}/SOUL.txt"))?;
+        let soul = take_text(files, &format!("{prefix}/SOUL.txt"))?;
         let icon = if resident.has_icon {
-            let original = take(&mut files, &format!("{prefix}/icon.png"))?;
+            let original = take(files, &format!("{prefix}/icon.png"))?;
             Some(normalize_definition_icon(&original)?)
         } else {
             None
         };
         residents.push(ResidentBody { soul, icon });
     }
-    if !files.is_empty() {
-        return Err(Error::InvalidInput);
-    }
     let package = Package {
-        id: manifest.package_id,
+        id,
         metadata,
         world,
         places,
         residents,
     };
     package.validate()?;
-    Ok(CheckedPackage {
-        package,
-        fingerprint,
-    })
+    Ok(package)
 }
 
 type Files = BTreeMap<String, Vec<u8>>;
@@ -467,7 +504,7 @@ fn take_text(files: &mut Files, path: &str) -> Result<String, Error> {
     String::from_utf8(take(files, path)?).map_err(invalid)
 }
 
-fn read_zip(bytes: &[u8]) -> Result<Files, Error> {
+fn read_zip(bytes: &[u8], format: &ArchiveFormat) -> Result<Files, Error> {
     if !(22..=FILE_LIMIT).contains(&bytes.len()) {
         return Err(Error::InvalidInput);
     }
@@ -478,8 +515,8 @@ fn read_zip(bytes: &[u8]) -> Result<Files, Error> {
     if &end[..8] != b"PK\x05\x06\0\0\0\0"
         || end[8..10] != end[10..12]
         || end[20..] != [0, 0]
-        || !(3..=ENTRY_LIMIT).contains(&count)
-        || central_size > count * (46 + LONGEST_PATH)
+        || !(3..=format.max_entries).contains(&count)
+        || central_size > count * (46 + format.longest_path)
         || central_offset.checked_add(central_size + 22) != Some(bytes.len())
     {
         return Err(Error::InvalidInput);
@@ -516,7 +553,7 @@ fn read_zip(bytes: &[u8]) -> Result<Files, Error> {
             || entry
                 .unix_mode()
                 .is_some_and(|mode| mode & 0o170000 != 0o100000)
-            || size > entry_limit(&path).ok_or(Error::InvalidInput)? as u64
+            || size > (format.entry_limit)(&path).ok_or(Error::InvalidInput)? as u64
             || start.checked_add(30 + path.len() as u64) != Some(data)
             || entry_end > central_offset as u64
         {

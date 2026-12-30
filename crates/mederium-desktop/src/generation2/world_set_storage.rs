@@ -569,7 +569,8 @@ async fn install_profile(
         .await
         .map_err(storage)?;
     } else {
-        let default_level = mederium_domain::memory::MemoryLevel::try_from(3)?;
+        let default_level =
+            mederium_domain::memory::MemoryLevel::try_from(world_set::PROVISIONAL_MEMORY_LEVEL)?;
         sqlx::query("INSERT INTO resident_memory_traits(agent_id,revision,origin,short_capacity,long_capacity,table_version)
                      VALUES(?,1,'Provisional',?,?,?)")
             .bind(&agent.id)
