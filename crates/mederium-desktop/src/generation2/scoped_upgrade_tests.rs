@@ -156,7 +156,7 @@ async fn scope_upgrade_preserves_legacy_canonical_h1_and_rolls_back_conflicting_
             assert_eq!(timeline[0].turn_number, 1);
             assert_eq!(timeline[0].text, text);
             let mut tx = upgraded.resources().pool.begin().await.unwrap();
-            let (_, captured) = crate::memory::transfer_snapshot::capture_in(
+            let captured = crate::memory::transfer_snapshot::capture_in(
                 &mut tx,
                 &agent.to_string(),
                 &ResidentOrigin {
@@ -165,9 +165,11 @@ async fn scope_upgrade_preserves_legacy_canonical_h1_and_rolls_back_conflicting_
                     place_id: Some(place),
                     resident_id: agent,
                 },
+                false,
             )
             .await
-            .unwrap();
+            .unwrap()
+            .memory;
             assert_eq!(captured.compacted_through, 77);
             assert_eq!(captured.canonical, body);
             assert_eq!(captured.blocks[0].origin.turn_id, turn);

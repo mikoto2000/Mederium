@@ -19,15 +19,7 @@ pub fn encode_captured_remembered(
     package_id: Uuid,
     captured: &CapturedRemembered,
 ) -> Result<Vec<u8>, Error> {
-    let origin = &captured.origin;
-    let source = Source {
-        source_store_id: origin.store_id.to_string(),
-        source_world_id: origin.world_id.to_string(),
-        source_place_id: origin.place_id.ok_or(Error::InvalidInput)?.to_string(),
-        source_resident_id: origin.resident_id.to_string(),
-        source_snapshot_revision: format_sha256(&captured.state_stamp),
-        snapshot_version: 1,
-    };
+    let source = source_for_capture(captured)?;
     let resident = &captured.resident;
     let definition = Definition::from_data_url(
         &resident.definition.name,
@@ -39,6 +31,18 @@ pub fn encode_captured_remembered(
         MemoryEntries::from_h1(traits, &resident.memory, resident.assessment.long_capacity)?;
     super::archive::encode_memory_zip(&package_id.to_string(), &definition, &source, &memory)
         .map(|bytes| bytes.to_vec())
+}
+
+pub(super) fn source_for_capture(captured: &CapturedRemembered) -> Result<Source, Error> {
+    let origin = &captured.origin;
+    Ok(Source {
+        source_store_id: origin.store_id.to_string(),
+        source_world_id: origin.world_id.to_string(),
+        source_place_id: origin.place_id.ok_or(Error::InvalidInput)?.to_string(),
+        source_resident_id: origin.resident_id.to_string(),
+        source_snapshot_revision: format_sha256(&captured.state_stamp),
+        snapshot_version: 1,
+    })
 }
 
 /// Private wire data is validated before it can become a shared snapshot.

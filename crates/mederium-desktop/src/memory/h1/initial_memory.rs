@@ -5,6 +5,7 @@ use super::*;
 use crate::generation2::world_set_storage::initial_memory::{
     self as seed_storage, InitialMemory, InitialMemoryOrigin,
 };
+use crate::resident_transfer::initial_memory::Placement;
 use sqlx::{Sqlite, Transaction};
 
 pub(super) const MIXED_SELECTION: &str = "h1-selection-with-initial-memory-v1";
@@ -40,7 +41,8 @@ enum Source {
 }
 
 pub(in crate::memory) struct Retained {
-    seed: InitialMemory,
+    pub seed: InitialMemory,
+    pub slot: usize,
     pub experiences: Vec<Candidate>,
     pub summary: String,
 }
@@ -50,10 +52,23 @@ pub(in crate::memory) async fn for_job_in(
     agent: &str,
     head: &MemoryHead,
 ) -> Result<Option<InitialMemory>, Error> {
+    Ok(placement_in(tx, agent, head)
+        .await?
+        .map(|placement| placement.seed))
+}
+
+pub(in crate::memory) async fn placement_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+    head: &MemoryHead,
+) -> Result<Option<Placement>, Error> {
     if let Some(mixed) = retained_in(tx, agent, head).await? {
-        return Ok(Some(mixed.seed));
+        return Ok(Some(Placement {
+            seed: mixed.seed,
+            slot: mixed.slot,
+        }));
     }
-    seed_storage::pending_in(tx, agent).await
+    seed_storage::pending_placement_in(tx, agent).await
 }
 
 pub(in crate::memory) async fn verify_frozen_in(
@@ -96,7 +111,7 @@ pub(in crate::memory) async fn retained_in(
         return Err(Error::Conflict);
     }
     let frozen = job.context.initial_memory.as_ref().ok_or(Error::Conflict)?;
-    let seed = seed_storage::read_in(tx, frozen.origin().world_id(), agent)
+    let seed = seed_storage::owned_in(tx, agent)
         .await?
         .filter(|seed| seed == frozen)
         .ok_or(Error::Conflict)?;
@@ -114,23 +129,26 @@ pub(in crate::memory) async fn retained_in(
     )?;
     let mut experiences = Vec::new();
     let mut parts = Vec::with_capacity(mixed.entries.len());
-    for entry in mixed.entries {
+    let mut slot = None;
+    for (index, entry) in mixed.entries.into_iter().enumerate() {
         let text = mixed
             .body
             .get(entry.start..entry.end)
             .ok_or(Error::Conflict)?;
         parts.push(text);
-        if let Source::Experience { turn, origins } = entry.source {
-            experiences.push(Candidate {
+        match entry.source {
+            Source::Experience { turn, origins } => experiences.push(Candidate {
                 turn,
                 parent: true,
                 text: text.to_owned(),
                 origins,
-            });
+            }),
+            Source::InitialMemory { .. } => slot = Some(index),
         }
     }
     Ok(Some(Retained {
         seed,
+        slot: slot.ok_or(Error::Conflict)?,
         experiences,
         summary: parts.join("\n"),
     }))

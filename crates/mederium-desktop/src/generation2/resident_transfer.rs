@@ -156,6 +156,8 @@ impl Generation2Store {
             (destination, true),
             copy,
             authorize,
+            #[cfg(test)]
+            None,
         )
         .await?;
         tx.commit().await.map_err(storage)?;
@@ -180,8 +182,63 @@ pub(super) async fn accept_remembered_in(
         target,
         copy,
         authorize,
+        #[cfg(test)]
+        None,
     )
     .await
+}
+
+#[cfg(test)]
+pub(super) async fn accept_with_initial_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    operation: Uuid,
+    package: &crate::resident_transfer::initial_memory::Package,
+    target: (&DestinationGuard, bool),
+    copy: PackageCopy,
+    authorize: impl FnOnce() -> Result<(), Error>,
+) -> Result<AcceptanceReceipt, Error> {
+    let base = package.base();
+    accept_package_in(
+        tx,
+        operation,
+        &remembered_definition(base),
+        Some(&base.resident),
+        target,
+        copy,
+        authorize,
+        Some(package.initial()),
+    )
+    .await
+}
+
+#[cfg(test)]
+impl Generation2Store {
+    pub(crate) async fn accept_resident_with_initial(
+        &self,
+        operation: Uuid,
+        package: &crate::resident_transfer::initial_memory::Package,
+        destination: &DestinationGuard,
+        copy: PackageCopy,
+        authorize: impl FnOnce() -> Result<(), Error>,
+    ) -> Result<AcceptanceReceipt, Error> {
+        let mut tx = self
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let receipt = accept_with_initial_in(
+            &mut tx,
+            operation,
+            package,
+            (destination, true),
+            copy,
+            authorize,
+        )
+        .await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(receipt)
+    }
 }
 
 async fn accept_package_in(
@@ -192,6 +249,7 @@ async fn accept_package_in(
     (destination, selected): (&DestinationGuard, bool),
     copy: PackageCopy,
     authorize: impl FnOnce() -> Result<(), Error>,
+    #[cfg(test)] initial: Option<&crate::resident_transfer::initial_memory::Placement>,
 ) -> Result<AcceptanceReceipt, Error> {
     package.origin.validate()?;
     if operation_id.is_nil()
@@ -215,6 +273,14 @@ async fn accept_package_in(
         ACCEPT_DEFINITION
     };
     let fingerprint = package_fingerprint(package, &agent, remembered)?;
+    #[cfg(test)]
+    let (operation_type, fingerprint) = match initial {
+        Some(initial) => (
+            "AcceptResidentWithInitialMemory",
+            hash(&json!([fingerprint, initial]))?,
+        ),
+        None => (operation_type, fingerprint),
+    };
     let prior = match copy {
         PackageCopy::Existing => None,
         PackageCopy::Additional(id) => Some(id.to_string()),
@@ -284,6 +350,16 @@ async fn accept_package_in(
             .await
             .map_err(storage)?;
         if let Some(snapshot) = remembered {
+            #[cfg(test)]
+            let energy = if initial.is_some() {
+                snapshot
+                    .memory
+                    .validate_with_initial(snapshot.assessment.long_capacity)?;
+                snapshot.assessment.validate(&snapshot.definition.soul)?
+            } else {
+                snapshot.validate_assessment_and_memory()?
+            };
+            #[cfg(not(test))]
             let energy = snapshot.validate_assessment_and_memory()?;
             super::resident_remembered::install_remembered_in(
                 tx,
@@ -293,6 +369,16 @@ async fn accept_package_in(
                 energy,
             )
             .await?;
+            #[cfg(test)]
+            if let Some(placement) = initial {
+                super::world_set_storage::initial_memory::install_transferred_in(
+                    tx,
+                    &agent.id,
+                    &operation_id,
+                    placement,
+                )
+                .await?;
+            }
         }
         operation_id.clone()
     };

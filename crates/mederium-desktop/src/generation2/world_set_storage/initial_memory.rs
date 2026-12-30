@@ -1,6 +1,7 @@
 //! Isolated storage contract. There is no product migration or Native command
 //! for this record. The candidate uses the same acceptance transaction as v1.
 use super::*;
+use crate::resident_transfer::initial_memory::Placement;
 use crate::world_set::initial_memory_archive::Decoded;
 use mederium_domain::memory::MemoryUnits;
 
@@ -45,6 +46,26 @@ pub(crate) struct InitialMemory {
 }
 
 impl InitialMemory {
+    pub(crate) fn from_portable(origin: InitialMemoryOrigin, body: String) -> Result<Self, Error> {
+        if [
+            &origin.store_id,
+            &origin.operation_id,
+            &origin.world_id,
+            &origin.resident_id,
+            &origin.resident_key,
+        ]
+        .into_iter()
+        .any(|value| {
+            !Uuid::parse_str(value).is_ok_and(|id| !id.is_nil() && id.to_string() == *value)
+        }) || body.trim().is_empty()
+            || body.len() > 1024 * 1024
+            || world_set::sha256(body.as_bytes()) != origin.body_sha256
+        {
+            return Err(Error::InvalidInput);
+        }
+        Ok(Self { origin, body })
+    }
+
     pub(crate) fn origin(&self) -> &InitialMemoryOrigin {
         &self.origin
     }
@@ -75,11 +96,41 @@ pub(crate) async fn install_fixture(store: &Generation2Store) -> Result<(), Erro
         )
         BEGIN SELECT RAISE(ABORT,'WorldSetInitialMemoryOwnerRequired'); END;
         CREATE TRIGGER world_set_initial_memory_immutable BEFORE UPDATE ON world_set_initial_memory
-        BEGIN SELECT RAISE(ABORT,'WorldSetInitialMemoryImmutable'); END;",
+        BEGIN SELECT RAISE(ABORT,'WorldSetInitialMemoryImmutable'); END;
+        CREATE TABLE resident_transfer_initial_memory (
+            agent_id TEXT PRIMARY KEY REFERENCES resident_remembered_transfers(agent_id) ON DELETE CASCADE,
+            acceptance_id TEXT NOT NULL UNIQUE REFERENCES resident_transfer_acceptances(id),
+            placement TEXT NOT NULL CHECK(json_valid(placement))
+        ) STRICT;
+        CREATE TRIGGER resident_transfer_initial_memory_owner BEFORE INSERT ON resident_transfer_initial_memory
+        WHEN NOT EXISTS (
+            SELECT 1 FROM resident_remembered_transfers t JOIN resident_transfer_acceptances a ON a.id=t.acceptance_id
+            JOIN agents owner ON owner.id=a.resident_id AND owner.world_id=a.world_id
+            WHERE t.agent_id=NEW.agent_id AND owner.id=t.agent_id AND a.id=NEW.acceptance_id
+        )
+        BEGIN SELECT RAISE(ABORT,'ResidentTransferInitialMemoryOwnerRequired'); END;
+        CREATE TRIGGER resident_transfer_initial_memory_immutable BEFORE UPDATE ON resident_transfer_initial_memory
+        BEGIN SELECT RAISE(ABORT,'ResidentTransferInitialMemoryImmutable'); END;",
     )
     .execute(&store.resources().pool)
     .await
     .map_err(storage)?;
+    Ok(())
+}
+
+pub(crate) async fn install_transferred_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+    acceptance: &str,
+    placement: &Placement,
+) -> Result<(), Error> {
+    sqlx::query("INSERT INTO resident_transfer_initial_memory VALUES(?,?,?)")
+        .bind(agent)
+        .bind(acceptance)
+        .bind(serde_json::to_string(placement).map_err(|_| Error::Storage)?)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
     Ok(())
 }
 
@@ -148,6 +199,15 @@ pub(crate) async fn pending_in(
     tx: &mut Transaction<'_, Sqlite>,
     resident_id: &str,
 ) -> Result<Option<InitialMemory>, Error> {
+    Ok(pending_placement_in(tx, resident_id)
+        .await?
+        .map(|placement| placement.seed))
+}
+
+pub(crate) async fn pending_placement_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    resident_id: &str,
+) -> Result<Option<Placement>, Error> {
     let fixture_installed: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='world_set_initial_memory')",
     )
@@ -158,17 +218,22 @@ pub(crate) async fn pending_in(
         return Ok(None);
     }
     let world: Option<String> = sqlx::query_scalar(
-        "SELECT m.world_id FROM world_set_initial_memory m WHERE m.agent_id=?
-         AND NOT EXISTS(SELECT 1 FROM memory_heads h WHERE h.agent_id=m.agent_id AND h.summary_source_id IS NOT NULL)",
+        "SELECT a.world_id FROM agents a WHERE a.id=?
+         AND NOT EXISTS(SELECT 1 FROM memory_heads h WHERE h.agent_id=a.id AND h.summary_source_id IS NOT NULL)",
     )
     .bind(resident_id)
     .fetch_optional(&mut **tx)
     .await
     .map_err(storage)?;
-    match world {
-        Some(world) => read_in(tx, &world, resident_id).await,
-        None => Ok(None),
+    let Some(world) = world else {
+        return Ok(None);
+    };
+    if let Some(placement) = transferred_in(tx, &world, resident_id).await? {
+        return Ok(Some(placement));
     }
+    Ok(read_in(tx, &world, resident_id)
+        .await?
+        .map(|seed| Placement { seed, slot: 0 }))
 }
 
 pub(crate) async fn read_in(
@@ -176,6 +241,9 @@ pub(crate) async fn read_in(
     world_id: &str,
     resident_id: &str,
 ) -> Result<Option<InitialMemory>, Error> {
+    if let Some(placement) = transferred_in(tx, world_id, resident_id).await? {
+        return Ok(Some(placement.seed));
+    }
     let row: Option<(String, String, String, String, String)> = sqlx::query_as(
             "SELECT store.id,m.operation_id,m.resident_key,m.body,m.body_sha256
              FROM world_set_initial_memory m JOIN agents a ON a.id=m.agent_id AND a.world_id=m.world_id
@@ -206,4 +274,50 @@ pub(crate) async fn read_in(
         },
         body,
     }))
+}
+
+async fn transferred_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    world: &str,
+    agent: &str,
+) -> Result<Option<Placement>, Error> {
+    let value: Option<String> = sqlx::query_scalar(
+        "SELECT s.placement FROM resident_transfer_initial_memory s
+         JOIN resident_transfer_acceptances t ON t.id=s.acceptance_id AND t.resident_id=s.agent_id
+         JOIN agents a ON a.id=t.resident_id AND a.world_id=t.world_id
+         WHERE a.world_id=? AND a.id=?
+           AND NOT EXISTS(SELECT 1 FROM retired_worlds r WHERE r.id=a.world_id)
+           AND NOT EXISTS(SELECT 1 FROM resident_retirements r WHERE r.agent_id=a.id)",
+    )
+    .bind(world)
+    .bind(agent)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?;
+    value
+        .map(|value| {
+            let Placement { seed, slot } =
+                serde_json::from_str(&value).map_err(|_| Error::Storage)?;
+            Ok(Placement {
+                seed: InitialMemory::from_portable(seed.origin, seed.body)
+                    .map_err(|_| Error::Storage)?,
+                slot,
+            })
+        })
+        .transpose()
+}
+
+pub(crate) async fn owned_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+) -> Result<Option<InitialMemory>, Error> {
+    let world: Option<String> = sqlx::query_scalar("SELECT world_id FROM agents WHERE id=?")
+        .bind(agent)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(storage)?;
+    match world {
+        Some(world) => read_in(tx, &world, agent).await,
+        None => Ok(None),
+    }
 }

@@ -378,6 +378,7 @@ async fn balance(store: &Generation2Store, world: &str) -> i64 {
 async fn world_set_memory_h1_commits_reexports_and_fences_legacy_transfer() {
     use crate::{
         generation2::world_set_storage::{initial_memory_tests::accept_fixture, Scope},
+        resident_portability::initial_memory as portable_memory,
         resident_transfer::LocalTransferKind,
         world_set::initial_memory_archive,
     };
@@ -451,6 +452,38 @@ async fn world_set_memory_h1_commits_reexports_and_fences_legacy_transfer() {
             &store, resident, &signal, &clock,
         )
         .await;
+        let owner_guard = SourceGuard {
+            scope: destination.clone(),
+            resident_id: resident.into(),
+            resident_revision: store
+                .catalog()
+                .await
+                .unwrap()
+                .agents
+                .into_iter()
+                .find(|agent| agent.id == resident)
+                .unwrap()
+                .revision,
+        };
+        let mut before_h1 = driver
+            .capture_resident_with_initial(&owner_guard, &driver.operation_context())
+            .await
+            .unwrap();
+        let bytes = portable_memory::encode(Uuid::new_v4(), &before_h1).unwrap();
+        let decoded = portable_memory::decode(&bytes).unwrap();
+        assert_eq!(decoded.body().unwrap(), seed);
+        assert_eq!(decoded.base().resident.memory.high_water, 0);
+        assert!(decoded.base().resident.memory.blocks.is_empty());
+        // A seed can be the only retained block after H1 compacts real turns.
+        before_h1.base.resident.memory.compacted_through = 2;
+        before_h1.base.resident.memory.high_water = 2;
+        let seed_only = portable_memory::encode(Uuid::new_v4(), &before_h1).unwrap();
+        let seed_only = portable_memory::decode(&seed_only).unwrap();
+        let experience = &seed_only.base().resident.memory;
+        assert_eq!(experience.compacted_through, 2);
+        assert!(experience.blocks.is_empty());
+        assert!(experience.recent.is_empty());
+        assert_eq!(seed_only.body().unwrap(), seed);
         let assessed_capacity: (i64, i64) = sqlx::query_as(
             "SELECT short_capacity,long_capacity FROM resident_memory_traits WHERE agent_id=?",
         )
@@ -460,6 +493,12 @@ async fn world_set_memory_h1_commits_reexports_and_fences_legacy_transfer() {
         .unwrap();
         invite(&driver, resident).await;
         driver.start_fixture(signal.permit()).await.unwrap();
+        assert!(matches!(
+            driver
+                .capture_resident_with_initial(&owner_guard, &driver.operation_context())
+                .await,
+            Err(Error::GateClosed)
+        ));
         fixture_experience(&store, &destination, resident, 1001, NEW_REFLECTION).await;
         crate::resource_binding::tests::set_test_short_capacity(&store, resident, 1).await;
         if !retain_initial {
@@ -658,6 +697,23 @@ async fn world_set_memory_h1_commits_reexports_and_fences_legacy_transfer() {
                     .summary,
                 committed.summary
             );
+            driver
+                .select_observation_scope(&same_world, &driver.operation_context())
+                .await
+                .unwrap();
+            let relocated_guard = SourceGuard {
+                scope: same_world,
+                ..guard
+            };
+            check_v3_transfers(
+                &driver,
+                &store,
+                &relocated_guard,
+                &old_scope,
+                &committed.summary,
+                &imported,
+            )
+            .await;
         } else {
             let captured = captured.unwrap();
             let v2 = encode_captured_remembered(Uuid::new_v4(), &captured).unwrap();
@@ -688,6 +744,307 @@ async fn world_set_memory_h1_commits_reexports_and_fences_legacy_transfer() {
             }
         }
     }
+}
+
+async fn check_v3_transfers(
+    driver: &ResourceDriver<FixtureClock, FixtureRandom>,
+    store: &Generation2Store,
+    guard: &SourceGuard,
+    old_scope: &DestinationGuard,
+    committed: &str,
+    imported: &crate::generation2::world_set_storage::initial_memory::InitialMemory,
+) {
+    use crate::{
+        generation2::world_set_storage::initial_memory as storage,
+        resident_portability::{
+            decode_resident_file, initial_memory as portable, RejectedResidentFile,
+        },
+        resident_transfer::LocalTransferKind,
+    };
+    let captured = driver
+        .capture_resident_with_initial(guard, &driver.operation_context())
+        .await
+        .unwrap();
+    let bytes = portable::encode(Uuid::new_v4(), &captured).unwrap();
+    assert!(matches!(
+        decode_resident_file(&bytes),
+        Err(RejectedResidentFile::Unsupported)
+    ));
+    let decoded = portable::decode(&bytes).unwrap();
+    portable::assert_rejects_invalid_metadata(&bytes);
+    assert_eq!(decoded.body().unwrap().as_bytes(), committed.as_bytes());
+    assert_eq!(decoded.initial().seed.origin(), imported.origin());
+    assert_eq!(decoded.base().resident.memory.blocks.len(), 2);
+
+    let receiving_root = tempfile::tempdir().unwrap();
+    let (receiver, signal, _) = crate::resource_binding::tests::assessed_fixture_on(
+        Generation2Store::open(receiving_root.path()).await.unwrap(),
+    )
+    .await;
+    let receiver = Arc::new(receiver);
+    let receiver_driver = ResourceDriver::new(receiver.clone(), FixtureClock, FixtureRandom)
+        .await
+        .unwrap();
+    receiver_driver
+        .control(ResourceControl::Stop, false)
+        .await
+        .unwrap();
+    let catalog = receiver.catalog().await.unwrap();
+    let target = scope(&catalog.world.unwrap(), &catalog.place.unwrap());
+    let operation = Uuid::new_v4();
+    let context = receiver_driver.operation_context();
+    let before = transfer_side_effects(&receiver).await;
+    // The deliberately absent fixture table makes final installation fail after the
+    // definition has been staged. The acceptance transaction must roll it all back.
+    assert!(matches!(
+        receiver_driver
+            .accept_resident_with_initial(
+                operation,
+                &decoded,
+                &target,
+                PackageCopy::Existing,
+                &context
+            )
+            .await,
+        Err(Error::Storage)
+    ));
+    assert_eq!(
+        receiver.catalog().await.unwrap().agents.len(),
+        catalog.agents.len()
+    );
+    storage::install_fixture(&receiver).await.unwrap();
+    assert!(matches!(
+        receiver
+            .accept_resident_with_initial(
+                operation,
+                &decoded,
+                &target,
+                PackageCopy::Existing,
+                || Err(Error::GateClosed)
+            )
+            .await,
+        Err(Error::GateClosed)
+    ));
+    let accepted = receiver_driver
+        .accept_resident_with_initial(
+            operation,
+            &decoded,
+            &target,
+            PackageCopy::Existing,
+            &context,
+        )
+        .await
+        .unwrap();
+    assert_eq!(transfer_side_effects(&receiver).await, before);
+    assert_eq!(
+        receiver_driver
+            .accept_resident_with_initial(
+                operation,
+                &decoded,
+                &target,
+                PackageCopy::Existing,
+                &context
+            )
+            .await
+            .unwrap(),
+        accepted
+    );
+    // A different valid archive carrying the same package ID still conflicts.
+    let mut changed = captured;
+    changed.base.resident.definition.name.push('改');
+    let changed = portable::encode(decoded.base().package_id, &changed).unwrap();
+    let changed = portable::decode(&changed).unwrap();
+    assert!(matches!(
+        receiver_driver
+            .accept_resident_with_initial(
+                Uuid::new_v4(),
+                &changed,
+                &target,
+                PackageCopy::Existing,
+                &context
+            )
+            .await,
+        Err(Error::Conflict)
+    ));
+    assert_ne!(accepted.resident_id, guard.resident_id);
+    assert_eq!(
+        receiver
+            .native_catalog()
+            .memory_head(&accepted.resident_id)
+            .await
+            .unwrap()
+            .summary,
+        committed
+    );
+    assert!(receiver
+        .native_catalog()
+        .active_memory(&accepted.resident_id)
+        .await
+        .unwrap()
+        .summary
+        .contains(imported.body()));
+    assert!(!receiver
+        .native_catalog()
+        .active_memory(&catalog.agents[0].id)
+        .await
+        .unwrap()
+        .summary
+        .contains(imported.body()));
+    assert!(receiver
+        .read_initial_world_memory(&guard.scope.world_id, &accepted.resident_id)
+        .await
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        receiver
+            .read_initial_world_memory(&target.world_id, &accepted.resident_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .origin(),
+        imported.origin()
+    );
+    let receiver_catalog = receiver.catalog().await.unwrap();
+    let owner = receiver_catalog
+        .agents
+        .iter()
+        .find(|agent| agent.id == accepted.resident_id)
+        .unwrap();
+    assert!(owner.model_profile_id.is_none());
+    let reexport_guard = SourceGuard {
+        scope: target.clone(),
+        resident_id: owner.id.clone(),
+        resident_revision: owner.revision,
+    };
+    let reexport = receiver_driver
+        .capture_resident_with_initial(&reexport_guard, &context)
+        .await
+        .unwrap();
+    assert_eq!(reexport.initial.seed.origin(), imported.origin());
+    assert_eq!(
+        &reexport.base.resident.memory.blocks[0].origin.turn_id,
+        &decoded.base().resident.memory.blocks[0].origin.turn_id
+    );
+    let reexport = portable::encode(Uuid::new_v4(), &reexport).unwrap();
+    assert_eq!(
+        portable::decode(&reexport).unwrap().body().unwrap(),
+        committed
+    );
+
+    drop(receiver_driver);
+    Arc::try_unwrap(receiver).ok().unwrap().close().await;
+    let receiver = Arc::new(Generation2Store::open(receiving_root.path()).await.unwrap());
+    assert_eq!(
+        receiver
+            .native_catalog()
+            .memory_head(&accepted.resident_id)
+            .await
+            .unwrap()
+            .summary,
+        committed,
+    );
+    let receiver_driver = ResourceDriver::new(receiver.clone(), FixtureClock, FixtureRandom)
+        .await
+        .unwrap();
+    allow_fixture_route(&receiver).await;
+    let mut owner = owner.clone();
+    owner.model_profile_id = catalog.agents[0].model_profile_id.clone();
+    receiver_driver
+        .accept_change(&id(), ResourceChange::Agent(owner), 1, 1)
+        .await
+        .unwrap();
+    invite(&receiver_driver, &accepted.resident_id).await;
+    receiver_driver
+        .start_fixture(signal.permit())
+        .await
+        .unwrap();
+    fixture_experience(
+        &receiver,
+        &target,
+        &accepted.resident_id,
+        1003,
+        "移送後の合成経験",
+    )
+    .await;
+    crate::resource_binding::tests::set_test_short_capacity(&receiver, &accepted.resident_id, 1)
+        .await;
+    let mut inner = memory_network(&receiver, fresh_clock(&receiver).await);
+    let mut observed = ObservedH1 {
+        network: &mut inner,
+        inputs: Vec::new(),
+    };
+    commit_h1(
+        &receiver,
+        &mut observed,
+        &signal,
+        &accepted.resident_id,
+        None,
+    )
+    .await;
+    assert_eq!(observed.inputs.len(), 1);
+    assert!(observed.inputs[0].contains("合成の初期本文"));
+    assert!(receiver
+        .native_catalog()
+        .memory_head(&accepted.resident_id)
+        .await
+        .unwrap()
+        .summary
+        .contains(imported.body()));
+
+    for kind in [LocalTransferKind::Copy, LocalTransferKind::Move] {
+        let operation = Uuid::new_v4();
+        let context = driver.operation_context();
+        let moved = driver
+            .transfer_local_resident_with_initial(operation, guard, old_scope, kind, &context)
+            .await
+            .unwrap();
+        assert_eq!(
+            driver
+                .transfer_local_resident_with_initial(operation, guard, old_scope, kind, &context)
+                .await
+                .unwrap(),
+            moved
+        );
+        assert_eq!(moved.source_retired, kind == LocalTransferKind::Move);
+        assert_ne!(moved.resident_id, guard.resident_id);
+        assert_eq!(
+            store
+                .native_catalog()
+                .memory_head(&moved.resident_id)
+                .await
+                .unwrap()
+                .summary,
+            committed
+        );
+        assert_eq!(
+            store
+                .read_initial_world_memory(&old_scope.world_id, &moved.resident_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .origin(),
+            imported.origin()
+        );
+        assert_eq!(
+            store
+                .read_initial_world_memory(&guard.scope.world_id, &guard.resident_id)
+                .await
+                .unwrap()
+                .is_none(),
+            kind == LocalTransferKind::Move
+        );
+    }
+}
+
+async fn transfer_side_effects(store: &Generation2Store) -> (i64, i64, i64) {
+    sqlx::query_as(
+        "SELECT (SELECT count(*) FROM resource_executions),
+                (SELECT count(*) FROM resource_required_accounts),
+                (SELECT count(*) FROM resource_account_versions)",
+    )
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap()
 }
 
 #[tokio::test]

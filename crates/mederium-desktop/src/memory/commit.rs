@@ -329,11 +329,29 @@ impl SqliteStore {
             });
         }
         let summary = match super::h1::result_in(tx, agent, &head).await? {
-            Some(candidates) => candidates
-                .into_iter()
-                .map(|candidate| candidate.text)
-                .collect::<Vec<_>>()
-                .join("\n"),
+            Some(candidates) => {
+                let parts = candidates
+                    .into_iter()
+                    .map(|candidate| candidate.text)
+                    .collect::<Vec<_>>();
+                #[cfg(test)]
+                let parts = if let Some(initial) =
+                    crate::generation2::world_set_storage::initial_memory::pending_placement_in(
+                        tx, agent,
+                    )
+                    .await?
+                {
+                    if initial.slot > parts.len() {
+                        return Err(Error::Conflict);
+                    }
+                    let mut parts = parts;
+                    parts.insert(initial.slot, initial.seed.body().to_owned());
+                    parts
+                } else {
+                    parts
+                };
+                parts.join("\n")
+            }
             None => head.summary,
         };
         Ok(ActiveMemory {

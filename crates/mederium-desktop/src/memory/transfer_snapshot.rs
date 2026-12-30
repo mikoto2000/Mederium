@@ -4,6 +4,8 @@ use crate::resident_transfer::{
     EventOrigin, ExperienceOrigin, ExperienceTurn, H1Snapshot, ProjectedEvent, Projection,
     ResidentOrigin, RetainedBlock, H1_REVISION, H1_SELECTION,
 };
+#[cfg(test)]
+use mederium_domain::memory::MemoryUnits;
 use sqlx::{Row, Sqlite, Transaction};
 use uuid::Uuid;
 
@@ -27,23 +29,30 @@ pub(crate) async fn capture_in(
     tx: &mut Transaction<'_, Sqlite>,
     agent: &str,
     origin: &ResidentOrigin,
-) -> Result<(i64, H1Snapshot), Error> {
+    #[cfg(test)] allow_initial: bool,
+) -> Result<TransferHead, Error> {
     let head = snapshot::head_in(tx, agent).await?;
     #[cfg(test)]
-    if h1::initial_memory::for_job_in(tx, agent, &head)
-        .await?
-        .is_some()
-    {
-        // The legacy resident package requires real experience origins for every
-        // retained block. It cannot represent an active world-set origin.
+    let initial = h1::initial_memory::placement_in(tx, agent, &head).await?;
+    #[cfg(test)]
+    if initial.is_some() && !allow_initial {
         return Err(Error::GateClosed);
     }
     let imported = remembered_in(tx, agent).await?;
     let candidates = h1::head_candidates(tx, agent, &head).await?;
+    #[cfg(test)]
+    let mut experience_body = String::new();
     let mut blocks = Vec::with_capacity(candidates.len());
     let mut offset = 0;
     for candidate in candidates {
         let id = candidate.id();
+        #[cfg(test)]
+        if initial.is_some() {
+            if !experience_body.is_empty() {
+                experience_body.push('\n');
+            }
+            experience_body.push_str(&format!("[{id}] {}", candidate.text));
+        }
         let start = offset + id.len() + 3;
         let end = start + candidate.text.len();
         let mut turn = None;
@@ -137,18 +146,46 @@ pub(crate) async fn capture_in(
     let high_water = recent
         .last()
         .map_or(head.compacted_through, |turn| turn.position);
-    Ok((
-        head.revision,
-        H1Snapshot {
-            revision: H1_REVISION.into(),
-            selection: H1_SELECTION.into(),
-            canonical: head.summary,
-            blocks,
-            compacted_through: head.compacted_through,
-            high_water,
-            recent,
-        },
-    ))
+    let memory = H1Snapshot {
+        revision: H1_REVISION.into(),
+        selection: H1_SELECTION.into(),
+        canonical: head.summary,
+        blocks,
+        compacted_through: head.compacted_through,
+        high_water,
+        recent,
+    };
+    #[cfg(test)]
+    let memory = if let Some(placement) = &initial {
+        let canonical = memory.canonical;
+        let experience = H1Snapshot {
+            canonical: experience_body,
+            ..memory
+        };
+        if placement
+            .compose(&experience, MemoryUnits::new(u64::MAX))?
+            .0
+            != canonical
+        {
+            return Err(Error::Conflict);
+        }
+        experience
+    } else {
+        memory
+    };
+    Ok(TransferHead {
+        revision: head.revision,
+        memory,
+        #[cfg(test)]
+        initial,
+    })
+}
+
+pub(crate) struct TransferHead {
+    pub revision: i64,
+    pub memory: H1Snapshot,
+    #[cfg(test)]
+    pub initial: Option<crate::resident_transfer::initial_memory::Placement>,
 }
 
 fn imported_origin(

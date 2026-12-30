@@ -3,6 +3,8 @@
 
 mod archive;
 #[cfg(test)]
+pub(crate) use archive::initial_memory;
+#[cfg(test)]
 mod compatibility_tests;
 #[cfg(windows)]
 pub mod dialogs;

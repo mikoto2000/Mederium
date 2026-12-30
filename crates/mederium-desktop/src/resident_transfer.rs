@@ -1,6 +1,8 @@
 //! Native resident-transfer boundary. The file codec never receives a store handle.
 mod assessment;
 mod h1;
+#[cfg(test)]
+pub(crate) mod initial_memory;
 pub use assessment::{
     AssessedState, AssessmentProvenance, RememberedResident, TransferMemoryTraits,
 };

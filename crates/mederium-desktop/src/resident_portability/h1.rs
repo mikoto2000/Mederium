@@ -219,6 +219,20 @@ impl MemoryEntries {
         long_capacity: MemoryUnits,
     ) -> Result<Self, Error> {
         snapshot.validate(long_capacity)?;
+        Self::write_h1(traits, snapshot)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_h1_with_initial(
+        traits: Zeroizing<Vec<u8>>,
+        snapshot: &H1Snapshot,
+        long_capacity: MemoryUnits,
+    ) -> Result<Self, Error> {
+        snapshot.validate_with_initial(long_capacity)?;
+        Self::write_h1(traits, snapshot)
+    }
+
+    fn write_h1(traits: Zeroizing<Vec<u8>>, snapshot: &H1Snapshot) -> Result<Self, Error> {
         let index = Index {
             revision: snapshot.revision.clone(),
             selection: snapshot.selection.clone(),
@@ -237,6 +251,22 @@ impl MemoryEntries {
     }
 
     pub fn decode_h1(&self, long_capacity: MemoryUnits) -> Result<H1Snapshot, Error> {
+        let snapshot = self.read_h1()?;
+        snapshot.validate(long_capacity)?;
+        Ok(snapshot)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn decode_h1_with_initial(
+        &self,
+        long_capacity: MemoryUnits,
+    ) -> Result<H1Snapshot, Error> {
+        let snapshot = self.read_h1()?;
+        snapshot.validate_with_initial(long_capacity)?;
+        Ok(snapshot)
+    }
+
+    fn read_h1(&self) -> Result<H1Snapshot, Error> {
         let index: Index = serde_json::from_slice(&self.index).map_err(invalid)?;
         if index.measurement_version != MEASUREMENT {
             return Err(Error::InvalidInput);
@@ -249,7 +279,7 @@ impl MemoryEntries {
         if canonical.is_empty() && self.long.is_some() {
             return Err(Error::InvalidInput);
         }
-        let snapshot = H1Snapshot {
+        Ok(H1Snapshot {
             revision: index.revision,
             selection: index.selection,
             canonical: canonical.into(),
@@ -257,9 +287,7 @@ impl MemoryEntries {
             compacted_through: wire_decimal(&index.compacted_through)?,
             high_water: wire_decimal(&index.experience_high_water)?,
             recent: read_jsonl::<Recent, ExperienceTurn>(&self.short)?,
-        };
-        snapshot.validate(long_capacity)?;
-        Ok(snapshot)
+        })
     }
 }
 

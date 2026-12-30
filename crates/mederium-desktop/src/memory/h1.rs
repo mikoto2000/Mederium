@@ -384,20 +384,35 @@ pub(super) async fn result_in(
         Some((revision, None, None, None, _)) if revision != REVISION => Ok(None),
         None if head.summary.is_empty() => Ok(None),
         None => {
+            let portable = super::transfer_snapshot::remembered_in(tx, agent).await?;
             #[cfg(test)]
-            if crate::generation2::world_set_storage::initial_memory::pending_in(tx, agent)
-                .await?
-                .is_some()
-            {
+            let initial =
+                crate::generation2::world_set_storage::initial_memory::pending_placement_in(
+                    tx, agent,
+                )
+                .await?;
+            #[cfg(test)]
+            if portable.is_none() && initial.is_some() {
                 return Ok(None);
             }
-            let portable = super::transfer_snapshot::remembered_in(tx, agent)
-                .await?
-                .ok_or(Error::Storage)?;
-            if portable.canonical != head.summary
-                || portable.compacted_through != head.compacted_through
-            {
+            let portable = portable.ok_or(Error::Storage)?;
+            #[cfg(test)]
+            let complete = initial
+                .as_ref()
+                .map(|placement| placement.compose(&portable, MemoryUnits::new(u64::MAX)))
+                .transpose()?;
+            #[cfg(test)]
+            let expected = complete
+                .as_ref()
+                .map_or(portable.canonical.as_str(), |(body, _)| body);
+            #[cfg(not(test))]
+            let expected = portable.canonical.as_str();
+            if expected != head.summary || portable.compacted_through != head.compacted_through {
                 return Err(Error::Conflict);
+            }
+            #[cfg(test)]
+            if initial.is_some() && portable.blocks.is_empty() && portable.canonical.is_empty() {
+                return Ok(Some(Vec::new()));
             }
             let entries = portable
                 .blocks
@@ -422,7 +437,7 @@ pub(super) async fn result_in(
                         .collect(),
                 })
                 .collect();
-            read(&head.summary, entries, head.compacted_through).map(Some)
+            read(&portable.canonical, entries, head.compacted_through).map(Some)
         }
         _ => Err(Error::Storage),
     }

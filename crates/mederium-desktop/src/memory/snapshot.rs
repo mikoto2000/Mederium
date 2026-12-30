@@ -29,15 +29,21 @@ pub(super) async fn head_in(
         },
     };
     #[cfg(test)]
-    if head.summary.is_empty() {
-        if let Some(seed) =
-            crate::generation2::world_set_storage::initial_memory::pending_in(tx, agent).await?
-        {
-            return Ok(MemoryHead {
-                summary: seed.body().to_owned(),
-                ..head
-            });
-        }
+    if let Some(initial) =
+        crate::generation2::world_set_storage::initial_memory::pending_placement_in(tx, agent)
+            .await?
+    {
+        let summary = match super::transfer_snapshot::remembered_in(tx, agent).await? {
+            Some(memory)
+                if memory.canonical == head.summary
+                    && memory.compacted_through == head.compacted_through =>
+            {
+                initial.compose(&memory, MemoryUnits::new(u64::MAX))?.0
+            }
+            None if head.summary.is_empty() && initial.slot == 0 => initial.seed.body().to_owned(),
+            _ => return Err(Error::Conflict),
+        };
+        return Ok(MemoryHead { summary, ..head });
     }
     Ok(head)
 }

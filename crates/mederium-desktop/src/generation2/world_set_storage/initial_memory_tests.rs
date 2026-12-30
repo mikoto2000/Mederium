@@ -7,6 +7,89 @@ use std::{
 
 const BODY: &str = "[E001] 合成の本文\r\n📖\r\n";
 
+#[tokio::test]
+async fn file_and_local_copy_leave_static_assessment_and_initial_memory_intact() {
+    use crate::resident_transfer::{DestinationGuard, LocalTransferKind, SourceGuard};
+
+    let store = Generation2Store::memory().await.unwrap();
+    stopped(&store).await;
+    super::initial_memory::install_fixture(&store)
+        .await
+        .unwrap();
+    let mut draft = draft();
+    draft.metadata.residents[0].initial_profile.stamina = Stamina::Assessed {
+        level: 3,
+        capacity: mederium_domain::resources::energy::StaminaLevel::new(3)
+            .unwrap()
+            .capacity()
+            .to_string(),
+        evaluation_version: crate::stamina_contract::VERSION.into(),
+        policy_version: 1,
+        soul_sha256: world_set::sha256(draft.residents[0].soul.as_bytes()),
+    };
+    let bytes =
+        initial_memory_archive::encode(&draft, &BTreeMap::from([(id(3).to_string(), BODY.into())]))
+            .unwrap();
+    let checked = initial_memory_archive::decode(&bytes).unwrap();
+    let receipt = store
+        .accept_initial_world_set(&checked, selection(20), fresh_ids(100), || Ok(()))
+        .await
+        .unwrap();
+    let scope = DestinationGuard {
+        world_id: receipt.world_id,
+        world_revision: 1,
+        place_id: receipt.place_id,
+        place_revision: 1,
+    };
+    store
+        .select_observation_scope(&scope, || Ok(()))
+        .await
+        .unwrap();
+    let guard = SourceGuard {
+        scope: scope.clone(),
+        resident_id: id(102).to_string(),
+        resident_revision: 1,
+    };
+    let effects = counts(&store).await;
+    assert!(matches!(
+        store
+            .capture_remembered_with_initial(&guard, || Ok(()))
+            .await,
+        Err(Error::Conflict)
+    ));
+    assert!(matches!(
+        store
+            .transfer_local_resident_with_initial(
+                id(21),
+                &guard,
+                &scope,
+                LocalTransferKind::Copy,
+                || Ok(())
+            )
+            .await,
+        Err(Error::Conflict)
+    ));
+    assert_eq!(counts(&store).await, effects);
+    let profile: (String, Option<String>) = sqlx::query_as(
+        "SELECT w.operation_id,r.execution_id FROM world_set_profile_origins w
+         JOIN resident_assessments r ON r.agent_id=w.agent_id WHERE w.agent_id=?",
+    )
+    .bind(&guard.resident_id)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(profile, (id(20).to_string(), None));
+    assert_eq!(
+        store
+            .read_initial_world_memory(&scope.world_id, &guard.resident_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .body(),
+        BODY
+    );
+}
+
 fn id(number: u128) -> Uuid {
     Uuid::from_u128((0x4000_u128 << 64) | (0x8000_u128 << 48) | number)
 }

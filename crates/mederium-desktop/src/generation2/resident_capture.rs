@@ -27,12 +27,60 @@ impl Generation2Store {
         tx.commit().await.map_err(storage)?;
         Ok(captured)
     }
+
+    #[cfg(test)]
+    pub(crate) async fn capture_remembered_with_initial(
+        &self,
+        guard: &SourceGuard,
+        authorize: impl Fn() -> Result<(), Error>,
+    ) -> Result<crate::resident_transfer::initial_memory::Captured, Error> {
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        super::resident_transfer::check_destination(&mut tx, &guard.scope).await?;
+        authorize()?;
+        let captured = capture_with_initial_in(&mut tx, guard).await?;
+        authorize()?;
+        tx.commit().await.map_err(storage)?;
+        Ok(captured)
+    }
 }
 
 pub(super) async fn capture_remembered_in(
     tx: &mut Transaction<'_, Sqlite>,
     guard: &SourceGuard,
 ) -> Result<CapturedRemembered, Error> {
+    Ok(capture_in(
+        tx,
+        guard,
+        #[cfg(test)]
+        false,
+    )
+    .await?
+    .base)
+}
+
+#[cfg(test)]
+pub(super) async fn capture_with_initial_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    guard: &SourceGuard,
+) -> Result<crate::resident_transfer::initial_memory::Captured, Error> {
+    let captured = capture_in(tx, guard, true).await?;
+    Ok(crate::resident_transfer::initial_memory::Captured {
+        base: captured.base,
+        initial: captured.initial.ok_or(Error::Conflict)?,
+    })
+}
+
+struct Capture {
+    base: CapturedRemembered,
+    #[cfg(test)]
+    initial: Option<crate::resident_transfer::initial_memory::Placement>,
+}
+
+async fn capture_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    guard: &SourceGuard,
+    #[cfg(test)] allow_initial: bool,
+) -> Result<Capture, Error> {
     let agent = &guard.resident_id;
     let source = sqlx::query(
             "SELECT a.data,st.execution_id,st.stamina_level,e.capacity,e.raw,e.held,
@@ -113,7 +161,14 @@ pub(super) async fn capture_remembered_in(
         long_capacity: units(source.get("long_capacity"))?,
         traits,
     };
-    let head = crate::memory::transfer_snapshot::capture_in(tx, &agent.id, &origin).await?;
+    let head = crate::memory::transfer_snapshot::capture_in(
+        tx,
+        &agent.id,
+        &origin,
+        #[cfg(test)]
+        allow_initial,
+    )
+    .await?;
     let state_stamp = Sha256::digest(
         serde_json::to_vec(&json!([
             &guard.scope.world_id,
@@ -126,9 +181,9 @@ pub(super) async fn capture_remembered_in(
             source.get::<i64, _>("energy_revision"),
             source.get::<i64, _>("membership_revision"),
             source.get::<i64, _>("trait_revision"),
-            head.0,
-            head.1.high_water,
-            head.1.compacted_through
+            head.revision,
+            head.memory.high_water,
+            head.memory.compacted_through
         ]))
         .map_err(|_| Error::Storage)?,
     )
@@ -140,13 +195,27 @@ pub(super) async fn capture_remembered_in(
             icon_data_url: agent.icon_data_url,
         },
         assessment,
-        memory: head.1,
+        memory: head.memory,
     };
+    #[cfg(test)]
+    if head.initial.is_some() {
+        resident.assessment.validate(&resident.definition.soul)?;
+        resident
+            .memory
+            .validate_with_initial(resident.assessment.long_capacity)?;
+    } else {
+        resident.validate_assessment_and_memory()?;
+    }
+    #[cfg(not(test))]
     resident.validate_assessment_and_memory()?;
-    Ok(CapturedRemembered {
-        origin,
-        resident,
-        state_stamp,
+    Ok(Capture {
+        base: CapturedRemembered {
+            origin,
+            resident,
+            state_stamp,
+        },
+        #[cfg(test)]
+        initial: head.initial,
     })
 }
 

@@ -15,6 +15,63 @@ pub struct RegistrationReceipt {
     pub memory_traits: RegistrationEvaluation,
 }
 impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
+    #[cfg(test)]
+    pub(crate) async fn capture_resident_with_initial(
+        &self,
+        guard: &crate::resident_transfer::SourceGuard,
+        context: &OperationContext,
+    ) -> Result<crate::resident_transfer::initial_memory::Captured, Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        require_stopped(&state)?;
+        self.store
+            .capture_remembered_with_initial(guard, || self.check_context(context, &lease))
+            .await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn accept_resident_with_initial(
+        &self,
+        operation: uuid::Uuid,
+        package: &crate::resident_transfer::initial_memory::Package,
+        destination: &crate::resident_transfer::DestinationGuard,
+        copy: crate::resident_transfer::PackageCopy,
+        context: &OperationContext,
+    ) -> Result<crate::resident_transfer::AcceptanceReceipt, Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        require_stopped(&state)?;
+        self.check_context(context, &lease)?;
+        self.store
+            .accept_resident_with_initial(operation, package, destination, copy, || {
+                self.check_context(context, &lease)
+            })
+            .await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn transfer_local_resident_with_initial(
+        &self,
+        operation: uuid::Uuid,
+        source: &crate::resident_transfer::SourceGuard,
+        destination: &crate::resident_transfer::DestinationGuard,
+        kind: crate::resident_transfer::LocalTransferKind,
+        context: &OperationContext,
+    ) -> Result<crate::resident_transfer::LocalTransferReceipt, Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        require_stopped(&state)?;
+        self.check_context(context, &lease)?;
+        self.store
+            .transfer_local_resident_with_initial(operation, source, destination, kind, || {
+                self.check_context(context, &lease)
+            })
+            .await
+    }
+
     pub async fn transfer_local_resident(
         &self,
         operation_id: uuid::Uuid,
