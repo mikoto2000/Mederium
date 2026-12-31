@@ -68,7 +68,7 @@
 | IMP-014 | 小円形封筒テーマボタン | UX | ユーザー決定 | P1 | 採用 | 完了 | 5 | R16 | AC39 |
 | IMP-015 | 箱庭管理入口 | UX | 好意的評価案 | P1 | 採用 | 完了 | 5 | R16/R21 | AC46 |
 | IMP-016 | 新しい住人を迎えるUI | UX | 好意的評価案 | P1 | 保留 | 一部実装済み | 4.5B/5 | R17 | AC40 |
-| IMP-017 | 初期設定体験 | UX | 好意的評価案・2026-12-17ユーザー体験評価・登録依頼 | P1 | 保留 | 検証中 | Alpha設定改善 | R08/R16/R17/NFR02 | AC46/AC111/AC112 |
+| IMP-017 | 初期設定体験 | UX | 好意的評価案・2026-12-17ユーザー体験評価・登録依頼 | P1 | 保留 | 検証中 | Alpha設定改善・準備入口の見直し | R08/R16/R17/NFR02 | AC46/AC111/AC112 |
 | IMP-018 | キャラクターアイコンの任意設定 | FEATURE/UX | AI将来提案・2026-11-30ユーザー要望 | P1 | 未決定 | 設計中 | 未定 | R16 | 未採番（候補） |
 | IMP-019 | WORLDの背景・一般常識契約 | SPEC | AI提案・役割明確化依頼 | P1 | 採用 | 一部実装済み | 4.5C | R01 | AC43 |
 | IMP-020 | app default LLM | FEATURE | ユーザー要望 | P1 | 採用 | 検証中 | 登録体験 #279 | R17 | AC40 |
@@ -950,12 +950,12 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 - 優先度: P1
 - 採否: 保留
 - 対応状況: 検証中
-- 対応フェーズ: Alpha設定改善（#163、#209、#211。旧計画は4.5B/5）
+- 対応フェーズ: Alpha設定改善・準備入口の見直し（#163、#209、#211、#306。旧計画は4.5B/5）
 - 関連要求: R08/R16/R17/NFR02
 - 関連受け入れ条件: AC46/AC111/AC112
 - 関連する改善項目: [IMP-015](#imp-015)、[IMP-020](#imp-020)、[IMP-021](#imp-021)、[IMP-022](#imp-022)、[IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-028](#imp-028)
 - 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
-- 関連Issue: [#163](https://github.com/mikoto2000/Mederium/issues/163)、[#209](https://github.com/mikoto2000/Mederium/issues/209)、[#211](https://github.com/mikoto2000/Mederium/issues/211)、[#212](https://github.com/mikoto2000/Mederium/issues/212)、[#213](https://github.com/mikoto2000/Mederium/issues/213)
+- 関連Issue: [#163](https://github.com/mikoto2000/Mederium/issues/163)、[#209](https://github.com/mikoto2000/Mederium/issues/209)、[#211](https://github.com/mikoto2000/Mederium/issues/211)、[#212](https://github.com/mikoto2000/Mederium/issues/212)、[#213](https://github.com/mikoto2000/Mederium/issues/213)、[#306](https://github.com/mikoto2000/Mederium/issues/306)
 - 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#13](https://github.com/mikoto2000/Mederium/pull/13)、[#14](https://github.com/mikoto2000/Mederium/pull/14)、[#15](https://github.com/mikoto2000/Mederium/pull/15)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#201](https://github.com/mikoto2000/Mederium/pull/201)、[#238](https://github.com/mikoto2000/Mederium/pull/238)、[#239](https://github.com/mikoto2000/Mederium/pull/239)、[#241](https://github.com/mikoto2000/Mederium/pull/241)、[#247](https://github.com/mikoto2000/Mederium/pull/247)
 
 ### 背景・問題
@@ -1000,7 +1000,11 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 
 箱庭上部の準備入口を移した [#213](https://github.com/mikoto2000/Mederium/issues/213) の専用ブランチで、準備の表示・埋め込み案内・サンプル確認・保存後の復帰を合成UIで回帰確認した。準備を開くだけの場合の実行コマンドは0件。詳細は [#213 の検証記録](../verification/garden-actions/RUN_RESULTS.md)。
 
+#306 の専用ブランチでは、選択中の世界・場の Native 準備状況に基づき、箱庭と観察の準備入口を表示する。[#306 の検証記録](../verification/issue-306/RUN_RESULTS.md)
+
 ### 残作業・未検証事項
+
+#306 は独立レビュー、main 統合後の合成回帰、実機の再起動確認が残る。
 
 #210 の指摘修正は独立再レビューに合格した。#211 を含む main を取り込んだ候補の独立再確認、main 統合と統合後回帰が残る。統合済みの #209・#211 と #210 の検証をそれぞれの実行記録で追跡する。既定設定一式と tutorial 全体は別の判断を要する。関連は [IMP-060](#imp-060)、[IMP-066](#imp-066)、[IMP-080](#imp-080)、[IMP-081](#imp-081)、[IMP-082](#imp-082)。 [#209](../verification/first-model-onboarding/RUN_RESULTS.md)・[#211](../verification/resident-registration-evaluations/RUN_RESULTS.md)・[#210](../verification/model-format-check/RUN_RESULTS.md)
 
@@ -1032,6 +1036,7 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 - 2026-12-24: #211 の登録時評価を限定実装し、#212 の空DB・正常停止後の導線と合成検証。IMP-017 は採否保留・対応状況検証中。[実行記録](../verification/resident-registration-evaluations/RUN_RESULTS.md)
 - 2026-12-24: #211 は独立レビューの4条件を合成検証で通過。#218 統合後の main を取り込み、履歴照会と登録評価を合わせて回帰した。IMP-017 は採否保留・対応状況検証中。[統合候補の検証](../verification/resident-registration-evaluations/RUN_RESULTS.md#独立レビューと-218-統合後の回帰)
 - 2026-12-25: #211 を統合した main を #210 の専用ブランチに取り込み、停止中操作・登録時評価・履歴照会・形式確認の統合回帰を合成環境で確認した。#210 の統合候補は独立再確認待ち。IMP-017 は保留・検証中。 [#210 の統合記録](../verification/model-format-check/RUN_RESULTS.md)
+- 2026-12-31: #306 の限定実装として、現在の準備状況に応じた入口の表示を専用ブランチに追加。IMP-017 は採否保留・対応状況検証中を維持。[#306 の検証記録](../verification/issue-306/RUN_RESULTS.md)
 
 <a id="imp-018"></a>
 

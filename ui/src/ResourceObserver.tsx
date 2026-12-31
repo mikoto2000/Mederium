@@ -643,7 +643,7 @@ export function ResourceObserver({
             </button>
           </ActionDialog>
         )}
-        {onPreparation && snapshot.observationPreparation && (
+        {onPreparation && (
           <button type="button" onClick={onPreparation}>
             観察をはじめる準備
           </button>
