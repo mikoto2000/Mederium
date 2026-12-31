@@ -397,11 +397,13 @@ async fn scoped_purge_preserves_another_worlds_resident_memory_events_budget_and
     .execute(&mut *tx)
     .await
     .unwrap();
-    tx.commit().await.unwrap();
-    store
-        .set_observation_bookmark(&world_a.id, &place_a.id, &sequence_a.to_string(), true)
+    sqlx::query("INSERT INTO observation_bookmarks VALUES(?,?)")
+        .bind(sequence_a)
+        .bind(&place_a.id)
+        .execute(&mut *tx)
         .await
         .unwrap();
+    tx.commit().await.unwrap();
 
     store
         .resources()
@@ -453,13 +455,14 @@ async fn scoped_purge_preserves_another_worlds_resident_memory_events_budget_and
     assert_eq!(read(agent_b.id.clone()).await, before);
     assert_eq!(store.catalog().await.unwrap().world.unwrap().id, world_a.id);
     assert_eq!(
-        store
-            .observation_bookmarks(&world_a.id, &place_a.id, None)
-            .await
-            .unwrap()
-            .records
-            .len(),
-        1
+        sqlx::query_scalar::<_, i64>(
+            "SELECT event_sequence FROM observation_bookmarks WHERE place_id=?"
+        )
+        .bind(&place_a.id)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap(),
+        sequence_a
     );
 
     store

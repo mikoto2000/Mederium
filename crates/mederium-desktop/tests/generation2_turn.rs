@@ -9,7 +9,6 @@ use mederium_desktop::{
         TokenPurpose, WorldConfiguration,
     },
     resource_management::ResourceChange,
-    resource_player::{ObservationHistoryDestination, ObservationSearchCriteria},
 };
 use mederium_domain::Error;
 use mederium_domain::{
@@ -466,36 +465,42 @@ async fn normal_turn_commits_actions_kinds_experiences_and_exclusive_recovery_on
             .await
             .unwrap();
     assert_eq!(kinds, vec!["REST", "MAINTENANCE"]);
-    let activity = product
-        .search_observation_history(
-            WORLD,
-            PLACE,
-            Some(ObservationSearchCriteria {
-                keyword: Some("resident-0".into()),
-                agent_id: Some(AGENTS[0].into()),
-                first_turn: None,
-                last_turn: None,
-            }),
-            None,
+    let companion_target = mederium_desktop::observation_companion::Target {
+        world_id: WORLD.into(),
+        place_id: Some(PLACE.into()),
+    };
+    let evidence = product
+        .companion_search(
+            &companion_target,
+            mederium_desktop::observation_companion::Search {
+                keyword: "new-0".into(),
+                ..Default::default()
+            },
         )
         .await
         .unwrap();
-    assert_eq!(activity.events.len(), 1);
-    let activity = &activity.events[0];
-    assert_eq!(activity.kind, "ActivityChanged");
-    assert_eq!(activity.text, "resident-0: new-0");
-    let context = product
-        .observation_context(ObservationHistoryDestination {
-            world_id: WORLD.into(),
-            place_id: PLACE.into(),
-            sequence_key: activity.sequence_key.clone(),
-        })
-        .await
-        .unwrap();
-    assert!(context
+    let matching: Vec<_> = evidence
         .events
         .iter()
-        .any(|event| event.sequence_key == activity.sequence_key && event.text == activity.text));
+        .filter(|event| event.kind == "ActivityChanged" && event.text == "new-0")
+        .collect();
+    assert_eq!(matching.len(), 1);
+    let activity = matching[0];
+    let stored: (String, String) = sqlx::query_as(
+        "SELECT subject_agent_id,payload->>'text' FROM simulation_events WHERE id=?",
+    )
+    .bind(&activity.source.event_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stored, (AGENTS[0].into(), "resident-0: new-0".into()));
+    let context = product
+        .companion_source(&companion_target, activity.source.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(context.event.source, activity.source);
+    assert_eq!(context.event.text, activity.text);
     assert_eq!(
         product
             .commit_turn_checked(&mut turn, || false)
@@ -567,19 +572,6 @@ async fn failed_terminal_recovery_write_rolls_back_all_publication_but_keeps_spe
         .targets
         .iter()
         .any(|target| target.target == "scene:scene"));
-    let scene_search = |agent_id: Option<String>| ObservationSearchCriteria {
-        keyword: Some("silver mist".into()),
-        agent_id,
-        first_turn: Some("1".into()),
-        last_turn: Some("1".into()),
-    };
-    assert!(product
-        .search_observation_history(WORLD, PLACE, Some(scene_search(None)), None)
-        .await
-        .unwrap()
-        .events
-        .is_empty());
-
     let prepared = product.prepare_turn(TURN).await.unwrap();
     assert_eq!(prepared.contexts().len(), 2);
     for context in prepared.contexts() {
@@ -628,11 +620,12 @@ async fn failed_terminal_recovery_write_rolls_back_all_publication_but_keeps_spe
         .unwrap();
     assert_eq!(pending, 2);
     assert!(product
-        .search_observation_history(WORLD, PLACE, Some(scene_search(None)), None)
+        .player_snapshot()
         .await
         .unwrap()
-        .events
-        .is_empty());
+        .timeline
+        .iter()
+        .all(|row| row.kind != "SceneIntroduced"));
     assert_eq!(
         product
             .resources()
@@ -686,40 +679,6 @@ async fn failed_terminal_recovery_write_rolls_back_all_publication_but_keeps_spe
     assert_eq!(
         (row.text.as_str(), &row.speaker, &row.speaker_id),
         (SCENE, &None, &None)
-    );
-    let found = product
-        .search_observation_history(WORLD, PLACE, Some(scene_search(None)), None)
-        .await
-        .unwrap();
-    assert_eq!(found.events.len(), 1);
-    assert_eq!(found.events[0].sequence_key, row.sequence_key);
-    assert!(product
-        .search_observation_history(
-            WORLD,
-            PLACE,
-            Some(scene_search(Some(AGENTS[0].into()))),
-            None
-        )
-        .await
-        .unwrap()
-        .events
-        .is_empty());
-    let context = product
-        .observation_context(ObservationHistoryDestination {
-            world_id: WORLD.into(),
-            place_id: PLACE.into(),
-            sequence_key: found.events[0].sequence_key.clone(),
-        })
-        .await
-        .unwrap();
-    assert_eq!(
-        context
-            .events
-            .iter()
-            .filter(|event| event.kind == "SceneIntroduced")
-            .map(|event| (event.sequence_key.as_str(), event.text.as_str()))
-            .collect::<Vec<_>>(),
-        [(row.sequence_key.as_str(), SCENE)]
     );
     let before = (row.sequence + 1).to_string();
     let history = product

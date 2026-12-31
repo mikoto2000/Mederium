@@ -1,3 +1,6 @@
+-- Remove the v77 trigger before its v68 target table.
+DROP TRIGGER clear_companion_model_after_retirement;
+
 -- Remove v76 period usage adjustments.
 DROP INDEX companion_period_execution_lookup;
 DROP TABLE period_usage_adjustments;

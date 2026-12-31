@@ -1654,15 +1654,20 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
         .unwrap();
     populate_nonportable_state(&store, &scope).await;
     populate_nonportable_companion(&source_driver, &store, &scope).await;
-    let scene = store
-        .observation_turn_records(&scope.world_id, &scope.place_id, 1)
-        .await
-        .unwrap()
-        .into_iter()
-        .find(|record| record.kind == "SceneIntroduced")
-        .unwrap();
-    store
-        .set_observation_bookmark(&scope.world_id, &scope.place_id, &scene.sequence_key, true)
+    let scene_sequence: i64 = sqlx::query_scalar(
+        "SELECT sequence FROM companion_public_events
+         WHERE world_id=? AND place_id=? AND event_id=? AND kind='SceneIntroduced'",
+    )
+    .bind(&scope.world_id)
+    .bind(&scope.place_id)
+    .bind(fixture_id(609).to_string())
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO observation_bookmarks VALUES(?,?)")
+        .bind(scene_sequence)
+        .bind(&scope.place_id)
+        .execute(&store.resources().pool)
         .await
         .unwrap();
     assert_eq!(source_settlements.0.load(Ordering::Relaxed), 1);
@@ -1691,12 +1696,13 @@ async fn native_definition_round_trip_omits_local_state_and_stays_stopped() {
     }
     let exported = decode(&source_bytes).unwrap();
     assert_eq!(definitions_by_body(&exported.package), expected);
-    let saved = store
-        .observation_bookmarks(&scope.world_id, &scope.place_id, None)
-        .await
-        .unwrap();
-    assert_eq!(saved.records.len(), 1);
-    assert_eq!(saved.records[0].sequence_key, scene.sequence_key);
+    let saved = sqlx::query_as::<_, (i64, String)>(
+        "SELECT event_sequence,place_id FROM observation_bookmarks",
+    )
+    .fetch_all(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(saved, [(scene_sequence, scope.place_id.clone())]);
     let mut archive = ZipArchive::new(Cursor::new(&source_bytes)).unwrap();
     for index in 0..archive.len() {
         let mut bytes = Vec::new();
