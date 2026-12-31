@@ -596,8 +596,6 @@ export function ResourceApp({
     activePage === "garden" &&
     !!snapshot?.editingCatalog.world &&
     showPreparation;
-  const showInterrupt =
-    management && !companionVisible && (busy || interrupting || snapshot?.busy);
   const scopeWorld =
     activePage === "observe"
       ? snapshot?.catalog.world
@@ -788,22 +786,11 @@ export function ResourceApp({
           <small id="observe-unavailable">世界を登録すると観察できます。</small>
         )}
         <main aria-busy={busy || interrupting || !snapshot}>
-          {(showGardenPreparation || showInterrupt) && (
+          {showGardenPreparation && (
             <div className="management-actions">
-              {showGardenPreparation && (
-                <button type="button" onClick={returnToPreparation}>
-                  観察をはじめる準備
-                </button>
-              )}
-              {showInterrupt && (
-                <button
-                  type="button"
-                  disabled={interrupting}
-                  onClick={() => void interrupt()}
-                >
-                  処理を中断して会話を停止
-                </button>
-              )}
+              <button type="button" onClick={returnToPreparation}>
+                観察をはじめる準備
+              </button>
             </div>
           )}
           {pollError && pollError !== feedback.error && (
