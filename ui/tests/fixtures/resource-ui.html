@@ -146,6 +146,7 @@
         },
         startPreparation:
           scene === "models" ? ["ModelMissing", "BudgetMissing"] : [],
+        observationPreparation: scene === "observe" ? "Ready" : undefined,
         lifecycle: scene === "dormant" ? "Dormant" : "Paused",
         runIntent: scene === "dormant",
         busy: false,
@@ -393,8 +394,12 @@
         name: "別の庭",
       };
       const destinations = new Map();
+      const preparationScope =
+        scene === "multi-scope" &&
+        new URLSearchParams(location.search).has("preparation");
       if (scene === "multi-scope") {
         snapshot.lifecycle = "Stopped";
+        if (preparationScope) snapshot.observationPreparation = "Ready";
         snapshot.timelineHasOlder = true;
         snapshot.residents[0].placeId = catalog.place.id;
         snapshot.timeline = [
@@ -786,10 +791,9 @@
         ];
         snapshot.settings.nativeMode = true;
         snapshot.lifecycle = "Stopped";
-        snapshot.observationPreparation = "Ready";
+        snapshot.observationPreparation = "Incomplete";
         if (new URLSearchParams(location.search).has("blocked")) {
           snapshot.startPreparation = ["ParticipantsUnready"];
-          snapshot.observationPreparation = "Incomplete";
         }
       }
       if (journey) {
@@ -1616,6 +1620,11 @@
             snapshot.editingMemberships = target.members;
             snapshot.timeline = target.timeline;
             snapshot.timelineHasOlder = target.place.id === catalog.place.id;
+            if (preparationScope) {
+              const ready = target.members.some(({ present }) => present);
+              snapshot.observationPreparation = ready ? "Ready" : "Incomplete";
+              snapshot.startPreparation = ready ? [] : ["ParticipantMissing"];
+            }
             snapshot.operationContext.epoch = String(
               Number(snapshot.operationContext.epoch) + 1,
             );
@@ -2061,13 +2070,30 @@
             command === "apply_change" &&
             args.value.kind === "Member" &&
             args.value.value.agentId === agent.id &&
-            args.value.value.present &&
             resident.memoryAssessmentState === "Assessed"
           ) {
-            snapshot.editingMemberships = snapshot.memberships = [
-              { agentId: agent.id, present: true, revision: 2 },
+            const { present } = args.value.value;
+            snapshot.editingMemberships = [
+              {
+                agentId: agent.id,
+                present,
+                revision: snapshot.editingMemberships[0].revision + 1,
+              },
             ];
-            snapshot.startPreparation = [];
+            if (!present) {
+              snapshot.memberships = snapshot.editingMemberships;
+              snapshot.startPreparation = ["ParticipantMissing"];
+              snapshot.observationPreparation = "Incomplete";
+            }
+            return;
+          }
+          if (
+            command === "simulation_control" &&
+            args.action === "Pause" &&
+            snapshot.runIntent
+          ) {
+            snapshot.lifecycle = "Paused";
+            snapshot.runIntent = false;
             snapshot.observationPreparation = "Ready";
             return;
           }
@@ -2643,9 +2669,8 @@
       let observed;
       let stage = "mount";
       try {
-        createRoot(document.getElementById("root")).render(
-          React.createElement(ResourceApp, { service }),
-        );
+        const root = createRoot(document.getElementById("root"));
+        root.render(React.createElement(ResourceApp, { service }));
         await wait(() => document.querySelector("nav button"));
         check(
           [
@@ -2684,6 +2709,8 @@
               window.observationFixture.refresh();
             },
           });
+        } else if (preparationScope) {
+          window.preparationScopeCalls = calls;
         } else if (scene === "multi-scope") {
           const control = (label) =>
             document.querySelector(`select[aria-label="${label}"]`);
@@ -2793,6 +2820,10 @@
           window.onboardingCalls = calls;
           window.onboardingSnapshot = snapshot;
           if (journey) {
+            window.remountPreparationJourney = () =>
+              root.render(
+                React.createElement(ResourceApp, { service, key: "remounted" }),
+              );
             window.onboardingSnapshotGate = {
               hold: () => {
                 holdJourneySnapshot = true;
@@ -4135,6 +4166,7 @@
             snapshot.turnTiming = { kind: "waiting", remainingMs: 10250 };
             snapshot.lifecycle = "Running";
             snapshot.runIntent = true;
+            snapshot.observationPreparation = "Active";
             document.dispatchEvent(new Event("visibilitychange"));
             const timerText = () =>
               document.querySelector('[role="timer"]')?.textContent;
@@ -4179,6 +4211,7 @@
             snapshot.busy = false;
             snapshot.lifecycle = "Paused";
             snapshot.runIntent = false;
+            snapshot.observationPreparation = "Ready";
             document.dispatchEvent(new Event("visibilitychange"));
             await wait(() => button("再開する"));
             check(calls.length === 0, "the countdown is read-only");

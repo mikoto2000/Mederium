@@ -198,6 +198,10 @@ test("preparation keeps identically named models and resident assessment distinc
   );
   await page.getByRole("button", { name: "観察をはじめる準備" }).click();
   const guide = page.getByRole("region", { name: "観察をはじめる準備" });
+  await page.evaluate(() => {
+    window.onboardingSnapshot.observationPreparation = "Ready";
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
   await expect(guide).toContainText("記憶特性評価済み");
   await expect(
     guide.getByRole("button", { name: "記憶特性を評価", exact: true }),
