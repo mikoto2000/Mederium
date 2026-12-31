@@ -80,7 +80,7 @@ test("candidate selection is inert and same-named targets use refreshed IDs and 
   await openSettings(page);
   const area = section(page);
   const worlds = area.getByRole("combobox", { name: "対象の世界" });
-  const places = area.getByRole("combobox", { name: "対象の場" });
+  const places = area.getByRole("combobox", { name: "住人ファイルの対象の場" });
   await worlds.selectOption("transfer-world");
   await expect(places).toHaveValue("transfer-first");
   await places.selectOption("transfer-second");
@@ -209,6 +209,111 @@ test("wrong formats lead to the other settings operation without opening another
   ]);
 });
 
+test("a resident destination candidate does not change the active world's package scope", async ({
+  page,
+}) => {
+  await page.goto(fixture);
+  await openSettings(page);
+  const area = section(page);
+  await area
+    .getByRole("combobox", { name: "対象の世界" })
+    .selectOption("transfer-world");
+  await button(area, "選んだ世界・場に切り替える").click();
+  await expect(button(area, "ワールドセットを書き出す")).toBeEnabled();
+  const places = area.getByRole("combobox", { name: "住人ファイルの対象の場" });
+  await places.selectOption("transfer-second");
+  await expect(button(area, "ワールドセットを書き出す")).toBeEnabled();
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "select_observation_scope",
+  ]);
+
+  const output = dialog(page, "ワールドセットを書き出す");
+  await button(area, "ワールドセットを書き出す").click();
+  await button(output, "書き出す構成を確認").click();
+  await expect(button(output, "保存先を選ぶ")).toBeEnabled();
+  await expect(
+    output.getByRole("listitem").filter({ hasText: "初期表示場" }),
+  ).toHaveText("同名の場（1）（初期表示場）");
+  expect((await calls(page)).at(-1)).toMatchObject({
+    command: "preview_world_set_export",
+    args: {
+      scope: {
+        worldId: "transfer-world",
+        placeId: "transfer-first",
+        placeRevision: 4,
+      },
+    },
+  });
+});
+
+test("switching for a world set opens its saved place while keeping the resident place candidate", async ({
+  page,
+}) => {
+  await page.goto(fixture);
+  await openSettings(page);
+  const area = section(page);
+  const contents = page.getByRole("navigation", { name: "設定の目次" });
+  const places = area.getByRole("combobox", { name: "住人ファイルの対象の場" });
+  await area
+    .getByRole("combobox", { name: "対象の世界" })
+    .selectOption("transfer-world");
+  await places.selectOption("transfer-second");
+  await button(contents, "復旧").click();
+  await button(contents, "インポート・エクスポート").click();
+  await expect(places).toHaveValue("transfer-second");
+  await expect(button(area, "ワールドセットを書き出す")).toBeDisabled();
+  expect(await calls(page)).toEqual([]);
+
+  await button(area, "書き出す世界に切り替える").click();
+  await expect(button(area, "ワールドセットを書き出す")).toBeEnabled();
+  await expect(places).toHaveValue("transfer-second");
+  await expect(button(contents, "インポート・エクスポート")).toHaveAttribute(
+    "aria-current",
+    "location",
+  );
+  expect(await calls(page)).toMatchObject([
+    {
+      command: "select_observation_scope",
+      args: {
+        destination: {
+          worldId: "transfer-world",
+          worldRevision: 3,
+          placeId: "transfer-first",
+          placeRevision: 4,
+        },
+      },
+    },
+  ]);
+  await expect(button(area, "住人をファイルから取り込む")).toHaveCount(0);
+
+  const output = dialog(page, "ワールドセットを書き出す");
+  await button(area, "ワールドセットを書き出す").click();
+  await button(output, "書き出す構成を確認").click();
+  await expect(
+    output.getByRole("listitem").filter({ hasText: "初期表示場" }),
+  ).toHaveText("同名の場（1）（初期表示場）");
+  await button(output, "ワールドセットを書き出すを閉じる").click();
+  await expect
+    .poll(async () => (await calls(page)).map(({ command }) => command))
+    .toEqual([
+      "select_observation_scope",
+      "preview_world_set_export",
+      "cancel_world_set_preview",
+    ]);
+  await expect(area.getByText(/現在の観察対象.*同名の場（1）/)).toBeVisible();
+  await expect(places).toHaveValue("transfer-second");
+
+  await button(area, "選んだ世界・場に切り替える").click();
+  await expect(button(area, "住人をファイルから取り込む")).toBeEnabled();
+  expect((await calls(page)).at(-1)).toMatchObject({
+    command: "select_observation_scope",
+    args: { destination: { placeId: "transfer-second", placeRevision: 5 } },
+  });
+  await expect(
+    area.getByText(/保存されている選択場「同名の場（2）」/),
+  ).toBeVisible();
+});
+
 test("running or paused observation blocks files and target switching", async ({
   page,
 }) => {
@@ -232,6 +337,7 @@ test("running or paused observation blocks files and target switching", async ({
       .getByRole("combobox", { name: "対象の世界" })
       .selectOption("transfer-world");
     await expect(button(area, "選んだ世界・場に切り替える")).toBeDisabled();
+    await expect(button(area, "書き出す世界に切り替える")).toBeDisabled();
     expect(await calls(page)).toEqual([]);
   }
 });

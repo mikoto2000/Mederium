@@ -1792,7 +1792,16 @@
                 includesPrivateMemory: importingMemory,
                 places:
                   command === "preview_world_set_export"
-                    ? worldSetPlaces
+                    ? fileTransferTest &&
+                      args.scope.worldId === "transfer-world"
+                      ? snapshot.observationWorlds
+                          .find(({ id }) => id === args.scope.worldId)
+                          .places.map(({ id, name }) => ({
+                            name,
+                            initial: id === args.scope.placeId,
+                            residents: [],
+                          }))
+                      : worldSetPlaces
                     : worldSetPlaces.map((place) => ({
                         ...place,
                         residents: place.residents.map(

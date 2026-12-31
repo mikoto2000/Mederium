@@ -8,6 +8,7 @@ import {
 import type { ResourceCommand } from "./ResourceManagement.js";
 import type {
   ObservationDestination,
+  ObservationPlace,
   ObservationWorld,
   ResourceApplicationService,
   Snapshot,
@@ -17,6 +18,31 @@ import type {
 export type FileTransferDestination =
   | { operation: "samples" }
   | { operation: "resident-export"; worldId: string; residentId: string };
+
+function scopeOf(
+  world: Pick<ObservationWorld, "id" | "revision"> | null | undefined,
+  place: Pick<ObservationPlace, "id" | "revision"> | null | undefined,
+): ObservationDestination | null {
+  return world && place
+    ? {
+        worldId: world.id,
+        worldRevision: world.revision,
+        placeId: place.id,
+        placeRevision: place.revision,
+      }
+    : null;
+}
+
+function matchesScope(
+  current: ObservationDestination | null,
+  requested: ObservationDestination | null,
+) {
+  return (
+    current !== null &&
+    requested?.worldId === current.worldId &&
+    requested.placeId === current.placeId
+  );
+}
 
 export function SettingsFileTransfer({
   snapshot,
@@ -89,42 +115,35 @@ export function SettingsFileTransfer({
   const stopped = snapshot.lifecycle === "Stopped" && !snapshot.runIntent;
   const disabled = !stopped || snapshot.busy || stale;
   const chosenWorld = worlds.find((item) => item.id === (worldId ?? world?.id));
-  const chosenPlace = chosenWorld?.places.find(
-    (item) => item.id === (placeId ?? chosenWorld.selectedPlaceId),
+  const savedPlace = chosenWorld?.places.find(
+    (item) => item.id === chosenWorld.selectedPlaceId,
   );
-  const scope =
-    world && place
-      ? {
-          worldId: world.id,
-          worldRevision: world.revision,
-          placeId: place.id,
-          placeRevision: place.revision,
-        }
-      : null;
-  const chosenScope =
-    chosenWorld && chosenPlace
-      ? {
-          worldId: chosenWorld.id,
-          worldRevision: chosenWorld.revision,
-          placeId: chosenPlace.id,
-          placeRevision: chosenPlace.revision,
-        }
-      : null;
+  const residentPlace = chosenWorld?.places.find(
+    (item) => item.id === (placeId ?? savedPlace?.id),
+  );
+  const scope = scopeOf(world, place);
+  const worldExportDestination = scopeOf(chosenWorld, savedPlace);
+  const worldExportScope = matchesScope(scope, worldExportDestination)
+    ? scope
+    : null;
+  const residentDestination = scopeOf(chosenWorld, residentPlace);
   const target =
-    scope &&
-    chosenScope?.worldId === scope.worldId &&
-    chosenScope.placeId === scope.placeId
+    scope && matchesScope(scope, residentDestination)
       ? { ...scope, operationContext: snapshot.operationContext }
       : null;
   const scopeKey = JSON.stringify([scope, snapshot.operationContext]);
   const targetKey = JSON.stringify([target, residentFiles?.memoryAvailable]);
   const worldName =
     chosenWorld && distinctName(worlds, worlds.indexOf(chosenWorld));
-  const placeName =
+  const savedPlaceName =
     chosenWorld &&
-    chosenPlace &&
-    distinctName(chosenWorld.places, chosenWorld.places.indexOf(chosenPlace));
-  const destinationName = `${worldName} / ${placeName}`;
+    savedPlace &&
+    distinctName(chosenWorld.places, chosenWorld.places.indexOf(savedPlace));
+  const residentPlaceName =
+    chosenWorld &&
+    residentPlace &&
+    distinctName(chosenWorld.places, chosenWorld.places.indexOf(residentPlace));
+  const destinationName = `${worldName} / ${residentPlaceName}`;
   const residents = chosenWorld?.id === world?.id ? agents : [];
   const selectedResident = residents.find((agent) => agent.id === residentId);
   const activeWorldIndex = worlds.findIndex((item) => item.id === world?.id);
@@ -162,19 +181,12 @@ export function SettingsFileTransfer({
   function openWorld(receipt: WorldSetReceipt) {
     const next = worlds.find((item) => item.id === receipt.worldId);
     const first = next?.places.find((item) => item.id === next.selectedPlaceId);
-    if (next && first) {
+    const destination = scopeOf(next, first);
+    if (destination) {
       setWorldId(undefined);
       setPlaceId(undefined);
       setResidentId("");
-      selectScope(
-        {
-          worldId: next.id,
-          worldRevision: next.revision,
-          placeId: first.id,
-          placeRevision: first.revision,
-        },
-        true,
-      );
+      selectScope(destination, true);
     }
   }
 
@@ -257,9 +269,9 @@ export function SettingsFileTransfer({
           </label>
           {residentFiles && chosenWorld && (
             <label>
-              対象の場
+              住人ファイルの対象の場
               <select
-                value={chosenPlace?.id ?? ""}
+                value={residentPlace?.id ?? ""}
                 onChange={(event) => setPlaceId(event.currentTarget.value)}
               >
                 <option value="" disabled>
@@ -273,16 +285,16 @@ export function SettingsFileTransfer({
               </select>
             </label>
           )}
-          {chosenScope && !target && (
+          {residentFiles && residentDestination && !target && (
             <>
               <p>
                 {destinationName}
-                で操作するには、観察対象を切り替えてください。ファイル操作を取り消しても切り替え先に留まります。
+                で住人ファイルを操作するには、観察対象を切り替えてください。ファイル操作を取り消しても切り替え先に留まります。
               </p>
               <button
                 type="button"
                 disabled={disabled}
-                onClick={() => selectScope(chosenScope)}
+                onClick={() => selectScope(residentDestination)}
               >
                 選んだ世界・場に切り替える
               </button>
@@ -293,15 +305,30 @@ export function SettingsFileTransfer({
       {worldSets && (
         <>
           <h4>ワールドセットの書き出し</h4>
-          {target && (
+          {savedPlaceName && (
             <p>
-              世界の全ての場を含め、{placeName}
-              を取り込み後の初期表示場にします。
+              {worldName}の全ての場を含め、保存されている選択場「
+              {savedPlaceName}」を取り込み後の初期表示場にします。
             </p>
+          )}
+          {worldExportDestination && !worldExportScope && (
+            <>
+              <p>
+                選択場「{savedPlaceName}
+                」で書き出すには、観察対象を切り替えてください。ファイル操作を取り消しても切り替え先に留まります。
+              </p>
+              <button
+                type="button"
+                disabled={busy || disabled}
+                onClick={() => selectScope(worldExportDestination)}
+              >
+                書き出す世界に切り替える
+              </button>
+            </>
           )}
           <WorldSetExport
             key={scopeKey}
-            scope={target ? scope : null}
+            scope={worldExportScope}
             service={worldSets}
             busy={busy}
             disabled={disabled}
@@ -330,7 +357,7 @@ export function SettingsFileTransfer({
             />
           ) : !scope &&
             snapshot.editingCatalog.world?.id === world?.id &&
-            !chosenScope ? (
+            !residentDestination ? (
             <>
               <p>住人を取り込むには世界と場を準備してください。</p>
               <button
