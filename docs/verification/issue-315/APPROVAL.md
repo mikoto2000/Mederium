@@ -12,9 +12,9 @@
 
 ## 検証
 
-- Native: `observation_companion` の既存10件と、承認記録の保存・プロフィール変更による失効・再承認・取り消し・モデル退役での削除を確認する新規1件が通過。
+- Native: `observation_companion` の既存10件と、承認記録の保存・プロフィール変更による失効・再承認・取り消し・モデル退役での削除を確認する新規1件、および `resource_driver::companion` の既存1件と事前承認なしの1操作送信で `ApprovalRequired` になる新規1件が通過。
 - UI 単体78件、TypeScript `--noEmit`、Prettier、`cargo fmt --check`、製品構造、文書448件、台帳契約12件が通過。
-- Fake IPC（ローカル Edge）: 観察仲間の既存17件と、事前承認済みの1操作送信（確認画面を表示せず、review 1件・approve 1件・cancel 0件）を確認する新規1件が通過。設定画面の E2E 6件も通過。
+- Fake IPC（ローカル Edge）: 全170件（既存169件と、事前承認済みの1操作送信で確認画面を表示せず send 1件、内部の review 1件・approve 1件、cancel 0件を確認する新規1件）が通過。設定画面の E2E 6件、観察仲間ツリーの E2E も通過。
 
 ## 未確認・残件
 
