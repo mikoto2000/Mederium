@@ -182,6 +182,13 @@ export function ResidentTransferControl({
               : "同じ住人が選んだ場へ移ります。"}
         </p>
         <p>先の場で会話に加えるには、改めて招待してください。</p>
+        {original && !currentContext ? (
+          <p role="status">
+            世界か場の状態が変わりました。閉じてから開き直してください。
+          </p>
+        ) : !stopped ? (
+          <p role="status">観察を停止し、処理の完了を待ってください。</p>
+        ) : null}
         <button
           type="submit"
           disabled={busy || !stopped || !destination || !currentContext}

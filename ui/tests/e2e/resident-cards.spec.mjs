@@ -218,6 +218,9 @@ test("card disclosures dismiss and existing confirmations return focus to the or
     window.residentCardFixture.snapshot.operationContext.epoch = "1";
   });
   await expect(confirm).toBeDisabled();
+  await expect(transfer.getByRole("status")).toContainText(
+    "閉じてから開き直してください",
+  );
   await page.keyboard.press("Escape");
   await expect(menu).toBeFocused();
   await menu.click();
