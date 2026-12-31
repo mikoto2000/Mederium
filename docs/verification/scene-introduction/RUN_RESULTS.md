@@ -75,10 +75,18 @@ Windows 通常版の手動確認は、専用 worktree の保存先と合成デ�
 | 選択中の対象への受付と誤投入防止 | 操作世代が変わると警告が出て送信できず、「閉じる」と Escape で書き込み0件。世界・場の変更後に開き直し、新しい世界・場 ID と操作世代を送信。場だけを変えた場合も別の操作 ID を使用。コンパクト表示から通常表示へ戻って受付応答を失った情景を再試行し、操作 ID・本文・投入先が初回と一致。 |
 | レイアウト・フォーカス・入力・公開 | 横スクロールと空の段落がなく、入力欄とボタンはビューポート内。初期フォーカス、Tab 順、封筒への復帰を確認。空白だけと4,001文字は送信不可で、前後の空白を除く4,000文字は受付可能。情景は受付直後の履歴に出ず、対象場の公開後に1件。話題の種は合成受付直後に1件表示され、次の会話から届く旨を通知。 |
 
-構造テストは基準・候補ともに35件通過、1件失敗。いずれも未参照の `ComparisonDefinitionBody.tsx` と `evaluationDefinitionSize.ts` を検出した。#320 の統合後に再確認する。 [#320](https://github.com/mikoto2000/Mederium/issues/320)
+初回の構造テストは基準・候補ともに35件通過、1件失敗。いずれも未参照の `ComparisonDefinitionBody.tsx` と `evaluationDefinitionSize.ts` を検出した。修正取り込み後の結果は下記に記録した。 [#320](https://github.com/mikoto2000/Mederium/issues/320)
 
 Chrome Playwright 全115件、`npm test` 76件、台帳検査器の回帰12件が通過した。通常版の型検査・ビルド、Prettier、`check_product.py`、`check_docs.py`、差分の空白検査も通過。Playwright は Vite を専用の `127.0.0.1:43173` で起動した。作業用設定と全件のログは専用 worktree の `.workflow-state/playwright-issue-317.config.mjs` と `.workflow-state/issue-317-playwright.log`。
 
 `npm run test:resources-ui` は20条件が通過し、1182 × 1000px の `reasoning` で仮想時計の実行が結果を返さず終了した。未完の `reasoning` と `recovery` を同じ合成 fixture・寸法で実時間の Chrome Playwright に切り替え、4条件が通過した。外部リクエスト試行は0件。ログは `.workflow-state/issue-317-layout.log` と `.workflow-state/issue-317-layout-fallback.log`。
 
 差分の安全性を確認した。封筒を開いた時点の世界・場 ID と操作コンテキストを保持し、対象変更の警告と送信抑止、既存のアプリケーションサービスと Native の受付・検証を通る。製品コードの差分は表示用の段落と名前フィールドに限定。追加依存・ライセンス変更は0件。実 DB、実 LLM、資格情報、Tauri 実機を使った検証は未実施。独立レビュー、CI、統合後の回帰は後続工程。
+
+### #320 取り込み後の再検証
+
+GitHub の `main` を `d0861fc03d3fb5cac17b30c8b50fac53bb554f46` と照合した。レビュー済み候補 `740a6cb16d6826d85ad9cfcba47a48d6de2c7ef7` の専用 worktree を同じパスに復元し、#320 の PR #321 を含む `main` をローカルで取り込んだ。実行対象は `6def8b580c444c813452b7e541c32461e0937c02`。#317 の製品コード、合成テスト、fixture はレビュー済み候補と同一。 [PR #321](https://github.com/mikoto2000/Mederium/pull/321)
+
+構造テストは36件すべて通過。関連の Chrome Playwright 17件、UI 単体76件、台帳検査器12件、型検査・通常版ビルド、Prettier、製品・文書・差分検査が通過した。通常・コンパクト往復の対象固定、警告・送信抑止、閉じる・Escape、同じ投入先への再試行、入力境界、情景と話題の記録を再確認した。再検証の証跡は `.workflow-state/issue-317-post-320-playwright.log` と `.workflow-state/issue-317-post-320-unit.log`。この工程は関連17件を再実行した。ブラウザー全115件は初回候補の結果。
+
+実 DB・実 LLM・資格情報は使用せず、Tauri 実機は未検証。取り込み後候補の独立再レビューと #317 の push・PR・CI・統合は後続工程。
