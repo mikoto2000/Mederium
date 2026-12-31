@@ -4841,7 +4841,7 @@ FakeサービスとWindows Chromeで検証した。個別OSのTauri実機表示�
 - 関連受け入れ条件: 未採番（候補）
 - 関連する改善項目: [IMP-017](#imp-017)、[IMP-066](#imp-066)、[IMP-073](#imp-073)
 - 関連ADR: なし
-- 関連Issue: [#164](https://github.com/mikoto2000/Mederium/issues/164)（表示の明確化）、[#187](https://github.com/mikoto2000/Mederium/issues/187)（正常確定後の表示を追跡）
+- 関連Issue: [#164](https://github.com/mikoto2000/Mederium/issues/164)（表示の明確化）、[#187](https://github.com/mikoto2000/Mederium/issues/187)（正常確定後の表示を追跡）、[#313](https://github.com/mikoto2000/Mederium/issues/313)（カード表示と設定詳細）
 - 関連PR: [#183](https://github.com/mikoto2000/Mederium/pull/183)
 
 ### 背景・問題
@@ -4860,6 +4860,8 @@ FakeサービスとWindows Chromeで検証した。個別OSのTauri実機表示�
 
 持続力・記憶特性・場への参加の状態を個別表示する。登録、容量確定、明示再評価の契約は維持する。
 
+#313 の実装候補では、カードの評価表示を対応が必要な状態に絞り、評価済みの表示・容量・明示再評価を「設定を見る」に配置した。main への反映はこの候補の検証記録で追跡する。 [#313 の検証記録](../verification/issue-313/RUN_RESULTS.md)
+
 ### 実装・検証の根拠
 
 500px・1182px の隔離 Fake / Playwright で修正前の失敗、修正後の画面操作18件の成功を確認。実モデル通信なし。 既存の隔離DB試験では容量と精算が再起動後も保持された。
@@ -4877,6 +4879,8 @@ FakeサービスとWindows Chromeで検証した。個別OSのTauri実機表示�
 - 2026-12-19: 利用者の採用判断とローカル検証を反映。
 
 - 2026-12-19: main `f8b1c06` で採用範囲の検証を確認し、完了へ更新。承認範囲の持続力・記憶特性・参加状態の表示を両幅の隔離画面で再確認。
+
+- 2026-12-31: #313 の明示依頼に基づき、通常時の評価表示を設定詳細へ移す候補を実装した。採否は採用、従来の main で検証済みの対応状況は完了。#313 の候補と統合状況は [#313 の検証記録](../verification/issue-313/RUN_RESULTS.md) で追跡する。
 
 <a id="imp-086"></a>
 
