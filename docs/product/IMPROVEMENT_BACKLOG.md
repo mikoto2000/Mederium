@@ -955,7 +955,7 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 - 関連受け入れ条件: AC46/AC111/AC112
 - 関連する改善項目: [IMP-015](#imp-015)、[IMP-020](#imp-020)、[IMP-021](#imp-021)、[IMP-022](#imp-022)、[IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-028](#imp-028)
 - 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
-- 関連Issue: [#163](https://github.com/mikoto2000/Mederium/issues/163)、[#209](https://github.com/mikoto2000/Mederium/issues/209)、[#211](https://github.com/mikoto2000/Mederium/issues/211)、[#212](https://github.com/mikoto2000/Mederium/issues/212)、[#213](https://github.com/mikoto2000/Mederium/issues/213)
+- 関連Issue: [#163](https://github.com/mikoto2000/Mederium/issues/163)、[#209](https://github.com/mikoto2000/Mederium/issues/209)、[#211](https://github.com/mikoto2000/Mederium/issues/211)、[#212](https://github.com/mikoto2000/Mederium/issues/212)、[#213](https://github.com/mikoto2000/Mederium/issues/213)、[#307](https://github.com/mikoto2000/Mederium/issues/307)
 - 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#13](https://github.com/mikoto2000/Mederium/pull/13)、[#14](https://github.com/mikoto2000/Mederium/pull/14)、[#15](https://github.com/mikoto2000/Mederium/pull/15)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#201](https://github.com/mikoto2000/Mederium/pull/201)、[#238](https://github.com/mikoto2000/Mederium/pull/238)、[#239](https://github.com/mikoto2000/Mederium/pull/239)、[#241](https://github.com/mikoto2000/Mederium/pull/241)、[#247](https://github.com/mikoto2000/Mederium/pull/247)
 
 ### 背景・問題
@@ -982,11 +982,15 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 
 2026-12-24 の #211 実装依頼では、登録時の2評価の独立選択と、共有条件が成立する場合の逐次実行を限定実装の対象とする。持続力選択の既定OFFは基点の通常版と同じ。記憶特性も明示選択とする。IMP-017 全体の正式採否は保留。
 
+2026-12-31 の #307 実装依頼では、箱庭一覧からの初回登録と各世界への場の追加を対象とする。IMP-017 全体の採否は保留を維持する。
+
 ### 現在の実装状況
 
 #163 の共通準備案内、対象ダイアログ、保存後の復帰、モデル単位の準備状態は PR #201 で main に統合済み。#213 は PR #238 で箱庭の準備・中断ボタンの配置を統合済み。#209 は PR #239（e13529b）で main に統合済み。初回の承認・一覧取得・登録を同じ接続先につなぎ、Issue はクローズ済み。#211 は PR #247（dd19a50）で main に統合済み。住人登録時に持続力と記憶特性を独立に選べる。#210 はモデル登録後の形式確認を専用ブランチで検証中。
 
 起動後sample一括作成・不足準備一覧/対象移動・接続/予算/管理画面は利用可能。7段階tutorial、default設定と連動した初回wizardはない。
+
+#307 の追加ボタンと対象世界を明示する新規場の登録は専用ブランチで合成検証した。独立レビューと統合後回帰を待つ。 [#307 の検証記録](../verification/issue-307/RUN_RESULTS.md)
 
 ### 実装・検証の根拠
 
@@ -1034,6 +1038,8 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 - 2026-12-25: #211 を統合した main を #210 の専用ブランチに取り込み、停止中操作・登録時評価・履歴照会・形式確認の統合回帰を合成環境で確認した。#210 の統合候補は独立再確認待ち。IMP-017 は保留・検証中。 [#210 の統合記録](../verification/model-format-check/RUN_RESULTS.md)
 
 <a id="imp-018"></a>
+
+- 2026-12-31: #307 の実装依頼に基づき、箱庭一覧内から追加する操作を候補に実装した。IMP-017 は採否保留・対応状況検証中を維持する。 [#307 の検証記録](../verification/issue-307/RUN_RESULTS.md)
 
 ## IMP-018 キャラクターアイコンの任意設定
 
