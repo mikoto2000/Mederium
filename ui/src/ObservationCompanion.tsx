@@ -529,8 +529,10 @@ function CompanionConversation({
         setError("元の公開記録を取得できませんでした。");
     }
   };
-  const placeName = (id: string) =>
-    world.places.find((place) => place.id === id)?.name ?? id;
+  const placeName = (id: string) => {
+    const index = world.places.findIndex((place) => place.id === id);
+    return index < 0 ? id : distinctName(world.places, index);
+  };
   const discuss = (entry: CompanionEntry) => {
     setLinkedSource(entry.claims.flatMap((claim) => claim.sources)[0] ?? null);
     setQuestion(
