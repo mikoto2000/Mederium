@@ -13,6 +13,7 @@ import type {
   CompanionSource,
   CompanionTarget,
   CompanionUsage,
+  CompanionUsagePage,
   CompanionWorld,
 } from "../companionApplication.js";
 
@@ -58,6 +59,13 @@ export class TauriCompanionAdapter implements CompanionService {
   }
   usage(worldId: string) {
     return this.request<CompanionUsage[]>("usage", { worldId });
+  }
+  usagePage(worldId: string, periodId: string | null, beforeId: string | null) {
+    return this.request<CompanionUsagePage>("usagePage", {
+      worldId,
+      periodId,
+      beforeId,
+    });
   }
   newPeriod(worldId: string, expectedPeriod: string | null, capacity: number) {
     return this.request<CompanionBudget>("newPeriod", {

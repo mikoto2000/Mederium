@@ -41,6 +41,7 @@ pub(crate) use observation_window::ObservationOpen;
 ))]
 pub(crate) use stop_notification::native_sink;
 mod companion;
+mod period_adjustment;
 mod resident_files;
 mod world_set_files;
 type NativeDriver = ResourceDriver<SystemClock, SystemRandom>;
@@ -835,6 +836,20 @@ async fn query_usage(
     output(state.driver.query_usage(&query).await)
 }
 #[tauri::command]
+async fn query_usage_review(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let query: crate::resource_player::administration::UsageReviewQuery = arguments(&request)?;
+    output(
+        crate::resource_player::administration::usage_review_page(
+            state.driver.store().resources(),
+            &query,
+        )
+        .await,
+    )
+}
+#[tauri::command]
 async fn set_observation_window_mode<R: tauri::Runtime>(
     state: State<'_, ApplicationService>,
     window: tauri::WebviewWindow<R>,
@@ -882,6 +897,15 @@ async fn export_usage<R: tauri::Runtime>(
     let query: crate::resource_ledger::usage_report::UsageQuery = arguments(&request)?;
     let _guard = crate::usage_export::ExportGuard::acquire().map_err(safe)?;
     let bytes = state.driver.export_usage(&query).await.map_err(safe)?;
+    save_usage_csv(window, bytes, "mederium-usage.csv", "利用量CSVの保存").await
+}
+
+async fn save_usage_csv<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    bytes: Vec<u8>,
+    filename: &'static str,
+    title: &'static str,
+) -> Result<bool, String> {
     #[cfg(windows)]
     let owner = window.hwnd().map_err(|_| safe(Error::Storage))?.0 as isize;
     #[cfg(not(windows))]
@@ -889,7 +913,7 @@ async fn export_usage<R: tauri::Runtime>(
     let (sender, receiver) = tokio::sync::oneshot::channel();
     window
         .run_on_main_thread(move || {
-            let _ = sender.send(crate::usage_export::choose_csv(owner));
+            let _ = sender.send(crate::usage_export::choose_csv(owner, filename, title));
         })
         .map_err(|_| safe(Error::Storage))?;
     let selected = receiver
@@ -1611,7 +1635,13 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         dismiss_budget_alert,
         world_usage_chart,
         query_usage,
+        query_usage_review,
         export_usage,
+        period_adjustment::adjustment_periods,
+        period_adjustment::adjustment_detail,
+        period_adjustment::preview_period_adjustment,
+        period_adjustment::confirm_period_adjustment,
+        period_adjustment::export_period_adjustments,
         repair_known_usage,
         renew_world_period,
         save_token_model,

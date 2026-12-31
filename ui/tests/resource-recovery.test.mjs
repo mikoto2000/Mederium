@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { GuidedDialogContext } from "../../.test-build/ActionDialog.js";
 import {
   ResourceRecovery,
   ResourceRecoveryLimit,
@@ -79,7 +80,7 @@ test("stamina retry confirmation without a token reservation displays only its s
   assert.doesNotMatch(html, /トークン上限|計数等の通信/);
 });
 
-test("unknown usage stays blank and recovery does not call services while rendering", () => {
+test("unknown usage is available by an explicit route and stays blank before individual confirmation", () => {
   const calls = [];
   const snapshot = {
     catalog: { agents: [], profiles: [], connections: [] },
@@ -104,21 +105,29 @@ test("unknown usage stays blank and recovery does not call services while render
       },
     ],
   };
+  const recovery = React.createElement(ResourceRecovery, {
+    snapshot,
+    service: new Proxy(
+      {},
+      {
+        get:
+          (_, name) =>
+          (...args) =>
+            calls.push([name, args]),
+      },
+    ),
+    busy: false,
+    command: () => {},
+  });
+  const ordinary = renderToStaticMarkup(recovery);
+  assert.match(ordinary, /利用量で未確定の明細を確認/);
+  assert.doesNotMatch(ordinary, /固定した接続名|確認先の世界B/);
   const html = renderToStaticMarkup(
-    React.createElement(ResourceRecovery, {
-      snapshot,
-      service: new Proxy(
-        {},
-        {
-          get:
-            (_, name) =>
-            (...args) =>
-              calls.push([name, args]),
-        },
-      ),
-      busy: false,
-      command: () => {},
-    }),
+    React.createElement(
+      GuidedDialogContext.Provider,
+      { value: { target: "usageRecovery:e", onReturn: () => {} } },
+      recovery,
+    ),
   );
   assert.match(html, /固定した接続名/);
   assert.match(html, /確認先の世界B/);
@@ -224,7 +233,7 @@ test("a stale memory job offers reevaluation while an unchanged job can continue
   assert.match(stale, /今回の処理全体で許可する最大値/);
 });
 
-test("usage that needs confirmation appears after all resident memory recovery", () => {
+test("known usage awaiting settlement appears after resident memory recovery", () => {
   const html = renderToStaticMarkup(
     React.createElement(ResourceRecovery, {
       snapshot: {
@@ -257,8 +266,8 @@ test("usage that needs confirmation appears after all resident memory recovery",
         runIntent: false,
         accountingExecutions: [
           {
-            executionId: "unknown",
-            status: "Unknown",
+            executionId: "unsettled",
+            status: "PendingSettlement",
             connectionName: "接続先",
             modelName: "モデル",
             modelId: "model",

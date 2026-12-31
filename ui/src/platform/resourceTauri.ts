@@ -56,6 +56,14 @@ import type {
   WorldUsageChart,
   WorldUsageChartQuery,
   UsageReport,
+  PeriodUsageAccount,
+  PeriodUsageScope,
+  UsageAdjustmentPeriods,
+  UsageAdjustmentDetail,
+  UsageAdjustmentDraft,
+  UsageAdjustmentPreview,
+  UsageAdjustmentHistory,
+  UsageReviewPage,
 } from "../resourceApplication.js";
 type Call = <T>(
   command: string,
@@ -134,6 +142,40 @@ export class TauriResourceAdapter implements ResourceApplicationService {
   }
   exportUsage(query: UsageQuery) {
     return this.call<boolean>("export_usage", { ...query });
+  }
+  adjustmentPeriods(worldId: string, account: PeriodUsageAccount) {
+    return this.call<UsageAdjustmentPeriods>("adjustment_periods", {
+      worldId,
+      account,
+    });
+  }
+  adjustmentDetail(scope: PeriodUsageScope, page: number) {
+    return this.call<UsageAdjustmentDetail>("adjustment_detail", {
+      scope,
+      page,
+    });
+  }
+  previewPeriodAdjustment(draft: UsageAdjustmentDraft) {
+    return this.call<UsageAdjustmentPreview>("preview_period_adjustment", {
+      ...draft,
+    });
+  }
+  confirmPeriodAdjustment(
+    draft: UsageAdjustmentDraft,
+    confirmation: string,
+    operationId: string,
+  ) {
+    return this.call<UsageAdjustmentHistory>("confirm_period_adjustment", {
+      draft,
+      confirmation,
+      operationId,
+    });
+  }
+  exportPeriodAdjustments(scope: PeriodUsageScope) {
+    return this.call<boolean>("export_period_adjustments", { ...scope });
+  }
+  queryUsageReview(worldId: string, page: number) {
+    return this.call<UsageReviewPage>("query_usage_review", { worldId, page });
   }
   residentFiles?: ResidentFiles;
 

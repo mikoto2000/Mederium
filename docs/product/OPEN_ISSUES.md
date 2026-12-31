@@ -431,3 +431,7 @@ v2 の一人・一行動・固定資源枠と、同じ3人の参加・記憶整�
 ## Q03 補足（Issue #130）
 
 旧 Phase 0 の明示メモリ保持案と旧参照保持案は、#130 の契約と現行の世代付き資格情報操作と一致しなかった。現行の操作意図・`Indeterminate`・`CleanupPending`、エラー時の送信停止、OS に限定した永続化を [SECURITY](../design/SECURITY.md#資格情報接続ポリシー) に反映した。macOS・Linux の通常シェルは G6 未達。WebView の秘密入力保護、隔離した実機の操作・永続性、Linux GTK 系依存への対処、配布時の検証は [#130 の検証記録](../verification/issue-130/RUN_RESULTS.md) で追跡する。
+
+## Issue #327の予算残量の解釈（解決済み）
+
+Issue 本文の UX 例にある「予算残量を調整する」は、2026-12-31 の利用者承認により「調整後の参考値を表示し、送信判定用予算残量を維持する」に置き換えた。[採用した設計合意](https://github.com/mikoto2000/Mederium/issues/327#issuecomment-8246299383) · [現在の会計仕様](../simulation/BUDGET_ACCOUNTING.md#period-usage-adjustments)

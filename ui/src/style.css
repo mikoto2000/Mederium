@@ -1088,6 +1088,21 @@ footer {
   align-items: center;
   flex-wrap: wrap;
 }
+.period-usage {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.period-usage label {
+  display: block;
+  margin-block: 0.5rem;
+}
+.period-usage :is(input, select) {
+  max-width: 100%;
+}
+.period-usage form {
+  display: grid;
+  gap: 0.5rem;
+}
 .usage-group {
   border-bottom: 1px solid var(--line, #d4d7c5);
 }

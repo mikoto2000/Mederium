@@ -35,6 +35,11 @@ enum Action {
     Usage {
         world_id: String,
     },
+    UsagePage {
+        world_id: String,
+        period_id: Option<String>,
+        before_id: Option<String>,
+    },
     CorrectUsage {
         review: Correction,
     },
@@ -85,6 +90,15 @@ pub(super) async fn observation_companion(
         Action::Source { target, source } => output(store.companion_source(&target, source).await),
         Action::Budget { world_id } => output(store.companion_budget(&world_id).await),
         Action::Usage { world_id } => output(store.companion_usage(&world_id).await),
+        Action::UsagePage {
+            world_id,
+            period_id,
+            before_id,
+        } => output(
+            store
+                .companion_usage_page(&world_id, period_id.as_deref(), before_id.as_deref())
+                .await,
+        ),
         Action::CorrectUsage { review } => output(store.correct_companion_usage(review).await),
         Action::RepairUsage {
             world_id,

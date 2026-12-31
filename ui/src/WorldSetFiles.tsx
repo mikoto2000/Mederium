@@ -38,10 +38,20 @@ export function distinctName(
   index: number,
 ) {
   const name = items[index].name;
-  const duplicates = items.filter((item) => item.name === name);
-  return duplicates.length > 1
-    ? `${name}（${duplicates.indexOf(items[index]) + 1}）`
-    : name;
+  const names = items.map((item) => item.name);
+  if (names.indexOf(name) === names.lastIndexOf(name)) return name;
+
+  let remaining = names
+    .slice(0, index + 1)
+    .filter((item) => item === name).length;
+  // A real name can already end in a number that looks like a display suffix.
+  const reserved = new Set(names);
+  for (let number = 1; ; number++) {
+    const label = `${name}（${number}）`;
+    if (reserved.has(label)) continue;
+    remaining -= 1;
+    if (remaining === 0) return label;
+  }
 }
 
 type ExportResidentIdentity = {
