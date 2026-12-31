@@ -570,92 +570,66 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
         );
       })}
       {executions.length > 0 && (
-        <table>
-          <caption>確認が必要な利用</caption>
-          <thead>
-            <tr>
-              <th>所有世界</th>
-              <th>接続・モデル</th>
-              <th>状態</th>
-              <th>入力</th>
-              <th>出力</th>
-              <th>合計</th>
-              <th>確認</th>
-            </tr>
-          </thead>
-          <tbody>
-            {executions.map((execution) => (
-              <tr key={execution.executionId}>
-                <td id={`accounting-owner-${execution.executionId}`}>
-                  <AccountingOwner execution={execution} />
-                </td>
-                <td>
-                  {execution.connectionName}
-                  <br />
-                  {execution.modelName} ({execution.modelId})
-                </td>
-                <td>{statuses[execution.status] ?? "確認待ち"}</td>
-                <td>{execution.input ?? "—"}</td>
-                <td>{execution.output ?? "—"}</td>
-                <td>{execution.total ?? "—"}</td>
-                <td>
-                  {execution.status === "Unknown" && (
-                    <UsageConfirmation
-                      execution={execution}
-                      service={service}
-                      busy={busy}
-                      command={command}
-                    />
-                  )}
-                  {execution.status === "PendingSettlement" &&
-                  guided?.target ===
-                    `usageRecovery:${execution.executionId}` ? (
-                    <ActionDialog
-                      title="保存済み実績で精算"
-                      guideTarget={guided.target}
-                      busy={busy}
-                      disabled={
-                        snapshot.runIntent ||
-                        !["Stopped", "Paused"].includes(snapshot.lifecycle)
-                      }
-                    >
-                      <p>
-                        精算先 <AccountingOwner execution={execution} />
-                      </p>
-                      <p>
-                        {execution.connectionName} / {execution.modelName}
-                        の確定済み実績を精算します。
-                      </p>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          void command(
-                            () =>
-                              service.repairKnownUsage(
-                                execution.executionId,
-                                execution.usageRevision,
-                              ),
-                            "保存済み実績を精算しました。",
-                          )
+        <div className="usage-table-scroll">
+          <table>
+            <caption>確認が必要な利用</caption>
+            <thead>
+              <tr>
+                <th>所有世界</th>
+                <th>接続・モデル</th>
+                <th>状態</th>
+                <th>入力</th>
+                <th>出力</th>
+                <th>合計</th>
+                <th>確認</th>
+              </tr>
+            </thead>
+            <tbody>
+              {executions.map((execution) => (
+                <tr key={execution.executionId}>
+                  <td id={`accounting-owner-${execution.executionId}`}>
+                    <AccountingOwner execution={execution} />
+                  </td>
+                  <td>
+                    {execution.connectionName}
+                    <br />
+                    {execution.modelName} ({execution.modelId})
+                  </td>
+                  <td>{statuses[execution.status] ?? "確認待ち"}</td>
+                  <td>{execution.input ?? "—"}</td>
+                  <td>{execution.output ?? "—"}</td>
+                  <td>{execution.total ?? "—"}</td>
+                  <td>
+                    {execution.status === "Unknown" && (
+                      <UsageConfirmation
+                        execution={execution}
+                        service={service}
+                        busy={busy}
+                        command={command}
+                      />
+                    )}
+                    {execution.status === "PendingSettlement" &&
+                    guided?.target ===
+                      `usageRecovery:${execution.executionId}` ? (
+                      <ActionDialog
+                        title="保存済み実績で精算"
+                        guideTarget={guided.target}
+                        busy={busy}
+                        disabled={
+                          snapshot.runIntent ||
+                          !["Stopped", "Paused"].includes(snapshot.lifecycle)
                         }
                       >
-                        精算を確定する
-                      </button>
-                    </ActionDialog>
-                  ) : (
-                    execution.status === "PendingSettlement" && (
-                      <div>
                         <p>
-                          保存済みの実績を使い、未完了の精算を行います。外部送信はありません。会話を止めて操作してください。
+                          精算先 <AccountingOwner execution={execution} />
+                        </p>
+                        <p>
+                          {execution.connectionName} / {execution.modelName}
+                          の確定済み実績を精算します。
                         </p>
                         <button
-                          aria-describedby={`accounting-owner-${execution.executionId}`}
-                          disabled={
-                            busy ||
-                            snapshot.runIntent ||
-                            !["Stopped", "Paused"].includes(snapshot.lifecycle)
-                          }
+                          type="button"
+                          disabled={busy}
                           onClick={() =>
                             void command(
                               () =>
@@ -663,20 +637,50 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
                                   execution.executionId,
                                   execution.usageRevision,
                                 ),
-                              "保存済みの実績を精算しました。",
+                              "保存済み実績を精算しました。",
                             )
                           }
                         >
-                          保存済み実績で精算
+                          精算を確定する
                         </button>
-                      </div>
-                    )
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                      </ActionDialog>
+                    ) : (
+                      execution.status === "PendingSettlement" && (
+                        <div>
+                          <p>
+                            保存済みの実績を使い、未完了の精算を行います。外部送信はありません。会話を止めて操作してください。
+                          </p>
+                          <button
+                            aria-describedby={`accounting-owner-${execution.executionId}`}
+                            disabled={
+                              busy ||
+                              snapshot.runIntent ||
+                              !["Stopped", "Paused"].includes(
+                                snapshot.lifecycle,
+                              )
+                            }
+                            onClick={() =>
+                              void command(
+                                () =>
+                                  service.repairKnownUsage(
+                                    execution.executionId,
+                                    execution.usageRevision,
+                                  ),
+                                "保存済みの実績を精算しました。",
+                              )
+                            }
+                          >
+                            保存済み実績で精算
+                          </button>
+                        </div>
+                      )
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );
