@@ -111,6 +111,114 @@ test("companion persists an explicitly saved model and shares it across both rev
   expect(externalRequests).toEqual([]);
 });
 
+for (const replacement of ["east", "unset"]) {
+  test(
+    "an open companion form can reload the retired model revision and explicitly save " +
+      replacement,
+    async ({ page, context, baseURL }) => {
+      const external = [];
+      await context.route("**/*", (route) => {
+        if (new URL(route.request().url()).origin === baseURL)
+          return route.continue();
+        external.push(route.request().url());
+        return route.abort();
+      });
+      await page.goto("/ui/tests/fixtures/resource-ui.html?scene=companion");
+      await page.getByRole("button", { name: "設定", exact: true }).click();
+      await page
+        .getByRole("navigation", { name: "設定の目次" })
+        .getByRole("button", { name: "観察仲間", exact: true })
+        .click();
+      const form = page.locator("#settings-companion");
+      const model = form.getByLabel("観察仲間が使う登録済みモデル");
+      const name = form.getByLabel("名前", { exact: true });
+      const soul = form.getByLabel("SOUL.txt");
+      const memory = form.getByLabel("MEMORY 容量（バイト）");
+      const save = form.getByRole("button", { name: "プロフィールを保存" });
+      const reload = form.getByRole("button", { name: "最新版を読み込む" });
+      const west = "88888888-8888-4888-8888-888888888888";
+      const east = "66666666-6666-4666-8666-666666666666";
+      const saved = () =>
+        page.evaluate(() => window.companionFixture.savedProfile());
+      const actions = () =>
+        page.evaluate(() =>
+          window.companionFixture.calls.map(({ action }) => action),
+        );
+      await model.selectOption(west);
+      await save.click();
+      await expect(
+        form.getByText("プロフィールを保存しました。"),
+      ).toBeVisible();
+      await name.fill("編集中の名前");
+      if (replacement === "east") await soul.fill("編集中の SOUL");
+      await memory.fill("4096");
+      const expectedSoul =
+        replacement === "east" ? "編集中の SOUL" : "別の編集で保存した SOUL";
+      const retired = await page.evaluate(
+        ({ id, publish }) => {
+          window.companionFixture.retireModel(id, publish);
+          if (!publish)
+            window.companionFixture.editSavedSoul("別の編集で保存した SOUL");
+          return window.companionFixture.savedProfile();
+        },
+        { id: west, publish: replacement === "east" },
+      );
+      expect(retired.modelProfileId).toBeNull();
+      if (replacement === "unset") {
+        await model.selectOption("");
+        await save.click();
+        await expect(form.getByRole("alert")).toContainText(
+          "最新版を読み込んでください",
+        );
+        await page.evaluate(
+          (id) => window.companionFixture.retireModel(id),
+          west,
+        );
+      } else {
+        await expect(save).toBeDisabled();
+      }
+      expect(await saved()).toEqual(retired);
+      const saves = (await actions()).filter(
+        (action) => action === "saveProfile",
+      ).length;
+      await expect(reload).toBeVisible({ timeout: 2500 });
+      await reload.click();
+      await expect(
+        form.getByText("モデルまたは未選択を選び直してください。"),
+      ).toBeVisible();
+      await expect(name).toHaveValue("編集中の名前");
+      await expect(soul).toHaveValue(expectedSoul);
+      await expect(memory).toHaveValue("4096");
+      await expect(save).toBeDisabled();
+      expect(await saved()).toEqual(retired);
+      expect(
+        (await actions()).filter((action) => action === "saveProfile"),
+      ).toHaveLength(saves);
+
+      await model.selectOption(replacement === "east" ? east : "");
+      await expect(save).toBeEnabled();
+      expect(await saved()).toEqual(retired);
+      await save.click();
+      await expect(
+        form.getByText("プロフィールを保存しました。"),
+      ).toBeVisible();
+      expect(await saved()).toMatchObject({
+        modelProfileId: replacement === "east" ? east : null,
+        revision: retired.revision + 1,
+        name: "編集中の名前",
+        soul: expectedSoul,
+        memoryBytes: 4096,
+      });
+      expect(
+        (await actions()).every((action) =>
+          ["profile", "saveProfile"].includes(action),
+        ),
+      ).toBe(true);
+      expect(external).toEqual([]);
+    },
+  );
+}
+
 test("companion recovery opens the budget of the failed request's world", async ({
   page,
 }) => {

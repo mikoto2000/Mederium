@@ -13,18 +13,30 @@ export function CompanionSettings({
   catalog: Catalog;
 }) {
   const [draft, setDraft] = useState<CompanionProfile>();
+  const [saved, setSaved] = useState<CompanionProfile>();
   const [failed, setFailed] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [operation, setOperation] = useState<"save" | "reload">();
+  const [staleRevision, setStaleRevision] = useState(false);
+  const [needsModelChoice, setNeedsModelChoice] = useState(false);
   const [message, setMessage] = useState("");
   const [saveFailed, setSaveFailed] = useState(false);
   const modelId = draft?.modelProfileId ?? "";
   const validModel = catalog.profiles.some((profile) => profile.id === modelId);
+  const savedModelId = saved?.modelProfileId;
+  const savedModelRetired =
+    !!savedModelId && !catalog.profiles.some(({ id }) => id === savedModelId);
+  const needsReload = staleRevision || savedModelRetired;
+  const canSave =
+    !operation && !needsReload && !needsModelChoice && (!modelId || validModel);
 
   useEffect(() => {
     let active = true;
     void service.profile().then(
       (profile) => {
-        if (active) setDraft(profile);
+        if (active) {
+          setSaved(profile);
+          setDraft(profile);
+        }
       },
       () => {
         if (active) setFailed(true);
@@ -34,6 +46,39 @@ export function CompanionSettings({
       active = false;
     };
   }, [service]);
+
+  function reload() {
+    if (operation || !draft || !saved) return;
+    setOperation("reload");
+    setMessage("");
+    setSaveFailed(false);
+    void service
+      .profile()
+      .then(
+        (latest) => {
+          setSaved(latest);
+          setDraft({
+            revision: latest.revision,
+            name: draft.name === saved.name ? latest.name : draft.name,
+            soul: draft.soul === saved.soul ? latest.soul : draft.soul,
+            memoryBytes:
+              draft.memoryBytes === saved.memoryBytes
+                ? latest.memoryBytes
+                : draft.memoryBytes,
+            modelProfileId: null,
+          });
+          setStaleRevision(false);
+          setNeedsModelChoice(true);
+        },
+        () => {
+          setMessage(
+            "最新版を読み込めませんでした。下書きは保持されています。",
+          );
+          setSaveFailed(true);
+        },
+      )
+      .finally(() => setOperation(undefined));
+  }
 
   return (
     <>
@@ -47,30 +92,41 @@ export function CompanionSettings({
           className="companion-form"
           onSubmit={(event) => {
             event.preventDefault();
-            if (saving || (modelId && !validModel)) return;
-            setSaving(true);
+            if (!canSave) return;
+            setOperation("save");
             setMessage("");
             setSaveFailed(false);
             void service
               .saveProfile(draft)
               .then(
-                (saved) => {
-                  setDraft(saved);
+                (profile) => {
+                  setSaved(profile);
+                  setDraft(profile);
                   setMessage("プロフィールを保存しました。");
                 },
-                () => {
+                (error) => {
                   setSaveFailed(true);
-                  setMessage("プロフィールを保存できませんでした。");
+                  if (
+                    error === "Conflict" ||
+                    error === "ModelContractMissing"
+                  ) {
+                    setStaleRevision(true);
+                    setMessage(
+                      "保存済みの設定が変わりました。最新版を読み込んでください。下書きは保持されています。",
+                    );
+                  } else {
+                    setMessage("プロフィールを保存できませんでした。");
+                  }
                 },
               )
-              .finally(() => setSaving(false));
+              .finally(() => setOperation(undefined));
           }}
         >
           <label>
             名前
             <input
               required
-              disabled={saving}
+              disabled={!!operation}
               value={draft.name}
               onChange={(event) =>
                 setDraft({ ...draft, name: event.target.value })
@@ -81,7 +137,7 @@ export function CompanionSettings({
             SOUL.txt
             <textarea
               required
-              disabled={saving}
+              disabled={!!operation}
               rows={4}
               value={draft.soul}
               onChange={(event) =>
@@ -94,7 +150,7 @@ export function CompanionSettings({
             <input
               type="number"
               required
-              disabled={saving}
+              disabled={!!operation}
               min={0}
               max={65536}
               value={Number.isNaN(draft.memoryBytes) ? "" : draft.memoryBytes}
@@ -106,16 +162,26 @@ export function CompanionSettings({
           <label>
             観察仲間が使う登録済みモデル
             <select
-              disabled={saving}
-              value={modelId}
-              aria-describedby="companion-model-help"
-              onChange={(event) =>
+              disabled={!!operation || needsReload}
+              value={needsModelChoice ? "reselect" : modelId}
+              aria-describedby={
+                needsModelChoice
+                  ? "companion-model-help companion-reselect"
+                  : "companion-model-help"
+              }
+              onChange={(event) => {
                 setDraft({
                   ...draft,
                   modelProfileId: event.target.value || null,
-                })
-              }
+                });
+                setNeedsModelChoice(false);
+              }}
             >
+              {needsModelChoice && (
+                <option value="reselect" disabled>
+                  選び直してください
+                </option>
+              )}
               <option value="">未選択</option>
               {modelId && !validModel && (
                 <option value={modelId} disabled>
@@ -141,10 +207,25 @@ export function CompanionSettings({
               選んだモデルは登録一覧にありません。モデルを選び直してください。
             </p>
           )}
-          {message && <p role={saveFailed ? "alert" : "status"}>{message}</p>}
-          <button disabled={saving || (!!modelId && !validModel)}>
-            プロフィールを保存
-          </button>
+          {savedModelRetired && !staleRevision && (
+            <p role="status">
+              保存したモデルの登録がなくなりました。最新版を読み込んでください。
+            </p>
+          )}
+          {message && (saveFailed || !needsReload) && (
+            <p role={saveFailed ? "alert" : "status"}>{message}</p>
+          )}
+          {needsReload && (
+            <button type="button" disabled={!!operation} onClick={reload}>
+              最新版を読み込む
+            </button>
+          )}
+          {needsModelChoice && (
+            <p id="companion-reselect" role="status">
+              モデルまたは未選択を選び直してください。
+            </p>
+          )}
+          <button disabled={!canSave}>プロフィールを保存</button>
         </form>
       )}
     </>

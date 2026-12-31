@@ -1431,10 +1431,12 @@
           setReviewError: (error) => {
             companionReviewError = error;
           },
-          retireModel: (id) => {
-            catalog.profiles = catalog.profiles.filter(
-              (profile) => profile.id !== id,
-            );
+          savedProfile: () => structuredClone(companionProfile),
+          editSavedSoul: (soul) => {
+            companionProfile.soul = soul;
+            companionProfile.revision++;
+          },
+          retireModel: (id, publishCatalog = true) => {
             if (companionProfile.modelProfileId === id) {
               companionProfile.modelProfileId = null;
               companionProfile.revision++;
@@ -1445,7 +1447,12 @@
                 );
               }
             }
-            document.dispatchEvent(new Event("visibilitychange"));
+            if (publishCatalog) {
+              catalog.profiles = catalog.profiles.filter(
+                (profile) => profile.id !== id,
+              );
+              document.dispatchEvent(new Event("visibilitychange"));
+            }
           },
           expireReview: () => {
             companionReview.response.expiresMs = Date.now() - 1;
