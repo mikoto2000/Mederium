@@ -6,6 +6,7 @@ const sectionNames = [
   "接続とモデル",
   "復旧",
   "インポート・エクスポート",
+  "観察仲間",
   "アプリ情報",
 ];
 
@@ -63,7 +64,7 @@ for (const [width, height] of [
       expect(navBox.y + navBox.height).toBeLessThan(headingBox.y);
     else expect(navBox.x + navBox.width).toBeLessThan(headingBox.x);
 
-    for (const name of ["アプリ情報", "タスクトレイ", "復旧"]) {
+    for (const name of ["アプリ情報", "観察仲間", "タスクトレイ", "復旧"]) {
       await nav.getByRole("button", { name, exact: true }).click();
       await expectDestination(page, name);
     }

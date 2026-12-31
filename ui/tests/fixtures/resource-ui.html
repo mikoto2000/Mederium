@@ -65,7 +65,11 @@
         modelId: "selected-fixture-model",
         revision: 1,
       };
-      if (["default-resident-model", "settings-contents"].includes(scene)) {
+      if (
+        ["default-resident-model", "settings-contents", "companion"].includes(
+          scene,
+        )
+      ) {
         catalog.connections = [
           {
             id: selectedProfile.connectionId,
@@ -1202,7 +1206,9 @@
         },
         {
           id: "44444444-4444-4444-8444-444444444444",
-          name: "遠い箱庭",
+          name: new URLSearchParams(location.search).has("sameWorldNames")
+            ? "窓辺の箱庭"
+            : "遠い箱庭",
           unread: 1,
           publicTurns: 1,
           places: [
@@ -1258,12 +1264,19 @@
           }
         : null;
       const companionCalls = [];
+      let companionReviewError;
       let readCompanionTree = () => structuredClone(companionWorlds);
       if (scene === "companion") {
-        catalog.profiles.push(selectedProfile);
         window.companionFixture = {
           calls: companionCalls,
+          resourceCalls: calls,
           snapshot,
+          setReviewError: (error) => {
+            companionReviewError = error;
+          },
+          expireReview: () => {
+            companionReview.response.expiresMs = Date.now() - 1;
+          },
           setTree: (read) => {
             readCompanionTree = read;
           },
@@ -1318,6 +1331,15 @@
               missingTurns: 0,
             };
           case "budget":
+            if (args.worldId !== worldId)
+              return {
+                periodId: "other-period",
+                capacity: 24000,
+                consumed: 0,
+                available: 24000,
+                held: 0,
+                guarded: false,
+              };
             return {
               periodId: "period-fixture",
               capacity: 10000,
@@ -1348,15 +1370,23 @@
             return;
           }
           case "review":
+            if (companionReviewError) throw companionReviewError;
+            const profile = catalog.profiles.find(
+              ({ id }) => id === args.modelProfileId,
+            );
+            if (!profile) throw "ModelContractMissing";
+            const connection = catalog.connections.find(
+              ({ id }) => id === profile.connectionId,
+            );
             companionReview = {
               args,
               response: {
                 id: "approved-fixture",
                 target: args.target,
                 purpose: args.request.mode === "diary" ? "Diary" : "Chat",
-                connectionName: "合成接続",
+                connectionName: connection.name,
                 destination: "http://127.0.0.1:1/v1",
-                model: selectedProfile.modelId,
+                model: profile.modelId,
                 maximumTokens: 4096,
                 outputLimit: 512,
                 inputKinds: ["SOUL", "公開観察ログ"],
@@ -1371,7 +1401,10 @@
             };
             return companionReview.response;
           case "approve": {
-            if (args.reviewId !== companionReview?.response.id)
+            if (
+              args.reviewId !== companionReview?.response.id ||
+              companionReview.response.expiresMs <= Date.now()
+            )
               throw "GateClosed";
             const frozen = companionReview.args;
             await new Promise((resolve) => {
@@ -1400,6 +1433,7 @@
             return companionDiary;
           }
           case "cancel":
+            companionReview = null;
             return;
           default:
             throw new Error("Unexpected companion fixture action");
@@ -1440,8 +1474,29 @@
           snapshot.trayConfirmationSuppressed = false;
           return;
         }
-        if (command === "observation_companion" && scene === "companion")
-          return callCompanion(args);
+        if (command === "observation_companion") {
+          if (scene === "companion") return callCompanion(args);
+          if (args.action === "profile")
+            return structuredClone(companionProfile);
+          if (worldTreeFixture && logParams.has("companionScope")) {
+            if (args.action === "history") return [];
+            if (args.action === "tree") {
+              return snapshot.observationWorlds.map(({ id, name, places }) => ({
+                id,
+                name,
+                unread: 0,
+                publicTurns: 0,
+                places: places.map(({ id, name }) => ({
+                  id,
+                  name,
+                  unread: 0,
+                  publicTurns: 0,
+                })),
+              }));
+            }
+          }
+          if (args.action === "tree") return [];
+        }
         if (command === "snapshot") {
           if (scene === "observation-paging") observationSnapshotReads++;
           if (scene === "onboarding-discovery" && discovery.holdRead) {

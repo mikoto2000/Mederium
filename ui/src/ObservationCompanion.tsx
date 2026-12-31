@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import type { Profile } from "./resourceApplication.js";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { distinctName } from "./WorldSetFiles.js";
 import type {
   CompanionEntry,
   CompanionDiaryMatch,
@@ -14,9 +14,7 @@ import type {
   CompanionTarget,
   CompanionWorld,
 } from "./companionApplication.js";
-import { CompanionBudgetPanel } from "./CompanionBudgetPanel.js";
-
-type Panel = "chat" | "diary" | "usage";
+type Panel = "chat" | "diary";
 type TreeState = {
   status: "loading" | "ready" | "error";
   worlds: CompanionWorld[];
@@ -31,33 +29,63 @@ const labels = {
   Missing: "欠測・判断不能",
 };
 
-export function companionError(error: unknown) {
+function companionError(error: unknown): {
+  message: string;
+  section?: "usage" | "connections";
+} {
   switch (error) {
     case "WorldBudgetUnconfigured":
     case "BudgetInsufficient":
-      return "この世界の観察仲間の予算を「予算・利用実績」で確認してください。";
+      return {
+        message: "「利用量」でこの世界の観察仲間の予算を確認してください。",
+        section: "usage",
+      };
     case "AccountingReviewRequired":
-      return "観察仲間の利用実績に保留または上限超過があります。「予算・利用実績」で確認してください。";
+    case "StaleBudgetSnapshot":
+      return {
+        message: "観察仲間の利用実績や予算期間を「利用量」で確認してください。",
+        section: "usage",
+      };
     case "SendingDisabled":
     case "RouteApprovalRequired":
-    case "ConnectionResponseCheckRequired":
     case "CredentialUnavailable":
     case "ModelContractMissing":
     case "ModelContractChanged":
     case "ModelVerificationRequired":
-      return "「設定」で、外部送信と登録済みの接続・モデルの確認を済ませてください。";
+      return {
+        message:
+          "「設定」で、外部送信と登録済みの接続・モデルの確認を済ませてください。",
+        section: "connections",
+      };
+    case "ConnectionResponseCheckRequired":
+      return {
+        message:
+          "選んだ接続は応答確認が必要です。「接続とモデル」で確認してください。",
+        section: "connections",
+      };
     case "ModelContextExceeded":
     case "RequestBodyTooLarge":
-      return "今回の資料が入力枠に収まりません。範囲を絞るか、文脈容量を確認してください。";
+      return {
+        message:
+          "今回の資料が入力枠に収まりません。範囲を絞るか、文脈容量を確認してください。",
+      };
     case "Conflict":
-    case "StaleBudgetSnapshot":
     case "GateClosed":
     case "AlreadySent":
-      return "処理枠が使用中か、確認した条件が変わりました。利用実績を確認してから、必要な場合は送信内容を確認し直してください。";
+      return {
+        message:
+          "処理枠が使用中か、確認した条件が変わりました。利用実績を確認してから、必要な場合は送信内容を確認し直してください。",
+      };
     case "InvalidInput":
-      return "入力と対象範囲を確認してください。日誌には確定した公開記録が必要です。";
+      return {
+        message:
+          "入力と対象範囲を確認してください。日誌には確定した公開記録が必要です。",
+      };
     default:
-      return "処理を完了できませんでした。保存済みの記録と利用実績を確認してください。";
+      return {
+        message:
+          "処理を完了できませんでした。保存済みの記録と利用実績を確認してください。",
+      };
   }
 }
 
@@ -75,6 +103,7 @@ function TargetTree({
   function item(
     world: CompanionWorld,
     place: CompanionWorld["places"][number] | null,
+    name: string,
   ) {
     const node = place ?? world;
     const current =
@@ -83,12 +112,12 @@ function TargetTree({
       <button
         type="button"
         aria-pressed={current}
-        aria-label={node.name + "、未確認 " + node.unread + " ターン"}
+        aria-label={name + "、未確認 " + node.unread + " ターン"}
         onClick={() =>
           choose({ worldId: world.id, placeId: place?.id ?? null })
         }
       >
-        <span>{node.name}</span>
+        <span>{name}</span>
         {node.unread > 0 && (
           <span className="companion-mark" aria-hidden="true">
             ◆ {node.unread}
@@ -112,13 +141,19 @@ function TargetTree({
       )}
       {worlds.length > 0 && (
         <ul className="companion-tree">
-          {worlds.map((world) => (
+          {worlds.map((world, index) => (
             <li key={world.id}>
-              {item(world, null)}
+              {item(world, null, distinctName(worlds, index))}
               {world.places.length > 0 && (
                 <ul>
-                  {world.places.map((place) => (
-                    <li key={place.id}>{item(world, place)}</li>
+                  {world.places.map((place, placeIndex) => (
+                    <li key={place.id}>
+                      {item(
+                        world,
+                        place,
+                        distinctName(world.places, placeIndex),
+                      )}
+                    </li>
                   ))}
                 </ul>
               )}
@@ -132,47 +167,60 @@ function TargetTree({
 
 export function ObservationCompanion({
   service,
-  profiles,
+  modelId,
   canSend,
-  initialPanel,
   visible,
+  onSettings,
+  onConnectionSettings,
+  onUsage,
+  revision,
+  onExecutionFinished,
 }: {
   service: CompanionService;
-  profiles: Profile[];
+  modelId: string;
   canSend: boolean;
-  initialPanel: Panel;
   visible: boolean;
+  onSettings: () => void;
+  onConnectionSettings: () => void;
+  onUsage: (worldId: string) => void;
+  revision: number;
+  onExecutionFinished: () => void;
 }) {
   const [tree, setTree] = useState(loadingTree);
   const [profile, setProfile] = useState<CompanionProfile | null>(null);
+  const [profileReadFailed, setProfileReadFailed] = useState(false);
   const [target, setTarget] = useState<CompanionTarget | null>(null);
-  const [panel, setPanel] = useState<Panel>(initialPanel);
-  const [settings, showSettings] = useState(false);
-  const [error, setError] = useState("");
-  const [model, setModel] = useState("");
+  const [panel, setPanel] = useState<Panel>("chat");
+  const [failure, setFailure] = useState<
+    (ReturnType<typeof companionError> & { worldId: string }) | null
+  >(null);
   const [review, setReview] = useState<CompanionReview | null>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
   const [working, setWorking] = useState(false);
   const [running, setRunning] = useState(false);
-  const [revision, setRevision] = useState(0);
+
+  useLayoutEffect(() => {
+    if (visible && review) reviewHeading.current?.focus();
+  }, [review, visible]);
 
   useEffect(() => {
-    if (visible) setPanel(initialPanel);
-  }, [initialPanel, visible]);
-
-  useEffect(() => {
+    if (!visible) return;
     let active = true;
     void service.profile().then(
       (profile) => {
-        if (active) setProfile(profile);
+        if (active) {
+          setProfile(profile);
+          setProfileReadFailed(false);
+        }
       },
       () => {
-        if (active) setError("観察仲間の設定を読み込めませんでした。");
+        if (active) setProfileReadFailed(true);
       },
     );
     return () => {
       active = false;
     };
-  }, [service]);
+  }, [service, visible]);
 
   useEffect(() => {
     if (!visible) {
@@ -219,7 +267,7 @@ export function ObservationCompanion({
   const scopeLabel = (item: CompanionTarget) => {
     const owner = worlds.find((node) => node.id === item.worldId);
     return [
-      owner?.name ?? item.worldId,
+      owner ? distinctName(worlds, worlds.indexOf(owner)) : item.worldId,
       item.placeId
         ? (owner?.places.find((node) => node.id === item.placeId)?.name ??
           item.placeId)
@@ -228,13 +276,13 @@ export function ObservationCompanion({
   };
 
   const startReview = async (next: CompanionRequest) => {
-    if (!target || working || review || !model) return;
+    if (!target || working || review || !modelId || !canSend) return;
     setWorking(true);
-    setError("");
+    setFailure(null);
     try {
-      setReview(await service.review(target, next, model));
+      setReview(await service.review(target, next, modelId));
     } catch (error) {
-      setError(companionError(error));
+      setFailure({ ...companionError(error), worldId: target.worldId });
     } finally {
       setWorking(false);
     }
@@ -243,15 +291,15 @@ export function ObservationCompanion({
   const approve = async () => {
     if (!review || running) return;
     setRunning(true);
-    setError("");
+    setFailure(null);
     try {
       await service.approve(review.id);
     } catch (error) {
-      setError(companionError(error));
+      setFailure({ ...companionError(error), worldId: review.target.worldId });
     } finally {
       setRunning(false);
       setReview(null);
-      setRevision((current) => current + 1);
+      onExecutionFinished();
     }
   };
 
@@ -266,39 +314,41 @@ export function ObservationCompanion({
               <p aria-label="観察仲間の現在の対象">{scopeLabel(target)}</p>
             )}
           </div>
-          <button
-            type="button"
-            disabled={!profile}
-            aria-expanded={settings}
-            onClick={() => showSettings(!settings)}
-          >
+          <button type="button" onClick={onSettings}>
             観察仲間の設定
           </button>
         </header>
-        {error && (
+        {profileReadFailed && (
           <p className="error" role="alert">
-            {error}
+            観察仲間の設定を読み込めませんでした。
           </p>
         )}
-        {settings && profile && (
-          <ProfileForm
-            profile={profile}
-            save={async (draft) => {
-              setProfile(await service.saveProfile(draft));
-              showSettings(false);
-            }}
-          />
+        {failure && (
+          <>
+            <p className="error" role="alert">
+              {failure.message}
+            </p>
+            {failure.section === "usage" && (
+              <button type="button" onClick={() => onUsage(failure.worldId)}>
+                観察仲間の利用量
+              </button>
+            )}
+            {failure.section === "connections" && (
+              <button type="button" onClick={onConnectionSettings}>
+                接続とモデルの設定へ
+              </button>
+            )}
+          </>
         )}
         <nav className="companion-tabs" aria-label="観察仲間の表示">
-          {(["chat", "diary", "usage"] as const).map((id, index) => (
+          {(["chat", "diary"] as const).map((id, index) => (
             <button
               type="button"
               key={id}
-              className={id === "usage" ? "companion-tab-usage" : undefined}
               aria-pressed={panel === id}
               onClick={() => setPanel(id)}
             >
-              {["チャット", "観察日誌", "予算・利用実績"][index]}
+              {["チャット", "観察日誌"][index]}
             </button>
           ))}
         </nav>
@@ -307,7 +357,9 @@ export function ObservationCompanion({
             className="settings-card companion-review"
             aria-label="観察仲間の送信確認"
           >
-            <h3>{running ? "観察仲間が処理中" : "送信内容を確認"}</h3>
+            <h3 tabIndex={-1} ref={reviewHeading}>
+              {running ? "観察仲間が処理中" : "送信内容を確認"}
+            </h3>
             <p>
               {scopeLabel(review.target)} ·{" "}
               {review.purpose === "Chat" ? "チャット" : "観察日誌"}
@@ -359,30 +411,30 @@ export function ObservationCompanion({
                   .then(() => {
                     if (!running) setReview(null);
                   })
-                  .catch((error) => setError(companionError(error)))
+                  .catch((error) => {
+                    setFailure({
+                      ...companionError(error),
+                      worldId: review.target.worldId,
+                    });
+                  })
               }
             >
               {running ? "観察仲間の処理を中止" : "送信確認を取り消す"}
             </button>
           </section>
         )}
-        {target &&
-          world &&
-          panel !== "usage" &&
-          (place ?? world).publicTurns === 0 && (
-            <p>この対象には確定した公開記録がありません。</p>
-          )}
-        {target && panel !== "usage" && !canSend && (
+        {target && world && (place ?? world).publicTurns === 0 && (
+          <p>この対象には確定した公開記録がありません。</p>
+        )}
+        {target && !canSend && (
           <p>外部送信を有効にすると、承認した質問や日誌を生成できます。</p>
         )}
-        {worlds.length === 0 ? null : panel === "usage" ? (
-          <CompanionBudgetPanel
-            key={target?.worldId}
-            service={service}
-            world={world}
-            revision={revision}
-          />
-        ) : target && world && (!target.placeId || place) ? (
+        {target && canSend && !modelId && (
+          <p>観察仲間の設定で使用するモデルを選んでください。</p>
+        )}
+        {worlds.length === 0 ? null : target &&
+          world &&
+          (!target.placeId || place) ? (
           <CompanionConversation
             key={JSON.stringify(target)}
             service={service}
@@ -392,91 +444,13 @@ export function ObservationCompanion({
             setPanel={setPanel}
             revision={revision}
             startReview={startReview}
-            disabled={!!review || working || !model || !canSend}
-            modelPicker={
-              <label>
-                観察仲間が使う登録済みモデル
-                <select
-                  value={model}
-                  onChange={(event) => setModel(event.target.value)}
-                >
-                  <option value="">モデルを選んでください</option>
-                  {profiles.map((profile) => (
-                    <option key={profile.id} value={profile.id}>
-                      {profile.modelId}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            }
+            disabled={!!review || working || !modelId || !canSend}
           />
         ) : (
           <p>観察できる世界・場を選んでください。</p>
         )}
       </div>
     </section>
-  );
-}
-
-function ProfileForm({
-  profile,
-  save,
-}: {
-  profile: CompanionProfile;
-  save: (profile: CompanionProfile) => Promise<void>;
-}) {
-  const [draft, setDraft] = useState(profile);
-  const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
-  return (
-    <form
-      className="settings-card companion-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        setSaving(true);
-        setError("");
-        void save(draft)
-          .catch((error) => setError(companionError(error)))
-          .finally(() => setSaving(false));
-      }}
-    >
-      <label>
-        名前
-        <input
-          required
-          value={draft.name}
-          onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-        />
-      </label>
-      <label>
-        SOUL.txt
-        <textarea
-          required
-          rows={4}
-          value={draft.soul}
-          onChange={(e) => setDraft({ ...draft, soul: e.target.value })}
-        />
-      </label>
-      <label>
-        MEMORY 容量（バイト）
-        <input
-          type="number"
-          required
-          min={0}
-          max={65536}
-          value={draft.memoryBytes}
-          onChange={(e) =>
-            setDraft({ ...draft, memoryBytes: e.target.valueAsNumber })
-          }
-        />
-      </label>
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      )}
-      <button disabled={saving}>設定を保存</button>
-    </form>
   );
 }
 
@@ -489,7 +463,6 @@ function CompanionConversation({
   revision,
   startReview,
   disabled,
-  modelPicker,
 }: {
   service: CompanionService;
   target: CompanionTarget;
@@ -499,7 +472,6 @@ function CompanionConversation({
   revision: number;
   startReview: (request: CompanionRequest) => Promise<void>;
   disabled: boolean;
-  modelPicker: React.ReactNode;
 }) {
   const [history, setHistory] = useState<{
     panel: Panel;
@@ -509,8 +481,10 @@ function CompanionConversation({
   const [canPage, setCanPage] = useState(false);
   const [question, setQuestion] = useState("");
   const [keyword, setKeyword] = useState("");
-  const [from, setFrom] = useState("");
-  const [through, setThrough] = useState("");
+  const [ranges, setRanges] = useState({
+    chat: { from: "", through: "" },
+    diary: { from: "", through: "" },
+  });
   const [linkedSource, setLinkedSource] = useState<CompanionSource | null>(
     null,
   );
@@ -522,6 +496,7 @@ function CompanionConversation({
   const requestSequence = useRef(0);
   const sourceSequence = useRef(0);
   const diary = panel === "diary";
+  const { from, through } = ranges[panel];
   const rows = history?.panel === panel ? history.entries : null;
 
   useEffect(() => {
@@ -610,6 +585,56 @@ function CompanionConversation({
     </>
   );
 
+  const historyContent = (
+    <section aria-label={diary ? "保存済み観察日誌" : "対象別チャット履歴"}>
+      {rows === null ? (
+        <p>履歴を読み込んでいます…</p>
+      ) : rows.length === 0 ? (
+        <p>
+          {diary
+            ? "保存された日誌はありません。"
+            : "この対象のチャットはまだありません。"}
+        </p>
+      ) : (
+        rows.map(({ entry }) => (
+          <article
+            className="settings-card companion-entry"
+            key={entry.operationId}
+          >
+            {entryBody(entry)}
+            {diary && (
+              <button type="button" onClick={() => discuss(entry)}>
+                この出来事について話す
+              </button>
+            )}
+          </article>
+        ))
+      )}
+      {canPage && rows && rows.length > 0 && (
+        <button
+          type="button"
+          disabled={loadingOlder}
+          onClick={() => {
+            const issued = requestSequence.current;
+            setLoadingOlder(true);
+            void service
+              .history(target, diary, rows.at(-1)!.cursor)
+              .then((older) => {
+                if (issued === requestSequence.current) {
+                  setHistory({ panel, entries: [...rows, ...older] });
+                  setCanPage(older.length === 30);
+                }
+              })
+              .catch(() => setError("以前の履歴を取得できませんでした。"))
+              .finally(() => setLoadingOlder(false));
+          }}
+        >
+          以前の記録を読む
+        </button>
+      )}
+    </section>
+  );
+
   return (
     <div className="companion-conversation">
       {error && (
@@ -617,8 +642,13 @@ function CompanionConversation({
           {error}
         </p>
       )}
+      {!diary && historyContent}
       <form
         className="settings-card companion-form"
+        onInvalidCapture={(event) => {
+          const details = (event.target as HTMLElement).closest("details");
+          if (details) details.open = true;
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           void startReview(
@@ -637,7 +667,6 @@ function CompanionConversation({
           );
         }}
       >
-        {modelPicker}
         {!diary && (
           <>
             <label>
@@ -655,6 +684,14 @@ function CompanionConversation({
                 {linkedSource.position}
               </p>
             )}
+          </>
+        )}
+        <details key={panel} className="companion-options">
+          <summary>
+            {diary ? "観察区間を指定" : "公開記録の検索・範囲指定"}
+            {(from || through || (!diary && keyword)) && "（指定あり）"}
+          </summary>
+          {!diary && (
             <label>
               公開記録の検索語
               <input
@@ -662,50 +699,60 @@ function CompanionConversation({
                 onChange={(event) => setKeyword(event.target.value)}
               />
             </label>
-          </>
-        )}
-        <fieldset className="companion-range">
-          <legend>
-            {diary
-              ? "観察区間（空欄なら未確認の続き）"
-              : "場内ターンの検索範囲"}
-          </legend>
-          <label>
-            開始
-            <input
-              type="number"
-              min="1"
-              value={from}
-              onChange={(event) => setFrom(event.target.value)}
-            />
-          </label>
-          <label>
-            終了
-            <input
-              type="number"
-              min={from || "1"}
-              value={through}
-              onChange={(event) => setThrough(event.target.value)}
-            />
-          </label>
-        </fieldset>
+          )}
+          <fieldset className="companion-range">
+            <legend>
+              {diary
+                ? "観察区間（空欄なら未確認の続き）"
+                : "場内ターンの検索範囲"}
+            </legend>
+            <label>
+              開始
+              <input
+                type="number"
+                min="1"
+                value={from}
+                onChange={(event) =>
+                  setRanges({
+                    ...ranges,
+                    [panel]: { from: event.target.value, through },
+                  })
+                }
+              />
+            </label>
+            <label>
+              終了
+              <input
+                type="number"
+                min={from || "1"}
+                value={through}
+                onChange={(event) =>
+                  setRanges({
+                    ...ranges,
+                    [panel]: { from, through: event.target.value },
+                  })
+                }
+              />
+            </label>
+          </fieldset>
+          {!diary && (
+            <button
+              type="button"
+              onClick={() => {
+                setError("");
+                void service
+                  .search(target, searchArgs)
+                  .then(setResults)
+                  .catch(() => setError("公開記録を取得できませんでした。"));
+              }}
+            >
+              公開記録を検索
+            </button>
+          )}
+        </details>
         <button disabled={disabled}>
           {diary ? "経過を報告してもらう" : "返答の送信内容を確認"}
         </button>
-        {!diary && (
-          <button
-            type="button"
-            onClick={() => {
-              setError("");
-              void service
-                .search(target, searchArgs)
-                .then(setResults)
-                .catch(() => setError("公開記録を取得できませんでした。"));
-            }}
-          >
-            公開記録を検索
-          </button>
-        )}
       </form>
       {results && !diary && (
         <section className="settings-card" aria-label="公開記録の検索結果">
@@ -772,53 +819,7 @@ function CompanionConversation({
           )}
         </section>
       )}
-      <section aria-label={diary ? "保存済み観察日誌" : "対象別チャット履歴"}>
-        {rows === null ? (
-          <p>履歴を読み込んでいます…</p>
-        ) : rows.length === 0 ? (
-          <p>
-            {diary
-              ? "保存された日誌はありません。"
-              : "この対象のチャットはまだありません。"}
-          </p>
-        ) : (
-          rows.map(({ entry }) => (
-            <article
-              className="settings-card companion-entry"
-              key={entry.operationId}
-            >
-              {entryBody(entry)}
-              {diary && (
-                <button type="button" onClick={() => discuss(entry)}>
-                  この出来事について話す
-                </button>
-              )}
-            </article>
-          ))
-        )}
-        {canPage && rows && rows.length > 0 && (
-          <button
-            type="button"
-            disabled={loadingOlder}
-            onClick={() => {
-              const issued = requestSequence.current;
-              setLoadingOlder(true);
-              void service
-                .history(target, diary, rows.at(-1)!.cursor)
-                .then((older) => {
-                  if (issued === requestSequence.current) {
-                    setHistory({ panel, entries: [...rows, ...older] });
-                    setCanPage(older.length === 30);
-                  }
-                })
-                .catch(() => setError("以前の履歴を取得できませんでした。"))
-                .finally(() => setLoadingOlder(false));
-            }}
-          >
-            以前の記録を読む
-          </button>
-        )}
-      </section>
+      {diary && historyContent}
     </div>
   );
 }

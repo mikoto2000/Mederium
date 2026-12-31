@@ -17,6 +17,60 @@ async function openSettings(page) {
   ).click();
 }
 
+test("file transfer and companion settings retain their drafts across contents navigation", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const external = [];
+  await context.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === baseURL) return route.continue();
+    external.push(url.origin);
+    return route.abort();
+  });
+  await page.setViewportSize({ width: 500, height: 832 });
+  await page.goto(fixture);
+  await openSettings(page);
+  const contents = page.getByRole("navigation", { name: "設定の目次" });
+  const files = button(contents, "インポート・エクスポート");
+  const companion = button(contents, "観察仲間");
+  const area = section(page);
+  const worlds = area.getByRole("combobox", { name: "対象の世界" });
+  const places = area.getByRole("combobox", { name: "住人ファイルの対象の場" });
+  const settings = page.locator("#settings-companion");
+  const name = settings.getByLabel("名前", { exact: true });
+  const soul = settings.getByLabel("SOUL.txt");
+  const memory = settings.getByLabel("MEMORY 容量（バイト）");
+
+  await worlds.selectOption("transfer-world");
+  await places.selectOption("transfer-second");
+  await companion.press("Enter");
+  await expect(
+    settings.getByRole("heading", { name: "観察仲間" }),
+  ).toBeFocused();
+  await expect(companion).toHaveAttribute("aria-current", "location");
+  await name.fill("観察仲間の下書き");
+  await soul.fill("SOUL の編集中の内容");
+  await memory.fill("4096");
+
+  await files.press("Space");
+  await expect(
+    area.getByRole("heading", { name: "インポート・エクスポート" }),
+  ).toBeFocused();
+  await expect(files).toHaveAttribute("aria-current", "location");
+  await expect(worlds).toHaveValue("transfer-world");
+  await expect(places).toHaveValue("transfer-second");
+  await expect(button(area, "ワールドセットを書き出す")).toBeDisabled();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await companion.press("Enter");
+  await expect(name).toHaveValue("観察仲間の下書き");
+  await expect(soul).toHaveValue("SOUL の編集中の内容");
+  await expect(memory).toHaveValue("4096");
+  expect(await calls(page)).toEqual([]);
+  expect(external).toEqual([]);
+});
+
 test("empty storage can import a world set and then receive a resident in its selected place", async ({
   page,
 }) => {
