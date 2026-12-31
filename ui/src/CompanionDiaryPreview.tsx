@@ -2,25 +2,35 @@ import { useEffect, useState } from "react";
 import type {
   CompanionService,
   CompanionTarget,
+  CompanionWorld,
   DiaryCandidate,
 } from "./companionApplication.js";
 
 export function CompanionDiaryPreview({
   service,
-  target,
+  target: { worldId, placeId },
+  world,
   revision,
   placeName,
 }: {
   service: CompanionService;
   target: CompanionTarget;
+  world: CompanionWorld;
   revision: number;
   placeName: (id: string) => string;
 }) {
   const [candidate, setCandidate] = useState<DiaryCandidate | "failed">();
+  // Compare counts per place so opposite changes within a world are visible.
+  const counts = JSON.stringify(
+    world.places
+      .filter((place) => placeId === null || place.id === placeId)
+      .map(({ id, publicTurns, unread }) => [id, publicTurns, unread])
+      .sort(),
+  );
   useEffect(() => {
     let active = true;
     setCandidate(undefined);
-    void service.diaryCandidate(target).then(
+    void service.diaryCandidate({ worldId, placeId }).then(
       (value) => {
         if (active) setCandidate(value);
       },
@@ -31,7 +41,7 @@ export function CompanionDiaryPreview({
     return () => {
       active = false;
     };
-  }, [service, target, revision]);
+  }, [service, worldId, placeId, revision, counts]);
 
   if (!candidate) return <p role="status">未確認区間を読み込んでいます…</p>;
   if (candidate === "failed")

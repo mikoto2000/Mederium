@@ -30,7 +30,23 @@ const labels = {
   Missing: "欠測・判断不能",
 };
 
-function companionError(error: unknown): {
+function nameById(items: readonly { id: string; name: string }[], id: string) {
+  const index = items.findIndex((item) => item.id === id);
+  return index < 0 ? id : distinctName(items, index);
+}
+
+function scopeLabel(worlds: CompanionWorld[], target: CompanionTarget) {
+  const owner = worlds.find((world) => world.id === target.worldId);
+  const place = target.placeId
+    ? nameById(owner?.places ?? [], target.placeId)
+    : "世界全体";
+  return [nameById(worlds, target.worldId), place].join(" / ");
+}
+
+function companionError(
+  error: unknown,
+  mode: Panel,
+): {
   message: string;
   section?: "usage" | "connections";
 } {
@@ -65,10 +81,18 @@ function companionError(error: unknown): {
         section: "connections",
       };
     case "ModelContextExceeded":
+      return {
+        message:
+          mode === "chat"
+            ? "質問と資料が登録モデルの入力枠に収まりません。質問を短くして、送信内容を確認し直してください。"
+            : "日誌の候補が登録モデルの入力枠に収まりません。設定でモデルの文脈容量を確認してください。",
+      };
     case "RequestBodyTooLarge":
       return {
         message:
-          "今回の資料が入力枠に収まりません。範囲を絞るか、文脈容量を確認してください。",
+          mode === "chat"
+            ? "返答に使う公開記録がアプリの資料上限を超えています。質問の下書きは残っています。"
+            : "日誌の候補になった公開記録がアプリの資料上限を超えています。",
       };
     case "Conflict":
     case "GateClosed":
@@ -196,7 +220,11 @@ export function ObservationCompanion({
   const [failure, setFailure] = useState<
     (ReturnType<typeof companionError> & { worldId: string }) | null
   >(null);
-  const [review, setReview] = useState<CompanionReview | null>(null);
+  const [openReview, setOpenReview] = useState<{
+    review: CompanionReview;
+    worlds: CompanionWorld[];
+  } | null>(null);
+  const review = openReview?.review;
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const [working, setWorking] = useState(false);
   const [running, setRunning] = useState(false);
@@ -269,25 +297,19 @@ export function ObservationCompanion({
   const { worlds } = tree;
   const world = worlds.find((node) => node.id === target?.worldId);
   const place = world?.places.find((node) => node.id === target?.placeId);
-  const scopeLabel = (item: CompanionTarget) => {
-    const owner = worlds.find((node) => node.id === item.worldId);
-    return [
-      owner ? distinctName(worlds, worlds.indexOf(owner)) : item.worldId,
-      item.placeId
-        ? (owner?.places.find((node) => node.id === item.placeId)?.name ??
-          item.placeId)
-        : "世界全体",
-    ].join(" / ");
-  };
 
   const startReview = async (next: CompanionRequest) => {
     if (!target || working || review || !modelId || !canSend) return;
     setWorking(true);
     setFailure(null);
     try {
-      setReview(await service.review(target, next, modelId));
+      const review = await service.review(target, next, modelId);
+      setOpenReview({ review, worlds });
     } catch (error) {
-      setFailure({ ...companionError(error), worldId: target.worldId });
+      setFailure({
+        ...companionError(error, next.mode),
+        worldId: target.worldId,
+      });
     } finally {
       setWorking(false);
     }
@@ -300,10 +322,13 @@ export function ObservationCompanion({
     try {
       await service.approve(review.id);
     } catch (error) {
-      setFailure({ ...companionError(error), worldId: review.target.worldId });
+      setFailure({
+        ...companionError(error, review.purpose === "Chat" ? "chat" : "diary"),
+        worldId: review.target.worldId,
+      });
     } finally {
       setRunning(false);
-      setReview(null);
+      setOpenReview(null);
       onExecutionFinished();
     }
   };
@@ -316,7 +341,9 @@ export function ObservationCompanion({
           <div>
             <h2>{profile?.name ?? "観察仲間"}</h2>
             {target && (
-              <p aria-label="観察仲間の現在の対象">{scopeLabel(target)}</p>
+              <p aria-label="観察仲間の現在の対象">
+                {scopeLabel(worlds, target)}
+              </p>
             )}
           </div>
           <button type="button" onClick={onSettings}>
@@ -357,7 +384,7 @@ export function ObservationCompanion({
             </button>
           ))}
         </nav>
-        {review && (
+        {openReview && review && (
           <section
             className="settings-card companion-review"
             aria-label="観察仲間の送信確認"
@@ -366,7 +393,7 @@ export function ObservationCompanion({
               {running ? "観察仲間が処理中" : "送信内容を確認"}
             </h3>
             <p>
-              {scopeLabel(review.target)} ·{" "}
+              {scopeLabel(openReview.worlds, review.target)} ·{" "}
               {review.purpose === "Chat" ? "チャット" : "観察日誌"}
             </p>
             <p>
@@ -397,7 +424,8 @@ export function ObservationCompanion({
                 <ul>
                   {review.events.map((source) => (
                     <li key={source.eventId}>
-                      {scopeLabel(source)} · ターン {source.position}
+                      {scopeLabel(openReview.worlds, source)} · ターン{" "}
+                      {source.position}
                     </li>
                   ))}
                 </ul>
@@ -414,11 +442,14 @@ export function ObservationCompanion({
                 void service
                   .cancel(review.id)
                   .then(() => {
-                    if (!running) setReview(null);
+                    if (!running) setOpenReview(null);
                   })
                   .catch((error) => {
                     setFailure({
-                      ...companionError(error),
+                      ...companionError(
+                        error,
+                        review.purpose === "Chat" ? "chat" : "diary",
+                      ),
                       worldId: review.target.worldId,
                     });
                   })
@@ -529,10 +560,7 @@ function CompanionConversation({
         setError("元の公開記録を取得できませんでした。");
     }
   };
-  const placeName = (id: string) => {
-    const index = world.places.findIndex((place) => place.id === id);
-    return index < 0 ? id : distinctName(world.places, index);
-  };
+  const placeName = (id: string) => nameById(world.places, id);
   const discuss = (entry: CompanionEntry) => {
     setLinkedSource(entry.claims.flatMap((claim) => claim.sources)[0] ?? null);
     setQuestion(
@@ -684,6 +712,7 @@ function CompanionConversation({
           <CompanionDiaryPreview
             service={service}
             target={target}
+            world={world}
             revision={revision}
             placeName={placeName}
           />
