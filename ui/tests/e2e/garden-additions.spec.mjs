@@ -51,6 +51,50 @@ for (const width of [1182, 860, 500, 320]) {
   });
 }
 
+test("keyboard focus shows both addition labels in the narrow garden", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await openGarden(page);
+  const addWorld = button(tree(page), "世界を追加");
+  const addPlace = placeButtons(page).nth(1);
+  const worldLabel = addWorld.locator(".garden-add-label");
+  const placeLabel = addPlace.locator(".garden-add-label");
+  await expect(worldLabel).toBeHidden();
+  await expect(placeLabel).toBeHidden();
+  const headerButton = await addWorld.boundingBox();
+  const edge = headerButton.x + headerButton.width;
+
+  await addWorld.focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(addWorld).toBeFocused();
+  await expect(worldLabel).toBeInViewport();
+  await expect(worldLabel).toHaveText("世界を追加");
+
+  await addPlace
+    .locator("..")
+    .getByRole("button", { name: /場の一覧を開く/ })
+    .focus();
+  await page.keyboard.press("Tab");
+  await expect(addPlace).toBeFocused();
+  await expect(worldLabel).toBeHidden();
+  await expect(placeLabel).toBeInViewport();
+  await expect(placeLabel).toHaveText("場を追加");
+  const target = await addPlace.boundingBox();
+  const label = await placeLabel.boundingBox();
+  const row = await addPlace.locator("..").boundingBox();
+  expect(Math.abs(target.x + target.width - edge)).toBeLessThanOrEqual(1);
+  expect(label.y).toBeGreaterThanOrEqual(target.y + target.height);
+  expect(label.y + label.height).toBeLessThanOrEqual(row.y + row.height);
+  expect(
+    await tree(page).evaluate((element) => element.scrollWidth),
+  ).toBeLessThanOrEqual(
+    await tree(page).evaluate((element) => element.clientWidth),
+  );
+  expect(await calls(page)).toEqual([]);
+});
+
 test("keyboard and mouse add to the explicit same-name world without opening or selecting it", async ({
   page,
 }) => {
