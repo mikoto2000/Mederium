@@ -25,7 +25,7 @@ async function openGarden(page, empty = false) {
   ).toBeVisible();
 }
 
-for (const width of [1182, 860, 500, 320]) {
+for (const width of [1182, 860, 500, 390, 320]) {
   test(`addition buttons align and fit at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 720 });
     await openGarden(page);
@@ -50,6 +50,67 @@ for (const width of [1182, 860, 500, 320]) {
     ).toBeLessThanOrEqual(width);
   });
 }
+
+test("world expansion, selection and addition work at a direct 390px viewport", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 660 });
+  await openGarden(page);
+  expect(await page.evaluate(() => innerWidth)).toBe(390);
+  const garden = tree(page);
+  const world = garden.locator("button.tree-world-name");
+  const row = world.locator("..");
+  const toggle = row.locator("button[aria-expanded]");
+  const addPlace = row.getByRole("button", { name: /^場を追加 — / });
+  const place = button(garden, "庭");
+  const mark = world.locator('.world-mark[aria-hidden="true"]');
+  await expect(world).toHaveAttribute("aria-current", "true");
+  await expect(mark).toBeInViewport({ ratio: 1 });
+  await expect(world).toHaveAccessibleName(/^長い世界の名前/);
+  await expect(world).toHaveAttribute("title", /^長い世界の名前/);
+  for (const control of [toggle, world, addPlace]) {
+    await control.click({ trial: true });
+  }
+  const [toggleBox, worldBox, addBox] = await Promise.all(
+    [toggle, world, addPlace].map((control) => control.boundingBox()),
+  );
+  expect(toggleBox.x + toggleBox.width).toBeLessThanOrEqual(worldBox.x);
+  expect(worldBox.x + worldBox.width).toBeLessThanOrEqual(addBox.x);
+  expect(
+    await garden.evaluate(
+      (element) => element.scrollWidth - element.clientWidth,
+    ),
+  ).toBe(0);
+
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(place).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await place.click();
+  await expect(place).toHaveAttribute("aria-current", "true");
+  await toggle.focus();
+  await page.keyboard.press("Tab");
+  await expect(world).toBeFocused();
+  await expect(world).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Enter");
+  await expect(world).toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("Tab");
+  await expect(addPlace).toBeFocused();
+  await expect(addPlace.locator(".garden-add-label")).toBeInViewport({
+    ratio: 1,
+  });
+  await page.keyboard.press("Space");
+  await expect(
+    page.getByRole("textbox", { name: "新しい場の名前" }),
+  ).toBeFocused();
+  await button(page, "取り消す").click();
+  await expect(addPlace).toBeFocused();
+  await expect(world).toHaveAttribute("aria-current", "true");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(await calls(page)).toEqual([]);
+});
 
 test("keyboard focus shows both addition labels in the narrow garden", async ({
   page,

@@ -3684,19 +3684,70 @@
               ratio < 0.36,
             "tree and detail share a full-height divider at the v3 width",
           );
-          const worldButton = tree.querySelector('button[aria-current="true"]');
+          const worldButton = tree.querySelector(
+            'button.tree-world-name[aria-current="true"]',
+          );
           const worldRow = worldButton?.closest(".tree-row");
-          const toggle = worldRow?.querySelector("[aria-expanded]");
+          const toggle = worldRow?.querySelector(".tree-toggle[aria-expanded]");
+          const addWorld = tree.querySelector(
+            ".garden-tree-heading .garden-add",
+          );
           const addPlace = worldRow?.querySelector(".garden-add");
-          const worldBounds = worldButton?.getBoundingClientRect();
+          if (!worldButton || !toggle || !addWorld || !addPlace) {
+            throw new Error("the garden must expose the world row controls");
+          }
+          const [toggleBox, worldBox, addPlaceBox, addWorldBox] = [
+            toggle,
+            worldButton,
+            addPlace,
+            addWorld,
+          ].map((control) => control.getBoundingClientRect());
+          const mark = worldButton.querySelector(
+            '.world-mark[aria-hidden="true"]',
+          );
+          const markBox = mark?.getBoundingClientRect();
+          observed.garden = {
+            treeWidth: treeBox.width,
+            treeScrollWidth: tree.scrollWidth,
+            treeClientWidth: tree.clientWidth,
+            toggleWidth: toggleBox.width,
+            worldWidth: worldBox.width,
+            markWidth: markBox?.width,
+            addPlaceWidth: addPlaceBox.width,
+            addWorldWidth: addWorldBox.width,
+            addPlaceHeight: addPlaceBox.height,
+            addWorldHeight: addWorldBox.height,
+            addPlaceRight: addPlaceBox.right,
+            addWorldRight: addWorldBox.right,
+          };
           check(
-            worldButton?.querySelector(".world-mark[aria-hidden]") &&
-              toggle &&
-              addPlace &&
-              worldBounds.width > 0 &&
-              worldBounds.left >= toggle.getBoundingClientRect().right &&
-              worldBounds.right <= addPlace.getBoundingClientRect().left,
-            "the marked world selection fits between the toggle and the add-place button",
+            worldButton.title === world.name,
+            "current world has its full name",
+          );
+          check(
+            markBox?.width > 0 &&
+              markBox.height > 0 &&
+              markBox.left >= worldBox.left &&
+              markBox.right <= worldBox.right,
+            "the current world mark fits within its selection button",
+          );
+          check(
+            toggleBox.width > 0 &&
+              worldBox.width > 0 &&
+              toggleBox.right <= worldBox.left &&
+              worldBox.right <= addPlaceBox.left,
+            "world expansion, selection and place addition have separate targets",
+          );
+          check(
+            [addWorldBox, addPlaceBox].every(
+              ({ width, height }) => width >= 32 && height >= 32,
+            ) && Math.abs(addWorldBox.right - addPlaceBox.right) <= 1,
+            "world and place additions have usable, right-aligned targets",
+          );
+          check(
+            tree.scrollWidth <= tree.clientWidth &&
+              document.documentElement.scrollWidth <= innerWidth + 2,
+            "the garden has no horizontal overflow",
           );
           toggle.click();
           await wait(() => toggle.getAttribute("aria-expanded") === "false");
@@ -3716,6 +3767,14 @@
                 ?.textContent.includes("住人1"),
             "place details show its definition and only present residents",
           );
+          worldButton.click();
+          await wait(() => worldButton.getAttribute("aria-current") === "true");
+          check(
+            toggle.getAttribute("aria-expanded") === "true",
+            "world selection keeps the place list open",
+          );
+          button("庭").click();
+          await wait(() => button("この場を観察する"));
           button("この場を観察する").click();
           await wait(() => button("再開する"));
           await visit("設定");
