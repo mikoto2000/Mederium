@@ -3457,7 +3457,7 @@ Windows 通常デバッグ版の WebView2 で、実画像をコピーして Ctrl
 - 関連受け入れ条件: AC123
 - 関連する改善項目: [IMP-049](#imp-049)、[IMP-048](#imp-048)、[IMP-053](#imp-053)
 - 関連ADR: なし
-- 関連Issue: [#156](https://github.com/mikoto2000/Mederium/issues/156)、[評価経路の追補 #268](https://github.com/mikoto2000/Mederium/issues/268)
+- 関連Issue: [#156](https://github.com/mikoto2000/Mederium/issues/156)、[評価経路の追補 #268](https://github.com/mikoto2000/Mederium/issues/268)、[CLI 分離後の構造回帰 #320](https://github.com/mikoto2000/Mederium/issues/320)
 - 関連PR: [#157](https://github.com/mikoto2000/Mederium/pull/157)
 
 ### 背景・問題
@@ -3490,6 +3490,8 @@ PR #157 で直接入力・サンプル・停止中訂正・場の編集・保存
 
 [#269](https://github.com/mikoto2000/Mederium/issues/269) は #268 の本文・計画上限を比較計画の取込でも共有する。取込の実装、検証、独立レビューの状況は [#269 検証記録](../verification/issue-269/RUN_RESULTS.md) に記録する。
 
+CLI 分離で参照されなくなった旧評価 UI の撤去、現行 CLI の原文保全と上限の回帰、独立レビューと統合状況は [#320 の検証記録](../verification/issue-320/RUN_RESULTS.md) で追跡する。
+
 ### 更新履歴
 
 - 2026-12-05: SOUL.mdの入力上限撤廃要望を世界・場・人物の設定本文全体へ拡大し、登録依頼に基づき未決定／未着手で登録。
@@ -3502,6 +3504,7 @@ PR #157 で直接入力・サンプル・停止中訂正・場の編集・保存
 
 - 2026-12-27: #243 の準備中に見つかった比較 16 KiB 境界を #268 に紐付けた。利用者は有限上限を見直して原文で評価する方針を選択。専用ブランチで実装し、既存の採否と PR #157 の完了判定を引き継いだ。
 - 2026-12-27: #269 の比較計画 v1 取込に R42 / AC123 の長文と原文の境界を適用。既存の採否・完了判定は維持し、取込固有の受入・統合状況を #269 側で追跡する。
+- 2026-12-31: #320 の未参照評価 UI 撤去に伴い、構造検査と評価契約の回帰記録を追加。IMP-059 の採否は採用、対応状況は完了を継続。
 
 <a id="imp-060"></a>
 
