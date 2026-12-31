@@ -55,6 +55,15 @@ test("keyboard and mouse add to the explicit same-name world without opening or 
   page,
 }) => {
   await openGarden(page);
+  const preparation = button(page, "観察をはじめる準備");
+  await expect(preparation).toBeVisible();
+  await updateSnapshot(page, {
+    observationPreparation: "Ready",
+    startPreparation: [],
+  });
+  await expect(preparation).toHaveCount(0);
+  const worldSelection = page.getByRole("combobox", { name: "世界を選択" });
+  const selectedWorldId = await worldSelection.inputValue();
   const add = placeButtons(page).nth(1);
   const name = (await add.getAttribute("aria-label")).split(" — ")[1];
   expect(name).toMatch(/（2）$/);
@@ -88,6 +97,8 @@ test("keyboard and mouse add to the explicit same-name world without opening or 
   await expect(add).toBeFocused();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(detail).toHaveText(original);
+  await expect(worldSelection).toHaveValue(selectedWorldId);
+  await expect(preparation).toHaveCount(0);
   expect(await calls(page)).toEqual([
     {
       command: "create_observation_place",

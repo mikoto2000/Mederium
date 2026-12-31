@@ -585,8 +585,18 @@ export function ResourceApp({
   const companionVisible =
     activePage === "companion" || activePage === "companion-usage";
   const management = activePage !== "observe";
+  const observationPreparation = snapshot?.observationPreparation;
+  const showPreparation =
+    observationPreparation !== "Ready" &&
+    !(
+      observationPreparation === "Active" &&
+      snapshot?.runIntent &&
+      snapshot.startPreparation?.length === 0
+    );
   const showGardenPreparation =
-    activePage === "garden" && !!snapshot?.editingCatalog.world;
+    activePage === "garden" &&
+    !!snapshot?.editingCatalog.world &&
+    showPreparation;
   const showInterrupt =
     management && !companionVisible && (busy || interrupting || snapshot?.busy);
   const scopeWorld =
@@ -931,7 +941,7 @@ export function ResourceApp({
               stopping={interrupting}
               onStop={interrupt}
               onManage={() => navigate("garden")}
-              onPreparation={returnToPreparation}
+              onPreparation={showPreparation ? returnToPreparation : undefined}
               onBudget={() => navigate("usage")}
               onRecovery={() => navigate("recovery")}
               onConnectionSettings={() => navigate("settings")}
