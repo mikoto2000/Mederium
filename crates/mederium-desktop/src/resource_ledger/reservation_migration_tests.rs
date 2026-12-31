@@ -32,6 +32,50 @@ async fn open_fixture_schema(path: &Path, version: usize) -> SqliteConnection {
 }
 
 #[tokio::test]
+async fn companion_model_migration_keeps_existing_profile_and_period_adjustment() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mederium.db");
+    let mut old = open_fixture_schema(&path, 76).await;
+    sqlx::raw_sql(
+        "UPDATE companion_profile SET revision=5,name='箱庭文鳥',soul='保存済み',memory_bytes=4096;
+         INSERT INTO worlds(id,revision,data) VALUES('world',1,'{}');
+         INSERT INTO companion_periods VALUES('period','world',100,9,0,10,0);
+         INSERT INTO period_usage_adjustments VALUES(1,'adjustment','world','Companion','period',
+             NULL,20,3,'記録済みの参考値',9,12,NULL,'[]','fixture');",
+    )
+    .execute(&mut old)
+    .await
+    .unwrap();
+    old.close().await.unwrap();
+
+    let ledger = ResourceLedger::open(&path).await.unwrap();
+    let profile: (i64, String, String, i64, Option<String>) = sqlx::query_as(
+        "SELECT revision,name,soul,memory_bytes,model_profile_id FROM companion_profile",
+    )
+    .fetch_one(&ledger.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        profile,
+        (5, "箱庭文鳥".into(), "保存済み".into(), 4096, None)
+    );
+    let adjustment: (String, i64, i64, i64) = sqlx::query_as(
+        "SELECT period_id,delta,settled,preview_reference FROM period_usage_adjustments",
+    )
+    .fetch_one(&ledger.pool)
+    .await
+    .unwrap();
+    assert_eq!(adjustment, ("period".into(), 3, 9, 12));
+    let budget: (i64, i64, i64) =
+        sqlx::query_as("SELECT capacity,consumed,held FROM companion_periods WHERE id='period'")
+            .fetch_one(&ledger.pool)
+            .await
+            .unwrap();
+    assert_eq!(budget, (100, 9, 0));
+    ledger.pool.close().await;
+}
+
+#[tokio::test]
 async fn retirement_archives_reservations_and_preserves_confirmed_balances_and_send_evidence() {
     let dir = std::env::temp_dir().join(format!("mederium-reservations-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&dir).unwrap();

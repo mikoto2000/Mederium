@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("companion uses the explicitly selected session model for both reviews", async ({
+test("companion persists an explicitly saved model and shares it across both reviews", async ({
   page,
   context,
   baseURL,
@@ -17,7 +17,9 @@ test("companion uses the explicitly selected session model for both reviews", as
       .getByRole("navigation", { name: "画面の切り替え" })
       .getByRole("button", { name: "観察仲間", exact: true })
       .click();
-  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=companion");
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=companion&persistCompanion",
+  );
   await open();
   const companion = page.getByRole("region", { name: "観察仲間", exact: true });
   const chatReview = companion.getByRole("button", {
@@ -40,6 +42,12 @@ test("companion uses the explicitly selected session model for both reviews", as
   await contents.getByRole("button", { name: "接続とモデル" }).click();
   await contents.getByRole("button", { name: "観察仲間", exact: true }).click();
   await expect(model).toHaveValue(westProfile);
+  const calls = () => page.evaluate(() => window.companionFixture.calls);
+  expect((await calls()).some(({ action }) => action === "saveProfile")).toBe(
+    false,
+  );
+  await page.getByRole("button", { name: "プロフィールを保存" }).click();
+  await expect(page.getByText("プロフィールを保存しました。")).toBeVisible();
   await open();
   await expect(companion.getByLabel("観察仲間に話す")).toHaveValue(
     "最近どう？",
@@ -54,7 +62,6 @@ test("companion uses the explicitly selected session model for both reviews", as
     .click();
   await companion.getByRole("button", { name: "経過を報告してもらう" }).click();
   await expect(review).toContainText("西");
-  const calls = () => page.evaluate(() => window.companionFixture.calls);
   expect(
     (await calls()).filter(({ action }) => action === "approve"),
   ).toHaveLength(0);
@@ -79,30 +86,28 @@ test("companion uses the explicitly selected session model for both reviews", as
       request: { mode: "diary", from: null, through: null },
     },
   ]);
-  await page.evaluate((id) => {
-    const catalog = window.companionFixture.snapshot.editingCatalog;
-    catalog.profiles = catalog.profiles.filter((profile) => profile.id !== id);
-    document.dispatchEvent(new Event("visibilitychange"));
-  }, westProfile);
-  await expect(
-    companion.getByRole("button", { name: "経過を報告してもらう" }),
-  ).toBeDisabled();
-  await companion.getByRole("button", { name: "観察仲間の設定" }).click();
-  await expect(model).toHaveValue("");
-  await expect(model.getByRole("option")).toHaveCount(2);
-  await expect(
-    page.locator("#settings-companion").getByRole("status"),
-  ).toContainText("登録一覧にありません");
   await page.reload();
   await open();
-  await expect(chatReview).toBeDisabled();
-  await companion.getByRole("button", { name: "観察仲間の設定" }).click();
-  await expect(model).toHaveValue("");
+  await expect(chatReview).toBeEnabled();
   expect(
     (await calls()).filter(({ action }) =>
       ["review", "approve", "saveProfile"].includes(action),
     ),
   ).toEqual([]);
+  await companion.getByRole("button", { name: "観察仲間の設定" }).click();
+  await expect(model).toHaveValue(westProfile);
+  await page.evaluate(
+    (id) => window.companionFixture.retireModel(id),
+    westProfile,
+  );
+  await expect(model).toHaveValue(westProfile);
+  await expect(
+    page.getByText(
+      "選んだモデルは登録一覧にありません。モデルを選び直してください。",
+    ),
+  ).toBeVisible();
+  await open();
+  await expect(chatReview).toBeDisabled();
   expect(externalRequests).toEqual([]);
 });
 
@@ -122,6 +127,8 @@ test("companion recovery opens the budget of the failed request's world", async 
     .locator("#settings-companion")
     .getByLabel("観察仲間が使う登録済みモデル")
     .selectOption({ index: 1 });
+  await page.getByRole("button", { name: "プロフィールを保存" }).click();
+  await expect(page.getByText("プロフィールを保存しました。")).toBeVisible();
   await open();
   const far = companion.getByRole("button", {
     name: "窓辺の箱庭（2）、未確認 1 ターン",
@@ -182,9 +189,16 @@ test("companion recovery opens the budget of the failed request's world", async 
   }));
   expect(
     actions.every((action) =>
-      ["tree", "profile", "history", "budget", "usagePage", "review"].includes(
-        action,
-      ),
+      [
+        "tree",
+        "profile",
+        "history",
+        "budget",
+        "usagePage",
+        "review",
+        "saveProfile",
+        "diaryCandidate",
+      ].includes(action),
     ),
   ).toBe(true);
   expect(commands).not.toContain("select_observation_scope");
@@ -330,6 +344,9 @@ for (const width of [410, 1182]) {
       await expect(
         companion.getByText("保存された日誌はありません。"),
       ).toBeVisible();
+      await expect(
+        companion.getByRole("region", { name: "未確認区間の候補" }),
+      ).toContainText("候補 1 ターン");
       expect(
         (await calls()).some((call) =>
           ["review", "approve"].includes(call.action),
@@ -344,14 +361,14 @@ for (const width of [410, 1182]) {
         .getByRole("spinbutton", { name: "MEMORY 容量（バイト）" })
         .fill("0");
       await settings
+        .getByLabel("観察仲間が使う登録済みモデル")
+        .selectOption({ index: 1 });
+      await settings
         .getByRole("button", { name: "プロフィールを保存" })
         .click();
       await expect(settings.getByRole("status")).toHaveText(
         "プロフィールを保存しました。",
       );
-      await settings
-        .getByLabel("観察仲間が使う登録済みモデル")
-        .selectOption({ index: 1 });
       await nav.getByRole("button", { name: "観察仲間", exact: true }).click();
       await expect(
         companion.getByRole("heading", { name: "見張り猫" }),
@@ -405,24 +422,20 @@ for (const width of [410, 1182]) {
       await expect(
         companion.getByText("この対象のチャットはまだありません。"),
       ).toBeVisible();
+      await expect(companion.getByLabel("公開記録の検索語")).toHaveCount(0);
       await companion
-        .getByText("公開記録の検索・範囲指定", { exact: true })
+        .getByRole("button", { name: "返答の送信内容を確認" })
         .click();
-      await companion.getByLabel("公開記録の検索語").fill("二角取り");
-      await companion.getByRole("spinbutton", { name: "開始" }).fill("8");
-      await companion.getByRole("spinbutton", { name: "終了" }).fill("8");
-      await companion.getByRole("button", { name: "公開記録を検索" }).click();
-      const search = companion.getByRole("region", {
-        name: "公開記録の検索結果",
+      await expect(review).toContainText("チャット");
+      expect((await calls()).at(-1)).toMatchObject({
+        action: "review",
+        request: {
+          mode: "chat",
+          search: { keyword: "", from: null, through: null },
+          source: { position: 8 },
+        },
       });
-      await expect(search).toContainText("二角取り");
-      await expect(
-        search.getByText("報告範囲 1 ターン · 検索区間内の抜粋"),
-      ).toBeVisible();
-      await expect(search).not.toContainText("欠測");
-      await expect(search).toContainText(
-        "検索上限に達しました。語や区間を絞ってください。",
-      );
+      await review.getByRole("button", { name: "送信確認を取り消す" }).click();
       expect(
         (await calls()).filter((call) => call.action === "approve"),
       ).toHaveLength(1);

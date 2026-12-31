@@ -166,7 +166,6 @@ export function ResourceApp({
   const [fileTransferDestination, setFileTransferDestination] =
     useState<FileTransferDestination>();
   const [companionMounted, setCompanionMounted] = useState(false);
-  const [companionModelId, setCompanionModelId] = useState("");
   const [companionUsageWorldId, setCompanionUsageWorldId] = useState<string>();
   const [companionRevision, setCompanionRevision] = useState(0);
   const guidance = useRef<string | undefined>(undefined);
@@ -883,11 +882,7 @@ export function ResourceApp({
             <div hidden={!companionVisible}>
               <ObservationCompanion
                 service={service.companion}
-                modelId={
-                  snapshot.editingCatalog.profiles.find(
-                    (profile) => profile.id === companionModelId,
-                  )?.id ?? ""
-                }
+                profiles={snapshot.editingCatalog.profiles}
                 canSend={snapshot.realInferenceEnabled}
                 visible={companionVisible}
                 revision={companionRevision}
@@ -931,8 +926,6 @@ export function ResourceApp({
                   key={activePage === "settings" ? "settings" : scopeKey}
                   settingsSection={settingsSection}
                   fileTransferDestination={fileTransferDestination}
-                  companionModelId={companionModelId}
-                  onCompanionModelChange={setCompanionModelId}
                   companionUsageWorldId={companionUsageWorldId}
                   companionRevision={companionRevision}
                   page={activePage === "preparation" ? "garden" : activePage}

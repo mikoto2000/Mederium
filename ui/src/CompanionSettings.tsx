@@ -8,19 +8,16 @@ import type { Catalog } from "./resourceApplication.js";
 export function CompanionSettings({
   service,
   catalog,
-  modelId,
-  onModelChange,
 }: {
   service: CompanionService;
   catalog: Catalog;
-  modelId: string;
-  onModelChange: (id: string) => void;
 }) {
   const [draft, setDraft] = useState<CompanionProfile>();
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [saveFailed, setSaveFailed] = useState(false);
+  const modelId = draft?.modelProfileId ?? "";
   const validModel = catalog.profiles.some((profile) => profile.id === modelId);
 
   useEffect(() => {
@@ -41,35 +38,6 @@ export function CompanionSettings({
   return (
     <>
       <h3 tabIndex={-1}>観察仲間</h3>
-      <div className="companion-form">
-        <label>
-          観察仲間が使う登録済みモデル
-          <select
-            value={validModel ? modelId : ""}
-            aria-describedby="companion-model-help"
-            onChange={(event) => onModelChange(event.target.value)}
-          >
-            <option value="">未選択</option>
-            {catalog.profiles.map((profile) => (
-              <option key={profile.id} value={profile.id}>
-                {catalog.connections.find(
-                  ({ id }) => id === profile.connectionId,
-                )?.name ?? profile.connectionId}
-                {" / "}
-                {profile.modelId}
-              </option>
-            ))}
-          </select>
-        </label>
-        <p id="companion-model-help">
-          チャットと観察日誌で使います。アプリを開き直すと選択は解除されます。
-        </p>
-        {modelId && !validModel && (
-          <p role="status">
-            選んだモデルは登録一覧にありません。モデルを選び直してください。
-          </p>
-        )}
-      </div>
       {failed ? (
         <p role="alert">観察仲間のプロフィールを読み込めませんでした。</p>
       ) : !draft ? (
@@ -79,7 +47,7 @@ export function CompanionSettings({
           className="companion-form"
           onSubmit={(event) => {
             event.preventDefault();
-            if (saving) return;
+            if (saving || (modelId && !validModel)) return;
             setSaving(true);
             setMessage("");
             setSaveFailed(false);
@@ -135,8 +103,48 @@ export function CompanionSettings({
               }
             />
           </label>
+          <label>
+            観察仲間が使う登録済みモデル
+            <select
+              disabled={saving}
+              value={modelId}
+              aria-describedby="companion-model-help"
+              onChange={(event) =>
+                setDraft({
+                  ...draft,
+                  modelProfileId: event.target.value || null,
+                })
+              }
+            >
+              <option value="">未選択</option>
+              {modelId && !validModel && (
+                <option value={modelId} disabled>
+                  登録一覧にないモデル
+                </option>
+              )}
+              {catalog.profiles.map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {catalog.connections.find(
+                    ({ id }) => id === profile.connectionId,
+                  )?.name ?? profile.connectionId}
+                  {" / "}
+                  {profile.modelId}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p id="companion-model-help">
+            保存するとチャットと観察日誌で使います。送信する内容は依頼ごとに確認します。
+          </p>
+          {modelId && !validModel && (
+            <p role="status">
+              選んだモデルは登録一覧にありません。モデルを選び直してください。
+            </p>
+          )}
           {message && <p role={saveFailed ? "alert" : "status"}>{message}</p>}
-          <button disabled={saving}>プロフィールを保存</button>
+          <button disabled={saving || (!!modelId && !validModel)}>
+            プロフィールを保存
+          </button>
         </form>
       )}
     </>

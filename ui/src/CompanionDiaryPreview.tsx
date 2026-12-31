@@ -1,0 +1,66 @@
+import { useEffect, useState } from "react";
+import type {
+  CompanionService,
+  CompanionTarget,
+  DiaryCandidate,
+} from "./companionApplication.js";
+
+export function CompanionDiaryPreview({
+  service,
+  target,
+  revision,
+  placeName,
+}: {
+  service: CompanionService;
+  target: CompanionTarget;
+  revision: number;
+  placeName: (id: string) => string;
+}) {
+  const [candidate, setCandidate] = useState<DiaryCandidate | "failed">();
+  useEffect(() => {
+    let active = true;
+    setCandidate(undefined);
+    void service.diaryCandidate(target).then(
+      (value) => {
+        if (active) setCandidate(value);
+      },
+      () => {
+        if (active) setCandidate("failed");
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [service, target, revision]);
+
+  if (!candidate) return <p role="status">未確認区間を読み込んでいます…</p>;
+  if (candidate === "failed")
+    return <p role="status">未確認区間の候補を取得できませんでした。</p>;
+  const { coverage, missingTurns, remainingTurns } = candidate;
+  return (
+    <section aria-label="未確認区間の候補">
+      {coverage.length === 0 ? (
+        <p>
+          {remainingTurns > 0
+            ? "未確認の公開記録が候補の容量に収まりません。"
+            : "報告候補になる未確認の公開記録はありません。"}
+        </p>
+      ) : (
+        <details>
+          <summary>未確認区間の候補 {coverage.length} ターン</summary>
+          <ul>
+            {coverage.map(({ placeId, position }) => (
+              <li key={placeId + "/" + position}>
+                {placeName(placeId)} · ターン {position}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <p>
+        欠測 {missingTurns} ターン · 候補外の未確認 {remainingTurns} ターン
+      </p>
+      <p>実際に送る範囲は、報告を依頼したときの送信確認に表示します。</p>
+    </section>
+  );
+}

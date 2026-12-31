@@ -23,6 +23,7 @@ export type CompanionProfile = {
   soul: string;
   memoryBytes: number;
   revision: number;
+  modelProfileId: string | null;
 };
 export type CompanionClaim = {
   kind: "Observed" | "Planned" | "Inferred" | "Missing";
@@ -40,6 +41,10 @@ export type CompanionEntry = {
   missingTurns: number;
   remainingTurns: number;
 };
+export type DiaryCandidate = Pick<
+  CompanionEntry,
+  "coverage" | "missingTurns" | "remainingTurns"
+>;
 export type CompanionHistory = { cursor: string; entry: CompanionEntry };
 export type CompanionSearch = {
   keyword: string;
@@ -128,6 +133,7 @@ export type CompanionCorrection = {
   providerEnded: boolean;
 };
 export interface CompanionService {
+  diaryCandidate(target: CompanionTarget): Promise<DiaryCandidate>;
   tree(): Promise<CompanionWorld[]>;
   profile(): Promise<CompanionProfile>;
   saveProfile(profile: CompanionProfile): Promise<CompanionProfile>;
