@@ -196,10 +196,17 @@ export class TauriResourceAdapter implements ResourceApplicationService {
         ? this.worldSetAdapter
         : undefined;
       const support = value.residentFileSupport;
-      this.residentFiles =
-        support === "definition" || support === "memory"
-          ? new TauriResidentFiles(this.call, support === "memory")
-          : undefined;
+      if (support === "definition" || support === "memory") {
+        const memoryAvailable = support === "memory";
+        if (this.residentFiles?.memoryAvailable !== memoryAvailable) {
+          this.residentFiles = new TauriResidentFiles(
+            this.call,
+            memoryAvailable,
+          );
+        }
+      } else {
+        this.residentFiles = undefined;
+      }
       this.currentWorldId = value.catalog?.world?.id ?? null;
       this.targets = new Map(value.targets.map((t) => [t.target, t]));
       this.members = new Map(

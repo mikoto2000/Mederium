@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { ActionDialog } from "./ActionDialog.js";
 import { AgentAvatar } from "./AgentAvatar.js";
 import type {
@@ -10,6 +10,7 @@ import type {
   ResidentImportPreview,
 } from "./resourceApplication.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
+import { useFilePreview } from "./useFilePreview.js";
 
 const labels: Record<ResidentFileKind, string> = {
   definition: "定義のみ",
@@ -31,13 +32,15 @@ export function ResidentFileExport({
   stopped,
   command,
   resident,
+  subject = resident.name,
 }: Props & {
   resident: Pick<Agent, "id" | "name" | "revision">;
+  subject?: string;
 }) {
   const [kind, setKind] = useState<ResidentFileKind>("definition");
   return (
     <ActionDialog title="ファイルに書き出す" disabled={!stopped} busy={busy}>
-      <p>{resident.name}の書出し方法を選びます。</p>
+      <p>書き出す住人　{subject}</p>
       <fieldset disabled={busy}>
         <legend>書き出す内容</legend>
         {Object.entries(labels)
@@ -86,6 +89,8 @@ export function ResidentFileExport({
               );
             },
             () => (saved ? "住人ファイルを保存しました。" : ""),
+            undefined,
+            false,
           );
         }}
       >
@@ -164,8 +169,15 @@ export function ResidentFileImport({
   busy,
   stopped,
   command,
-}: Props) {
-  const [preview, setPreview] = useState<ResidentImportPreview | null>(null);
+  destinationName,
+  onWorldSetFile,
+}: Props & { destinationName?: string; onWorldSetFile?: () => void }) {
+  const cancel = useCallback(
+    (id: string) => service.cancelImport(id),
+    [service],
+  );
+  const { preview, update } = useFilePreview<ResidentImportPreview>(cancel);
+  const [wrongFormat, setWrongFormat] = useState(false);
 
   const [confirmed, setConfirmed] = useState<ResidentFileRegistration | null>(
     null,
@@ -177,10 +189,12 @@ export function ResidentFileImport({
     void command(
       async () => {
         const result = await service.acceptImport(preview.id, additionalCopy);
-        setPreview(null);
+        update(null, false);
         if (viewingExisting) setConfirmed(result);
       },
       viewingExisting ? "" : "住人を取り込みました。",
+      undefined,
+      false,
     );
   }
 
@@ -190,14 +204,15 @@ export function ResidentFileImport({
       disabled={!stopped}
       busy={busy}
       onClosed={() => {
-        if (preview) void service.cancelImport(preview.id).catch(() => {});
-        setPreview(null);
+        update(null);
         setConfirmed(null);
+        setWrongFormat(false);
       }}
     >
       {confirmed && <RegistrationDetails registration={confirmed} />}
       {!preview && (
         <>
+          {destinationName && <p>取込先　{destinationName}</p>}
           <p>
             {service.memoryAvailable
               ? "端末のダイアログで住人ファイルを選びます。住人ファイルは暗号化されていません。記憶付きのファイルには、本人の非公開記憶と本人が見聞きした発話が含まれます。共有範囲を確認してから取り込んでください。"
@@ -207,19 +222,39 @@ export function ResidentFileImport({
             type="button"
             disabled={busy || !stopped}
             onClick={() => {
-              void command(async () => {
-                const opened = await service.previewImport(target);
-                setPreview(opened);
-                if (opened) setConfirmed(null);
-              }, "");
+              setWrongFormat(false);
+              void command(
+                async () => {
+                  try {
+                    const opened = await service.previewImport(target);
+                    update(opened);
+                    if (opened) setConfirmed(null);
+                  } catch (error) {
+                    setWrongFormat(
+                      error === "UnsupportedResidentFile" ||
+                        error === "InvalidInput",
+                    );
+                    throw error;
+                  }
+                },
+                "",
+                undefined,
+                false,
+              );
             }}
           >
             ファイルを選ぶ
           </button>
+          {wrongFormat && onWorldSetFile && (
+            <button type="button" disabled={busy} onClick={onWorldSetFile}>
+              ワールドセットの取り込みへ
+            </button>
+          )}
         </>
       )}
       {preview && (
         <>
+          {destinationName && <p>選択した世界・場　{destinationName}</p>}
           <ResidentImportDetails preview={preview} />
           <button
             type="button"

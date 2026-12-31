@@ -1,9 +1,6 @@
-import { ResidentFileExport, ResidentFileImport } from "./ResidentFiles.js";
-import {
-  distinctName,
-  WorldSetExport,
-  WorldSetImport,
-} from "./WorldSetFiles.js";
+import { distinctName } from "./WorldSetFiles.js";
+import { SettingsFileTransfer } from "./SettingsFileTransfer.js";
+import type { FileTransferDestination } from "./SettingsFileTransfer.js";
 import { useLayoutEffect, useRef, useState } from "react";
 import type {
   MemoryTraitConsent,
@@ -38,7 +35,8 @@ import {
   DefinitionCorrection,
 } from "./ResourceEditors.js";
 export type ManagementPage = "garden" | "residents" | "usage" | "settings";
-export type SettingsSection = "settings-connections" | "usage-recovery";
+export type SettingsSection =
+  "settings-connections" | "usage-recovery" | "settings-file-transfer";
 type SettingsSectionId =
   SettingsSection | "settings-tray" | "settings-app-info";
 const pageNames = {
@@ -132,20 +130,28 @@ export function ResourceManagement({
   busy,
   command,
   settingsSection,
+  fileTransferDestination,
   page,
   onNavigate,
   guideTarget,
   preparation,
   gardenWorldAdd,
   snapshotPending,
+  snapshotStale,
 }: {
   settingsSection?: SettingsSection;
+  fileTransferDestination?: FileTransferDestination;
   guideTarget?: string;
   preparation?: React.ReactNode;
   gardenWorldAdd: React.RefObject<HTMLButtonElement | null>;
   snapshotPending: boolean;
+  snapshotStale: boolean;
   page: ManagementPage;
-  onNavigate: (page: ManagementPage | "observe") => void;
+  onNavigate: (
+    page: ManagementPage | "observe",
+    target?: string,
+    section?: SettingsSection | FileTransferDestination,
+  ) => void;
   snapshot: Snapshot;
   service: ResourceApplicationService;
   busy: boolean;
@@ -193,31 +199,6 @@ export function ResourceManagement({
     snapshotPending ||
     snapshot.runIntent ||
     !["Stopped", "Paused"].includes(snapshot.lifecycle);
-  const fileTarget =
-    world && catalog.place
-      ? {
-          worldId: world.id,
-          worldRevision: world.revision,
-          placeId: catalog.place.id,
-          placeRevision: catalog.place.revision,
-          operationContext: snapshot.operationContext,
-        }
-      : null;
-  const residentFiles = service.residentFiles;
-  const scopeCatalog = snapshot.catalog;
-  const worldSetScope =
-    scopeCatalog.world && scopeCatalog.place
-      ? {
-          worldId: scopeCatalog.world.id,
-          worldRevision: scopeCatalog.world.revision,
-          placeId: scopeCatalog.place.id,
-          placeRevision: scopeCatalog.place.revision,
-        }
-      : null;
-  const worldSets = service.worldSets;
-  const worldSetDisabled =
-    snapshot.busy || snapshot.lifecycle !== "Stopped" || snapshot.runIntent;
-  const canTransfer = snapshot.lifecycle === "Stopped" && !snapshot.runIntent;
 
   const tokens = snapshot.settings.worldTokens;
   const vigor = snapshot.settings.worldVigor;
@@ -240,44 +221,6 @@ export function ResourceManagement({
       {page === "garden" && (
         <>
           {!world && preparation}
-          {worldSets &&
-            (!guideTarget || guideTarget === "world-set-samples") &&
-            (guideTarget
-              ? (["samples"] as const)
-              : (["samples", "file"] as const)
-            ).map((source) => (
-              <WorldSetImport
-                key={source}
-                source={source}
-                fromPreparation={guideTarget === "world-set-samples"}
-                scope={worldSetScope}
-                service={worldSets}
-                busy={busy}
-                disabled={worldSetDisabled}
-                command={command}
-                openWorld={(receipt) => {
-                  const next = snapshot.observationWorlds?.find(
-                    (item) => item.id === receipt.worldId,
-                  );
-                  const place = next?.places.find(
-                    (item) => item.id === next.selectedPlaceId,
-                  );
-                  if (next && place)
-                    void command(
-                      () =>
-                        service.selectObservationScope({
-                          worldId: next.id,
-                          worldRevision: next.revision,
-                          placeId: place.id,
-                          placeRevision: place.revision,
-                        }),
-                      "世界を開きました。",
-                      "箱庭に追加した世界を開けませんでした。",
-                      guideTarget === "world-set-samples",
-                    );
-                }}
-              />
-            ))}
           {snapshot.legacyDataPresent && (
             <p className="notice">
               以前の保存データはそのまま残しています。この画面では新しい保存領域の箱庭を使います。
@@ -601,18 +544,6 @@ export function ResourceManagement({
                       </button>
                     </div>
                   )}
-                  {worldSets &&
-                    !guideTarget &&
-                    world &&
-                    worldSetScope?.worldId === world.id && (
-                      <WorldSetExport
-                        scope={worldSetScope}
-                        service={worldSets}
-                        busy={busy}
-                        disabled={worldSetDisabled}
-                        command={command}
-                      />
-                    )}
                   {world && snapshot.catalog.world?.id === world.id && (
                     <ResourceWorldDeletion
                       world={world}
@@ -713,16 +644,6 @@ export function ResourceManagement({
         <section className="settings-card">
           <div className="section-heading">
             <h3 id="world-residents">住人たち</h3>
-            {residentFiles && fileTarget && (
-              <ResidentFileImport
-                service={residentFiles}
-                target={fileTarget}
-                busy={busy}
-                stopped={canTransfer}
-                command={command}
-              />
-            )}
-
             <ActionDialog
               key={world.id}
               title="新しい住人を登録"
@@ -827,16 +748,6 @@ export function ResourceManagement({
                     </dd>
                   </dl>
                   <p>{profile?.modelId ?? "モデル未選択"}</p>
-                  {residentFiles && fileTarget && (
-                    <ResidentFileExport
-                      service={residentFiles}
-                      target={fileTarget}
-                      busy={busy}
-                      stopped={canTransfer}
-                      command={command}
-                      resident={agent}
-                    />
-                  )}
                   {guideTarget === `invite:${agent.id}` && !present ? (
                     <ActionDialog
                       title={`${displayName}を場に招く`}
@@ -1245,7 +1156,19 @@ export function ResourceManagement({
           service={service}
           busy={busy}
           command={command}
-          destination={guideTarget ? undefined : settingsSection}
+          destination={settingsSection}
+          fileTransfer={
+            <SettingsFileTransfer
+              snapshot={snapshot}
+              service={service}
+              busy={busy}
+              stale={snapshotStale}
+              command={command}
+              destination={fileTransferDestination}
+              fromPreparation={guideTarget === "world-set-samples"}
+              onPrepare={(target) => onNavigate("garden", target)}
+            />
+          }
         />
       )}
       {snapshot.pending.some((p) => p.status === "Accepted") && (
@@ -1259,6 +1182,7 @@ export function ResourceManagement({
 
 function SettingsContents({
   destination,
+  fileTransfer,
   ...props
 }: {
   snapshot: Snapshot;
@@ -1266,6 +1190,7 @@ function SettingsContents({
   busy: boolean;
   command: ResourceCommand;
   destination?: SettingsSection;
+  fileTransfer: React.ReactNode;
 }) {
   const { snapshot, service, busy, command } = props;
   const hasTray = typeof snapshot.trayConfirmationSuppressed === "boolean";
@@ -1319,6 +1244,11 @@ function SettingsContents({
       id: "usage-recovery",
       label: "復旧",
       body: <ResourceRecovery {...props} />,
+    },
+    {
+      id: "settings-file-transfer",
+      label: "インポート・エクスポート",
+      body: fileTransfer,
     },
     {
       id: "settings-app-info",

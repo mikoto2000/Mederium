@@ -30,6 +30,7 @@ import type {
 } from "./ResourceManagement.js";
 import { ModelResponseCheck } from "./ResourceRecovery.js";
 import { ResourcePreparation } from "./ResourcePreparation.js";
+import type { FileTransferDestination } from "./SettingsFileTransfer.js";
 import type { PreparationAction } from "./ResourcePreparation.js";
 import { ResourceCommandGate } from "./resourceCommandGate.js";
 import {
@@ -166,18 +167,27 @@ export function ResourceApp({
   >();
   const [guideTarget, setGuideTarget] = useState<string>();
   const [settingsSection, setSettingsSection] = useState<SettingsSection>();
+  const [fileTransferDestination, setFileTransferDestination] =
+    useState<FileTransferDestination>();
   const [companionMounted, setCompanionMounted] = useState(false);
   const guidance = useRef<string | undefined>(undefined);
   const navigate = useCallback(
     (
       destination: NonNullable<typeof page>,
       target?: string,
-      section?: SettingsSection,
+      section?: SettingsSection | FileTransferDestination,
     ) => {
       guidance.current = target;
       setGuideTarget(target);
+      setFileTransferDestination(
+        typeof section === "object" ? section : undefined,
+      );
       setSettingsSection(
-        destination === "recovery" ? "usage-recovery" : section,
+        destination === "recovery"
+          ? "usage-recovery"
+          : typeof section === "object"
+            ? "settings-file-transfer"
+            : section,
       );
       if (destination === "companion" || destination === "companion-usage") {
         setCompanionMounted(true);
@@ -191,6 +201,12 @@ export function ResourceApp({
     [navigate],
   );
   function prepareAction(action: PreparationAction) {
+    if (action.target === "world-set-samples") {
+      navigate("settings", action.target, {
+        operation: "samples",
+      });
+      return;
+    }
     navigate(action.page, action.target);
   }
   const [busy, setBusy] = useState(false);
@@ -909,8 +925,9 @@ export function ResourceApp({
                 }}
               >
                 <ResourceManagement
-                  key={scopeKey}
+                  key={activePage === "settings" ? "settings" : scopeKey}
                   settingsSection={settingsSection}
+                  fileTransferDestination={fileTransferDestination}
                   page={activePage === "preparation" ? "garden" : activePage}
                   onNavigate={navigate}
                   guideTarget={guideTarget}
@@ -922,6 +939,7 @@ export function ResourceApp({
                   snapshot={snapshot}
                   gardenWorldAdd={gardenWorldAdd}
                   snapshotPending={snapshotPending}
+                  snapshotStale={snapshotPending || !!pollError}
                   service={service}
                   busy={busy || interrupting}
                   command={command}

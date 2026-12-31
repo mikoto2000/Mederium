@@ -923,6 +923,19 @@
       const worldSetWithMemory = new URLSearchParams(location.search).has(
         "memory",
       );
+      const fileTransferTest =
+        scene === "world-sets" &&
+        new URLSearchParams(location.search).has("fileTransfer");
+      let wrongWorldFile =
+        fileTransferTest &&
+        new URLSearchParams(location.search).has("wrongKind");
+      let wrongResidentFile = wrongWorldFile;
+      const residentFileCommands = new Set([
+        "preview_resident_file",
+        "cancel_resident_file_preview",
+        "accept_resident_file",
+        "export_resident_file",
+      ]);
       let worldSetMemoryReview = null;
       let worldSetReceipt = null;
       const sampleReceipts = new Map();
@@ -993,6 +1006,34 @@
             places: [catalog.place],
           },
         ];
+        if (fileTransferTest) {
+          snapshot.residentFileSupport = "memory";
+          snapshot.lifecycle =
+            new URLSearchParams(location.search).get("fileTransferState") ??
+            "Stopped";
+          snapshot.runIntent = snapshot.lifecycle === "Running";
+          snapshot.observationWorlds.push({
+            id: "transfer-world",
+            name: world.name,
+            revision: 3,
+            selectedPlaceId: "transfer-first",
+            places: [
+              { id: "transfer-first", name: "同名の場", revision: 4 },
+              { id: "transfer-second", name: "同名の場", revision: 5 },
+            ],
+          });
+          window.fileTransferFixture = {
+            revisePlace() {
+              const { world, place } = snapshot.catalog;
+              place.revision += 1;
+              snapshot.observationWorlds
+                .find(({ id }) => id === world.id)
+                .places.find(({ id }) => id === place.id).revision =
+                place.revision;
+              document.dispatchEvent(new Event("visibilitychange"));
+            },
+          };
+        }
         if (
           new URLSearchParams(location.search).get("sampleStart") === "empty"
         ) {
@@ -1018,6 +1059,7 @@
 
       let residentCopies = 0;
       let residentPreview = 0;
+      let activeResidentPreview = null;
       const firstResidentRegistration = {
         residentId: "new-resident-1",
         worldId: "first-world",
@@ -1692,10 +1734,28 @@
           }
           throw new Error("Unexpected multi-scope command");
         }
-        if (scene === "world-sets") {
+        if (scene === "world-sets" && !residentFileCommands.has(command)) {
           switch (command) {
             case "preview_world_set_export":
             case "preview_world_set_import":
+              if (
+                command === "preview_world_set_import" &&
+                !args.sampleId &&
+                wrongWorldFile
+              ) {
+                wrongWorldFile = false;
+                throw "WorldSetResidentFile";
+              }
+              if (fileTransferTest && command === "preview_world_set_export") {
+                const { world, place } = snapshot.catalog;
+                if (
+                  args.scope.worldId !== world.id ||
+                  args.scope.worldRevision !== world.revision ||
+                  args.scope.placeId !== place.id ||
+                  args.scope.placeRevision !== place.revision
+                )
+                  throw "Conflict";
+              }
               selectedSample =
                 command === "preview_world_set_import"
                   ? worldSetSamples.find(
@@ -1857,24 +1917,34 @@
               const placeIndex = picked.places.findIndex(
                 (item) => item.id === args.destination.placeId,
               );
-              const residents = sample
-                ? sample.places[placeIndex].residents.map(
-                    ({ name }, index) => ({
+              const residents =
+                picked.id === "transfer-world"
+                  ? picked.places.map((place, index) => ({
                       ...agent,
-                      id: picked.id + "-resident-" + placeIndex + "-" + index,
+                      id: `transfer-resident-${index + 1}`,
                       worldId: picked.id,
-                      name,
-                      modelProfileId: null,
-                    }),
-                  )
-                : picked.id.startsWith("new-world-")
-                  ? ["a", "b"].map((suffix) => ({
-                      ...agent,
-                      id: picked.id + "-resident-" + suffix,
-                      worldId: picked.id,
-                      name: "架空の住人",
+                      name: "同名の住人",
+                      revision: index + 7,
                     }))
-                  : catalog.agents;
+                  : sample
+                    ? sample.places[placeIndex].residents.map(
+                        ({ name }, index) => ({
+                          ...agent,
+                          id:
+                            picked.id + "-resident-" + placeIndex + "-" + index,
+                          worldId: picked.id,
+                          name,
+                          modelProfileId: null,
+                        }),
+                      )
+                    : picked.id.startsWith("new-world-")
+                      ? ["a", "b"].map((suffix) => ({
+                          ...agent,
+                          id: picked.id + "-resident-" + suffix,
+                          worldId: picked.id,
+                          name: "架空の住人",
+                        }))
+                      : catalog.agents;
               snapshot.memberships = residents.map((resident) => ({
                 agentId: resident.id,
                 present: false,
@@ -1895,6 +1965,17 @@
                 samplePreparation?.selected();
               }
               snapshot.editingCatalog = snapshot.catalog;
+              if (fileTransferTest) {
+                picked.selectedPlaceId = args.destination.placeId;
+                snapshot.operationContext.epoch = String(
+                  Number(snapshot.operationContext.epoch) + 1,
+                );
+                snapshot.residents = residents.map((resident, index) => ({
+                  ...snapshot.residents[0],
+                  id: resident.id,
+                  placeId: picked.places[index % picked.places.length].id,
+                }));
+              }
               return;
             }
 
@@ -1919,32 +2000,67 @@
           }
         }
 
-        if (scene === "resident-files" || scene === "resident-definition") {
+        if (
+          scene === "resident-files" ||
+          scene === "resident-definition" ||
+          fileTransferTest
+        ) {
+          const receiving = fileTransferTest ? snapshot.catalog : catalog;
+          if (
+            fileTransferTest &&
+            ["preview_resident_file", "export_resident_file"].includes(command)
+          ) {
+            const { world, place, agents } = receiving;
+            if (
+              args.target.worldId !== world.id ||
+              args.target.worldRevision !== world.revision ||
+              args.target.placeId !== place.id ||
+              args.target.placeRevision !== place.revision ||
+              args.target.operationContext.epoch !==
+                snapshot.operationContext.epoch ||
+              (command === "export_resident_file" &&
+                !agents.some(
+                  (item) =>
+                    item.id === args.residentId &&
+                    item.revision === args.residentRevision,
+                ))
+            )
+              throw "Conflict";
+          }
           switch (command) {
             case "preview_resident_file":
+              if (wrongResidentFile) {
+                wrongResidentFile = false;
+                throw "UnsupportedResidentFile";
+              }
               residentPreview += 1;
+              activeResidentPreview = "preview-" + residentPreview;
               return {
-                id: "preview-" + residentPreview,
+                id: activeResidentPreview,
                 kind: scene === "resident-definition" ? "definition" : "copy",
                 name: "取込試験の住人",
                 soul: "庭で過ごす。",
                 iconDataUrl: null,
-                worldName: "先の世界",
-                placeName: "窓辺",
+                worldName: fileTransferTest ? receiving.world.name : "先の世界",
+                placeName: fileTransferTest ? receiving.place.name : "窓辺",
                 sameName: true,
                 existing: residentCopies ? firstResidentRegistration : null,
               };
             case "cancel_resident_file_preview":
+              if (activeResidentPreview === args.previewId)
+                activeResidentPreview = null;
               return;
             case "accept_resident_file": {
+              if (activeResidentPreview !== args.previewId) throw "Conflict";
+              activeResidentPreview = null;
               if (residentCopies > 0 && !args.additionalCopy)
                 return firstResidentRegistration;
               if (args.additionalCopy && residentCopies === 0) throw "Conflict";
               residentCopies += 1;
               const residentId = "new-resident-" + residentCopies;
-              catalog.agents.push({
+              receiving.agents.push({
                 id: residentId,
-                worldId: catalog.world.id,
+                worldId: receiving.world.id,
                 revision: 1,
                 name: "取込試験の住人",
                 markdown: "庭で過ごす。",

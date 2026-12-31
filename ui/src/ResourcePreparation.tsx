@@ -156,7 +156,7 @@ export function ResourcePreparation({
         ...(snapshot.worldSetAvailable
           ? ([
               {
-                page: "garden",
+                page: "settings",
                 target: "world-set-samples",
                 label: "サンプルワールドを選ぶ",
                 unavailable:

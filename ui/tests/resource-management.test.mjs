@@ -54,11 +54,11 @@ test("resource setup starts with local samples and has no legacy migration actio
   );
   assert.deepEqual(calls, []);
 });
-test("the garden advertises both bundled worlds without reading or importing one", () => {
+test("settings advertises both bundled worlds without reading or importing one", () => {
   const calls = [];
   const html = renderToStaticMarkup(
     React.createElement(ResourceManagement, {
-      page: "garden",
+      page: "settings",
       snapshot: {
         ...empty(),
         localEvaluationAvailable: false,
@@ -70,15 +70,51 @@ test("the garden advertises both bundled worlds without reading or importing one
       command: () => {},
     }),
   );
+  assert.match(html, /インポート・エクスポート/);
   assert.match(html, /サンプルワールドを選ぶ/);
   assert.match(html, /雨窓の休憩室/);
   assert.match(html, /窓辺の談話室.*初期表示場.*スズ、ナギ.*共同台所.*ツムギ/);
   assert.match(html, /灯籠坂の見回り/);
   assert.match(html, /灯籠小屋.*初期表示場.*コハク、アリ.*霧の石段.*トワ/);
   assert.match(html, /ワールドセットを取り込む/);
-  assert.match(html, /サンプルを確認/);
   assert.deepEqual(calls, []);
 });
+
+test("a settings link selects a resident by ID without opening a file operation", () => {
+  const snapshot = empty();
+  snapshot.lifecycle = "Stopped";
+  snapshot.catalog.world = { id: "world", name: "世界", revision: 2 };
+  snapshot.catalog.place = { id: "place", name: "庭", revision: 3 };
+  snapshot.catalog.agents = ["first", "second"].map((id) => ({
+    id,
+    worldId: "world",
+    name: "同名",
+    revision: 1,
+  }));
+  const calls = [];
+  const html = renderToStaticMarkup(
+    React.createElement(ResourceManagement, {
+      page: "settings",
+      settingsSection: "settings-file-transfer",
+      fileTransferDestination: {
+        operation: "resident-export",
+        worldId: "world",
+        residentId: "second",
+      },
+      snapshot,
+      service: {
+        residentFiles: { exportResident: (...args) => calls.push(args) },
+      },
+      busy: false,
+      command: (...args) => calls.push(args),
+    }),
+  );
+  assert.match(html, /<option value="second" selected="">一覧番号 2/);
+  assert.match(html, /書き出す住人　世界 \/ 一覧番号 2/);
+  assert.doesNotMatch(html, /<dialog[^>]*\sopen(?:[\s=>])/);
+  assert.deepEqual(calls, []);
+});
+
 test("resource management presents native balances and current pending state without raw energy", () => {
   const snapshot = empty();
   const world = {

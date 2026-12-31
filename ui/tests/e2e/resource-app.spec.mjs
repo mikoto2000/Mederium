@@ -1,4 +1,12 @@
 import { expect, test } from "@playwright/test";
+
+async function openFileTransfer(page) {
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "設定の目次" })
+    .getByRole("button", { name: "インポート・エクスポート" })
+    .click();
+}
 import { runPreparationJourney } from "./preparation-journey.mjs";
 
 const scenes = [
@@ -554,6 +562,17 @@ test("resident files copy only after explicit registration and keep the source c
   const importButton = page.getByRole("button", {
     name: "住人をファイルから取り込む",
   });
+  await expect(importButton).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "ファイルに書き出す" }),
+  ).toHaveCount(0);
+  await openFileTransfer(page);
+  const roster = page
+    .getByRole("combobox", { name: "書き出す住人" })
+    .getByRole("option");
+  await page
+    .getByRole("combobox", { name: "書き出す住人" })
+    .selectOption({ index: 1 });
   const callNames = () =>
     page.evaluate(() => window.residentFileCalls.map((call) => call.command));
   await page
@@ -599,8 +618,7 @@ test("resident files copy only after explicit registration and keep the source c
   await dialog.getByRole("button", { name: "ファイルを選ぶ" }).click();
   await dialog.getByRole("button", { name: "未参加で登録する" }).click();
   await expect(dialog).not.toBeVisible();
-  await expect(residents).toHaveCount(original + 1);
-  await expect(residents.first().getByRole("heading")).toHaveText(source);
+  await expect(roster).toHaveCount(original + 2);
   expect(
     await page.getByRole("button", { name: /受入確認票|退役を確定/ }).count(),
   ).toBe(0);
@@ -613,12 +631,14 @@ test("resident files copy only after explicit registration and keep the source c
     .getByRole("button", { name: "初回の登録結果を確認する" })
     .click();
   await expect(dialog.getByText(/初回の住人 ID.*new-resident-1/)).toBeVisible();
-  await expect(residents).toHaveCount(original + 1);
+  await expect(roster).toHaveCount(original + 2);
   await dialog.getByRole("button", { name: "ファイルを選ぶ" }).click();
   await dialog
     .getByRole("button", { name: "別の住人として追加登録する" })
     .click();
   await expect(dialog).not.toBeVisible();
+  await expect(roster).toHaveCount(original + 3);
+  await page.getByRole("button", { name: "住人", exact: true }).click();
   await expect(residents).toHaveCount(original + 2);
   await expect(residents.first().getByRole("heading")).toHaveText(source);
   const calls = await page.evaluate(() => window.residentFileCalls);
@@ -732,6 +752,13 @@ test("world set confirms export and new-world import without changing the curren
   });
   await page.goto("/ui/tests/fixtures/resource-ui.html?scene=world-sets");
   await page.getByRole("button", { name: "箱庭", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "ワールドセットを取り込む" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "ワールドセットを書き出す" }),
+  ).toHaveCount(0);
+  await openFileTransfer(page);
   const calls = () =>
     page.evaluate(() => window.worldSetCalls.map((call) => call.command));
   await page.getByRole("button", { name: "ワールドセットを書き出す" }).click();
@@ -782,7 +809,7 @@ test("world set confirms export and new-world import without changing the curren
   await input.getByLabel("新しい世界の名前").fill("別の合成世界");
   await input.getByRole("button", { name: "新しい世界として追加する" }).click();
   await expect(input).not.toBeVisible();
-  await expect(page.getByRole("combobox", { name: "世界を選択" })).toHaveValue(
+  await expect(page.getByRole("combobox", { name: "対象の世界" })).toHaveValue(
     "11111111-1111-4111-8111-111111111111",
   );
   expect(await calls()).not.toContain("select_observation_scope");
@@ -800,7 +827,7 @@ test("world set confirms export and new-world import without changing the curren
     })
     .click();
   await page.getByRole("button", { name: "「別の合成世界」を開く" }).click();
-  await expect(page.getByRole("combobox", { name: "世界を選択" })).toHaveValue(
+  await expect(page.getByRole("combobox", { name: "対象の世界" })).toHaveValue(
     "new-world-1",
   );
   expect(
@@ -844,7 +871,7 @@ test("world-set memory review preserves unique roster numbers for same and suffi
   await page.goto(
     "/ui/tests/fixtures/resource-ui.html?scene=world-sets&memory",
   );
-  await page.getByRole("button", { name: "箱庭", exact: true }).click();
+  await openFileTransfer(page);
   const calls = () => page.evaluate(() => window.worldSetCalls);
   await page.getByRole("button", { name: "ワールドセットを書き出す" }).click();
   const output = page.getByRole("dialog", { name: "ワールドセットを書き出す" });
@@ -957,7 +984,7 @@ test("world-set memory review preserves unique roster numbers for same and suffi
     .getByRole("button", { name: "長期記憶を含めて新しい世界として追加する" })
     .click();
   await expect(input).not.toBeVisible();
-  await expect(page.getByRole("combobox", { name: "世界を選択" })).toHaveValue(
+  await expect(page.getByRole("combobox", { name: "対象の世界" })).toHaveValue(
     "11111111-1111-4111-8111-111111111111",
   );
 });
@@ -968,7 +995,10 @@ test("resident definition v1 still supports confirmation, cancellation, and rece
   await page.goto(
     "/ui/tests/fixtures/resource-ui.html?scene=resident-definition",
   );
-  await page.getByRole("button", { name: "住人", exact: true }).click();
+  await openFileTransfer(page);
+  await page
+    .getByRole("combobox", { name: "書き出す住人" })
+    .selectOption({ index: 1 });
   const exportButton = page
     .getByRole("button", { name: "ファイルに書き出す" })
     .first();

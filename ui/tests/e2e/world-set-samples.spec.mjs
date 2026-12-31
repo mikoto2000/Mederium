@@ -4,6 +4,12 @@ const title = "サンプルワールドを選ぶ";
 const sample = (dialog, name) =>
   dialog.getByRole("button", { name: `「${name}」の内容を確認` });
 const called = (page) => page.evaluate(() => window.worldSetCalls);
+const settings = (page) =>
+  page.getByRole("button", { name: "設定", exact: true });
+const transfer = (page) =>
+  page
+    .getByRole("navigation", { name: "設定の目次" })
+    .getByRole("button", { name: "インポート・エクスポート" });
 
 test("first preparation adds a local sample and waits for explicit selection", async ({
   page,
@@ -14,6 +20,9 @@ test("first preparation adds a local sample and waits for explicit selection", a
   const preparation = page.getByRole("region", { name: "観察をはじめる準備" });
   await preparation.getByRole("button", { name: title }).click();
   const dialog = page.getByRole("dialog", { name: title });
+  await expect(dialog).toBeHidden();
+  expect(await called(page)).toEqual([]);
+  await page.getByRole("button", { name: title, exact: true }).click();
   await expect(dialog.getByText("窓辺の談話室")).toBeVisible();
   await expect(dialog.getByText("霧の石段")).toBeVisible();
   await expect(dialog.getByText("住人 スズ、ナギ")).toBeVisible();
@@ -55,12 +64,15 @@ test("first preparation adds a local sample and waits for explicit selection", a
   ]);
 });
 
-test("garden cancels and previews a second sample without changing the current world", async ({
+test("settings cancels and previews a second sample without changing the current world", async ({
   page,
 }) => {
   await page.goto("/ui/tests/fixtures/resource-ui.html?scene=world-sets");
   await page.getByRole("button", { name: "箱庭", exact: true }).click();
   const entry = page.getByRole("button", { name: title, exact: true });
+  await expect(entry).toHaveCount(0);
+  await settings(page).click();
+  await transfer(page).click();
   await entry.click();
   const dialog = page.getByRole("dialog", { name: title });
   await sample(dialog, "雨窓の休憩室").click();
@@ -76,7 +88,7 @@ test("garden cancels and previews a second sample without changing the current w
     .getByRole("button", { name: "新しい世界として追加する" })
     .click();
   await expect(dialog).toBeHidden();
-  const world = page.getByRole("combobox", { name: "世界を選択" });
+  const world = page.getByRole("combobox", { name: "対象の世界" });
   await expect(world).toHaveValue("11111111-1111-4111-8111-111111111111");
 
   await entry.click();
@@ -140,6 +152,7 @@ test("an imported resident completes setup and starts only after explicit confir
   ];
 
   await button(guide, title).click();
+  await button(page, title).click();
   await sample(modal(title), "雨窓の休憩室").click();
   await button(modal(title), "新しい世界として追加する").click();
   await button(modal(title), "「雨窓の休憩室」を開く").click();
@@ -261,9 +274,10 @@ test("a resident model default applies to manual registration after sample impor
     page.evaluate(() => window.readSampleDefaultSnapshot());
   const defaultProfile = "sample-test-profile";
   const individualProfile = "sample-override-profile";
-  const world = page.getByRole("combobox", { name: "世界を選択" });
+  const world = page.getByRole("combobox", { name: "対象の世界" });
 
-  await button(page, "箱庭").click();
+  await settings(page).click();
+  await transfer(page).click();
   const before = await snapshot();
   expect(before.settings.defaultResidentModelProfileId).toBe(defaultProfile);
   expect(before.catalog.agents[0].modelProfileId).toBe(individualProfile);
