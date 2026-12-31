@@ -138,6 +138,7 @@ export function observationMemoryBlockers(snapshot: Snapshot) {
 
 export function ResourceObserver({
   snapshot,
+  worldTree,
   readingSession,
   loadHistory,
   historyService,
@@ -158,6 +159,7 @@ export function ResourceObserver({
   onBudget = onManage,
 }: {
   snapshot: Snapshot;
+  worldTree?: ReactNode;
   readingSession?: RefObject<ObservationReadingSession>;
   loadHistory?: ResourceApplicationService["observationHistory"];
   historyService?: BookmarkService &
@@ -452,6 +454,7 @@ export function ResourceObserver({
         <p>「住人」から住人を場に招いてください。</p>
       )}
       <div className="simulation-workspace">
+        {worldTree}
         <div
           className="timeline"
           role="log"

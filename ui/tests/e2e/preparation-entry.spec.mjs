@@ -25,29 +25,28 @@ test("preparation entry follows the selected world and place", async ({
   await page.goto(
     "/ui/tests/fixtures/resource-ui.html?scene=multi-scope&preparation",
   );
-  const world = page.getByRole("combobox", { name: "世界を選択" });
-  const place = page.getByRole("combobox", { name: "場を選択" });
-  const originalWorld = await world.inputValue();
-  const originalPlace = await place.inputValue();
+  const tree = page.getByRole("region", { name: "世界と場" });
   await expectBothEntries(page, false);
 
-  await world.selectOption("world-b");
+  await button(tree, "世界B").click();
+  await button(tree, "Bの場").click();
   await expect(
     page.getByRole("button", { name: "観察を始める" }),
   ).toBeDisabled();
   await expectBothEntries(page, true);
-  await world.selectOption(originalWorld);
+  await button(tree, "庭の世界").click();
+  await button(tree, "庭").click();
   await expect(
     page.getByRole("button", { name: "観察を始める" }),
   ).toBeEnabled();
   await expectBothEntries(page, false);
 
-  await place.selectOption("second-place");
+  await button(tree, "別の庭").click();
   await expect(
     page.getByRole("button", { name: "観察を始める" }),
   ).toBeDisabled();
   await expectBothEntries(page, true);
-  await place.selectOption(originalPlace);
+  await button(tree, "庭").click();
   await expect(
     page.getByRole("button", { name: "観察を始める" }),
   ).toBeEnabled();

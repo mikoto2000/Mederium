@@ -19,6 +19,7 @@ import type {
 import { CommandFeedbackContext, GuidedDialogContext } from "./ActionDialog.js";
 import { ResourceBudgetAlerts } from "./ResourceBudgetAlerts.js";
 import { ObservationCompanion } from "./ObservationCompanion.js";
+import { ObservationWorldTree } from "./ObservationWorldTree.js";
 import { ResourceObserver } from "./ResourceObserver.js";
 import { CompactObservation } from "./CompactObservation.js";
 import type { ObservationReadingSession } from "./useObservationReading.js";
@@ -721,7 +722,8 @@ export function ResourceApp({
             {tab("residents", "住人")}
             {service.companion && tab("companion", "観察仲間")}
           </div>
-          {!companionVisible &&
+          {management &&
+          !companionVisible &&
           (worlds.length > 1 ||
             (worlds.length > 0 && !currentWorld) ||
             (currentWorld?.places.length ?? 0) > 1) ? (
@@ -950,6 +952,16 @@ export function ResourceApp({
             <ResourceObserver
               key={observationScopeRevision.current}
               snapshot={snapshot}
+              worldTree={
+                worlds.length > 0 && (
+                  <ObservationWorldTree
+                    worlds={worlds}
+                    catalog={snapshot.catalog}
+                    locked={scopeLocked || snapshotPending || !!pollError}
+                    onSelect={selectScope}
+                  />
+                )
+              }
               loadHistory={loadObservationHistory}
               historyService={service}
               timingObservedAt={pollError ? null : snapshotReceivedAt.current}

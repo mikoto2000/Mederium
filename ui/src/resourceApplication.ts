@@ -444,7 +444,17 @@ type ResidentPreparation = {
   reason: string;
   responseCheckProfileId?: string;
 };
-export type ObservationPlace = { id: string; name: string; revision: number };
+export type ObservationParticipant = {
+  id: string;
+  name: string;
+  iconDataUrl?: string | null;
+};
+export type ObservationPlace = {
+  id: string;
+  name: string;
+  revision: number;
+  participants: ObservationParticipant[];
+};
 export type ObservationWorld = {
   id: string;
   name: string;

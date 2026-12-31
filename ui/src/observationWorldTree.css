@@ -1,0 +1,146 @@
+.observing .simulation-workspace:has(.observation-world-tree) {
+  gap: 8px;
+}
+
+.observation-world-tree {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-self: flex-start;
+  max-height: 100%;
+  min-width: 0;
+  border: 1px solid #d9c6a3;
+  border-radius: 10px;
+  background: #fffcf6;
+}
+
+.observation-world-tree:has(.observation-tree-toggle[aria-expanded="true"]) {
+  align-self: stretch;
+  width: clamp(12rem, 29%, 17rem);
+}
+
+.observation-tree-toggle {
+  flex: none;
+  text-align: left;
+  margin: 3px;
+}
+
+.observation-tree-scroll {
+  min-height: 0;
+  overflow: auto;
+  padding: 0 5px 5px;
+}
+
+.observation-tree-scroll > .hint {
+  padding-inline: 4px;
+}
+
+.observation-world-tree ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.observation-world-tree .observation-tree-places {
+  margin-inline-start: 6px;
+  padding-inline-start: 5px;
+  border-inline-start: 1px solid #d9c6a3;
+}
+
+.observation-tree-places > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  margin: 2px 0;
+}
+
+.observation-tree-places > li:has(.observation-roster) {
+  grid-template-columns: minmax(0, 1fr) min(52%, 8.25rem);
+}
+
+.observation-tree-world,
+.observation-tree-place {
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+  border-color: transparent;
+  background: transparent;
+}
+
+.observation-tree-world {
+  font-weight: 650;
+}
+
+.observation-tree-place {
+  padding: 4px 6px;
+}
+
+.observation-tree-place[aria-current="location"] {
+  border-color: #9f7645;
+  background: #f5e6ca;
+  color: #503b28;
+  font-weight: 700;
+}
+
+.observation-roster {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.observation-roster > [role="img"] {
+  flex: 0 0 26px;
+  display: inline-flex;
+}
+
+.observation-roster .resident-avatar {
+  width: 24px;
+  height: 24px;
+  font-size: 12px;
+}
+
+.observation-roster-more > button {
+  padding: 2px 0;
+  min-height: 26px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.observation-roster-popover {
+  inset: auto;
+  margin: 0;
+  padding: 6px;
+  width: min(15rem, calc(100vw - 16px));
+  max-height: min(14rem, 40dvh);
+  overflow: auto;
+  border: 1px solid #9f7645;
+  border-radius: 8px;
+  background: #fffcf6;
+  color: #503b28;
+  box-shadow: 0 4px 12px #49362426;
+}
+
+.observation-roster-popover li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px;
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+}
+
+@media (max-width: 680px) {
+  .observing .simulation-workspace:has(.observation-world-tree) {
+    flex-direction: column;
+  }
+
+  .observation-world-tree:has(.observation-tree-toggle[aria-expanded="true"]) {
+    width: 100%;
+    max-height: 32dvh;
+  }
+
+  .observing .simulation-workspace:has(.observation-world-tree) .timeline {
+    min-height: min(12rem, 30dvh);
+  }
+}

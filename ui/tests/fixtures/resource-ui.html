@@ -215,10 +215,11 @@
       import { verifyObservationBookmarks } from "./observation-bookmarks.mjs";
       const searchFixture = createObservationSearchFixture();
       const logParams = new URLSearchParams(location.search);
+      const worldTreeFixture = scene === "multi-scope" && logParams.has("tree");
       const hasSearch =
         scene === "observation-search" || scene === "observation-bookmarks";
       const compactObservation =
-        (scene === "observation-paging" || hasSearch) &&
+        (scene === "observation-paging" || hasSearch || worldTreeFixture) &&
         logParams.has("compact");
       const observationLimits = Number(logParams.get("limit") ?? 50);
       const originalSearchPlace = catalog.place;
@@ -395,6 +396,7 @@
         name: "別の庭",
       };
       const destinations = new Map();
+      let treeResidents;
       const preparationScope =
         scene === "multi-scope" &&
         new URLSearchParams(location.search).has("preparation");
@@ -414,6 +416,37 @@
           },
           { ...worldB, selectedPlaceId: placeB.id, places: [placeB] },
         ];
+        if (worldTreeFixture) {
+          worldB.name = world.name;
+          secondPlace.name = catalog.place.name;
+          snapshot.observationWorlds[1].name = world.name;
+          snapshot.observationWorlds.push({
+            id: "empty-world",
+            name: "場のない世界",
+            revision: 1,
+            selectedPlaceId: null,
+            places: [],
+          });
+          const localPng = Object.assign(document.createElement("canvas"), {
+            width: 1,
+            height: 1,
+          }).toDataURL();
+          agent.iconDataUrl = localPng;
+          catalog.place.participants = [{ id: agent.id, name: agent.name }];
+          secondPlace.participants = [];
+          treeResidents = Array.from({ length: 12 }, (_, index) => ({
+            id: `b-${index}`,
+            name: index < 2 ? "同名の住人" : `雨を眺める住人${index}`,
+            iconDataUrl:
+              index === 0
+                ? localPng
+                : index === 1
+                  ? "data:image/png;base64,AAAA"
+                  : null,
+          }));
+          placeB.participants = treeResidents;
+          snapshot.observationPreparation = "Ready";
+        }
         for (const [
           activeWorld,
           place,
@@ -825,6 +858,39 @@
       let failSnapshot = false;
       const calls = [],
         errors = [];
+      let staleTreeSelection = false;
+      let failTreeReadback = false;
+      if (worldTreeFixture) {
+        const refresh = () =>
+          document.dispatchEvent(new Event("visibilitychange"));
+        window.worldTreeFixture = {
+          calls,
+          setResidents(change) {
+            placeB.participants = treeResidents.slice(
+              0,
+              typeof change === "number" ? change : -1,
+            );
+            if (change === "join") {
+              placeB.participants.push(
+                { id: "new", name: "新しい住人" },
+                { id: "another", name: "もう一人" },
+              );
+            }
+            refresh();
+          },
+          setLifecycle(value) {
+            snapshot.lifecycle = value;
+            snapshot.runIntent = value === "Running";
+            refresh();
+          },
+          staleNextSelection() {
+            staleTreeSelection = true;
+          },
+          failNextReadback() {
+            failTreeReadback = true;
+          },
+        };
+      }
       let failWindowSwitch = false;
       if (compactObservation) {
         snapshot.observationWindowMode = "Normal";
@@ -1689,6 +1755,15 @@
           if (!target || target.activeWorld.id !== args.destination.worldId)
             throw "Conflict";
           if (command === "select_observation_scope") {
+            if (snapshot.lifecycle !== "Stopped") throw "GateClosed";
+            if (
+              staleTreeSelection ||
+              args.destination.worldRevision !== target.activeWorld.revision ||
+              args.destination.placeRevision !== target.place.revision
+            ) {
+              staleTreeSelection = false;
+              throw "Conflict";
+            }
             snapshot.catalog = {
               ...catalog,
               world: target.activeWorld,
@@ -1709,6 +1784,10 @@
             snapshot.operationContext.epoch = String(
               Number(snapshot.operationContext.epoch) + 1,
             );
+            if (failTreeReadback) {
+              failTreeReadback = false;
+              failSnapshot = true;
+            }
             return;
           }
           if (
@@ -2875,6 +2954,8 @@
           });
         } else if (preparationScope) {
           window.preparationScopeCalls = calls;
+        } else if (worldTreeFixture) {
+          // Playwright operates the world tree after the first render.
         } else if (scene === "multi-scope") {
           const control = (label) =>
             document.querySelector(`select[aria-label="${label}"]`);
@@ -2891,14 +2972,25 @@
             observationPageRequests.at(-1)?.placeId === catalog.place.id,
             "the pending history request carries the source place ID",
           );
-          change(control("場を選択"), secondPlace.id);
+          const expandTree = async (placeName) => {
+            document.querySelector('[aria-label="世界と場を開く"]')?.click();
+            await wait(() => button(placeName));
+          };
+          await expandTree(secondPlace.name);
+          button(secondPlace.name).click();
+          await wait(() => !text("Aの場にだけ表示する発話"));
+          await expandTree(secondPlace.name);
           await wait(
             () =>
-              control("場を選択").value === secondPlace.id &&
-              !text("Aの場にだけ表示する発話"),
+              button(secondPlace.name)?.getAttribute("aria-current") ===
+              "location",
           );
-          await wait(() => !control("場を選択").disabled);
-          change(control("場を選択"), catalog.place.id);
+          await wait(
+            () =>
+              button(catalog.place.name) &&
+              !button(catalog.place.name).disabled,
+          );
+          button(catalog.place.name).click();
           await wait(() => text("Aの場にだけ表示する発話"));
           await visit("住人");
           await wait(
