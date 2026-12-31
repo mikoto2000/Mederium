@@ -49,6 +49,7 @@ pub enum Error {
     ModelReasoningUnavailable,
     SendingDisabled,
     RouteApprovalRequired,
+    ApprovalRequired,
     WorldBudgetUnconfigured,
     WorldDeletionPending,
     WorldDeletionMetadataUnknown,

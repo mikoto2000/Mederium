@@ -201,6 +201,7 @@ async function openFixture({ page, context, baseURL }) {
               "source",
               "review",
               "cancel",
+              "approval",
             ].includes(action),
         ),
       ).toEqual([]);
@@ -560,4 +561,54 @@ test("refreshes diary candidates on in-scope count changes and keeps the open re
     .press("Enter");
   await expect(review).toHaveCount(0);
   await screen.expectReadOnly({ reviewCount: 1, cancelCount: 1 });
+});
+
+test("pre-approved companion sends in one action without a review card", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await page.clock.install();
+  const screen = await openFixture({ page, context, baseURL });
+  const { companion, tree, diary, review } = screen;
+  await seedDiary(page);
+  const before = await page.evaluate(() =>
+    window.companionFixture.getApproval(),
+  );
+  expect(before).toBeNull();
+  await page.evaluate(() =>
+    window.companionFixture.setApproval({
+      id: "companion-approval-fixture",
+      approved: true,
+      active: true,
+      modelProfileId: "66666666-6666-4666-8666-666666666666",
+      connectionName: "合成接続",
+      destination: "http://127.0.0.1:1/v1",
+      model: "検証モデル",
+      costPossible: true,
+      approvedMs: 1,
+    }),
+  );
+  // Reload the companion screen so it reads the standing approval.
+  const nav = page.getByRole("navigation", { name: "画面の切り替え" });
+  await nav.getByRole("button", { name: "観察", exact: true }).press("Enter");
+  await nav
+    .getByRole("button", { name: "観察仲間", exact: true })
+    .press("Enter");
+  await tree
+    .getByRole("button", { name: "庭（2）、未確認 1 ターン" })
+    .press("Enter");
+  await diary.press("Space");
+  await companion.getByRole("button", { name: reportButton }).press("Enter");
+  // No review card is shown: the frozen review is approved immediately.
+  await expect(review).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate(() => window.companionFixture.ready()))
+    .toBe(true);
+  const actions = (await screen.calls()).map(({ action }) => action);
+  expect(actions.filter((action) => action === "review")).toHaveLength(1);
+  expect(actions.filter((action) => action === "approve")).toHaveLength(1);
+  expect(actions.filter((action) => action === "cancel")).toHaveLength(0);
+  await page.evaluate(() => window.companionFixture.release());
+  await page.clock.runFor(1);
 });

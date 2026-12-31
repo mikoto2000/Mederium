@@ -65,6 +65,7 @@ function companionError(
       };
     case "SendingDisabled":
     case "RouteApprovalRequired":
+    case "ApprovalRequired":
     case "CredentialUnavailable":
     case "ModelContractMissing":
     case "ModelContractChanged":
@@ -228,6 +229,7 @@ export function ObservationCompanion({
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const [working, setWorking] = useState(false);
   const [running, setRunning] = useState(false);
+  const [approvalActive, setApprovalActive] = useState(false);
 
   useLayoutEffect(() => {
     if (visible && review) reviewHeading.current?.focus();
@@ -248,6 +250,14 @@ export function ObservationCompanion({
           setProfile(null);
           setProfileReadFailed(true);
         }
+      },
+    );
+    void service.approval().then(
+      (current) => {
+        if (active) setApprovalActive(!!current && current.active);
+      },
+      () => {
+        if (active) setApprovalActive(false);
       },
     );
     return () => {
@@ -304,6 +314,18 @@ export function ObservationCompanion({
     setFailure(null);
     try {
       const review = await service.review(target, next, modelId);
+      if (approvalActive) {
+        // Pre-approved: the send button is the approval. Skip the review card
+        // and run the frozen review immediately.
+        setRunning(true);
+        try {
+          await service.approve(review.id);
+        } finally {
+          setRunning(false);
+          onExecutionFinished();
+        }
+        return;
+      }
       setOpenReview({ review, worlds });
     } catch (error) {
       setFailure({

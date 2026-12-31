@@ -70,6 +70,12 @@ enum Action {
     Cancel {
         review_id: String,
     },
+    Approval {},
+    ApproveCompanion {
+        expected_profile_revision: i64,
+        model_profile_id: String,
+    },
+    RevokeApproval {},
 }
 
 #[tauri::command]
@@ -152,5 +158,19 @@ pub(super) async fn observation_companion(
             )
         }
         Action::Cancel { review_id } => output(driver.cancel_companion(&review_id).await),
+        Action::Approval {} => output(store.companion_approval().await),
+        Action::ApproveCompanion {
+            expected_profile_revision,
+            model_profile_id,
+        } => output(
+            driver
+                .approve_companion(
+                    expected_profile_revision,
+                    &model_profile_id,
+                    state.inference_enabled(),
+                )
+                .await,
+        ),
+        Action::RevokeApproval {} => output(driver.revoke_companion_approval().await),
     }
 }

@@ -98,6 +98,17 @@ export type CompanionReview = {
   searchMatches: number;
   expiresMs: number;
 };
+export type CompanionApproval = {
+  id: string;
+  approved: boolean;
+  active: boolean;
+  modelProfileId: string;
+  connectionName: string;
+  destination: string;
+  model: string;
+  costPossible: boolean;
+  approvedMs: number;
+};
 export type CompanionBudget = {
   periodId: string;
   capacity: number;
@@ -175,6 +186,12 @@ export interface CompanionService {
   ): Promise<CompanionReview>;
   approve(reviewId: string): Promise<CompanionEntry>;
   cancel(reviewId: string): Promise<void>;
+  approval(): Promise<CompanionApproval | null>;
+  approveCompanion(
+    expectedProfileRevision: number,
+    modelProfileId: string,
+  ): Promise<CompanionApproval>;
+  revokeApproval(): Promise<void>;
   correctUsage(review: CompanionCorrection): Promise<void>;
   repairUsage(worldId: string, operationId: string): Promise<void>;
   acknowledgeOverrun(worldId: string, operationId: string): Promise<void>;

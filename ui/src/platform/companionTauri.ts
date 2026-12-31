@@ -1,4 +1,5 @@
 import type {
+  CompanionApproval,
   CompanionBudget,
   CompanionCorrection,
   CompanionEntry,
@@ -103,5 +104,17 @@ export class TauriCompanionAdapter implements CompanionService {
   }
   cancel(reviewId: string) {
     return this.request<void>("cancel", { reviewId });
+  }
+  approval() {
+    return this.request<CompanionApproval | null>("approval");
+  }
+  approveCompanion(expectedProfileRevision: number, modelProfileId: string) {
+    return this.request<CompanionApproval>("approveCompanion", {
+      expectedProfileRevision,
+      modelProfileId,
+    });
+  }
+  revokeApproval() {
+    return this.request<void>("revokeApproval");
   }
 }

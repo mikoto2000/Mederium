@@ -62,6 +62,9 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         {
             return Err(Error::SendingDisabled);
         }
+        if !self.store.companion_approval_active().await? {
+            return Err(Error::ApprovalRequired);
+        }
         if let Some(result) = self.store.companion_receipt(review).await? {
             return Ok(result);
         }
@@ -86,6 +89,31 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             native::limits(),
         );
         self.run_companion_leased(review, session, &gateway).await
+    }
+
+    pub async fn approve_companion(
+        &self,
+        expected_profile_revision: i64,
+        model_profile_id: &str,
+        enabled: bool,
+    ) -> Result<crate::observation_companion::ApprovalView, Error> {
+        if !enabled
+            || self.suspended.load(Ordering::Acquire)
+            || self.closing.load(Ordering::Acquire)
+        {
+            return Err(Error::SendingDisabled);
+        }
+        self.store
+            .approve_companion(
+                expected_profile_revision,
+                model_profile_id,
+                self.reading()?.utc_ms,
+            )
+            .await
+    }
+
+    pub async fn revoke_companion_approval(&self) -> Result<(), Error> {
+        self.store.revoke_companion_approval().await
     }
 
     #[cfg(test)]
