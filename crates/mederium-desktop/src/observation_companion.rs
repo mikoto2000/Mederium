@@ -12,7 +12,7 @@ use sqlx::{Row as _, Sqlite, Transaction};
 pub(crate) mod account;
 pub(crate) mod generation;
 mod reports;
-pub use account::{BudgetView, Correction, UseView};
+pub use account::{BudgetView, Correction, UsagePage, UseView};
 pub use generation::{Request, Review};
 pub use reports::HistoryRow;
 pub use reports::{Claim, ClaimKind, Entry, FrozenReport, Position};

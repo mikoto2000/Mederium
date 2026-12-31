@@ -338,7 +338,7 @@ fn accumulate(t: &mut Totals, r: &UsageRow) -> Result<(), Error> {
     }
     Ok(())
 }
-fn csv_field(text: &str) -> String {
+pub(super) fn csv_field(text: &str) -> String {
     let first = text
         .trim_start_matches(|c: char| c.is_whitespace() || c.is_control())
         .chars()

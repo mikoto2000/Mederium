@@ -59,6 +59,24 @@ fn tokens(value: &serde_json::Value, key: &str) -> Result<Option<String>, Error>
             .ok_or(Error::Storage),
     }
 }
+macro_rules! accounting_query {
+    ($suffix:literal) => {
+        concat!("WITH facts AS (
+    SELECT e.id,e.identity,e.scope,e.world_id AS request_world,e.created_ms,e.rowid AS sequence,
+                CASE WHEN e.scope='World' THEN e.world_id END AS world_id,
+                w.data->>'name' AS world_name,u.total,u.evidence,COALESCE(u.revision,0) usage_revision,
+                EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id) unsent,
+                EXISTS(SELECT 1 FROM resource_dispatch_claims d WHERE d.execution_id=e.id) claimed,
+                EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(
+                    SELECT 1 FROM resource_account_versions v WHERE v.execution_id=a.execution_id
+                      AND v.account=a.account AND v.usage_revision=u.revision)) unsettled
+         FROM resource_executions e
+         LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
+         LEFT JOIN worlds w ON e.scope='World' AND w.id=e.world_id
+)", $suffix)
+    };
+}
+
 pub(super) async fn project_in(
     tx: &mut Transaction<'_, Sqlite>,
     catalog: &PlayerCatalog,
@@ -112,72 +130,117 @@ pub(super) async fn project_in(
         .collect();
     // Keep exact recovery destinations in the projection even behind a full history.
     let required = serde_json::to_string(recovery_targets).map_err(|_| Error::Storage)?;
-    let rows = sqlx::query(
-        "SELECT e.id,e.identity,e.scope,
-                CASE WHEN e.scope='World' THEN e.world_id END AS world_id,
-                w.data->>'name' AS world_name,u.total,u.evidence,COALESCE(u.revision,0) usage_revision,
-                EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id) unsent,
-                EXISTS(SELECT 1 FROM resource_dispatch_claims d WHERE d.execution_id=e.id) claimed,
-                EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(
-                    SELECT 1 FROM resource_account_versions v WHERE v.execution_id=a.execution_id
-                      AND v.account=a.account AND v.usage_revision=u.revision)) unsettled
-         FROM resource_executions e
-         LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
-         LEFT JOIN worlds w ON e.scope='World' AND w.id=e.world_id
-         ORDER BY CASE WHEN e.id IN (SELECT value FROM json_each(?)) THEN -1
-                       WHEN NOT unsent AND claimed AND u.total IS NULL THEN 0
-                       WHEN NOT unsent AND u.total IS NOT NULL AND unsettled THEN 1 ELSE 3 END,
-                  e.created_ms DESC,e.rowid DESC LIMIT ?",
-    ).bind(required).bind(100 + recovery_targets.len() as i64)
-     .fetch_all(&mut **tx).await.map_err(storage)?;
-    let mut accounting_executions = Vec::new();
-    for row in rows {
-        let identity: serde_json::Value = decode(row.get("identity"))?;
-        let evidence = row
-            .get::<Option<String>, _>("evidence")
-            .map(decode::<serde_json::Value>)
-            .transpose()?;
-        let total: Option<i64> = row.get("total");
-        let status = if row.get::<bool, _>("unsent") {
-            "Unsent"
-        } else if total.is_some() && row.get::<bool, _>("unsettled") {
-            "PendingSettlement"
-        } else if total.is_some() {
-            "Known"
-        } else if row.get::<bool, _>("claimed") {
-            "Unknown"
-        } else {
-            "Reserved"
-        };
-        // Missing hold state is corruption, never a fabricated zero balance.
-        accounting_executions.push(PlayerAccountingExecution {
-            execution_id: row.get("id"),
-            world_id: row.get("world_id"),
-            world_name: row.get("world_name"),
-            connection_name: named(&identity, "connectionName")?,
-            model_id: named(&identity, "modelId")?,
-            model_name: named(&identity, "modelName")?,
-            scope: row.get("scope"),
-            status,
-            input: evidence
-                .as_ref()
-                .map(|v| tokens(v, "input"))
-                .transpose()?
-                .flatten(),
-            output: evidence
-                .as_ref()
-                .map(|v| tokens(v, "output"))
-                .transpose()?
-                .flatten(),
-            total: total.map(|n| n.to_string()),
-            usage_revision: row.get("usage_revision"),
-        });
-    }
+    let query = accounting_query!(
+        "        SELECT * FROM facts
+        ORDER BY CASE WHEN id IN (SELECT value FROM json_each(?)) THEN -1
+                      WHEN NOT unsent AND total IS NOT NULL AND unsettled THEN 0
+                      WHEN NOT unsent AND claimed AND total IS NULL THEN 1 ELSE 3 END,
+                 created_ms DESC,sequence DESC LIMIT ?"
+    );
+    let accounting_executions = sqlx::query(query)
+        .bind(required)
+        .bind(100 + recovery_targets.len() as i64)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(storage)?
+        .into_iter()
+        .map(accounting_execution)
+        .collect::<Result<_, _>>()?;
     Ok(AdministrationProjection {
         credential_states,
         memory_notices,
         accounting_executions,
         recovery_response_check_connection_ids,
+    })
+}
+
+fn accounting_execution(row: sqlx::sqlite::SqliteRow) -> Result<PlayerAccountingExecution, Error> {
+    let identity: serde_json::Value = decode(row.get("identity"))?;
+    let evidence = row
+        .get::<Option<String>, _>("evidence")
+        .map(decode::<serde_json::Value>)
+        .transpose()?;
+    let total: Option<i64> = row.get("total");
+    let status = if row.get::<bool, _>("unsent") {
+        "Unsent"
+    } else if total.is_some() && row.get::<bool, _>("unsettled") {
+        "PendingSettlement"
+    } else if total.is_some() {
+        "Known"
+    } else if row.get::<bool, _>("claimed") {
+        "Unknown"
+    } else {
+        "Reserved"
+    };
+    // Missing hold state is corruption, never a fabricated zero balance.
+    Ok(PlayerAccountingExecution {
+        execution_id: row.get("id"),
+        world_id: row.get("world_id"),
+        world_name: row.get("world_name"),
+        connection_name: named(&identity, "connectionName")?,
+        model_id: named(&identity, "modelId")?,
+        model_name: named(&identity, "modelName")?,
+        scope: row.get("scope"),
+        status,
+        input: evidence
+            .as_ref()
+            .map(|v| tokens(v, "input"))
+            .transpose()?
+            .flatten(),
+        output: evidence
+            .as_ref()
+            .map(|v| tokens(v, "output"))
+            .transpose()?
+            .flatten(),
+        total: total.map(|n| n.to_string()),
+        usage_revision: row.get("usage_revision"),
+    })
+}
+
+#[cfg(any(feature = "app-shell", test))]
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct UsageReviewQuery {
+    pub world_id: String,
+    pub page: u32,
+}
+
+#[cfg(any(feature = "app-shell", test))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct UsageReviewPage {
+    pub executions: Vec<PlayerAccountingExecution>,
+    pub has_more: bool,
+}
+
+#[cfg(any(feature = "app-shell", test))]
+pub(crate) async fn usage_review_page(
+    ledger: &crate::resource_ledger::ResourceLedger,
+    input: &UsageReviewQuery,
+) -> Result<UsageReviewPage, Error> {
+    mederium_domain::configuration::WorldId::parse(&input.world_id)?;
+    const PAGE: i64 = 20;
+    let query = accounting_query!(
+        "         SELECT * FROM facts
+         WHERE request_world=? AND NOT unsent
+            AND ((claimed AND total IS NULL) OR (total IS NOT NULL AND unsettled))
+            AND NOT EXISTS(SELECT 1 FROM retired_worlds WHERE id=request_world)
+         ORDER BY created_ms DESC,sequence DESC LIMIT ? OFFSET ?"
+    );
+    let rows = sqlx::query(query)
+        .bind(&input.world_id)
+        .bind(PAGE + 1)
+        .bind(i64::from(input.page) * PAGE)
+        .fetch_all(&ledger.pool)
+        .await
+        .map_err(storage)?;
+    Ok(UsageReviewPage {
+        has_more: rows.len() > PAGE as usize,
+        executions: rows
+            .into_iter()
+            .take(PAGE as usize)
+            .map(accounting_execution)
+            .collect::<Result<_, _>>()?,
     })
 }
 

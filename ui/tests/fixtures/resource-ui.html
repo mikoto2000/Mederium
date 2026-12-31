@@ -657,6 +657,13 @@
       if (scene === "accounting-owners") {
         catalog.world = { ...catalog.world, id: "owner-b", name: "所有世界B" };
         catalog.place = { ...catalog.place, worldId: "owner-b" };
+        snapshot.observationWorlds = ["A", "B"].map((name) => ({
+          id: `owner-${name.toLowerCase()}`,
+          name: `所有世界${name}`,
+          revision: 1,
+          selectedPlaceId: null,
+          places: [],
+        }));
         snapshot.lifecycle = "Stopped";
         snapshot.runIntent = false;
         snapshot.accountingExecutions = ["A", "B"].flatMap((name) =>
@@ -1188,6 +1195,48 @@
           set: updateChartScope,
         };
       }
+      const adjustmentCalls = [];
+      const adjustmentRecords = new Map();
+      const oldAdjustmentPeriod = "old-adjustment-period";
+      const adjustmentKey = ({ worldId, account, periodId }) =>
+        JSON.stringify([worldId, account, periodId]);
+      const adjustmentBase = ({ account, periodId }) =>
+        account === "Companion"
+          ? "40"
+          : periodId === oldAdjustmentPeriod
+            ? "120"
+            : "1000";
+      const adjustmentRows = (scope) =>
+        adjustmentRecords.get(adjustmentKey(scope)) ?? [];
+      let adjustmentVersion = 0;
+      if (scene === "period-adjustments") {
+        updateChartScope({
+          limit: "1000",
+          available: "0",
+          consumed: "1000",
+          consumptionBasisPoints: "10000",
+        });
+        if (new URLSearchParams(location.search).has("nameCollision")) {
+          snapshot.observationWorlds = [
+            { id: worldId, name: "庭の世界" },
+            { id: "22222222-2222-4222-8222-222222222227", name: "庭の世界" },
+            {
+              id: "22222222-2222-4222-8222-222222222228",
+              name: "庭の世界（1）",
+            },
+          ].map((item) => ({
+            ...item,
+            revision: 1,
+            selectedPlaceId: null,
+            places: [],
+          }));
+        }
+        window.periodAdjustmentFixture = {
+          calls: adjustmentCalls,
+          worlds: snapshot.observationWorlds,
+          changeBasis: () => adjustmentVersion++,
+        };
+      }
       const companionPlaceId = catalog.place?.id ?? "companion-place-fixture";
       const companionWorlds = [
         {
@@ -1263,6 +1312,55 @@
             usedMs: 1798192800000,
           }
         : null;
+      const olderCompanionUsage =
+        scene === "companion" &&
+        new URLSearchParams(location.search).has("olderUsage");
+      const oldCompanionRow = olderCompanionUsage
+        ? {
+            operationId: "old-unknown-fixture",
+            worldId,
+            placeId: null,
+            periodId: "companion-closed-fixture",
+            purpose: "Diary",
+            connectionName: "過去期間の合成接続",
+            model: "old-model-fixture",
+            upper: 50,
+            known: null,
+            usageRevision: 0,
+            accounted: 0,
+            communication: "Interrupted",
+            settlement: "Held",
+            overrun: false,
+            overrunCleared: false,
+            coverage: [],
+            usedMs: chartStart - 1000,
+          }
+        : null;
+      const oldUsageRows = oldCompanionRow
+        ? [
+            ...Array.from({ length: 105 }, (_, index) => ({
+              ...oldCompanionRow,
+              operationId: `newer-companion-fixture-${index}`,
+              periodId: "period-fixture",
+              connectionName: "新しい期間の合成接続",
+              model: "new-model-fixture",
+              usedMs: chartStart + 105 - index,
+              known: "4",
+              usageRevision: 1,
+              accounted: 4,
+              communication: "Response",
+              settlement: "Settled",
+            })),
+            oldCompanionRow,
+            {
+              ...oldCompanionRow,
+              operationId: "other-world-unknown-fixture",
+              worldId: companionWorlds[1].id,
+              periodId: "other-period",
+              model: "other-world-model",
+            },
+          ]
+        : [];
       const companionCalls = [];
       let companionReviewError;
       let readCompanionTree = () => structuredClone(companionWorlds);
@@ -1270,6 +1368,7 @@
         window.companionFixture = {
           calls: companionCalls,
           resourceCalls: calls,
+          worlds: companionWorlds,
           snapshot,
           setReviewError: (error) => {
             companionReviewError = error;
@@ -1349,24 +1448,52 @@
               guarded: precisionUsage?.settlement === "Held",
             };
           case "usage":
+            if (olderCompanionUsage)
+              return oldUsageRows
+                .filter((row) => row.worldId === args.worldId)
+                .slice(0, 100);
             return args.worldId === precisionUsage?.worldId
               ? [precisionUsage]
               : [];
+          case "usagePage": {
+            const source = olderCompanionUsage
+              ? oldUsageRows
+              : precisionUsage
+                ? [precisionUsage]
+                : [];
+            const matches = source.filter(
+              (row) =>
+                row.worldId === args.worldId &&
+                (!args.periodId || row.periodId === args.periodId),
+            );
+            const before =
+              args.beforeId === null
+                ? -1
+                : matches.findIndex((row) => row.operationId === args.beforeId);
+            if (args.beforeId !== null && before === -1) throw "InvalidInput";
+            const page = matches.slice(before + 1, before + 21);
+            return {
+              rows: structuredClone(page),
+              nextBeforeId:
+                matches.length > before + 21 ? page.at(-1).operationId : null,
+            };
+          }
           case "correctUsage": {
             const review = args.review;
+            const row = olderCompanionUsage ? oldCompanionRow : precisionUsage;
             if (
-              !precisionUsage ||
-              review.operationId !== precisionUsage.operationId ||
-              review.worldId !== precisionUsage.worldId ||
-              review.previouslyKnown !== precisionUsage.known ||
-              review.previousRevision !== precisionUsage.usageRevision ||
+              !row ||
+              review.operationId !== row.operationId ||
+              review.worldId !== row.worldId ||
+              review.previouslyKnown !== row.known ||
+              review.previousRevision !== row.usageRevision ||
               !review.providerEnded
             )
               throw "StaleBudgetSnapshot";
-            precisionUsage.known = String(review.confirmedTotal);
-            precisionUsage.accounted = review.confirmedTotal;
-            precisionUsage.usageRevision++;
-            precisionUsage.settlement = "Settled";
+            row.known = String(review.confirmedTotal);
+            row.accounted = review.confirmedTotal;
+            row.usageRevision++;
+            row.settlement = "Settled";
             return;
           }
           case "review":
@@ -1527,6 +1654,159 @@
             releaseJourneySnapshot = undefined;
           }
           return result;
+        }
+        if (command === "query_usage_review") {
+          const executions = snapshot.accountingExecutions.filter(
+            (row) =>
+              row.worldId === args.worldId &&
+              ["Unknown", "PendingSettlement"].includes(row.status),
+          );
+          return {
+            executions: executions.slice(args.page * 20, (args.page + 1) * 20),
+            hasMore: executions.length > (args.page + 1) * 20,
+          };
+        }
+        if (command === "adjustment_periods") {
+          if (olderCompanionUsage && args.account === "Companion") {
+            return {
+              worldName: null,
+              retired: false,
+              periods:
+                args.worldId === worldId
+                  ? [
+                      {
+                        id: "period-fixture",
+                        startsMs: String(chartStart),
+                        endsMs: null,
+                        current: true,
+                      },
+                      {
+                        id: "companion-closed-fixture",
+                        startsMs: "0",
+                        endsMs: String(chartStart),
+                        current: false,
+                      },
+                    ]
+                  : [
+                      {
+                        id: "other-period",
+                        startsMs: "0",
+                        endsMs: null,
+                        current: true,
+                      },
+                    ],
+            };
+          }
+          if (scene !== "period-adjustments")
+            return { worldName: null, retired: false, periods: [] };
+          adjustmentCalls.push({ command, args });
+          return {
+            worldName: world.name,
+            retired: false,
+            periods: [
+              {
+                id: tokens.periodId,
+                startsMs: String(chartStart),
+                endsMs: null,
+                current: true,
+              },
+              {
+                id: oldAdjustmentPeriod,
+                startsMs: "0",
+                endsMs: String(chartStart),
+                current: false,
+              },
+            ],
+          };
+        }
+        if (scene === "period-adjustments" && command === "adjustment_detail") {
+          adjustmentCalls.push({ command, args });
+          const settled = adjustmentBase(args.scope);
+          const history = adjustmentRows(args.scope);
+          const latest = history[0];
+          return {
+            settled,
+            remaining:
+              args.scope.periodId === oldAdjustmentPeriod
+                ? undefined
+                : args.scope.account === "World"
+                  ? "0"
+                  : "12",
+            unknown: 2,
+            knownUnsettled: 0,
+            reference: latest?.referenceAtConfirmation ?? settled,
+            status:
+              latest?.delta == null
+                ? latest
+                  ? "Cancelled"
+                  : "None"
+                : latest.coverageConfirmed
+                  ? "Applied"
+                  : "NeedsReview",
+            latestDelta: latest?.delta ?? null,
+            canCancel: latest?.delta != null,
+            history,
+            hasMore: false,
+          };
+        }
+        if (
+          scene === "period-adjustments" &&
+          command === "preview_period_adjustment"
+        ) {
+          adjustmentCalls.push({ command, args });
+          const settled = adjustmentBase(args.scope);
+          const apply =
+            args.change.kind === "Set" && args.change.coverageConfirmed;
+          return {
+            confirmation: String(adjustmentVersion),
+            settled,
+            before:
+              adjustmentRows(args.scope)[0]?.referenceAtConfirmation ?? settled,
+            after: apply
+              ? String(BigInt(settled) + BigInt(args.change.delta))
+              : settled,
+            coveredCount: apply ? 3 : 0,
+            status: apply
+              ? "Applied"
+              : args.change.kind === "Set"
+                ? "NeedsReview"
+                : "Cancelled",
+          };
+        }
+        if (
+          scene === "period-adjustments" &&
+          command === "confirm_period_adjustment"
+        ) {
+          adjustmentCalls.push({ command, args });
+          if (args.confirmation !== String(adjustmentVersion))
+            throw "StaleBudgetSnapshot";
+          const { scope, change } = args.draft;
+          const earlier = adjustmentRows(scope);
+          const settled = adjustmentBase(scope);
+          const apply = change.kind === "Set" && change.coverageConfirmed;
+          const receipt = {
+            operationId: args.operationId,
+            previousId: earlier[0]?.operationId ?? null,
+            confirmedMs: String(chartStart),
+            delta: change.delta ?? null,
+            reason: change.reason ?? "",
+            referenceAtConfirmation: apply
+              ? String(BigInt(settled) + BigInt(change.delta))
+              : settled,
+            settled,
+            coveredCount: apply ? 3 : 0,
+            coverageConfirmed: apply,
+          };
+          adjustmentRecords.set(adjustmentKey(scope), [receipt, ...earlier]);
+          adjustmentVersion++;
+          return receipt;
+        }
+        if (
+          scene === "period-adjustments" &&
+          command === "export_period_adjustments"
+        ) {
+          adjustmentCalls.push({ command, args });
+          return true;
         }
         calls.push({ command, args });
         if (
@@ -3118,6 +3398,7 @@
             "companion",
             "accounting-owners",
             "usage-chart",
+            "period-adjustments",
             "resident-files",
             "resident-definition",
             "world-sets",

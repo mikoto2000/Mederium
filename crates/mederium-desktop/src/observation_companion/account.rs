@@ -37,6 +37,35 @@ pub struct UseView {
     pub used_ms: i64,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsagePage {
+    pub rows: Vec<UseView>,
+    pub next_before_id: Option<String>,
+}
+
+fn usage_view(row: sqlx::sqlite::SqliteRow) -> Result<UseView, Error> {
+    Ok(UseView {
+        operation_id: row.get("id"),
+        world_id: row.get("world_id"),
+        place_id: row.get("place_id"),
+        period_id: row.get("period_id"),
+        purpose: row.get("purpose"),
+        connection_name: row.get("connection_name"),
+        model: row.get("model"),
+        upper: row.get("upper"),
+        known: row.get("known"),
+        usage_revision: row.get("usage_revision"),
+        accounted: row.get("accounted"),
+        communication: row.get("communication"),
+        settlement: row.get("settlement"),
+        overrun: row.get("overrun"),
+        overrun_cleared: row.get("overrun_cleared"),
+        coverage: serde_json::from_str(row.get("coverage")).map_err(|_| Error::Storage)?,
+        used_ms: row.get("used_ms"),
+    })
+}
+
 // The renderer returns the previous known quantity when approving a correction.
 fn serialize_known_usage<S: Serializer>(
     known: &Option<i64>,
@@ -177,30 +206,85 @@ impl Generation2Store {
         .fetch_all(&self.resources().pool)
         .await
         .map_err(storage)?;
-        rows.into_iter()
-            .map(|r| {
-                Ok(UseView {
-                    operation_id: r.get("id"),
-                    world_id: r.get("world_id"),
-                    place_id: r.get("place_id"),
-                    period_id: r.get("period_id"),
-                    purpose: r.get("purpose"),
-                    connection_name: r.get("connection_name"),
-                    model: r.get("model"),
-                    upper: r.get("upper"),
-                    known: r.get("known"),
-                    usage_revision: r.get("usage_revision"),
-                    accounted: r.get("accounted"),
-                    communication: r.get("communication"),
-                    settlement: r.get("settlement"),
-                    overrun: r.get("overrun"),
-                    overrun_cleared: r.get("overrun_cleared"),
-                    coverage: serde_json::from_str(r.get("coverage"))
-                        .map_err(|_| Error::Storage)?,
-                    used_ms: r.get("used_ms"),
-                })
-            })
-            .collect()
+        rows.into_iter().map(usage_view).collect()
+    }
+
+    pub async fn companion_usage_page(
+        &self,
+        world: &str,
+        period_id: Option<&str>,
+        before_id: Option<&str>,
+    ) -> Result<UsagePage, Error> {
+        const PAGE_SIZE: usize = 20;
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        ensure_target(
+            &mut tx,
+            &Target {
+                world_id: world.into(),
+                place_id: None,
+            },
+        )
+        .await?;
+        if let Some(period) = period_id {
+            let owns_period: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM companion_periods WHERE world_id=? AND id=?)",
+            )
+            .bind(world)
+            .bind(period)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(storage)?;
+            if !owns_period {
+                return Err(Error::InvalidInput);
+            }
+        }
+        let before_ms: Option<i64> = if let Some(id) = before_id {
+            // The cursor carries only an ID. Read its immutable ordering key
+            // inside the same snapshot, with the same ownership constraints.
+            Some(
+                sqlx::query_scalar(
+                    "SELECT used_ms FROM companion_executions
+                     WHERE world_id=?1 AND id=?2 AND (?3 IS NULL OR period_id=?3)",
+                )
+                .bind(world)
+                .bind(id)
+                .bind(period_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(storage)?
+                .ok_or(Error::InvalidInput)?,
+            )
+        } else {
+            None
+        };
+        let mut rows = sqlx::query(
+            "SELECT id,world_id,place_id,period_id,purpose,connection_name,model,
+                    upper,known,usage_revision,accounted,communication,settlement,overrun,overrun_cleared,coverage,used_ms
+             FROM companion_executions
+             WHERE world_id=?1 AND (?2 IS NULL OR period_id=?2)
+               AND (?3 IS NULL OR (used_ms,id)<(?3,?4))
+             ORDER BY used_ms DESC,id DESC LIMIT ?5",
+        )
+        .bind(world)
+        .bind(period_id)
+        .bind(before_ms)
+        .bind(before_id)
+        .bind(PAGE_SIZE as i64 + 1)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(storage)?;
+        let next_before_id = if rows.len() > PAGE_SIZE {
+            rows.truncate(PAGE_SIZE);
+            rows.last().map(|row| row.get("id"))
+        } else {
+            None
+        };
+        let rows = rows.into_iter().map(usage_view).collect::<Result<_, _>>()?;
+        tx.commit().await.map_err(storage)?;
+        Ok(UsagePage {
+            rows,
+            next_before_id,
+        })
     }
 }
 

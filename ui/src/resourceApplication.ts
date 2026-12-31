@@ -74,6 +74,66 @@ export type UsageGroup = {
   budgetCharged: string;
   budgetExcluded: string;
 };
+export type PeriodUsageAccount = "World" | "Companion";
+export type PeriodUsageScope = {
+  worldId: string;
+  account: PeriodUsageAccount;
+  periodId: string;
+};
+export type UsageAdjustmentPeriod = {
+  id: string;
+  startsMs: string;
+  endsMs: string | null;
+  current: boolean;
+};
+export type UsageAdjustmentPeriods = {
+  worldName: string | null;
+  retired: boolean;
+  periods: UsageAdjustmentPeriod[];
+};
+type UsageAdjustmentStatus =
+  "None" | "Applied" | "NeedsReview" | "Resolved" | "Cancelled";
+export type UsageAdjustmentHistory = {
+  operationId: string;
+  previousId: string | null;
+  confirmedMs: string;
+  delta: string | null;
+  reason: string;
+  settled: string;
+  referenceAtConfirmation: string;
+  coveredCount: number;
+  coverageConfirmed: boolean;
+};
+export type UsageAdjustmentDetail = {
+  settled: string;
+  remaining?: string | null;
+  unknown: number;
+  knownUnsettled: number;
+  reference: string;
+  status: UsageAdjustmentStatus;
+  latestDelta: string | null;
+  canCancel: boolean;
+  history: UsageAdjustmentHistory[];
+  hasMore: boolean;
+};
+export type UsageAdjustmentDraft = {
+  scope: PeriodUsageScope;
+  change:
+    | { kind: "Set"; delta: string; reason: string; coverageConfirmed: boolean }
+    | { kind: "Cancel" };
+};
+export type UsageAdjustmentPreview = {
+  confirmation: string;
+  settled: string;
+  before: string;
+  after: string;
+  coveredCount: number;
+  status: UsageAdjustmentStatus;
+};
+export type UsageReviewPage = {
+  executions: AccountingExecution[];
+  hasMore: boolean;
+};
 export type UsageReport = {
   rows: UsageRow[];
   groups: UsageGroup[];
@@ -729,6 +789,24 @@ export interface ResourceApplicationService {
   worldUsageChart(query: WorldUsageChartQuery): Promise<WorldUsageChart>;
   queryUsage(query: UsageQuery): Promise<UsageReport>;
   exportUsage(query: UsageQuery): Promise<boolean>;
+  adjustmentPeriods(
+    worldId: string,
+    account: PeriodUsageAccount,
+  ): Promise<UsageAdjustmentPeriods>;
+  adjustmentDetail(
+    scope: PeriodUsageScope,
+    page: number,
+  ): Promise<UsageAdjustmentDetail>;
+  previewPeriodAdjustment(
+    draft: UsageAdjustmentDraft,
+  ): Promise<UsageAdjustmentPreview>;
+  confirmPeriodAdjustment(
+    draft: UsageAdjustmentDraft,
+    confirmation: string,
+    operationId: string,
+  ): Promise<UsageAdjustmentHistory>;
+  exportPeriodAdjustments(scope: PeriodUsageScope): Promise<boolean>;
+  queryUsageReview(worldId: string, page: number): Promise<UsageReviewPage>;
   repairKnownUsage(executionId: string, usageRevision: number): Promise<void>;
   snapshot(): Promise<Snapshot>;
   restoreTrayConfirmation(): Promise<void>;

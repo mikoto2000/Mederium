@@ -2722,3 +2722,77 @@ async fn world_chart_reads_settlement_time_and_signed_corrections() {
     fixture.close().await;
     ledger.close().await;
 }
+
+#[tokio::test]
+async fn period_adjustment_leaves_native_cap_and_dispatch_guards_in_force() {
+    use mederium_desktop::resource_ledger::period_adjustment::{
+        Account, Change, Confirmation, Draft, Scope,
+    };
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("dispatch.sqlite3");
+    let (ledger, clock) = configured(ResourceLedger::open(&path).await.unwrap(), 1000).await;
+    let pool =
+        sqlx::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&path))
+            .await
+            .unwrap();
+    sqlx::query(
+        "INSERT INTO worlds VALUES(?,1,1,json_object('id',?,'revision',1,'name','fixture'))",
+    )
+    .bind(WORLD)
+    .bind(WORLD)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let claimed = claim(&ledger, &clock, X1, 40).await;
+    ledger
+        .record_outcome(&claimed, outcome(Some(1000), false))
+        .await
+        .unwrap();
+    ledger.settle_world(X1).await.unwrap();
+    let claims = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_dispatch_claims")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let before = claims().await;
+
+    let period_id = ledger.world(WORLD).await.unwrap().unwrap().period_id;
+    let scope = Scope {
+        world_id: WORLD.into(),
+        account: Account::World,
+        period_id,
+    };
+    let draft = Draft {
+        scope,
+        change: Change::Set {
+            delta: "-200".into(),
+            coverage_confirmed: true,
+            reason: String::new(),
+        },
+    };
+    let preview = serde_json::to_value(ledger.preview_adjustment(&draft).await.unwrap()).unwrap();
+    assert_eq!(preview["after"], "800");
+    ledger
+        .confirm_adjustment(&Confirmation {
+            draft,
+            confirmation: preview["confirmation"].as_str().unwrap().into(),
+            operation_id: X4.into(),
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        ledger
+            .reserve_cohort(WORLD, 1, vec![request(X2, 10)], &clock, 1000)
+            .await,
+        Err(Error::BudgetInsufficient)
+    ));
+    assert!(matches!(
+        ledger
+            .reserve_cohort(WORLD, 1, vec![request(X1, 10)], &clock, 1000)
+            .await,
+        Err(Error::AlreadySent)
+    ));
+    assert!(ledger.execution(X2).await.unwrap().is_none());
+    assert_eq!(claims().await, before);
+}

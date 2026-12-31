@@ -151,7 +151,9 @@ test("companion recovery opens the budget of the failed request's world", async 
   ).toBeVisible();
   await expect(usage.getByText("24,000 トークン").first()).toBeVisible();
   await expect(usage.getByText("精算保留")).toHaveCount(0);
-  await usage.getByRole("combobox").selectOption({ label: "窓辺の箱庭（1）" });
+  await usage
+    .getByLabel("観察仲間の予算・利用実績を表示する世界")
+    .selectOption({ label: "窓辺の箱庭（1）" });
   await expect(
     usage.getByRole("heading", { name: "窓辺の箱庭（1）の観察仲間予算" }),
   ).toBeVisible();
@@ -180,7 +182,7 @@ test("companion recovery opens the budget of the failed request's world", async 
   }));
   expect(
     actions.every((action) =>
-      ["tree", "profile", "history", "budget", "usage", "review"].includes(
+      ["tree", "profile", "history", "budget", "usagePage", "review"].includes(
         action,
       ),
     ),
@@ -216,7 +218,7 @@ test("companion settings and usage open in their top-level pages without writes"
   );
   expect(
     actions.every((action) =>
-      ["tree", "profile", "history", "budget", "usage"].includes(action),
+      ["tree", "profile", "history", "budget", "usagePage"].includes(action),
     ),
   ).toBe(true);
 });
@@ -272,7 +274,9 @@ test("companion and usage keep an explicit empty-world state", async ({
   await nav.getByRole("button", { name: "利用量", exact: true }).click();
   const usage = page.getByRole("region", { name: "観察仲間の利用量" });
   await expect(usage.getByText(empty)).toBeVisible();
-  await expect(usage.getByRole("combobox")).toHaveCount(0);
+  await expect(
+    usage.getByLabel("観察仲間の予算・利用実績を表示する世界"),
+  ).toHaveCount(0);
   const actions = await page.evaluate(() =>
     window.companionFixture.calls.map(({ action }) => action),
   );
@@ -473,4 +477,82 @@ test("companion correction preserves the exact previous usage", async ({
     confirmedTotal: 6,
     providerEnded: true,
   });
+});
+
+test("companion can page and confirm an unknown execution older than 100 records", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const external = [];
+  await context.route("**/*", (route) => {
+    if (new URL(route.request().url()).origin === baseURL)
+      return route.continue();
+    external.push(route.request().url());
+    return route.abort();
+  });
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=companion&olderUsage=1&sameWorldNames=1",
+  );
+  await page.getByRole("button", { name: "利用量", exact: true }).click();
+  const usage = page.getByRole("region", { name: "観察仲間の利用量" });
+  const worlds = await page.evaluate(() => window.companionFixture.worlds);
+  const world = usage.getByLabel("観察仲間の予算・利用実績を表示する世界");
+  await world.selectOption(worlds[0].id);
+  const records = usage.getByRole("region", { name: "観察仲間の利用実績" });
+  const rows = records.getByRole("article");
+  await expect(rows).toHaveCount(20);
+  await expect(
+    records.getByText("old-model-fixture", { exact: false }),
+  ).toHaveCount(0);
+  await records.getByRole("button", { name: "古い利用実績" }).click();
+  await expect(records.getByText("2 ページ")).toBeVisible();
+  await expect(rows).toHaveCount(20);
+  const period = records.getByLabel(
+    "観察仲間の利用実績を表示する予算期間（UTC）",
+  );
+  await period.selectOption("companion-closed-fixture");
+  await expect(rows).toHaveCount(1);
+  const old = rows.filter({ hasText: "old-model-fixture" });
+  await expect(old).toContainText("未確定");
+  await expect(old).toContainText("精算保留");
+  await old.getByText("期間と送信範囲", { exact: true }).click();
+  await expect(old).toContainText("companion-closed-fixture");
+  await old.getByText("接続先の明細で実績を確認", { exact: true }).click();
+  await old.getByLabel("確認できた総使用量（トークン）").fill("17");
+  const settle = old.getByRole("button", { name: "この実績で精算する" });
+  await expect(settle).toBeDisabled();
+  await old.getByRole("checkbox").check();
+  await settle.click();
+  await expect(old).toContainText("精算済み");
+  const calls = await page.evaluate(() => window.companionFixture.calls);
+  expect(
+    calls.filter(({ action }) =>
+      ["approve", "review", "repairUsage"].includes(action),
+    ),
+  ).toEqual([]);
+  const [write] = calls.filter(({ action }) => action === "correctUsage");
+  expect(write.review).toMatchObject({
+    worldId: worlds[0].id,
+    operationId: "old-unknown-fixture",
+    previouslyKnown: null,
+    previousRevision: 0,
+    confirmedTotal: 17,
+    providerEnded: true,
+  });
+  expect(
+    calls.some(
+      ({ action, beforeId }) =>
+        action === "usagePage" && beforeId === "newer-companion-fixture-19",
+    ),
+  ).toBe(true);
+
+  await world.selectOption(worlds[1].id);
+  await expect(
+    records.getByText("old-model-fixture", { exact: false }),
+  ).toHaveCount(0);
+  await expect(rows.filter({ hasText: "other-world-model" })).toContainText(
+    "未確定",
+  );
+  expect(external).toEqual([]);
 });

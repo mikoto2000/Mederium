@@ -280,3 +280,7 @@ R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対�
 | AC156〜157 | Native 登録、共有接続と既存送信枠、用途別承認、Fake 送信と世界・期間・用途別精算、長期合成、性能と品質の記録 |
 
 既存の R14、R41、R44、R46、R47 の関連回帰を含める。専用ブランチの通常入口で合成検証を実施。条件別の範囲と残作業は実装検証記録を参照する。[R49](../product/REQUIREMENTS.md#r49) · [AC149〜157](ACCEPTANCE_CRITERIA.md#ac149-157) · [設計](../design/OBSERVATION_COMPANION.md) · [検証計画と記録](../verification/issue-227/RUN_RESULTS.md)
+
+## R50 / AC158〜164 予算期間の利用量調整（IMP-105）
+
+[合意](https://github.com/mikoto2000/Mederium/issues/327#issuecomment-8246299383) · [正本](../simulation/BUDGET_ACCOUNTING.md#period-usage-adjustments) · [UI](../ui/UI_SPECIFICATION.md#r50-予算期間の利用量issue-327) · [検証記録](../verification/issue-327/RUN_RESULTS.md)。関連する既存保証は R33/AC95〜100、R36/AC114、R41、R46、R47/AC141〜145、R49/AC155〜156。確定計上、元期間の精算、送信・停止条件は既存の検証に接続する。

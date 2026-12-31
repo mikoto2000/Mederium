@@ -26,6 +26,7 @@ pub(crate) use generation_timeout::DEFAULT_GENERATION_TIMEOUT_SECONDS;
 pub(crate) use generation_timeout::GENERATION_TIMEOUT_RANGE;
 mod metadata_count;
 mod outcomes;
+pub mod period_adjustment;
 mod result_failure;
 mod transport_failure;
 pub mod usage_report;
@@ -65,7 +66,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-pub(crate) const SCHEMAS: [&str; 75] = [
+pub(crate) const SCHEMAS: [&str; 76] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -141,6 +142,7 @@ pub(crate) const SCHEMAS: [&str; 75] = [
     include_str!("../schema/resources_0073.sql"),
     include_str!("../schema/resources_0074.sql"),
     include_str!("../schema/resources_0075.sql"),
+    include_str!("../schema/resources_0076.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error

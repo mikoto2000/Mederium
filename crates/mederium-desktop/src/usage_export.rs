@@ -34,15 +34,15 @@ pub(crate) fn write_selected(path: Option<PathBuf>, bytes: &[u8]) -> Result<bool
     Ok(true)
 }
 #[cfg(all(windows, feature = "app-shell"))]
-pub(crate) fn choose_csv(owner: isize) -> Result<Option<PathBuf>, Error> {
+pub(crate) fn choose_csv(owner: isize, name: &str, title: &str) -> Result<Option<PathBuf>, Error> {
     use std::os::windows::ffi::OsStringExt;
     use windows_sys::Win32::UI::Controls::Dialogs::*;
     let mut filename = vec![0_u16; 32768];
-    for (target, c) in filename.iter_mut().zip("mederium-usage.csv".encode_utf16()) {
+    for (target, c) in filename.iter_mut().zip(name.encode_utf16()) {
         *target = c;
     }
     let filter: Vec<u16> = "CSV (*.csv)\0*.csv\0\0".encode_utf16().collect();
-    let title: Vec<u16> = "利用量CSVの保存\0".encode_utf16().collect();
+    let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
     let extension: Vec<u16> = "csv\0".encode_utf16().collect();
     let mut dialog = OPENFILENAMEW {
         lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
@@ -77,7 +77,7 @@ pub(crate) fn choose_csv(owner: isize) -> Result<Option<PathBuf>, Error> {
     ))
 }
 #[cfg(all(not(windows), feature = "app-shell"))]
-pub(crate) fn choose_csv(_: isize) -> Result<Option<PathBuf>, Error> {
+pub(crate) fn choose_csv(_: isize, _: &str, _: &str) -> Result<Option<PathBuf>, Error> {
     Err(Error::GateClosed)
 }
 

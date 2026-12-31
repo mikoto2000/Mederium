@@ -16,7 +16,8 @@ import { ResourceGauge } from "./ResourceObserver.js";
 import { ResourceConnections } from "./ResourceConnections.js";
 import { CompanionSettings } from "./CompanionSettings.js";
 import { CompanionUsageSection } from "./CompanionBudgetPanel.js";
-import { ResourceRecovery } from "./ResourceRecovery.js";
+import { ResourceRecovery, UsageReviewDetails } from "./ResourceRecovery.js";
+import { PeriodUsageAdjustments } from "./PeriodUsageAdjustments.js";
 import { ResourceUsage } from "./ResourceUsage.js";
 import { WorldUsageHistory } from "./WorldUsageHistory.js";
 import { tokenPercent, tokenQuantity } from "./worldUsageChart.js";
@@ -1151,6 +1152,17 @@ export function ResourceManagement({
           </section>
         </>
       )}
+      {page === "usage" && (
+        <UsagePeriodTools
+          key={`${world?.id ?? ""}:${companionUsageWorldId ?? ""}`}
+          snapshot={snapshot}
+          service={service}
+          busy={busy}
+          command={command}
+          companionUsageWorldId={companionUsageWorldId}
+          companionRevision={companionRevision}
+        />
+      )}
       {page === "usage" &&
       (world || snapshot.settings.retiredUsageWorldIds?.length) ? (
         <ResourceUsage
@@ -1164,6 +1176,7 @@ export function ResourceManagement({
       {page === "usage" && service.companion && (
         <CompanionUsageSection
           service={service.companion}
+          resources={service}
           initialWorldId={companionUsageWorldId ?? world?.id}
           focusOnOpen={companionUsageWorldId !== undefined}
           revision={companionRevision}
@@ -1181,6 +1194,7 @@ export function ResourceManagement({
           busy={busy}
           command={command}
           destination={settingsSection}
+          openUsage={() => onNavigate("usage")}
           companionModelId={companionModelId}
           onCompanionModelChange={onCompanionModelChange}
           fileTransfer={
@@ -1206,8 +1220,65 @@ export function ResourceManagement({
   );
 }
 
+function UsagePeriodTools({
+  snapshot,
+  service,
+  busy,
+  command,
+  companionUsageWorldId,
+  companionRevision,
+}: {
+  snapshot: Snapshot;
+  service: ResourceApplicationService;
+  busy: boolean;
+  command: ResourceCommand;
+  companionUsageWorldId?: string;
+  companionRevision: number;
+}) {
+  const current = snapshot.catalog.world;
+  const all = snapshot.observationWorlds?.length
+    ? snapshot.observationWorlds
+    : current
+      ? [current]
+      : [];
+  const retired = (snapshot.settings.retiredUsageWorldIds ?? []).map(
+    (id, index) => ({ id, name: `削除済みの世界 ${index + 1}` }),
+  );
+  const named = [...all, ...retired];
+  const choices = named.map((world, index) => ({
+    id: world.id,
+    name: distinctName(named, index),
+  }));
+  const tokens = snapshot.settings.worldTokens;
+  return (
+    <>
+      <PeriodUsageAdjustments
+        service={service}
+        busy={busy}
+        worlds={choices}
+        initialWorld={companionUsageWorldId ?? current?.id ?? ""}
+        initialAccount={companionUsageWorldId ? "Companion" : "World"}
+        revision={JSON.stringify([
+          tokens?.periodId,
+          tokens?.revision,
+          tokens?.consumed,
+          companionRevision,
+        ])}
+      />
+      <UsageReviewDetails
+        snapshot={snapshot}
+        service={service}
+        busy={busy}
+        command={command}
+        worlds={choices.slice(0, all.length)}
+      />
+    </>
+  );
+}
+
 function SettingsContents({
   destination,
+  openUsage,
   fileTransfer,
   companionModelId,
   onCompanionModelChange,
@@ -1219,6 +1290,7 @@ function SettingsContents({
   command: ResourceCommand;
   destination?: SettingsSection;
   fileTransfer: React.ReactNode;
+  openUsage: () => void;
   companionModelId: string;
   onCompanionModelChange: (id: string) => void;
 }) {
@@ -1273,7 +1345,7 @@ function SettingsContents({
     {
       id: "usage-recovery",
       label: "復旧",
-      body: <ResourceRecovery {...props} />,
+      body: <ResourceRecovery {...props} openUsage={openUsage} />,
     },
     {
       id: "settings-file-transfer",

@@ -114,6 +114,10 @@ export type CompanionUsage = {
   coverage: CompanionEntry["coverage"];
   usedMs: number;
 };
+export type CompanionUsagePage = {
+  rows: CompanionUsage[];
+  nextBeforeId: string | null;
+};
 export type CompanionCorrection = {
   worldId: string;
   operationId: string;
@@ -142,6 +146,11 @@ export interface CompanionService {
   ): Promise<CompanionSourceContext | null>;
   budget(worldId: string): Promise<CompanionBudget | null>;
   usage(worldId: string): Promise<CompanionUsage[]>;
+  usagePage(
+    worldId: string,
+    periodId: string | null,
+    beforeId: string | null,
+  ): Promise<CompanionUsagePage>;
   newPeriod(
     worldId: string,
     expectedPeriod: string | null,

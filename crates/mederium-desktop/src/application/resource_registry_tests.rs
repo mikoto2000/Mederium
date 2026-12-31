@@ -530,6 +530,96 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         chart["series"]["points"][0],
         serde_json::json!({"atMs": 1000, "consumed": "0"})
     );
+    let adjustment_scope = serde_json::json!({
+        "worldId": configured.world_id, "periodId": configured.period_id, "account": "World"
+    });
+    let account_query = serde_json::json!({"worldId": configured.world_id, "account": "World"});
+    let detail_query = serde_json::json!({"scope": adjustment_scope, "page": 0});
+    let draft = serde_json::json!({"scope": adjustment_scope, "change": {
+        "kind": "Set", "delta": "15", "coverageConfirmed": false, "reason": "合成"
+    }});
+    let preview = invoke("preview_period_adjustment", draft.clone(), local)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(preview["status"], "NeedsReview");
+    assert_eq!(preview["after"], "0");
+    let confirm = serde_json::json!({
+        "operationId": "88888888-8888-4888-8888-888888888889",
+        "confirmation": preview["confirmation"], "draft": draft
+    });
+    let usage_review = serde_json::json!({"worldId": configured.world_id, "page": 0});
+    for (command, input) in [
+        ("adjustment_periods", &account_query),
+        ("adjustment_detail", &detail_query),
+        ("preview_period_adjustment", &draft),
+        ("confirm_period_adjustment", &confirm),
+        ("export_period_adjustments", &adjustment_scope),
+        ("query_usage_review", &usage_review),
+    ] {
+        assert!(invoke(command, input.clone(), "https://remote.invalid").is_err());
+        let mut forged = input.clone();
+        forged["path"] = serde_json::json!("synthetic.csv");
+        assert_eq!(
+            invoke(command, forged, local).unwrap_err(),
+            serde_json::json!("InvalidInput")
+        );
+    }
+    let usage_page = serde_json::json!({
+        "action": "usagePage", "worldId": configured.world_id, "periodId": null, "beforeId": null
+    });
+    assert!(invoke(
+        "observation_companion",
+        usage_page.clone(),
+        "https://remote.invalid"
+    )
+    .is_err());
+    let initial_page = invoke("observation_companion", usage_page.clone(), local)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(
+        initial_page,
+        serde_json::json!({"rows": [], "nextBeforeId": null})
+    );
+    let mut invalid_page = usage_page.clone();
+    invalid_page["periodId"] = serde_json::json!(configured.period_id);
+    assert_eq!(
+        invoke("observation_companion", invalid_page, local).unwrap_err(),
+        serde_json::json!("InvalidInput")
+    );
+    let mut forged_page = usage_page;
+    forged_page["limit"] = serde_json::json!(1_000_000);
+    assert_eq!(
+        invoke("observation_companion", forged_page, local).unwrap_err(),
+        serde_json::json!("InvalidInput")
+    );
+    let periods = invoke("adjustment_periods", account_query, local)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(periods["periods"][0]["id"], configured.period_id);
+    let saved = invoke("confirm_period_adjustment", confirm.clone(), local)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    let repeated = invoke("confirm_period_adjustment", confirm, local)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(saved, repeated);
+    let detail = invoke("adjustment_detail", detail_query, local)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert!(detail["remaining"].is_null());
+    assert_eq!(detail["status"], "NeedsReview");
+    assert_eq!(detail["history"].as_array().unwrap().len(), 1);
+    let empty_details = invoke("query_usage_review", usage_review, local)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(empty_details["executions"], serde_json::json!([]));
     for command in ["query_usage", "export_usage"] {
         assert!(invoke(command, query.clone(), "https://remote.invalid").is_err());
         let mut injected = query.clone();
