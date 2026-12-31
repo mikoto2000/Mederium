@@ -248,3 +248,13 @@ impl ReservationBound {
         self.evidence
     }
 }
+
+/// Reference usage replaces only the settled subtotal of the confirmed group.
+pub fn period_reference(settled: i64, covered: i64, target: i64) -> Result<i64, Error> {
+    if covered < 0 || covered > settled || target < 0 {
+        return Err(Error::InvalidInput);
+    }
+    (settled - covered)
+        .checked_add(target)
+        .ok_or(Error::Overflow)
+}
