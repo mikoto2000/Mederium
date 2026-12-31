@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { Profile } from "./resourceApplication.js";
+import { CompanionDiaryPreview } from "./CompanionDiaryPreview.js";
 import { distinctName } from "./WorldSetFiles.js";
 import type {
   CompanionEntry,
@@ -7,7 +9,6 @@ import type {
   CompanionHistory,
   CompanionProfile,
   CompanionRequest,
-  CompanionResults,
   CompanionReview,
   CompanionService,
   CompanionSource,
@@ -167,7 +168,7 @@ function TargetTree({
 
 export function ObservationCompanion({
   service,
-  modelId,
+  profiles,
   canSend,
   visible,
   onSettings,
@@ -177,7 +178,7 @@ export function ObservationCompanion({
   onExecutionFinished,
 }: {
   service: CompanionService;
-  modelId: string;
+  profiles: Profile[];
   canSend: boolean;
   visible: boolean;
   onSettings: () => void;
@@ -188,6 +189,7 @@ export function ObservationCompanion({
 }) {
   const [tree, setTree] = useState(loadingTree);
   const [profile, setProfile] = useState<CompanionProfile | null>(null);
+  const modelId = profiles.find(({ id }) => id === profile?.modelProfileId)?.id;
   const [profileReadFailed, setProfileReadFailed] = useState(false);
   const [target, setTarget] = useState<CompanionTarget | null>(null);
   const [panel, setPanel] = useState<Panel>("chat");
@@ -214,7 +216,10 @@ export function ObservationCompanion({
         }
       },
       () => {
-        if (active) setProfileReadFailed(true);
+        if (active) {
+          setProfile(null);
+          setProfileReadFailed(true);
+        }
       },
     );
     return () => {
@@ -430,7 +435,7 @@ export function ObservationCompanion({
           <p>外部送信を有効にすると、承認した質問や日誌を生成できます。</p>
         )}
         {target && canSend && !modelId && (
-          <p>観察仲間の設定で使用するモデルを選んでください。</p>
+          <p>観察仲間の設定で使用するモデルを選んで保存してください。</p>
         )}
         {worlds.length === 0 ? null : target &&
           world &&
@@ -442,6 +447,7 @@ export function ObservationCompanion({
             world={world}
             panel={panel}
             setPanel={setPanel}
+            visible={visible}
             revision={revision}
             startReview={startReview}
             disabled={!!review || working || !modelId || !canSend}
@@ -460,6 +466,7 @@ function CompanionConversation({
   world,
   panel,
   setPanel,
+  visible,
   revision,
   startReview,
   disabled,
@@ -469,6 +476,7 @@ function CompanionConversation({
   world: CompanionWorld;
   panel: "chat" | "diary";
   setPanel: (panel: Panel) => void;
+  visible: boolean;
   revision: number;
   startReview: (request: CompanionRequest) => Promise<void>;
   disabled: boolean;
@@ -480,23 +488,16 @@ function CompanionConversation({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [canPage, setCanPage] = useState(false);
   const [question, setQuestion] = useState("");
-  const [keyword, setKeyword] = useState("");
-  const [ranges, setRanges] = useState({
-    chat: { from: "", through: "" },
-    diary: { from: "", through: "" },
-  });
   const [linkedSource, setLinkedSource] = useState<CompanionSource | null>(
     null,
   );
   const [context, setContext] = useState<{
     source: CompanionSourceContext | null;
   } | null>(null);
-  const [results, setResults] = useState<CompanionResults | null>(null);
   const [error, setError] = useState("");
   const requestSequence = useRef(0);
   const sourceSequence = useRef(0);
   const diary = panel === "diary";
-  const { from, through } = ranges[panel];
   const rows = history?.panel === panel ? history.entries : null;
 
   useEffect(() => {
@@ -518,11 +519,6 @@ function CompanionConversation({
     };
   }, [service, target, panel, diary, revision]);
 
-  const searchArgs = {
-    keyword,
-    from: from ? Number(from) : null,
-    through: through ? Number(through) : null,
-  };
   const openSource = async (source: CompanionSource) => {
     const issued = ++sourceSequence.current;
     try {
@@ -645,23 +641,19 @@ function CompanionConversation({
       {!diary && historyContent}
       <form
         className="settings-card companion-form"
-        onInvalidCapture={(event) => {
-          const details = (event.target as HTMLElement).closest("details");
-          if (details) details.open = true;
-        }}
         onSubmit={(event) => {
           event.preventDefault();
           void startReview(
             diary
               ? {
                   mode: "diary",
-                  from: searchArgs.from,
-                  through: searchArgs.through,
+                  from: null,
+                  through: null,
                 }
               : {
                   mode: "chat",
                   question,
-                  search: searchArgs,
+                  search: { keyword: "", from: null, through: null },
                   source: linkedSource,
                 },
           );
@@ -686,101 +678,18 @@ function CompanionConversation({
             )}
           </>
         )}
-        <details key={panel} className="companion-options">
-          <summary>
-            {diary ? "観察区間を指定" : "公開記録の検索・範囲指定"}
-            {(from || through || (!diary && keyword)) && "（指定あり）"}
-          </summary>
-          {!diary && (
-            <label>
-              公開記録の検索語
-              <input
-                value={keyword}
-                onChange={(event) => setKeyword(event.target.value)}
-              />
-            </label>
-          )}
-          <fieldset className="companion-range">
-            <legend>
-              {diary
-                ? "観察区間（空欄なら未確認の続き）"
-                : "場内ターンの検索範囲"}
-            </legend>
-            <label>
-              開始
-              <input
-                type="number"
-                min="1"
-                value={from}
-                onChange={(event) =>
-                  setRanges({
-                    ...ranges,
-                    [panel]: { from: event.target.value, through },
-                  })
-                }
-              />
-            </label>
-            <label>
-              終了
-              <input
-                type="number"
-                min={from || "1"}
-                value={through}
-                onChange={(event) =>
-                  setRanges({
-                    ...ranges,
-                    [panel]: { from, through: event.target.value },
-                  })
-                }
-              />
-            </label>
-          </fieldset>
-          {!diary && (
-            <button
-              type="button"
-              onClick={() => {
-                setError("");
-                void service
-                  .search(target, searchArgs)
-                  .then(setResults)
-                  .catch(() => setError("公開記録を取得できませんでした。"));
-              }}
-            >
-              公開記録を検索
-            </button>
-          )}
-        </details>
+        {diary && visible && (
+          <CompanionDiaryPreview
+            service={service}
+            target={target}
+            revision={revision}
+            placeName={placeName}
+          />
+        )}
         <button disabled={disabled}>
           {diary ? "経過を報告してもらう" : "返答の送信内容を確認"}
         </button>
       </form>
-      {results && !diary && (
-        <section className="settings-card" aria-label="公開記録の検索結果">
-          {results.limited && (
-            <p>検索上限に達しました。語や区間を絞ってください。</p>
-          )}
-          {results.missingTurns > 0 && (
-            <p>公開記録が確認できないターン {results.missingTurns} 件</p>
-          )}
-          {results.events.length === 0 && results.diaries.length === 0 && (
-            <p>該当する公開記録・確定日誌はありません。</p>
-          )}
-          {results.events.map((event) => (
-            <p key={event.source.eventId}>
-              <button
-                type="button"
-                onClick={() => void openSource(event.source)}
-              >
-                {placeName(event.source.placeId)} ターン {event.source.position}
-              </button>{" "}
-              {event.text}
-            </p>
-          ))}
-          {results.diaries.map((entry) => (
-            <article key={entry.operationId}>{entryBody(entry)}</article>
-          ))}
-        </section>
-      )}
       {context && (
         <section className="settings-card" aria-label="元の公開記録">
           <button

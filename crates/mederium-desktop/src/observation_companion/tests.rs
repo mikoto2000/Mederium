@@ -490,6 +490,55 @@ async fn profile_survives_reopen_with_no_send_or_observation_changes() {
 }
 
 #[tokio::test]
+async fn explicit_model_selection_survives_restart_and_retirement_disables_it() {
+    use crate::resource_binding::tests::fixture_with_url;
+
+    let root = tempfile::tempdir().unwrap();
+    let (store, _) = fixture_with_url(
+        Generation2Store::open(root.path()).await.unwrap(),
+        "http://127.0.0.1:19876/v1",
+    )
+    .await;
+    let mut alias = store.catalog().await.unwrap().profiles[0].clone();
+    alias.id = uuid::Uuid::new_v4().to_string();
+    alias.revision = 0;
+    store.save_profile(alias.clone()).await.unwrap();
+    let mut draft = store.companion_profile().await.unwrap();
+    assert!(draft.model_profile_id.is_none());
+    draft.model_profile_id = Some(alias.id.clone());
+    let saved = store.save_companion_profile(draft.clone()).await.unwrap();
+    assert_eq!(
+        store.save_companion_profile(draft).await.err(),
+        Some(Error::Conflict)
+    );
+    store.close().await;
+
+    let store = Generation2Store::open(root.path()).await.unwrap();
+    let persisted = store.companion_profile().await.unwrap();
+    assert_eq!(
+        persisted.model_profile_id.as_deref(),
+        Some(alias.id.as_str())
+    );
+    assert_eq!(persisted.revision, saved.revision);
+    store.delete_profile(&alias.id, 1).await.unwrap();
+    let retired = store.companion_profile().await.unwrap();
+    assert!(retired.model_profile_id.is_none());
+    assert_eq!(retired.revision, persisted.revision + 1);
+    assert_eq!(
+        store.save_companion_profile(persisted).await.err(),
+        Some(Error::ModelContractMissing)
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM companion_executions")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+        0
+    );
+    store.close().await;
+}
+
+#[tokio::test]
 async fn long_public_search_finds_old_sources_and_context_with_bounded_output() {
     let store = Generation2Store::memory().await.unwrap();
     let a = scope(&store, "long").await;
@@ -565,7 +614,35 @@ async fn long_public_search_finds_old_sources_and_context_with_bounded_output() 
         samples[14],
         samples[28]
     );
-    let report = store.preview_companion_report(&a, None).await.unwrap();
+    let terms = generation::keywords_from_question("あの二角取り、もう終わった？");
+    assert_eq!(terms, ["二角取り"]);
+    assert_eq!(
+        generation::keywords_from_question("「二角取り」はどうなった？"),
+        terms
+    );
+    assert!(generation::keywords_from_question("最近どう？").is_empty());
+    let mut tx = store.resources().pool.begin().await.unwrap();
+    let result = search_keywords_in(&mut tx, &a, &Search::default(), &terms)
+        .await
+        .unwrap();
+    assert!(evidence
+        .iter()
+        .all(|id| result.events.iter().any(|row| &row.source.event_id == id)));
+    assert!(result
+        .events
+        .iter()
+        .all(|row| row.source.world_id == a.world_id));
+    assert_eq!(
+        result
+            .events
+            .iter()
+            .filter(|row| row.text.contains("二角取り"))
+            .count(),
+        3
+    );
+    tx.rollback().await.unwrap();
+
+    let report = store.companion_diary_candidate(&a).await.unwrap();
     assert!(!report.coverage.is_empty() && report.coverage.len() <= 128);
     assert_eq!(report.remaining_turns + report.coverage.len() as i64, 1005);
     let sources = report
@@ -877,6 +954,9 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
             )
             .await
             .unwrap();
+        let mut preference = store.companion_profile().await.unwrap();
+        preference.model_profile_id = Some(model.id.clone());
+        store.save_companion_profile(preference).await.unwrap();
         let store = Arc::new(store);
         let driver = ResourceDriver::new(store.clone(), FixedTime, UnusedRandom)
             .await
@@ -912,6 +992,46 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
             .set_companion_period(&world, Some(&small.period_id), 12_000)
             .await
             .unwrap();
+        if reply == Reply::Normal {
+            let signal = Arc::new(PermitSignal::new());
+            signal.activate();
+            let prepared = store
+                .prepare_companion(
+                    target.clone(),
+                    request(),
+                    &model.id,
+                    uuid::Uuid::new_v4(),
+                    1000,
+                    signal.permit(),
+                )
+                .await
+                .unwrap();
+            let mut settings = store.companion_profile().await.unwrap();
+            settings.model_profile_id = None;
+            let mut cleared = store.save_companion_profile(settings).await.unwrap();
+            assert_eq!(
+                store
+                    .prepare_companion(
+                        target.clone(),
+                        request(),
+                        &model.id,
+                        uuid::Uuid::new_v4(),
+                        1000,
+                        signal.permit()
+                    )
+                    .await
+                    .err(),
+                Some(Error::ModelContractMissing)
+            );
+            cleared.model_profile_id = Some(model.id.clone());
+            store.save_companion_profile(cleared).await.unwrap();
+            let mut tx = store.resources().pool.begin().await.unwrap();
+            assert_eq!(
+                prepared.validate_in(&mut tx, 1000).await,
+                Err(Error::Conflict)
+            );
+            tx.rollback().await.unwrap();
+        }
         let wire = Arc::new(Wire {
             calls: Default::default(),
             reply,
@@ -1401,6 +1521,9 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
                     )
                     .await
                     .is_ok());
+                let mut preference = store.companion_profile().await.unwrap();
+                preference.model_profile_id = Some(alias.profile_id.clone());
+                store.save_companion_profile(preference).await.unwrap();
                 assert_eq!(
                     store
                         .prepare_companion(
@@ -1632,6 +1755,9 @@ async fn companion_credential_read_failure_isolates_both_uses_until_the_existing
         search: Search::default(),
         source: None,
     };
+    let mut preference = store.companion_profile().await.unwrap();
+    preference.model_profile_id = Some(profile.id.clone());
+    store.save_companion_profile(preference).await.unwrap();
     let store = Arc::new(store);
     let driver = ResourceDriver::new(store.clone(), FixedTime, UnusedRandom)
         .await

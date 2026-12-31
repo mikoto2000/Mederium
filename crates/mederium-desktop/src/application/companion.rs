@@ -21,6 +21,9 @@ enum Action {
         diary: bool,
         before: Option<String>,
     },
+    DiaryCandidate {
+        target: Target,
+    },
     Search {
         target: Target,
         search: Search,
@@ -86,6 +89,7 @@ pub(super) async fn observation_companion(
             diary,
             before,
         } => output(store.companion_history(&target, diary, before).await),
+        Action::DiaryCandidate { target } => output(store.companion_diary_candidate(&target).await),
         Action::Search { target, search } => output(store.companion_search(&target, search).await),
         Action::Source { target, source } => output(store.companion_source(&target, source).await),
         Action::Budget { world_id } => output(store.companion_budget(&world_id).await),

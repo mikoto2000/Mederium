@@ -74,25 +74,55 @@ pub(crate) struct Prepared {
     pub endpoint: ModelEndpoint,
     pub signal: SignalPermit,
     binding: Binding,
+    companion_revision: i64,
 }
 
-fn keyword_from_question(question: &str) -> &str {
+pub(super) fn keywords_from_question(question: &str) -> Vec<&str> {
     if let Some((_, quoted)) = question.split_once('「') {
         if let Some((term, _)) = quoted.split_once('」') {
-            if !term.trim().is_empty() && term.len() <= 256 {
-                return term.trim();
+            let term = term.trim();
+            if !term.is_empty() && term.len() <= 256 {
+                return vec![term];
             }
         }
     }
-    question
-        .split(|c: char| {
-            c.is_whitespace()
-                || c.is_ascii_punctuation()
-                || matches!(c, 'は' | 'を' | 'が' | '、' | '。' | '？' | '！')
-        })
-        .filter(|word| word.chars().count() >= 2 && word.len() <= 256)
-        .find(|word| !matches!(*word, "あと" | "いつ" | "どう" | "何か"))
-        .unwrap_or("")
+    let mut terms = Vec::new();
+    for part in question.split(|c: char| {
+        c.is_whitespace()
+            || c.is_ascii_punctuation()
+            || matches!(c, 'は' | 'を' | 'が' | '、' | '。' | '？' | '！')
+    }) {
+        let part = ["あの", "その", "この", "例の"]
+            .iter()
+            .find_map(|prefix| part.strip_prefix(*prefix))
+            .unwrap_or(part);
+        let part = ["について", "のこと"]
+            .iter()
+            .find_map(|suffix| part.strip_suffix(*suffix))
+            .unwrap_or(part);
+        if part.chars().count() >= 2
+            && part.len() <= 256
+            && !matches!(
+                part,
+                "あと"
+                    | "いつ"
+                    | "どう"
+                    | "何か"
+                    | "最近"
+                    | "最近どう"
+                    | "もう終わった"
+                    | "どうなった"
+                    | "教えて"
+            )
+            && !terms.contains(&part)
+        {
+            terms.push(part);
+            if terms.len() == 3 {
+                break;
+            }
+        }
+    }
+    terms
 }
 
 fn hash(data: impl AsRef<[u8]>) -> String {
@@ -245,6 +275,14 @@ impl Generation2Store {
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
         ensure_target(&mut tx, &target).await?;
         let profile = profile_in(&mut tx).await?;
+        let saved_id = profile
+            .model_profile_id
+            .as_deref()
+            .ok_or(Error::ModelContractMissing)?;
+        if saved_id != model_id {
+            return Err(Error::Conflict);
+        }
+        let model_id = saved_id;
         let mut report = None;
         let mut question = None;
         let mut diaries = Vec::new();
@@ -257,23 +295,29 @@ impl Generation2Store {
         let (purpose, mut events, missing_turns, mut remaining_turns) = match request {
             Request::Chat {
                 question: text,
-                mut search,
+                search,
                 source,
             } => {
                 if text.trim().is_empty() || text.len() > 4_096 || text.contains('\0') {
                     return Err(Error::InvalidInput);
                 }
                 secondary_range = reports::SecondaryRange::from_bounds(search.from, search.through);
-                if search.keyword.trim().is_empty() {
-                    search.keyword = keyword_from_question(&text).into();
-                }
-                let results = search_in(&mut tx, &target, &search).await?;
-                if !search.keyword.is_empty() {
-                    search_keyword = Some(search.keyword.clone());
+                let keywords = if search.keyword.trim().is_empty() {
+                    keywords_from_question(&text)
+                } else {
+                    let word = search.keyword.trim();
+                    if word.len() > 256 || word.contains('\0') {
+                        return Err(Error::InvalidInput);
+                    }
+                    vec![word]
+                };
+                let results = search_keywords_in(&mut tx, &target, &search, &keywords).await?;
+                if !keywords.is_empty() {
+                    search_keyword = Some(keywords.join(" / "));
                     search_matches = results
                         .events
                         .iter()
-                        .filter(|e| e.text.contains(search.keyword.trim()))
+                        .filter(|event| keywords.iter().any(|term| event.text.contains(*term)))
                         .count()
                         + results.diaries.len();
                 }
@@ -305,17 +349,7 @@ impl Generation2Store {
                     events.retain(|e| e.source != source);
                     events.insert(0, event);
                 }
-                let recent = search_in(
-                    &mut tx,
-                    &target,
-                    &Search {
-                        from: search.from,
-                        through: search.through,
-                        ..Search::default()
-                    },
-                )
-                .await?;
-                for event in recent.events.into_iter().rev().take(6) {
+                for event in results.recent {
                     if !events
                         .iter()
                         .any(|candidate| candidate.source == event.source)
@@ -494,6 +528,7 @@ impl Generation2Store {
             endpoint,
             signal,
             binding,
+            companion_revision: profile.revision,
         })
     }
 }
@@ -522,6 +557,12 @@ impl Prepared {
             return Err(Error::GateClosed);
         }
         let facts = self.binding.identity.facts();
+        let profile = profile_in(tx).await?;
+        if profile.revision != self.companion_revision
+            || profile.model_profile_id.as_deref() != Some(facts.profile_id.as_str())
+        {
+            return Err(Error::Conflict);
+        }
         let (current, _) = binding_in(
             tx,
             &facts.profile_id,

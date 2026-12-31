@@ -14,8 +14,8 @@ pub(crate) mod generation;
 mod reports;
 pub use account::{BudgetView, Correction, UsagePage, UseView};
 pub use generation::{Request, Review};
-pub use reports::HistoryRow;
 pub use reports::{Claim, ClaimKind, Entry, FrozenReport, Position};
+pub use reports::{DiaryCandidate, HistoryRow};
 #[cfg(test)]
 mod tests;
 
@@ -55,6 +55,7 @@ pub struct Profile {
     pub soul: String,
     pub memory_bytes: usize,
     pub revision: i64,
+    pub model_profile_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -94,6 +95,8 @@ pub struct Search {
 #[serde(rename_all = "camelCase")]
 pub struct SearchResults {
     pub events: Vec<PublicEvent>,
+    #[serde(skip)]
+    recent: Vec<PublicEvent>,
     pub diaries: Vec<reports::DiaryMatch>,
     pub limited: bool,
     pub missing_turns: i64,
@@ -175,8 +178,8 @@ fn check_range(from: Option<i64>, through: Option<i64>) -> Result<(), Error> {
 }
 
 async fn profile_in(tx: &mut Transaction<'_, Sqlite>) -> Result<Profile, Error> {
-    let (name, soul, bytes, revision): (String, String, i64, i64) = sqlx::query_as(
-        "SELECT name,soul,memory_bytes,revision FROM companion_profile WHERE singleton=1",
+    let (name, soul, bytes, revision, model_profile_id): (String, String, i64, i64, Option<String>) = sqlx::query_as(
+        "SELECT name,soul,memory_bytes,revision,model_profile_id FROM companion_profile WHERE singleton=1",
     )
     .fetch_one(&mut **tx)
     .await
@@ -186,6 +189,7 @@ async fn profile_in(tx: &mut Transaction<'_, Sqlite>) -> Result<Profile, Error> 
         soul,
         memory_bytes: usize::try_from(bytes).map_err(|_| Error::Storage)?,
         revision,
+        model_profile_id,
     })
 }
 
@@ -246,13 +250,25 @@ impl Generation2Store {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
+        if let Some(id) = &profile.model_profile_id {
+            let active: bool =
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM active_model_profiles WHERE id=?)")
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(storage)?;
+            if !active {
+                return Err(Error::ModelContractMissing);
+            }
+        }
         let changed = sqlx::query(
-            "UPDATE companion_profile SET name=?,soul=?,memory_bytes=?,revision=revision+1
+            "UPDATE companion_profile SET name=?,soul=?,memory_bytes=?,model_profile_id=?,revision=revision+1
              WHERE singleton=1 AND revision=?",
         )
         .bind(profile.name.trim())
         .bind(&profile.soul)
         .bind(profile.memory_bytes as i64)
+        .bind(&profile.model_profile_id)
         .bind(profile.revision)
         .execute(&mut *tx)
         .await
@@ -388,6 +404,18 @@ async fn search_in(
     if keyword.len() > 256 || keyword.contains('\0') {
         return Err(Error::InvalidInput);
     }
+    search_keywords_in(tx, target, search, &[keyword]).await
+}
+
+async fn search_keywords_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    target: &Target,
+    search: &Search,
+    keywords: &[&str],
+) -> Result<SearchResults, Error> {
+    check_range(search.from, search.through)?;
+    let matches =
+        |row: &Row| keywords.is_empty() || keywords.iter().any(|word| row.text.contains(*word));
     // Scope and bound the candidates before matching. The nearest two turns
     // are included only from the same place and within the requested interval.
     let candidates: Vec<Row> = sqlx::query_as(
@@ -405,16 +433,17 @@ async fn search_in(
     .map_err(storage)?;
     let mut limited = candidates.len() as i64 > CANDIDATE_LIMIT;
     let candidates = &candidates[..candidates.len().min(CANDIDATE_LIMIT as usize)];
+    let recent = candidates.iter().take(6).cloned().map(Row::event).collect();
     let matched: Vec<_> = candidates
         .iter()
-        .filter(|row| row.text.contains(keyword))
+        .filter(|row| matches(row))
         .take(SEARCH_RESULTS + 1)
         .collect();
     let mut neighbors: Vec<_> = matched.iter().copied().take(SEARCH_RESULTS).collect();
     limited |= matched.len() > SEARCH_RESULTS;
-    if !keyword.is_empty() {
+    if keywords.iter().any(|word| !word.is_empty()) {
         for row in candidates {
-            if !row.text.contains(keyword)
+            if !matches(row)
                 && matched.iter().any(|hit| {
                     hit.place_id == row.place_id && hit.position.abs_diff(row.position) <= 2
                 })
@@ -443,13 +472,14 @@ async fn search_in(
         }
         events.push(event);
     }
-    let (diaries, diaries_limited) = if keyword.is_empty() {
+    let (diaries, diaries_limited) = if keywords.iter().all(|word| word.is_empty()) {
         (Vec::new(), false)
     } else {
-        reports::matching_diaries(tx, target, keyword, search.from, search.through).await?
+        reports::matching_diaries(tx, target, keywords, search.from, search.through).await?
     };
     Ok(SearchResults {
         events,
+        recent,
         diaries,
         limited: limited || diaries_limited,
         missing_turns: missing_turns(tx, target, search.from, search.through).await?,

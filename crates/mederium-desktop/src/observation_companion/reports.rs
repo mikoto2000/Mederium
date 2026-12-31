@@ -55,6 +55,14 @@ pub struct FrozenReport {
     pub(super) mark_unread: bool,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiaryCandidate {
+    pub coverage: Vec<Position>,
+    pub missing_turns: i64,
+    pub remaining_turns: i64,
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Answer {
@@ -178,13 +186,14 @@ pub struct DiaryMatch {
 pub(super) async fn matching_diaries(
     tx: &mut Transaction<'_, Sqlite>,
     target: &Target,
-    keyword: &str,
+    keywords: &[&str],
     from: Option<i64>,
     through: Option<i64>,
 ) -> Result<(Vec<DiaryMatch>, bool), Error> {
     const PAGE: i64 = 128;
     const RESULTS: usize = 5;
     let range = SecondaryRange::from_bounds(from, through);
+    let terms = serde_json::to_string(keywords).map_err(|_| Error::Storage)?;
     let mut cursor = i64::MAX;
     let mut scanned = 0;
     let mut matched = Vec::new();
@@ -200,7 +209,7 @@ pub(super) async fn matching_diaries(
              )
              SELECT sequence, CASE WHEN EXISTS(
                 SELECT 1 FROM json_each(receipt,'$.claims') AS claim
-                WHERE instr(claim.value->>'text',?5)>0
+                WHERE EXISTS(SELECT 1 FROM json_each(?5) AS term WHERE instr(claim.value->>'text',term.value)>0)
                 AND (?6 IS NULL OR (
                     json_array_length(claim.value,'$.sources')>0
                     AND NOT EXISTS(
@@ -215,7 +224,7 @@ pub(super) async fn matching_diaries(
         .bind(&target.place_id)
         .bind(cursor)
         .bind(page)
-        .bind(keyword)
+        .bind(&terms)
         .bind(range.map(|range| range.from))
         .bind(range.map(|range| range.through))
         .fetch_all(&mut **tx)
@@ -235,7 +244,7 @@ pub(super) async fn matching_diaries(
                 if !entry
                     .claims
                     .iter()
-                    .any(|claim| claim.text.contains(keyword))
+                    .any(|claim| keywords.iter().any(|term| claim.text.contains(*term)))
                 {
                     continue;
                 }
@@ -415,6 +424,18 @@ impl Generation2Store {
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
         ensure_target(&mut tx, target).await?;
         history_in(&mut tx, target, diary, before, 30).await
+    }
+
+    pub async fn companion_diary_candidate(
+        &self,
+        target: &Target,
+    ) -> Result<DiaryCandidate, Error> {
+        let report = self.preview_companion_report(target, None).await?;
+        Ok(DiaryCandidate {
+            coverage: report.coverage,
+            missing_turns: report.missing_turns,
+            remaining_turns: report.remaining_turns,
+        })
     }
 
     pub async fn preview_companion_report(

@@ -1337,7 +1337,15 @@
         soul: "窓辺の出来事を短く伝える。",
         memoryBytes: 8192,
         revision: 1,
+        modelProfileId: null,
       };
+      const keepCompanionProfile =
+        scene === "companion" && logParams.has("persistCompanion");
+      const companionProfileKey = "synthetic-companion-profile";
+      if (keepCompanionProfile) {
+        const saved = sessionStorage.getItem(companionProfileKey);
+        if (saved) companionProfile = JSON.parse(saved);
+      }
       let companionReview, companionResume, companionDiary;
       const precisionUsage = new URLSearchParams(location.search).has(
         "usagePrecision",
@@ -1423,6 +1431,29 @@
           setReviewError: (error) => {
             companionReviewError = error;
           },
+          savedProfile: () => structuredClone(companionProfile),
+          editSavedSoul: (soul) => {
+            companionProfile.soul = soul;
+            companionProfile.revision++;
+          },
+          retireModel: (id, publishCatalog = true) => {
+            if (companionProfile.modelProfileId === id) {
+              companionProfile.modelProfileId = null;
+              companionProfile.revision++;
+              if (keepCompanionProfile) {
+                sessionStorage.setItem(
+                  companionProfileKey,
+                  JSON.stringify(companionProfile),
+                );
+              }
+            }
+            if (publishCatalog) {
+              catalog.profiles = catalog.profiles.filter(
+                (profile) => profile.id !== id,
+              );
+              document.dispatchEvent(new Event("visibilitychange"));
+            }
+          },
           expireReview: () => {
             companionReview.response.expiresMs = Date.now() - 1;
           },
@@ -1441,11 +1472,28 @@
           case "profile":
             return structuredClone(companionProfile);
           case "saveProfile":
+            if (args.profile.revision !== companionProfile.revision)
+              throw "Conflict";
             companionProfile = {
               ...args.profile,
               revision: companionProfile.revision + 1,
             };
-            return companionProfile;
+            if (keepCompanionProfile) {
+              sessionStorage.setItem(
+                companionProfileKey,
+                JSON.stringify(companionProfile),
+              );
+            }
+            return structuredClone(companionProfile);
+          case "diaryCandidate":
+            return {
+              coverage:
+                args.target.worldId === worldId && !companionDiary
+                  ? [{ placeId: companionPlaceId, position: 8 }]
+                  : [],
+              missingTurns: 0,
+              remainingTurns: 0,
+            };
           case "history":
             return companionDiary &&
               args.diary &&
@@ -1548,6 +1596,8 @@
           }
           case "review":
             if (companionReviewError) throw companionReviewError;
+            if (args.modelProfileId !== companionProfile.modelProfileId)
+              throw "Conflict";
             const profile = catalog.profiles.find(
               ({ id }) => id === args.modelProfileId,
             );
@@ -1557,6 +1607,7 @@
             );
             companionReview = {
               args,
+              revision: companionProfile.revision,
               response: {
                 id: "approved-fixture",
                 target: args.target,
@@ -1580,7 +1631,8 @@
           case "approve": {
             if (
               args.reviewId !== companionReview?.response.id ||
-              companionReview.response.expiresMs <= Date.now()
+              companionReview.response.expiresMs <= Date.now() ||
+              companionReview.revision !== companionProfile.revision
             )
               throw "GateClosed";
             const frozen = companionReview.args;

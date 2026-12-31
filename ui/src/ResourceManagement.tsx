@@ -119,8 +119,6 @@ export function ResourceManagement({
   command,
   settingsSection,
   fileTransferDestination,
-  companionModelId,
-  onCompanionModelChange,
   companionUsageWorldId,
   companionRevision,
   page,
@@ -133,8 +131,6 @@ export function ResourceManagement({
 }: {
   settingsSection?: SettingsSection;
   fileTransferDestination?: FileTransferDestination;
-  companionModelId: string;
-  onCompanionModelChange: (id: string) => void;
   companionUsageWorldId?: string;
   companionRevision: number;
   guideTarget?: string;
@@ -863,8 +859,6 @@ export function ResourceManagement({
           command={command}
           destination={settingsSection}
           openUsage={() => onNavigate("usage")}
-          companionModelId={companionModelId}
-          onCompanionModelChange={onCompanionModelChange}
           fileTransfer={
             <SettingsFileTransfer
               snapshot={snapshot}
@@ -948,8 +942,6 @@ function SettingsContents({
   destination,
   openUsage,
   fileTransfer,
-  companionModelId,
-  onCompanionModelChange,
   ...props
 }: {
   snapshot: Snapshot;
@@ -959,8 +951,6 @@ function SettingsContents({
   destination?: SettingsSection;
   fileTransfer: React.ReactNode;
   openUsage: () => void;
-  companionModelId: string;
-  onCompanionModelChange: (id: string) => void;
 }) {
   const { snapshot, service, busy, command } = props;
   const hasTray = typeof snapshot.trayConfirmationSuppressed === "boolean";
@@ -1029,8 +1019,6 @@ function SettingsContents({
         <CompanionSettings
           service={service.companion}
           catalog={snapshot.editingCatalog}
-          modelId={companionModelId}
-          onModelChange={onCompanionModelChange}
         />
       ),
     });
