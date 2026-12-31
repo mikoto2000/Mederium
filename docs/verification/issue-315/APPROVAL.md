@@ -1,6 +1,6 @@
 # #315 事前承認と1操作送信
 
-2027-01-01。基点は PR #336 を統合した `d7e14a82c3f5f333e8c35be666ceeecd0549307d`。Issue #315 の「承認済み範囲では毎回の確認を省略し、送信の操作だけで依頼する」を、設置した事前承認1件と1操作送信として実装した。[#315](https://github.com/mikoto2000/Mederium/issues/315) · [設計](../design/OBSERVATION_COMPANION.md#事前承認と1操作送信issue-315)
+2027-01-01。基点は PR #336 を統合した `d7e14a82c3f5f333e8c35be666ceeecd0549307d`。Issue #315 の「承認済み範囲では毎回の確認を省略し、送信の操作だけで依頼する」を、設置した事前承認1件と1操作送信として実装した。[#315](https://github.com/mikoto2000/Mederium/issues/315) · [設計](../../design/OBSERVATION_COMPANION.md)
 
 ## 実装
 
