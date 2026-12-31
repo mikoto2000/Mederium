@@ -21,7 +21,11 @@ import { ResourceRecovery } from "./ResourceRecovery.js";
 import { ResourceUsage } from "./ResourceUsage.js";
 import { WorldUsageHistory } from "./WorldUsageHistory.js";
 import { tokenPercent, tokenQuantity } from "./worldUsageChart.js";
-import { ObservationCreation } from "./ObservationCreation.js";
+import {
+  ObservationAddButton,
+  ObservationCreation,
+} from "./ObservationCreation.js";
+import type { ObservationCreationTarget } from "./ObservationCreation.js";
 import { ResidentTransferControl } from "./ResidentTransferControl.js";
 import {
   ResourceResidentEditor,
@@ -129,10 +133,14 @@ export function ResourceManagement({
   onNavigate,
   guideTarget,
   preparation,
+  gardenWorldAdd,
+  snapshotPending,
 }: {
   openRecovery?: boolean;
   guideTarget?: string;
   preparation?: React.ReactNode;
+  gardenWorldAdd: React.RefObject<HTMLButtonElement | null>;
+  snapshotPending: boolean;
   page: ManagementPage;
   onNavigate: (page: ManagementPage | "observe") => void;
   snapshot: Snapshot;
@@ -153,7 +161,13 @@ export function ResourceManagement({
   useLayoutEffect(() => {
     if (guideTarget === "place") setSelection("place");
   }, [guideTarget]);
-  const [expanded, setExpanded] = useState(true);
+  const [treeExpansion, setTreeExpansion] = useState<Record<string, boolean>>(
+    {},
+  );
+  const [creation, setCreation] = useState<{
+    target: ObservationCreationTarget;
+    opener: HTMLButtonElement;
+  } | null>(null);
   useLayoutEffect(() => {
     if (openRecovery) recovery.current?.querySelector("h3")?.focus();
   }, [openRecovery]);
@@ -163,6 +177,23 @@ export function ResourceManagement({
   >(null);
   const catalog = snapshot.editingCatalog;
   const world = catalog.world;
+  const gardenWorlds =
+    snapshot.observationWorlds ??
+    (world
+      ? [
+          {
+            ...world,
+            selectedPlaceId: catalog.place?.id ?? null,
+            places: catalog.place ? [catalog.place] : [],
+          },
+        ]
+      : []);
+  const creationDisabled =
+    busy ||
+    snapshot.busy ||
+    snapshotPending ||
+    snapshot.runIntent ||
+    !["Stopped", "Paused"].includes(snapshot.lifecycle);
   const fileTarget =
     world && catalog.place
       ? {
@@ -248,19 +279,6 @@ export function ResourceManagement({
                 }}
               />
             ))}
-          {world && !guideTarget && snapshot.observationWorlds && (
-            <ObservationCreation
-              world={world}
-              service={service}
-              command={command}
-              disabled={
-                busy ||
-                snapshot.busy ||
-                snapshot.runIntent ||
-                !["Stopped", "Paused"].includes(snapshot.lifecycle)
-              }
-            />
-          )}
           {snapshot.legacyDataPresent && (
             <p className="notice">
               以前の保存データはそのまま残しています。この画面では新しい保存領域の箱庭を使います。
@@ -328,58 +346,136 @@ export function ResourceManagement({
               )}
             </section>
           )}
-          <div className={world ? "garden-panes" : undefined}>
-            {world && (
+          <div className={world || !guideTarget ? "garden-panes" : undefined}>
+            {(world || !guideTarget) && (
               <aside aria-label="世界と場" className="garden-tree">
-                <h2>箱庭一覧</h2>
+                <div className="garden-tree-heading">
+                  <h2>箱庭一覧</h2>
+                  {!guideTarget && (
+                    <ObservationAddButton
+                      kind="world"
+                      buttonRef={gardenWorldAdd}
+                      disabled={creationDisabled}
+                      onClick={(event) =>
+                        setCreation({
+                          target: { kind: "world" },
+                          opener: event.currentTarget,
+                        })
+                      }
+                    />
+                  )}
+                </div>
                 <ul>
-                  <li>
-                    <div className="tree-row">
-                      <button
-                        className="tree-toggle"
-                        type="button"
-                        aria-label={
-                          expanded ? "場の一覧を閉じる" : "場の一覧を開く"
-                        }
-                        aria-expanded={expanded}
-                        onClick={() => setExpanded(!expanded)}
-                      >
-                        {expanded ? "▾" : "▸"}
-                      </button>
-                      <button
-                        type="button"
-                        aria-current={
-                          selection === "world" ? "true" : undefined
-                        }
-                        onClick={() => setSelection("world")}
-                      >
-                        <span
-                          className="tree-mark world-mark"
-                          aria-hidden="true"
-                        />
-                        {world.name}
-                      </button>
-                    </div>
-                    {expanded && (
-                      <ul>
-                        <li>
+                  {gardenWorlds.map((item, index) => {
+                    const current = item.id === world?.id;
+                    const expanded = treeExpansion[item.id] ?? current;
+                    const displayName = distinctName(gardenWorlds, index);
+                    const places =
+                      current && !catalog.place && !item.places.length
+                        ? [{ id: "", name: "場を登録" }]
+                        : item.places;
+                    return (
+                      <li key={item.id}>
+                        <div className="tree-row">
                           <button
+                            className="tree-toggle"
                             type="button"
-                            aria-current={
-                              selection === "place" ? "true" : undefined
+                            aria-label={
+                              expanded ? "場の一覧を閉じる" : "場の一覧を開く"
                             }
-                            onClick={() => setSelection("place")}
+                            aria-expanded={expanded}
+                            onClick={() =>
+                              setTreeExpansion({
+                                ...treeExpansion,
+                                [item.id]: !expanded,
+                              })
+                            }
                           >
-                            <span
-                              className="tree-mark place-mark"
-                              aria-hidden="true"
-                            />
-                            {catalog.place?.name ?? "場を登録"}
+                            {expanded ? "▾" : "▸"}
                           </button>
-                        </li>
-                      </ul>
-                    )}
-                  </li>
+                          {current ? (
+                            <button
+                              className="tree-world-name"
+                              type="button"
+                              title={displayName}
+                              aria-current={
+                                selection === "world" ? "true" : undefined
+                              }
+                              onClick={() => setSelection("world")}
+                            >
+                              <span
+                                className="tree-mark world-mark"
+                                aria-hidden="true"
+                              />
+                              {displayName}
+                            </button>
+                          ) : (
+                            <span
+                              className="tree-world-name"
+                              title={displayName}
+                            >
+                              <span
+                                className="tree-mark world-mark"
+                                aria-hidden="true"
+                              />
+                              {displayName}
+                            </span>
+                          )}
+                          {!guideTarget && (
+                            <ObservationAddButton
+                              kind="place"
+                              worldName={displayName}
+                              disabled={creationDisabled}
+                              onClick={(event) =>
+                                setCreation({
+                                  target: {
+                                    kind: "place",
+                                    worldId: item.id,
+                                    worldRevision: item.revision,
+                                    name: displayName,
+                                    operationContext: snapshot.operationContext,
+                                  },
+                                  opener: event.currentTarget,
+                                })
+                              }
+                            />
+                          )}
+                        </div>
+                        {expanded && (
+                          <ul>
+                            {places.map((place) => (
+                              <li key={place.id}>
+                                {current &&
+                                place.id === (catalog.place?.id ?? "") ? (
+                                  <button
+                                    type="button"
+                                    aria-current={
+                                      selection === "place" ? "true" : undefined
+                                    }
+                                    onClick={() => setSelection("place")}
+                                  >
+                                    <span
+                                      className="tree-mark place-mark"
+                                      aria-hidden="true"
+                                    />
+                                    {catalog.place?.name ?? place.name}
+                                  </button>
+                                ) : (
+                                  <span className="tree-place-name">
+                                    <span
+                                      className="tree-mark place-mark"
+                                      aria-hidden="true"
+                                    />
+                                    {place.name}
+                                  </span>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               </aside>
             )}
@@ -394,13 +490,38 @@ export function ResourceManagement({
                   ? (world?.name ?? "世界を登録")
                   : (catalog.place?.name ?? "場を登録")}
               </h3>
+              {creation && !guideTarget && (
+                <ObservationCreation
+                  key={
+                    creation.target.kind === "world"
+                      ? "new-world"
+                      : creation.target.worldId
+                  }
+                  target={creation.target}
+                  service={service}
+                  command={command}
+                  disabled={creationDisabled}
+                  onClose={() => {
+                    setCreation(null);
+                    requestAnimationFrame(() => {
+                      // Initial registration remounts the management view with its new scope.
+                      const opener = creation.opener.isConnected
+                        ? creation.opener
+                        : gardenWorldAdd.current;
+                      opener?.focus();
+                    });
+                  }}
+                />
+              )}
               {(selection === "world" || !world) && (
                 <>
                   {world && (
                     <>
                       <p>
-                        場 {catalog.place ? 1 : 0} 件　住人{" "}
-                        {catalog.agents.length} 人
+                        場{" "}
+                        {gardenWorlds.find((item) => item.id === world.id)
+                          ?.places.length ?? 0}{" "}
+                        件　住人 {catalog.agents.length} 人
                       </p>
                       <h4>世界の定義 — WORLD</h4>
                       <pre className="registered-definition">

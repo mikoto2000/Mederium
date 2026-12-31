@@ -123,6 +123,46 @@ impl Generation2Store {
         tx.commit().await.map_err(storage)
     }
 
+    pub(crate) async fn create_observation_place(
+        &self,
+        world_id: &str,
+        world_revision: i64,
+        place: PlaceDto,
+        authorize: impl FnOnce() -> Result<(), Error> + Send,
+    ) -> Result<(), Error> {
+        if place.revision != 0 || place.world_id != world_id {
+            return Err(Error::InvalidInput);
+        }
+        let place = catalog::normalize_place(place)?;
+        let mut tx = self
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        crate::storage::ensure_stopped_in(&mut tx).await?;
+        let writable: bool = sqlx::query_scalar(
+            "SELECT EXISTS(
+                 SELECT 1 FROM worlds w WHERE w.id=? AND w.revision=?
+                   AND NOT EXISTS(SELECT 1 FROM retired_worlds r WHERE r.id=w.id)
+             ) AND NOT EXISTS(
+                 SELECT 1 FROM pending_commands WHERE target=? AND status='Accepted'
+             )",
+        )
+        .bind(world_id)
+        .bind(world_revision)
+        .bind(format!("place:{}", place.id))
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if !writable {
+            return Err(Error::Conflict);
+        }
+        authorize()?;
+        catalog::write_record(&mut tx, Table::Place, &place).await?;
+        tx.commit().await.map_err(storage)
+    }
+
     pub(crate) async fn select_observation_scope(
         &self,
         destination: &DestinationGuard,

@@ -202,6 +202,7 @@ export function ResourceApp({
   });
   const awaitingRefresh = useRef<(() => void) | null>(null);
   const [snapshotPending, setSnapshotPending] = useState(false);
+  const gardenWorldAdd = useRef<HTMLButtonElement>(null);
   const snapshotReceivedAt = useRef(0);
   const scopeKey = JSON.stringify([
     snapshot?.catalog.world?.id,
@@ -910,6 +911,8 @@ export function ResourceApp({
                       : undefined
                   }
                   snapshot={snapshot}
+                  gardenWorldAdd={gardenWorldAdd}
+                  snapshotPending={snapshotPending}
                   service={service}
                   busy={busy || interrupting}
                   command={command}

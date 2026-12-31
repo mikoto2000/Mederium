@@ -41,6 +41,10 @@ for (const width of [1182, 860, 500, 320]) {
       expect(Math.abs(box.x + box.width - edge)).toBeLessThanOrEqual(1);
       await target.click({ trial: true });
     }
+    await places.last().click();
+    await expect(
+      page.getByRole("textbox", { name: "新しい場の名前" }),
+    ).toBeFocused();
     expect(
       await page.locator("html").evaluate((element) => element.scrollWidth),
     ).toBeLessThanOrEqual(width);
@@ -63,6 +67,9 @@ test("keyboard and mouse add to the explicit same-name world without opening or 
   await page.keyboard.press("Tab");
   await expect(add).toBeFocused();
   await expect(add).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Shift+Tab");
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Space");
   const input = page.getByRole("textbox", { name: "新しい場の名前" });
   await expect(input).toBeFocused();

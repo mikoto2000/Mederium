@@ -44,6 +44,30 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .await
     }
 
+    pub async fn create_observation_place(
+        &self,
+        world_id: &str,
+        world_revision: i64,
+        place: crate::catalog::PlaceDto,
+        context: &OperationContext,
+    ) -> Result<(), Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        require_stopped(&state)?;
+        let authorize = || {
+            self.check_context(context, &lease)?;
+            if self.suspended.load(Ordering::Acquire) || self.closing.load(Ordering::Acquire) {
+                return Err(Error::GateClosed);
+            }
+            Ok(())
+        };
+        authorize()?;
+        self.store
+            .create_observation_place(world_id, world_revision, place, authorize)
+            .await
+    }
+
     pub async fn select_observation_scope(
         &self,
         destination: &crate::resident_transfer::DestinationGuard,

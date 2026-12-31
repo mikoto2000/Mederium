@@ -29,7 +29,7 @@ expected = {
     "preview-world-set-export", "export-world-set", "preview-world-set-import",
     "review-world-set-export", "export-reviewed-world-set",
     "cancel-world-set-preview", "accept-world-set",
-    "create-observation-world", "select-observation-scope", "transfer-local-resident",
+    "create-observation-world", "create-observation-place", "select-observation-scope", "transfer-local-resident",
     "simulation-control", "care", "save-world-tokens", "save-world-vigor", "dismiss-budget-alert", "world-usage-chart", "query-usage", "export-usage", "repair-known-usage", "renew-world-period", "save-token-model", "save-generation-timeout",
     "enable-native", "review-connection-route", "approve-connection-route", "list-connection-models",
     "assess-stamina", "assess-memory-traits", "review-stamina-retry", "approve-stamina-retry", "execute-stamina-retry",
@@ -43,6 +43,14 @@ assert permissions == {
     *(f"allow-{name}" for name in expected),
 }
 assert security["capabilities"][0]["windows"] == ["main"]
+for config_name in ("tauri.conf.json", "tauri.diagnostic-dev.conf.json", "tauri.memory-dev.conf.json"):
+    variant = json.loads((root / "crates/mederium-desktop" / config_name).read_text(encoding="utf-8"))
+    allowed = [
+        capability for capability in variant["app"]["security"]["capabilities"]
+        if "allow-create-observation-place" in capability["permissions"]
+    ]
+    assert len(allowed) == int(config_name != "tauri.memory-dev.conf.json"), config_name
+    assert all(capability["windows"] == ["main"] and not capability.get("webviews") for capability in allowed), config_name
 memory_export_permissions = {"allow-review-world-set-export", "allow-export-reviewed-world-set"}
 for capability in security["capabilities"]:
     if memory_export_permissions.intersection(capability["permissions"]):
