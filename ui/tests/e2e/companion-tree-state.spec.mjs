@@ -128,7 +128,7 @@ for (const width of [410, 1182]) {
     );
     expect(
       actions.every((action) =>
-        ["profile", "tree", "history"].includes(action),
+        ["profile", "tree", "history", "approval"].includes(action),
       ),
     ).toBe(true);
   });

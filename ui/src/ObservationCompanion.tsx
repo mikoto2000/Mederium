@@ -313,19 +313,19 @@ export function ObservationCompanion({
     setWorking(true);
     setFailure(null);
     try {
-      const review = await service.review(target, next, modelId);
       if (approvalActive) {
-        // Pre-approved: the send button is the approval. Skip the review card
-        // and run the frozen review immediately.
+        // Pre-approved: the send button is the approval. Native freezes and runs
+        // the request in one action without a per-send confirmation card.
         setRunning(true);
         try {
-          await service.approve(review.id);
+          await service.send(target, next, modelId);
         } finally {
           setRunning(false);
           onExecutionFinished();
         }
         return;
       }
+      const review = await service.review(target, next, modelId);
       setOpenReview({ review, worlds });
     } catch (error) {
       setFailure({

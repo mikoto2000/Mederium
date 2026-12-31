@@ -606,6 +606,7 @@ test("pre-approved companion sends in one action without a review card", async (
     .poll(() => page.evaluate(() => window.companionFixture.ready()))
     .toBe(true);
   const actions = (await screen.calls()).map(({ action }) => action);
+  expect(actions.filter((action) => action === "send")).toHaveLength(1);
   expect(actions.filter((action) => action === "review")).toHaveLength(1);
   expect(actions.filter((action) => action === "approve")).toHaveLength(1);
   expect(actions.filter((action) => action === "cancel")).toHaveLength(0);

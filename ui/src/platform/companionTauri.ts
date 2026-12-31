@@ -105,6 +105,17 @@ export class TauriCompanionAdapter implements CompanionService {
   cancel(reviewId: string) {
     return this.request<void>("cancel", { reviewId });
   }
+  send(
+    target: CompanionTarget,
+    request: CompanionRequest,
+    modelProfileId: string,
+  ) {
+    return this.request<CompanionEntry>("send", {
+      target,
+      request,
+      modelProfileId,
+    });
+  }
   approval() {
     return this.request<CompanionApproval | null>("approval");
   }

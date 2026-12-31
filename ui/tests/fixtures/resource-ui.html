@@ -1716,6 +1716,17 @@
             companionWorlds[0].places[0].unread = 0;
             return companionDiary;
           }
+          case "send": {
+            if (!companionApproval || !companionApproval.active)
+              throw "ApprovalRequired";
+            const review = await callCompanion({
+              action: "review",
+              target: args.target,
+              request: args.request,
+              modelProfileId: args.modelProfileId,
+            });
+            return callCompanion({ action: "approve", reviewId: review.id });
+          }
           case "cancel":
             companionReview = null;
             return;

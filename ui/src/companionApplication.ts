@@ -186,6 +186,11 @@ export interface CompanionService {
   ): Promise<CompanionReview>;
   approve(reviewId: string): Promise<CompanionEntry>;
   cancel(reviewId: string): Promise<void>;
+  send(
+    target: CompanionTarget,
+    request: CompanionRequest,
+    modelProfileId: string,
+  ): Promise<CompanionEntry>;
   approval(): Promise<CompanionApproval | null>;
   approveCompanion(
     expectedProfileRevision: number,

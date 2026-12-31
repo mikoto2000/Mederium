@@ -172,6 +172,10 @@ export function CompanionSettings({
                   setSaved(profile);
                   setDraft(profile);
                   setMessage("プロフィールを保存しました。");
+                  void service.approval().then(
+                    (current) => setApproval(current),
+                    () => undefined,
+                  );
                 },
                 (error) => {
                   setSaveFailed(true);
