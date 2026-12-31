@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 export function AgentAvatar({
   name,
@@ -13,15 +7,19 @@ export function AgentAvatar({
   name: string;
   iconDataUrl?: string | null;
 }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [iconDataUrl]);
+  const [failedIcon, setFailedIcon] = useState<string>();
   const local =
-    iconDataUrl?.startsWith("data:image/png;base64,") &&
+    typeof iconDataUrl === "string" &&
+    iconDataUrl.startsWith("data:image/png;base64,") &&
     iconDataUrl.length <= 175000;
   return (
     <span className="resident-avatar" aria-hidden="true">
-      {local && !failed ? (
-        <img src={iconDataUrl!} alt="" onError={() => setFailed(true)} />
+      {local && iconDataUrl !== failedIcon ? (
+        <img
+          src={iconDataUrl}
+          alt=""
+          onError={() => setFailedIcon(iconDataUrl)}
+        />
       ) : (
         Array.from(name)[0]
       )}
