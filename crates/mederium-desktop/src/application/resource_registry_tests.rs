@@ -1164,6 +1164,103 @@ fn world_place_and_local_transfer_commands_use_the_main_window_and_current_nativ
     });
     assert!(call(&other, "create_observation_world", create.clone()).is_err());
     call(&main, "create_observation_world", create).unwrap();
+    let new_place_id = uuid::Uuid::new_v4();
+    let add_place = serde_json::json!({
+        "worldId":world_id,
+        "worldRevision":1,
+        "place":{"id":new_place_id,"worldId":world_id,"name":"もう一つの場","markdown":"場の定義","revision":0},
+        "operationContext":context
+    });
+    assert!(call(&other, "create_observation_place", add_place.clone()).is_err());
+    assert_eq!(
+        call(
+            &main,
+            "apply_change",
+            serde_json::json!({
+                "commandId":"wrong-world-place",
+                "value":{"kind":"Place","value":add_place["place"]},
+                "expectedAccepted":0,"expectedApplied":0,
+                "worldScope":{"worldId":world_a["id"],"operationContext":context}
+            }),
+        )
+        .unwrap_err(),
+        serde_json::json!("Conflict")
+    );
+    for (field, value, error) in [
+        ("worldRevision", serde_json::json!(2), "Conflict"),
+        ("worldId", world_a["id"].clone(), "InvalidInput"),
+        (
+            "operationContext",
+            serde_json::json!({"sessionId":context["sessionId"],"epoch":u64::MAX.to_string()}),
+            "GateClosed",
+        ),
+    ] {
+        let mut rejected = add_place.clone();
+        rejected[field] = value;
+        assert_eq!(
+            call(&main, "create_observation_place", rejected).unwrap_err(),
+            serde_json::json!(error)
+        );
+    }
+    let mut update = add_place.clone();
+    update["place"]["id"] = serde_json::json!(place_id);
+    update["place"]["revision"] = serde_json::json!(1);
+    assert_eq!(
+        call(&main, "create_observation_place", update).unwrap_err(),
+        serde_json::json!("InvalidInput")
+    );
+    for (lifecycle, intent) in [("Running", false), ("Paused", true)] {
+        tauri::async_runtime::block_on(async {
+            sqlx::query("UPDATE checkpoint SET lifecycle=?,run_intent=?")
+                .bind(lifecycle)
+                .bind(intent)
+                .execute(&driver.store().resources().pool)
+                .await
+                .unwrap();
+        });
+        assert_eq!(
+            call(&main, "create_observation_place", add_place.clone()).unwrap_err(),
+            serde_json::json!("Conflict")
+        );
+    }
+    tauri::async_runtime::block_on(async {
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&driver.store().resources().pool)
+            .await
+            .unwrap();
+    });
+    call(&main, "create_observation_place", add_place.clone()).unwrap();
+    assert_eq!(
+        call(&main, "create_observation_place", add_place).unwrap_err(),
+        serde_json::json!("Conflict")
+    );
+    let after_add = call(&main, "snapshot", serde_json::json!({}))
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(after_add["catalog"]["world"], *world_a);
+    assert_eq!(after_add["catalog"]["place"], *place_a);
+    let destination_world = after_add["observationWorlds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|world| world["id"] == serde_json::json!(world_id))
+        .unwrap();
+    assert_eq!(
+        destination_world["selectedPlaceId"],
+        serde_json::json!(place_id)
+    );
+    let places = destination_world["places"].as_array().unwrap();
+    assert_eq!(places.len(), 2);
+    assert!(places
+        .iter()
+        .any(|place| place["id"] == serde_json::json!(new_place_id)));
+    tauri::async_runtime::block_on(async {
+        sqlx::query("UPDATE checkpoint SET lifecycle='Stopped' WHERE singleton=1")
+            .execute(&driver.store().resources().pool)
+            .await
+            .unwrap();
+    });
     let destination = serde_json::json!({"worldId":world_id,"worldRevision":1,"placeId":place_id,"placeRevision":1});
     let select = serde_json::json!({"destination":destination,"operationContext":context});
     assert!(call(&other, "select_observation_scope", select.clone()).is_err());
