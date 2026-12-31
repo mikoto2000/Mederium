@@ -3,6 +3,7 @@ use crate::resident_transfer::DestinationGuard;
 use mederium_domain::configuration::{ObservationScope, PlaceId, WorldId};
 use serde::Serialize;
 use sqlx::{Row, Sqlite, Transaction};
+use std::collections::HashMap;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -15,10 +16,21 @@ pub struct ObservationWorldOption {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct ObservationPlaceOption {
     id: String,
     name: String,
     revision: i64,
+    participants: Vec<ObservationParticipant>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ObservationParticipant {
+    id: String,
+    name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    icon_data_url: Option<String>,
 }
 
 pub(crate) async fn options_in(
@@ -36,6 +48,33 @@ pub(crate) async fn options_in(
     .fetch_all(&mut **tx)
     .await
     .map_err(storage)?;
+    let mut participants: HashMap<String, Vec<ObservationParticipant>> = HashMap::new();
+    // The selected world's icons are already included in the same snapshot's catalog.
+    for row in sqlx::query(
+        "SELECT p.id AS place_id,a.id,a.data->>'name' AS name,
+                CASE WHEN w.singleton=1 THEN NULL ELSE a.data->>'iconDataUrl' END AS icon
+         FROM memberships m JOIN agents a ON a.id=m.agent_id
+         JOIN resident_placements l ON l.agent_id=a.id
+         JOIN places p ON p.id=l.place_id AND p.world_id=a.world_id
+         JOIN worlds w ON w.id=p.world_id
+         WHERE m.present=1
+           AND NOT EXISTS(SELECT 1 FROM resident_retirements r WHERE r.agent_id=a.id)
+           AND NOT EXISTS(SELECT 1 FROM retired_worlds r WHERE r.id=w.id)
+         ORDER BY p.id,name,a.id",
+    )
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(storage)?
+    {
+        participants
+            .entry(row.get("place_id"))
+            .or_default()
+            .push(ObservationParticipant {
+                id: row.get("id"),
+                name: row.get("name"),
+                icon_data_url: row.get("icon"),
+            });
+    }
     let mut worlds: Vec<ObservationWorldOption> = Vec::new();
     for row in rows {
         let world_id: String = row.get("world_id");
@@ -48,12 +87,13 @@ pub(crate) async fn options_in(
                 places: Vec::new(),
             });
         }
-        if let Some(id) = row.get("place_id") {
+        if let Some(id) = row.get::<Option<String>, _>("place_id") {
             worlds
                 .last_mut()
                 .ok_or(Error::InvariantViolation)?
                 .places
                 .push(ObservationPlaceOption {
+                    participants: participants.remove(&id).unwrap_or_default(),
                     id,
                     name: row.get("place_name"),
                     revision: row.get("place_revision"),

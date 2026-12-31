@@ -3,6 +3,240 @@ use mederium_domain::configuration::ObservationScope;
 use uuid::Uuid;
 
 #[tokio::test]
+async fn observation_tree_projects_only_confirmed_active_participants() {
+    use crate::resource_management::ResourceChange;
+    use serde_json::json;
+
+    let store = Generation2Store::memory().await.unwrap();
+    store
+        .register_samples(catalog::sample_draft())
+        .await
+        .unwrap();
+    let catalog = store.catalog().await.unwrap();
+    let world = create_roster_world(&store, catalog.world.as_ref().unwrap()).await;
+    let place = PlaceDto {
+        id: Uuid::new_v4().to_string(),
+        world_id: world.id,
+        name: "同じ名前の庭".into(),
+        markdown: "場の非公開設定".into(),
+        revision: 0,
+    };
+    store.save_place(place.clone()).await.unwrap();
+    let other = PlaceDto {
+        id: Uuid::new_v4().to_string(),
+        ..place.clone()
+    };
+    store.save_place(other.clone()).await.unwrap();
+    let icon = synthetic_roster_icon();
+    let resident = AgentDto {
+        id: Uuid::new_v4().to_string(),
+        world_id: place.world_id.clone(),
+        name: "同名の住人".into(),
+        markdown: "住人の非公開設定".into(),
+        revision: 0,
+        icon_data_url: Some(icon.clone()),
+        ..catalog.agents[0].clone()
+    };
+    let waiting = AgentDto {
+        id: Uuid::new_v4().to_string(),
+        ..resident.clone()
+    };
+    store.save_agent(resident.clone()).await.unwrap();
+    store.save_agent(waiting.clone()).await.unwrap();
+    let pool = &store.resources().pool;
+    let revision: i64 = sqlx::query_scalar("SELECT revision FROM memberships WHERE agent_id=?")
+        .bind(&resident.id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+
+    let roster = |place_id: String| {
+        let store = &store;
+        async move {
+            let snapshot = store.player_snapshot().await.unwrap();
+            let worlds = serde_json::to_value(&snapshot.observation_worlds).unwrap();
+            worlds
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(|world| world["places"].as_array().unwrap())
+                .find(|place| place["id"] == place_id)
+                .unwrap()["participants"]
+                .clone()
+        }
+    };
+    let expected = json!([{"id": resident.id, "name": resident.name, "iconDataUrl": icon}]);
+    let accept = |id, present, revision| {
+        store.accept_resource_change(
+            id,
+            ResourceChange::Member {
+                agent_id: resident.id.clone(),
+                present,
+                revision,
+            },
+            revision,
+            revision,
+        )
+    };
+    accept("join", true, revision).await.unwrap();
+    assert_eq!(roster(place.id.clone()).await, json!([]));
+    store.apply_resource_management_boundary().await.unwrap();
+    assert!(roster(place.id.clone()).await == expected);
+    assert_eq!(roster(other.id.clone()).await, json!([]));
+    accept("leave", false, revision + 1).await.unwrap();
+    assert!(roster(place.id.clone()).await == expected);
+    store.apply_resource_management_boundary().await.unwrap();
+    assert_eq!(roster(place.id.clone()).await, json!([]));
+
+    // Move the placement while absent, then apply a new invitation.
+    sqlx::query("UPDATE resident_placements SET place_id=? WHERE agent_id=?")
+        .bind(&other.id)
+        .bind(&resident.id)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(roster(other.id.clone()).await, json!([]));
+    accept("rejoin", true, revision + 2).await.unwrap();
+    store.apply_resource_management_boundary().await.unwrap();
+    assert!(roster(other.id.clone()).await == expected);
+    assert_eq!(roster(place.id.clone()).await, json!([]));
+
+    sqlx::query("UPDATE checkpoint SET lifecycle='Stopped',run_intent=0")
+        .execute(pool)
+        .await
+        .unwrap();
+    store
+        .select_observation_scope(
+            &crate::resident_transfer::DestinationGuard {
+                world_id: place.world_id.clone(),
+                world_revision: 1,
+                place_id: other.id.clone(),
+                place_revision: 1,
+            },
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        roster(other.id.clone()).await,
+        json!([{"id": resident.id, "name": resident.name}])
+    );
+    let selected = store.player_snapshot().await.unwrap();
+    let selected_resident = selected
+        .catalog
+        .agents
+        .iter()
+        .find(|agent| agent.id == resident.id)
+        .unwrap();
+    assert!(selected_resident.icon_data_url.as_deref() == Some(icon.as_str()));
+
+    // A retained placement and stale present row cannot expose a retired resident.
+    sqlx::query("INSERT INTO local_resident_transfers VALUES('retired-fixture','fixture',?,?,?,?,'Relocate',NULL)")
+        .bind(&resident.id).bind(&place.world_id).bind(&other.id).bind(&resident.id)
+        .execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO resident_retirements VALUES(?,'retired-fixture')")
+        .bind(&resident.id)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(roster(other.id).await, json!([]));
+}
+
+async fn create_roster_world(store: &Generation2Store, original: &WorldDto) -> WorldDto {
+    let world = WorldDto {
+        id: Uuid::new_v4().to_string(),
+        name: "合成世界B".into(),
+        revision: 0,
+        ..original.clone()
+    };
+    store.save_world(world.clone()).await.unwrap();
+    world
+}
+
+fn synthetic_roster_icon() -> String {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let mut state = 1_u32;
+    let pixels: Vec<u8> = (0..128 * 128 * 4)
+        .map(|_| {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            (state >> 24) as u8
+        })
+        .collect();
+    let mut png_bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png_bytes, 128, 128);
+    encoder.set_color(png::ColorType::Rgba);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&pixels).unwrap();
+    writer.finish().unwrap();
+    crate::avatar::normalize(Some(format!(
+        "data:image/png;base64,{}",
+        STANDARD.encode(png_bytes)
+    )))
+    .unwrap()
+    .unwrap()
+}
+
+#[tokio::test]
+async fn observation_tree_snapshot_cost_with_image_heavy_rosters() {
+    use std::time::Instant;
+
+    let store = Generation2Store::memory().await.unwrap();
+    store
+        .register_samples(catalog::sample_draft())
+        .await
+        .unwrap();
+    let catalog = store.catalog().await.unwrap();
+    let world = create_roster_world(&store, catalog.world.as_ref().unwrap()).await;
+    let icon = synthetic_roster_icon();
+    let pool = &store.resources().pool;
+    for place_index in 0..3 {
+        let place = PlaceDto {
+            id: Uuid::new_v4().to_string(),
+            name: format!("合成の庭 {place_index}"),
+            world_id: world.id.clone(),
+            revision: 0,
+            ..catalog.place.as_ref().unwrap().clone()
+        };
+        store.save_place(place.clone()).await.unwrap();
+        for _ in 0..16 {
+            let resident = AgentDto {
+                id: Uuid::new_v4().to_string(),
+                world_id: world.id.clone(),
+                revision: 0,
+                icon_data_url: Some(icon.clone()),
+                ..catalog.agents[0].clone()
+            };
+            store.save_agent(resident.clone()).await.unwrap();
+            sqlx::query("UPDATE resident_placements SET place_id=? WHERE agent_id=?")
+                .bind(&place.id)
+                .bind(&resident.id)
+                .execute(pool)
+                .await
+                .unwrap();
+        }
+    }
+    for present in [false, true] {
+        sqlx::query("UPDATE memberships SET present=? WHERE agent_id IN (SELECT id FROM agents WHERE world_id=?)")
+            .bind(present).bind(&world.id).execute(pool).await.unwrap();
+        let mut elapsed = Vec::new();
+        let mut bytes = 0;
+        for _ in 0..10 {
+            let start = Instant::now();
+            let snapshot = store.player_snapshot().await.unwrap();
+            let wire = serde_json::to_vec(&snapshot).unwrap();
+            elapsed.push(start.elapsed());
+            bytes = wire.len();
+        }
+        elapsed.sort_unstable();
+        assert_eq!(bytes > 48 * icon.len(), present);
+        eprintln!(
+            "48 residents, present={present}, each icon={} bytes, snapshot={bytes} bytes, read+JSON: median={:?}, max={:?}",
+            icon.len(), elapsed[elapsed.len() / 2], elapsed.last().unwrap()
+        );
+    }
+}
+
+#[tokio::test]
 async fn create_observation_place_rejects_a_retired_world_at_its_current_revision() {
     let store = Generation2Store::memory().await.unwrap();
     store
