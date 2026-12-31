@@ -952,12 +952,12 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 - 優先度: P1
 - 採否: 保留
 - 対応状況: 検証中
-- 対応フェーズ: Alpha設定改善・準備入口の見直し・箱庭一覧からの登録（#163、#209、#211、#306、#307。旧計画は4.5B/5）
+- 対応フェーズ: Alpha設定改善・準備入口の見直し・箱庭一覧からの登録（#163、#209、#211、#306、#307、#312。旧計画は4.5B/5）
 - 関連要求: R08/R16/R17/R46/R48/NFR02
 - 関連受け入れ条件: AC46/AC111/AC112/AC137/AC148
 - 関連する改善項目: [IMP-015](#imp-015)、[IMP-020](#imp-020)、[IMP-021](#imp-021)、[IMP-022](#imp-022)、[IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-028](#imp-028)
 - 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
-- 関連Issue: [#163](https://github.com/mikoto2000/Mederium/issues/163)、[#209](https://github.com/mikoto2000/Mederium/issues/209)、[#211](https://github.com/mikoto2000/Mederium/issues/211)、[#212](https://github.com/mikoto2000/Mederium/issues/212)、[#213](https://github.com/mikoto2000/Mederium/issues/213)、[#306](https://github.com/mikoto2000/Mederium/issues/306)、[#307](https://github.com/mikoto2000/Mederium/issues/307)
+- 関連Issue: [#163](https://github.com/mikoto2000/Mederium/issues/163)、[#209](https://github.com/mikoto2000/Mederium/issues/209)、[#211](https://github.com/mikoto2000/Mederium/issues/211)、[#212](https://github.com/mikoto2000/Mederium/issues/212)、[#213](https://github.com/mikoto2000/Mederium/issues/213)、[#306](https://github.com/mikoto2000/Mederium/issues/306)、[#307](https://github.com/mikoto2000/Mederium/issues/307)、[#312](https://github.com/mikoto2000/Mederium/issues/312)
 - 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#13](https://github.com/mikoto2000/Mederium/pull/13)、[#14](https://github.com/mikoto2000/Mederium/pull/14)、[#15](https://github.com/mikoto2000/Mederium/pull/15)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#201](https://github.com/mikoto2000/Mederium/pull/201)、[#238](https://github.com/mikoto2000/Mederium/pull/238)、[#239](https://github.com/mikoto2000/Mederium/pull/239)、[#241](https://github.com/mikoto2000/Mederium/pull/241)、[#247](https://github.com/mikoto2000/Mederium/pull/247)
 
 ### 背景・問題
@@ -993,6 +993,8 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 起動後sample一括作成・不足準備一覧/対象移動・接続/予算/管理画面は利用可能。7段階tutorial、default設定と連動した初回wizardはない。
 
 #307 の追加ボタンと対象世界を明示する新規場の登録は、#306 と #308 を統合した公開 main を基点に合成検証した。#306 取り込み時の候補は独立レビューで4条件が合格し、指摘対応と #308 取り込み後の候補は再確認待ち。場の追加は R46 / AC137、ワールドセットの回帰は R48 / AC148 に対応する。 [#307 の検証記録](../verification/issue-307/RUN_RESULTS.md)
+
+#312 のローカル候補では、準備画面から設定内のサンプルワールドへ案内し、サンプルを開いた後は準備へ戻る。 [#312 の検証記録](../verification/issue-312/RUN_RESULTS.md)
 
 ### 実装・検証の根拠
 
@@ -1048,6 +1050,7 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 - 2026-12-31: #307 の独立レビューで4条件が合格。指摘に沿って、箱庭一覧からの登録を対応フェーズに、R46 / AC137 と R48 / AC148 を関連要件に追記した。指摘対応後の再確認を待つ。 [#307 の検証記録](../verification/issue-307/RUN_RESULTS.md#独立レビューの指摘対応)
 - 2026-12-31: #308 の PR #319 が反映された公開 main を #307 候補に取り込み、準備入口・空行・停止操作と別世界への場追加を合成環境で回帰確認した。 [統合後の検証記録](../verification/issue-307/RUN_RESULTS.md#308-取り込み後の回帰)
 - 2026-12-31: #320 の PR #321 が反映された公開 main を #307 候補に取り込み、構造検査36件が合格した。IMP-017 は採否保留・対応状況検証中。 [統合後の検証記録](../verification/issue-307/RUN_RESULTS.md#320-取り込み後の回帰)
+- 2026-12-31: #312 の個別実装依頼によりサンプルワールドの案内先を設定へ移した。IMP-017 は保留／検証中。 [#312 の検証記録](../verification/issue-312/RUN_RESULTS.md)
 
 <a id="imp-018"></a>
 
@@ -5840,7 +5843,7 @@ O01 で確定公開記録を登録・解除し、現在の世界・場の一覧�
 - 関連受け入れ条件: AC146〜148、#301 AC1〜7
 - 関連する改善項目: なし
 - 関連ADR: [ADR 0013](../adr/0013-observer-and-developer-builds.md)
-- 関連Issue: [#301](https://github.com/mikoto2000/Mederium/issues/301)、[#258](https://github.com/mikoto2000/Mederium/issues/258)
+- 関連Issue: [#301](https://github.com/mikoto2000/Mederium/issues/301)、[#258](https://github.com/mikoto2000/Mederium/issues/258)、[#312](https://github.com/mikoto2000/Mederium/issues/312)
 - 関連PR: [定義専用 v1 #263](https://github.com/mikoto2000/Mederium/pull/263)
 
 ### 背景・問題
@@ -5863,6 +5866,8 @@ O01 で確定公開記録を登録・解除し、現在の世界・場の一覧�
 
 製品 UI は Chrome の Fake IPC、ファイル保存と新世界への受入は製品の Native ワークフローを合成 SQLite で検証した。[#301 の実施記録](../verification/issue-301/RUN_RESULTS.md)
 
+#312 のローカル候補では、既存の定義・長期記憶の選択と確認を設定内の入口から検証した。 [#312 の検証記録](../verification/issue-312/RUN_RESULTS.md)
+
 ### 残作業・未検証事項
 
 旧基点の候補は全受入条件を独立レビュー済み。公開 `main` 統合後の候補を再レビューする。OS ダイアログの実機操作、PR、CI と #301 マージ後の回帰は後工程。[未決事項](OPEN_ISSUES.md#issue-301-取り込んだ初期長期記憶の来歴と互換性)
@@ -5878,3 +5883,4 @@ O01 で確定公開記録を登録・解除し、現在の世界・場の一覧�
 - 2026-12-31: 定義選択の修正を後続候補へ統合。静的評価の受入票を保持する住人転送と、ワールドセットの共有確認・保存・受入を合成 Native 経路で検証した。定義選択を先行リリースしない方針で、採用／一部実装済みを維持する。
 - 2026-12-31: 移行 `0074` と通常版の明示記憶選択・共有確認・取込を製品候補へ追加。既存の停止と送信の承認を経て本人専用に使う契約を維持し、採用／検証中とする。
 - 2026-12-31: 全受入条件を確認した旧基点候補 `a82f988` に、#130 を含む公開 `main` を統合した。公開済み `0074` に続く `0075` へ改番し、採用／検証中を維持する。
+- 2026-12-31: #312 の個別実装依頼によりワールドセット入出力を設定へ移した。IMP-103 は採用／検証中。 [#312 の検証記録](../verification/issue-312/RUN_RESULTS.md)
