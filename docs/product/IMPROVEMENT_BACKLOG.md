@@ -5979,12 +5979,13 @@ WebView2 実機、修正候補の独立再レビュー、PR・CI・マージ後�
 
 ### 実装・検証の根拠
 
-条件別の合成試験と未検証範囲を検証記録に示す。[会計仕様](../simulation/BUDGET_ACCOUNTING.md#period-usage-adjustments) · [検証記録](../verification/issue-327/RUN_RESULTS.md)
+初回独立レビューの指摘を受け、同名世界と番号付き実名の表示衝突、観察仲間の古い実行への導線を修正した。条件別の合成試験と未検証範囲を検証記録に示す。[会計仕様](../simulation/BUDGET_ACCOUNTING.md#period-usage-adjustments) · [検証記録](../verification/issue-327/RUN_RESULTS.md)
 
 ### 残作業・未検証事項
 
-独立レビュー、PR、CI、統合後回帰。実データと実 LLM の検証は別承認。
+修正候補の独立再レビュー、PR、CI、統合後回帰。実データと実 LLM の検証は別承認。
 
 ### 更新履歴
 
 - 2026-12-31: #327 を登録。利用者が参考値への適用を承認し、専用ブランチの実装・合成検証を開始。採用／検証中。
+- 2026-12-31: 初回独立レビューの AC158・AC162 指摘を修正。採用／検証中を維持。
