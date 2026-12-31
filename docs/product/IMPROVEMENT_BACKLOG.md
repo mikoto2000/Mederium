@@ -68,7 +68,7 @@
 | IMP-014 | 小円形封筒テーマボタン | UX | ユーザー決定 | P1 | 採用 | 完了 | 5 | R16 | AC39 |
 | IMP-015 | 箱庭管理入口 | UX | 好意的評価案 | P1 | 採用 | 完了 | 5 | R16/R21 | AC46 |
 | IMP-016 | 新しい住人を迎えるUI | UX | 好意的評価案 | P1 | 保留 | 一部実装済み | 4.5B/5 | R17 | AC40 |
-| IMP-017 | 初期設定体験 | UX | 好意的評価案・2026-12-17ユーザー体験評価・登録依頼 | P1 | 保留 | 検証中 | Alpha設定改善・準備入口の見直し | R08/R16/R17/NFR02 | AC46/AC111/AC112 |
+| IMP-017 | 初期設定体験 | UX | 好意的評価案・2026-12-17ユーザー体験評価・登録依頼 | P1 | 保留 | 検証中 | Alpha設定改善・準備入口の見直し・箱庭一覧からの登録 | R08/R16/R17/R46/R48/NFR02 | AC46/AC111/AC112/AC137/AC148 |
 | IMP-018 | キャラクターアイコンの任意設定 | FEATURE/UX | AI将来提案・2026-11-30ユーザー要望 | P1 | 未決定 | 設計中 | 未定 | R16 | 未採番（候補） |
 | IMP-019 | WORLDの背景・一般常識契約 | SPEC | AI提案・役割明確化依頼 | P1 | 採用 | 一部実装済み | 4.5C | R01 | AC43 |
 | IMP-020 | app default LLM | FEATURE | ユーザー要望 | P1 | 採用 | 検証中 | 登録体験 #279 | R17 | AC40 |
@@ -950,12 +950,12 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 - 優先度: P1
 - 採否: 保留
 - 対応状況: 検証中
-- 対応フェーズ: Alpha設定改善・準備入口の見直し（#163、#209、#211、#306。旧計画は4.5B/5）
-- 関連要求: R08/R16/R17/NFR02
-- 関連受け入れ条件: AC46/AC111/AC112
+- 対応フェーズ: Alpha設定改善・準備入口の見直し・箱庭一覧からの登録（#163、#209、#211、#306、#307。旧計画は4.5B/5）
+- 関連要求: R08/R16/R17/R46/R48/NFR02
+- 関連受け入れ条件: AC46/AC111/AC112/AC137/AC148
 - 関連する改善項目: [IMP-015](#imp-015)、[IMP-020](#imp-020)、[IMP-021](#imp-021)、[IMP-022](#imp-022)、[IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-028](#imp-028)
 - 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
-- 関連Issue: [#163](https://github.com/mikoto2000/Mederium/issues/163)、[#209](https://github.com/mikoto2000/Mederium/issues/209)、[#211](https://github.com/mikoto2000/Mederium/issues/211)、[#212](https://github.com/mikoto2000/Mederium/issues/212)、[#213](https://github.com/mikoto2000/Mederium/issues/213)、[#306](https://github.com/mikoto2000/Mederium/issues/306)
+- 関連Issue: [#163](https://github.com/mikoto2000/Mederium/issues/163)、[#209](https://github.com/mikoto2000/Mederium/issues/209)、[#211](https://github.com/mikoto2000/Mederium/issues/211)、[#212](https://github.com/mikoto2000/Mederium/issues/212)、[#213](https://github.com/mikoto2000/Mederium/issues/213)、[#306](https://github.com/mikoto2000/Mederium/issues/306)、[#307](https://github.com/mikoto2000/Mederium/issues/307)
 - 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#13](https://github.com/mikoto2000/Mederium/pull/13)、[#14](https://github.com/mikoto2000/Mederium/pull/14)、[#15](https://github.com/mikoto2000/Mederium/pull/15)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#201](https://github.com/mikoto2000/Mederium/pull/201)、[#238](https://github.com/mikoto2000/Mederium/pull/238)、[#239](https://github.com/mikoto2000/Mederium/pull/239)、[#241](https://github.com/mikoto2000/Mederium/pull/241)、[#247](https://github.com/mikoto2000/Mederium/pull/247)
 
 ### 背景・問題
@@ -982,11 +982,15 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 
 2026-12-24 の #211 実装依頼では、登録時の2評価の独立選択と、共有条件が成立する場合の逐次実行を限定実装の対象とする。持続力選択の既定OFFは基点の通常版と同じ。記憶特性も明示選択とする。IMP-017 全体の正式採否は保留。
 
+2026-12-31 の #307 実装依頼では、箱庭一覧からの初回登録と各世界への場の追加を対象とする。IMP-017 全体の採否は保留を維持する。
+
 ### 現在の実装状況
 
 #163 の共通準備案内、対象ダイアログ、保存後の復帰、モデル単位の準備状態は PR #201 で main に統合済み。#213 は PR #238 で箱庭の準備・中断ボタンの配置を統合済み。#209 は PR #239（e13529b）で main に統合済み。初回の承認・一覧取得・登録を同じ接続先につなぎ、Issue はクローズ済み。#211 は PR #247（dd19a50）で main に統合済み。住人登録時に持続力と記憶特性を独立に選べる。#210 はモデル登録後の形式確認を専用ブランチで検証中。
 
 起動後sample一括作成・不足準備一覧/対象移動・接続/予算/管理画面は利用可能。7段階tutorial、default設定と連動した初回wizardはない。
+
+#307 の追加ボタンと対象世界を明示する新規場の登録は、#306 と #308 を統合した公開 main を基点に合成検証した。#306 取り込み時の候補は独立レビューで4条件が合格し、指摘対応と #308 取り込み後の候補は再確認待ち。場の追加は R46 / AC137、ワールドセットの回帰は R48 / AC148 に対応する。 [#307 の検証記録](../verification/issue-307/RUN_RESULTS.md)
 
 ### 実装・検証の根拠
 
@@ -1037,6 +1041,11 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 - 2026-12-24: #211 は独立レビューの4条件を合成検証で通過。#218 統合後の main を取り込み、履歴照会と登録評価を合わせて回帰した。IMP-017 は採否保留・対応状況検証中。[統合候補の検証](../verification/resident-registration-evaluations/RUN_RESULTS.md#独立レビューと-218-統合後の回帰)
 - 2026-12-25: #211 を統合した main を #210 の専用ブランチに取り込み、停止中操作・登録時評価・履歴照会・形式確認の統合回帰を合成環境で確認した。#210 の統合候補は独立再確認待ち。IMP-017 は保留・検証中。 [#210 の統合記録](../verification/model-format-check/RUN_RESULTS.md)
 - 2026-12-31: #306 の限定実装として、現在の準備状況に応じた入口の表示を専用ブランチに追加。IMP-017 は採否保留・対応状況検証中を維持。[#306 の検証記録](../verification/issue-306/RUN_RESULTS.md)
+- 2026-12-31: #307 の実装依頼に基づき、箱庭一覧内から追加する操作を候補に実装した。IMP-017 は採否保留・対応状況検証中を維持する。 [#307 の検証記録](../verification/issue-307/RUN_RESULTS.md)
+- 2026-12-31: #306 統合後の公開 main を #307 候補に取り込み、準備入口と別世界への場追加の組み合わせを合成環境で確認した。IMP-017 は採否保留・対応状況検証中。 [統合後の検証記録](../verification/issue-307/RUN_RESULTS.md#306-取り込み後の回帰)
+- 2026-12-31: #307 の独立レビューで4条件が合格。指摘に沿って、箱庭一覧からの登録を対応フェーズに、R46 / AC137 と R48 / AC148 を関連要件に追記した。指摘対応後の再確認を待つ。 [#307 の検証記録](../verification/issue-307/RUN_RESULTS.md#独立レビューの指摘対応)
+- 2026-12-31: #308 の PR #319 が反映された公開 main を #307 候補に取り込み、準備入口・空行・停止操作と別世界への場追加を合成環境で回帰確認した。 [統合後の検証記録](../verification/issue-307/RUN_RESULTS.md#308-取り込み後の回帰)
+- 2026-12-31: #320 の PR #321 が反映された公開 main を #307 候補に取り込み、構造検査36件が合格した。IMP-017 は採否保留・対応状況検証中。 [統合後の検証記録](../verification/issue-307/RUN_RESULTS.md#320-取り込み後の回帰)
 
 <a id="imp-018"></a>
 

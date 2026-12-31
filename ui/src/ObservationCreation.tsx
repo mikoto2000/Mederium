@@ -1,103 +1,163 @@
+import { useRef, useState } from "react";
+import type { MouseEventHandler } from "react";
 import type {
   ResourceApplicationService,
-  World,
+  Snapshot,
 } from "./resourceApplication.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
 
+export type ObservationCreationTarget =
+  | { kind: "world" }
+  | {
+      kind: "place";
+      worldId: string;
+      worldRevision: number;
+      name: string;
+      operationContext: Snapshot["operationContext"];
+    };
+
+export function ObservationAddButton({
+  kind,
+  worldName,
+  disabled,
+  onClick,
+  buttonRef,
+}: {
+  kind: "world" | "place";
+  worldName?: string;
+  disabled: boolean;
+  onClick: MouseEventHandler<HTMLButtonElement>;
+  buttonRef?: React.Ref<HTMLButtonElement>;
+}) {
+  const label = kind === "world" ? "世界を追加" : "場を追加";
+  const name = worldName ? `${label} — ${worldName}` : label;
+  return (
+    <button
+      type="button"
+      className="garden-add"
+      ref={buttonRef}
+      title={name}
+      aria-label={name}
+      aria-disabled={disabled}
+      onClick={disabled ? undefined : onClick}
+    >
+      <span className="garden-add-icon" aria-hidden="true">
+        <span className={`tree-mark ${kind}-mark`} />
+        <span className="garden-add-plus">＋</span>
+      </span>
+      <span className="garden-add-label">{label}</span>
+    </button>
+  );
+}
+
 export function ObservationCreation({
-  world,
+  target,
   service,
   command,
   disabled,
+  onClose,
 }: {
-  world: World;
+  target: ObservationCreationTarget;
   service: ResourceApplicationService;
   command: ResourceCommand;
   disabled: boolean;
+  onClose: () => void;
 }) {
+  const creatingWorld = target.kind === "world";
+  const [id] = useState(() => crypto.randomUUID());
+  const [firstPlaceId] = useState(() =>
+    creatingWorld ? crypto.randomUUID() : "",
+  );
+  const submitting = useRef(false);
+
   return (
-    <details className="settings-card">
-      <summary>世界と場を追加</summary>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          const form = event.currentTarget;
-          const entries = new FormData(form);
-          const name = String(entries.get("name") ?? "").trim();
-          const placeName = String(entries.get("placeName") ?? "").trim();
-          if (!name || !placeName) return;
-          const worldId = crypto.randomUUID();
-          void command(
-            () =>
-              service.createObservationWorld(
-                {
-                  id: worldId,
-                  revision: 0,
-                  intervalSeconds: 180,
-                  name,
-                  markdown: name,
-                },
-                {
-                  id: crypto.randomUUID(),
-                  revision: 0,
-                  worldId,
-                  name: placeName,
-                  markdown: placeName,
-                },
-              ),
-            "世界と最初の場を登録しました。",
-            undefined,
-            false,
-          ).then((saved) => {
-            if (saved) form.reset();
-          });
-        }}
-      >
-        <fieldset disabled={disabled}>
-          <legend>別の世界</legend>
-          <label>
-            新しい世界の名前
-            <input name="name" required />
-          </label>
+    <form
+      className="garden-creation"
+      onInput={(event) => {
+        if (event.target instanceof HTMLInputElement)
+          event.target.setCustomValidity("");
+      }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (disabled || submitting.current) return;
+        const form = event.currentTarget;
+        const names = [];
+        for (const input of form.querySelectorAll("input")) {
+          const name = input.value.trim();
+          if (!name || [...name].length > 100) {
+            input.setCustomValidity("名前を1〜100文字で入力してください。");
+            input.reportValidity();
+            return;
+          }
+          names.push(name);
+        }
+        const [name, placeName] = names;
+        submitting.current = true;
+        void command(
+          () =>
+            target.kind === "world"
+              ? service.createObservationWorld(
+                  {
+                    id,
+                    revision: 0,
+                    intervalSeconds: 180,
+                    name,
+                    markdown: name,
+                  },
+                  {
+                    id: firstPlaceId,
+                    revision: 0,
+                    worldId: id,
+                    name: placeName,
+                    markdown: placeName,
+                  },
+                )
+              : service.createObservationPlace(
+                  target.worldId,
+                  target.worldRevision,
+                  {
+                    id,
+                    revision: 0,
+                    worldId: target.worldId,
+                    name,
+                    markdown: name,
+                  },
+                  target.operationContext,
+                ),
+          () => {
+            onClose();
+            return creatingWorld
+              ? "世界と最初の場を登録しました。"
+              : "この世界に場を登録しました。";
+          },
+          undefined,
+          false,
+        ).finally(() => {
+          submitting.current = false;
+        });
+      }}
+    >
+      <fieldset disabled={disabled}>
+        <legend>
+          {target.kind === "world" ? "新しい世界" : `${target.name}の場`}
+        </legend>
+        <label>
+          {creatingWorld ? "新しい世界の名前" : "新しい場の名前"}
+          <input name="name" required autoFocus />
+        </label>
+        {creatingWorld && (
           <label>
             最初の場の名前
             <input name="placeName" required />
           </label>
-          <button type="submit">世界を追加</button>
-        </fieldset>
-      </form>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          const form = event.currentTarget;
-          const name = String(new FormData(form).get("name") ?? "").trim();
-          if (!name) return;
-          void command(
-            () =>
-              service.savePlace({
-                id: crypto.randomUUID(),
-                revision: 0,
-                worldId: world.id,
-                name,
-                markdown: name,
-              }),
-            "この世界に場を登録しました。",
-            undefined,
-            false,
-          ).then((saved) => {
-            if (saved) form.reset();
-          });
-        }}
-      >
-        <fieldset disabled={disabled}>
-          <legend>{world.name}の場</legend>
-          <label>
-            新しい場の名前
-            <input name="name" required />
-          </label>
-          <button type="submit">場を追加</button>
-        </fieldset>
-      </form>
-    </details>
+        )}
+        <button type="submit">
+          {creatingWorld ? "世界を追加" : "場を追加"}
+        </button>
+      </fieldset>
+      <button type="button" disabled={disabled} onClick={onClose}>
+        取り消す
+      </button>
+    </form>
   );
 }

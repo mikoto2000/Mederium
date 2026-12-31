@@ -3,6 +3,45 @@ use mederium_domain::configuration::ObservationScope;
 use uuid::Uuid;
 
 #[tokio::test]
+async fn create_observation_place_rejects_a_retired_world_at_its_current_revision() {
+    let store = Generation2Store::memory().await.unwrap();
+    store
+        .register_samples(catalog::sample_draft())
+        .await
+        .unwrap();
+    let world = store.catalog().await.unwrap().world.unwrap();
+    sqlx::query("UPDATE checkpoint SET lifecycle='Stopped' WHERE singleton=1")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    store
+        .delete_world(&world.id, world.revision, || Ok(()))
+        .await
+        .unwrap();
+    let revision = sqlx::query_scalar(
+        "SELECT w.revision FROM worlds w JOIN retired_worlds r ON r.id=w.id WHERE w.id=?",
+    )
+    .bind(&world.id)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    let place = PlaceDto {
+        id: Uuid::new_v4().to_string(),
+        world_id: world.id.clone(),
+        name: "追加する場".into(),
+        markdown: "追加する場".into(),
+        revision: 0,
+    };
+    assert_eq!(
+        store
+            .create_observation_place(&world.id, revision, place, || Ok(()))
+            .await,
+        Err(Error::Conflict)
+    );
+    assert!(store.catalog().await.unwrap().world.is_none());
+}
+
+#[tokio::test]
 async fn scoped_turn_preparation_checks_both_world_and_place() {
     let (store, _signal, _clock) = crate::resource_binding::tests::assessed_fixture().await;
     let catalog = store.catalog().await.unwrap();

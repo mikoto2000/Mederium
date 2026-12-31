@@ -758,6 +758,12 @@ export interface ResourceApplicationService {
     operationContext: Snapshot["operationContext"],
   ): Promise<{ residentId: string; sourceRetired: boolean }>;
   createObservationWorld(world: World, place: Place): Promise<void>;
+  createObservationPlace(
+    worldId: string,
+    worldRevision: number,
+    place: Place,
+    operationContext: Snapshot["operationContext"],
+  ): Promise<void>;
   selectObservationScope(destination: ObservationDestination): Promise<void>;
   saveWorld(value: World): Promise<void>;
   correctDefinition(

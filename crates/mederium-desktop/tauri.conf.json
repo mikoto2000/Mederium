@@ -49,6 +49,7 @@
             "allow-load-samples",
             "allow-apply-change",
             "allow-create-observation-world",
+            "allow-create-observation-place",
             "allow-select-observation-scope",
             "allow-transfer-local-resident",
             "allow-delete-profile",

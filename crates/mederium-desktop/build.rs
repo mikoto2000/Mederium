@@ -78,6 +78,7 @@ fn main() {
                 "load_samples",
                 "apply_change",
                 "create_observation_world",
+                "create_observation_place",
                 "select_observation_scope",
                 "transfer_local_resident",
                 "delete_profile",

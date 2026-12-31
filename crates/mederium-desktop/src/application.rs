@@ -195,6 +195,12 @@ args!(CreateObservationWorldArgs {
     place: catalog::PlaceDto,
     operation_context: OperationContext
 });
+args!(CreateObservationPlaceArgs {
+    world_id: String,
+    world_revision: i64,
+    place: catalog::PlaceDto,
+    operation_context: OperationContext
+});
 args!(TransferLocalResidentArgs {
     operation_id: uuid::Uuid,
     source: crate::resident_transfer::SourceGuard,
@@ -642,6 +648,19 @@ async fn create_observation_world(
         state
             .driver
             .create_observation_world(a.world, a.place, &a.operation_context)
+            .await,
+    )
+}
+#[tauri::command]
+async fn create_observation_place(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let a: CreateObservationPlaceArgs = arguments(&request)?;
+    output(
+        state
+            .driver
+            .create_observation_place(&a.world_id, a.world_revision, a.place, &a.operation_context)
             .await,
     )
 }
@@ -1565,6 +1584,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         load_samples,
         apply_change,
         create_observation_world,
+        create_observation_place,
         select_observation_scope,
         transfer_local_resident,
         delete_profile,

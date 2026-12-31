@@ -1293,14 +1293,19 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
   background: #eeeae2;
   border-inline-end: 1px solid #b8ae9c;
 }
+.garden-tree-heading {
+  border-bottom: 1px solid #c2baab;
+  margin-block-end: 8px;
+  padding-block-end: 6px;
+}
 .garden-tree h2 {
   font: inherit;
   font-weight: 650;
-  margin: 0 0 8px;
-  padding: 4px 0 10px;
-  border-bottom: 1px solid #c2baab;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
-.tree-row {
+.tree-row,
+.garden-tree-heading {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -1316,8 +1321,67 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
 .tree-toggle {
   flex: 0 0 26px;
 }
-.garden-tree button:not(.tree-toggle) {
+.garden-tree li li > button {
   width: 100%;
+}
+.garden-tree .tree-world-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 5px;
+}
+.tree-place-name {
+  display: block;
+  overflow-wrap: anywhere;
+  padding: 5px;
+}
+.garden-tree .garden-add {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  justify-content: center;
+  min-inline-size: 32px;
+  min-block-size: 32px;
+  margin-inline-start: auto;
+  border-color: #aca190;
+  background: #fffcf6;
+  white-space: nowrap;
+  font-size: 0.85rem;
+}
+.garden-tree .garden-add:hover:not([aria-disabled="true"]) {
+  background: #e9ede4;
+}
+.garden-tree .garden-add[aria-disabled="true"] {
+  opacity: 0.55;
+}
+.garden-add-icon {
+  position: relative;
+  width: 1.4em;
+}
+.garden-add-icon .tree-mark {
+  margin-inline-end: 0.3em;
+}
+.garden-add-plus {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-end: -0.15em;
+  font-size: 0.85em;
+  line-height: 1;
+  font-weight: bold;
+  background: inherit;
+}
+.garden-creation {
+  margin-block: 0.75rem;
+}
+.garden-creation fieldset {
+  min-width: 0;
+}
+.garden-creation input {
+  box-sizing: border-box;
+  max-width: 100%;
 }
 .garden-tree button[aria-current="true"] {
   background: #ded7c9;
@@ -1352,6 +1416,27 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
   border-top: 1px solid var(--panel-line);
   margin-top: 1rem;
   padding-top: 1rem;
+}
+@media (max-width: 760px) {
+  .garden-add-label {
+    display: none;
+  }
+  .garden-tree-heading:has(> .garden-add:focus-visible),
+  .tree-row:has(> .garden-add:focus-visible) {
+    padding-block-end: 1.6rem;
+  }
+  .garden-add:focus-visible {
+    position: relative;
+    scroll-margin-block-end: 1.6rem;
+  }
+  .garden-add:focus-visible .garden-add-label {
+    position: absolute;
+    display: block;
+    inset-block-start: calc(100% + 4px);
+    inset-inline-end: 0;
+    line-height: 1.3;
+    pointer-events: none;
+  }
 }
 @media (max-width: 600px) {
   .garden-panes {
