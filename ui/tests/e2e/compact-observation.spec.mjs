@@ -220,6 +220,7 @@ test("a scene retry survives compact mode and its publication stays in the norma
   async function sendScene() {
     await envelope.press("Enter");
     await page.getByLabel("届けるもの").selectOption("Scene");
+    await expect(dialog).not.toContainText("届け先");
     await dialog
       .getByRole("textbox", { name: "情景", exact: true })
       .fill(description);
@@ -231,6 +232,7 @@ test("a scene retry survives compact mode and its publication stays in the norma
   await expect(dialog.getByRole("alert")).toBeVisible();
   await dialog.getByRole("button", { name: "閉じる" }).click();
   await enter(page).click();
+  await expect(envelope).toHaveCount(0);
   await restore(page).click();
   await sendScene();
   await expect(dialog).toBeHidden();

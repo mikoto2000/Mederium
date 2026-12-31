@@ -152,6 +152,100 @@ test("bounded silence window can reach the first event without dropping the focu
   ).toBe(4);
 });
 
+for (const width of [320, 1182]) {
+  test(`the envelope keeps both mail forms usable at ${width}px without a destination row`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await open(page, "&history=3");
+    const envelope = page.getByRole("button", {
+      name: "話題の種や情景を届ける",
+    });
+    const dialog = page.getByRole("dialog");
+    const kind = dialog.getByLabel("届けるもの");
+    const close = dialog.getByRole("button", { name: "閉じる" });
+    const send = dialog.getByRole("button", { name: "届ける", exact: true });
+    await envelope.press("Enter");
+    await expect(kind).toBeFocused();
+    for (const mail of [
+      {
+        value: "Theme",
+        name: "話題の種を届ける",
+        label: "話題",
+        guidance:
+          "受け付けた話題はすぐに記録に表示され、住人には次の会話から届きます。",
+      },
+      {
+        value: "Scene",
+        name: "情景を届ける",
+        label: "情景",
+        guidance: "次のターンで住人に届き、正常に終わると記録に表示されます。",
+      },
+    ]) {
+      await kind.selectOption(mail.value);
+      await expect(dialog).toHaveAccessibleName(mail.name);
+      await expect(dialog).not.toContainText("届け先");
+      await expect(dialog).not.toContainText("庭の世界");
+      await expect(dialog.locator(":scope > p")).toHaveText([mail.guidance]);
+      await expect(dialog.getByText("0 / 4000 文字")).toBeVisible();
+      const body = dialog.getByRole("textbox", {
+        name: mail.label,
+        exact: true,
+      });
+      await expect(body).toBeInViewport();
+      await expect(send).toBeInViewport();
+      await expect(close).toBeInViewport();
+      expect(
+        await dialog.evaluate(
+          (element) => element.scrollWidth <= element.clientWidth,
+        ),
+      ).toBe(true);
+    }
+    await page.keyboard.press("Tab");
+    const body = dialog.getByRole("textbox", { name: "情景", exact: true });
+    await expect(body).toBeFocused();
+    await body.fill("霧が流れこんだ。");
+    await page.keyboard.press("Tab");
+    await expect(send).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(close).toBeFocused();
+    // Native dialog traversal can pass through browser chrome before returning.
+    await page.keyboard.press("Tab");
+    if (!(await kind.evaluate((element) => element === document.activeElement)))
+      await page.keyboard.press("Tab");
+    await expect(kind).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(envelope).toBeFocused();
+    expect(
+      await page.evaluate(() => window.observationFixture.writes()),
+    ).toEqual([]);
+  });
+}
+
+test("the envelope shows the accepted topic immediately", async ({ page }) => {
+  await open(page, "&history=3");
+  const envelope = page.getByRole("button", { name: "話題の種や情景を届ける" });
+  const dialog = page.getByRole("dialog", { name: "話題の種を届ける" });
+  const topic = "次の休日の過ごし方";
+  await envelope.press("Enter");
+  await dialog.getByRole("textbox", { name: "話題", exact: true }).fill(topic);
+  await dialog.getByRole("button", { name: "届ける", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("main > .notice")).toContainText(
+    "次の会話から届きます",
+  );
+  const record = log(page).locator("article").filter({ hasText: topic });
+  await expect(record).toHaveCount(1);
+  await expect(record).toContainText("テーマを届けました");
+  const writes = await page.evaluate(() => window.observationFixture.writes());
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({
+    command: "apply_change",
+    args: { value: { kind: "Theme", value: { text: topic } } },
+  });
+});
+
 test("the envelope scopes scene submission and shows its text only after publication", async ({
   page,
 }) => {
@@ -162,14 +256,16 @@ test("the envelope scopes scene submission and shows its text only after publica
   const text = dialog.getByRole("textbox", { name: "情景", exact: true });
   await envelope.press("Enter");
   await page.getByLabel("届けるもの").selectOption("Scene");
-  await expect(dialog).toContainText("庭");
   await expect(send).toBeDisabled();
   await text.fill("  ");
   await expect(send).toBeDisabled();
   await text.fill("字".repeat(4001));
   await expect(send).toBeDisabled();
-  const description = "淡い霧が庭に流れこんだ。";
-  await text.fill(description);
+  const description = "淡い霧が庭に流れこんだ。".padEnd(4000, "字");
+  const input = `  ${description}  `;
+  await text.fill(input);
+  await expect(dialog.getByText("4000 / 4000 文字")).toBeVisible();
+  await expect(send).toBeEnabled();
 
   await page.evaluate(() => {
     window.observationFixture.advanceOperationEpoch();
@@ -181,13 +277,16 @@ test("the envelope scopes scene submission and shows its text only after publica
   await expect(envelope).toBeFocused();
   await envelope.press("Enter");
   await page.evaluate(() => {
-    window.observationFixture.replacePlace();
+    window.observationFixture.replaceWorld();
     window.observationFixture.refresh();
   });
   await expect(dialog).toBeHidden();
+  expect(await page.evaluate(() => window.observationFixture.writes())).toEqual(
+    [],
+  );
   await envelope.press("Enter");
   await page.getByLabel("届けるもの").selectOption("Scene");
-  await text.fill(description);
+  await text.fill(input);
   await page.evaluate(() => window.observationFixture.loseSceneReceipt());
   await send.click();
   await expect(dialog.getByRole("alert")).toBeVisible();
@@ -217,7 +316,14 @@ test("the envelope scopes scene submission and shows its text only after publica
   const writes = await page.evaluate(() => window.observationFixture.writes());
   expect(writes).toHaveLength(2);
   expect(writes[1]).toEqual(writes[0]);
-  expect(writes[0].args.value.value.placeId).toBe("replacement-place");
+  expect(writes[0].args.value.value).toEqual({
+    worldId: "replacement-world",
+    placeId: "replacement-place",
+    text: description,
+  });
+  expect(writes[0].args.worldScope.operationContext).toMatchObject({
+    epoch: "1",
+  });
 
   await envelope.press("Enter");
   await page.getByLabel("届けるもの").selectOption("Scene");

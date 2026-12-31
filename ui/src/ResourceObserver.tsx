@@ -188,13 +188,10 @@ export function ResourceObserver({
   const [openedAt, setOpenedAt] = useState(0);
   const [mailKind, setMailKind] = useState<"Theme" | "Scene">("Theme");
   const [mailText, setMailText] = useState("");
-  const [sceneTarget, setSceneTarget] = useState<
-    | (Omit<SceneDraft, "text"> & {
-        worldName: string;
-        placeName: string;
-      })
-    | null
-  >(null);
+  const [sceneTarget, setSceneTarget] = useState<Omit<
+    SceneDraft,
+    "text"
+  > | null>(null);
   const [sending, setSending] = useState(false);
   const submission = useRef(false);
   const { world, place } = snapshot.catalog;
@@ -688,8 +685,6 @@ export function ResourceObserver({
                   ? {
                       worldId: world.id,
                       placeId: place.id,
-                      worldName: world.name,
-                      placeName: place.name,
                       operationContext: { ...operationContext },
                     }
                   : null,
@@ -734,9 +729,6 @@ export function ResourceObserver({
         )}
         {sceneSelected ? (
           <>
-            <p>
-              届け先 {sceneTarget?.worldName} ／ {sceneTarget?.placeName}
-            </p>
             <p>次のターンで住人に届き、正常に終わると記録に表示されます。</p>
             {targetChanged && (
               <p role="alert" className="error">
