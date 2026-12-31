@@ -90,3 +90,12 @@ GitHub の `main` を `d0861fc03d3fb5cac17b30c8b50fac53bb554f46` と照合した
 構造テストは36件すべて通過。関連の Chrome Playwright 17件、UI 単体76件、台帳検査器12件、型検査・通常版ビルド、Prettier、製品・文書・差分検査が通過した。通常・コンパクト往復の対象固定、警告・送信抑止、閉じる・Escape、同じ投入先への再試行、入力境界、情景と話題の記録を再確認した。再検証の証跡は `.workflow-state/issue-317-post-320-playwright.log` と `.workflow-state/issue-317-post-320-unit.log`。この工程は関連17件を再実行した。ブラウザー全115件は初回候補の結果。
 
 実 DB・実 LLM・資格情報は使用せず、Tauri 実機は未検証。取り込み後候補の独立再レビューと #317 の push・PR・CI・統合は後続工程。
+
+### #307・#309 取り込み後の再検証
+
+公開候補 `701c37dc567cd7692808130a313e62f7b2a7d956` に、#307・#309 が統合された公開 `main` `9f0e7f67efd951546f6868d1e6e65a1769420c9d` を通常マージで取り込んだ。検証対象は `bf6e63c121ab98202d39d4acce8e3983a4e034e6`。マージ後の基準との差分は #317 の表示・テスト・記録に限定され、Native の権限・コマンド登録、IPC アダプター、共通 CSS は公開 `main` と一致する。 [PR #322](https://github.com/mikoto2000/Mederium/pull/322) · [PR #323](https://github.com/mikoto2000/Mederium/pull/323)
+
+- Chrome Playwright の関連32件が通過。#317 の17件は、表示撤去と両種別の操作、対象固定・切替・取消、同一 ID 再試行、入力境界、受付と履歴を確認。#307 の9件は、追加ボタン、明示した同名世界への場追加、初回登録、操作条件・入力検証・再読み込みを確認。#309 の6件は、目次とフォーカス、観察画面から個別セクションへ移動する導線を確認。
+- 構造36件、UI 単体76件、台帳検査器12件、型・通常版ビルド、Prettier、製品境界・文書・差分検査が通過。ログは `.workflow-state/issue-317-post-307-309-playwright.log` と `.workflow-state/issue-317-post-307-309-unit.log`。
+
+実 DB・実 LLM・資格情報は使用せず、Native 再ビルドと Tauri 実機は未実施。更新候補の独立再レビュー後に公開ブランチを更新する。
