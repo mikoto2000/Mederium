@@ -671,7 +671,7 @@ Decisionはwants/desire/reasonのみ。自然言語STATEの永続化/更新CAS�
 - 関連受け入れ条件: 未採番（候補）
 - 関連する改善項目: [IMP-029](#imp-029)、[IMP-032](#imp-032)
 - 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
-- 関連Issue: [#278](https://github.com/mikoto2000/Mederium/issues/278)
+- 関連Issue: [#278](https://github.com/mikoto2000/Mederium/issues/278)、[情景の表示改善 #317](https://github.com/mikoto2000/Mederium/issues/317)
 - 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)
 
 ### 背景・問題
@@ -705,6 +705,8 @@ PLACE Markdownは編集できるが、動的環境state・更新処理なし。
 - 2026-12-19: 動的な場は保留維持を提案。IMP-029で環境イベントの価値を先に評価し、更新主体と持続期間を決める。
 
 - 2026-12-28: IMP-029と利用者向け機能を統合。ただし#278の採用範囲はワンショット情景投入のみ。持続期間設定や永続的な場の状態管理は今回対象外。従来の持続状態案は保留する。
+
+- 2026-12-31: ワンショット情景の [#317 表示改善](../verification/scene-introduction/RUN_RESULTS.md#issue-317) を IMP-029 の検証記録に追加。動的な場の採否は保留を継続。
 
 <a id="imp-012"></a>
 
@@ -1632,8 +1634,8 @@ Requests/Tokens活動と任意金額保護を分離。未設定/明示上限な�
 - 関連受け入れ条件: AOD-C15
 - 関連する改善項目: [IMP-011](#imp-011)、[IMP-014](#imp-014)、[IMP-032](#imp-032)
 - 関連ADR: 関連ADRの新設なし
-- 関連Issue: [#278](https://github.com/mikoto2000/Mederium/issues/278)
-- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）
+- 関連Issue: [#278](https://github.com/mikoto2000/Mederium/issues/278)、[表示改善 #317](https://github.com/mikoto2000/Mederium/issues/317)
+- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（設計）、[#287](https://github.com/mikoto2000/Mederium/pull/287)（実装）
 
 ### 背景・問題
 
@@ -1651,17 +1653,17 @@ Requests/Tokens活動と任意金額保護を分離。未設定/明示上限な�
 
 ### 現在の実装状況
 
-#278 の専用ブランチで、通常版の封筒での情景受付、対象場の次ターンへの入力、正常終了時の公開履歴・在席者の経験への確定を実装した。合成データで UI と SQLite を検証中。main への反映は統合後に記録する。
+通常版の封筒での情景受付、対象場の次ターンへの入力、正常終了時の公開履歴・在席者の経験への確定は PR #287 で main（`8845876`）へ統合済み。#317 は、封筒のダイアログから届け先表示を撤去したローカル候補を合成ブラウザーで検証した段階。
 
 ### 実装・検証の根拠
 
-今回の入口・検証結果と未実施の項目は[情景イベントの検証記録](../verification/scene-introduction/RUN_RESULTS.md)を参照。
+入口、Native と UI の検証結果、未実施の項目は[情景イベントの検証記録](../verification/scene-introduction/RUN_RESULTS.md)を参照。表示撤去の合成ブラウザー回帰は [#317 の検証記録](../verification/scene-introduction/RUN_RESULTS.md#issue-317)に記録した。
 
 [`ui/src/SimulationPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SimulationPanel.tsx) `kinds / theme`、[`crates/mederium-desktop/src/turns.rs`](https://github.com/mikoto2000/Mederium/blob/6da47b880ab16ac375da23b19167ca644a1d394a/crates/mederium-desktop/src/turns.rs)、[`crates/mederium-desktop/src/memory/snapshot.rs`](../../crates/mederium-desktop/src/memory/snapshot.rs)。登録commit `0769a1e` は文書のみ。
 
 ### 残作業・未検証事項
 
-Native の Fake 回帰、Windows 通常版、Playwright、独立レビュー、統合後の main 回帰が残る。観察バックアップでの往復は #258 の統合条件。
+Windows 通常版の手動確認と観察バックアップでの往復が残る。#317 は独立レビュー、CI、統合後の main 回帰が残る。
 
 ### 更新履歴
 
@@ -1670,6 +1672,12 @@ Native の Fake 回帰、Windows 通常版、Playwright、独立レビュー、�
 2026-12-01設計追補: [今回の調査/設計案](../design/AMBIENT_OBSERVATION_DESIGN.md)、[比較計画](../quality/AMBIENT_OBSERVATION_EVALUATION.md)、[テスト/依存/実装順](../development/AMBIENT_OBSERVATION_PLAN.md)を作成。採否「未決定」/対応状況「設計中」。設計整理は製品実装/実LLM比較の承認ではない。新方式の採用を先取りしない。関連設計PRは#27。
 
 2026-12-28: ワンショットの採用範囲で #278 実装に着手し、専用ブランチを「検証中」に更新した。受付・入力・公開を分ける実装判断は AOD-Q06 に記録した。
+
+2026-12-31: PR #287 の main 統合と合成検証記録を照合。#317 の表示改善は着手許可後にローカルで実装・検証した。採否は採用、対応状況は検証中を継続する。
+
+2026-12-31: #320 を含む main を #317 のローカル候補に取り込み、構造36件と関連の合成ブラウザー17件が通過した。独立再レビューと統合は後続工程。 [検証記録](../verification/scene-introduction/RUN_RESULTS.md#issue-317)
+
+2026-12-31: #307 と #309 の統合後の main を #317 候補に取り込み、3件の関連合成ブラウザー32件と構造36件が通過した。更新候補は独立再レビュー待ち。 [検証記録](../verification/scene-introduction/RUN_RESULTS.md#issue-317)
 
 <a id="imp-030"></a>
 

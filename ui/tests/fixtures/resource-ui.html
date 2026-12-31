@@ -1379,6 +1379,17 @@
           }
           return;
         }
+        if (
+          scene === "observation-paging" &&
+          command === "apply_change" &&
+          args.value.kind === "Theme"
+        ) {
+          snapshot.themes.push({
+            id: args.commandId,
+            text: args.value.value.text,
+          });
+          return;
+        }
         if (compactObservation && command === "set_observation_window_mode") {
           if (failWindowSwitch) {
             failWindowSwitch = false;
