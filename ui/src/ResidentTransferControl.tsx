@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { ActionDialog } from "./ActionDialog.js";
+import type { DialogDisclosure } from "./ActionDialog.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
 import type {
   Agent,
@@ -24,6 +25,7 @@ export function ResidentTransferControl({
   service,
   busy,
   command,
+  disclosure,
 }: {
   agent: Agent;
   resident: Resident | undefined;
@@ -31,6 +33,7 @@ export function ResidentTransferControl({
   service: ResourceApplicationService;
   busy: boolean;
   command: ResourceCommand;
+  disclosure?: DialogDisclosure;
 }) {
   const [kind, setKind] = useState<LocalTransferKind>("Relocate");
   const [destination, setDestination] = useState<ObservationDestination>();
@@ -46,8 +49,11 @@ export function ResidentTransferControl({
     !place ||
     !snapshot.observationWorlds ||
     resident?.placeId !== place.id
-  )
-    return null;
+  ) {
+    return disclosure?.expanded ? (
+      <p>移動・複製は、選択中の場に配置された住人が対象です。</p>
+    ) : null;
+  }
 
   const assessed = resident.assessmentState === "Assessed";
   const targets = snapshot.observationWorlds.flatMap((item) =>
@@ -69,7 +75,11 @@ export function ResidentTransferControl({
       (type === "Relocate" || assessed) &&
       targets.some((choice) => allowed(type, choice)),
   );
-  if (!kinds.length) return null;
+  if (!kinds.length) {
+    return disclosure?.expanded ? (
+      <p>移動できる場がないか、複製に必要な持続力評価が未完了です。</p>
+    ) : null;
+  }
 
   const stopped =
     snapshot.lifecycle === "Stopped" && !snapshot.runIntent && !snapshot.busy;
@@ -84,6 +94,7 @@ export function ResidentTransferControl({
       buttonLabel="移動・複製"
       busy={busy}
       disabled={!stopped}
+      disclosure={disclosure}
       onOpened={() => {
         setKind(kinds[0]);
         setDestination(undefined);
@@ -171,6 +182,13 @@ export function ResidentTransferControl({
               : "同じ住人が選んだ場へ移ります。"}
         </p>
         <p>先の場で会話に加えるには、改めて招待してください。</p>
+        {original && !currentContext ? (
+          <p role="status">
+            世界か場の状態が変わりました。閉じてから開き直してください。
+          </p>
+        ) : !stopped ? (
+          <p role="status">観察を停止し、処理の完了を待ってください。</p>
+        ) : null}
         <button
           type="submit"
           disabled={busy || !stopped || !destination || !currentContext}

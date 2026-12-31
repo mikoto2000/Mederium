@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { ActionDialog } from "./ActionDialog.js";
+import type { DialogDisclosure } from "./ActionDialog.js";
 import { AvatarPicker } from "./AgentAvatar.js";
 import type {
   Agent,
@@ -761,12 +762,14 @@ export function DefinitionCorrection({
   stopped,
   busy,
   save,
+  disclosure,
 }: {
   definition: World | Agent;
   definitionName: "WORLD" | "SOUL";
   operationContext: { sessionId: string; epoch: string };
   stopped: boolean;
   busy: boolean;
+  disclosure?: DialogDisclosure;
   save: (
     definition: World | Agent,
     markdown: string,
@@ -800,6 +803,7 @@ export function DefinitionCorrection({
         buttonLabel="誤記を訂正する"
         busy={busy}
         disabled={!stopped}
+        disclosure={disclosure}
         onOpened={() => {
           setOriginal({ definition, context: { ...operationContext } });
           setMarkdown(definition.markdown);
@@ -869,7 +873,7 @@ export function DefinitionCorrection({
           </>
         )}
       </ActionDialog>
-      {!stopped && (
+      {!stopped && !disclosure && (
         <small>{definitionName}の誤記訂正は会話を停止してから行えます。</small>
       )}
     </>

@@ -3,16 +3,13 @@ import { SettingsFileTransfer } from "./SettingsFileTransfer.js";
 import type { FileTransferDestination } from "./SettingsFileTransfer.js";
 import { useLayoutEffect, useRef, useState } from "react";
 import type {
-  MemoryTraitConsent,
   Place,
-  Resident,
   ResourceApplicationService,
   SampleDraft,
   Snapshot,
 } from "./resourceApplication.js";
 import { ActionDialog } from "./ActionDialog.js";
 import { AgentAvatar } from "./AgentAvatar.js";
-import { ResourceGauge } from "./ResourceObserver.js";
 import { ResourceConnections } from "./ResourceConnections.js";
 import { CompanionSettings } from "./CompanionSettings.js";
 import { CompanionUsageSection } from "./CompanionBudgetPanel.js";
@@ -26,11 +23,10 @@ import {
   ObservationCreation,
 } from "./ObservationCreation.js";
 import type { ObservationCreationTarget } from "./ObservationCreation.js";
-import { ResidentTransferControl } from "./ResidentTransferControl.js";
+import { ResourceResidentCard } from "./ResourceResidentCard.js";
 import {
   ResourceResidentEditor,
   ResourceSampleEditor,
-  ResourceRecipient,
   ResourceTokenSettings,
   ResourceVigorSettings,
   ResourceWorldEditor,
@@ -51,6 +47,11 @@ const pageNames = {
   usage: "利用量",
   settings: "設定",
 };
+export type ResourceNavigation = (
+  page: ManagementPage | "observe",
+  target?: string,
+  section?: SettingsSection | FileTransferDestination,
+) => void;
 export type ResourceCommand = (
   work: () => Promise<unknown>,
   notice: string | (() => string),
@@ -111,25 +112,6 @@ function ResourcePlaceEditor({
     </form>
   );
 }
-const staminaStatuses: Record<string, string> = {
-  Pending: "未評価",
-  Evaluating: "評価中",
-  Assessed: "評価済み",
-};
-
-const memoryStatuses: Record<
-  NonNullable<Resident["memoryAssessmentState"]>,
-  string
-> = {
-  Pending: "評価待ち",
-  Provisional: "暫定容量を使用中",
-  Assessed: "評価済み",
-  Failed: "今回の評価を確定できませんでした",
-  ReviewRequired: "利用実績の確認が必要",
-  SettlementRequired: "精算待ち",
-  SettledUnapplied: "精算済み・今回の容量は未確定",
-};
-
 export function ResourceManagement({
   snapshot,
   service,
@@ -161,22 +143,13 @@ export function ResourceManagement({
   snapshotPending: boolean;
   snapshotStale: boolean;
   page: ManagementPage;
-  onNavigate: (
-    page: ManagementPage | "observe",
-    target?: string,
-    section?: SettingsSection | FileTransferDestination,
-  ) => void;
+  onNavigate: ResourceNavigation;
   snapshot: Snapshot;
   service: ResourceApplicationService;
   busy: boolean;
   command: ResourceCommand;
 }) {
-  const [memoryConfirmation, setMemoryConfirmation] = useState<{
-    agentId: string;
-    consent: MemoryTraitConsent;
-    catalog: Snapshot["catalog"];
-    profileId: string;
-  } | null>(null);
+  const residentListHeading = useRef<HTMLHeadingElement>(null);
   const [selection, setSelection] = useState<"world" | "place">(
     guideTarget === "place" ? "place" : "world",
   );
@@ -657,7 +630,9 @@ export function ResourceManagement({
       {page === "residents" && world && (
         <section className="settings-card">
           <div className="section-heading">
-            <h3 id="world-residents">住人たち</h3>
+            <h3 id="world-residents" ref={residentListHeading} tabIndex={-1}>
+              住人たち
+            </h3>
             <ActionDialog
               key={world.id}
               title="新しい住人を登録"
@@ -716,329 +691,22 @@ export function ResourceManagement({
             </ActionDialog>
           </div>
           <div className="resident-cards">
-            {catalog.agents.map((agent, index) => {
-              const displayName = distinctName(catalog.agents, index);
-              const resident = residents.get(agent.id);
-              const present = memberships.get(agent.id) === true;
-              const profile = catalog.profiles.find(
-                (p) => p.id === agent.modelProfileId,
-              );
-              return (
-                <article key={agent.id} className="resident-card">
-                  <h4>
-                    <AgentAvatar
-                      name={agent.name}
-                      iconDataUrl={agent.iconDataUrl}
-                    />
-                    {displayName}
-                  </h4>
-                  {resident && (
-                    <ResourceGauge name={displayName} gauge={resident.gauge} />
-                  )}
-                  <dl className="resident-status">
-                    <dt>持続力</dt>
-                    <dd>
-                      {staminaStatuses[resident?.assessmentState ?? ""] ??
-                        "準備待ち"}
-                    </dd>
-                    <dt>記憶特性</dt>
-                    <dd>
-                      {resident?.memoryAssessmentState
-                        ? memoryStatuses[resident.memoryAssessmentState]
-                        : "準備待ち"}
-                    </dd>
-                    <dt>場への参加</dt>
-                    <dd>
-                      {resident?.placeId &&
-                      resident.placeId !== catalog.place?.id
-                        ? (snapshot.observationWorlds
-                            ?.find((item) => item.id === agent.worldId)
-                            ?.places.find(
-                              (item) => item.id === resident.placeId,
-                            )?.name ?? "別の場")
-                        : present
-                          ? `${catalog.place?.name ?? "場"}に参加中`
-                          : "招待待ち"}
-                    </dd>
-                  </dl>
-                  <p>{profile?.modelId ?? "モデル未選択"}</p>
-                  {guideTarget === `invite:${agent.id}` && !present ? (
-                    <ActionDialog
-                      title={`${displayName}を場に招く`}
-                      guideTarget={guideTarget}
-                      busy={busy}
-                    >
-                      <p>
-                        {catalog.place?.name}に{displayName}を招きます。
-                      </p>
-                      <button
-                        disabled={busy}
-                        onClick={() =>
-                          void command(
-                            () => service.setMember(agent.id, true),
-                            "招待を受け付けました。",
-                          )
-                        }
-                      >
-                        招待する
-                      </button>
-                    </ActionDialog>
-                  ) : (
-                    <button
-                      disabled={
-                        busy ||
-                        (resident?.placeId != null &&
-                          resident.placeId !== catalog.place?.id)
-                      }
-                      onClick={() =>
-                        void command(
-                          () => service.setMember(agent.id, !present),
-                          present
-                            ? "退出を受け付けました。"
-                            : "招待を受け付けました。",
-                        )
-                      }
-                    >
-                      {present ? "場から退出" : "場に招く"}
-                    </button>
-                  )}
-                  <ResidentTransferControl
-                    agent={agent}
-                    resident={resident}
-                    snapshot={snapshot}
-                    service={service}
-                    busy={busy}
-                    command={command}
-                  />
-                  <ActionDialog
-                    title={`${displayName}の設定`}
-                    guideTarget={`resident:${agent.id}`}
-                    buttonLabel="設定を見る"
-                    busy={busy}
-                  >
-                    <ResourceResidentEditor
-                      key={`${agent.id}:${agent.revision}`}
-                      value={agent}
-                      worldId={world.id}
-                      defaultModelProfileId={
-                        snapshot.settings.defaultResidentModelProfileId
-                      }
-                      profiles={snapshot.catalog.profiles}
-                      connections={snapshot.catalog.connections}
-                      busy={busy}
-                      save={(value) =>
-                        command(
-                          () => service.saveAgent(value),
-                          "住人の設定を受け付けました。",
-                        )
-                      }
-                    />
-                  </ActionDialog>
-                  <DefinitionCorrection
-                    definition={agent}
-                    definitionName="SOUL"
-                    operationContext={snapshot.operationContext}
-                    stopped={
-                      snapshot.lifecycle === "Stopped" &&
-                      !snapshot.runIntent &&
-                      !snapshot.busy
-                    }
-                    busy={busy}
-                    save={(value, markdown, context) =>
-                      command(
-                        () =>
-                          service.correctDefinition(
-                            "Soul",
-                            value.id,
-                            value.revision,
-                            markdown,
-                            context,
-                          ),
-                        "SOULを訂正しました。",
-                      )
-                    }
-                  />
-                  {resident?.canAssess && (
-                    <ActionDialog
-                      title={`${displayName}の持続力を評価`}
-                      guideTarget={`stamina:${agent.id}`}
-                      buttonLabel="準備を進める"
-                      busy={busy}
-                    >
-                      <ResourceRecipient
-                        profileId={
-                          snapshot.catalog.agents.find((a) => a.id === agent.id)
-                            ?.modelProfileId ?? null
-                        }
-                        profiles={snapshot.catalog.profiles}
-                        connections={snapshot.catalog.connections}
-                      />
-                      <p>
-                        SOULを設定済みの接続先へ送信し、世界トークンとAPI利用料金を消費します。成功した評価は一度だけ確定し、元気の量を決めます。
-                      </p>
-                      {!snapshot.realInferenceEnabled && (
-                        <p>
-                          この起動環境では外部送信を利用できないため、持続力を評価できません。
-                        </p>
-                      )}
-                      <button
-                        disabled={busy || !snapshot.realInferenceEnabled}
-                        onClick={() =>
-                          void command(
-                            () => service.assessStamina(agent.id),
-                            "持続力評価の結果を確認しました。",
-                          )
-                        }
-                      >
-                        1回だけ評価する
-                      </button>
-                    </ActionDialog>
-                  )}
-                  {resident?.memoryTraits && (
-                    <dl>
-                      <dt>短期記憶容量</dt>
-                      <dd>
-                        {resident.memoryTraits.shortCapacity.toLocaleString(
-                          "ja-JP",
-                        )}{" "}
-                        推定トークン
-                        {resident.memoryTraits.shortLevel !== null && (
-                          <>（短期記憶力 {resident.memoryTraits.shortLevel}）</>
-                        )}
-                      </dd>
-                      <dt>長期記憶容量</dt>
-                      <dd>
-                        {resident.memoryTraits.longCapacity.toLocaleString(
-                          "ja-JP",
-                        )}{" "}
-                        推定トークン
-                        {resident.memoryTraits.longLevel !== null && (
-                          <>（長期記憶力 {resident.memoryTraits.longLevel}）</>
-                        )}
-                      </dd>
-                    </dl>
-                  )}
-                  {[
-                    resident?.memoryTraits?.shortBasis,
-                    resident?.memoryTraits?.longBasis,
-                  ].some((basis) => basis && basis !== "Supported") && (
-                    <p>
-                      SOULの記述から判断できない項目には標準値を使用しています。
-                    </p>
-                  )}
-                  {resident?.memoryAssessmentState === "Failed" && (
-                    <p>
-                      記憶特性の評価結果を確定できませんでした。確定済みの記憶と容量は保持しています。接続とモデルを確認し、停止中にもう一度評価を承認してください。
-                    </p>
-                  )}
-                  {resident?.memoryAssessmentState === "ReviewRequired" && (
-                    <p>
-                      前回の記憶特性評価の利用実績を設定の「復旧」で確認してください。通信が中断した場合は対象モデルの応答も確認してください。
-                    </p>
-                  )}
-                  {resident?.memoryAssessmentState === "SettlementRequired" && (
-                    <p>
-                      前回の評価は利用実績の精算が未完了です。設定の「復旧」で利用実績を確認してください。
-                    </p>
-                  )}
-                  {resident?.memoryAssessmentState === "SettledUnapplied" && (
-                    <p>
-                      前回の評価の利用実績は精算済みですが、容量は確定しませんでした。既存の容量は保持しています。もう一度評価する場合は、会話を停止して新しい評価を承認してください。追加の利用量や料金が発生する場合があります。
-                    </p>
-                  )}
-                  {resident &&
-                    resident.memoryAssessmentState !== "SettlementRequired" &&
-                    (resident.memoryAssessmentRevision ||
-                      memoryConfirmation?.agentId === agent.id) &&
-                    profile &&
-                    (resident.memoryAssessmentState !== "ReviewRequired" ||
-                      resident.memoryUnknownExecutionId) && (
-                      <ActionDialog
-                        title={displayName + "の記憶特性を評価"}
-                        guideTarget={`memory:${agent.id}`}
-                        buttonLabel={
-                          resident.memoryTraits?.origin === "Assessed"
-                            ? "記憶特性を再評価"
-                            : "記憶特性を評価"
-                        }
-                        busy={busy}
-                        disabled={!resident.memoryAssessmentRevision}
-                        onOpened={() => {
-                          const assessmentRevision =
-                            resident.memoryAssessmentRevision;
-                          if (!assessmentRevision) return;
-                          setMemoryConfirmation({
-                            agentId: agent.id,
-                            profileId: profile.id,
-                            catalog: snapshot.catalog,
-                            consent: {
-                              assessmentRevision,
-                              priorUnknownExecutionId:
-                                resident.memoryUnknownExecutionId ?? undefined,
-                            },
-                          });
-                        }}
-                        onClosed={() => setMemoryConfirmation(null)}
-                      >
-                        {memoryConfirmation?.agentId === agent.id && (
-                          <>
-                            <ResourceRecipient
-                              profileId={memoryConfirmation.profileId}
-                              profiles={memoryConfirmation.catalog.profiles}
-                              connections={
-                                memoryConfirmation.catalog.connections
-                              }
-                            />
-                            <p>
-                              本人のSOULを外部へ送信し、短期と長期の記憶力を1回のリクエストで評価します。世界のトークン予算を使用し、API利用料金が発生する場合があります。失敗時は現在の容量と記憶を保持します。
-                            </p>
-                            {memoryConfirmation.consent
-                              .priorUnknownExecutionId && (
-                              <p>
-                                前回の利用実績は未確定のまま保持します。今回の評価を別の実行として送信します。
-                              </p>
-                            )}
-                            {memoryConfirmation.consent.assessmentRevision !==
-                              resident.memoryAssessmentRevision && (
-                              <p role="alert">
-                                評価の条件が変わりました。閉じて、新しい評価内容を確認してください。
-                              </p>
-                            )}
-                            <button
-                              disabled={
-                                busy ||
-                                !snapshot.realInferenceEnabled ||
-                                snapshot.lifecycle !== "Stopped" ||
-                                snapshot.runIntent ||
-                                memoryConfirmation.consent
-                                  .assessmentRevision !==
-                                  resident.memoryAssessmentRevision
-                              }
-                              onClick={() =>
-                                void command(
-                                  () =>
-                                    service.assessMemoryTraits(
-                                      memoryConfirmation.agentId,
-                                      memoryConfirmation.consent,
-                                    ),
-                                  "記憶特性の評価結果を確認しました。",
-                                )
-                              }
-                            >
-                              送信先を確認して評価する
-                            </button>
-                          </>
-                        )}
-                      </ActionDialog>
-                    )}
-                  {resident?.assessmentExecutionId && (
-                    <p className="notice">
-                      前の評価は未確定です。会話を止めて、利用実績と承認付きの復旧を確認してください。
-                    </p>
-                  )}
-                </article>
-              );
-            })}
+            {catalog.agents.map((agent, index) => (
+              <ResourceResidentCard
+                key={JSON.stringify([agent.id, catalog.place?.id])}
+                agent={agent}
+                displayName={distinctName(catalog.agents, index)}
+                resident={residents.get(agent.id)}
+                present={memberships.get(agent.id) === true}
+                snapshot={snapshot}
+                service={service}
+                busy={busy}
+                command={command}
+                onNavigate={onNavigate}
+                guideTarget={guideTarget}
+                listHeading={residentListHeading}
+              />
+            ))}
           </div>
 
           <p>

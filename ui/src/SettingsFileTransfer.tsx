@@ -92,6 +92,7 @@ export function SettingsFileTransfer({
   const [residentId, setResidentId] = useState(
     destination?.operation === "resident-export" ? destination.residentId : "",
   );
+  const [residentSelectionLost, setResidentSelectionLost] = useState(false);
   const [redirect, setRedirect] = useState<{
     operation: "world-import" | "resident-import";
     version: number;
@@ -153,6 +154,14 @@ export function SettingsFileTransfer({
   const destinationName = `${worldName} / ${residentPlaceName}`;
   const residents = chosenWorld?.id === world?.id ? agents : [];
   const selectedResident = residents.find((agent) => agent.id === residentId);
+  const residentSelectionInvalid =
+    residentId !== "" && !selectedResident && (target !== null || !chosenWorld);
+  useLayoutEffect(() => {
+    if (residentSelectionInvalid) {
+      setResidentId("");
+      setResidentSelectionLost(true);
+    }
+  }, [residentSelectionInvalid]);
   const activeWorldIndex = worlds.findIndex((item) => item.id === world?.id);
   const activePlaces = worlds[activeWorldIndex]?.places ?? [];
   const activePlaceIndex = activePlaces.findIndex(
@@ -193,6 +202,7 @@ export function SettingsFileTransfer({
       setWorldId(undefined);
       setPlaceId(undefined);
       setResidentId("");
+      setResidentSelectionLost(false);
       selectScope(destination, true);
     }
   }
@@ -262,6 +272,7 @@ export function SettingsFileTransfer({
                 setWorldId(event.currentTarget.value);
                 setPlaceId(undefined);
                 setResidentId("");
+                setResidentSelectionLost(false);
               }}
             >
               <option value="" disabled>
@@ -386,7 +397,10 @@ export function SettingsFileTransfer({
             <select
               value={selectedResident?.id ?? ""}
               disabled={busy || !target}
-              onChange={(event) => setResidentId(event.currentTarget.value)}
+              onChange={(event) => {
+                setResidentId(event.currentTarget.value);
+                setResidentSelectionLost(false);
+              }}
             >
               <option value="">住人を選択</option>
               {residents.map((resident, index) => (
@@ -396,9 +410,11 @@ export function SettingsFileTransfer({
               ))}
             </select>
           </label>
-          {residentId && target && !selectedResident && (
-            <p>
-              指定された住人がこの世界に見つかりません。書き出す住人を選び直してください。
+          {residentSelectionLost && (
+            <p role="status">
+              {chosenWorld
+                ? "指定された住人を確認できませんでした。書き出す住人を選び直してください。"
+                : "指定された世界が見つかりません。世界と書き出す住人を選び直してください。"}
             </p>
           )}
           {target && selectedResident && (
