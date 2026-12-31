@@ -1138,6 +1138,7 @@
         catalog.profiles.push(selectedProfile);
         window.companionFixture = {
           calls: companionCalls,
+          snapshot,
           setTree: (read) => {
             readCompanionTree = read;
           },
@@ -4382,8 +4383,9 @@
             await wait(() => button("一時停止"));
             await visit("設定");
             check(
-              !!button("処理を中断して会話を停止"),
-              "busy settings preserves the interrupt action",
+              !button("処理を中断して会話を停止") &&
+                !document.querySelector(".management-actions"),
+              "busy settings has no interrupt action or empty action row",
             );
             await visit("観察");
             check(

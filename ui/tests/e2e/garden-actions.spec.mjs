@@ -1,22 +1,29 @@
-import { writeFile } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
+import { expect, test as base } from "@playwright/test";
 
 const preparation = "観察をはじめる準備";
 const interrupt = "処理を中断して会話を停止";
 const button = (page, name) => page.getByRole("button", { name, exact: true });
-const stopCalls = (page) =>
-  page.evaluate(() =>
-    window.gardenActions.calls.filter(
-      ({ command }) => command === "simulation_control",
-    ),
-  );
+const actions = (page) => page.locator(".management-actions");
+const calls = (page) => page.evaluate(() => window.gardenActions.calls);
+const actionCalls = async (page) =>
+  (await calls(page)).filter(({ command }) => command !== "world_usage_chart");
+const stopCall = { command: "simulation_control", args: { action: "Stop" } };
 
-test.beforeEach(async ({ context, baseURL }) => {
-  await context.route("**/*", (route) =>
-    new URL(route.request().url()).origin === baseURL
-      ? route.continue()
-      : route.abort(),
-  );
+const test = base.extend({
+  externalRequests: [
+    async ({ context, baseURL }, use) => {
+      const requests = [];
+      await context.route("**/*", (route) => {
+        const url = new URL(route.request().url());
+        if (url.origin === baseURL) return route.continue();
+        requests.push(url.href);
+        return route.abort();
+      });
+      await use(requests);
+      expect(requests).toEqual([]);
+    },
+    { auto: true },
+  ],
 });
 
 async function openGarden(page, width) {
@@ -28,154 +35,150 @@ async function openGarden(page, width) {
   await expect(page.locator(".garden-panes")).toBeVisible();
 }
 
-function setRunning(page, busy) {
-  return page.evaluate((busy) => {
-    Object.assign(window.gardenActions.snapshot, {
-      busy,
-      lifecycle: "Running",
-      runIntent: true,
-      turnTiming: busy ? { kind: "processing" } : null,
-    });
-    document.dispatchEvent(new Event("visibilitychange"));
-  }, busy);
+function setRunning(page, busy, fixture = "gardenActions") {
+  return page.evaluate(
+    ({ busy, fixture }) => {
+      Object.assign(window[fixture].snapshot, {
+        busy,
+        lifecycle: "Running",
+        runIntent: true,
+        turnTiming: busy
+          ? { kind: "processing" }
+          : { kind: "waiting", remainingMs: 60000 },
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+    },
+    { busy, fixture },
+  );
 }
 
-async function measure(page, label) {
-  return button(page, label).evaluate((element) => {
-    const { x, y, height, width, right, bottom } =
-      element.getBoundingClientRect();
-    const navBottom = document
-      .querySelector(".primary-navigation")
-      .getBoundingClientRect().bottom;
-    // scrollWidth catches clipping even if the border box fits the action row.
-    return {
-      x,
-      top: y - navBottom,
-      height,
-      width,
-      right,
-      bottom,
-      fits: element.scrollWidth <= element.clientWidth + 1,
-    };
-  });
+async function expectNoInterrupt(page, preparationVisible = false) {
+  await expect(
+    page.getByRole("button", {
+      name: interrupt,
+      exact: true,
+      includeHidden: true,
+    }),
+  ).toHaveCount(0);
+  await expect(actions(page)).toHaveCount(preparationVisible ? 1 : 0);
+  if (preparationVisible)
+    await expect(actions(page).getByRole("button")).toHaveText(preparation);
 }
 
-function expectAligned(actual, reference) {
-  for (const property of ["x", "top", "height"])
-    expect(
-      Math.abs(actual[property] - reference[property]),
-      property,
-    ).toBeLessThanOrEqual(1);
+async function visit(page, tab) {
+  const target = page
+    .getByRole("navigation", { name: "画面の切り替え" })
+    .getByRole("button", { name: tab, exact: true });
+  await target.click();
+  await expect(target).toHaveAttribute("aria-current", "page");
 }
 
-for (const width of [500, 1182]) {
-  test(`garden actions align with the other management tabs at ${width}px`, async ({
-    page,
-  }, testInfo) => {
-    await openGarden(page, width);
-    await expect(button(page, interrupt)).toHaveCount(0);
-    const idlePreparation = await measure(page, preparation);
-    const idleGarden = await page.locator(".garden-panes").boundingBox();
-
-    await setRunning(page, true);
-    await expect(button(page, interrupt)).toBeVisible();
-    const prepareBox = await measure(page, preparation);
-    const stopBox = await measure(page, interrupt);
-    await expect(button(page, preparation)).toBeEnabled();
-    const references = {};
-    for (const tab of ["住人", "利用量", "設定"]) {
-      await button(page, tab).click();
-      references[tab] = await measure(page, interrupt);
-    }
-    await writeFile(
-      testInfo.outputPath("coordinates.json"),
-      JSON.stringify(
-        { width, idlePreparation, prepareBox, stopBox, references },
-        null,
-        2,
-      ),
-    );
-    for (const reference of Object.values(references)) {
-      expectAligned(prepareBox, reference);
-      expect(Math.abs(stopBox.width - reference.width)).toBeLessThanOrEqual(1);
-    }
-    expectAligned(idlePreparation, prepareBox);
-    expect(stopBox.top).toBe(prepareBox.top);
-    expect(stopBox.x).toBeGreaterThan(prepareBox.right);
-    for (const box of [prepareBox, stopBox]) {
-      expect(box.fits).toBe(true);
-      expect(box.width).toBeLessThan(idleGarden.width / 2);
-    }
-    await button(page, "箱庭").click();
-    await page.screenshot({ path: testInfo.outputPath("garden.png") });
-  });
-}
-
-test("garden actions wrap and keep keyboard order at 320px", async ({
-  page,
-}, testInfo) => {
-  await openGarden(page, 320);
-  await setRunning(page, true);
-  const prepare = button(page, preparation);
-  const stop = button(page, interrupt);
-  await expect(stop).toBeVisible();
-  const prepareBox = await measure(page, preparation);
-  const stopBox = await measure(page, interrupt);
-  for (const box of [prepareBox, stopBox]) {
-    expect(box.x).toBeGreaterThan(0);
-    expect(box.right).toBeLessThan(320);
-    expect(box.fits).toBe(true);
-  }
-  expect(stopBox.x).toBeCloseTo(prepareBox.x, 0);
-  expect(stopBox.bottom - stopBox.height).toBeGreaterThan(prepareBox.bottom);
-  expect(
-    await page.locator("html").evaluate((element) => element.scrollWidth),
-  ).toBeLessThanOrEqual(320);
-
-  await button(page, "設定").focus();
-  await page.keyboard.press("Tab");
-  await expect(prepare).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(stop).toBeFocused();
-  await page.screenshot({ path: testInfo.outputPath("garden-wrapped.png") });
-});
-
-test("garden preparation opens without dispatch and the delayed interrupt is single flight", async ({
+test("prepared garden has no action row while a turn is processing", async ({
   page,
 }) => {
   await openGarden(page, 500);
-  await setRunning(page, false);
-  await button(page, "観察").click();
-  await expect(button(page, "一時停止")).toBeVisible();
-  await button(page, "箱庭").click();
-  await expect(button(page, interrupt)).toHaveCount(0);
-
-  await button(page, preparation).click();
-  await expect(page.getByRole("region", { name: preparation })).toBeVisible();
-  await expect(button(page, preparation)).toHaveCount(0);
-  expect(await page.evaluate(() => window.gardenActions.calls)).toEqual([]);
-  await setRunning(page, true);
-  await expect(button(page, interrupt)).toBeVisible();
-  await button(page, "箱庭").click();
-
-  await page.evaluate(() => window.gardenActions.hold("simulation_control"));
-  const stop = button(page, interrupt);
-  await stop.evaluate((element) => {
-    element.click();
-    element.click();
+  await page.evaluate(() => {
+    Object.assign(window.gardenActions.snapshot, {
+      observationPreparation: "Active",
+      startPreparation: [],
+    });
   });
-  await expect(stop).toBeDisabled();
-  expect(await stopCalls(page)).toEqual([
-    { command: "simulation_control", args: { action: "Stop" } },
-  ]);
-  await page.evaluate(() => window.gardenActions.finish("simulation_control"));
-  await expect(stop).toHaveCount(0);
-  await expect(
-    page.getByRole("status").filter({ hasText: "停止を要求しました" }),
-  ).toBeVisible();
+  await setRunning(page, true);
+  await visit(page, "観察");
+  await expect(button(page, "一時停止")).toBeVisible();
+  await expect(button(page, preparation)).toHaveCount(0);
+  await visit(page, "箱庭");
+  await expectNoInterrupt(page);
 });
 
-test("local work exposes interrupt on management tabs and preserves failure feedback", async ({
+for (const width of [320, 500, 1182]) {
+  test(`garden keeps only its preparation action at ${width}px`, async ({
+    page,
+  }) => {
+    await openGarden(page, width);
+    const prepare = actions(page).getByRole("button", { name: preparation });
+    await expect(prepare).toBeVisible();
+    const idle = await prepare.boundingBox();
+
+    await setRunning(page, true);
+    await visit(page, "観察");
+    await expect(button(page, "一時停止")).toBeVisible();
+    await visit(page, "箱庭");
+    await expectNoInterrupt(page, true);
+    const running = await prepare.boundingBox();
+    for (const property of ["x", "y", "height"])
+      expect(Math.abs(running[property] - idle[property])).toBeLessThanOrEqual(
+        1,
+      );
+    expect(running.x).toBeGreaterThan(0);
+    expect(running.x + running.width).toBeLessThanOrEqual(width);
+    expect(
+      await prepare.evaluate(
+        (element) => element.scrollWidth <= element.clientWidth + 1,
+      ),
+    ).toBe(true);
+
+    await button(page, "設定").focus();
+    await page.keyboard.press("Tab");
+    await expect(prepare).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(
+      page
+        .getByRole("complementary", { name: "世界と場" })
+        .getByRole("button")
+        .first(),
+    ).toBeFocused();
+    await prepare.click();
+    await expect(page.getByRole("region", { name: preparation })).toBeVisible();
+    await expectNoInterrupt(page);
+    expect(await actionCalls(page)).toEqual([]);
+  });
+}
+
+for (const busy of [false, true]) {
+  test(`management has no interrupt and observation can stop while ${busy ? "processing" : "waiting"}`, async ({
+    page,
+  }) => {
+    await openGarden(page, 1182);
+    await setRunning(page, busy);
+    await visit(page, "観察");
+    await expect(button(page, "一時停止")).toBeVisible();
+    for (const tab of ["住人", "利用量", "設定"]) {
+      await visit(page, tab);
+      await expectNoInterrupt(page);
+    }
+    await visit(page, "観察");
+    const stop = button(page, "停止");
+    const dialog = page.getByRole("dialog", { name: "会話を停止する" });
+    await stop.click();
+    await dialog
+      .getByRole("button", { name: "会話を停止するを閉じる" })
+      .click();
+    await expect(dialog).toHaveCount(0);
+    expect(await actionCalls(page)).toEqual([]);
+
+    await page.evaluate(() => window.gardenActions.hold("simulation_control"));
+    await stop.click();
+    const confirm = dialog.getByRole("button", { name: "停止を確定する" });
+    await confirm.evaluate((element) => {
+      element.click();
+      element.click();
+    });
+    await expect(confirm).toBeDisabled();
+    expect(await actionCalls(page)).toEqual([stopCall]);
+    await page.evaluate(() =>
+      window.gardenActions.finish("simulation_control"),
+    );
+    await expect(dialog).toHaveCount(0);
+    await expect(stop).toBeDisabled();
+    await expect(
+      page.getByRole("status").filter({ hasText: "停止を要求しました" }),
+    ).toBeVisible();
+    expect(await actionCalls(page)).toEqual([stopCall]);
+  });
+}
+
+test("a pending local action keeps management clear and stop failure visible in observation", async ({
   page,
 }) => {
   await openGarden(page, 1182);
@@ -183,17 +186,20 @@ test("local work exposes interrupt on management tabs and preserves failure feed
     window.gardenActions.hold("care");
     window.gardenActions.hold("simulation_control");
   });
-  await button(page, "住人").click();
+  await visit(page, "住人");
   await button(page, "お手入れ").click();
-  const stop = button(page, interrupt);
-  await expect(stop).toBeVisible();
+  await expect(page.locator("main")).toHaveAttribute("aria-busy", "true");
+  await expectNoInterrupt(page);
   for (const tab of ["利用量", "設定", "箱庭"]) {
-    await button(page, tab).click();
-    await expect(stop).toBeVisible();
+    await visit(page, tab);
+    await expectNoInterrupt(page, tab === "箱庭");
   }
-  await stop.click();
-  await expect(stop).toBeDisabled();
-  expect(await stopCalls(page)).toHaveLength(1);
+  await visit(page, "観察");
+  await button(page, "停止").click();
+  const dialog = page.getByRole("dialog", { name: "会話を停止する" });
+  const confirm = dialog.getByRole("button", { name: "停止を確定する" });
+  await confirm.click();
+  await expect(confirm).toBeDisabled();
   await page.evaluate(() =>
     window.gardenActions.finish("simulation_control", true),
   );
@@ -202,8 +208,33 @@ test("local work exposes interrupt on management tabs and preserves failure feed
       .getByRole("alert")
       .filter({ hasText: "別の処理や設定の変更がありました" }),
   ).toBeVisible();
+  await expect(dialog).toBeVisible();
+  expect((await actionCalls(page)).map(({ command }) => command)).toEqual([
+    "care",
+    stopCall.command,
+  ]);
   await page.evaluate(() => window.gardenActions.finish("care"));
-  await expect(stop).toHaveCount(0);
+});
+
+test("companion and companion usage have no shared action row during a turn", async ({
+  page,
+}) => {
+  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=companion");
+  await expect(page.locator("#resource-ui-result")).not.toBeEmpty();
+  await setRunning(page, true, "companionFixture");
+  await expect(button(page, "一時停止")).toBeVisible();
+  await visit(page, "観察仲間");
+  await expect(
+    page.getByRole("region", { name: "観察仲間", exact: true }),
+  ).toBeVisible();
+  await expectNoInterrupt(page);
+  await visit(page, "利用量");
+  await expectNoInterrupt(page);
+  await button(page, "観察仲間の利用量").click();
+  await expect(
+    page.getByRole("heading", { name: "観察仲間の利用実績" }),
+  ).toBeVisible();
+  await expectNoInterrupt(page);
 });
 
 test("garden tree and detail keep their selection and scroll independently", async ({
@@ -259,7 +290,7 @@ test("an unregistered garden offers embedded preparation and sample registration
   const guide = page.getByRole("region", { name: preparation });
   await expect(guide).toBeVisible();
   await expect(button(page, preparation)).toHaveCount(0);
-  await expect(button(page, interrupt)).toHaveCount(0);
+  await expectNoInterrupt(page);
   await guide.getByRole("button", { name: "サンプルを確認" }).click();
   await expect(
     page.getByRole("dialog", { name: "サンプルを確認" }),
