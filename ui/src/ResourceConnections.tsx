@@ -1505,7 +1505,7 @@ export function ResourceConnections(props: Props) {
   const { snapshot, service, busy, command } = props;
   return (
     <section aria-label="接続とモデル">
-      <h3>接続とモデル</h3>
+      <h3 tabIndex={-1}>接続とモデル</h3>
       <p>
         外部送信にはAPI利用料金がかかる場合があります。料金や料金上限は接続先で管理してください。外部送信には接続経路の承認が必要です。
       </p>

@@ -1168,7 +1168,7 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
-.layout:has(.garden-panes) {
+.layout:has(.garden-panes, .settings-panes) {
   height: 100dvh;
 }
 .layout:has(.garden-panes) > main > .management-actions {
@@ -1177,27 +1177,31 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
   margin-inline: auto;
   padding: var(--main-padding) var(--main-padding) 0.25rem;
 }
-.layout:has(.garden-panes) > main {
+.layout:has(.garden-panes, .settings-panes) > main {
   min-height: 0;
   overflow: auto;
   display: flex;
   flex-direction: column;
+}
+.layout:has(.garden-panes) > main {
   max-width: none;
   padding: 0;
 }
-.management-hub:has(.garden-panes) {
+.management-hub:has(.garden-panes, .settings-panes) {
   min-height: min(18rem, 65vh);
   flex: 1;
   display: flex;
   flex-direction: column;
 }
-.garden-panes {
+.garden-panes,
+.settings-panes {
   min-height: 0;
   flex: 1;
   display: grid;
   grid-template-columns: minmax(180px, 29%) minmax(0, 1fr);
 }
-.garden-tree ul {
+.garden-tree ul,
+.settings-contents ul {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -1254,10 +1258,7 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
   font-size: 1.5rem;
   margin: 0 0 0.75rem;
 }
-.management-hub > .settings-card,
-.management-hub > section[aria-label="接続とモデル"],
-.management-hub > #usage-recovery,
-.management-hub > .app-info,
+.settings-detail > .settings-card,
 .garden-detail {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -1284,28 +1285,37 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
   margin-block: 0 0.65rem;
 }
 .garden-tree,
+.settings-contents,
+.settings-detail,
 .garden-panes .garden-detail {
   min-height: 0;
   overflow: auto;
 }
-.garden-tree {
+.garden-tree,
+.settings-contents {
   padding: 12px;
   background: #eeeae2;
   border-inline-end: 1px solid #b8ae9c;
 }
+.garden-tree-heading {
+  border-bottom: 1px solid #c2baab;
+  margin-block-end: 8px;
+  padding-block-end: 6px;
+}
 .garden-tree h2 {
   font: inherit;
   font-weight: 650;
-  margin: 0 0 8px;
-  padding: 4px 0 10px;
-  border-bottom: 1px solid #c2baab;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
-.tree-row {
+.tree-row,
+.garden-tree-heading {
   display: flex;
   align-items: center;
   gap: 4px;
 }
-.garden-tree button {
+.garden-tree button,
+.settings-contents button {
   border: 1px solid transparent;
   margin: 2px 0;
   padding: 5px;
@@ -1316,15 +1326,104 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
 .tree-toggle {
   flex: 0 0 26px;
 }
-.garden-tree button:not(.tree-toggle) {
+.garden-tree li li > button,
+.settings-contents button {
   width: 100%;
 }
-.garden-tree button[aria-current="true"] {
+.garden-tree .tree-world-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 5px;
+}
+.tree-place-name {
+  display: block;
+  overflow-wrap: anywhere;
+  padding: 5px;
+}
+.garden-tree .garden-add {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  justify-content: center;
+  min-inline-size: 32px;
+  min-block-size: 32px;
+  margin-inline-start: auto;
+  border-color: #aca190;
+  background: #fffcf6;
+  white-space: nowrap;
+  font-size: 0.85rem;
+}
+.garden-tree .garden-add:hover:not([aria-disabled="true"]) {
+  background: #e9ede4;
+}
+.garden-tree .garden-add[aria-disabled="true"] {
+  opacity: 0.55;
+}
+.garden-add-icon {
+  position: relative;
+  width: 1.4em;
+}
+.garden-add-icon .tree-mark {
+  margin-inline-end: 0.3em;
+}
+.garden-add-plus {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-end: -0.15em;
+  font-size: 0.85em;
+  line-height: 1;
+  font-weight: bold;
+  background: inherit;
+}
+.garden-creation {
+  margin-block: 0.75rem;
+}
+.garden-creation fieldset {
+  min-width: 0;
+}
+.garden-creation input {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+.garden-tree button[aria-current="true"],
+.settings-contents button[aria-current="location"] {
   background: #ded7c9;
   border-color: #aca190;
   border-radius: 4px;
   box-shadow: none;
   font-weight: bold;
+}
+.settings-detail {
+  min-width: 0;
+  padding: clamp(10px, 2vw, 20px);
+  scroll-padding-block: 1rem;
+}
+.settings-detail h3:focus-visible {
+  outline: 2px solid #856540;
+  outline-offset: 3px;
+}
+.settings-detail > .settings-card:last-child {
+  margin-block-end: 0;
+}
+@media (max-width: 600px) {
+  .settings-panes {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .settings-contents {
+    padding: 6px;
+    border-inline-end: 0;
+    border-block-end: 1px solid #b8ae9c;
+  }
+  .settings-contents ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.25rem;
+  }
 }
 .tree-mark {
   display: inline-block;
@@ -1352,6 +1451,27 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
   border-top: 1px solid var(--panel-line);
   margin-top: 1rem;
   padding-top: 1rem;
+}
+@media (max-width: 760px) {
+  .garden-add-label {
+    display: none;
+  }
+  .garden-tree-heading:has(> .garden-add:focus-visible),
+  .tree-row:has(> .garden-add:focus-visible) {
+    padding-block-end: 1.6rem;
+  }
+  .garden-add:focus-visible {
+    position: relative;
+    scroll-margin-block-end: 1.6rem;
+  }
+  .garden-add:focus-visible .garden-add-label {
+    position: absolute;
+    display: block;
+    inset-block-start: calc(100% + 4px);
+    inset-inline-end: 0;
+    line-height: 1.3;
+    pointer-events: none;
+  }
 }
 @media (max-width: 600px) {
   .garden-panes {

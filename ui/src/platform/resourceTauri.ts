@@ -336,6 +336,19 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       operationContext: this.context(),
     });
   }
+  createObservationPlace(
+    worldId: string,
+    worldRevision: number,
+    place: Place,
+    operationContext: Snapshot["operationContext"],
+  ) {
+    return this.call<void>("create_observation_place", {
+      worldId,
+      worldRevision,
+      place,
+      operationContext,
+    });
+  }
   async selectObservationScope(destination: ObservationDestination) {
     const operationContext = this.context();
     this.contextVersion++;

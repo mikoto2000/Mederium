@@ -21,7 +21,11 @@ import { ResourceRecovery } from "./ResourceRecovery.js";
 import { ResourceUsage } from "./ResourceUsage.js";
 import { WorldUsageHistory } from "./WorldUsageHistory.js";
 import { tokenPercent, tokenQuantity } from "./worldUsageChart.js";
-import { ObservationCreation } from "./ObservationCreation.js";
+import {
+  ObservationAddButton,
+  ObservationCreation,
+} from "./ObservationCreation.js";
+import type { ObservationCreationTarget } from "./ObservationCreation.js";
 import { ResidentTransferControl } from "./ResidentTransferControl.js";
 import {
   ResourceResidentEditor,
@@ -34,6 +38,9 @@ import {
   DefinitionCorrection,
 } from "./ResourceEditors.js";
 export type ManagementPage = "garden" | "residents" | "usage" | "settings";
+export type SettingsSection = "settings-connections" | "usage-recovery";
+type SettingsSectionId =
+  SettingsSection | "settings-tray" | "settings-app-info";
 const pageNames = {
   garden: "箱庭",
   residents: "住人",
@@ -124,15 +131,19 @@ export function ResourceManagement({
   service,
   busy,
   command,
-  openRecovery = false,
+  settingsSection,
   page,
   onNavigate,
   guideTarget,
   preparation,
+  gardenWorldAdd,
+  snapshotPending,
 }: {
-  openRecovery?: boolean;
+  settingsSection?: SettingsSection;
   guideTarget?: string;
   preparation?: React.ReactNode;
+  gardenWorldAdd: React.RefObject<HTMLButtonElement | null>;
+  snapshotPending: boolean;
   page: ManagementPage;
   onNavigate: (page: ManagementPage | "observe") => void;
   snapshot: Snapshot;
@@ -146,23 +157,42 @@ export function ResourceManagement({
     catalog: Snapshot["catalog"];
     profileId: string;
   } | null>(null);
-  const recovery = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState<"world" | "place">(
     guideTarget === "place" ? "place" : "world",
   );
   useLayoutEffect(() => {
     if (guideTarget === "place") setSelection("place");
   }, [guideTarget]);
-  const [expanded, setExpanded] = useState(true);
-  useLayoutEffect(() => {
-    if (openRecovery) recovery.current?.querySelector("h3")?.focus();
-  }, [openRecovery]);
+  const [treeExpansion, setTreeExpansion] = useState<Record<string, boolean>>(
+    {},
+  );
+  const [creation, setCreation] = useState<{
+    target: ObservationCreationTarget;
+    opener: HTMLButtonElement;
+  } | null>(null);
   const [samples, setSamples] = useState<SampleDraft | null>(null);
   const [defaultAtRegistrationOpen, setDefaultAtRegistrationOpen] = useState<
     string | null
   >(null);
   const catalog = snapshot.editingCatalog;
   const world = catalog.world;
+  const gardenWorlds =
+    snapshot.observationWorlds ??
+    (world
+      ? [
+          {
+            ...world,
+            selectedPlaceId: catalog.place?.id ?? null,
+            places: catalog.place ? [catalog.place] : [],
+          },
+        ]
+      : []);
+  const creationDisabled =
+    busy ||
+    snapshot.busy ||
+    snapshotPending ||
+    snapshot.runIntent ||
+    !["Stopped", "Paused"].includes(snapshot.lifecycle);
   const fileTarget =
     world && catalog.place
       ? {
@@ -248,19 +278,6 @@ export function ResourceManagement({
                 }}
               />
             ))}
-          {world && !guideTarget && snapshot.observationWorlds && (
-            <ObservationCreation
-              world={world}
-              service={service}
-              command={command}
-              disabled={
-                busy ||
-                snapshot.busy ||
-                snapshot.runIntent ||
-                !["Stopped", "Paused"].includes(snapshot.lifecycle)
-              }
-            />
-          )}
           {snapshot.legacyDataPresent && (
             <p className="notice">
               以前の保存データはそのまま残しています。この画面では新しい保存領域の箱庭を使います。
@@ -328,58 +345,136 @@ export function ResourceManagement({
               )}
             </section>
           )}
-          <div className={world ? "garden-panes" : undefined}>
-            {world && (
+          <div className={world || !guideTarget ? "garden-panes" : undefined}>
+            {(world || !guideTarget) && (
               <aside aria-label="世界と場" className="garden-tree">
-                <h2>箱庭一覧</h2>
+                <div className="garden-tree-heading">
+                  <h2>箱庭一覧</h2>
+                  {!guideTarget && (
+                    <ObservationAddButton
+                      kind="world"
+                      buttonRef={gardenWorldAdd}
+                      disabled={creationDisabled}
+                      onClick={(event) =>
+                        setCreation({
+                          target: { kind: "world" },
+                          opener: event.currentTarget,
+                        })
+                      }
+                    />
+                  )}
+                </div>
                 <ul>
-                  <li>
-                    <div className="tree-row">
-                      <button
-                        className="tree-toggle"
-                        type="button"
-                        aria-label={
-                          expanded ? "場の一覧を閉じる" : "場の一覧を開く"
-                        }
-                        aria-expanded={expanded}
-                        onClick={() => setExpanded(!expanded)}
-                      >
-                        {expanded ? "▾" : "▸"}
-                      </button>
-                      <button
-                        type="button"
-                        aria-current={
-                          selection === "world" ? "true" : undefined
-                        }
-                        onClick={() => setSelection("world")}
-                      >
-                        <span
-                          className="tree-mark world-mark"
-                          aria-hidden="true"
-                        />
-                        {world.name}
-                      </button>
-                    </div>
-                    {expanded && (
-                      <ul>
-                        <li>
+                  {gardenWorlds.map((item, index) => {
+                    const current = item.id === world?.id;
+                    const expanded = treeExpansion[item.id] ?? current;
+                    const displayName = distinctName(gardenWorlds, index);
+                    const places =
+                      current && !catalog.place && !item.places.length
+                        ? [{ id: "", name: "場を登録" }]
+                        : item.places;
+                    return (
+                      <li key={item.id}>
+                        <div className="tree-row">
                           <button
+                            className="tree-toggle"
                             type="button"
-                            aria-current={
-                              selection === "place" ? "true" : undefined
+                            aria-label={
+                              expanded ? "場の一覧を閉じる" : "場の一覧を開く"
                             }
-                            onClick={() => setSelection("place")}
+                            aria-expanded={expanded}
+                            onClick={() =>
+                              setTreeExpansion({
+                                ...treeExpansion,
+                                [item.id]: !expanded,
+                              })
+                            }
                           >
-                            <span
-                              className="tree-mark place-mark"
-                              aria-hidden="true"
-                            />
-                            {catalog.place?.name ?? "場を登録"}
+                            {expanded ? "▾" : "▸"}
                           </button>
-                        </li>
-                      </ul>
-                    )}
-                  </li>
+                          {current ? (
+                            <button
+                              className="tree-world-name"
+                              type="button"
+                              title={displayName}
+                              aria-current={
+                                selection === "world" ? "true" : undefined
+                              }
+                              onClick={() => setSelection("world")}
+                            >
+                              <span
+                                className="tree-mark world-mark"
+                                aria-hidden="true"
+                              />
+                              {displayName}
+                            </button>
+                          ) : (
+                            <span
+                              className="tree-world-name"
+                              title={displayName}
+                            >
+                              <span
+                                className="tree-mark world-mark"
+                                aria-hidden="true"
+                              />
+                              {displayName}
+                            </span>
+                          )}
+                          {!guideTarget && (
+                            <ObservationAddButton
+                              kind="place"
+                              worldName={displayName}
+                              disabled={creationDisabled}
+                              onClick={(event) =>
+                                setCreation({
+                                  target: {
+                                    kind: "place",
+                                    worldId: item.id,
+                                    worldRevision: item.revision,
+                                    name: displayName,
+                                    operationContext: snapshot.operationContext,
+                                  },
+                                  opener: event.currentTarget,
+                                })
+                              }
+                            />
+                          )}
+                        </div>
+                        {expanded && (
+                          <ul>
+                            {places.map((place) => (
+                              <li key={place.id}>
+                                {current &&
+                                place.id === (catalog.place?.id ?? "") ? (
+                                  <button
+                                    type="button"
+                                    aria-current={
+                                      selection === "place" ? "true" : undefined
+                                    }
+                                    onClick={() => setSelection("place")}
+                                  >
+                                    <span
+                                      className="tree-mark place-mark"
+                                      aria-hidden="true"
+                                    />
+                                    {catalog.place?.name ?? place.name}
+                                  </button>
+                                ) : (
+                                  <span className="tree-place-name">
+                                    <span
+                                      className="tree-mark place-mark"
+                                      aria-hidden="true"
+                                    />
+                                    {place.name}
+                                  </span>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               </aside>
             )}
@@ -394,13 +489,38 @@ export function ResourceManagement({
                   ? (world?.name ?? "世界を登録")
                   : (catalog.place?.name ?? "場を登録")}
               </h3>
+              {creation && !guideTarget && (
+                <ObservationCreation
+                  key={
+                    creation.target.kind === "world"
+                      ? "new-world"
+                      : creation.target.worldId
+                  }
+                  target={creation.target}
+                  service={service}
+                  command={command}
+                  disabled={creationDisabled}
+                  onClose={() => {
+                    setCreation(null);
+                    requestAnimationFrame(() => {
+                      // Initial registration remounts the management view with its new scope.
+                      const opener = creation.opener.isConnected
+                        ? creation.opener
+                        : gardenWorldAdd.current;
+                      opener?.focus();
+                    });
+                  }}
+                />
+              )}
               {(selection === "world" || !world) && (
                 <>
                   {world && (
                     <>
                       <p>
-                        場 {catalog.place ? 1 : 0} 件　住人{" "}
-                        {catalog.agents.length} 人
+                        場{" "}
+                        {gardenWorlds.find((item) => item.id === world.id)
+                          ?.places.length ?? 0}{" "}
+                        件　住人 {catalog.agents.length} 人
                       </p>
                       <h4>世界の定義 — WORLD</h4>
                       <pre className="registered-definition">
@@ -1120,50 +1240,13 @@ export function ResourceManagement({
         </button>
       )}
       {page === "settings" && (
-        <>
-          {typeof snapshot.trayConfirmationSuppressed === "boolean" && (
-            <section className="settings-card">
-              <h3>タスクトレイ</h3>
-              {snapshot.trayConfirmationSuppressed ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() =>
-                    void command(
-                      () => service.restoreTrayConfirmation(),
-                      "次回から格納前に確認を表示します。",
-                      () =>
-                        "確認の再表示を保存できませんでした。もう一度お試しください。",
-                      false,
-                    )
-                  }
-                >
-                  トレイ格納の確認を再表示する
-                </button>
-              ) : (
-                <p>格納前に確認を表示します。</p>
-              )}
-            </section>
-          )}
-          <ResourceConnections
-            snapshot={snapshot}
-            service={service}
-            busy={busy}
-            command={command}
-          />
-          <div id="usage-recovery" ref={recovery}>
-            <ResourceRecovery
-              snapshot={snapshot}
-              service={service}
-              busy={busy}
-              command={command}
-            />
-          </div>
-          <section className="app-info">
-            <h3>アプリ情報</h3>
-            <p>Mederium {snapshot.appVersion}</p>
-          </section>
-        </>
+        <SettingsContents
+          snapshot={snapshot}
+          service={service}
+          busy={busy}
+          command={command}
+          destination={guideTarget ? undefined : settingsSection}
+        />
       )}
       {snapshot.pending.some((p) => p.status === "Accepted") && (
         <p role="status">
@@ -1171,5 +1254,133 @@ export function ResourceManagement({
         </p>
       )}
     </section>
+  );
+}
+
+function SettingsContents({
+  destination,
+  ...props
+}: {
+  snapshot: Snapshot;
+  service: ResourceApplicationService;
+  busy: boolean;
+  command: ResourceCommand;
+  destination?: SettingsSection;
+}) {
+  const { snapshot, service, busy, command } = props;
+  const hasTray = typeof snapshot.trayConfirmationSuppressed === "boolean";
+  const [selected, setSelected] = useState<SettingsSectionId | undefined>(
+    destination,
+  );
+  const content = useRef<HTMLDivElement>(null);
+  const sections: {
+    id: SettingsSectionId;
+    label: string;
+    body: React.ReactNode;
+  }[] = [];
+
+  if (hasTray) {
+    sections.push({
+      id: "settings-tray",
+      label: "タスクトレイ",
+      body: (
+        <>
+          <h3 tabIndex={-1}>タスクトレイ</h3>
+          {snapshot.trayConfirmationSuppressed ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void command(
+                  () => service.restoreTrayConfirmation(),
+                  "次回から格納前に確認を表示します。",
+                  () =>
+                    "確認の再表示を保存できませんでした。もう一度お試しください。",
+                  false,
+                )
+              }
+            >
+              トレイ格納の確認を再表示する
+            </button>
+          ) : (
+            <p>格納前に確認を表示します。</p>
+          )}
+        </>
+      ),
+    });
+  }
+  sections.push(
+    {
+      id: "settings-connections",
+      label: "接続とモデル",
+      body: <ResourceConnections {...props} />,
+    },
+    {
+      id: "usage-recovery",
+      label: "復旧",
+      body: <ResourceRecovery {...props} />,
+    },
+    {
+      id: "settings-app-info",
+      label: "アプリ情報",
+      body: (
+        <>
+          <h3 tabIndex={-1}>アプリ情報</h3>
+          <p>Mederium {snapshot.appVersion}</p>
+        </>
+      ),
+    },
+  );
+  const current = sections.find(({ id }) => id === selected) ?? sections[0];
+
+  function focusSection(id: SettingsSectionId) {
+    const heading = content.current?.querySelector<HTMLHeadingElement>(
+      `#${id} h3`,
+    );
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: "start", inline: "nearest" });
+  }
+
+  useLayoutEffect(() => {
+    if (destination) {
+      setSelected(destination);
+      focusSection(destination);
+    }
+  }, [destination]);
+
+  useLayoutEffect(() => {
+    if (!hasTray) {
+      setSelected((id) => (id === "settings-tray" ? undefined : id));
+    }
+  }, [hasTray]);
+
+  return (
+    <div className="settings-panes">
+      <nav className="settings-contents" aria-label="設定の目次">
+        <ul>
+          {sections.map(({ id, label }) => (
+            <li key={id}>
+              <button
+                type="button"
+                aria-current={id === current.id ? "location" : undefined}
+                onClick={() => {
+                  setSelected(id);
+                  focusSection(id);
+                }}
+              >
+                {label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <div className="settings-detail" ref={content}>
+        {sections.map(({ id, body }) => (
+          <div key={id} id={id} className="settings-card">
+            {body}
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

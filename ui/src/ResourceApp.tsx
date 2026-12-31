@@ -23,7 +23,11 @@ import { ResourceObserver } from "./ResourceObserver.js";
 import { CompactObservation } from "./CompactObservation.js";
 import type { ObservationReadingSession } from "./useObservationReading.js";
 import { ResourceManagement } from "./ResourceManagement.js";
-import type { ResourceCommand, ManagementPage } from "./ResourceManagement.js";
+import type {
+  ResourceCommand,
+  ManagementPage,
+  SettingsSection,
+} from "./ResourceManagement.js";
 import { ModelResponseCheck } from "./ResourceRecovery.js";
 import { ResourcePreparation } from "./ResourcePreparation.js";
 import type { PreparationAction } from "./ResourcePreparation.js";
@@ -161,12 +165,20 @@ export function ResourceApp({
     | "companion-usage"
   >();
   const [guideTarget, setGuideTarget] = useState<string>();
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>();
   const [companionMounted, setCompanionMounted] = useState(false);
   const guidance = useRef<string | undefined>(undefined);
   const navigate = useCallback(
-    (destination: NonNullable<typeof page>, target?: string) => {
+    (
+      destination: NonNullable<typeof page>,
+      target?: string,
+      section?: SettingsSection,
+    ) => {
       guidance.current = target;
       setGuideTarget(target);
+      setSettingsSection(
+        destination === "recovery" ? "usage-recovery" : section,
+      );
       if (destination === "companion" || destination === "companion-usage") {
         setCompanionMounted(true);
       }
@@ -202,6 +214,7 @@ export function ResourceApp({
   });
   const awaitingRefresh = useRef<(() => void) | null>(null);
   const [snapshotPending, setSnapshotPending] = useState(false);
+  const gardenWorldAdd = useRef<HTMLButtonElement>(null);
   const snapshotReceivedAt = useRef(0);
   const scopeKey = JSON.stringify([
     snapshot?.catalog.world?.id,
@@ -897,7 +910,7 @@ export function ResourceApp({
               >
                 <ResourceManagement
                   key={scopeKey}
-                  openRecovery={page === "recovery"}
+                  settingsSection={settingsSection}
                   page={activePage === "preparation" ? "garden" : activePage}
                   onNavigate={navigate}
                   guideTarget={guideTarget}
@@ -907,6 +920,8 @@ export function ResourceApp({
                       : undefined
                   }
                   snapshot={snapshot}
+                  gardenWorldAdd={gardenWorldAdd}
+                  snapshotPending={snapshotPending}
                   service={service}
                   busy={busy || interrupting}
                   command={command}
@@ -928,7 +943,9 @@ export function ResourceApp({
               onPreparation={showPreparation ? returnToPreparation : undefined}
               onBudget={() => navigate("usage")}
               onRecovery={() => navigate("recovery")}
-              onConnectionSettings={() => navigate("settings")}
+              onConnectionSettings={() =>
+                navigate("settings", undefined, "settings-connections")
+              }
               stopMessage={
                 snapshot.lastError
                   ? resourceErrorMessage(snapshot.lastError)
