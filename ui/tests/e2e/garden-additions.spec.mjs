@@ -106,6 +106,8 @@ test("keyboard and mouse add to the explicit same-name world without opening or 
     startPreparation: [],
   });
   await expect(preparation).toHaveCount(0);
+  const actions = page.locator(".management-actions");
+  await expect(actions).toHaveCount(0);
   const worldSelection = page.getByRole("combobox", { name: "世界を選択" });
   const selectedWorldId = await worldSelection.inputValue();
   const add = placeButtons(page).nth(1);
@@ -143,6 +145,7 @@ test("keyboard and mouse add to the explicit same-name world without opening or 
   await expect(detail).toHaveText(original);
   await expect(worldSelection).toHaveValue(selectedWorldId);
   await expect(preparation).toHaveCount(0);
+  await expect(actions).toHaveCount(0);
   expect(await calls(page)).toEqual([
     {
       command: "create_observation_place",
