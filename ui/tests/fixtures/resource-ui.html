@@ -65,7 +65,7 @@
         modelId: "selected-fixture-model",
         revision: 1,
       };
-      if (scene === "default-resident-model") {
+      if (["default-resident-model", "settings-contents"].includes(scene)) {
         catalog.connections = [
           {
             id: selectedProfile.connectionId,
@@ -1288,6 +1288,20 @@
       const gardenAdditions = scene.startsWith("garden-additions")
         ? createGardenAdditions(snapshot, scene.endsWith("-empty"), calls)
         : null;
+      if (scene === "settings-contents") {
+        const params = new URLSearchParams(location.search);
+        snapshot.lastError = params.get("stop");
+        if (params.has("tray")) {
+          snapshot.trayConfirmationSuppressed = params.get("tray") === "true";
+        }
+        window.settingsContentsFixture = {
+          calls,
+          hideTray() {
+            delete snapshot.trayConfirmationSuppressed;
+            openObservationStop?.();
+          },
+        };
+      }
       const nativeCall = async (command, args) => {
         if (
           scene === "tray-confirmation" &&
@@ -2812,6 +2826,7 @@
             "garden-additions-empty",
             "default-resident-model",
             "tray-confirmation",
+            "settings-contents",
           ].includes(scene)
         ) {
           // Playwright operates this fixture after the first render.

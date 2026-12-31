@@ -38,6 +38,9 @@ import {
   DefinitionCorrection,
 } from "./ResourceEditors.js";
 export type ManagementPage = "garden" | "residents" | "usage" | "settings";
+export type SettingsSection = "settings-connections" | "usage-recovery";
+type SettingsSectionId =
+  SettingsSection | "settings-tray" | "settings-app-info";
 const pageNames = {
   garden: "箱庭",
   residents: "住人",
@@ -128,7 +131,7 @@ export function ResourceManagement({
   service,
   busy,
   command,
-  openRecovery = false,
+  settingsSection,
   page,
   onNavigate,
   guideTarget,
@@ -136,7 +139,7 @@ export function ResourceManagement({
   gardenWorldAdd,
   snapshotPending,
 }: {
-  openRecovery?: boolean;
+  settingsSection?: SettingsSection;
   guideTarget?: string;
   preparation?: React.ReactNode;
   gardenWorldAdd: React.RefObject<HTMLButtonElement | null>;
@@ -154,7 +157,6 @@ export function ResourceManagement({
     catalog: Snapshot["catalog"];
     profileId: string;
   } | null>(null);
-  const recovery = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState<"world" | "place">(
     guideTarget === "place" ? "place" : "world",
   );
@@ -168,9 +170,6 @@ export function ResourceManagement({
     target: ObservationCreationTarget;
     opener: HTMLButtonElement;
   } | null>(null);
-  useLayoutEffect(() => {
-    if (openRecovery) recovery.current?.querySelector("h3")?.focus();
-  }, [openRecovery]);
   const [samples, setSamples] = useState<SampleDraft | null>(null);
   const [defaultAtRegistrationOpen, setDefaultAtRegistrationOpen] = useState<
     string | null
@@ -1241,50 +1240,13 @@ export function ResourceManagement({
         </button>
       )}
       {page === "settings" && (
-        <>
-          {typeof snapshot.trayConfirmationSuppressed === "boolean" && (
-            <section className="settings-card">
-              <h3>タスクトレイ</h3>
-              {snapshot.trayConfirmationSuppressed ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() =>
-                    void command(
-                      () => service.restoreTrayConfirmation(),
-                      "次回から格納前に確認を表示します。",
-                      () =>
-                        "確認の再表示を保存できませんでした。もう一度お試しください。",
-                      false,
-                    )
-                  }
-                >
-                  トレイ格納の確認を再表示する
-                </button>
-              ) : (
-                <p>格納前に確認を表示します。</p>
-              )}
-            </section>
-          )}
-          <ResourceConnections
-            snapshot={snapshot}
-            service={service}
-            busy={busy}
-            command={command}
-          />
-          <div id="usage-recovery" ref={recovery}>
-            <ResourceRecovery
-              snapshot={snapshot}
-              service={service}
-              busy={busy}
-              command={command}
-            />
-          </div>
-          <section className="app-info">
-            <h3>アプリ情報</h3>
-            <p>Mederium {snapshot.appVersion}</p>
-          </section>
-        </>
+        <SettingsContents
+          snapshot={snapshot}
+          service={service}
+          busy={busy}
+          command={command}
+          destination={guideTarget ? undefined : settingsSection}
+        />
       )}
       {snapshot.pending.some((p) => p.status === "Accepted") && (
         <p role="status">
@@ -1292,5 +1254,133 @@ export function ResourceManagement({
         </p>
       )}
     </section>
+  );
+}
+
+function SettingsContents({
+  destination,
+  ...props
+}: {
+  snapshot: Snapshot;
+  service: ResourceApplicationService;
+  busy: boolean;
+  command: ResourceCommand;
+  destination?: SettingsSection;
+}) {
+  const { snapshot, service, busy, command } = props;
+  const hasTray = typeof snapshot.trayConfirmationSuppressed === "boolean";
+  const [selected, setSelected] = useState<SettingsSectionId | undefined>(
+    destination,
+  );
+  const content = useRef<HTMLDivElement>(null);
+  const sections: {
+    id: SettingsSectionId;
+    label: string;
+    body: React.ReactNode;
+  }[] = [];
+
+  if (hasTray) {
+    sections.push({
+      id: "settings-tray",
+      label: "タスクトレイ",
+      body: (
+        <>
+          <h3 tabIndex={-1}>タスクトレイ</h3>
+          {snapshot.trayConfirmationSuppressed ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void command(
+                  () => service.restoreTrayConfirmation(),
+                  "次回から格納前に確認を表示します。",
+                  () =>
+                    "確認の再表示を保存できませんでした。もう一度お試しください。",
+                  false,
+                )
+              }
+            >
+              トレイ格納の確認を再表示する
+            </button>
+          ) : (
+            <p>格納前に確認を表示します。</p>
+          )}
+        </>
+      ),
+    });
+  }
+  sections.push(
+    {
+      id: "settings-connections",
+      label: "接続とモデル",
+      body: <ResourceConnections {...props} />,
+    },
+    {
+      id: "usage-recovery",
+      label: "復旧",
+      body: <ResourceRecovery {...props} />,
+    },
+    {
+      id: "settings-app-info",
+      label: "アプリ情報",
+      body: (
+        <>
+          <h3 tabIndex={-1}>アプリ情報</h3>
+          <p>Mederium {snapshot.appVersion}</p>
+        </>
+      ),
+    },
+  );
+  const current = sections.find(({ id }) => id === selected) ?? sections[0];
+
+  function focusSection(id: SettingsSectionId) {
+    const heading = content.current?.querySelector<HTMLHeadingElement>(
+      `#${id} h3`,
+    );
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: "start", inline: "nearest" });
+  }
+
+  useLayoutEffect(() => {
+    if (destination) {
+      setSelected(destination);
+      focusSection(destination);
+    }
+  }, [destination]);
+
+  useLayoutEffect(() => {
+    if (!hasTray) {
+      setSelected((id) => (id === "settings-tray" ? undefined : id));
+    }
+  }, [hasTray]);
+
+  return (
+    <div className="settings-panes">
+      <nav className="settings-contents" aria-label="設定の目次">
+        <ul>
+          {sections.map(({ id, label }) => (
+            <li key={id}>
+              <button
+                type="button"
+                aria-current={id === current.id ? "location" : undefined}
+                onClick={() => {
+                  setSelected(id);
+                  focusSection(id);
+                }}
+              >
+                {label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <div className="settings-detail" ref={content}>
+        {sections.map(({ id, body }) => (
+          <div key={id} id={id} className="settings-card">
+            {body}
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
