@@ -6,7 +6,7 @@
 
 ## 通常版での使い方
 
-観察画面の封筒を開き、「届けるもの」で「情景」を選ぶ。世界と場の名前を確認して、そこで起きた出来事を書き「届ける」を押す。前後の空白を除いて1〜4,000文字まで入力できる。「情景を預かりました。」が受付の表示。
+観察画面で情景を届けたい場を開き、封筒の「届けるもの」で「情景」を選ぶ。そこで起きた出来事を書き「届ける」を押す。前後の空白を除いて1〜4,000文字まで入力できる。「情景を預かりました。」が受付の表示。
 
 受付後、その場の次のターンで住人に届く。ターンが正常に終わると、観察の履歴に「情景」として一度表示され、開始時に場にいた住人の経験に入る。会話が静かに終わった場合も記録される。停止中は保存されたまま待ち、再起動後は通常の開始操作で再開する。失敗や中断でターンが終わった場合は、次の試行に持ち越す。観察先や実行状態が変わった場合は、封筒を開き直して届け先を確認する。
 
@@ -64,3 +64,21 @@ node node_modules/@playwright/test/cli.js test --config=.workflow-state/issue-27
 Playwright 1.66.1 は既存の Chrome を起動し、作業用設定で Vite を `127.0.0.1:42879` に束縛した。通常設定のポート `4175` は使用していない。専用 worktree の `.workflow-state/issue-278/` に設定と、`playwright-final.log`、`playwright-workspace.log`、`native-targeted-final.log`、`native-workspace.log`、`native-workspace-final.log`、`native-chat-serial.log`、`native-chat-main.log`、`native-chat-control-rerun.log`、`native-ipc.log`、`native-world-set.log`、`main-dry-merge.log`、`ui-unit.log` を保管する。
 
 Windows 通常版の手動確認は、専用 worktree の保存先と合成データで封筒、停止・再起動、対象場の再選択、明示再開を操作し、正常・異常ターンで履歴件数と在席経験を照合する。本検証で実ユーザー DB、実アプリ、実 LLM を使用した回数は0件。
+
+## Issue #317
+
+2026-12-31 の GitHub `main` は `79128103da81c6cb0ce20eff0f0a9447d1a7578d`。専用ブランチ `codex/issue-317-hide-scene-destination` の実装・テストは `bf598c49fa657f3e9d6e5df41607d81825b383fa`。関連要件は AOD-R04／AOD-C15、改善項目は [IMP-011](../../product/IMPROVEMENT_BACKLOG.md#imp-011) と [IMP-029](../../product/IMPROVEMENT_BACKLOG.md#imp-029)。 [#317](https://github.com/mikoto2000/Mederium/issues/317)
+
+| 受け入れ条件 | 合成ブラウザーでの確認 |
+|---|---|
+| 届け先の表示行を撤去 | 320px と 1182px で同じ封筒から話題の種・情景を選択。各案内、本文、文字数、操作ボタンを確認。修正前は両幅で情景の「届け先 庭の世界 ／ 庭」を検出して失敗。 |
+| 選択中の対象への受付と誤投入防止 | 操作世代が変わると警告が出て送信できず、「閉じる」と Escape で書き込み0件。世界・場の変更後に開き直し、新しい世界・場 ID と操作世代を送信。場だけを変えた場合も別の操作 ID を使用。コンパクト表示から通常表示へ戻って受付応答を失った情景を再試行し、操作 ID・本文・投入先が初回と一致。 |
+| レイアウト・フォーカス・入力・公開 | 横スクロールと空の段落がなく、入力欄とボタンはビューポート内。初期フォーカス、Tab 順、封筒への復帰を確認。空白だけと4,001文字は送信不可で、前後の空白を除く4,000文字は受付可能。情景は受付直後の履歴に出ず、対象場の公開後に1件。話題の種は合成受付直後に1件表示され、次の会話から届く旨を通知。 |
+
+構造テストは基準・候補ともに35件通過、1件失敗。いずれも未参照の `ComparisonDefinitionBody.tsx` と `evaluationDefinitionSize.ts` を検出した。#320 の統合後に再確認する。 [#320](https://github.com/mikoto2000/Mederium/issues/320)
+
+Chrome Playwright 全115件、`npm test` 76件、台帳検査器の回帰12件が通過した。通常版の型検査・ビルド、Prettier、`check_product.py`、`check_docs.py`、差分の空白検査も通過。Playwright は Vite を専用の `127.0.0.1:43173` で起動した。作業用設定と全件のログは専用 worktree の `.workflow-state/playwright-issue-317.config.mjs` と `.workflow-state/issue-317-playwright.log`。
+
+`npm run test:resources-ui` は20条件が通過し、1182 × 1000px の `reasoning` で仮想時計の実行が結果を返さず終了した。未完の `reasoning` と `recovery` を同じ合成 fixture・寸法で実時間の Chrome Playwright に切り替え、4条件が通過した。外部リクエスト試行は0件。ログは `.workflow-state/issue-317-layout.log` と `.workflow-state/issue-317-layout-fallback.log`。
+
+差分の安全性を確認した。封筒を開いた時点の世界・場 ID と操作コンテキストを保持し、対象変更の警告と送信抑止、既存のアプリケーションサービスと Native の受付・検証を通る。製品コードの差分は表示用の段落と名前フィールドに限定。追加依存・ライセンス変更は0件。実 DB、実 LLM、資格情報、Tauri 実機を使った検証は未実施。独立レビュー、CI、統合後の回帰は後続工程。
