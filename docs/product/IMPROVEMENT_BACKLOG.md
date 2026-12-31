@@ -5506,7 +5506,7 @@ Windows 通常版の実装ブランチで、トレイ格納・復帰、状態と
 - 関連受け入れ条件: AC149〜157
 - 関連する改善項目: [IMP-003](#imp-003)、[IMP-004](#imp-004)、[IMP-027](#imp-027)、[IMP-032](#imp-032)、[IMP-096](#imp-096)
 - 関連ADR: [0009](../adr/0009-platform-independence.md)
-- 関連Issue: [#227](https://github.com/mikoto2000/Mederium/issues/227)、[#116](https://github.com/mikoto2000/Mederium/issues/116)、[#222](https://github.com/mikoto2000/Mederium/issues/222)、[#228](https://github.com/mikoto2000/Mederium/issues/228)、[#258](https://github.com/mikoto2000/Mederium/issues/258)、[#288](https://github.com/mikoto2000/Mederium/issues/288)、[#289](https://github.com/mikoto2000/Mederium/issues/289)
+- 関連Issue: [#227](https://github.com/mikoto2000/Mederium/issues/227)、[#116](https://github.com/mikoto2000/Mederium/issues/116)、[#222](https://github.com/mikoto2000/Mederium/issues/222)、[#228](https://github.com/mikoto2000/Mederium/issues/228)、[#258](https://github.com/mikoto2000/Mederium/issues/258)、[#288](https://github.com/mikoto2000/Mederium/issues/288)、[#289](https://github.com/mikoto2000/Mederium/issues/289)、[#315](https://github.com/mikoto2000/Mederium/issues/315)
 - 関連PR: なし
 
 ### 背景・問題
@@ -5534,13 +5534,19 @@ Windows 通常版の実装ブランチで、トレイ格納・復帰、状態と
 
 [#288](https://github.com/mikoto2000/Mederium/issues/288) の専用ブランチで、左ツリーに取得中・世界0件・取得失敗を表示し、取得済みの選択を更新失敗時に保持するようにした。AC150 の該当経路を合成 IPC の Playwright 3件と既存回帰3件で確認した。[実行記録](../verification/issue-288/RUN_RESULTS.md)
 
+#315 のローカル候補は、設定目次へのプロフィール・モデル選択の移設、利用量への世界別専用口座・復旧の移設、チャットと日誌の表示整理を含む。既存の明示承認と Native の保存・会計契約を使用する。[受入条件別の検証](../verification/issue-315/RUN_RESULTS.md)
+
 ### 残作業・未検証事項
 
 修正候補の独立レビュー、main 統合後回帰、実機と別承認の実 LLM 品質・体験評価が残る。MEMORY 手動編集・複数プロフィールは将来の判断事項。[未決事項](OPEN_ISSUES.md#issue-227-観察仲間の送信会計と観察進行)
 
 #288 の実DB・Tauri 実GUI と、#289 の main 統合後回帰が残る。#288 と #289 を含む候補では、空状態と登録済みツリーのタブ配置を確認した。[#288 実行記録](../verification/issue-288/RUN_RESULTS.md) · [#289 統合候補の実行記録](../verification/issue-289/RUN_RESULTS.md#288-取り込み後の検証)
 
+#315 はモデル永続化、検索・区間指定の廃止、事前承認と1操作送信、#305 の対象モデルへの直通が未達。今回の配置変更は独立レビュー・統合回帰・実 WebView2 検証が残る。[#315 の未決事項](OPEN_ISSUES.md#issue-315-観察仲間の配置変更と残る契約)
+
 ### 更新履歴
+
+- 2026-12-31: #315 のローカル配置変更候補と検証範囲を追記。V1 採用／検証中を維持。
 
 - 2026-12-24: 利用者依頼により [#227](https://github.com/mikoto2000/Mederium/issues/227) とともにv2以降の構想として未決定／未着手で登録。
 - 2026-12-24: 利用者決定により機能名を「観察仲間」、標準キャラクターを「監視文鳥」とする方針に更新。独自キャラクターの作成・カスタマイズも発展案とする。v2以降、未決定／未着手を維持し、初回リリースの必須条件としない。
