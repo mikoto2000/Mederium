@@ -828,6 +828,8 @@ mod compatible_http {
         correction_case: &'static str,
         retry_signal: std::sync::OnceLock<Arc<PermitSignal>>,
         state: std::sync::Mutex<CompatibleWireState>,
+        accepted: AtomicU64,
+        responses_written: AtomicU64,
     }
 
     struct CompatibleWireState {
@@ -1183,6 +1185,8 @@ mod compatible_http {
             recover,
             correction_case,
             retry_signal: Default::default(),
+            accepted: AtomicU64::new(0),
+            responses_written: AtomicU64::new(0),
             state: std::sync::Mutex::new(CompatibleWireState {
                 script,
                 requests: 0,
@@ -1202,6 +1206,7 @@ mod compatible_http {
                 if cfg!(feature = "experiment-dev") {
                     panic!("DEV raw fixture unexpectedly opened a socket");
                 }
+                server_wire.accepted.fetch_add(1, Ordering::Relaxed);
                 tokio::time::timeout(Duration::from_secs(5), async {
                     let mut socket = BufReader::new(socket);
                     let mut line = String::new();
@@ -1211,7 +1216,10 @@ mod compatible_http {
                     } else {
                         "chat/completions"
                     };
-                    assert_eq!(line, format!("POST /v1/{path} HTTP/1.1\r\n"));
+                    assert!(
+                        line == format!("POST /v1/{path} HTTP/1.1\r\n"),
+                        "unexpected compatible fixture request line"
+                    );
                     let mut size = None;
                     loop {
                         line.clear();
@@ -1243,6 +1251,7 @@ mod compatible_http {
                         .await
                         .unwrap();
                     socket.write_all(&response).await.unwrap();
+                    server_wire.responses_written.fetch_add(1, Ordering::Relaxed);
                 }).await.expect("compatible loopback request exceeded its deadline");
             }
         });
@@ -2048,20 +2057,44 @@ mod compatible_http {
                 TurnRetryPolicy::LimitedDecisionCorrections,
             )))
             .await;
-            let outcome = match outcome {
-                Ok(outcome) => outcome,
-                Err(error) => panic!(
-                    "turn {turn}: {error:?}, {:?}",
-                    serde_json::to_string(&store.native_catalog().memory_statuses().await.unwrap())
-                        .unwrap()
-                ),
+            let failure = match outcome {
+                Ok(Some(ResourceTurnOutcome::Completed {
+                    receipt,
+                    failure: None,
+                })) if receipt.outcome == "silent" => {
+                    continue;
+                }
+                Ok(Some(ResourceTurnOutcome::Completed { receipt, failure })) => {
+                    format!("completion={} failure={failure:?}", receipt.outcome)
+                }
+                Ok(Some(ResourceTurnOutcome::Dormant)) => "dormant".into(),
+                Ok(Some(ResourceTurnOutcome::NeedsMemory { .. })) => "needs memory".into(),
+                Ok(Some(ResourceTurnOutcome::EnergyRequestExceedsCapacity { .. })) => {
+                    "energy request exceeds capacity".into()
+                }
+                Ok(None) => "no turn outcome".into(),
+                Err(error) => format!("{error:?}"),
             };
-            assert!(
-                matches!(
-                    outcome,
-                    Some(ResourceTurnOutcome::Completed { ref receipt, failure: None }) if receipt.outcome == "silent"
-                ),
-                "turn {turn}: {outcome:?}"
+            let latest_execution: Option<(i64, String)> = sqlx::query_as(
+                "SELECT rowid, purpose FROM resource_executions ORDER BY rowid DESC LIMIT 1",
+            )
+            .fetch_optional(&store.resources().pool)
+            .await
+            .expect("read the compatible fixture execution ordinal and purpose");
+            let server_state = if server.is_finished() {
+                match server.await {
+                    Ok(_) => "finished",
+                    Err(error) if error.is_panic() => "panicked",
+                    Err(_) => "cancelled",
+                }
+            } else {
+                "running"
+            };
+            let accepted = wire.accepted.load(Ordering::Relaxed);
+            let requests = wire.state.lock().unwrap().requests;
+            let responses_written = wire.responses_written.load(Ordering::Relaxed);
+            panic!(
+                "turn {turn}: {failure}; fixture server={server_state}, accepted={accepted}, requests={requests}, responses_written={responses_written}, latest_execution={latest_execution:?}"
             );
         }
         let balance = store.resources().world(&world.id).await.unwrap().unwrap();
@@ -2090,6 +2123,7 @@ mod compatible_http {
             )
             .await
             .unwrap();
+        let requests_before_exhaustion = wire.state.lock().unwrap().requests;
         driver.start_fixture(signal.permit()).await.unwrap();
         assert_eq!(driver.status().await.lifecycle, "Dormant");
         assert!(Box::pin(driver.tick(&CycleBackend(
@@ -2100,6 +2134,10 @@ mod compatible_http {
         .await
         .unwrap()
         .is_none());
+        assert_eq!(
+            wire.state.lock().unwrap().requests,
+            requests_before_exhaustion
+        );
         assert!(driver.status().await.run_intent);
         let capped = store.resources().world(&world.id).await.unwrap().unwrap();
         assert_eq!(capped.consumed, balance.consumed);
@@ -2200,6 +2238,17 @@ mod compatible_http {
             .unwrap();
         assert_eq!(counts, 0);
         stop_server.send(()).unwrap();
-        assert_eq!(resumed.consumed, server.await.unwrap() * 12);
+        let requests = server.await.unwrap();
+        assert_eq!(resumed.consumed, requests * 12);
+        let expected_connections = if cfg!(feature = "experiment-dev") {
+            0
+        } else {
+            u64::try_from(requests).unwrap()
+        };
+        assert_eq!(wire.accepted.load(Ordering::Relaxed), expected_connections);
+        assert_eq!(
+            wire.responses_written.load(Ordering::Relaxed),
+            expected_connections
+        );
     }
 }
