@@ -26,6 +26,12 @@ export const GuidedDialogContext = createContext<{
   onReturn: () => void;
 } | null>(null);
 
+export type DialogDisclosure = {
+  expanded: boolean;
+  close: () => void;
+  returnFocus: () => void;
+};
+
 export function ActionDialog({
   title,
   buttonLabel,
@@ -37,6 +43,7 @@ export function ActionDialog({
   closeOnSuccess = true,
   allowWhileBusy = false,
   guideTarget,
+  disclosure,
 }: {
   title: string;
   buttonLabel?: string;
@@ -48,6 +55,7 @@ export function ActionDialog({
   closeOnSuccess?: boolean | string;
   allowWhileBusy?: boolean;
   guideTarget?: string;
+  disclosure?: DialogDisclosure;
 }) {
   const id = useId();
   const modal = useRef<HTMLDialogElement>(null);
@@ -61,11 +69,13 @@ export function ActionDialog({
   const guide = useContext(GuidedDialogContext);
   const guided = guide !== null && guide.target === guideTarget;
   const guidedOpened = useRef(false);
+  const returnFocus = disclosure?.returnFocus;
 
   function open() {
     setOpenedAt(feedback.version);
     const dialog = modal.current;
     dialog?.showModal();
+    disclosure?.close();
     onOpened?.();
     dialog
       ?.querySelector<HTMLElement>(
@@ -73,6 +83,13 @@ export function ActionDialog({
       )
       ?.focus();
   }
+
+  useLayoutEffect(() => {
+    const dialog = modal.current;
+    return () => {
+      if (dialog?.open && returnFocus) queueMicrotask(returnFocus);
+    };
+  }, [returnFocus]);
 
   useLayoutEffect(() => {
     if (guided && !guidedOpened.current && !disabled && !locked) {
@@ -107,6 +124,7 @@ export function ActionDialog({
         ref={opener}
         aria-haspopup="dialog"
         aria-controls={id}
+        hidden={disclosure?.expanded === false}
         disabled={disabled || locked}
         onClick={open}
       >
@@ -124,6 +142,7 @@ export function ActionDialog({
           if (modal.current?.open) return;
           onClosed?.();
           if (guided) guide.onReturn();
+          else if (returnFocus) returnFocus();
           else opener.current?.focus();
         }}
       >

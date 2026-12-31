@@ -1161,6 +1161,56 @@
         snapshot.runIntent = false;
         snapshot.busy = false;
         window.residentFileCalls = calls;
+        if (new URLSearchParams(location.search).has("cards")) {
+          const peer = { ...agent, id: "second-alice", revision: 2 };
+          const connection = {
+            id: selectedProfile.connectionId,
+            name: "合成接続",
+            url: "https://example.invalid/v1",
+            authMode: "none",
+            revision: 1,
+          };
+          catalog.profiles.push(selectedProfile);
+          catalog.connections.push(connection);
+          catalog.agents.push(peer);
+          for (const item of catalog.agents) {
+            item.modelProfileId = selectedProfile.id;
+          }
+          const resident = snapshot.residents[0];
+          resident.placeId = catalog.place.id;
+          resident.memoryTraits.longBasis = "Default";
+          resident.memoryAssessmentRevision = "cards-memory-revision";
+          snapshot.residents.push({
+            ...structuredClone(resident),
+            id: peer.id,
+          });
+          snapshot.modelPreparation = [
+            { profileId: selectedProfile.id, status: "Ready" },
+          ];
+          const destination = {
+            ...world,
+            id: "destination-world",
+            name: "移住先の世界",
+            selectedPlaceId: "destination-place",
+            places: [
+              { ...catalog.place, id: "destination-place", name: "移住先の場" },
+            ],
+          };
+          snapshot.observationWorlds = [
+            {
+              ...world,
+              selectedPlaceId: catalog.place.id,
+              places: [catalog.place],
+            },
+            destination,
+          ];
+          window.residentCardFixture = {
+            snapshot,
+            peerId: peer.id,
+            calls,
+            destination,
+          };
+        }
       }
       const gardenActionGates = new Map();
       let chartHold = false;
@@ -1529,6 +1579,36 @@
           return result;
         }
         calls.push({ command, args });
+        if (window.residentCardFixture) {
+          if (command === "transfer_local_resident") {
+            catalog.agents = catalog.agents.filter(
+              ({ id }) => id !== args.source.residentId,
+            );
+            snapshot.residents = snapshot.residents.filter(
+              ({ id }) => id !== args.source.residentId,
+            );
+            return { residentId: "relocated-resident", sourceRetired: true };
+          }
+          if (command === "correct_definition") {
+            const subject = catalog.agents.find(
+              ({ id, revision }) =>
+                id === args.id && revision === args.revision,
+            );
+            if (!subject) throw "Conflict";
+            subject.markdown = args.markdown;
+            subject.revision++;
+            return;
+          }
+          if (command === "apply_change" && args.value.kind === "Member") {
+            const { agentId, present, revision } = args.value.value;
+            const members = snapshot.memberships.filter(
+              (entry) => entry.agentId !== agentId,
+            );
+            members.push({ agentId, present, revision: revision + 1 });
+            snapshot.memberships = snapshot.editingMemberships = members;
+            return {};
+          }
+        }
         if (
           gardenAdditions &&
           ["create_observation_world", "create_observation_place"].includes(
@@ -3064,6 +3144,7 @@
           button(catalog.place.name).click();
           await wait(() => text("Aの場にだけ表示する発話"));
           await visit("住人");
+          document.querySelector(".resident-card-menu-toggle").click();
           await wait(
             () => !!button("移動・複製") && !button("移動・複製").disabled,
           );
@@ -3222,14 +3303,15 @@
             "residents show their world in navigation",
           );
           check(
-            [...document.querySelectorAll(".resident-card")].every((card) =>
-              ["持続力", "記憶特性", "場への参加"].every((label) =>
-                [...card.querySelectorAll("dt")].some(
-                  (term) => term.textContent.trim() === label,
-                ),
-              ),
+            [...document.querySelectorAll(".resident-card")].every(
+              (card) =>
+                card.querySelector(".resource-gauge") &&
+                card.querySelector(".resident-participation") &&
+                !card
+                  .querySelector(".resident-card-readiness")
+                  .textContent.includes("評価済み"),
             ),
-            "resident cards distinguish both assessments and participation",
+            "resident cards show energy and participation without successful assessment labels",
           );
           const addResident = button("新しい住人を登録");
           check(
@@ -3270,12 +3352,19 @@
             "tree and detail share a full-height divider at the v3 width",
           );
           const worldButton = tree.querySelector('button[aria-current="true"]');
+          const worldRow = worldButton?.closest(".tree-row");
+          const toggle = worldRow?.querySelector("[aria-expanded]");
+          const addPlace = worldRow?.querySelector(".garden-add");
+          const worldBounds = worldButton?.getBoundingClientRect();
           check(
-            worldButton?.querySelector("[aria-hidden]") &&
-              worldButton.getBoundingClientRect().width > treeBox.width * 0.53,
-            "the world row has a node mark and full-width selection",
+            worldButton?.querySelector(".world-mark[aria-hidden]") &&
+              toggle &&
+              addPlace &&
+              worldBounds.width > 0 &&
+              worldBounds.left >= toggle.getBoundingClientRect().right &&
+              worldBounds.right <= addPlace.getBoundingClientRect().left,
+            "the marked world selection fits between the toggle and the add-place button",
           );
-          const toggle = tree.querySelector("[aria-expanded]");
           toggle.click();
           await wait(() => toggle.getAttribute("aria-expanded") === "false");
           check(!button("庭"), "the collapsed world hides its place");
@@ -3438,6 +3527,7 @@
           await wait(() => !active());
           stage = "soul-correction";
           await visit("住人");
+          document.querySelector(".resident-card-menu-toggle").click();
           const residentCorrection = [
             ...document
               .querySelector(".resident-card")
