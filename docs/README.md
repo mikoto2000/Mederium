@@ -79,6 +79,10 @@ A/B/C0〜C5の許可された製品実装・機械検証・全PR通常merge/main
 
 [#326 の棚卸し・文言案・回帰計画](verification/issue-326/COPY_AUDIT.md)と[全85項目の文言台帳](verification/issue-326/INVENTORY.md)。改善案はレビュー待ち。
 
+## 観察画面の公開履歴
+
+#341 は手動検索・しおりの廃止と旧参照の互換保全を扱う。時系列の過去ページと観察仲間の出典・日誌の回帰を含む。[実装と検証](verification/issue-341/RUN_RESULTS.md)
+
 ## 通常版UIの再評価
 
 後続依頼の[全47画面レビューと採用判断](ui/PLAYER_UI_REVIEW.md)、[R21/AC45〜47](quality/ACCEPTANCE_CRITERIA.md)、[検証記録](verification/playable-ui/RUN_RESULTS.md)、[IMP-027](product/IMPROVEMENT_BACKLOG.md)。通常版の記憶整理運用カードを撤去し、内部制御はシステムへ、診断は独立DEVへ集約する。元気は最新の明示指示により通常表示へ採用。原本と旧証跡は保全し、全47画面や次フェーズを完了扱いにしない。

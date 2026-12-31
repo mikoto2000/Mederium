@@ -199,3 +199,9 @@ agent_public_activities(agent_id/place_id/text/revision/committed_turn_id)の独
 ## 登録済み本文の訂正（IMP-049）
 
 0036はWORLD・SOUL本文のUPDATE/INSERTを拒否する4 triggerを撤去する。0037は住人リソースのagent_id・world_idの保護を維持し、新たに明示承認された持続力評価の開始時だけ、当該評価に用いるSOULのdigest・空判定を更新できるようにする。本文訂正自体は住人リソースを更新しない。訂正専用のテーブルやカラムは追加しない。
+
+## 廃止した公開履歴しおりの互換保全
+
+#341 では、SQLite の `observation_bookmarks(event_sequence, place_id)` と索引を元の DB に保持する。公開済み移行 `resources_0073.sql` とスキーマ登録順を保つ。起動時は記録済みの版と SQL 全文を照合する。0072 以前の DB と新規 DB では既存移行により空の互換テーブルを作る。
+
+しおりはイベントと場への参照で、本文は引き続き公開イベントにある。アプリの専用読取り・書込みは廃止した。起動、場の切替、通常閲覧、ワールドセットの書き出しで旧参照を保全する。ワールドセットにはしおりを含めない。既存の世界削除で親イベントまたは場が削除されたときは、その参照に従来どおり外部キーの CASCADE が働く。[#341 の互換検証](../verification/issue-341/RUN_RESULTS.md)
