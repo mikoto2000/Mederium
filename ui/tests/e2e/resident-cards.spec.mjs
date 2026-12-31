@@ -375,7 +375,68 @@ test("only the selected namesake joins or leaves the currently selected place", 
   ]);
 });
 
-test("long names and expanded card actions stay within the card as width and zoom change", async ({
+test("namesakes in another place show only their own confirmed attendance", async ({
+  page,
+  baseURL,
+}) => {
+  const external = [];
+  await page.route("**/*", (route) => {
+    const origin = new URL(route.request().url()).origin;
+    if (origin === baseURL) return route.continue();
+    external.push(origin);
+    return route.abort();
+  });
+  const cards = await openResidents(page);
+  await updateSnapshot(page, () => {
+    const { snapshot } = window.residentCardFixture;
+    const [first, second] = snapshot.catalog.agents;
+    snapshot.observationWorlds[0].places.push({
+      id: "greenhouse",
+      name: "温室",
+      revision: 1,
+      participants: [{ id: first.id, name: first.name }],
+    });
+    snapshot.observationWorlds[1].places[0].participants = [
+      { id: second.id, name: second.name },
+    ];
+    for (const resident of snapshot.residents) resident.placeId = "greenhouse";
+    snapshot.memberships = [];
+    snapshot.editingMemberships = [
+      { agentId: second.id, present: true, revision: 1 },
+    ];
+  });
+  await expect(cards.first().locator(".resident-participation")).toHaveText(
+    "配置先：温室（参加中）",
+  );
+  await expect(cards.nth(1).locator(".resident-participation")).toHaveText(
+    "配置先：温室（未参加）",
+  );
+  await expect(
+    cards.first().getByRole("button", { name: "場に招く" }),
+  ).toBeDisabled();
+  await expect(
+    cards.nth(1).getByRole("button", { name: "場から退出" }),
+  ).toBeDisabled();
+  await updateSnapshot(page, () => {
+    const { snapshot } = window.residentCardFixture;
+    const { id, name } = snapshot.catalog.agents[1];
+    snapshot.observationWorlds[0].places.find(
+      (place) => place.id === "greenhouse",
+    ).participants = [{ id, name }];
+  });
+  await expect(cards.first().locator(".resident-participation")).toHaveText(
+    "配置先：温室（未参加）",
+  );
+  await expect(cards.nth(1).locator(".resident-participation")).toHaveText(
+    "配置先：温室（参加中）",
+  );
+  expect(await page.evaluate(() => window.residentCardFixture.calls)).toEqual(
+    [],
+  );
+  expect(external).toEqual([]);
+});
+
+test("long names and expanded card actions stay readable as width and zoom change", async ({
   page,
 }) => {
   await openResidents(page);
@@ -393,25 +454,50 @@ test("long names and expanded card actions stay within the card as width and zoo
   const cards = page.getByRole("article");
   await expect(cards).toHaveCount(24);
   const card = cards.last();
+  const heading = card.getByRole("heading");
   const menu = card.getByRole("button", { name: /その他の操作/ });
+  const name = heading.locator(":scope > span").last();
   for (const [width, zoom] of [
     [1182, 1],
     [860, 1.5],
     [500, 2],
     [320, 1],
+    [320, 1.5],
+    [320, 2],
   ]) {
     await page.setViewportSize({ width, height: 780 });
     await page.evaluate((value) => {
       document.body.style.zoom = String(value);
     }, zoom);
+    const metrics = await name.evaluate((node) => {
+      const nameRange = document.createRange();
+      nameRange.selectNodeContents(node);
+      const rows = nameRange.getClientRects().length;
+      nameRange.setEnd(node.firstChild, 1);
+      const glyph = nameRange.getBoundingClientRect().width;
+      return { ...node.getBoundingClientRect().toJSON(), rows, glyph };
+    });
+    const description = `${width}px at ${zoom * 100}%`;
+    expect
+      .soft(metrics.width, description)
+      .toBeGreaterThanOrEqual(metrics.glyph * 2);
+    expect.soft(metrics.rows, description).toBeLessThan(100);
     await menu.focus();
     await page.keyboard.press("Space");
     const exportButton = card.getByRole("button", {
       name: "ファイルに書き出す",
     });
     await expect(exportButton).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(exportButton).toBeFocused();
     const action = await exportButton.boundingBox();
     const frame = await card.boundingBox();
+    const title = await heading.boundingBox();
+    const toggle = await menu.boundingBox();
+    expect(
+      title.x + title.width <= toggle.x + 1 ||
+        title.y + title.height <= toggle.y + 1,
+    ).toBe(true);
     expect(action.x).toBeGreaterThanOrEqual(frame.x);
     expect(action.x + action.width).toBeLessThanOrEqual(frame.x + frame.width);
     expect(action.y + action.height).toBeLessThanOrEqual(

@@ -104,11 +104,22 @@ export function ResourceResidentCard({
     snapshot.lifecycle === "Stopped" && !snapshot.runIntent && !snapshot.busy;
   const otherPlace =
     resident?.placeId != null && resident.placeId !== catalog.place?.id;
-  const participation = otherPlace
-    ? "配置先：" +
-      (snapshot.observationWorlds
+  const placement = otherPlace
+    ? snapshot.observationWorlds
         ?.find((item) => item.id === agent.worldId)
-        ?.places.find((item) => item.id === resident.placeId)?.name ?? "別の場")
+        ?.places.find((item) => item.id === resident.placeId)
+    : undefined;
+  const confirmedPresent = placement?.participants?.some(
+    (participant) => participant.id === agent.id,
+  );
+  const placementStatus =
+    confirmedPresent === undefined
+      ? ""
+      : confirmedPresent
+        ? "（参加中）"
+        : "（未参加）";
+  const participation = otherPlace
+    ? `配置先：${placement?.name ?? "別の場"}${placementStatus}`
     : present
       ? (catalog.place?.name ?? "場") + "に参加中"
       : "招待待ち";
@@ -233,10 +244,10 @@ export function ResourceResidentCard({
 
   return (
     <article className="resident-card">
-      <header className="resident-card-heading">
+      <div className="resident-card-heading">
         <h4>
           <AgentAvatar name={agent.name} iconDataUrl={agent.iconDataUrl} />
-          <span>{displayName}</span>
+          <span className="resident-card-name">{displayName}</span>
         </h4>
         <div
           className="resident-card-menu"
@@ -327,7 +338,7 @@ export function ResourceResidentCard({
             />
           </div>
         </div>
-      </header>
+      </div>
       <ResourceGauge
         name={displayName}
         gauge={resident?.gauge ?? { ratio: null, label: "準備待ち" }}

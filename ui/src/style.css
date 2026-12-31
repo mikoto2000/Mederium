@@ -1524,6 +1524,7 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
   font-size: 1rem;
 }
 .resident-card {
+  container: resident-card / inline-size;
   min-width: 0;
   padding: 12px;
   text-align: start;
@@ -1537,7 +1538,7 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
   align-items: start;
   gap: 0.4rem;
 }
-.resident-card h4 {
+.resident-card-heading > h4 {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
@@ -1550,6 +1551,22 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
 }
 .resident-card-menu-toggle {
   min-inline-size: 2.25rem;
+}
+@container resident-card (max-width: 10rem) {
+  .resident-card-heading {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .resident-card-heading > h4 {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .resident-card-name {
+    flex: 1 1 5em;
+    min-inline-size: 0;
+  }
+  .resident-card-menu-toggle {
+    justify-self: end;
+  }
 }
 .resident-card-menu-actions[data-expanded="true"] {
   grid-column: 1 / -1;
