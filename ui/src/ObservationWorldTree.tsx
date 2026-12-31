@@ -6,26 +6,54 @@ import type {
   Snapshot,
 } from "./resourceApplication.js";
 import { AgentAvatar } from "./AgentAvatar.js";
-import { distinctName } from "./WorldSetFiles.js";
 
 const avatarSlot = 26;
+const emptyRoster: ObservationParticipant[] = [];
+
+function distinctLabels(items: readonly { name: string }[]) {
+  const nameCounts = new Map<string, number>();
+  for (const { name } of items)
+    nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+
+  // Registered names retain their spelling. Reserve them before assigning numbers.
+  const used = new Set(nameCounts.keys());
+  const nextNumbers = new Map<string, number>();
+  return items.map(({ name }) => {
+    if (nameCounts.get(name) === 1) return name;
+    let number = nextNumbers.get(name) ?? 1;
+    let label = `${name}（${number}）`;
+    while (used.has(label)) {
+      number += 1;
+      label = `${name}（${number}）`;
+    }
+    used.add(label);
+    nextNumbers.set(name, number + 1);
+    return label;
+  });
+}
 
 function PlaceRoster({
   name,
   participants,
   catalogIcons,
+  placeButtonId,
+  worldButtonId,
 }: {
   name: string;
   participants: ObservationParticipant[];
   catalogIcons?: ReadonlyMap<string, string | null | undefined>;
+  placeButtonId: string;
+  worldButtonId: string;
 }) {
   const roster = useRef<HTMLDivElement>(null);
+  const disclosure = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const hovered = useRef(false);
   const panelId = useId();
   const [width, setWidth] = useState(0);
   const [open, setOpen] = useState(false);
+  const [overflowFocused, setOverflowFocused] = useState(false);
   const badgeWidth = 36 + 8 * (String(participants.length).length - 1);
   const capacity = Math.floor(width / avatarSlot);
   const visible =
@@ -34,26 +62,43 @@ function PlaceRoster({
       : Math.max(0, Math.floor((width - badgeWidth) / avatarSlot));
   const omitted = participants.length - visible;
   const hasOverflow = omitted > 0;
+  // Keep a focused disclosure mounted until focus can move to a surviving control.
+  const showDisclosure = hasOverflow || overflowFocused;
+  const showRoster = participants.length > 0 || showDisclosure;
 
   useLayoutEffect(() => {
-    const element = roster.current!;
+    const element = roster.current;
+    if (!element) return;
     const resize = new ResizeObserver(([entry]) =>
       setWidth(entry.contentRect.width),
     );
     resize.observe(element);
     setWidth(element.clientWidth);
     return () => resize.disconnect();
-  }, []);
+  }, [showRoster]);
 
   useLayoutEffect(() => {
-    if (!hasOverflow) {
-      setOpen(false);
-      hovered.current = false;
-      return;
+    if (hasOverflow) return;
+    if (
+      overflowFocused &&
+      disclosure.current?.contains(document.activeElement)
+    ) {
+      const place = document.getElementById(placeButtonId);
+      const fallback =
+        place instanceof HTMLButtonElement && !place.disabled
+          ? place
+          : document.getElementById(worldButtonId);
+      fallback?.focus();
     }
+    setOverflowFocused(false);
+    setOpen(false);
+    hovered.current = false;
+  }, [hasOverflow, overflowFocused, placeButtonId, worldButtonId]);
+
+  useLayoutEffect(() => {
     const popover = panel.current;
     const button = trigger.current;
-    if (!open || !popover || !button) return;
+    if (!open || !showDisclosure || !popover || !button) return;
     popover.showPopover();
     const align = () => {
       const anchor = button.getBoundingClientRect();
@@ -86,7 +131,10 @@ function PlaceRoster({
       window.removeEventListener("resize", align);
       window.removeEventListener("keydown", escape);
     };
-  }, [open, hasOverflow]);
+  }, [open, showDisclosure]);
+
+  if (!showRoster) return null;
+  const labels = distinctLabels(participants);
 
   const avatar = (participant: ObservationParticipant) => (
     <AgentAvatar
@@ -98,7 +146,7 @@ function PlaceRoster({
   return (
     <div className="observation-roster" ref={roster}>
       {participants.slice(0, visible).map((participant, index) => {
-        const label = distinctName(participants, index);
+        const label = labels[index];
         return (
           <span
             key={participant.id}
@@ -110,9 +158,10 @@ function PlaceRoster({
           </span>
         );
       })}
-      {hasOverflow && (
+      {showDisclosure && (
         <div
           className="observation-roster-more"
+          ref={disclosure}
           onPointerEnter={(event) => {
             if (event.pointerType === "touch") return;
             hovered.current = true;
@@ -123,12 +172,11 @@ function PlaceRoster({
             if (!event.currentTarget.contains(document.activeElement))
               setOpen(false);
           }}
+          onFocus={() => setOverflowFocused(true)}
           onBlur={(event) => {
-            if (
-              !hovered.current &&
-              !event.currentTarget.contains(event.relatedTarget)
-            )
-              setOpen(false);
+            if (event.currentTarget.contains(event.relatedTarget)) return;
+            setOverflowFocused(false);
+            if (!hovered.current) setOpen(false);
           }}
         >
           <button
@@ -157,7 +205,7 @@ function PlaceRoster({
                 {participants.map((participant, index) => (
                   <li key={participant.id}>
                     {avatar(participant)}
-                    <span>{distinctName(participants, index)}</span>
+                    <span>{labels[index]}</span>
                   </li>
                 ))}
               </ul>
@@ -190,6 +238,7 @@ export function ObservationWorldTree({
   const catalogIcons = new Map(
     catalog.agents.map(({ id, iconDataUrl }) => [id, iconDataUrl]),
   );
+  const worldLabels = expanded ? distinctLabels(worlds) : [];
 
   return (
     <section className="observation-world-tree" aria-label="世界と場">
@@ -215,10 +264,13 @@ export function ObservationWorldTree({
                 const currentWorld = world.id === catalog.world?.id;
                 const open = worldExpansion.get(world.id) ?? currentWorld;
                 const placesId = `${listId}-${index}`;
+                const worldButtonId = `${placesId}-toggle`;
+                const placeLabels = open ? distinctLabels(world.places) : [];
                 return (
                   <li key={world.id}>
                     <button
                       type="button"
+                      id={worldButtonId}
                       className="observation-tree-world"
                       aria-expanded={open}
                       aria-controls={placesId}
@@ -229,23 +281,22 @@ export function ObservationWorldTree({
                       }
                     >
                       <span aria-hidden="true">{open ? "▾" : "▸"} </span>
-                      {distinctName(worlds, index)}
+                      {worldLabels[index]}
                     </button>
                     <div id={placesId} hidden={!open}>
                       {open &&
                         (world.places.length > 0 ? (
                           <ul className="observation-tree-places">
                             {world.places.map((place, placeIndex) => {
-                              const name = distinctName(
-                                world.places,
-                                placeIndex,
-                              );
+                              const name = placeLabels[placeIndex];
+                              const placeButtonId = `${placesId}-place-${placeIndex}`;
                               const current =
                                 currentWorld && place.id === catalog.place?.id;
                               return (
                                 <li key={place.id}>
                                   <button
                                     type="button"
+                                    id={placeButtonId}
                                     className="observation-tree-place"
                                     aria-current={
                                       current ? "location" : undefined
@@ -258,15 +309,17 @@ export function ObservationWorldTree({
                                   >
                                     {name}
                                   </button>
-                                  {!!place.participants?.length && (
-                                    <PlaceRoster
-                                      name={name}
-                                      participants={place.participants}
-                                      catalogIcons={
-                                        currentWorld ? catalogIcons : undefined
-                                      }
-                                    />
-                                  )}
+                                  <PlaceRoster
+                                    name={name}
+                                    participants={
+                                      place.participants ?? emptyRoster
+                                    }
+                                    catalogIcons={
+                                      currentWorld ? catalogIcons : undefined
+                                    }
+                                    placeButtonId={placeButtonId}
+                                    worldButtonId={worldButtonId}
+                                  />
                                 </li>
                               );
                             })}

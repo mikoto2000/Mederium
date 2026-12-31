@@ -19,6 +19,13 @@ export type FileTransferDestination =
   | { operation: "samples" }
   | { operation: "resident-export"; worldId: string; residentId: string };
 
+type FileTransferWorld = Pick<
+  ObservationWorld,
+  "id" | "name" | "revision" | "selectedPlaceId"
+> & {
+  places: readonly Pick<ObservationPlace, "id" | "name" | "revision">[];
+};
+
 function scopeOf(
   world: Pick<ObservationWorld, "id" | "revision"> | null | undefined,
   place: Pick<ObservationPlace, "id" | "revision"> | null | undefined,
@@ -65,7 +72,7 @@ export function SettingsFileTransfer({
 }) {
   const { world, place, agents } = snapshot.catalog;
   const { worldSets, residentFiles } = service;
-  const worlds: ObservationWorld[] =
+  const worlds: readonly FileTransferWorld[] =
     snapshot.observationWorlds ??
     (world
       ? [

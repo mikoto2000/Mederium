@@ -2,9 +2,10 @@ import { expect, test } from "@playwright/test";
 
 const tree = (page) => page.getByRole("region", { name: "世界と場" });
 const log = (page) => page.getByRole("log", { name: "場の出来事" });
-const open = (page) =>
+const open = (page, options = "") =>
   page.goto(
-    "/ui/tests/fixtures/resource-ui.html?scene=multi-scope&tree&compact",
+    "/ui/tests/fixtures/resource-ui.html?scene=multi-scope&tree&compact" +
+      options,
   );
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const current = (page) => tree(page).locator('[aria-current="location"]');
@@ -107,6 +108,92 @@ test("overflow shows all names, stays open across pointer movement and updates w
   await page.keyboard.press("Escape");
   await expect(badge).toBeFocused();
   await expect(panel(page)).toBeHidden();
+  await expect(current(page)).toHaveText("庭（1）");
+  expect(await calls(page)).toEqual([]);
+});
+
+test("numbered labels never collide with saved world, place or resident names", async ({
+  page,
+}) => {
+  await open(page, "&names");
+  for (const name of ["庭の世界", "庭"]) {
+    for (const suffix of [1, 2, 3]) {
+      await expect(button(tree(page), `${name}（${suffix}）`)).toHaveCount(1);
+    }
+  }
+  await expect(current(page)).toHaveText("庭（2）");
+  await button(tree(page), "庭の世界（3）").click();
+  await overflow(page).focus();
+  for (const suffix of [1, 2, 3]) {
+    await expect(
+      panel(page).getByText(`同名の住人（${suffix}）`, { exact: true }),
+    ).toHaveCount(1);
+  }
+  await page.keyboard.press("Escape");
+  expect(await calls(page)).toEqual([]);
+  await button(tree(page), "庭（3）").click();
+  await expect(current(page)).toHaveText("庭（3）");
+  await button(tree(page), "庭の世界（3）").click();
+  await button(tree(page), "Bの場").click();
+  await expect(current(page)).toHaveText("Bの場");
+  expect(
+    (await calls(page)).map(({ args }) => args.destination.placeId),
+  ).toEqual(["second-place", "place-b"]);
+  expect((await calls(page)).at(-1).args.destination.worldId).toBe("world-b");
+});
+
+test("keyboard focus returns to the place when the focused roster or badge disappears", async ({
+  page,
+}) => {
+  await open(page);
+  await button(tree(page), "庭の世界（2）").click();
+  const place = button(tree(page), "Bの場");
+  await place.focus();
+  await page.keyboard.press("Tab");
+  await expect(overflow(page)).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(panel(page)).toBeFocused();
+  await page.evaluate(() => window.worldTreeFixture.setResidents(2));
+  await expect(overflow(page)).toHaveCount(0);
+  await expect(place).toBeFocused();
+  await expect(place.locator("..").getByRole("img")).toHaveCount(2);
+
+  await page.evaluate(() => window.worldTreeFixture.setResidents(12));
+  await page.keyboard.press("Tab");
+  await expect(overflow(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toBeHidden();
+  await page.evaluate(() => window.worldTreeFixture.setResidents(0));
+  await expect(overflow(page)).toHaveCount(0);
+  await expect(place).toBeFocused();
+  await expect(place.locator("..").getByRole("img")).toHaveCount(0);
+  await expect(current(page)).toHaveText("庭（1）");
+  expect(await calls(page)).toEqual([]);
+});
+
+test("a shrinking roster returns focus to the world when the place is locked", async ({
+  page,
+}) => {
+  await open(page);
+  const world = button(tree(page), "庭の世界（2）");
+  await world.click();
+  await page.evaluate(() => window.worldTreeFixture.setLifecycle("Paused"));
+  await expect(button(tree(page), "Bの場")).toBeDisabled();
+  await overflow(page).hover();
+  await expect(panel(page)).toBeVisible();
+  const unrelated = button(page, "観察");
+  await unrelated.focus();
+  await page.evaluate(() => window.worldTreeFixture.setResidents(2));
+  await expect(overflow(page)).toHaveCount(0);
+  await expect(unrelated).toBeFocused();
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => window.worldTreeFixture.setResidents(12));
+  await overflow(page).focus();
+  await page.keyboard.press("Tab");
+  await expect(panel(page)).toBeFocused();
+  await page.evaluate(() => window.worldTreeFixture.setResidents(2));
+  await expect(overflow(page)).toHaveCount(0);
+  await expect(world).toBeFocused();
   await expect(current(page)).toHaveText("庭（1）");
   expect(await calls(page)).toEqual([]);
 });

@@ -444,6 +444,22 @@
                   ? "data:image/png;base64,AAAA"
                   : null,
           }));
+          if (logParams.has("names")) {
+            snapshot.observationWorlds.push({
+              id: "numbered-world",
+              name: `${world.name}（1）`,
+              revision: 1,
+              selectedPlaceId: null,
+              places: [],
+            });
+            snapshot.observationWorlds[0].places.push({
+              id: "numbered-place",
+              name: `${catalog.place.name}（1）`,
+              revision: 1,
+              participants: [],
+            });
+            treeResidents[2].name = "同名の住人（1）";
+          }
           placeB.participants = treeResidents;
           snapshot.observationPreparation = "Ready";
         }
