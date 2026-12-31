@@ -426,3 +426,197 @@ async fn opening_v70_upgrades_scene_queue_without_reassigning_old_publications()
     assert!(store.player_snapshot().await.unwrap().timeline.is_empty());
     store.close().await;
 }
+
+async fn compatibility_rows(pool: &sqlx::SqlitePool) -> Vec<Vec<String>> {
+    let mut rows = Vec::new();
+    for sql in [
+        "SELECT json_array(id,number,snapshot,participant_ids,outcome) FROM simulation_turns ORDER BY id",
+        "SELECT json_array(sequence,id,turn_id,visibility,kind,payload) FROM simulation_events ORDER BY sequence",
+        "SELECT json_array(agent_id,turn_id) FROM experienced_turns ORDER BY agent_id,turn_id",
+        "SELECT json_array(agent_id,event_id) FROM agent_experiences ORDER BY agent_id,event_id",
+        "SELECT json_array(agent_id,turn_id,position) FROM resident_memory_positions ORDER BY agent_id,position",
+        "SELECT json_array(h.agent_id,h.revision,h.compacted_through,s.id,s.text) FROM memory_heads h JOIN memory_sources s ON s.id=h.summary_source_id ORDER BY h.agent_id",
+        "SELECT json_array(sequence,operation_id,world_id,place_id,mode,receipt) FROM companion_history ORDER BY sequence",
+        "SELECT turn_id FROM companion_reviewed ORDER BY turn_id",
+        "SELECT json_array(sequence,body,bytes) FROM companion_memos ORDER BY sequence",
+    ] {
+        let table = sqlx::query_scalar(sql).fetch_all(pool).await.unwrap();
+        assert!(!table.is_empty(), "unseeded fixture: {sql}");
+        rows.push(table);
+    }
+    rows
+}
+
+async fn compatibility_bookmarks(pool: &sqlx::SqlitePool) -> Vec<(i64, String)> {
+    sqlx::query_as(
+        "SELECT event_sequence,place_id FROM observation_bookmarks ORDER BY event_sequence",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn opening_old_bookmark_databases_retains_records_without_using_them_for_observation() {
+    use crate::{resident_transfer::DestinationGuard, resource_ledger::SCHEMAS};
+
+    const WORLD_A: &str = "11111111-1111-4111-8111-111111111111";
+    const WORLD_B: &str = "22222222-2222-4222-8222-222222222222";
+    const PLACE_A: &str = "33333333-3333-4333-8333-333333333333";
+    const PLACE_B: &str = "44444444-4444-4444-8444-444444444444";
+    const AGENT: &str = "55555555-5555-4555-8555-555555555555";
+    const SEQUENCE: i64 = 9_007_199_254_740_993;
+    let expected_schema: Vec<_> = SCHEMAS
+        .iter()
+        .enumerate()
+        .map(|(index, source)| (2_i64, (index + 1) as i64, source.to_string()))
+        .collect();
+
+    let fresh_root = tempfile::tempdir().unwrap();
+    let fresh = Generation2Store::open(fresh_root.path()).await.unwrap();
+    assert!(fresh.player_snapshot().await.unwrap().timeline.is_empty());
+    assert!(compatibility_bookmarks(&fresh.resources().pool)
+        .await
+        .is_empty());
+    fresh.close().await;
+
+    for through in [72, 73, SCHEMAS.len()] {
+        let root = tempfile::tempdir().unwrap();
+        let db_dir = root.path().join("generation-2");
+        std::fs::create_dir(&db_dir).unwrap();
+        let old = sqlx::SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(db_dir.join("mederium.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        let mut tx = old.begin().await.unwrap();
+        install_historical_schema(&mut tx, through).await;
+        for (index, (world, place, turn, event, text)) in [
+            (WORLD_A, PLACE_A, "turn-a", "event-a", "庭Aの公開記録"),
+            (WORLD_B, PLACE_B, "turn-b", "event-b", "庭Bの公開記録"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let selected = (index == 0).then_some(1_i64);
+            let sequence = SEQUENCE + index as i64;
+            sqlx::query("INSERT INTO worlds VALUES(?1,1,?2,json_object('id',?1,'revision',1,'name','同じ世界','markdown','世界の設定','intervalSeconds',180))")
+                .bind(world).bind(selected).execute(&mut *tx).await.unwrap();
+            sqlx::query("INSERT INTO places VALUES(?1,1,?2,json_object('id',?1,'revision',1,'worldId',?2,'name','同じ庭','markdown','場の設定'))")
+                .bind(place).bind(world).execute(&mut *tx).await.unwrap();
+            sqlx::query("INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome) VALUES(?1,?2,json_object('worldId',?3,'placeId',?4),'[]','spoken')")
+                .bind(turn).bind(index as i64 + 1).bind(world).bind(place)
+                .execute(&mut *tx).await.unwrap();
+            sqlx::query("INSERT INTO simulation_events(sequence,id,turn_id,visibility,kind,payload) VALUES(?,?,?,'Place','UtterancePublished',json_object('text',?))")
+                .bind(sequence).bind(event).bind(turn).bind(text).execute(&mut *tx).await.unwrap();
+            if through >= 73 {
+                sqlx::query("INSERT INTO observation_bookmarks VALUES(?,?)")
+                    .bind(sequence)
+                    .bind(place)
+                    .execute(&mut *tx)
+                    .await
+                    .unwrap();
+            }
+        }
+        sqlx::query("INSERT INTO agents VALUES(?1,1,?2,NULL,json_object('id',?1,'revision',1,'worldId',?2,'name','住人','markdown','住人の設定'))")
+            .bind(AGENT).bind(WORLD_A).execute(&mut *tx).await.unwrap();
+        sqlx::query("INSERT INTO resident_memory_cursors VALUES(?,0)")
+            .bind(AGENT)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO experienced_turns VALUES(?,'turn-a')")
+            .bind(AGENT)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO agent_experiences VALUES(?,'event-a')")
+            .bind(AGENT)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO memory_jobs(id,agent_id,expected_head_revision,source_turn_count,compacted_through,context_json,snapshot_hash,status) VALUES('memory-job',?,0,1,1,'{}','fixture','Committed')")
+            .bind(AGENT).execute(&mut *tx).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO memory_sources(id,job_id,ordinal,kind,turn_number,text,content_hash)
+                 VALUES('memory-summary','memory-job',0,'Staging',1,'合成長期記憶','fixture');
+             INSERT INTO companion_reviewed VALUES('turn-a');
+             UPDATE checkpoint SET lifecycle='Stopped' WHERE singleton=1;",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO memory_heads VALUES(?,1,'memory-summary',1)")
+            .bind(AGENT)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO companion_history(operation_id,world_id,place_id,mode,receipt) VALUES('diary-a',?,?,'Diary',json_object('text','合成の日誌'))")
+            .bind(WORLD_A).bind(PLACE_A).execute(&mut *tx).await.unwrap();
+        sqlx::query("INSERT INTO companion_memos SELECT sequence,json_object('text','合成のメモ'),64 FROM companion_history")
+            .execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        let retained = compatibility_rows(&old).await;
+        let bookmarks = if through >= 73 {
+            compatibility_bookmarks(&old).await
+        } else {
+            Vec::new()
+        };
+        assert_eq!(bookmarks.len(), if through >= 73 { 2 } else { 0 });
+        old.close().await;
+
+        let store = Generation2Store::open(root.path()).await.unwrap();
+        let visible = store.player_snapshot().await.unwrap();
+        assert_eq!(visible.timeline.len(), 1);
+        assert_eq!(visible.timeline[0].text, "庭Aの公開記録");
+        assert_eq!(visible.timeline[0].sequence_key, SEQUENCE.to_string());
+        store
+            .select_observation_scope(
+                &DestinationGuard {
+                    world_id: WORLD_B.into(),
+                    world_revision: 1,
+                    place_id: PLACE_B.into(),
+                    place_revision: 1,
+                },
+                || Ok(()),
+            )
+            .await
+            .unwrap();
+        assert_eq!(compatibility_rows(&store.resources().pool).await, retained);
+        assert_eq!(
+            compatibility_bookmarks(&store.resources().pool).await,
+            bookmarks
+        );
+        store.close().await;
+
+        let restarted = Generation2Store::open(root.path()).await.unwrap();
+        let visible = restarted.player_snapshot().await.unwrap();
+        assert_eq!(visible.timeline.len(), 1);
+        assert_eq!(visible.timeline[0].text, "庭Bの公開記録");
+        assert_eq!(visible.timeline[0].sequence_key, (SEQUENCE + 1).to_string());
+        let pool = &restarted.resources().pool;
+        assert_eq!(compatibility_rows(pool).await, retained);
+        assert_eq!(compatibility_bookmarks(pool).await, bookmarks);
+        let installed: Vec<(i64, i64, String)> = sqlx::query_as(
+            "SELECT generation,version,source FROM resource_schema ORDER BY version",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        assert_eq!(installed, expected_schema);
+        assert!(sqlx::query("PRAGMA foreign_key_check")
+            .fetch_all(pool)
+            .await
+            .unwrap()
+            .is_empty());
+        let integrity: String = sqlx::query_scalar("PRAGMA integrity_check")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert_eq!(integrity, "ok");
+        restarted.close().await;
+    }
+}

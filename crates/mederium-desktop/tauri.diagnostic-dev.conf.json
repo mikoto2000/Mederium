@@ -35,11 +35,6 @@
           "permissions": [
             "allow-snapshot",
             "allow-observation-history",
-            "allow-search-observation-history",
-            "allow-observation-context",
-            "allow-observation-bookmarks",
-            "allow-observation-turn-records",
-            "allow-set-observation-bookmark",
             "allow-observation-companion",
             "allow-sample-definitions",
             "allow-load-samples",

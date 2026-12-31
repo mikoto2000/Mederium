@@ -961,7 +961,6 @@ export function ResourceApp({
                 )
               }
               loadHistory={loadObservationHistory}
-              historyService={service}
               timingObservedAt={pollError ? null : snapshotReceivedAt.current}
               readingSession={observationReading}
               busy={busy || interrupting}

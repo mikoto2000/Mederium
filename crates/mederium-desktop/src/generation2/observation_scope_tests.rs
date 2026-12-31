@@ -1097,22 +1097,6 @@ async fn initial_and_paginated_history_use_place_order_instead_of_global_turn_nu
         .unwrap();
     assert_eq!(page.events[0].turn_number, 1);
     assert_eq!(page.events.len(), 1);
-    let search = store
-        .search_observation_history(
-            &world.id,
-            &first.id,
-            Some(crate::resource_player::ObservationSearchCriteria {
-                keyword: Some("静か".into()),
-                agent_id: None,
-                first_turn: Some("2".into()),
-                last_turn: Some("2".into()),
-            }),
-            None,
-        )
-        .await
-        .unwrap();
-    assert_eq!(search.events.len(), 1);
-    assert_eq!(search.events[0].sequence_key, events[1].sequence_key);
     let other_event: i64 = sqlx::query_scalar(
         "SELECT e.sequence FROM simulation_events e
          JOIN observation_turn_origins o USING(turn_id) WHERE o.place_id=?",
@@ -1121,16 +1105,8 @@ async fn initial_and_paginated_history_use_place_order_instead_of_global_turn_nu
     .fetch_one(&store.resources().pool)
     .await
     .unwrap();
-    assert!(matches!(
-        store
-            .observation_context(crate::resource_player::ObservationHistoryDestination {
-                world_id: world.id.clone(),
-                place_id: first.id.clone(),
-                sequence_key: other_event.to_string(),
-            })
-            .await,
-        Err(Error::Conflict)
-    ));
+    assert!(events.iter().all(|row| row.sequence != other_event));
+    assert!(page.events.iter().all(|row| row.sequence != other_event));
     assert!(matches!(
         store
             .observation_history(&world.id, &other.id, &events[1].sequence_key)

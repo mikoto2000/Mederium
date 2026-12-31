@@ -1,7 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type {
-  ObservationHistoryDestination,
   ObservationPage,
   PublishedEvent,
   ResourceApplicationService,
@@ -25,7 +24,6 @@ type Reading = {
   latestAtStart: string | undefined;
   hadOlder: boolean;
   hasOlder: boolean;
-  contextKey?: string;
 };
 
 export type ObservationReadingSession = {
@@ -100,7 +98,6 @@ export function useObservationReading(
   const mounted = useRef(false);
   const alignedGeometry = useRef("");
   const adjustedTop = useRef<number | null>(null);
-  const focusContext = useRef(false);
 
   const events = reading?.events ?? snapshot.timeline;
   const themes = reading?.themes ?? snapshot.themes;
@@ -133,44 +130,7 @@ export function useObservationReading(
     return frozen;
   }
 
-  function showContext(
-    destination: ObservationHistoryDestination,
-    page: ObservationPage,
-  ) {
-    if (
-      !mounted.current ||
-      (sharedSession && sharedSession.current !== session) ||
-      destination.worldId !== worldId ||
-      destination.placeId !== placeId ||
-      !page.events.some(
-        ({ sequenceKey }) => sequenceKey === destination.sequenceKey,
-      )
-    )
-      return false;
-    const context: Reading = {
-      events: page.events,
-      themes: [],
-      themesOmitted: false,
-      knownThemeIds: new Set(snapshot.themes.map(({ id }) => id)),
-      latestAtStart: latest,
-      hadOlder: false,
-      hasOlder: false,
-      contextKey: destination.sequenceKey,
-    };
-    session.reading = context;
-    session.anchor = {
-      rowId: destination.sequenceKey,
-      theme: false,
-      offset: 0,
-    };
-    focusContext.current = true;
-    setReading(context);
-    setMessage("");
-    return true;
-  }
-
   function followLatest() {
-    focusContext.current = false;
     session.reading = null;
     session.anchor = null;
     setReading(null);
@@ -194,7 +154,7 @@ export function useObservationReading(
       if (!atBottom) enterReading(log);
       return;
     }
-    if (atBottom && !frozen.contextKey) {
+    if (atBottom) {
       const newestVisible = frozen.events.at(-1)?.sequenceKey;
       const reachesLatest =
         newestVisible === undefined
@@ -242,16 +202,6 @@ export function useObservationReading(
     loading,
     message,
   ]);
-  useLayoutEffect(() => {
-    const log = history.current;
-    if (!log || !focusContext.current || !reading?.contextKey) return;
-    focusContext.current = false;
-    rowForAnchor(log, {
-      rowId: reading.contextKey,
-      theme: false,
-      offset: 0,
-    })?.focus({ preventScroll: true });
-  }, [reading]);
   useLayoutEffect(() => {
     const log = history.current;
     if (!log) return;
@@ -349,8 +299,6 @@ export function useObservationReading(
   return {
     history,
     reading: reading !== null,
-    contextKey: reading?.contextKey,
-    showContext,
     events,
     themes,
     themesOmitted,

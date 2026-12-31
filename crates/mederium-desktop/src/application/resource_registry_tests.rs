@@ -1,5 +1,53 @@
 use super::*;
 use crate::{generation2::Generation2Store, resource_driver::ResourceDriver};
+
+fn assert_retired_history_command(command: &str, rejected: serde_json::Value) {
+    let old_permission = format!("allow-{}", command.replace('_', "-"));
+    // Tauri can still describe an ungranted permission left in generated build files.
+    assert!(
+        rejected == serde_json::json!(format!("{command} not allowed. Command not found"))
+            || rejected == serde_json::json!(format!("Command {command} not found"))
+            || rejected == serde_json::json!(
+                format!("{command} not allowed. Permissions associated with this command: {old_permission}")
+            ),
+        "retired history command {command}: {rejected}"
+    );
+}
+fn retired_history_requests(
+    world_id: &serde_json::Value,
+    place_id: &serde_json::Value,
+    sequence_key: &serde_json::Value,
+) -> [(&'static str, serde_json::Value); 5] {
+    [
+        (
+            "search_observation_history",
+            serde_json::json!({
+                "worldId": world_id, "placeId": place_id,
+                "criteria": {"keyword": "窓辺"}, "beforeSequence": sequence_key
+            }),
+        ),
+        (
+            "observation_context",
+            serde_json::json!({
+                "worldId": world_id, "placeId": place_id,
+                "sequenceKey": sequence_key
+            }),
+        ),
+        (
+            "observation_bookmarks",
+            serde_json::json!({"worldId":world_id,"placeId":place_id,"beforeSequence":null}),
+        ),
+        (
+            "observation_turn_records",
+            serde_json::json!({"worldId":world_id,"placeId":place_id,"turnNumber":1}),
+        ),
+        (
+            "set_observation_bookmark",
+            serde_json::json!({"worldId":world_id,"placeId":place_id,"sequenceKey":sequence_key,"saved":true}),
+        ),
+    ]
+}
+
 #[test]
 fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands() {
     use crate::catalog::{ConnectionDto, ProfileDto};
@@ -335,36 +383,18 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         "beforeSequence": "9007199254740993"
     });
     let context_after_stop = driver.operation_context();
-    for (command, body) in [
-        (
-            "observation_bookmarks",
-            serde_json::json!({"worldId":"world","placeId":"place","beforeSequence":null}),
-        ),
-        (
-            "observation_turn_records",
-            serde_json::json!({"worldId":"world","placeId":"place","turnNumber":1}),
-        ),
-        (
-            "set_observation_bookmark",
-            serde_json::json!({"worldId":"world","placeId":"place","sequenceKey":"9007199254740993","saved":true}),
-        ),
-    ] {
-        assert_eq!(
-            invoke(command, body.clone(), local).unwrap_err(),
-            serde_json::json!("Conflict")
-        );
-        assert!(invoke(command, body.clone(), "https://remote.invalid").is_err());
-        let mut extra = body;
-        extra["text"] = serde_json::json!("RENDERER_PAYLOAD");
-        assert_eq!(
-            invoke(command, extra, local).unwrap_err(),
-            serde_json::json!("InvalidInput")
-        );
+    for (command, body) in retired_history_requests(
+        &history["worldId"],
+        &history["placeId"],
+        &history["beforeSequence"],
+    ) {
+        for origin in [local, "https://remote.invalid"] {
+            assert_retired_history_command(
+                command,
+                invoke(command, body.clone(), origin).unwrap_err(),
+            );
+        }
     }
-    assert_eq!(
-        invoke("set_observation_bookmark", serde_json::json!({"worldId":"world","placeId":"place","sequenceKey":9007199254740993_u64,"saved":true}), local).unwrap_err(),
-        serde_json::json!("InvalidInput")
-    );
     assert_eq!(
         invoke("observation_history", history.clone(), local).unwrap_err(),
         serde_json::json!("Conflict"),
@@ -376,55 +406,6 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         "https://remote.invalid"
     )
     .is_err());
-    for (command, input) in [
-        (
-            "search_observation_history",
-            serde_json::json!({
-                "worldId": history["worldId"], "placeId": history["placeId"],
-                "criteria": {"keyword": "お茶%_"}, "beforeSequence": history["beforeSequence"]
-            }),
-        ),
-        (
-            "observation_context",
-            serde_json::json!({
-                "worldId": history["worldId"], "placeId": history["placeId"],
-                "sequenceKey": history["beforeSequence"]
-            }),
-        ),
-    ] {
-        assert_eq!(
-            invoke(command, input.clone(), local).unwrap_err(),
-            serde_json::json!("Conflict"),
-        );
-        assert!(invoke(command, input.clone(), "https://remote.invalid").is_err());
-        let mut extra = input;
-        extra["limit"] = serde_json::json!(1000);
-        assert_eq!(
-            invoke(command, extra, local).unwrap_err(),
-            serde_json::json!("InvalidInput"),
-        );
-    }
-    for (command, input) in [
-        (
-            "search_observation_history",
-            serde_json::json!({
-                "worldId": history["worldId"], "placeId": history["placeId"],
-                "criteria": {"firstTurn": 9007199254740993_u64}
-            }),
-        ),
-        (
-            "observation_context",
-            serde_json::json!({
-                "worldId": history["worldId"], "placeId": history["placeId"],
-                "sequenceKey": 9007199254740993_u64
-            }),
-        ),
-    ] {
-        assert_eq!(
-            invoke(command, input, local).unwrap_err(),
-            serde_json::json!("InvalidInput"),
-        );
-    }
     let mut unexpected = history.clone();
     unexpected["limit"] = serde_json::json!(10_000);
     assert_eq!(
@@ -681,8 +662,8 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
     });
     assert_eq!(claims, 0);
 
-    const SEARCH_SEQUENCE: i64 = 9_007_199_254_740_993;
-    let (search_world, search_place) = tauri::async_runtime::block_on(async {
+    const SCENE_SEQUENCE: i64 = 9_007_199_254_740_993;
+    let (history_world, history_place) = tauri::async_runtime::block_on(async {
         let store = driver.store();
         let world = store.catalog().await.unwrap().world.unwrap().id;
         let place = uuid::Uuid::new_v4().to_string();
@@ -710,16 +691,17 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         .unwrap();
         sqlx::query(
             "INSERT INTO simulation_events(sequence,id,turn_id,visibility,kind,payload)
-             VALUES(?,?,?,'Place','SceneIntroduced',json_object('text',?,'speaker','PRIVATE_SPEAKER'))",
+             VALUES(?,?,?,'Place','SceneIntroduced',json_object('text',?,'private','INTERNAL_FIXTURE_MARKER'))",
         )
-        .bind(SEARCH_SEQUENCE).bind(uuid::Uuid::new_v4().to_string()).bind(&turn)
+        .bind(SCENE_SEQUENCE).bind("ipc-history-scene").bind(&turn)
         .bind("窓辺%_の霧").execute(pool).await.unwrap();
         (world, place)
     });
     let found = invoke(
-        "search_observation_history",
+        "observation_history",
         serde_json::json!({
-            "worldId": search_world, "placeId": search_place, "criteria": {"keyword":"窓辺%_"}
+            "worldId": history_world, "placeId": history_place,
+            "beforeSequence": (SCENE_SEQUENCE + 1).to_string()
         }),
         local,
     )
@@ -728,21 +710,23 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
     .unwrap();
     let scene = &found["events"][0];
     assert_eq!(found["events"].as_array().unwrap().len(), 1);
-    assert_eq!(scene["sequenceKey"], SEARCH_SEQUENCE.to_string());
+    assert_eq!(scene["sequenceKey"], SCENE_SEQUENCE.to_string());
     assert_eq!(scene["kind"], "SceneIntroduced");
     assert_eq!(scene["text"], "窓辺%_の霧");
     assert!(scene["speaker"].is_null());
-    let context = invoke(
-        "observation_context",
-        serde_json::json!({
-            "worldId": search_world, "placeId": search_place, "sequenceKey": scene["sequenceKey"]
-        }),
-        local,
-    )
-    .unwrap()
-    .deserialize::<serde_json::Value>()
-    .unwrap();
-    assert_eq!(context["events"], found["events"]);
+    assert!(!found.to_string().contains("INTERNAL_FIXTURE_MARKER"));
+    let source = serde_json::json!({
+        "action":"source",
+        "target":{"worldId":history_world,"placeId":history_place},
+        "source":{"worldId":history_world,"placeId":history_place,"position":1,"eventId":"ipc-history-scene"}
+    });
+    let context = invoke("observation_companion", source.clone(), local)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(context["event"]["text"], scene["text"]);
+    assert!(context["event"]["speaker"].is_null());
+    assert!(invoke("observation_companion", source, "https://remote.invalid").is_err());
 
     const KNOWN: i64 = 9_007_199_254_740_993;
     let store = driver.store();
@@ -1390,41 +1374,29 @@ fn world_place_and_local_transfer_commands_use_the_main_window_and_current_nativ
         .await
         .unwrap();
     });
-    let target = serde_json::json!({
-        "worldId":world_id, "placeId":place_id, "sequenceKey":"9007199254740993"
+    for (command, body) in retired_history_requests(
+        &serde_json::json!(world_id),
+        &serde_json::json!(place_id),
+        &serde_json::json!("9007199254740993"),
+    ) {
+        for window in [&main, &other] {
+            assert_retired_history_command(
+                command,
+                call(window, command, body.clone()).unwrap_err(),
+            );
+        }
+    }
+    let history = serde_json::json!({
+        "worldId":world_id, "placeId":place_id, "beforeSequence":"9007199254740994"
     });
-    let mut save = target.clone();
-    save["saved"] = serde_json::json!(true);
-    assert!(call(&other, "set_observation_bookmark", save.clone()).is_err());
-    call(&main, "set_observation_bookmark", save.clone()).unwrap();
-    let list = serde_json::json!({"worldId":world_id,"placeId":place_id,"beforeSequence":null});
-    assert!(call(&other, "observation_bookmarks", list.clone()).is_err());
-    let saved = call(&main, "observation_bookmarks", list.clone())
+    assert!(call(&other, "observation_history", history.clone()).is_err());
+    let page = call(&main, "observation_history", history)
         .unwrap()
         .deserialize::<serde_json::Value>()
         .unwrap();
-    assert_eq!(
-        saved,
-        serde_json::json!({"records":[{
-            "sequenceKey":"9007199254740993","turnNumber":1,"kind":"SceneIntroduced",
-            "text":"窓辺に霧が立つ。","speaker":null,"saved":true
-        }],"nextBeforeSequence":null})
-    );
-    let origin = call(&main, "observation_context", target.clone())
-        .unwrap()
-        .deserialize::<serde_json::Value>()
-        .unwrap();
-    assert_eq!(origin["events"][0]["text"], saved["records"][0]["text"]);
-    assert_eq!(origin["events"][0]["sequenceKey"], target["sequenceKey"]);
-    assert!(!origin.to_string().contains("INTERNAL_FIXTURE_MARKER"));
-    save["saved"] = serde_json::json!(false);
-    call(&main, "set_observation_bookmark", save).unwrap();
-    let emptied = call(&main, "observation_bookmarks", list)
-        .unwrap()
-        .deserialize::<serde_json::Value>()
-        .unwrap();
-    assert_eq!(emptied["records"], serde_json::json!([]));
-    assert!(call(&main, "observation_context", target).is_ok());
+    assert_eq!(page["events"][0]["text"], "窓辺に霧が立つ。");
+    assert_eq!(page["events"][0]["sequenceKey"], "9007199254740993");
+    assert!(!page.to_string().contains("INTERNAL_FIXTURE_MARKER"));
 
     let transfer = serde_json::json!({
         "operationId":uuid::Uuid::new_v4(),

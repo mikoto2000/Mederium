@@ -342,6 +342,8 @@ v2 の一人・一行動・固定資源枠と、同じ3人の参加・記憶整�
 
 ## Issue #276 しおりの保存と移動
 
+#341 で専用 UI・専用 IPC を廃止し、既存しおりは元の SQLite に互換保全する方針を採用した。観察状態バックアップへの引継ぎは別工程の保留事項。以下は #276 実装時の検討記録。[#341 の互換検証](../verification/issue-341/RUN_RESULTS.md)
+
 初版では元のローカル SQLite にしおりを保存する。ワールドセットや観察状態バックアップの復元先で引き継ぐかは、公開イベントの新旧 ID 対応、欠落した参照の扱い、形式の互換性と一緒に判断する。「元のターンへ」は #275 の共通移動に接続済み。しおりの移行は #279 の `0072` に続く `0073` として候補ブランチに登録した。既存 R・AC との対応、#276 固有の受け入れ条件、採否と対応状況は IMP-102 で追跡する。 [IMP-102](IMPROVEMENT_BACKLOG.md#imp-102) · [しおり #276](https://github.com/mikoto2000/Mederium/issues/276) · [履歴移動 #275](https://github.com/mikoto2000/Mederium/issues/275) · [バックアップ #258](https://github.com/mikoto2000/Mederium/issues/258) · [検証記録](../verification/issue-276/RUN_RESULTS.md)
 
 

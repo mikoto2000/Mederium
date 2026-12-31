@@ -13,14 +13,8 @@ import {
   observationKindLabel,
   observationTimeline,
 } from "./observationTimeline.js";
-import { ObservationBookmarks } from "./ObservationBookmarks.js";
-import type {
-  BookmarkDialogTarget,
-  BookmarkService,
-} from "./ObservationBookmarks.js";
 import { ActionDialog, CommandFeedbackContext } from "./ActionDialog.js";
 import { AgentAvatar } from "./AgentAvatar.js";
-import { ObservationHistorySearch } from "./ObservationHistorySearch.js";
 
 export function ResourceGauge({ name, gauge }: { name: string; gauge: Gauge }) {
   return (
@@ -141,7 +135,6 @@ export function ResourceObserver({
   worldTree,
   readingSession,
   loadHistory,
-  historyService,
   timingObservedAt,
   busy,
   onControl,
@@ -162,8 +155,6 @@ export function ResourceObserver({
   worldTree?: ReactNode;
   readingSession?: RefObject<ObservationReadingSession>;
   loadHistory?: ResourceApplicationService["observationHistory"];
-  historyService?: BookmarkService &
-    Pick<ResourceApplicationService, "searchObservationHistory">;
   timingObservedAt?: number | null;
   busy: boolean;
   onControl: (action: "Start" | "Pause") => Promise<unknown>;
@@ -182,8 +173,6 @@ export function ResourceObserver({
 }) {
   const log = useObservationReading(snapshot, loadHistory, readingSession);
   const rows = useMemo(() => observationTimeline(log.events), [log.events]);
-  const [bookmarkTarget, setBookmarkTarget] =
-    useState<BookmarkDialogTarget | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const feedback = useContext(CommandFeedbackContext);
@@ -410,28 +399,6 @@ export function ResourceObserver({
             復旧を確認する
           </button>
         )}
-        {historyService && snapshot.catalog.world && snapshot.catalog.place && (
-          <ObservationHistorySearch
-            service={historyService}
-            scope={{
-              worldId: snapshot.catalog.world.id,
-              placeId: snapshot.catalog.place.id,
-            }}
-            placeName={snapshot.catalog.place.name}
-            showContext={log.showContext}
-            followLatest={log.followLatest}
-            labelForKind={observationKindLabel}
-          />
-        )}
-        {historyService && world && place && (
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            onClick={() => setBookmarkTarget("list")}
-          >
-            しおり
-          </button>
-        )}
       </div>
       <ul className="observer-participants" aria-label="参加中の住人">
         {participants.map((agent) => {
@@ -458,7 +425,7 @@ export function ResourceObserver({
         <div
           className="timeline"
           role="log"
-          aria-label={log.contextKey ? "履歴の前後の記録" : "場の出来事"}
+          aria-label="場の出来事"
           tabIndex={0}
           ref={log.history}
           aria-live={log.reading ? "off" : "polite"}
@@ -488,7 +455,6 @@ export function ResourceObserver({
               key={event.sequenceKey}
               data-sequence={event.sequenceKey}
               data-last-sequence={event.lastSequenceKey}
-              tabIndex={log.contextKey ? -1 : undefined}
               className={
                 event.kind === "UtterancePublished"
                   ? "utterance"
@@ -517,20 +483,6 @@ export function ResourceObserver({
                 </small>
                 {event.speaker && <strong>{event.speaker}</strong>}
                 <p>{event.text}</p>
-                {historyService && world && place && (
-                  <button
-                    type="button"
-                    aria-haspopup="dialog"
-                    onClick={() =>
-                      setBookmarkTarget({
-                        firstTurn: event.turnNumber,
-                        lastTurn: event.lastTurnNumber,
-                      })
-                    }
-                  >
-                    ターンの公開記録
-                  </button>
-                )}
               </div>
             </article>
           ))}
@@ -703,16 +655,6 @@ export function ResourceObserver({
           </button>
         </div>
       </div>
-      {historyService && world && place && bookmarkTarget && (
-        <ObservationBookmarks
-          target={bookmarkTarget}
-          scope={{ worldId: world.id, placeId: place.id }}
-          scopeName={`${world.name} / ${place.name}`}
-          service={historyService}
-          close={() => setBookmarkTarget(null)}
-          showContext={log.showContext}
-        />
-      )}
       <dialog
         ref={dialog}
         className="theme-dialog"

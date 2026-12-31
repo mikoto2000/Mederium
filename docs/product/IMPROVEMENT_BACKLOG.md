@@ -153,7 +153,7 @@
 | IMP-099 | 通常観察中に失敗した生成のリトライ | QUALITY/FEATURE | 2026-12-24利用者採用・実装依頼 / [#216](https://github.com/mikoto2000/Mederium/issues/216)、2026-12-25拡張 / [#257](https://github.com/mikoto2000/Mederium/issues/257) | P1（案） | 採用 | 検証中 | P4後改善 | R44、R39・R40（関連） | AC128〜131 |
 | IMP-100 | タスクトレイ格納確認の今後表示しない設定 | UX | 2026-12-28利用者体験評価・登録依頼 / [#290](https://github.com/mikoto2000/Mederium/issues/290) | P2（案） | 採用 | 検証中 | V1向けUX改善 | R45 | AC132・AC134〜136 |
 | IMP-101 | アプリアイコンとタスクトレイアイコンの視認性改善 | UX | 2026-12-28利用者体験評価・登録依頼 / [#284](https://github.com/mikoto2000/Mederium/issues/284) | P2（案） | 採用 | 一部実装済み | V1 | R45/R43 | AC132/AC133/AC134/AC135/AC136/AC124/AC125/AC126/AC127 |
-| IMP-102 | 観察ログのしおり | FEATURE/UX | 2026-12-28利用者要望・並行実装依頼 / [#276](https://github.com/mikoto2000/Mederium/issues/276) | 未設定 | 採用 | 検証中 | P4後改善 #276 | R11/R14/R16/R41/R46（関連） | AC39/AC69/AC109/AC120/AC137（関連）、#276 AC1〜4 |
+| IMP-102 | 観察ログのしおり | FEATURE/UX | 2026-12-28利用者要望・並行実装依頼 / [#276](https://github.com/mikoto2000/Mederium/issues/276) | 未設定 | 不採用 | 検証中 | P4後改善 #341 | R11/R14/R16/R41/R46（関連） | AC39/AC69/AC109/AC120/AC137（関連）、#276 AC1〜4（履歴）、#341 AC1〜6 |
 | IMP-103 | ワールドセットの選択書き出しと初期長期記憶 | FEATURE/UX | 2026-12-31利用者決定 / [#301](https://github.com/mikoto2000/Mederium/issues/301) | 未設定 | 採用 | 検証中 | P4後改善 #301 | R48 | AC146〜148、#301 AC1〜7 |
 | IMP-104 | 通常観察の世界・場ツリーと在席者 | FEATURE/UX | 2026-12-31利用者の進行依頼 / [#318](https://github.com/mikoto2000/Mederium/issues/318) | 未設定 | 採用 | 検証中 | P4後改善 #318 | R14/R16/R26/R46 | AC39/AC58/AC137（関連）、#318 AC1〜5 |
 | IMP-105 | 予算期間の利用量調整・未確定明細 | UX/FEATURE | 2026-12-31利用者の実装依頼・合意 / [#327](https://github.com/mikoto2000/Mederium/issues/327) | 未設定 | 採用 | 検証中 | V1向けUX改善 #327 | R50 | AC158〜164 |
@@ -5822,14 +5822,14 @@ Windows の体験検証で明暗・倍率・混在 DPI、ショートカット�
 - 発生元: 2026-12-28利用者要望・並行実装依頼 / [#276](https://github.com/mikoto2000/Mederium/issues/276)
 - 登録日: 2026-12-28
 - 優先度: 未設定
-- 採否: 採用
+- 採否: 不採用
 - 対応状況: 検証中
-- 対応フェーズ: P4後改善 #276
+- 対応フェーズ: P4後改善 #341
 - 関連要求: R11/R14/R16/R41/R46（関連）
-- 関連受け入れ条件: AC39/AC69/AC109/AC120/AC137（関連）、#276 AC1〜4
+- 関連受け入れ条件: AC39/AC69/AC109/AC120/AC137（関連）、#276 AC1〜4（履歴）、#341 AC1〜6
 - 関連する改善項目: [IMP-029](#imp-029)、[IMP-033](#imp-033)、[IMP-065](#imp-065)
 - 関連ADR: [ADR 0013](../adr/0013-observer-and-developer-builds.md)
-- 関連Issue: [#276](https://github.com/mikoto2000/Mederium/issues/276)、[履歴移動 #275](https://github.com/mikoto2000/Mederium/issues/275)、[公開情景 #278](https://github.com/mikoto2000/Mederium/issues/278)
+- 関連Issue: [廃止 #341](https://github.com/mikoto2000/Mederium/issues/341)、[#276](https://github.com/mikoto2000/Mederium/issues/276)、[履歴移動 #275](https://github.com/mikoto2000/Mederium/issues/275)、[公開情景 #278](https://github.com/mikoto2000/Mederium/issues/278)
 - 関連PR: [しおり #297](https://github.com/mikoto2000/Mederium/pull/297)、[履歴移動 #293](https://github.com/mikoto2000/Mederium/pull/293)、[コンパクト観察 #296](https://github.com/mikoto2000/Mederium/pull/296)
 
 ### 背景・問題
@@ -5842,25 +5842,34 @@ O01 で確定公開記録を登録・解除し、現在の世界・場の一覧�
 
 ### 採否・判断根拠
 
+#341 で利用者が V1 前の廃止を決定し、#304 の既定無効化案を撤回した。過去の出来事は時系列の原文や観察仲間から辿る。以下は #276 を採用した当時の根拠。
+
 2026-12-28 の Issue は起票、後続の並行実装依頼は着手の根拠。独立レビューは実装候補の #276 AC1〜4 を合成検証の範囲で GO とした。同日12:52 JST、利用者が関連ローカル検証を受け入れ、通常マージを承認した。採用範囲は O01 の確定公開記録の登録・解除・一覧・元の記録への移動・明示コピーとローカル保存。実 WebView2、システムクリップボード、Windows 通常版の再起動、Rust ワークスペース全体は未確認の範囲として記録する。
 
 ### 現在の実装状況
+
+#341 の候補で #275 の手動検索と #276 の専用 UI・IPC・保存処理を撤去した。通常の時系列、過去ページ、観察仲間の質問・日誌を提供する。旧しおりの参照は元の SQLite に保全する。以下は #276 の実装履歴。
 
 専用ブランチに登録・解除・一覧・コピー、#275 の共通履歴移動、SQLite 移行 `0073` を実装。R11・R16 と AC69・AC109 は O01 の履歴、R14 と AC39 は通常版の情報境界、R41 と AC120 は削除、R46 と AC137 は世界・場の帰属に対応する。しおり固有の判定は #276 AC1〜4 で追跡する。
 
 ### 実装・検証の根拠
 
+廃止候補と AC1〜6 は [#341 の検証記録](../verification/issue-341/RUN_RESULTS.md)を参照。以下は #276 の検証履歴。
+
 候補 `a062c59ea9d7786d10dc267c046fea3c8c4a38ff` の独立レビューで必須コード修正は0件。独立実行は Native 37件、Tauri モック IPC 5件、Compact 配置計算5件、UI単体75件、別ポートのヘッドレス Playwright 全103件が成功。しおり20,001件の合成データで、先頭ページの取得中央値は1.52 ms。 [受け入れ条件別の検証記録](../verification/issue-276/RUN_RESULTS.md)
 
 ### 残作業・未検証事項
 
-実システムクリップボード、実 WebView2、Windows 通常版での再起動、Rust ワークスペース全体の回帰は未確認。今回の統合判断には利用者が受け入れた関連ローカル検証を使う。PR #297 の GitHub マージ条件の確認、main 統合と統合後回帰が残る。
+#341 の候補はローカル検証中。独立レビュー、統合と統合後の回帰を追跡する。未確認の項目は [#341 の検証記録](../verification/issue-341/RUN_RESULTS.md)を参照。
 
 ### 更新履歴
 
 - 2026-12-28: 利用者要望を #276 に起票し、後続の並行実装依頼で候補を作成した。
 - 2026-12-28: IMP-102 を採番。独立レビューの GO と合成検証を記録し、未決定／検証中とした。
 - 2026-12-28 12:52 JST: 利用者が関連ローカル検証と通常マージを承認。採用／検証中に更新した。
+
+- 2026-12-28: #276 の実装を [PR #297](https://github.com/mikoto2000/Mederium/pull/297) で main に統合。手動公開履歴検索は [PR #293](https://github.com/mikoto2000/Mederium/pull/293) に記録。
+- 2026-12-31: #341 の利用者決定で V1 採否を不採用に更新。廃止対応を実装し、検証中に更新した。
 
 <a id="imp-103"></a>
 

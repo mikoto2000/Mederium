@@ -215,18 +215,12 @@
         extraActivityKind: "PRIVATE_FIXTURE_KIND",
       };
 
-      import { createObservationSearchFixture } from "./observation-search.mjs";
-      import { verifyObservationBookmarks } from "./observation-bookmarks.mjs";
-      const searchFixture = createObservationSearchFixture();
       const logParams = new URLSearchParams(location.search);
       const worldTreeFixture = scene === "multi-scope" && logParams.has("tree");
-      const hasSearch =
-        scene === "observation-search" || scene === "observation-bookmarks";
       const compactObservation =
-        (scene === "observation-paging" || hasSearch || worldTreeFixture) &&
+        (scene === "observation-paging" || worldTreeFixture) &&
         logParams.has("compact");
       const observationLimits = Number(logParams.get("limit") ?? 50);
-      const originalSearchPlace = catalog.place;
       const observationHistory = [];
       const observationPageRequests = [];
       let observationFailure = false;
@@ -236,28 +230,6 @@
       let loseSceneReceipt = false;
       let releaseObservationPage;
       const sequenceBase = 9007199254740993n;
-      const otherSearchWorld = {
-        ...catalog.world,
-        id: "other-search-world",
-        name: "検索用の別世界",
-      };
-      const otherSearchPlace = {
-        ...originalSearchPlace,
-        id: "other-world-search-place",
-        worldId: otherSearchWorld.id,
-      };
-      const otherSearchHistory = [
-        {
-          ...quiet(100, 1),
-          sequenceKey: "100",
-          kind: "UtterancePublished",
-          text: "別世界の公開記録",
-        },
-      ];
-      const searchActivityActors = [
-        { name: "観察時のミナ", id: agentId },
-        { name: "観察時のユイ", id: "former" },
-      ];
       const indexForSequence = (sequence) =>
         Number((BigInt(sequence) - sequenceBase) / 3n);
       function appendObservation(count) {
@@ -267,46 +239,31 @@
           const turnNumber = index + 1;
           const silence =
             logParams.has("silence") || (index >= 1989 && index <= 1994);
-          const sceneRecord = hasSearch && index === 2;
-          const activityActor =
-            scene === "observation-search"
-              ? searchActivityActors[index - 3]
-              : undefined;
           const kind = silence
             ? "SilenceRecorded"
-            : sceneRecord
-              ? "SceneIntroduced"
-              : activityActor
-                ? "ActivityChanged"
-                : index % 41 === 10
-                  ? "ThemeIntroduced"
-                  : index % 43 === 10
-                    ? "AgentJoined"
-                    : index % 47 === 10
-                      ? "AgentLeft"
-                      : "UtterancePublished";
+            : index % 41 === 10
+              ? "ThemeIntroduced"
+              : index % 43 === 10
+                ? "AgentJoined"
+                : index % 47 === 10
+                  ? "AgentLeft"
+                  : "UtterancePublished";
           observationHistory.push({
-            ...quiet(Number(sequenceKey), activityActor ? 4 : turnNumber),
+            ...quiet(Number(sequenceKey), turnNumber),
             sequenceKey,
             kind,
             ...(silence
               ? {}
               : {
-                  text: sceneRecord
-                    ? "窓辺の情景%_ 霧"
-                    : activityActor
-                      ? activityActor.name + ": 同じ鉢に水をやる"
-                      : "記録 " +
-                        turnNumber +
-                        " · " +
-                        "庭でいつものお茶を楽しんでいます。".repeat(
-                          ((index * 7) % 9) + 1,
-                        ),
+                  text:
+                    "記録 " +
+                    turnNumber +
+                    " · " +
+                    "庭でいつものお茶を楽しんでいます。".repeat(
+                      ((index * 7) % 9) + 1,
+                    ),
                   speaker: kind === "UtterancePublished" ? agent.name : null,
-                  speakerId:
-                    kind === "UtterancePublished"
-                      ? agentId
-                      : (activityActor?.id ?? null),
+                  speakerId: kind === "UtterancePublished" ? agentId : null,
                 }),
           });
         }
@@ -314,9 +271,7 @@
         snapshot.timelineHasOlder =
           observationHistory.length > observationLimits;
       }
-      const observationBookmarkKeys = new Set();
-      let bookmarkPageGate;
-      if (scene === "observation-paging" || hasSearch) {
+      if (scene === "observation-paging") {
         appendObservation(Number(logParams.get("history") ?? 2042));
         window.observationFixture = {
           append: appendObservation,
@@ -326,14 +281,6 @@
           release: () => releaseObservationPage?.(),
           refresh: () => document.dispatchEvent(new Event("visibilitychange")),
           snapshotReads: () => observationSnapshotReads,
-          holdBookmarks: () => {
-            let release;
-            const pending = new Promise((resolve) => (release = resolve));
-            bookmarkPageGate = { pending, release };
-          },
-          releaseBookmarks: () => bookmarkPageGate?.release(),
-          bookmarkCalls: () =>
-            calls.filter(({ command }) => command.includes("bookmark")),
           setOpenRequest: (request) =>
             (snapshot.observationOpenRequest = request),
           advanceOperationEpoch: () => {
@@ -2006,15 +1953,6 @@
         }
         if (scene === "garden-actions" && gardenActionGates.has(command))
           await gardenActionGates.get(command).pending;
-        if (hasSearch && searchFixture.isRead(command))
-          return searchFixture.read(
-            command,
-            args,
-            catalog,
-            catalog.world.id === otherSearchWorld.id
-              ? otherSearchHistory
-              : observationHistory,
-          );
         if (command === "observation_history") {
           observationPageRequests.push(args);
           if (scene === "multi-scope") {
@@ -2060,66 +1998,6 @@
             });
           }
           return page;
-        }
-        if (
-          (scene === "observation-paging" ||
-            scene === "observation-bookmarks") &&
-          [
-            "observation_bookmarks",
-            "observation_turn_records",
-            "set_observation_bookmark",
-          ].includes(command)
-        ) {
-          if (
-            args.worldId !== catalog.world.id ||
-            args.placeId !== catalog.place.id
-          )
-            throw "Conflict";
-          const keyFor = (key) =>
-            JSON.stringify([args.worldId, args.placeId, key]);
-          const view = ({ sequenceKey, turnNumber, kind, text, speaker }) => ({
-            sequenceKey,
-            turnNumber,
-            kind,
-            text,
-            speaker,
-            saved: observationBookmarkKeys.has(keyFor(sequenceKey)),
-          });
-          if (command === "observation_turn_records")
-            return observationHistory
-              .filter(({ turnNumber }) => args.turnNumber === turnNumber)
-              .map(view);
-          if (command === "set_observation_bookmark") {
-            if (
-              !observationHistory.some(
-                (e) => e.sequenceKey === args.sequenceKey,
-              )
-            )
-              throw "Conflict";
-            const key = keyFor(args.sequenceKey);
-            if (args.saved) observationBookmarkKeys.add(key);
-            else observationBookmarkKeys.delete(key);
-            return;
-          }
-          const saved = observationHistory
-            .slice(
-              0,
-              args.beforeSequence
-                ? indexForSequence(args.beforeSequence)
-                : undefined,
-            )
-            .map(view)
-            .filter((record) => record.saved)
-            .reverse();
-          if (bookmarkPageGate) {
-            await bookmarkPageGate.pending;
-            bookmarkPageGate = undefined;
-          }
-          return {
-            records: saved.slice(0, 50),
-            nextBeforeSequence:
-              saved.length > 50 ? saved[49].sequenceKey : null,
-          };
         }
         if (scene === "onboarding-discovery") {
           if (command === "review_connection_route") {
@@ -3426,31 +3304,7 @@
             .join("|") === "観察|箱庭|住人|観察仲間|利用量|設定",
           "the six destinations are reachable in the agreed order",
         );
-        if (scene === "observation-bookmarks" && !compactObservation) {
-          stage = "observation bookmarks";
-          await verifyObservationBookmarks({ button, check, wait, calls });
-        } else if (scene === "observation-search" && !compactObservation) {
-          stage = "observation search";
-          await searchFixture.verify({
-            button,
-            check,
-            wait,
-            calls,
-            changePlace(place) {
-              catalog.place = place
-                ? originalSearchPlace
-                : { ...originalSearchPlace, id: "other-search-place" };
-              window.observationFixture.refresh();
-            },
-            switchWorld() {
-              catalog.world = otherSearchWorld;
-              catalog.place = otherSearchPlace;
-              snapshot.timeline = otherSearchHistory;
-              snapshot.timelineHasOlder = false;
-              window.observationFixture.refresh();
-            },
-          });
-        } else if (preparationScope) {
+        if (preparationScope) {
           window.preparationScopeCalls = calls;
         } else if (worldTreeFixture) {
           // Playwright operates the world tree after the first render.

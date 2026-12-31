@@ -16,10 +16,6 @@ const output = path.join(root, ".workflow-state");
 const cases = [
   [390, 760, "navigation"],
   [1182, 832, "navigation"],
-  [1182, 832, "observation-search"],
-  [500, 650, "observation-search"],
-  [1182, 832, "observation-bookmarks"],
-  [500, 650, "observation-bookmarks"],
   [1182, 832, "multi-scope"],
   [500, 650, "multi-scope"],
   [1182, 832, "observe"],
