@@ -32,6 +32,90 @@ async fn open_fixture_schema(path: &Path, version: usize) -> SqliteConnection {
 }
 
 #[tokio::test]
+async fn companion_model_migration_preserves_0076_data() {
+    const SNAPSHOT: &str = "
+        SELECT 'profile', json_array(revision,name,soul,memory_bytes) FROM companion_profile
+        UNION ALL SELECT 'history', json_array(sequence,operation_id,world_id,place_id,mode,receipt)
+            FROM companion_history
+        UNION ALL SELECT 'memory', json_array(sequence,body,bytes) FROM companion_memos
+        UNION ALL SELECT 'reviewed', json_array(turn_id) FROM companion_reviewed
+        UNION ALL SELECT 'public', json_array(world_id,place_id,position,turn_id,event_id,kind,text,speaker)
+            FROM companion_public_events
+        UNION ALL SELECT 'period', json_array(id,world_id,capacity,consumed,held,starts_ms,closed)
+            FROM companion_periods
+        UNION ALL SELECT 'execution', json_array(id,world_id,place_id,period_id,purpose,connection_id,
+            connection_name,profile_id,model,contract_revision,upper,used_ms,http_status,communication,
+            result,reported,known,usage_revision,accounted,settlement,overrun,overrun_cleared,coverage,
+            recovery_profile_id,recovery_contract_revision) FROM companion_executions
+        UNION ALL SELECT 'adjustment', json_array(sequence,operation_id,world_id,account,period_id,
+            previous_id,confirmed_ms,delta,reason,settled,preview_reference,covered_target,basis,confirmation)
+            FROM period_usage_adjustments
+        ORDER BY 1,2";
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mederium.db");
+    let mut old = open_fixture_schema(&path, 76).await;
+    sqlx::raw_sql(
+        r#"UPDATE companion_profile SET revision=5,name='箱庭文鳥',soul='保存済み',memory_bytes=4096;
+         INSERT INTO worlds(id,revision,data)
+           VALUES('world',1,'{"id":"world","revision":1,"name":"旧世界"}');
+         INSERT INTO places(id,revision,world_id,data)
+           VALUES('place',1,'world','{"id":"place","revision":1,"worldId":"world","name":"旧場"}');
+         INSERT INTO connections VALUES('connection',1,'{"id":"connection","revision":1}');
+         INSERT INTO model_profiles VALUES('model',1,'connection',
+           '{"id":"model","revision":1,"connectionId":"connection"}');
+         INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome) VALUES
+           ('turn-1',1,'{"worldId":"world","placeId":"place"}','[]','spoken'),
+           ('turn-2',2,'{"worldId":"world","placeId":"place"}','[]','spoken');
+         INSERT INTO simulation_events(id,turn_id,visibility,kind,payload) VALUES
+           ('event-1','turn-1','Place','UtterancePublished','{"text":"お茶をいれた","speaker":"住人"}'),
+           ('event-2','turn-2','Place','UtterancePublished','{"text":"庭を歩いた","speaker":"住人"}');
+         INSERT INTO companion_reviewed VALUES('turn-1');
+         INSERT INTO companion_history(sequence,operation_id,world_id,place_id,mode,receipt) VALUES
+           (1,'chat','world','place','Chat',
+             '{"operationId":"chat","target":{"worldId":"world","placeId":"place"},"savedMs":15,"speaker":"箱庭文鳥","question":"どう？","claims":[{"kind":"Inferred","text":"穏やかです","sources":[]}],"coverage":[],"missingTurns":0,"remainingTurns":0,"version":1}'),
+           (2,'diary','world','place','Diary',
+             '{"operationId":"diary","target":{"worldId":"world","placeId":"place"},"savedMs":17,"speaker":"箱庭文鳥","question":null,"claims":[{"kind":"Observed","text":"お茶をいれた","sources":[{"worldId":"world","placeId":"place","position":1,"eventId":"event-1"}]}],"coverage":[{"placeId":"place","position":1}],"missingTurns":0,"remainingTurns":1,"version":1}');
+         INSERT INTO companion_memos
+           SELECT sequence,receipt->'$.claims',length(CAST(receipt->'$.claims' AS BLOB))
+           FROM companion_history WHERE mode='Diary';
+         INSERT INTO companion_periods VALUES
+           ('period','world',100,9,25,10,1),
+           ('current','world',200,0,0,30,0);
+         INSERT INTO companion_executions(
+            id,world_id,place_id,period_id,purpose,connection_id,connection_name,profile_id,model,
+            contract_revision,upper,used_ms,communication,result,reported,known,accounted,
+            settlement,coverage) VALUES
+           ('diary','world','place','period','Diary','connection','合成接続','model','合成モデル',
+             1,12,17,'Response','Valid',9,9,9,'Settled','[{"placeId":"place","position":1}]'),
+           ('unknown','world','place','period','Diary','connection','合成接続','model','合成モデル',
+             1,25,18,'Interrupted','Unavailable',NULL,NULL,0,'Held','[{"placeId":"place","position":2}]');
+         INSERT INTO period_usage_adjustments VALUES(1,'adjustment','world','Companion','period',
+             NULL,20,3,'記録済みの参考値',9,12,NULL,'[]','fixture');"#,
+    )
+    .execute(&mut old)
+    .await
+    .unwrap();
+    let before: Vec<(String, String)> = sqlx::query_as(SNAPSHOT).fetch_all(&mut old).await.unwrap();
+    assert_eq!(before.len(), 12);
+    old.close().await.unwrap();
+
+    let ledger = ResourceLedger::open(&path).await.unwrap();
+    let after: Vec<(String, String)> = sqlx::query_as(SNAPSHOT)
+        .fetch_all(&ledger.pool)
+        .await
+        .unwrap();
+    assert_eq!(after, before);
+    let model: Option<String> =
+        sqlx::query_scalar("SELECT model_profile_id FROM companion_profile")
+            .fetch_one(&ledger.pool)
+            .await
+            .unwrap();
+    assert_eq!(model, None);
+    ledger.close().await;
+}
+
+#[tokio::test]
 async fn retirement_archives_reservations_and_preserves_confirmed_balances_and_send_evidence() {
     let dir = std::env::temp_dir().join(format!("mederium-reservations-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&dir).unwrap();

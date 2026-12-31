@@ -88,6 +88,9 @@ async fn run(case: Case) -> Value {
     let world = catalog.world.unwrap().id;
     let profile = &catalog.profiles[0].id;
     let connection = &catalog.connections[0].id;
+    let mut preference = store.companion_profile().await.unwrap();
+    preference.model_profile_id = Some(profile.clone());
+    store.save_companion_profile(preference).await.unwrap();
     let store = Arc::new(store);
     let ledger = store.resources();
     let budget = ledger.world(&world).await.unwrap().unwrap();
@@ -496,6 +499,9 @@ async fn companion_settlement_overflow_preserves_restart_observation_and_explici
         world_id: world.clone(),
         place_id: Some(place.clone()),
     };
+    let mut preference = store.companion_profile().await.unwrap();
+    preference.model_profile_id = Some(profile.clone());
+    store.save_companion_profile(preference).await.unwrap();
     let store = Arc::new(store);
     let ledger = store.resources();
     let budget = ledger.world(&world).await.unwrap().unwrap();

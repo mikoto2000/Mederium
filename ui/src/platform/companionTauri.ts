@@ -15,6 +15,7 @@ import type {
   CompanionUsage,
   CompanionUsagePage,
   CompanionWorld,
+  DiaryCandidate,
 } from "../companionApplication.js";
 
 export class TauriCompanionAdapter implements CompanionService {
@@ -37,6 +38,9 @@ export class TauriCompanionAdapter implements CompanionService {
   }
   saveProfile(profile: CompanionProfile) {
     return this.request<CompanionProfile>("saveProfile", { profile });
+  }
+  diaryCandidate(target: CompanionTarget) {
+    return this.request<DiaryCandidate>("diaryCandidate", { target });
   }
   history(target: CompanionTarget, diary: boolean, before: string | null) {
     return this.request<CompanionHistory[]>("history", {

@@ -5520,8 +5520,8 @@ Windows 通常版の実装ブランチで、トレイ格納・復帰、状態と
 - 関連受け入れ条件: AC149〜157
 - 関連する改善項目: [IMP-003](#imp-003)、[IMP-004](#imp-004)、[IMP-027](#imp-027)、[IMP-032](#imp-032)、[IMP-096](#imp-096)
 - 関連ADR: [0009](../adr/0009-platform-independence.md)
-- 関連Issue: [#227](https://github.com/mikoto2000/Mederium/issues/227)、[#116](https://github.com/mikoto2000/Mederium/issues/116)、[#222](https://github.com/mikoto2000/Mederium/issues/222)、[#228](https://github.com/mikoto2000/Mederium/issues/228)、[#258](https://github.com/mikoto2000/Mederium/issues/258)、[#288](https://github.com/mikoto2000/Mederium/issues/288)、[#289](https://github.com/mikoto2000/Mederium/issues/289)、[#315](https://github.com/mikoto2000/Mederium/issues/315)
-- 関連PR: なし
+- 関連Issue: [#227](https://github.com/mikoto2000/Mederium/issues/227)、[#116](https://github.com/mikoto2000/Mederium/issues/116)、[#222](https://github.com/mikoto2000/Mederium/issues/222)、[#228](https://github.com/mikoto2000/Mederium/issues/228)、[#258](https://github.com/mikoto2000/Mederium/issues/258)、[#288](https://github.com/mikoto2000/Mederium/issues/288)、[#289](https://github.com/mikoto2000/Mederium/issues/289)、[#315](https://github.com/mikoto2000/Mederium/issues/315)、[#327](https://github.com/mikoto2000/Mederium/issues/327)
+- 関連PR: [#315 先行 UI の統合 #330](https://github.com/mikoto2000/Mederium/pull/330)、[#327 の統合 #332](https://github.com/mikoto2000/Mederium/pull/332)
 
 ### 背景・問題
 
@@ -5540,7 +5540,9 @@ Windows 通常版の実装ブランチで、トレイ格納・復帰、状態と
 
 ### 現在の実装状況
 
-専用ブランチに通常版のプロフィール、世界・場ツリー、対象別チャットと確定日誌、公開根拠の検索と表示、専用予算・承認・精算・中止を実装した。初回と再度の独立レビューは NO-GO。今回、残る送信後中止、上界違反後の契約再確認、日誌検索の打ち切り表示を修正した。#258 第1段階を含む main を取り込み、R49／AC149〜157 へ採番した。後続の独立再レビューで判明した、専用期間の累積値が表現範囲を超える場合の起動失敗を修正した。専用の確定実績・予約を保ち、既存の明細訂正から復旧できる。修正候補の独立レビューを待つ。[設計](../design/OBSERVATION_COMPANION.md)
+公開 main には、対象別チャット・日誌と設定／利用量の分離が入っている。#327 は専用口座の期間指定とページ送りを追加し、最新100件より古い保留に到達できるようにした。[先行 UI の検証](../verification/issue-315/RUN_RESULTS.md) · [#327 の検証](../verification/issue-327/RUN_RESULTS.md)
+
+#315 の後続範囲は PR #333 で公開 main に統合した。明示保存した登録モデルの再起動後の利用、退役時の選択解除、開いたままの設定で版が古くなったときの再読込・下書き保持・再選択を実装した。通常 UI の手動検索と範囲入力を廃止し、チャットの対象公開記録のローカル検索と日誌の未確認候補表示を加えた。操作ごとの送信確認・明示承認、公開情報の境界、専用口座と精算の既存契約を使用する。[PR #333](https://github.com/mikoto2000/Mederium/pull/333) · [後続範囲の検証](../verification/issue-315/FOLLOW_UP.md)
 
 ### 実装・検証の根拠
 
@@ -5548,7 +5550,7 @@ Windows 通常版の実装ブランチで、トレイ格納・復帰、状態と
 
 [#288](https://github.com/mikoto2000/Mederium/issues/288) の専用ブランチで、左ツリーに取得中・世界0件・取得失敗を表示し、取得済みの選択を更新失敗時に保持するようにした。AC150 の該当経路を合成 IPC の Playwright 3件と既存回帰3件で確認した。[実行記録](../verification/issue-288/RUN_RESULTS.md)
 
-#315 のローカル候補は、設定目次へのプロフィール・モデル選択の移設、利用量への世界別専用口座・復旧の移設、チャットと日誌の表示整理を含む。既存の明示承認と Native の保存・会計契約を使用する。[受入条件別の検証](../verification/issue-315/RUN_RESULTS.md)
+先行 UI と後続候補の検証記録は別に保持する。後続候補は隔離 SQLite の旧版データで移行前後を対照し、合成 UI で保存モデル退役後の再選択と未選択保存を確認した。[先行 UI](../verification/issue-315/RUN_RESULTS.md) · [後続候補](../verification/issue-315/FOLLOW_UP.md)
 
 ### 残作業・未検証事項
 
@@ -5556,13 +5558,16 @@ Windows 通常版の実装ブランチで、トレイ格納・復帰、状態と
 
 #288 の実DB・Tauri 実GUI と、#289 の main 統合後回帰が残る。#288 と #289 を含む候補では、空状態と登録済みツリーのタブ配置を確認した。[#288 実行記録](../verification/issue-288/RUN_RESULTS.md) · [#289 統合候補の実行記録](../verification/issue-289/RUN_RESULTS.md#288-取り込み後の検証)
 
-#315 はモデル永続化、検索・区間指定の廃止、事前承認と1操作送信、#305 の対象モデルへの直通が未達。#312・#318 を含む基点で設定・ファイル操作・観察仲間と通常観察の対象分離を合成回帰した。#315 の実マージに #313 の候補を載せた状態でも同じ導線を合成回帰した。独立レビューと実 WebView2 検証が残る。[#315 の未決事項](OPEN_ISSUES.md#issue-315-観察仲間の配置変更と残る契約) · [#313 の統合回帰](../verification/issue-313/RUN_RESULTS.md#独立レビューの必須指摘への対応)
+#315 は事前承認・毎回の確認省略・1操作送信が未達で、日誌の連続位置の仕様は未決。#329 の限定候補では関連の合成回帰に合格した。自然言語検索の精度と体験、#329 の独立再レビューとマージ後回帰、実 WebView2 検証が残る。[#315 の未決事項](OPEN_ISSUES.md#issue-315-観察仲間の配置変更と残る契約) · [#329 の統合回帰](../verification/issue-329/RUN_RESULTS.md#315-後続実装の統合回帰)
 
 ### 更新履歴
 
 - 2026-12-31: #315 のローカル配置変更候補と検証範囲を追記。V1 採用／検証中を維持。
 - 2026-12-31: #312 統合済みの基点に #315 を載せ替え、設定目次で両セクションの入力保持・操作境界を回帰した。
 - 2026-12-31: #318 統合済みの基点に #315 を載せ替え、通常観察の切替と観察仲間の閲覧対象の独立性を合成 UI で確認した。
+- 2026-12-31: PR #330 で #315 の先行 UI を統合。PR #332 で #327 の期間別・ページ単位の専用実績閲覧を統合し、古い保留に到達できることを確認した。
+- 2026-12-31: #315 の後続ローカル候補でモデル永続化、ローカル検索と日誌候補表示、手動検索・範囲入力の撤去を実装。独立レビュー指摘を受けて、退役・版競合後の再読込と下書き保持、旧版データの合成対照を追加。V1 採用／検証中を維持。[後続候補の検証](../verification/issue-315/FOLLOW_UP.md)
+- 2026-12-31: PR #333 の統合後、#329 の限定候補でモデル保存・退役後の再設定、公開履歴検索、日誌候補と送信確認を合成回帰。採用／検証中を維持。 [#329 の統合回帰](../verification/issue-329/RUN_RESULTS.md#315-後続実装の統合回帰)
 
 - 2026-12-24: 利用者依頼により [#227](https://github.com/mikoto2000/Mederium/issues/227) とともにv2以降の構想として未決定／未着手で登録。
 - 2026-12-24: 利用者決定により機能名を「観察仲間」、標準キャラクターを「監視文鳥」とする方針に更新。独自キャラクターの作成・カスタマイズも発展案とする。v2以降、未決定／未着手を維持し、初回リリースの必須条件としない。
