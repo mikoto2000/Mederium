@@ -539,6 +539,248 @@ async fn explicit_model_selection_survives_restart_and_retirement_disables_it() 
 }
 
 #[tokio::test]
+async fn diary_confirmed_position_stops_at_each_places_first_gap() {
+    use reports::{save_answer_in, Answer, DiaryConfirmedPosition};
+
+    let root = tempfile::tempdir().unwrap();
+    let store = Generation2Store::open(root.path()).await.unwrap();
+    let a = scope(&store, "日誌の世界").await;
+    let a_id = a.place_id.as_ref().unwrap();
+    let pool = &store.resources().pool;
+    let b_id = uuid::Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO places(id,revision,world_id,data) VALUES(?,1,?,?)")
+        .bind(&b_id)
+        .bind(&a.world_id)
+        .bind(json!({"id":b_id,"revision":1,"worldId":a.world_id,"name":"同名の場"}).to_string())
+        .execute(pool)
+        .await
+        .unwrap();
+    let b = Target {
+        world_id: a.world_id.clone(),
+        place_id: Some(b_id.clone()),
+    };
+    let outside = scope(&store, "別世界").await;
+    let empty = store.companion_diary_candidate(&outside).await.unwrap();
+    assert_eq!(empty.confirmed_positions[0].through, 0);
+    assert!(!empty.confirmed_positions[0].waiting_for_public_turn);
+    for _ in 1..=13 {
+        let id = turn(&store, &b, Some("spoken")).await;
+        event(&store, &id, "Place", "ActivityChanged", "別の場の記録").await;
+    }
+    let mut a13 = String::new();
+    for position in 1..=14 {
+        if position == 13 {
+            a13 = turn(&store, &a, Some("silent")).await;
+            event(&store, &a13, "Self", "SilenceRecorded", "非公開の沈黙").await;
+            continue;
+        }
+        let id = turn(&store, &a, Some("spoken")).await;
+        event(&store, &id, "Place", "ActivityChanged", "場 A の公開記録").await;
+        if position == 12 {
+            event(
+                &store,
+                &id,
+                "Place",
+                "ThemeIntroduced",
+                "同じターンの別記録",
+            )
+            .await;
+        }
+    }
+    sqlx::query(
+        "INSERT INTO companion_reviewed
+         SELECT turn_id FROM observation_turn_positions
+         WHERE (place_id=? AND position<=10) OR place_id=?",
+    )
+    .bind(a_id)
+    .bind(&b_id)
+    .execute(pool)
+    .await
+    .unwrap();
+
+    let initial = store.companion_diary_candidate(&a).await.unwrap();
+    let at = |through, waiting_for_public_turn| DiaryConfirmedPosition {
+        place_id: a_id.clone(),
+        through,
+        waiting_for_public_turn,
+    };
+    assert_eq!(initial.confirmed_positions, [at(10, false)]);
+    let frozen = store.preview_companion_report(&a, None).await.unwrap();
+    assert_eq!(
+        frozen
+            .coverage
+            .iter()
+            .map(|p| p.position)
+            .collect::<Vec<_>>(),
+        [11, 12, 14],
+    );
+    let newest = turn(&store, &a, Some("spoken")).await;
+    event(
+        &store,
+        &newest,
+        "Place",
+        "ActivityChanged",
+        "候補確定後の新着",
+    )
+    .await;
+    assert_eq!(
+        store
+            .companion_diary_candidate(&a)
+            .await
+            .unwrap()
+            .confirmed_positions,
+        [at(10, false)],
+    );
+    let entry = Entry {
+        operation_id: uuid::Uuid::new_v4().to_string(),
+        target: a.clone(),
+        saved_ms: 1000,
+        speaker: "監視文鳥".into(),
+        question: None,
+        claims: vec![],
+        coverage: vec![],
+        missing_turns: frozen.missing_turns,
+        remaining_turns: frozen.remaining_turns,
+        version: 1,
+    };
+    let answer = Answer {
+        claims: vec![Claim {
+            kind: ClaimKind::Observed,
+            text: "場 A の公開記録を確認した。".into(),
+            sources: frozen.events.iter().map(|e| e.source.clone()).collect(),
+        }],
+        coverage: frozen.coverage.clone(),
+    };
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    let mut changed = answer.clone();
+    changed.coverage[2].position = 15;
+    assert_eq!(
+        save_answer_in(&mut tx, &entry, &changed, &frozen.events, Some(&frozen))
+            .await
+            .err(),
+        Some(Error::InvalidInput),
+    );
+    save_answer_in(&mut tx, &entry, &answer, &frozen.events, Some(&frozen))
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(
+        store
+            .companion_diary_candidate(&a)
+            .await
+            .unwrap()
+            .confirmed_positions,
+        [at(10, false)],
+    );
+    assert!(store
+        .companion_receipt(&entry.operation_id)
+        .await
+        .unwrap()
+        .is_none());
+
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    save_answer_in(&mut tx, &entry, &answer, &frozen.events, Some(&frozen))
+        .await
+        .unwrap();
+    save_answer_in(&mut tx, &entry, &answer, &frozen.events, Some(&frozen))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let world = Target {
+        world_id: a.world_id.clone(),
+        place_id: None,
+    };
+    let progress = store.companion_diary_candidate(&world).await.unwrap();
+    assert_eq!(progress.confirmed_positions.len(), 2);
+    assert!(progress.confirmed_positions.contains(&at(12, true)));
+    assert!(progress
+        .confirmed_positions
+        .contains(&DiaryConfirmedPosition {
+            place_id: b_id,
+            through: 13,
+            waiting_for_public_turn: false,
+        }));
+    assert_eq!(progress.coverage.len(), 1);
+    assert_eq!(
+        (
+            &progress.coverage[0].place_id,
+            progress.coverage[0].position
+        ),
+        (a_id, 15)
+    );
+    let remaining: Vec<i64> = sqlx::query_scalar(
+        "SELECT p.position FROM observation_turn_positions p
+         WHERE p.place_id=? AND NOT EXISTS(
+             SELECT 1 FROM companion_reviewed r WHERE r.turn_id=p.turn_id
+         ) ORDER BY p.position",
+    )
+    .bind(a_id)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(remaining, [13, 15]);
+    let history = store.companion_history(&a, true, None).await.unwrap();
+    assert_eq!(history.len(), 1);
+    let receipt = serde_json::to_value(&history[0].entry).unwrap();
+    store.close().await;
+
+    let store = Generation2Store::open(root.path()).await.unwrap();
+    assert_eq!(
+        store
+            .companion_diary_candidate(&a)
+            .await
+            .unwrap()
+            .confirmed_positions,
+        [at(12, true)],
+    );
+    event(
+        &store,
+        &a13,
+        "Place",
+        "SilenceRecorded",
+        "確定した公開の沈黙",
+    )
+    .await;
+    assert_eq!(
+        store
+            .companion_diary_candidate(&a)
+            .await
+            .unwrap()
+            .confirmed_positions,
+        [at(12, false)],
+    );
+    // Model the existing confirmed set after a later, successful diary covers A13.
+    sqlx::query("INSERT INTO companion_reviewed VALUES(?)")
+        .bind(a13)
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .companion_diary_candidate(&a)
+            .await
+            .unwrap()
+            .confirmed_positions,
+        [at(14, false)],
+    );
+    let b_progress = store.companion_diary_candidate(&b).await.unwrap();
+    assert_eq!(b_progress.confirmed_positions.len(), 1);
+    assert_eq!(b_progress.confirmed_positions[0].through, 13);
+    let history = store.companion_history(&a, true, None).await.unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(serde_json::to_value(&history[0].entry).unwrap(), receipt);
+    let counts: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM companion_reviewed),
+                (SELECT count(*) FROM companion_executions),
+                (SELECT count(*) FROM companion_periods)",
+    )
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(counts, (27, 0, 0));
+}
+
+#[tokio::test]
 async fn long_public_search_finds_old_sources_and_context_with_bounded_output() {
     let store = Generation2Store::memory().await.unwrap();
     let a = scope(&store, "long").await;
@@ -655,6 +897,34 @@ async fn long_public_search_finds_old_sources_and_context_with_bounded_output() 
         (1..=report.coverage.len() as i64).collect::<Vec<_>>()
     );
     assert_eq!(store.companion_tree().await.unwrap()[0].unread, 1005);
+    sqlx::query(
+        "INSERT INTO companion_reviewed
+         SELECT turn_id FROM observation_turn_positions WHERE place_id=? AND position<=1000",
+    )
+    .bind(&a.place_id)
+    .execute(&store.resources().pool)
+    .await
+    .unwrap();
+    let mut diary_samples = Vec::new();
+    let mut diary_bytes = 0;
+    for _ in 0..10 {
+        let clock = std::time::Instant::now();
+        let candidate = store.companion_diary_candidate(&a).await.unwrap();
+        diary_samples.push(clock.elapsed().as_micros());
+        assert_eq!(candidate.confirmed_positions.len(), 1);
+        assert_eq!(candidate.confirmed_positions[0].through, 1000);
+        assert_eq!(candidate.coverage.len(), 5);
+        assert_eq!(candidate.remaining_turns, 0);
+        diary_bytes = serde_json::to_vec(&candidate).unwrap().len();
+        assert!(diary_bytes < 1024);
+    }
+    diary_samples.sort_unstable();
+    println!(
+        "companion-diary-progress fixture=1005+1 samples={} p50_us={} max_us={} response_bytes={diary_bytes}",
+        diary_samples.len(),
+        diary_samples[4],
+        diary_samples[9]
+    );
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM companion_executions")
             .fetch_one(&store.resources().pool)

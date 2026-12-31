@@ -1422,6 +1422,17 @@
       const companionCalls = [];
       let companionReviewError;
       let readCompanionTree = () => structuredClone(companionWorlds);
+      let readDiaryPositions = ({ worldId, placeId }) =>
+        (
+          readCompanionTree().find((world) => world.id === worldId)?.places ??
+          []
+        )
+          .filter((place) => !placeId || place.id === placeId)
+          .map((place) => ({
+            placeId: place.id,
+            through: 0,
+            waitingForPublicTurn: true,
+          }));
       if (scene === "companion") {
         window.companionFixture = {
           calls: companionCalls,
@@ -1460,6 +1471,9 @@
           setTree: (read) => {
             readCompanionTree = read;
           },
+          setDiaryPositions: (read) => {
+            readDiaryPositions = read;
+          },
           release: () => companionResume?.(),
           ready: () => !!companionResume,
         };
@@ -1487,6 +1501,7 @@
             return structuredClone(companionProfile);
           case "diaryCandidate":
             return {
+              confirmedPositions: readDiaryPositions(args.target),
               coverage:
                 args.target.worldId === worldId && !companionDiary
                   ? [{ placeId: companionPlaceId, position: 8 }]

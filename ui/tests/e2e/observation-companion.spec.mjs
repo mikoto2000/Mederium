@@ -383,6 +383,126 @@ test("companion has two keyboard-accessible panels at narrow width", async ({
   ).toBeLessThanOrEqual(320);
 });
 
+test("diary progress is place-specific and viewing it is read-only", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const externalRequests = [];
+  await context.route("**/*", (route) => {
+    if (new URL(route.request().url()).origin === baseURL)
+      return route.continue();
+    externalRequests.push(route.request().url());
+    return route.abort();
+  });
+  await page.setViewportSize({ width: 320, height: 835 });
+  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=companion");
+  await page.evaluate(() => {
+    const fixture = window.companionFixture;
+    const places = [
+      { id: "diary-a", name: "庭", unread: 4, publicTurns: 14 },
+      { id: "diary-b", name: "庭", unread: 0, publicTurns: 13 },
+      { id: "diary-empty", name: "空の場", unread: 0, publicTurns: 0 },
+    ];
+    fixture.setTree(() => [
+      {
+        id: "diary-world",
+        name: "日誌の世界",
+        unread: 4,
+        publicTurns: 27,
+        places,
+      },
+      {
+        id: "empty-world",
+        name: "場のない世界",
+        unread: 0,
+        publicTurns: 0,
+        places: [],
+      },
+    ]);
+    fixture.setDiaryPositions(({ worldId, placeId }) =>
+      worldId === "diary-world"
+        ? places
+            .filter((place) => !placeId || place.id === placeId)
+            .map((place) => ({
+              placeId: place.id,
+              through: { "diary-a": 12, "diary-b": 13, "diary-empty": 0 }[
+                place.id
+              ],
+              waitingForPublicTurn: place.id === "diary-a",
+            }))
+        : [],
+    );
+  });
+  await page
+    .getByRole("navigation", { name: "画面の切り替え" })
+    .getByRole("button", { name: "観察仲間", exact: true })
+    .press("Enter");
+  const companion = page.getByRole("region", { name: "観察仲間", exact: true });
+  const tree = companion.getByRole("navigation", {
+    name: "観察仲間の世界と場",
+  });
+  const progress = companion.getByRole("region", {
+    name: "日誌の連続確認位置",
+  });
+  await expect(progress).toBeHidden();
+  await companion
+    .getByRole("button", { name: "観察日誌", exact: true })
+    .press("Space");
+  const rows = progress.getByRole("listitem");
+  const a = "庭（1） · ターン 1〜12 まで · 続きの確認が保留";
+  const b = "庭（2） · ターン 1〜13 まで";
+  await expect(rows).toHaveText([a, b, "空の場 · 連続確認済みなし"]);
+  await expect(
+    companion.getByRole("region", { name: "未確認区間の候補" }),
+  ).toBeVisible();
+  await expect(
+    companion.getByText("保存された日誌はありません。"),
+  ).toBeVisible();
+  await tree
+    .getByRole("button", { name: "庭（2）、未確認 0 ターン" })
+    .press("Enter");
+  await expect(rows).toHaveText([b]);
+  await tree
+    .getByRole("button", { name: "庭（1）、未確認 4 ターン" })
+    .press("Enter");
+  await expect(rows).toHaveText([a]);
+  await tree
+    .getByRole("button", { name: "場のない世界、未確認 0 ターン" })
+    .press("Enter");
+  await expect(
+    progress.getByText("この世界に対象の場はありません。"),
+  ).toBeVisible();
+  await tree
+    .getByRole("button", { name: "日誌の世界、未確認 4 ターン" })
+    .press("Enter");
+  await expect(rows).toHaveText([a, b, "空の場 · 連続確認済みなし"]);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+
+  const { actions, targets, commands } = await page.evaluate(() => {
+    const { calls, resourceCalls } = window.companionFixture;
+    return {
+      actions: [...new Set(calls.map(({ action }) => action))].sort(),
+      targets: calls
+        .filter(({ action }) => action === "diaryCandidate")
+        .map(({ target }) => target),
+      commands: resourceCalls.map(({ command }) => command),
+    };
+  });
+  expect(actions).toEqual(["diaryCandidate", "history", "profile", "tree"]);
+  expect(targets).toEqual([
+    { worldId: "diary-world", placeId: null },
+    { worldId: "diary-world", placeId: "diary-b" },
+    { worldId: "diary-world", placeId: "diary-a" },
+    { worldId: "empty-world", placeId: null },
+    { worldId: "diary-world", placeId: null },
+  ]);
+  expect(commands).not.toContain("select_observation_scope");
+  expect(externalRequests).toEqual([]);
+});
+
 test("companion and usage keep an explicit empty-world state", async ({
   page,
 }) => {

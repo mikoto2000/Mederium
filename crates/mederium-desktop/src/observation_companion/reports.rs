@@ -61,6 +61,15 @@ pub struct DiaryCandidate {
     pub coverage: Vec<Position>,
     pub missing_turns: i64,
     pub remaining_turns: i64,
+    pub confirmed_positions: Vec<DiaryConfirmedPosition>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiaryConfirmedPosition {
+    pub place_id: String,
+    pub through: i64,
+    pub waiting_for_public_turn: bool,
 }
 
 #[derive(Clone, Deserialize)]
@@ -394,6 +403,61 @@ pub(crate) async fn freeze_report_in(
     Ok(report)
 }
 
+async fn diary_confirmed_positions(
+    tx: &mut Transaction<'_, Sqlite>,
+    target: &Target,
+) -> Result<Vec<DiaryConfirmedPosition>, Error> {
+    // Positions are unique and positive within a place. After the first gap,
+    // the position is larger than its row number for every subsequent row.
+    let rows: Vec<(String, i64, bool)> = sqlx::query_as(
+        "WITH places_in_scope AS (
+            SELECT id FROM places WHERE world_id=?1 AND (?2 IS NULL OR id=?2)
+         ), ordered_confirmed AS (
+            SELECT p.place_id,p.position,
+                   row_number() OVER(PARTITION BY p.place_id ORDER BY p.position) AS ordinal
+            FROM places_in_scope s
+            JOIN observation_turn_positions p ON p.place_id=s.id
+            JOIN companion_reviewed r ON r.turn_id=p.turn_id
+            WHERE EXISTS(
+                SELECT 1 FROM companion_public_events e
+                WHERE e.turn_id=p.turn_id AND e.world_id=?1 AND e.place_id=p.place_id
+            )
+         ), prefix AS (
+            SELECT place_id,max(position) AS last_position
+            FROM ordered_confirmed WHERE position=ordinal GROUP BY place_id
+         ), progress AS (
+            SELECT s.id AS place_id,coalesce(prefix.last_position,0) AS last_position
+            FROM places_in_scope s LEFT JOIN prefix ON prefix.place_id=s.id
+         )
+         SELECT g.place_id,g.last_position,
+            EXISTS(
+                SELECT 1 FROM observation_turn_positions p
+                WHERE p.place_id=g.place_id AND p.position>g.last_position
+            ) AND NOT EXISTS(
+                SELECT 1 FROM observation_turn_positions p
+                JOIN companion_public_events e ON e.turn_id=p.turn_id
+                WHERE p.place_id=g.place_id AND p.position=g.last_position+1
+                    AND e.world_id=?1 AND e.place_id=p.place_id
+            )
+         FROM progress g ORDER BY g.place_id",
+    )
+    .bind(&target.world_id)
+    .bind(&target.place_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(storage)?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(place_id, through, waiting_for_public_turn)| DiaryConfirmedPosition {
+                place_id,
+                through,
+                waiting_for_public_turn,
+            },
+        )
+        .collect())
+}
+
 impl Generation2Store {
     pub async fn companion_receipt(&self, id: &str) -> Result<Option<Entry>, Error> {
         let parsed = uuid::Uuid::parse_str(id).map_err(|_| Error::InvalidInput)?;
@@ -430,11 +494,14 @@ impl Generation2Store {
         &self,
         target: &Target,
     ) -> Result<DiaryCandidate, Error> {
-        let report = self.preview_companion_report(target, None).await?;
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        let report = freeze_report_in(&mut tx, target, None).await?;
+        let confirmed_positions = diary_confirmed_positions(&mut tx, target).await?;
         Ok(DiaryCandidate {
             coverage: report.coverage,
             missing_turns: report.missing_turns,
             remaining_turns: report.remaining_turns,
+            confirmed_positions,
         })
     }
 

@@ -44,7 +44,13 @@ export type CompanionEntry = {
 export type DiaryCandidate = Pick<
   CompanionEntry,
   "coverage" | "missingTurns" | "remainingTurns"
->;
+> & {
+  confirmedPositions: {
+    placeId: string;
+    through: number;
+    waitingForPublicTurn: boolean;
+  }[];
+};
 export type CompanionHistory = { cursor: string; entry: CompanionEntry };
 export type CompanionSearch = {
   keyword: string;
