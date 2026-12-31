@@ -565,6 +565,35 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
             serde_json::json!("InvalidInput")
         );
     }
+    let usage_page = serde_json::json!({
+        "action": "usagePage", "worldId": configured.world_id, "periodId": null, "beforeId": null
+    });
+    assert!(invoke(
+        "observation_companion",
+        usage_page.clone(),
+        "https://remote.invalid"
+    )
+    .is_err());
+    let initial_page = invoke("observation_companion", usage_page.clone(), local)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(
+        initial_page,
+        serde_json::json!({"rows": [], "nextBeforeId": null})
+    );
+    let mut invalid_page = usage_page.clone();
+    invalid_page["periodId"] = serde_json::json!(configured.period_id);
+    assert_eq!(
+        invoke("observation_companion", invalid_page, local).unwrap_err(),
+        serde_json::json!("InvalidInput")
+    );
+    let mut forged_page = usage_page;
+    forged_page["limit"] = serde_json::json!(1_000_000);
+    assert_eq!(
+        invoke("observation_companion", forged_page, local).unwrap_err(),
+        serde_json::json!("InvalidInput")
+    );
     let periods = invoke("adjustment_periods", account_query, local)
         .unwrap()
         .deserialize::<serde_json::Value>()

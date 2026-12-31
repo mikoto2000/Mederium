@@ -1176,6 +1176,7 @@ export function ResourceManagement({
       {page === "usage" && service.companion && (
         <CompanionUsageSection
           service={service.companion}
+          resources={service}
           initialWorldId={companionUsageWorldId ?? world?.id}
           focusOnOpen={companionUsageWorldId !== undefined}
           revision={companionRevision}
@@ -1240,23 +1241,21 @@ function UsagePeriodTools({
     : current
       ? [current]
       : [];
-  const live = all.map((world, index) => ({
-    id: world.id,
-    name: distinctName(all, index),
-  }));
   const retired = (snapshot.settings.retiredUsageWorldIds ?? []).map(
-    (id, index) => ({
-      id,
-      name: `削除済みの世界 ${index + 1}`,
-    }),
+    (id, index) => ({ id, name: `削除済みの世界 ${index + 1}` }),
   );
+  const named = [...all, ...retired];
+  const choices = named.map((world, index) => ({
+    id: world.id,
+    name: distinctName(named, index),
+  }));
   const tokens = snapshot.settings.worldTokens;
   return (
     <>
       <PeriodUsageAdjustments
         service={service}
         busy={busy}
-        worlds={[...live, ...retired]}
+        worlds={choices}
         initialWorld={companionUsageWorldId ?? current?.id ?? ""}
         initialAccount={companionUsageWorldId ? "Companion" : "World"}
         revision={JSON.stringify([
@@ -1271,7 +1270,7 @@ function UsagePeriodTools({
         service={service}
         busy={busy}
         command={command}
-        worlds={live}
+        worlds={choices.slice(0, all.length)}
       />
     </>
   );

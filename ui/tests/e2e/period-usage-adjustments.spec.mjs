@@ -114,3 +114,66 @@ test("period reference is confirmed separately from the enforced budget and grap
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(322);
 });
+
+test("numbered adjustment worlds stay distinct from a real name with that suffix", async ({
+  page,
+}) => {
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=period-adjustments&nameCollision=1",
+  );
+  await page.getByRole("button", { name: "利用量", exact: true }).click();
+  const panel = page.getByRole("region", { name: "予算期間の利用量" });
+  const world = panel.getByLabel("調整対象の世界");
+  const choices = await world.getByRole("option").allTextContents();
+  expect(choices).toHaveLength(3);
+  expect(new Set(choices).size).toBe(3);
+  expect(choices[2]).toBe("庭の世界（1）");
+
+  const worlds = await page.evaluate(
+    () => window.periodAdjustmentFixture.worlds,
+  );
+  for (const [index, account] of [
+    [0, "World"],
+    [1, "Companion"],
+    [2, "World"],
+  ]) {
+    await world.selectOption(worlds[index].id);
+    await panel.getByLabel("会計の種類").selectOption(account);
+    const period = panel.getByLabel("調整対象の予算期間（UTC）");
+    await period.selectOption("old-adjustment-period");
+    const selectedPeriod = await period.locator("option:checked").textContent();
+    await panel
+      .getByRole("button", { name: "利用量を調整する", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog", { name: "利用量を調整する" });
+    await expect(dialog).toContainText(choices[index]);
+    await expect(dialog).toContainText(selectedPeriod);
+    await dialog.getByText("対象の識別情報", { exact: true }).click();
+    await expect(
+      dialog.getByText(worlds[index].id, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByText("old-adjustment-period", { exact: true }),
+    ).toBeVisible();
+    await expect(dialog).toContainText(
+      account === "World" ? "通常観察の世界予算" : "観察仲間の専用予算",
+    );
+    await dialog.getByLabel("差額（トークン）").fill("5");
+    await dialog.getByRole("button", { name: "調整内容を確認" }).click();
+    await expect(
+      dialog.getByRole("button", { name: "調整を保存" }),
+    ).toBeVisible();
+    const last = await page.evaluate(
+      () =>
+        window.periodAdjustmentFixture.calls
+          .filter((item) => item.command === "preview_period_adjustment")
+          .at(-1).args,
+    );
+    expect(last.scope).toEqual({
+      worldId: worlds[index].id,
+      periodId: "old-adjustment-period",
+      account,
+    });
+    await dialog.press("Escape");
+  }
+});

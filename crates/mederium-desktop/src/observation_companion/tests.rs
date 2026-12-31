@@ -1752,3 +1752,143 @@ async fn companion_credential_read_failure_isolates_both_uses_until_the_existing
         .await
         .is_ok());
 }
+
+#[tokio::test]
+async fn companion_usage_pages_reach_old_unknown_with_scoped_cursor_and_settlement() {
+    let store = Generation2Store::memory().await.unwrap();
+    let world = scope(&store, "同名世界").await.world_id;
+    let other = scope(&store, "同名世界").await.world_id;
+    let new_period = uuid::Uuid::new_v4().to_string();
+    let old_period = uuid::Uuid::new_v4().to_string();
+    let other_period = uuid::Uuid::new_v4().to_string();
+    let old = uuid::Uuid::new_v4().to_string();
+    let foreign = uuid::Uuid::new_v4().to_string();
+    let pool = &store.resources().pool;
+    sqlx::query(
+        "INSERT INTO connections VALUES('synthetic',1,json_object('id','synthetic','revision',1))",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    for (id, owner, held, consumed, start, closed) in [
+        (&new_period, &world, 0_i64, 420_i64, 10_i64, false),
+        (&old_period, &world, 50, 0, 0, true),
+        (&other_period, &other, 50, 0, 0, false),
+    ] {
+        sqlx::query("INSERT INTO companion_periods(id,world_id,capacity,held,consumed,starts_ms,closed) VALUES(?,?,1000,?,?,?,?)")
+            .bind(id).bind(owner).bind(held).bind(consumed).bind(start).bind(closed)
+            .execute(pool).await.unwrap();
+    }
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<105)
+         INSERT INTO companion_executions(id,world_id,period_id,purpose,connection_id,connection_name,
+           profile_id,model,contract_revision,upper,used_ms,communication,result,reported,known,accounted,settlement,coverage)
+         SELECT printf('55555555-5555-4555-8555-%012d',i),?,?,'Chat','synthetic','Fixture',
+           'fixture','fixture',1,5,10,'Response','Valid',4,4,4,'Settled','[]' FROM n",
+    )
+    .bind(&world).bind(&new_period).execute(pool).await.unwrap();
+    for (id, owner, period) in [
+        (&old, &world, &old_period),
+        (&foreign, &other, &other_period),
+    ] {
+        sqlx::query(
+            "INSERT INTO companion_executions(id,world_id,period_id,purpose,connection_id,connection_name,
+               profile_id,model,contract_revision,upper,used_ms,communication,coverage)
+             VALUES(?,?,?,'Diary','synthetic','Fixture','fixture','fixture',1,50,0,'Interrupted','[]')",
+        ).bind(id).bind(owner).bind(period).execute(pool).await.unwrap();
+    }
+    assert!(store
+        .companion_usage(&world)
+        .await
+        .unwrap()
+        .iter()
+        .all(|row| row.operation_id != old));
+
+    let mut cursor = None;
+    let mut seen = std::collections::BTreeSet::new();
+    for expected in [20, 20, 20, 20, 20, 6] {
+        let page = store
+            .companion_usage_page(&world, None, cursor.as_deref())
+            .await
+            .unwrap();
+        assert_eq!(page.rows.len(), expected);
+        for row in page.rows {
+            assert_eq!(row.world_id, world);
+            assert!(seen.insert(row.operation_id));
+        }
+        cursor = page.next_before_id;
+    }
+    assert!(cursor.is_none());
+    assert_eq!(seen.len(), 106);
+    assert!(seen.contains(&old));
+    assert!(!seen.contains(&foreign));
+    for (period, before) in [
+        (Some(other_period.as_str()), None),
+        (Some(new_period.as_str()), Some(old.as_str())),
+        (None, Some(foreign.as_str())),
+        (None, Some("bad-cursor")),
+    ] {
+        assert!(matches!(
+            store.companion_usage_page(&world, period, before).await,
+            Err(Error::InvalidInput)
+        ));
+    }
+    let page = store
+        .companion_usage_page(&world, Some(&old_period), None)
+        .await
+        .unwrap();
+    assert_eq!(page.rows.len(), 1);
+    assert!(page.next_before_id.is_none());
+    let row = &page.rows[0];
+    assert_eq!(
+        (row.operation_id.as_str(), row.period_id.as_str(), row.known),
+        (old.as_str(), old_period.as_str(), None)
+    );
+    assert_eq!(row.settlement, "Held");
+    assert!(
+        store
+            .companion_budget(&world)
+            .await
+            .unwrap()
+            .unwrap()
+            .guarded
+    );
+
+    let approval = uuid::Uuid::new_v4().to_string();
+    let correction = |provider_ended| Correction {
+        world_id: world.clone(),
+        operation_id: old.clone(),
+        approval_id: approval.clone(),
+        previously_known: row.known,
+        previous_revision: row.usage_revision,
+        confirmed_total: 17,
+        provider_ended,
+    };
+    assert!(matches!(
+        store.correct_companion_usage(correction(false)).await,
+        Err(Error::InvalidInput)
+    ));
+    store
+        .correct_companion_usage(correction(true))
+        .await
+        .unwrap();
+    store
+        .correct_companion_usage(correction(true))
+        .await
+        .unwrap();
+    let amounts: (i64, i64) =
+        sqlx::query_as("SELECT consumed,held FROM companion_periods WHERE id=?")
+            .bind(&old_period)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(amounts, (17, 0));
+    let current = store.companion_budget(&world).await.unwrap().unwrap();
+    assert_eq!((current.consumed, current.guarded), (420, false));
+    let foreign_page = store
+        .companion_usage_page(&other, Some(&other_period), None)
+        .await
+        .unwrap();
+    assert_eq!(foreign_page.rows[0].known, None);
+    assert_eq!(foreign_page.rows[0].settlement, "Held");
+}

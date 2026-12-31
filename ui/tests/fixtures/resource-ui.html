@@ -1216,8 +1216,24 @@
           consumed: "1000",
           consumptionBasisPoints: "10000",
         });
+        if (new URLSearchParams(location.search).has("nameCollision")) {
+          snapshot.observationWorlds = [
+            { id: worldId, name: "庭の世界" },
+            { id: "22222222-2222-4222-8222-222222222227", name: "庭の世界" },
+            {
+              id: "22222222-2222-4222-8222-222222222228",
+              name: "庭の世界（1）",
+            },
+          ].map((item) => ({
+            ...item,
+            revision: 1,
+            selectedPlaceId: null,
+            places: [],
+          }));
+        }
         window.periodAdjustmentFixture = {
           calls: adjustmentCalls,
+          worlds: snapshot.observationWorlds,
           changeBasis: () => adjustmentVersion++,
         };
       }
@@ -1296,6 +1312,55 @@
             usedMs: 1798192800000,
           }
         : null;
+      const olderCompanionUsage =
+        scene === "companion" &&
+        new URLSearchParams(location.search).has("olderUsage");
+      const oldCompanionRow = olderCompanionUsage
+        ? {
+            operationId: "old-unknown-fixture",
+            worldId,
+            placeId: null,
+            periodId: "companion-closed-fixture",
+            purpose: "Diary",
+            connectionName: "過去期間の合成接続",
+            model: "old-model-fixture",
+            upper: 50,
+            known: null,
+            usageRevision: 0,
+            accounted: 0,
+            communication: "Interrupted",
+            settlement: "Held",
+            overrun: false,
+            overrunCleared: false,
+            coverage: [],
+            usedMs: chartStart - 1000,
+          }
+        : null;
+      const oldUsageRows = oldCompanionRow
+        ? [
+            ...Array.from({ length: 105 }, (_, index) => ({
+              ...oldCompanionRow,
+              operationId: `newer-companion-fixture-${index}`,
+              periodId: "period-fixture",
+              connectionName: "新しい期間の合成接続",
+              model: "new-model-fixture",
+              usedMs: chartStart + 105 - index,
+              known: "4",
+              usageRevision: 1,
+              accounted: 4,
+              communication: "Response",
+              settlement: "Settled",
+            })),
+            oldCompanionRow,
+            {
+              ...oldCompanionRow,
+              operationId: "other-world-unknown-fixture",
+              worldId: companionWorlds[1].id,
+              periodId: "other-period",
+              model: "other-world-model",
+            },
+          ]
+        : [];
       const companionCalls = [];
       let companionReviewError;
       let readCompanionTree = () => structuredClone(companionWorlds);
@@ -1303,6 +1368,7 @@
         window.companionFixture = {
           calls: companionCalls,
           resourceCalls: calls,
+          worlds: companionWorlds,
           snapshot,
           setReviewError: (error) => {
             companionReviewError = error;
@@ -1382,24 +1448,52 @@
               guarded: precisionUsage?.settlement === "Held",
             };
           case "usage":
+            if (olderCompanionUsage)
+              return oldUsageRows
+                .filter((row) => row.worldId === args.worldId)
+                .slice(0, 100);
             return args.worldId === precisionUsage?.worldId
               ? [precisionUsage]
               : [];
+          case "usagePage": {
+            const source = olderCompanionUsage
+              ? oldUsageRows
+              : precisionUsage
+                ? [precisionUsage]
+                : [];
+            const matches = source.filter(
+              (row) =>
+                row.worldId === args.worldId &&
+                (!args.periodId || row.periodId === args.periodId),
+            );
+            const before =
+              args.beforeId === null
+                ? -1
+                : matches.findIndex((row) => row.operationId === args.beforeId);
+            if (args.beforeId !== null && before === -1) throw "InvalidInput";
+            const page = matches.slice(before + 1, before + 21);
+            return {
+              rows: structuredClone(page),
+              nextBeforeId:
+                matches.length > before + 21 ? page.at(-1).operationId : null,
+            };
+          }
           case "correctUsage": {
             const review = args.review;
+            const row = olderCompanionUsage ? oldCompanionRow : precisionUsage;
             if (
-              !precisionUsage ||
-              review.operationId !== precisionUsage.operationId ||
-              review.worldId !== precisionUsage.worldId ||
-              review.previouslyKnown !== precisionUsage.known ||
-              review.previousRevision !== precisionUsage.usageRevision ||
+              !row ||
+              review.operationId !== row.operationId ||
+              review.worldId !== row.worldId ||
+              review.previouslyKnown !== row.known ||
+              review.previousRevision !== row.usageRevision ||
               !review.providerEnded
             )
               throw "StaleBudgetSnapshot";
-            precisionUsage.known = String(review.confirmedTotal);
-            precisionUsage.accounted = review.confirmedTotal;
-            precisionUsage.usageRevision++;
-            precisionUsage.settlement = "Settled";
+            row.known = String(review.confirmedTotal);
+            row.accounted = review.confirmedTotal;
+            row.usageRevision++;
+            row.settlement = "Settled";
             return;
           }
           case "review":
@@ -1573,6 +1667,36 @@
           };
         }
         if (command === "adjustment_periods") {
+          if (olderCompanionUsage && args.account === "Companion") {
+            return {
+              worldName: null,
+              retired: false,
+              periods:
+                args.worldId === worldId
+                  ? [
+                      {
+                        id: "period-fixture",
+                        startsMs: String(chartStart),
+                        endsMs: null,
+                        current: true,
+                      },
+                      {
+                        id: "companion-closed-fixture",
+                        startsMs: "0",
+                        endsMs: String(chartStart),
+                        current: false,
+                      },
+                    ]
+                  : [
+                      {
+                        id: "other-period",
+                        startsMs: "0",
+                        endsMs: null,
+                        current: true,
+                      },
+                    ],
+            };
+          }
           if (scene !== "period-adjustments")
             return { worldName: null, retired: false, periods: [] };
           adjustmentCalls.push({ command, args });

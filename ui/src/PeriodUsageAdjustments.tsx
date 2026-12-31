@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ActionDialog } from "./ActionDialog.js";
 import { usageUtc } from "./ResourceUsage.js";
+import { distinctName } from "./WorldSetFiles.js";
 import type {
   PeriodUsageAccount,
   PeriodUsageScope,
@@ -27,7 +28,7 @@ type Props = {
   revision: string;
 };
 
-function periodLabel(period: UsageAdjustmentPeriod) {
+export function periodLabel(period: UsageAdjustmentPeriod) {
   const start = usageUtc(period.startsMs);
   const range = period.endsMs
     ? `${start} ～ ${usageUtc(period.endsMs)}`
@@ -123,8 +124,9 @@ function AccountPeriods({
       active = false;
     };
   }, [service, worldId, account, revision, refresh]);
-  const period =
-    result?.periods.find((item) => item.id === selected) ?? result?.periods[0];
+  const periods = result?.periods ?? [];
+  const labels = periods.map((period) => ({ name: periodLabel(period) }));
+  const period = periods.find((item) => item.id === selected) ?? periods[0];
 
   return (
     <>
@@ -145,9 +147,9 @@ function AccountPeriods({
               value={period.id}
               onChange={(event) => setSelected(event.target.value)}
             >
-              {result.periods.map((item) => (
+              {periods.map((item, index) => (
                 <option key={item.id} value={item.id}>
-                  {periodLabel(item)}
+                  {distinctName(labels, index)}
                 </option>
               ))}
             </select>
@@ -157,7 +159,7 @@ function AccountPeriods({
             service={service}
             busy={busy}
             scope={{ worldId, account, periodId: period.id }}
-            period={period}
+            periodName={distinctName(labels, periods.indexOf(period))}
             worldName={world.name}
             retired={result.retired}
             revision={`${revision}:${refresh}`}
@@ -172,13 +174,13 @@ function PeriodDetail({
   service,
   busy,
   scope,
-  period,
+  periodName,
   worldName,
   retired,
   revision,
 }: Pick<Props, "service" | "busy" | "revision"> & {
   scope: PeriodUsageScope;
-  period: UsageAdjustmentPeriod;
+  periodName: string;
   worldName: string;
   retired: boolean;
 }) {
@@ -211,7 +213,7 @@ function PeriodDetail({
   const dialog = {
     service,
     scope,
-    period,
+    periodName,
     worldName,
     busy,
     onSaved: () => {
@@ -358,14 +360,14 @@ function PeriodDetail({
 function AdjustmentDialog({
   service,
   scope,
-  period,
+  periodName,
   worldName,
   busy,
   cancel,
   onSaved,
 }: Pick<Props, "service" | "busy"> & {
   scope: PeriodUsageScope;
-  period: UsageAdjustmentPeriod;
+  periodName: string;
   worldName: string;
   cancel: boolean;
   onSaved: () => void;
@@ -409,8 +411,17 @@ function AdjustmentDialog({
       }}
     >
       <p>
-        {worldName} ／ {accountName[scope.account]} ／ {periodLabel(period)}
+        {worldName} ／ {accountName[scope.account]} ／ {periodName}
       </p>
+      <details>
+        <summary>対象の識別情報</summary>
+        <dl>
+          <dt>世界 ID</dt>
+          <dd>{scope.worldId}</dd>
+          <dt>予算期間 ID</dt>
+          <dd>{scope.periodId}</dd>
+        </dl>
+      </details>
       <p>{disclosure}</p>
       {!saved ? (
         <form
