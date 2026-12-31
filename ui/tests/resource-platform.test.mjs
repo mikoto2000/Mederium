@@ -26,6 +26,25 @@ test("restoring the tray confirmation sends only the fixed app setting command",
   assert.deepEqual(calls, [["restore_tray_confirmation"]]);
 });
 
+test("polling preserves the resident file adapter while its capability is unchanged", async () => {
+  let residentFileSupport = "memory";
+  const adapter = new TauriResourceAdapter(async () => ({
+    residentFileSupport,
+    targets: [],
+    memberships: [],
+  }));
+  await adapter.snapshot();
+  const original = adapter.residentFiles;
+  await adapter.snapshot();
+  assert.equal(adapter.residentFiles, original);
+  residentFileSupport = "definition";
+  await adapter.snapshot();
+  assert.equal(adapter.residentFiles.memoryAvailable, false);
+  residentFileSupport = undefined;
+  await adapter.snapshot();
+  assert.equal(adapter.residentFiles, undefined);
+});
+
 const world = {
   id: "world",
   revision: 1,

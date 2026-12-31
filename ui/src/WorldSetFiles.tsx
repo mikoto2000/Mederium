@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import { ActionDialog } from "./ActionDialog.js";
 import samples from "./worldSetSamples.json" with { type: "json" };
 import type { ResourceCommand } from "./ResourceManagement.js";
+import { useFilePreview } from "./useFilePreview.js";
 import type {
   WorldSetPreview,
   WorldSetMemoryReview,
@@ -13,7 +14,7 @@ import type {
 function errorMessage(error: unknown) {
   switch (String(error)) {
     case "WorldSetResidentFile":
-      return "住人ファイルです。「住人」画面のファイル取り込みを使ってください。";
+      return "住人ファイルです。設定の住人ファイルの取り込みを使ってください。";
     case "UnsupportedWorldSet":
       return "この種別・版のワールドセットは取り込めません。ワールドセット v1 または v2 を選んでください。";
     case "WorldSetTooLarge":
@@ -30,34 +31,6 @@ function errorMessage(error: unknown) {
     default:
       return "ファイル操作を完了できませんでした。元のファイルや既存の世界を確認してから再試行してください。";
   }
-}
-
-function usePreview<T extends { id: string } = WorldSetPreview>(
-  service: WorldSets,
-) {
-  const [preview, setPreview] = useState<T | null>(null);
-  const current = useRef<string | null>(null);
-  const mounted = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      if (current.current) void service.cancel(current.current).catch(() => {});
-      current.current = null;
-    };
-  }, [service]);
-  function update(value: T | null) {
-    if (current.current && current.current !== value?.id) {
-      void service.cancel(current.current).catch(() => {});
-    }
-    if (!mounted.current) {
-      if (value) void service.cancel(value.id).catch(() => {});
-      return;
-    }
-    current.current = value?.id ?? null;
-    setPreview(value);
-  }
-  return { preview, update };
 }
 
 export function distinctName(
@@ -225,10 +198,13 @@ export function WorldSetExport({
   busy,
   disabled,
   command,
-}: Controls) {
-  const { preview, update } = usePreview(service);
+  worldName,
+}: Controls & { worldName?: string }) {
+  const cancel = useCallback((id: string) => service.cancel(id), [service]);
+  const { preview, update } = useFilePreview<WorldSetPreview>(cancel);
   const { preview: review, update: updateReview } =
-    usePreview<DisplayedMemoryReview>(service);
+    useFilePreview<DisplayedMemoryReview>(cancel);
+  const locked = busy || disabled || !scope;
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [memory, setMemory] = useState<Set<string>>(() => new Set());
   const identities = new Map<string, ExportResidentIdentity>();
@@ -287,6 +263,7 @@ export function WorldSetExport({
       }}
       closeOnSuccess={savedNotice}
     >
+      {worldName && <p>書き出す世界　{worldName}</p>}
       <p>
         世界と全ての場、選んだ住人の定義・初期配置・利用できる静的な評価を一つの
         ZIP に保存します。自由記述の WORLD・PLACE・SOUL
@@ -314,12 +291,12 @@ export function WorldSetExport({
               </li>
             ))}
           </ul>
-          <button type="button" disabled={busy} onClick={beginSelection}>
+          <button type="button" disabled={locked} onClick={beginSelection}>
             構成を選び直す
           </button>
           <button
             type="button"
-            disabled={busy}
+            disabled={locked}
             onClick={() => publish(() => service.saveReviewed(review.id))}
           >
             {review.includesPrivateMemory
@@ -334,14 +311,14 @@ export function WorldSetExport({
               <p>書き出す住人を選んでください。現在 {selected.size} 人です。</p>
               <button
                 type="button"
-                disabled={busy || selected.size === residentKeys.length}
+                disabled={locked || selected.size === residentKeys.length}
                 onClick={() => setSelected(new Set(residentKeys))}
               >
                 住人を全選択
               </button>
               <button
                 type="button"
-                disabled={busy || selected.size === 0}
+                disabled={locked || selected.size === 0}
                 onClick={() => {
                   setSelected(new Set());
                   setMemory(new Set());
@@ -357,7 +334,7 @@ export function WorldSetExport({
               identities,
               keys: selected,
               memoryKeys: memory,
-              disabled: busy,
+              disabled: locked,
               change: (key, included) => {
                 setSelected((current) => {
                   const next = new Set(current);
@@ -385,7 +362,7 @@ export function WorldSetExport({
           />
           <button
             type="button"
-            disabled={busy}
+            disabled={locked}
             onClick={() => {
               if (memory.size === 0) {
                 publish(() => service.save(preview.id, [...selected]));
@@ -434,11 +411,7 @@ export function WorldSetExport({
           </button>
         </>
       ) : (
-        <button
-          type="button"
-          disabled={busy || !scope}
-          onClick={beginSelection}
-        >
+        <button type="button" disabled={locked} onClick={beginSelection}>
           書き出す構成を確認
         </button>
       )}
@@ -455,21 +428,29 @@ export function WorldSetImport({
   openWorld,
   source = "file",
   fromPreparation = false,
+  onResidentFile,
 }: Controls & {
   openWorld: (receipt: WorldSetReceipt) => void;
   source?: "file" | "samples";
   fromPreparation?: boolean;
+  onResidentFile?: () => void;
 }) {
-  const { preview, update } = usePreview(service);
+  const cancel = useCallback((id: string) => service.cancel(id), [service]);
+  const { preview, update } = useFilePreview<WorldSetPreview>(cancel);
   const [result, setResult] = useState<WorldSetReceipt | null>(null);
+  const [residentFile, setResidentFile] = useState(false);
   const addedNotice = "新しい世界を追加しました。";
   const choosingSample = source === "samples";
   const origin = choosingSample ? "このサンプル" : "このファイル";
   function select(sampleId?: string) {
+    setResidentFile(false);
     void command(
       async () => update(await service.previewImport(scope, sampleId)),
       "",
-      errorMessage,
+      (error) => {
+        setResidentFile(error === "WorldSetResidentFile");
+        return errorMessage(error);
+      },
       false,
     );
   }
@@ -490,13 +471,20 @@ export function WorldSetImport({
         }
         busy={busy}
         disabled={disabled}
-        guideTarget={choosingSample ? "world-set-samples" : undefined}
         closeOnSuccess={!fromPreparation}
-        onClosed={() => update(null)}
+        onClosed={() => {
+          update(null);
+          setResidentFile(false);
+        }}
       >
         <p>
           初期構成を新しい世界として追加します。追加後は世界トークン予算、接続先とモデルを設定し、必要な評価を確認してから招待・開始してください。
         </p>
+        {residentFile && onResidentFile && (
+          <button type="button" disabled={busy} onClick={onResidentFile}>
+            住人ファイルの取り込みへ
+          </button>
+        )}
         {fromPreparation && result ? (
           openAddedWorld
         ) : !preview ? (
@@ -523,7 +511,7 @@ export function WorldSetImport({
                 </ul>
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || disabled}
                   onClick={() => select(sample.sampleId)}
                 >
                   「{sample.name}」の内容を確認
@@ -531,7 +519,11 @@ export function WorldSetImport({
               </section>
             ))
           ) : (
-            <button type="button" disabled={busy} onClick={() => select()}>
+            <button
+              type="button"
+              disabled={busy || disabled}
+              onClick={() => select()}
+            >
               ファイルを選ぶ
             </button>
           )
@@ -547,7 +539,7 @@ export function WorldSetImport({
             {choosingSample && (
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || disabled}
                 onClick={() => update(null)}
               >
                 サンプル一覧へ戻る
@@ -568,7 +560,7 @@ export function WorldSetImport({
             {preview.existing && !preview.existing.deleted && (
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || disabled}
                 onClick={() => {
                   const existing = preview.existing;
                   update(null);
@@ -581,6 +573,7 @@ export function WorldSetImport({
             <form
               onSubmit={(event) => {
                 event.preventDefault();
+                if (busy || disabled) return;
                 const name = String(
                   new FormData(event.currentTarget).get("worldName") ?? "",
                 ).trim();
@@ -611,10 +604,10 @@ export function WorldSetImport({
                   name="worldName"
                   maxLength={100}
                   placeholder={preview.name}
-                  disabled={busy}
+                  disabled={busy || disabled}
                 />
               </label>
-              <button type="submit" disabled={busy}>
+              <button type="submit" disabled={busy || disabled}>
                 {preview.includesPrivateMemory
                   ? "長期記憶を含めて新しい世界として追加する"
                   : preview.existing

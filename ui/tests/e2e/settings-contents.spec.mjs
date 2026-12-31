@@ -1,7 +1,13 @@
 import { expect, test } from "@playwright/test";
 
 const fixture = "/ui/tests/fixtures/resource-ui.html?scene=settings-contents";
-const sectionNames = ["タスクトレイ", "接続とモデル", "復旧", "アプリ情報"];
+const sectionNames = [
+  "タスクトレイ",
+  "接続とモデル",
+  "復旧",
+  "インポート・エクスポート",
+  "アプリ情報",
+];
 
 function contents(page) {
   return page.getByRole("navigation", { name: "設定の目次" });
@@ -95,7 +101,7 @@ for (const [width, height] of [
     await expect(url).toHaveValue("https://draft.example.invalid/v1");
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
-    for (const name of ["復旧", "接続とモデル"]) {
+    for (const name of ["復旧", "インポート・エクスポート", "接続とモデル"]) {
       await nav.getByRole("button", { name, exact: true }).click();
       await expectDestination(page, name);
     }
