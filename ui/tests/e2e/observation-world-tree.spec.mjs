@@ -278,6 +278,43 @@ test("only explicit place selection writes, and a lost readback retries only the
   }
 });
 
+test("the companion browsing target and normal observation tree remain independent", async ({
+  page,
+}) => {
+  await open(page, "&companionScope");
+  const nav = page.getByRole("navigation", { name: "画面の切り替え" });
+  const companionTab = button(nav, "観察仲間");
+  const observeTab = button(nav, "観察");
+  const companion = page.getByRole("region", { name: "観察仲間", exact: true });
+  const selected = companion.getByLabel("観察仲間の現在の対象");
+
+  await expect(current(page)).toHaveText("庭（1）");
+  await expect(log(page)).toContainText("Aの場にだけ表示する発話");
+  await companionTab.press("Enter");
+  await button(companion, "Bの場、未確認 0 ターン").press("Space");
+  await expect(selected).toHaveText("庭の世界（2） / Bの場");
+  await expect(
+    companion.getByText("この対象のチャットはまだありません。"),
+  ).toBeVisible();
+  expect(await calls(page)).toEqual([]);
+
+  await observeTab.press("Enter");
+  await expect(current(page)).toHaveText("庭（1）");
+  await expect(log(page)).toContainText("Aの場にだけ表示する発話");
+  await button(tree(page), "庭（2）").press("Enter");
+  await expect(current(page)).toHaveText("庭（2）");
+  await companionTab.press("Enter");
+  await expect(selected).toHaveText("庭の世界（2） / Bの場");
+  await observeTab.press("Enter");
+  await expect(current(page)).toHaveText("庭（2）");
+  expect(await calls(page)).toMatchObject([
+    {
+      command: "select_observation_scope",
+      args: { destination: { placeId: "second-place", placeRevision: 1 } },
+    },
+  ]);
+});
+
 test("compact round trip keeps the selected scope and returns focus to the normal control", async ({
   page,
 }) => {

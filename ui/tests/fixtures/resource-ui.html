@@ -1478,6 +1478,23 @@
           if (scene === "companion") return callCompanion(args);
           if (args.action === "profile")
             return structuredClone(companionProfile);
+          if (worldTreeFixture && logParams.has("companionScope")) {
+            if (args.action === "history") return [];
+            if (args.action === "tree") {
+              return snapshot.observationWorlds.map(({ id, name, places }) => ({
+                id,
+                name,
+                unread: 0,
+                publicTurns: 0,
+                places: places.map(({ id, name }) => ({
+                  id,
+                  name,
+                  unread: 0,
+                  publicTurns: 0,
+                })),
+              }));
+            }
+          }
           if (args.action === "tree") return [];
         }
         if (command === "snapshot") {
