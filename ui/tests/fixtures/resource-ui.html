@@ -4372,15 +4372,66 @@
           );
         } else if (scene === "reasoning") {
           await visit("設定");
+          const previousForms = new Map();
+          const resultField = document.getElementById("resource-ui-result");
+          let activeDialog;
+          let openCount = 0;
+          const setReasoningStage = (value) => {
+            stage = value;
+            resultField.dataset.stage = value;
+          };
           const open = async (index) => {
-            [...document.querySelectorAll("button")]
-              .filter(
+            const profile = catalog.profiles[index];
+            const step = `reasoning-open-${++openCount}-${profile.id}`;
+            setReasoningStage(`${step}-previous-close`);
+            await wait(() => !activeDialog?.open);
+            setReasoningStage(`${step}-opener`);
+            let opener;
+            await wait(() => {
+              opener = [
+                ...document.querySelectorAll("button[aria-controls]"),
+              ].filter(
                 (node) =>
                   node.textContent.trim() === "API形式とモデル情報を確認",
-              )
-              [index].click();
-            // Opening a new edit session can replace the closed dialog's form.
-            await new Promise(requestAnimationFrame);
+              )[index];
+              return opener && !opener.disabled;
+            });
+            const dialog = document.getElementById(
+              opener.getAttribute("aria-controls"),
+            );
+            if (!(dialog instanceof HTMLDialogElement)) {
+              throw new Error(
+                "The configured model opener must control a dialog",
+              );
+            }
+            const connection = catalog.connections.find(
+              ({ id }) => id === profile.connectionId,
+            );
+            const setting = snapshot.settings.tokenModels.find(
+              ({ profileId }) => profileId === profile.id,
+            );
+            const revision = `${profile.revision}:${connection.revision}:${setting.revision}`;
+            const previous = previousForms.get(profile.id);
+            const replacedRevision = previous && previous.revision !== revision;
+            setReasoningStage(
+              `${step}-${replacedRevision ? "replacement-form" : "current-form"}`,
+            );
+            opener.click();
+            let form;
+            await wait(() => {
+              if (!dialog.open) return false;
+              form = dialog.querySelector('input[name="modelName"]')?.form;
+              return (
+                form?.querySelector('input[name="evidence"]') &&
+                form.querySelector("select") &&
+                form.querySelector('select[name="reasoning-summary"]') &&
+                form.querySelector('select[name="reasoning-decision"]') &&
+                form.querySelector('select[name="reasoning-utterance"]') &&
+                (!replacedRevision || !previous.form.isConnected)
+              );
+            });
+            activeDialog = dialog;
+            previousForms.set(profile.id, { revision, form });
           };
           const mode = (name) =>
             document.querySelector(
@@ -4390,10 +4441,11 @@
             select.value = value;
             select.dispatchEvent(new Event("change", { bubbles: true }));
           };
-          const close = () =>
-            document
-              .querySelector("dialog[open] .dialog-heading button")
-              .click();
+          const close = async () => {
+            setReasoningStage(`reasoning-close-${openCount}`);
+            activeDialog.querySelector(".dialog-heading button").click();
+            await wait(() => !activeDialog.open);
+          };
           const capability = (name) =>
             document.querySelector(
               `dialog[open] input[name="confirm-reasoning-${name}"]`,
@@ -4422,7 +4474,9 @@
           await wait(() => !mode("summary").disabled);
           choose(mode("summary"), "nonReasoning");
           submit();
-          stage = `reasoning-save-${commandCount("save_token_model")}`;
+          setReasoningStage(
+            `reasoning-save-${commandCount("save_token_model")}`,
+          );
           await wait(() =>
             document
               .querySelector("dialog[open] [role=alert]")
@@ -4433,7 +4487,9 @@
             "a rejected save keeps the input available",
           );
           submit();
-          stage = `reasoning-save-${commandCount("save_token_model")}`;
+          setReasoningStage(
+            `reasoning-save-${commandCount("save_token_model")}`,
+          );
           await wait(
             () =>
               commandCount("save_token_model") === 2 &&
@@ -4451,7 +4507,7 @@
             mode("summary").value === "default" && mode("summary").disabled,
             "second model keeps its own default",
           );
-          close();
+          await close();
           await open(0);
           check(
             mode("summary").value === "nonReasoning",
@@ -4465,7 +4521,7 @@
           // Emulate a pre-API-3 persisted setting with non-reasoning in use.
           setting.reasoning.support = "responsesNone";
           delete setting.reasoning.confirmed;
-          close();
+          await close();
           await open(0);
           check(
             capability("nonReasoning").checked,
@@ -4480,7 +4536,9 @@
           );
           choose(mode("summary"), "default");
           submit();
-          stage = `reasoning-save-${commandCount("save_token_model")}`;
+          setReasoningStage(
+            `reasoning-save-${commandCount("save_token_model")}`,
+          );
           await wait(
             () =>
               commandCount("save_token_model") === 3 &&
@@ -4509,7 +4567,9 @@
           };
           changeInput("modelName", "同じモデルの表示名");
           submit();
-          stage = `reasoning-save-${commandCount("save_token_model")}`;
+          setReasoningStage(
+            `reasoning-save-${commandCount("save_token_model")}`,
+          );
           await wait(
             () =>
               commandCount("save_token_model") === 4 &&
@@ -4557,7 +4617,9 @@
           choose(mode("summary"), "default");
           await wait(() => !button("API形式とモデル情報を保存").disabled);
           submit();
-          stage = `reasoning-save-${commandCount("save_token_model")}`;
+          setReasoningStage(
+            `reasoning-save-${commandCount("save_token_model")}`,
+          );
           await wait(
             () =>
               commandCount("save_token_model") === 5 &&
@@ -4584,7 +4646,7 @@
               .value === "",
             "switching API format clears unrelated confirmation evidence",
           );
-          close();
+          await close();
           await open(1);
           choose(
             document.querySelector("dialog[open] form select"),
@@ -4612,7 +4674,9 @@
             "selecting low for the summary leaves the other purposes at default",
           );
           submit();
-          stage = `reasoning-save-${commandCount("save_token_model")}`;
+          setReasoningStage(
+            `reasoning-save-${commandCount("save_token_model")}`,
+          );
           await wait(
             () =>
               commandCount("save_token_model") === priorSaves + 1 &&
