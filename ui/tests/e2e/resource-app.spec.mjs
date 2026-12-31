@@ -512,10 +512,20 @@ test("usage recovery identifies both owning worlds before confirming either kind
   const recovery = page.getByRole("table", { name: "確認が必要な利用" });
   const world = (name) =>
     recovery.getByRole("row").filter({ hasText: `所有世界${name}` });
-  await expect(world("A")).toHaveCount(2);
+  await expect(world("A")).toHaveCount(1);
+  await expect(world("B")).toHaveCount(1);
+  await expect(
+    recovery.getByRole("button", { name: "利用実績を確認" }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "利用量で未確定の明細を確認" })
+    .click();
+  await page.getByText("未確定・精算待ちの明細", { exact: true }).click();
   await expect(world("B")).toHaveCount(2);
+  await page.getByLabel("明細を表示する世界").selectOption("owner-a");
+  await expect(world("B")).toHaveCount(0);
+  await expect(world("A")).toHaveCount(2);
   await expect(world("A").first()).toContainText("共通の接続");
-  await expect(world("B").first()).toContainText("共通の接続");
   await world("A").getByRole("button", { name: "利用実績を確認" }).click();
   const dialog = page.getByRole("dialog", { name: "利用実績を確認" });
   await expect(dialog).toContainText("所有世界A");
@@ -530,16 +540,18 @@ test("usage recovery identifies both owning worlds before confirming either kind
   await expect(repair).toHaveAccessibleDescription(/所有世界A.*owner-a/);
   await repair.click();
   await expect(world("A")).toHaveCount(0);
+  await page.getByLabel("明細を表示する世界").selectOption("owner-b");
   await expect(world("B")).toHaveCount(2);
   const calls = await page.evaluate(() => window.accountingOwnerCalls);
   expect(calls.map(({ command }) => command)).toEqual([
+    "world_usage_chart",
     "review_usage",
     "approve_usage",
     "repair_known_usage",
   ]);
-  expect(calls[0].args.executionId).toBe("A-Unknown");
-  expect(calls[1].args.reviewId).toBe("A-Unknown");
-  expect(calls[2].args.executionId).toBe("A-PendingSettlement");
+  expect(calls[1].args.executionId).toBe("A-Unknown");
+  expect(calls[2].args.reviewId).toBe("A-Unknown");
+  expect(calls[3].args.executionId).toBe("A-PendingSettlement");
 });
 
 test("resident files copy only after explicit registration and keep the source card", async ({

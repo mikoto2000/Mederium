@@ -1,3 +1,6 @@
+-- Remove v76 period usage adjustments.
+DROP INDEX companion_period_execution_lookup;
+DROP TABLE period_usage_adjustments;
 -- Remove v75 initial memory, v74 credential store bindings, and v73 bookmarks.
 DROP TABLE resident_transfer_initial_memory;
 DROP TABLE world_set_initial_memory;
