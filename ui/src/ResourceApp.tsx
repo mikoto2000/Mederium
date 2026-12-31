@@ -159,18 +159,16 @@ export function ResourceApp({
     () => new Map(),
   );
   const [page, setPage] = useState<
-    | "observe"
-    | ManagementPage
-    | "recovery"
-    | "preparation"
-    | "companion"
-    | "companion-usage"
+    "observe" | ManagementPage | "recovery" | "preparation" | "companion"
   >();
   const [guideTarget, setGuideTarget] = useState<string>();
   const [settingsSection, setSettingsSection] = useState<SettingsSection>();
   const [fileTransferDestination, setFileTransferDestination] =
     useState<FileTransferDestination>();
   const [companionMounted, setCompanionMounted] = useState(false);
+  const [companionModelId, setCompanionModelId] = useState("");
+  const [companionUsageWorldId, setCompanionUsageWorldId] = useState<string>();
+  const [companionRevision, setCompanionRevision] = useState(0);
   const guidance = useRef<string | undefined>(undefined);
   const navigate = useCallback(
     (
@@ -190,9 +188,8 @@ export function ResourceApp({
             ? "settings-file-transfer"
             : section,
       );
-      if (destination === "companion" || destination === "companion-usage") {
-        setCompanionMounted(true);
-      }
+      if (destination === "companion") setCompanionMounted(true);
+      setCompanionUsageWorldId(undefined);
       setPage(destination);
     },
     [],
@@ -611,8 +608,7 @@ export function ResourceApp({
       : page === "observe" && !snapshot?.catalog.world
         ? "garden"
         : (page ?? "garden");
-  const companionVisible =
-    activePage === "companion" || activePage === "companion-usage";
+  const companionVisible = activePage === "companion";
   const management = activePage !== "observe";
   const observationPreparation = snapshot?.observationPreparation;
   const showPreparation =
@@ -664,11 +660,7 @@ export function ResourceApp({
     return (
       <button
         type="button"
-        aria-current={
-          activePage === id || (id === "companion" && companionVisible)
-            ? "page"
-            : undefined
-        }
+        aria-current={activePage === id ? "page" : undefined}
         disabled={unavailable}
         aria-describedby={unavailable ? "observe-unavailable" : undefined}
         onClick={() => navigate(id)}
@@ -891,26 +883,35 @@ export function ResourceApp({
             <div hidden={!companionVisible}>
               <ObservationCompanion
                 service={service.companion}
-                profiles={snapshot.editingCatalog.profiles}
-                canSend={snapshot.realInferenceEnabled}
-                initialPanel={
-                  activePage === "companion-usage" ? "usage" : "chat"
+                modelId={
+                  snapshot.editingCatalog.profiles.find(
+                    (profile) => profile.id === companionModelId,
+                  )?.id ?? ""
                 }
+                canSend={snapshot.realInferenceEnabled}
                 visible={companionVisible}
+                revision={companionRevision}
+                onExecutionFinished={() =>
+                  setCompanionRevision((value) => value + 1)
+                }
+                onSettings={() =>
+                  navigate("settings", undefined, "settings-companion")
+                }
+                onConnectionSettings={() =>
+                  navigate("settings", undefined, "settings-connections")
+                }
+                onUsage={(worldId) => {
+                  navigate("usage");
+                  setCompanionUsageWorldId(worldId);
+                }}
               />
             </div>
-          )}
-          {activePage === "usage" && service.companion && (
-            <button type="button" onClick={() => navigate("companion-usage")}>
-              観察仲間の利用量
-            </button>
           )}
           {!snapshot ? (
             <p>箱庭を読み込んでいます…</p>
           ) : page === "preparation" ? (
             preparation
-          ) : activePage === "companion" ||
-            activePage === "companion-usage" ? null : management ? (
+          ) : companionVisible ? null : management ? (
             <GuidedDialogContext.Provider
               value={
                 guideTarget
@@ -930,6 +931,10 @@ export function ResourceApp({
                   key={activePage === "settings" ? "settings" : scopeKey}
                   settingsSection={settingsSection}
                   fileTransferDestination={fileTransferDestination}
+                  companionModelId={companionModelId}
+                  onCompanionModelChange={setCompanionModelId}
+                  companionUsageWorldId={companionUsageWorldId}
+                  companionRevision={companionRevision}
                   page={activePage === "preparation" ? "garden" : activePage}
                   onNavigate={navigate}
                   guideTarget={guideTarget}

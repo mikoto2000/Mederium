@@ -14,6 +14,8 @@ import { ActionDialog } from "./ActionDialog.js";
 import { AgentAvatar } from "./AgentAvatar.js";
 import { ResourceGauge } from "./ResourceObserver.js";
 import { ResourceConnections } from "./ResourceConnections.js";
+import { CompanionSettings } from "./CompanionSettings.js";
+import { CompanionUsageSection } from "./CompanionBudgetPanel.js";
 import { ResourceRecovery } from "./ResourceRecovery.js";
 import { ResourceUsage } from "./ResourceUsage.js";
 import { WorldUsageHistory } from "./WorldUsageHistory.js";
@@ -36,7 +38,10 @@ import {
 } from "./ResourceEditors.js";
 export type ManagementPage = "garden" | "residents" | "usage" | "settings";
 export type SettingsSection =
-  "settings-connections" | "usage-recovery" | "settings-file-transfer";
+  | "settings-connections"
+  | "usage-recovery"
+  | "settings-file-transfer"
+  | "settings-companion";
 type SettingsSectionId =
   SettingsSection | "settings-tray" | "settings-app-info";
 const pageNames = {
@@ -131,6 +136,10 @@ export function ResourceManagement({
   command,
   settingsSection,
   fileTransferDestination,
+  companionModelId,
+  onCompanionModelChange,
+  companionUsageWorldId,
+  companionRevision,
   page,
   onNavigate,
   guideTarget,
@@ -141,6 +150,10 @@ export function ResourceManagement({
 }: {
   settingsSection?: SettingsSection;
   fileTransferDestination?: FileTransferDestination;
+  companionModelId: string;
+  onCompanionModelChange: (id: string) => void;
+  companionUsageWorldId?: string;
+  companionRevision: number;
   guideTarget?: string;
   preparation?: React.ReactNode;
   gardenWorldAdd: React.RefObject<HTMLButtonElement | null>;
@@ -1044,6 +1057,9 @@ export function ResourceManagement({
           </button>
         </section>
       )}
+      {page === "usage" && service.companion && (
+        <a href="#companion-usage">観察仲間の利用量</a>
+      )}
       {page === "usage" && world && (
         <>
           <section className="settings-card budget-overview">
@@ -1145,6 +1161,14 @@ export function ResourceManagement({
           busy={busy}
         />
       ) : null}
+      {page === "usage" && service.companion && (
+        <CompanionUsageSection
+          service={service.companion}
+          initialWorldId={companionUsageWorldId ?? world?.id}
+          focusOnOpen={companionUsageWorldId !== undefined}
+          revision={companionRevision}
+        />
+      )}
       {!world && (page === "residents" || page === "usage") && (
         <button onClick={() => onNavigate("garden")}>
           箱庭で世界を登録する
@@ -1157,6 +1181,8 @@ export function ResourceManagement({
           busy={busy}
           command={command}
           destination={settingsSection}
+          companionModelId={companionModelId}
+          onCompanionModelChange={onCompanionModelChange}
           fileTransfer={
             <SettingsFileTransfer
               snapshot={snapshot}
@@ -1183,6 +1209,8 @@ export function ResourceManagement({
 function SettingsContents({
   destination,
   fileTransfer,
+  companionModelId,
+  onCompanionModelChange,
   ...props
 }: {
   snapshot: Snapshot;
@@ -1191,6 +1219,8 @@ function SettingsContents({
   command: ResourceCommand;
   destination?: SettingsSection;
   fileTransfer: React.ReactNode;
+  companionModelId: string;
+  onCompanionModelChange: (id: string) => void;
 }) {
   const { snapshot, service, busy, command } = props;
   const hasTray = typeof snapshot.trayConfirmationSuppressed === "boolean";
@@ -1250,17 +1280,31 @@ function SettingsContents({
       label: "インポート・エクスポート",
       body: fileTransfer,
     },
-    {
-      id: "settings-app-info",
-      label: "アプリ情報",
-      body: (
-        <>
-          <h3 tabIndex={-1}>アプリ情報</h3>
-          <p>Mederium {snapshot.appVersion}</p>
-        </>
-      ),
-    },
   );
+  if (service.companion) {
+    sections.push({
+      id: "settings-companion",
+      label: "観察仲間",
+      body: (
+        <CompanionSettings
+          service={service.companion}
+          catalog={snapshot.editingCatalog}
+          modelId={companionModelId}
+          onModelChange={onCompanionModelChange}
+        />
+      ),
+    });
+  }
+  sections.push({
+    id: "settings-app-info",
+    label: "アプリ情報",
+    body: (
+      <>
+        <h3 tabIndex={-1}>アプリ情報</h3>
+        <p>Mederium {snapshot.appVersion}</p>
+      </>
+    ),
+  });
   const current = sections.find(({ id }) => id === selected) ?? sections[0];
 
   function focusSection(id: SettingsSectionId) {

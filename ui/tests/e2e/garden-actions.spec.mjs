@@ -230,7 +230,7 @@ test("companion and companion usage have no shared action row during a turn", as
   await expectNoInterrupt(page);
   await visit(page, "利用量");
   await expectNoInterrupt(page);
-  await button(page, "観察仲間の利用量").click();
+  await page.getByRole("link", { name: "観察仲間の利用量" }).click();
   await expect(
     page.getByRole("heading", { name: "観察仲間の利用実績" }),
   ).toBeVisible();

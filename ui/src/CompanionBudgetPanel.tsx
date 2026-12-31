@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { distinctName } from "./WorldSetFiles.js";
 import type {
   CompanionBudget,
   CompanionService,
@@ -13,16 +14,97 @@ const communication: Record<CompanionUsage["communication"], string> = {
   NotDispatched: "未送信",
 };
 
-export function CompanionBudgetPanel({
+export function CompanionUsageSection({
   service,
-  world,
+  initialWorldId,
+  focusOnOpen,
   revision,
 }: {
   service: CompanionService;
-  world: CompanionWorld | undefined;
+  initialWorldId?: string;
+  focusOnOpen: boolean;
   revision: number;
 }) {
-  const worldId = world?.id;
+  const [worlds, setWorlds] = useState<CompanionWorld[]>();
+  const [failed, setFailed] = useState(false);
+  const [worldId, setWorldId] = useState(initialWorldId ?? "");
+  const heading = useRef<HTMLHeadingElement>(null);
+  const world = worlds?.find((item) => item.id === worldId);
+
+  useLayoutEffect(() => {
+    if (focusOnOpen) heading.current?.focus();
+  }, [focusOnOpen]);
+
+  useEffect(() => {
+    let active = true;
+    void service.tree().then(
+      (items) => {
+        if (active) setWorlds(items);
+      },
+      () => {
+        if (active) setFailed(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [service]);
+
+  return (
+    <section className="settings-card" aria-labelledby="companion-usage">
+      <h3 id="companion-usage" tabIndex={-1} ref={heading}>
+        観察仲間の利用量
+      </h3>
+      <p>観察仲間の専用口座は世界ごとに管理します。</p>
+      {failed ? (
+        <p role="alert">世界の一覧を取得できませんでした。</p>
+      ) : !worlds ? (
+        <p role="status">世界を読み込んでいます…</p>
+      ) : worlds.length === 0 ? (
+        <p>まだ世界がありません。箱庭画面で世界を登録できます。</p>
+      ) : (
+        <>
+          <label className="companion-usage-world">
+            観察仲間の予算・利用実績を表示する世界
+            <select
+              value={world?.id ?? ""}
+              onChange={(event) => setWorldId(event.target.value)}
+            >
+              <option value="">世界を選んでください</option>
+              {worlds.map((item, index) => (
+                <option key={item.id} value={item.id}>
+                  {distinctName(worlds, index)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {world && (
+            <CompanionBudgetPanel
+              key={world.id}
+              service={service}
+              world={world}
+              worldLabel={distinctName(worlds, worlds.indexOf(world))}
+              revision={revision}
+            />
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function CompanionBudgetPanel({
+  service,
+  world,
+  worldLabel,
+  revision,
+}: {
+  service: CompanionService;
+  world: CompanionWorld;
+  worldLabel: string;
+  revision: number;
+}) {
+  const worldId = world.id;
   const [change, setChange] = useState(0);
   const [budget, setBudget] = useState<CompanionBudget | null>();
   const [usage, setUsage] = useState<CompanionUsage[]>([]);
@@ -32,7 +114,6 @@ export function CompanionBudgetPanel({
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!worldId) return;
     let active = true;
     void Promise.all([service.budget(worldId), service.usage(worldId)])
       .then(([nextBudget, nextUsage]) => {
@@ -48,9 +129,6 @@ export function CompanionBudgetPanel({
       active = false;
     };
   }, [service, worldId, revision, change]);
-
-  if (!world || !worldId)
-    return <p>予算と利用実績を確認する世界を選んでください。</p>;
   const apply = async (action: () => Promise<unknown>, failure: string) => {
     setBusy(true);
     setError("");
@@ -66,7 +144,7 @@ export function CompanionBudgetPanel({
   return (
     <div className="companion-conversation">
       <section className="settings-card">
-        <h3>{world.name}の観察仲間予算</h3>
+        <h3>{worldLabel}の観察仲間予算</h3>
         {budget === undefined ? (
           <p>予算を読み込んでいます…</p>
         ) : budget ? (
