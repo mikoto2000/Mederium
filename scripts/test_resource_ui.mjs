@@ -5,6 +5,8 @@ import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  fixtureDocumentDiagnostics,
+  layoutDocuments,
   layoutResult,
   localLayoutPath,
   rejectLayoutConnect,
@@ -89,12 +91,6 @@ const isolation = {
         return;
       }
       request.url = requestPath;
-      if (requestPath === active?.document) {
-        response.once("close", () => {
-          if (!response.writableFinished)
-            recordIssue({ phase: "fixture-document", code: "response-closed" });
-        });
-      }
       next();
     });
   },
@@ -110,7 +106,10 @@ const server = await createServer({
     watch: { ignored: ["**/.workflow-state/**"] },
   },
   optimizeDeps: { entries: ["ui/tests/fixtures/resource-ui.html"] },
-  plugins: focused ? [isolation] : [],
+  plugins: [
+    ...(focused ? [isolation] : []),
+    fixtureDocumentDiagnostics(() => active),
+  ],
 });
 const run = promisify(execFile);
 try {
@@ -132,11 +131,8 @@ try {
   for (const [width, height, scene] of selectedCases) {
     const suffix = `${width}-${scene}`;
     const profile = await mkdtemp(path.join(output, "resource-ui-browser-"));
-    const document =
-      width < 500
-        ? "/ui/tests/fixtures/resource-ui-narrow.html"
-        : "/ui/tests/fixtures/resource-ui.html?scene=" + scene;
-    active = { document, denied: 0, issues: [] };
+    const documents = layoutDocuments(width, scene);
+    active = { documents, denied: 0, issues: [] };
     const started = performance.now();
     try {
       const { stdout, stderr, error } = await run(
@@ -164,7 +160,7 @@ try {
             ? [`--screenshot=${path.join(output, `resource-ui-${suffix}.png`)}`]
             : []),
           "--dump-dom",
-          origin + document,
+          origin + documents.entry,
         ],
         {
           windowsHide: true,
@@ -190,11 +186,9 @@ try {
         window: [width, height],
         elapsedMs,
         ...result,
-        ...(focused
-          ? {
-              deniedProxyRequests: active.denied,
-              connectionIssues: active.issues,
-            }
+        ...(focused ? { deniedProxyRequests: active.denied } : {}),
+        ...(focused || active.issues.length
+          ? { connectionIssues: active.issues }
           : {}),
       };
       await writeFile(

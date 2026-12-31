@@ -1,3 +1,40 @@
+export function layoutDocuments(width, scene) {
+  const fixture = "/ui/tests/fixtures/resource-ui.html?scene=" + scene;
+  if (width >= 500) return { entry: fixture, iframe: null };
+  return {
+    entry: "/ui/tests/fixtures/resource-ui-narrow.html",
+    iframe: fixture + "&viewport=390",
+  };
+}
+
+export function fixtureDocumentDiagnostics(getActive) {
+  return {
+    name: "resource-ui-fixture-documents",
+    configureServer(vite) {
+      vite.middlewares.use((request, response, next) => {
+        const active = getActive();
+        if (!active) return next();
+        const { entry, iframe } = active.documents;
+        let document;
+        if (request.url === entry) document = iframe ? "wrapper" : "direct";
+        else if (request.url === iframe) document = "iframe";
+        if (document) {
+          response.once("close", () => {
+            if (!response.writableFinished) {
+              active.issues.push({
+                phase: "fixture-document",
+                code: "response-closed",
+                document,
+              });
+            }
+          });
+        }
+        next();
+      });
+    },
+  };
+}
+
 export function localLayoutPath(target, origin) {
   if (!target || !origin) return null;
   const relative = target.startsWith(origin + "/")
