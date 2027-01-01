@@ -46,4 +46,32 @@ Tauri MockRuntime は `cargo test --offline -p mederium-desktop --features 'app-
 - ストア全体の住人一覧に本人記憶・経験・資格情報を含めない。削除した場の公開位置を除去し、本人の経験は本人IDに絞った既存の投影で読み出す。取り込みプレビューは既存のローカルファイル選択、有限上限、確認ID・有効期限・追加コピー確認を使用する。
 - 所属操作の終了結果と利用承認を独立させた。SQLite の書き込み中に版・所属・停止・未完了操作を照合する。利用量・実行・精算・接続隔離・Unknown の帰属を付け替えない。既存の明示評価・送信許可・観察開始は従来の適格性を使う。
 - 依存関係とライセンスの差分は0件。製品 IPC の追加許可は通常版と診断DEV版の管理画面に限定した。
-- 実利用DB、実アカウント、実LLM、外部送信、実利用者の WebView2・OS ファイルダイアログは未検証。独立レビュー、公開PR・CI、統合後回帰は未実施。旧版の複数の要素を組み合わせた利用者バックアップ、全OS、後続 #351 の独立選択と #353 の個別削除UIはこの証拠に含めない。
+- 実利用DB、実アカウント、実LLM、外部送信、実利用者の WebView2・OS ファイルダイアログは未検証。公開PR・CI、統合後回帰は未実施。旧版の複数の要素を組み合わせた利用者バックアップ、全OS、後続 #351 の独立選択と #353 の個別削除UIは検証対象外。
+
+## 独立レビューの修正
+
+独立レビューの比較対象は `78523f4cfd5c89e981b85bca82764e0afa484b60`、基点は `8285987b4d64eadf9199a228ca339728356e9e54`。独立レビューの再現ログは元の worktree に保全し、修正のログを実装 worktree の `.workflow-state/issue-352/review-fixes/` に記録した。
+
+| 指摘と関連条件 | 回帰テストで照合した内容 |
+|---|---|
+| 1. 削除対象の管理定義（AC120・AC121、Issue 条件4〜6） | `last_place_and_world_deletion_preserve_private_experience_and_original_scope` で場・世界の削除入口を通し、対象の管理定義・キュー・所属参照の除去、他世界と本人の定義・経験・出典の保持を照合する。 `stopped_world_deletion_keeps_app_settings_and_gives_the_next_samples_fresh_ids` で世界と配下の場の管理定義を除去し、途中障害時には両方を復元する。確定利用7を旧世界の明細で確認する。 |
+| 2. 移住先の持続力評価（AC138〜140、Issue 条件4・6） | `settled_failed_stamina_can_start_an_explicit_new_assessment_after_moving` で元の世界の失敗・利用11の確定精算と再試行レビューを保持し、移住先の一覧から旧実行の復旧IDを除外する。旧IDの再試行を拒否し、新IDで行き先の予約まで通す。新規実行の送信記録0件と、別住人に Unknown が残る場合の移住拒否を照合する。Playwright の `a new stamina assessment in the current world requires explicit confirmation` で準備の導線から確認を開き、確定後に Fake IPC が1件だけ評価コマンドを受け取る。 |
+| 3. 準備の場未配置（AC139、Issue 条件3） | Playwright の `preparation guides an unplaced resident to explicit placement` で、場未配置の表示、招待ボタン0件、対象住人の場の選択肢を照合する。確認を中止した場合の配置コマンドは0件。 |
+
+元の独立レビュー候補では、追加した持続力の試験で旧実行IDが返り、Playwright の準備画面試験で「場未配置」が表示されなかった。管理定義を除去する直前の候補では、場を削除した後も管理定義・キュー・所属参照が各1件残った。3件とも修正前に失敗を確認した。
+
+| 実行コマンドまたは実行ファイルのフィルター | 修正後の結果 |
+|---|---|
+| `cargo test --offline -p mederium-desktop --lib --no-run` | 終了コード0 |
+| Native 実行ファイルに `last_place_and_world_deletion_preserve_private_experience_and_original_scope stopped_world_deletion_keeps_app_settings_and_gives_the_next_samples_fresh_ids settled_failed_stamina_can_start_an_explicit_new_assessment_after_moving initial_stamina_requires_fresh_pending_and_funding_before_count_metadata` | 4成功、終了コード0 |
+| Native 実行ファイルに `generation2:: resident_portability:: resident_file_lifecycle world_set::native_tests context_contracts --test-threads=6` | 93成功・基点と前候補にもある旧v67 fixtureの1失敗・子プロセス用1件対象外、終了コード101 |
+| Native 実行ファイルに `resource_binding::tests compatible_recovery_keeps_unknown_and_retries_stamina_for_both_formats --test-threads=6` | 14成功、終了コード0 |
+| `npx playwright test ui/tests/e2e/resident-membership.spec.mjs --workers=1 --reporter=list` | 4成功（追加2件を含む）、終了コード0 |
+| `npm run test:resources-e2e -- resource-app settings-file-transfer model-onboarding garden-actions preparation-entry resident-cards usage-history resident-membership --workers=3` | 81成功・18失敗、終了コード1。既存7ファイルは77成功・18失敗で、基点と失敗のテスト名とエラー見出しが一致 |
+| `npm test`、`npm run build`、`npm run format:check`、`cargo fmt --all --check` | UI 単体85成功、すべて終了コード0 |
+| `cargo check --offline -p mederium-desktop --features app-shell` | 終了コード0 |
+| `python -B scripts/check_docs.py`、`python -B -m unittest discover -s scripts -p test_backlog_contract.py -v` | Markdown 461ファイル、台帳検査12件、両方終了コード0 |
+
+旧v67の既存fixtureは、現行DBから一部を巻き戻す際に schema 78 の `companion_approvals` が残って再開時に失敗する。旧v67の定義一式からDBを作る確認は残件。
+
+接続・承認・停止の既存経路を使い、所属変更、削除、画面表示で自動評価は行わない。管理定義の除去は対象IDに限定し、私的記憶と実行・精算・承認の台帳への書き込みを持たない。今回の修正で依存関係とライセンスの差分は0件。修正候補の独立再レビューは未実施。
