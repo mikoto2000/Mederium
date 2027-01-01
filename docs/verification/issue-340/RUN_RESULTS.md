@@ -144,3 +144,49 @@ Windows x64、Rust 1.99.1 Release。各版で同じ隔離ファイルDBの合成
 | 分散100万行 | 11410.947 → 16262.557 | 10.318 → 3.834 | 16.455 → 9.645 | 39163 |
 
 各条件で応答バイト数が一致した。対象件数・判明合計の確認に加え、10万行3条件の累積図終点も照合した。通常実行と入力計数の最初と後続の検索は、公開スキーマの時刻とIDの索引で範囲を絞る。分散条件の追加計測では集計が前回より長かった。前回の記録との比較であり、今回の差分による時間変化の因果までは確認していない。
+
+## 予算管理廃止の実装候補（V1方針・統合前）
+
+基点は公開 main の `d1cd9c8848db1ad2573084ee878e4117ae2039fb`（PR #347 統合後）。ブランチ `codex/issue-340-retire-budget`。PR作成・独立レビュー・公開CI・main統合・マージ後回帰は未実施。
+
+### 廃止した範囲
+
+- ドメインの世界予算入場判定から「予算未設定」「上限到達」「候補合計が上限超過」の拒否を撤去した。ガード（`Block::Guarded`）、候補なし（`Block::NoEligibleResident`）、桁あふれの検査は維持する。予算しきい値通知は生成しない（`alert_due` は常に false、入力検査のみ）。
+- 台帳の送信予約・送信意図記録・送信クレームから世界予算の設定有無・期間境界・残量の拒否を撤去した。予算設定がない世界には利用量の帰属先として Manual/Uncapped の期間を初回に一件内部生成する。予算設定の変更・期間調整の参考値は既存リクエストや新規予約を拒否しない。送信クレームの旧予算 snapshot 列は NULL を記録する。同一実行 ID の再送禁止、ガード、ネイティブ事実、停止・同意・接続・モデルの再確認、重複防止は維持する。
+- メタデータ事前チェック、回復ターン、初期持続力評価ドラフトから世界予算の期間・残量ブロックを撤去した。
+- 観察仲間の専用予算（U08）: `review_companion` と送信クレームから専用予算期間の必須と残量不足の拒否を撤去した。送信クレームの未精算ガード（`guarded`）は維持する。専用予算期間がない世界には利用量帰属用の期間を初回に一件生成する。
+- 予算しきい値通知（`budget_alert_receipts`）の新規生成を停止し、保存済みレシートは履歴として残す。公開設定の通知一覧は空になる。
+- UI: 世界のトークン予算サマリ（上限・利用可能量・消費率・確定した利用・超過）、「世界の上限設定」ダイアログ、「期間を更新する」、観察仲間の専用予算パネル、期間調整の作成入口を監視・利用量画面から撤去した。観察画面の「世界の予算設定」ボタン・残量表示・休眠案内の予算参照を撤去し、予算停止理由のボタンを撤去した。`CompanionBudgetPanel.tsx` と `PeriodUsageAdjustments.tsx` を削除した。利用量の検索・用途・接続先・モデル別集計、明細、CSV、累積グラフ（`ResourceUsageHistory`）は維持する。
+- 観察仲間の専用予算・予算期間調整の履歴データ（`companion_periods`・`period_usage_adjustments`・`budget_alert_receipts` 等）と既存の利用量記録はスキーマ・データとも保全し、新規スキーマ追加・削除は行っていない。
+
+### 維持した送信安全・復旧契約
+
+- 同一実行 ID の再送禁止（`AlreadySent`）、送信意図・送信クレームの一回限り、ガード（`AccountingReviewRequired`・`GateClosed`）、接続・モデル revision とネイティブ事実の再確認、停止意図・送信無効、重複防止、未確定利用の保持、元記憶の保全は変更していない。
+- 実験・研究評価の生成回数・上限（local_evaluation / experiment 配下）は別責務として変更していない。
+
+### 検証（ローカル、Windows x64、Rust 1.99.1 / Node 24.22.1）
+
+| 確認 | 実測 | 終了 |
+| --- | --- | ---: |
+| `cargo test -p mederium-domain` | 全件成功 | 0 |
+| `cargo test -p mederium-desktop --test resource_execution_storage` | 44成功・1失敗・2無視 | 101 |
+| `cargo test -p mederium-desktop --test world_token_storage` | 27成功 | 0 |
+| `cargo test -p mederium-desktop --test generation2_turn` | 8成功 | 0 |
+| `cargo test -p mederium-desktop --lib -- --test-threads=1` | 535成功・3失敗・36無視 | 101 |
+| その他の統合テスト（budget_calendar〜world_token_storage） | すべて成功（個別実行） | 0 |
+| `npm test`（UI単体・Fake IPC） | 85件成功 | 0 |
+| `npm run build`（Vite production build） | 成功 | 0 |
+
+### 既存の失敗（変更前の基点でも同じ失敗を確認）
+
+- `generation2::world_set_storage::initial_memory_tests::world_set_upgrade_from_schema_73…` と `…from_schema_74…`（Schema 78 追加後の再構築テストの既知不整合）
+- `world_set::native_tests::native_definition_round_trip_omits_local_state_and_stays_stopped`
+- `resource_execution_storage::obsolete_approvals_are_archived_outside_active_storage`
+- `immutable_definitions::sqlite_body_updates_survive_reopening`
+ これらは予算廃止の復帰ではなく、変更前の基点のままで失敗することを確認した。
+
+### 未実施
+
+- PR 作成、独立レビュー、GitHub CI（無効化中）、実機・実ユーザーDB・実LLM・実制御の検証は未実施。
+- 旧DB（v72〜v78）の移行と利用量参照の回帰、旧予算休眠・未確定通信・遅延応答・複数世界・観察仲間・並行操作の隔離回帰は今回の範囲では再実行していない（旧調整・旧予算データを削除していないことのみ構造で確認）。
+- 妥当性の詳細は [BUDGET_RETIREMENT_PROGRESS.md](BUDGET_RETIREMENT_PROGRESS.md) と本節に記録した。
