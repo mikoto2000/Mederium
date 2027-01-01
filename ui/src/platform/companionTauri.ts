@@ -5,6 +5,8 @@ import type {
   CompanionEntry,
   CompanionSourceContext,
   CompanionHistory,
+  CompanionHoldReason,
+  CompanionActionFailure,
   CompanionProfile,
   CompanionRequest,
   CompanionResults,
@@ -19,6 +21,79 @@ import type {
   DiaryCandidate,
 } from "../companionApplication.js";
 
+const holdReasons: ReadonlySet<unknown> = new Set<CompanionHoldReason>([
+  "Transport",
+  "ProviderRejected",
+  "RecoveredUnknown",
+  "CredentialUnavailable",
+  "SecurityRejected",
+]);
+
+type CompanionGenerationAction = "review" | "send" | "approve";
+
+function normalizedFailure(
+  error: unknown,
+  action: CompanionGenerationAction,
+  requestedProfile: unknown,
+): string | CompanionActionFailure {
+  if (typeof error === "string") return error;
+  if (!error || typeof error !== "object" || !("code" in error))
+    return "Unknown";
+  const code = typeof error.code === "string" ? error.code : "Unknown";
+  if (
+    !("guidance" in error) ||
+    !error.guidance ||
+    typeof error.guidance !== "object"
+  )
+    return code;
+  const guidance = error.guidance as Record<string, unknown>;
+  const {
+    kind,
+    profileId,
+    profileRevision,
+    connectionId,
+    connectionRevision,
+    reason,
+  } = guidance;
+  if (
+    code === "Conflict" &&
+    (kind === "conditionsChanged" || (kind === "busy" && action !== "approve"))
+  )
+    return { code, guidance: { kind } };
+  if (code === "GateClosed" && kind === "reviewExpired" && action !== "review")
+    return { code, guidance: { kind } };
+  if (
+    code === "GateClosed" &&
+    kind === "connectionHold" &&
+    action !== "approve" &&
+    typeof profileId === "string" &&
+    profileId === requestedProfile &&
+    typeof connectionId === "string" &&
+    /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(connectionId) &&
+    typeof profileRevision === "number" &&
+    Number.isSafeInteger(profileRevision) &&
+    profileRevision >= 0 &&
+    typeof connectionRevision === "number" &&
+    Number.isSafeInteger(connectionRevision) &&
+    connectionRevision >= 0
+  ) {
+    return {
+      code,
+      guidance: {
+        kind,
+        profileId,
+        profileRevision,
+        connectionId,
+        connectionRevision,
+        reason: holdReasons.has(reason)
+          ? (reason as CompanionHoldReason)
+          : null,
+      },
+    };
+  }
+  return code;
+}
+
 export class TauriCompanionAdapter implements CompanionService {
   constructor(
     private readonly invoke: <T>(
@@ -29,6 +104,17 @@ export class TauriCompanionAdapter implements CompanionService {
 
   private request<T>(action: string, args: Record<string, unknown> = {}) {
     return this.invoke<T>("observation_companion", { action, ...args });
+  }
+
+  private async generation<T>(
+    action: CompanionGenerationAction,
+    args: Record<string, unknown>,
+  ): Promise<T> {
+    try {
+      return await this.request<T>(action, args);
+    } catch (error) {
+      throw normalizedFailure(error, action, args.modelProfileId);
+    }
   }
 
   tree() {
@@ -84,14 +170,14 @@ export class TauriCompanionAdapter implements CompanionService {
     request: CompanionRequest,
     modelProfileId: string,
   ) {
-    return this.request<CompanionReview>("review", {
+    return this.generation<CompanionReview>("review", {
       target,
       request,
       modelProfileId,
     });
   }
   approve(reviewId: string) {
-    return this.request<CompanionEntry>("approve", { reviewId });
+    return this.generation<CompanionEntry>("approve", { reviewId });
   }
   correctUsage(review: CompanionCorrection) {
     return this.request<void>("correctUsage", { review });
@@ -110,7 +196,7 @@ export class TauriCompanionAdapter implements CompanionService {
     request: CompanionRequest,
     modelProfileId: string,
   ) {
-    return this.request<CompanionEntry>("send", {
+    return this.generation<CompanionEntry>("send", {
       target,
       request,
       modelProfileId,

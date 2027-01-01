@@ -11,8 +11,11 @@ impl NativeHttpSource for RecoveryCount<'_> {
     fn identity(&self) -> &crate::resource_ledger::RequestIdentity {
         self.0.identity()
     }
-    async fn validate_source(&self, store: &Generation2Store) -> Result<(), Error> {
-        self.0.validate_source(store).await
+    async fn validate_source(
+        &self,
+        store: &Generation2Store,
+    ) -> Result<(), ResourceGatewayFailure> {
+        self.0.validate_source(store).await.map_err(Into::into)
     }
 }
 impl NativeFixedCountSource for RecoveryCount<'_> {

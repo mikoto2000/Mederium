@@ -76,3 +76,8 @@ test("recovery errors give distinct next actions for a held connection and accou
   assert.match(accounting, /確認が必要な利用/);
   assert.match(accounting, /明細/);
 });
+test("model deletion points a held companion usage to its current screen", () => {
+  const text = resourceErrorMessage("CompanionModelInUse");
+  assert.match(text, /このモデルに観察仲間の利用保留/);
+  assert.match(text, /「利用量」の「観察仲間の利用量」/);
+});

@@ -50,12 +50,12 @@ const preparationLabels: Record<string, string> = {
   ClockReviewRequired: "期間と時計を確認してください。",
   AccountingReviewRequired: "利用実績や期間の確認が必要です。",
   ParticipantMissing: "住人の準備を終え、場へ招いてください。",
-  ParticipantsUnready: "参加中の住人の準備を確認してください。",
+  ParticipantsUnready: "参加中の住人に準備が必要です。",
   ResidentModelMissing: "使用するモデルを選んでください。",
   ResidentAssessmentMissing: "持続力の評価を確認してください。",
   ResidentMemoryAssessmentMissing: "住人の記憶特性の評価を確認してください。",
   ResidentCredentialMissing: "接続先のキー登録を確認してください。",
-  ResidentConnectionUnready: "接続先の承認や隔離状態を確認してください。",
+  ResidentConnectionUnready: "送信先の承認や接続保留を確認してください。",
   ResidentModelUnconfirmed: "API形式とモデル情報を確認してください。",
 };
 function TurnCountdown({
@@ -502,7 +502,7 @@ export function ResourceObserver({
       <div className="observer-toolbar">
         {startUnavailable && (
           <p className="observer-preparation-note" id="observation-preparation">
-            再開の条件 · {preparation[0]}
+            観察に必要な準備 · {preparation[0]}
           </p>
         )}
         {log.reading && (
@@ -547,7 +547,7 @@ export function ResourceObserver({
               snapshot.lifecycle === "Stopped" && !snapshot.busy && !busy
             }
           >
-            <p>停止を要求します。履歴・記憶・未確定の利用は保持されます。</p>
+            <p>履歴・記憶・未確定の利用は保持されます。</p>
             <button
               type="button"
               disabled={stopping}
@@ -611,7 +611,7 @@ export function ResourceObserver({
           >
             {responseCheckList(
               stoppedResponseProfiles,
-              "参加中の住人が使うモデル",
+              "確認する接続先とモデルを選んでください",
             )}
           </ActionDialog>
         )}

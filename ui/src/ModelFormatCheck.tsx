@@ -119,7 +119,7 @@ export function ModelFormatCheck({
       )}
       {review && (
         <section aria-label="API形式の送信承認">
-          <dl>
+          <dl className="review-details">
             <dt>送信先</dt>
             <dd>
               {review.connectionName} — {review.baseUrl}/responses
@@ -130,11 +130,14 @@ export function ModelFormatCheck({
             <dd>
               {review.instructions} {review.input}
             </dd>
-            <dt>今回の上限</dt>
+            <dt>送信回数</dt>
+            <dd>最大 {review.maxGenerations} 回</dd>
+            <dt>各回の要求出力上限</dt>
+            <dd>{review.outputLimit} トークン</dd>
+            <dt>予約枠</dt>
             <dd>
-              最大 {review.maxGenerations} 回。各回の要求出力{" "}
-              {review.outputLimit} トークン、 予約 {review.perTrialTokens}{" "}
-              トークン。全体の予約上限 {review.maxTokens} トークン。
+              各回 {review.perTrialTokens} トークン、全体で最大{" "}
+              {review.maxTokens} トークン
             </dd>
           </dl>
           <p>

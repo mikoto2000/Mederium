@@ -69,7 +69,7 @@ test("companion persists an explicitly saved model and shares it across both rev
   await review.getByRole("button", { name: "承認して送信" }).click();
   await expect(review).toHaveCount(0);
   await expect(companion.getByRole("alert")).toContainText(
-    "確認した条件が変わりました",
+    "処理を進められませんでした",
   );
   expect(await page.evaluate(() => window.companionFixture.ready())).toBe(
     false,
@@ -716,7 +716,7 @@ test("companion correction preserves the exact previous usage", async ({
   const execution = usage.getByRole("article");
   await expect(execution).toContainText("9,007,199,254,740,993");
   await expect(execution).toContainText("精算保留");
-  await execution.getByText("接続先の明細で実績を訂正").click();
+  await execution.getByText("確認済みの実績を訂正").click();
   await execution
     .getByRole("spinbutton", { name: "確認できた総使用量（トークン）" })
     .fill("6");
@@ -778,7 +778,7 @@ test("companion can page and confirm an unknown execution older than 100 records
   await expect(old).toContainText("精算保留");
   await old.getByText("期間と送信範囲", { exact: true }).click();
   await expect(old).toContainText("companion-closed-fixture");
-  await old.getByText("接続先の明細で実績を確認", { exact: true }).click();
+  await old.getByText("利用実績を確認", { exact: true }).click();
   await old.getByLabel("確認できた総使用量（トークン）").fill("17");
   const settle = old.getByRole("button", { name: "この実績で精算する" });
   await expect(settle).toBeDisabled();

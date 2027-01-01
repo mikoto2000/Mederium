@@ -488,7 +488,7 @@ export function WorldSetImport({
         }}
       >
         <p>
-          初期構成を新しい世界として追加します。追加後は世界トークン予算、接続先とモデルを設定し、必要な評価を確認してから招待・開始してください。
+          停止中の新しい世界として追加します。世界のトークン予算、接続先とモデルを設定し、必要な評価を確認して住人を招待してください。観察は手動で開始します。
         </p>
         {residentFile && onResidentFile && (
           <button type="button" disabled={busy} onClick={onResidentFile}>

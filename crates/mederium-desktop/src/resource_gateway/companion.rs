@@ -74,7 +74,7 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
         self.current(draft, flight, &cancel)?;
         let now = self.refresh(clock).await?;
         if now >= draft.review.expires_ms {
-            return Err(Error::GateClosed.into());
+            return Err(ResourceGatewayFailure::CompanionReviewExpired);
         }
         let timeout = self
             .store

@@ -183,7 +183,6 @@ export function ResourcePreparation({
       page: "settings",
       target: "connection",
       label: "接続先を追加",
-      detail: "会話に使う接続先を登録します。",
     };
   } else if (!models.length) {
     const connection = editing.connections[0];
@@ -413,7 +412,7 @@ export function ResourcePreparation({
         <p>
           {snapshot.observationPreparation === "Active"
             ? "観察の操作は観察画面で行えます。"
-            : "下の準備状況を確認してください。処理中の設定は反映後に更新します。"}
+            : "設定は処理の区切りで反映されます。"}
         </p>
       )}
       <h3>必須の準備</h3>

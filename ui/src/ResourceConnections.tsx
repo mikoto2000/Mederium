@@ -235,7 +235,7 @@ function ProfileEditor({
         />
       </label>
       <label>
-        コンテキスト容量（トークン）
+        文脈容量（入力と出力の合計・トークン）
         <input
           name="context"
           aria-describedby={missingContext ? `${hintId}-context` : undefined}
@@ -253,7 +253,7 @@ function ProfileEditor({
         </p>
       )}
       <label>
-        最大出力トークン数
+        最大出力トークン数（推論を含む）
         <input
           name="output"
           aria-describedby={missingOutput ? `${hintId}-output` : undefined}
@@ -419,9 +419,7 @@ function ConnectionCard({
       : undefined;
   const routeControls = (completesGuide: boolean) => (
     <>
-      <p>
-        送信先・IPアドレス・現在のネットワークをアプリで確認します。この操作では推論しません。
-      </p>
+      <p>現在の送信経路を確認します。この操作で推論は行いません。</p>
       <button
         disabled={busy}
         onClick={() =>
@@ -447,16 +445,22 @@ function ConnectionCard({
       </button>
       {route && (
         <>
-          <p>送信先: {route.url}</p>
-          <ul>
-            {route.addresses.map((address) => (
-              <li key={address}>{address}</li>
-            ))}
-          </ul>
-          <p>
-            ネットワーク: {route.network} / インターフェース:{" "}
-            {route.interface ?? "確認できません"}
-          </p>
+          <dl className="review-details">
+            <dt>送信先</dt>
+            <dd>{route.url}</dd>
+            <dt>IPアドレス</dt>
+            <dd>
+              <ul>
+                {route.addresses.map((address) => (
+                  <li key={address}>{address}</li>
+                ))}
+              </ul>
+            </dd>
+            <dt>ネットワーク</dt>
+            <dd>{route.network}</dd>
+            <dt>インターフェース</dt>
+            <dd>{route.interface ?? "確認できません"}</dd>
+          </dl>
           {route.plaintext && (
             <>
               <p>
@@ -559,7 +563,7 @@ function ConnectionCard({
       <p>送信先: {connection.url}</p>
       {!connectionApplied && (
         <p role="status">
-          接続先の変更は処理の区切りで反映されます。画面は自動更新されます。反映後にキー登録と送信経路の確認へ進んでください。
+          接続先の変更を反映しています。画面が更新されたら、キー登録と送信先の承認を確認してください。
         </p>
       )}
       <ActionDialog
@@ -609,7 +613,7 @@ function ConnectionCard({
           }}
         >
           <p>
-            発話判断・会話や行動の生成・記憶整理・持続力評価・記憶特性評価に次回の送信から適用します。標準は
+            次の生成から適用します。対象は発話判断、会話や行動の生成、記憶整理、持続力評価、記憶特性評価です。標準は
             {defaultGenerationTimeoutSeconds}秒です。
           </p>
           <label>
@@ -770,7 +774,7 @@ function ConnectionCard({
           <>
             {state.canFetch && (
               <p>
-                接続先からモデル一覧を読み取ります。接続先によっては利用料金がかかる場合があります。
+                この接続先からモデル一覧を取得します。料金が発生する場合があります。
               </p>
             )}
             <button
@@ -863,8 +867,8 @@ function ConnectionCard({
               busy={busy}
             >
               <p>
-                {connection.name} から {profile.modelId}{" "}
-                の登録を削除します。過去の利用実績は保存されます。
+                接続先　{connection.name}。過去の利用実績は保持します。
+                観察仲間の未確定の利用が残るモデルは削除できません。
               </p>
               {profile.id ===
                 snapshot.settings.defaultResidentModelProfileId && (
@@ -875,7 +879,7 @@ function ConnectionCard({
               {assigned.length > 0 && (
                 <p>
                   {assigned.map((agent) => agent.name).join("、")}{" "}
-                  がこのモデルを使用しています。「住人たち」の「設定を見る」で、別のモデルか「あとで設定する」を選び、保存してください。
+                  がこのモデルを使用しています。「住人」の「設定を見る」で、別のモデルか「あとで設定する」を選び、保存してください。
                 </p>
               )}
               {!idle && <p>会話を停止してから削除してください。</p>}
@@ -1266,7 +1270,7 @@ function ModelTransportEditor({
         </p>
         {appliedCandidate && !candidateStale && (
           <p>
-            今回のAPI形式確認をもとに初期値を選びました。設定は明示的に保存できます。
+            今回のAPI形式確認を初期値に反映しました。設定は保存すると適用されます。
           </p>
         )}
         {!appliedCandidate && !setting && (
@@ -1473,7 +1477,7 @@ function DefaultResidentModel({ snapshot, service, busy, command }: Props) {
           }}
         >
           <label>
-            新規住人の登録時に使うモデル
+            新規登録時に表示するモデル
             <select
               value={draft.profileId}
               disabled={busy || stale}
@@ -1544,9 +1548,12 @@ export function ResourceConnections(props: Props) {
           busy={busy}
           disabled={!snapshot.realInferenceEnabled}
         >
+          <p>送る資料は、選んだ住人のSOUL、世界と場の背景、会話や記憶です。</p>
           <p>
-            選んだ住人のSOUL、世界と場の背景、会話や記憶を設定した接続先へ送信します。API利用料金が発生します。世界の上限と各モデルの安全条件の確認が必要です。有効化だけで会話や評価を自動開始しません。
+            設定した接続先へ送信します。接続先で料金が発生する場合があります。
+            世界の上限と各モデルの安全条件を確認してください。
           </p>
+          <p>有効化のあと、会話の開始や評価は個別に操作します。</p>
           <button
             disabled={busy}
             onClick={() =>

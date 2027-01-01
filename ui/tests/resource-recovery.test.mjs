@@ -45,7 +45,7 @@ test("known pending settlement offers free receipt repair without a quantity inp
   assert.match(html, /保存済み実績で精算/);
   assert.match(html, /精算先の世界A/);
   assert.match(html, /world-a/);
-  assert.match(html, /外部送信はありません/);
+  assert.match(html, /外部には送信しません/);
   assert.doesNotMatch(html, /<input|プロバイダーの明細|value="0"/);
 });
 test("finite recovery confirmation displays native limits", () => {
@@ -217,16 +217,16 @@ test("a stale memory job offers reevaluation while an unchanged job can continue
   const stale = renderNotice("SettingsChanged");
   assert.match(stale, /現在の設定で整理方針を確認/);
   assert.match(stale, /確定済みの記憶は保持/);
-  assert.doesNotMatch(stale, /記憶整理を上限内で続ける/);
+  assert.doesNotMatch(stale, /前回の続きから記憶を整理/);
   const incomplete = renderNotice("Incomplete");
-  assert.match(incomplete, /記憶整理を上限内で続ける/);
+  assert.match(incomplete, /前回の続きから記憶を整理/);
   assert.match(incomplete, /使える途中結果を引き継ぎ/);
   assert.doesNotMatch(incomplete, /現在の設定で整理方針を確認/);
 
   const replan = renderNotice("ReplanNeeded");
   assert.match(replan, /現在の設定で整理方針を確認/);
   assert.match(replan, /前回の途中結果は今回の整理には使いません/);
-  assert.doesNotMatch(replan, /記憶整理を上限内で続ける/);
+  assert.doesNotMatch(replan, /前回の続きから記憶を整理/);
 
   const sourceLimit = renderNotice("ReplanNeeded", "MemorySourceRangeLimit");
   assert.match(sourceLimit, /4,096件.*送信前に停止/);

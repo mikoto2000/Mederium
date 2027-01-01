@@ -46,9 +46,9 @@ for (const width of [500, 1182]) {
     ]);
     await getList(dialog).press("Enter");
     await dialog.getByLabel("取得したモデル").selectOption("listed-model");
-    await expect(dialog.getByLabel("コンテキスト容量（トークン）")).toHaveValue(
-      "8192",
-    );
+    await expect(
+      dialog.getByLabel("文脈容量（入力と出力の合計・トークン）"),
+    ).toHaveValue("8192");
     await dialog.getByRole("button", { name: "モデル情報を保存" }).click();
     await expect(guide).toContainText("listed-model");
     const sent = await calls(page);
@@ -121,9 +121,9 @@ for (const editing of [false, true]) {
     await east.getByRole("button", { name: title, exact: true }).click();
     const dialog = page.getByRole("dialog", { name: title });
     await listing(dialog).selectOption("listed-model");
-    await expect(dialog.getByLabel("コンテキスト容量（トークン）")).toHaveValue(
-      "8192",
-    );
+    await expect(
+      dialog.getByLabel("文脈容量（入力と出力の合計・トークン）"),
+    ).toHaveValue("8192");
     await editSnapshot(page, () => {
       window.discovery.holdRead = true;
     });
@@ -164,7 +164,9 @@ test("only the dedicated picker offers candidates and renewed approval clears it
   const id = dialog.getByLabel("モデルID", { exact: true });
   await expect(id).not.toHaveAttribute("list");
   await picker.selectOption("listed-model");
-  const contextLimit = dialog.getByLabel("コンテキスト容量（トークン）");
+  const contextLimit = dialog.getByLabel(
+    "文脈容量（入力と出力の合計・トークン）",
+  );
   const outputLimit = dialog.getByLabel("最大出力トークン数");
   await expect(id).toHaveValue("listed-model");
   await expect(contextLimit).toHaveValue("8192");
@@ -195,7 +197,9 @@ test("renewed approval drops a listed limit and preserves a typed model ID and o
   await getList(dialog).click();
   await expect(listing(dialog)).toBeVisible();
   const id = dialog.getByLabel("モデルID", { exact: true });
-  const contextLimit = dialog.getByLabel("コンテキスト容量（トークン）");
+  const contextLimit = dialog.getByLabel(
+    "文脈容量（入力と出力の合計・トークン）",
+  );
   const outputLimit = dialog.getByLabel("最大出力トークン数");
   await id.fill("listed-model");
   await expect(contextLimit).toHaveValue("8192");
@@ -317,16 +321,16 @@ test("candidates survive guide and settings navigation only for the matching con
   await expect(listing(dialog)).toHaveCount(0);
   await getList(dialog).click();
   await listing(dialog).selectOption("listed-model");
-  await expect(dialog.getByLabel("コンテキスト容量（トークン）")).toHaveValue(
-    "16384",
-  );
+  await expect(
+    dialog.getByLabel("文脈容量（入力と出力の合計・トークン）"),
+  ).toHaveValue("16384");
   await dialog.press("Escape");
 
   await card(page, "東").getByRole("button", { name: "モデルを登録" }).click();
   await listing(dialog).selectOption("listed-model");
-  await expect(dialog.getByLabel("コンテキスト容量（トークン）")).toHaveValue(
-    "8192",
-  );
+  await expect(
+    dialog.getByLabel("文脈容量（入力と出力の合計・トークン）"),
+  ).toHaveValue("8192");
   await editSnapshot(page, () => {
     const snapshot = window.onboardingSnapshot;
     snapshot.editingCatalog = structuredClone(snapshot.catalog);
@@ -336,9 +340,9 @@ test("candidates survive guide and settings navigation only for the matching con
   await expect(dialog).toContainText("接続先の変更が反映されるまで");
   await expect(listing(dialog)).toHaveCount(0);
   await expect(dialog.getByLabel("モデルID", { exact: true })).toHaveValue("");
-  await expect(dialog.getByLabel("コンテキスト容量（トークン）")).toHaveValue(
-    "",
-  );
+  await expect(
+    dialog.getByLabel("文脈容量（入力と出力の合計・トークン）"),
+  ).toHaveValue("");
   await expect(
     dialog.getByRole("button", { name: "モデル情報を保存" }),
   ).toBeDisabled();
@@ -446,7 +450,9 @@ test("empty and failed lists offer explicit retry and independent manual registr
   const id = dialog.getByLabel("モデルID", { exact: true });
   await expect(id).toBeFocused();
   await id.fill("manual-model");
-  await dialog.getByLabel("コンテキスト容量（トークン）").fill("2048");
+  await dialog
+    .getByLabel("文脈容量（入力と出力の合計・トークン）")
+    .fill("2048");
   await dialog.getByLabel("最大出力トークン数").fill("512");
   await dialog.getByRole("button", { name: "モデル情報を保存" }).click();
   await expect(guide).toContainText("manual-model");
@@ -470,7 +476,7 @@ test("snapshot retry reads only, then exposes the existing result without replac
   const dialog = registration(page);
   const id = dialog.getByLabel("モデルID", { exact: true });
   await id.fill("listed-model");
-  const capacity = dialog.getByLabel("コンテキスト容量（トークン）");
+  const capacity = dialog.getByLabel("文脈容量（入力と出力の合計・トークン）");
   await capacity.fill("4096");
   await page.evaluate(() => {
     window.discovery.failRead = true;
@@ -571,7 +577,9 @@ for (const [width, useList] of [
         await register
           .getByLabel("モデルID", { exact: true })
           .fill("manual-format-model");
-        await register.getByLabel("コンテキスト容量（トークン）").fill("4096");
+        await register
+          .getByLabel("文脈容量（入力と出力の合計・トークン）")
+          .fill("4096");
         await register.getByLabel("最大出力トークン数").fill("512");
       }
       await register.getByRole("button", { name: "モデル情報を保存" }).click();

@@ -301,7 +301,7 @@ export function CompanionSettings({
             </select>
           </label>
           <p id="companion-model-help">
-            保存するとチャットと観察日誌で使います。送信する内容は依頼ごとに確認します。
+            保存したモデルはチャットと観察日誌で使います。送信時の確認は事前承認の状態に従います。
           </p>
           {modelId && !validModel && (
             <p role="status">
@@ -332,7 +332,7 @@ export function CompanionSettings({
       <section className="settings-card" aria-label="観察仲間の事前承認">
         <h4>外部送信の事前承認</h4>
         <p>
-          観察仲間のチャットと観察日誌は、登録済みの接続とモデルへデータを送信します。次の内容を事前に承認すると、承認済みのあいだは毎回の確認を表示せず、送信の操作だけで依頼できます。承認はすべての世界・場に適用され、送信のたびに対象の世界・場が決まります。
+          事前承認中は、チャットと観察日誌を送信ボタンで依頼できます。承認はすべての世界・場に適用されます。送信する対象は各依頼で選びます。
         </p>
         <ul>
           <li>

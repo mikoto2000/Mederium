@@ -198,7 +198,7 @@ test("accepted connection previews stay visible while network actions wait for a
     }),
   );
   assert.match(html, /受理済みの接続/);
-  assert.match(html, /画面は自動更新されます/);
+  assert.match(html, /画面が更新されたら/);
   assert.match(html, /<button disabled="">モデル一覧を取得<\/button>/);
 });
 

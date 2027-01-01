@@ -1894,6 +1894,22 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
 .companion-review {
   margin-bottom: 0.65rem;
 }
+.review-details {
+  display: grid;
+  grid-template-columns: minmax(5rem, max-content) minmax(0, 1fr);
+  gap: 0.35rem 0.75rem;
+  overflow-wrap: anywhere;
+}
+.review-details dd {
+  margin: 0;
+}
+.review-details dd small {
+  display: block;
+}
+.review-details dd ul {
+  margin: 0;
+  padding-inline-start: 1.2em;
+}
 .companion-entry h4 {
   margin-top: 0;
 }

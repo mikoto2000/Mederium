@@ -500,9 +500,7 @@ function UsageCorrection({
   return (
     <details>
       <summary>
-        {row.known === null
-          ? "接続先の明細で実績を確認"
-          : "接続先の明細で実績を訂正"}
+        {row.known === null ? "利用実績を確認" : "確認済みの実績を訂正"}
       </summary>
       <form
         className="companion-form"

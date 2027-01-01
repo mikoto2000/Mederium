@@ -1,7 +1,23 @@
 //! Typed, normal-window IPC for companion-only reads and explicit operations.
 
 use super::*;
-use crate::observation_companion::{Correction, Profile, Request, Search, Source, Target};
+use crate::observation_companion::{
+    generation::CompanionFailure, Correction, Profile, Request, Search, Source, Target,
+};
+use serde_json::{json, Value};
+
+fn companion_output<T: Serialize>(value: Result<T, CompanionFailure>) -> Result<Value, Value> {
+    match value {
+        Ok(value) => output(Ok(value)).map_err(Value::String),
+        Err(failure) => {
+            let code = safe(failure.code);
+            Err(match failure.guidance {
+                Some(guidance) => json!({ "code": code, "guidance": guidance }),
+                None => Value::String(code),
+            })
+        }
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(
@@ -87,7 +103,7 @@ enum Action {
 pub(super) async fn observation_companion(
     state: State<'_, ApplicationService>,
     request: tauri::ipc::Request<'_>,
-) -> Result<serde_json::Value, String> {
+) -> Result<Value, Value> {
     let action: Action = arguments(&request)?;
     let driver = &state.driver;
     let store = driver.store();
@@ -140,27 +156,31 @@ pub(super) async fn observation_companion(
             target,
             request,
             model_profile_id,
-        } => output(
-            driver
-                .review_companion(
-                    target,
-                    request,
-                    &model_profile_id,
-                    state.inference_enabled(),
-                )
-                .await,
-        ),
+        } => {
+            return companion_output(
+                driver
+                    .review_companion(
+                        target,
+                        request,
+                        &model_profile_id,
+                        state.inference_enabled(),
+                    )
+                    .await,
+            )
+        }
         Action::Approve { review_id } => {
             let driver = driver.clone();
             let enabled = state.inference_enabled();
             // Own the request through accounting even if the webview stops awaiting it.
-            output(
+            return companion_output(
                 tauri::async_runtime::spawn(async move {
-                    driver.run_companion(&review_id, enabled).await
+                    driver
+                        .run_companion_with_guidance(&review_id, enabled)
+                        .await
                 })
                 .await
                 .map_err(|_| safe(Error::Storage))?,
-            )
+            );
         }
         Action::Cancel { review_id } => output(driver.cancel_companion(&review_id).await),
         Action::Approval {} => output(store.companion_approval().await),
@@ -185,7 +205,7 @@ pub(super) async fn observation_companion(
             let driver = driver.clone();
             let enabled = state.inference_enabled();
             // Own the request through accounting even if the webview stops awaiting it.
-            output(
+            return companion_output(
                 tauri::async_runtime::spawn(async move {
                     driver
                         .send_companion(target, request, &model_profile_id, enabled)
@@ -193,7 +213,8 @@ pub(super) async fn observation_companion(
                 })
                 .await
                 .map_err(|_| safe(Error::Storage))?,
-            )
+            );
         }
     }
+    .map_err(Value::String)
 }

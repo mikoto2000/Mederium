@@ -5521,8 +5521,8 @@ Windows 通常版の実装ブランチで、トレイ格納・復帰、状態と
 - 関連受け入れ条件: AC149〜157
 - 関連する改善項目: [IMP-003](#imp-003)、[IMP-004](#imp-004)、[IMP-027](#imp-027)、[IMP-032](#imp-032)、[IMP-096](#imp-096)
 - 関連ADR: [0009](../adr/0009-platform-independence.md)
-- 関連Issue: [#227](https://github.com/mikoto2000/Mederium/issues/227)、[#116](https://github.com/mikoto2000/Mederium/issues/116)、[#222](https://github.com/mikoto2000/Mederium/issues/222)、[#228](https://github.com/mikoto2000/Mederium/issues/228)、[#258](https://github.com/mikoto2000/Mederium/issues/258)、[#288](https://github.com/mikoto2000/Mederium/issues/288)、[#289](https://github.com/mikoto2000/Mederium/issues/289)、[#315](https://github.com/mikoto2000/Mederium/issues/315)、[#327](https://github.com/mikoto2000/Mederium/issues/327)
-- 関連PR: [#315 先行 UI の統合 #330](https://github.com/mikoto2000/Mederium/pull/330)、[#327 の統合 #332](https://github.com/mikoto2000/Mederium/pull/332)、[#315 の後続範囲の統合 #333](https://github.com/mikoto2000/Mederium/pull/333)、[連続確認位置の限定統合 #335](https://github.com/mikoto2000/Mederium/pull/335)
+- 関連Issue: [#227](https://github.com/mikoto2000/Mederium/issues/227)、[#116](https://github.com/mikoto2000/Mederium/issues/116)、[#222](https://github.com/mikoto2000/Mederium/issues/222)、[#228](https://github.com/mikoto2000/Mederium/issues/228)、[#258](https://github.com/mikoto2000/Mederium/issues/258)、[#288](https://github.com/mikoto2000/Mederium/issues/288)、[#289](https://github.com/mikoto2000/Mederium/issues/289)、[#315](https://github.com/mikoto2000/Mederium/issues/315)、[#327](https://github.com/mikoto2000/Mederium/issues/327)、[#346（#305 統合）](https://github.com/mikoto2000/Mederium/issues/346)
+- 関連PR: [#315 先行 UI の統合 #330](https://github.com/mikoto2000/Mederium/pull/330)、[#327 の統合 #332](https://github.com/mikoto2000/Mederium/pull/332)、[#315 の後続範囲の統合 #333](https://github.com/mikoto2000/Mederium/pull/333)、[連続確認位置の限定統合 #335](https://github.com/mikoto2000/Mederium/pull/335)、[事前承認の統合 #343](https://github.com/mikoto2000/Mederium/pull/343)
 
 ### 背景・問題
 
@@ -5547,6 +5547,8 @@ Windows 通常版の実装ブランチで、トレイ格納・復帰、状態と
 
 PR #335 で #315 条件5の連続確認位置を限定統合した。場内位置と既存の確定集合から、確定した公開記録がターン1から続く範囲を場ごとに読み取る。欠測の先にある既報告ターンは確定集合に残り、確定した公開の沈黙も報告済みなら連続位置に含める。世界全体でも場ごとに表示し、未確認区間の候補や確定日誌と区別する。確定集合の更新は既存の明示承認を経た日誌保存が担う。[連続確認位置の検証](../verification/issue-315/DIARY_PROGRESS.md)
 
+#346 の公開前候補では送信準備で確定した接続保留の案内と対象モデルの既存応答確認を追加した。初回独立レビューの版整合・予算案内の帰属・確認後の条件変更の3件を修正し、表示・開閉と下書き保持を合成確認した。再レビューと公開 CI が残る。[#346 の検証](../verification/issue-346/RUN_RESULTS.md)
+
 ### 実装・検証の根拠
 
 隔離 SQLite、既存 gateway に差し込んだ Fake 通信と通常の UI アダプターに対する Fake IPC を使用。検証した経路と残る受入条件を実行記録に記載した。[R49](REQUIREMENTS.md#r49) · [AC149〜157](../quality/ACCEPTANCE_CRITERIA.md#ac149-157) · [検証計画と記録](../verification/issue-227/RUN_RESULTS.md)
@@ -5563,9 +5565,12 @@ PR #335 で #315 条件5の連続確認位置を限定統合した。場内位�
 
 #288 の実DB・Tauri 実GUI と、#289 の main 統合後回帰が残る。#288 と #289 を含む候補では、空状態と登録済みツリーのタブ配置を確認した。[#288 実行記録](../verification/issue-288/RUN_RESULTS.md) · [#289 統合候補の実行記録](../verification/issue-289/RUN_RESULTS.md#288-取り込み後の検証)
 
-#315 の事前承認の管理・毎回の確認省略・1操作送信は、公開ブランチ `codex/issue-315-preapproval` の固定候補に実装し、合成検証で通過した。PR の作成・独立レビュー・統合・統合後回帰は未完了。自然言語検索の広範な精度、実 WebView2・実ユーザーDB・実 LLM、承認済み経路の情報境界・予算・停止の評価は未確認。[#315 の未決事項](OPEN_ISSUES.md#issue-315-観察仲間の配置変更と残る契約) · [事前承認と1操作送信](../verification/issue-315/APPROVAL.md)
+#315 の事前承認の管理・毎回の確認省略・1操作送信は PR #343 で統合済み。固定候補の合成検証を実施した。自然言語検索の広範な精度、実 WebView2・実ユーザーDB・実 LLM、承認済み経路の情報境界・予算・停止の評価は未確認。[#315 の未決事項](OPEN_ISSUES.md#issue-315-観察仲間の配置変更と残る契約) · [事前承認と1操作送信](../verification/issue-315/APPROVAL.md)
 
 ### 更新履歴
+
+- 2027-01-01: 利用者指示で #305 の表示・案内を #346 に統合。採用／検証中を維持。実装候補の独立レビューと公開 CI は未実施。
+- 2027-01-01: #346 の初回独立レビューによる必須3件を修正し、合成回帰を確認。採用／検証中を維持。再レビュー、公開 CI、統合が残る。
 
 - 2026-12-31: #315 のローカル配置変更候補と検証範囲を追記。V1 採用／検証中を維持。
 - 2026-12-31: #312 統合済みの基点に #315 を載せ替え、設定目次で両セクションの入力保持・操作境界を回帰した。
@@ -6020,7 +6025,7 @@ V1 の恒久的な方針は #340 で置き換えた。既存の調整記録と�
 
 追記記録、参考値、専用 CSV、利用量の個別確認を実装し、PR #332 で `main` `601150c` に統合した。
 
-#340 の先行範囲では、期間調整の操作・参考値・専用 CSV は現行どおり利用できる。新しい記録トークンの表示では、期間調整を既存の調整履歴へ案内する。
+#340 の先行範囲では、期間調整の操作・参考値・専用 CSV は現行どおり利用できる。新しい記録トークンの表示では、期間調整を既存の調整履歴へ案内する。#346 候補の観察仲間の個別明細では確認・訂正の見出しを短くした。調整機能の履歴保全と移行は #340 の後続範囲。[#346 の台帳](../verification/issue-346/INVENTORY.md)
 
 ### 実装・検証の根拠
 
@@ -6031,6 +6036,8 @@ V1 の恒久的な方針は #340 で置き換えた。既存の調整記録と�
 PR #332 の統合後、#313 の候補で関連の合成回帰を確認した。#313 自体の独立再レビュー、実機検証が残る。実データと実 LLM の検証は別承認。 [#313 の統合回帰](../verification/issue-313/RUN_RESULTS.md#327-統合後の関連回帰)
 
 ### 更新履歴
+
+- 2027-01-01: #346 の U11 で既存明細の案内を整理。恒久運用の不採用／検証中を維持。
 
 - 2026-12-31: #327 を登録。利用者が参考値への適用を承認し、専用ブランチの実装・合成検証を開始。採用／検証中。
 - 2026-12-31: 初回独立レビューの AC158・AC162 指摘を修正。採用／検証中を維持。
@@ -6054,7 +6061,7 @@ PR #332 の統合後、#313 の候補で関連の合成回帰を確認した。#
 - 関連受け入れ条件: 340-D1〜D6（先行範囲）
 - 関連する改善項目: IMP-097・IMP-098・IMP-105
 - 関連ADR: ADR0010・ADR0021（現行の予算・復旧契約）
-- 関連PR: 未作成
+- 関連PR: [表示先行範囲の統合 #345](https://github.com/mikoto2000/Mederium/pull/345)
 
 ### 背景・問題
 
@@ -6070,7 +6077,7 @@ V1 方針は #340 で採用。後続の着手依頼では、独立した読み�
 
 ### 現在の実装状況
 
-公開 main を基点とするローカル候補に先行範囲を実装。通常の利用量入口から、受付条件の検索、用途別の集計、明細、累積図、全件 CSV を利用できる。
+PR #345 の先行範囲を公開 main の b30fcad に統合。通常の利用量入口から、受付条件の検索、用途別の集計、明細、累積図、全件 CSV を利用できる。
 
 ### 実装・検証の根拠
 
@@ -6078,9 +6085,11 @@ V1 方針は #340 で採用。後続の着手依頼では、独立した読み�
 
 ### 残作業・未検証事項
 
-独立レビュー、公開 CI、実機の確認と main 統合が残る。予算機能の廃止、運転・復旧への移行、Issue 全体の受け入れは別工程。
+予算機能の廃止、運転・復旧への移行、Issue 全体の受け入れは別工程。#346 候補は U02・U08・U13 をこの後続範囲へ引き継ぎ、既存の利用量入口を保つ。[#346 の台帳](../verification/issue-346/INVENTORY.md)
 
 ### 更新履歴
+
+- 2027-01-01: #346 の基点で PR #345 の統合と後続範囲を再照合。採用／一部実装済みを維持。
 
 - 2027-01-01: V1 方針と先行実装の許可を区別して登録。表示・読取りの候補を作成し、採用／一部実装済み。
 

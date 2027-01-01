@@ -307,7 +307,7 @@ export function SettingsFileTransfer({
             <>
               <p>
                 {destinationName}
-                で住人ファイルを操作するには、観察対象を切り替えてください。ファイル操作を取り消しても切り替え先に留まります。
+                へ観察対象を切り替えると、住人ファイルを操作できます。ファイル操作を取り消しても切り替え先に留まります。
               </p>
               <button
                 type="button"

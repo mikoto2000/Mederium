@@ -294,6 +294,17 @@ impl ResourceLedger {
             .ok_or(Error::InvariantViolation)
     }
 
+    /// Read display evidence in the transaction that rejected preparation.
+    /// Unlike the public history view, this never falls back to a released reason.
+    pub(crate) async fn active_connection_hold_reason_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        connection: &str,
+    ) -> Result<Option<String>, Error> {
+        let (_, _, through, _) = state_in(tx, connection).await?;
+        let (_, active) = pending_issues_in(tx, connection, through, None).await?;
+        Ok(active)
+    }
+
     pub async fn resource_connection_hold(
         &self,
         connection: &str,

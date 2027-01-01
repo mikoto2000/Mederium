@@ -102,7 +102,7 @@ function ResourcePlaceEditor({
         />
       </label>
       <label>
-        場の様子（PLACE）
+        場の様子
         <textarea
           name="markdown"
           defaultValue={value?.markdown ?? ""}
@@ -200,7 +200,9 @@ export function ResourceManagement({
   );
   return (
     <section className="management-hub" aria-label={pageNames[page]}>
-      {!(page === "garden" && world) && <h2>{pageNames[page]}</h2>}
+      {!(world && (page === "garden" || page === "residents")) && (
+        <h2>{pageNames[page]}</h2>
+      )}
       {page === "settings" && <p className="scope-caption">アプリ共通設定</p>}
       {page === "garden" && (
         <>
@@ -214,7 +216,7 @@ export function ResourceManagement({
             <section className="settings-card" id="world-registration">
               <h3>ローカルから箱庭を始める</h3>
               <p>
-                クラウドの設定やMarkdownの手書きは不要です。まずはサンプルを確認して、世界と住人を登録できます。登録だけでは外部送信しません。
+                サンプルを確認して箱庭を登録できます。登録時に外部送信はありません。
               </p>
               {guideTarget === "samples" ? (
                 <ActionDialog
@@ -449,7 +451,7 @@ export function ResourceManagement({
                           ?.places.length ?? 0}{" "}
                         件　住人 {catalog.agents.length} 人
                       </p>
-                      <h4>世界の定義 — WORLD</h4>
+                      <h4>世界の背景</h4>
                       <pre className="registered-definition">
                         {world.markdown}
                       </pre>
@@ -627,9 +629,9 @@ export function ResourceManagement({
       {page === "residents" && world && (
         <section className="settings-card">
           <div className="section-heading">
-            <h3 id="world-residents" ref={residentListHeading} tabIndex={-1}>
-              住人たち
-            </h3>
+            <h2 id="world-residents" ref={residentListHeading} tabIndex={-1}>
+              住人
+            </h2>
             <ActionDialog
               key={world.id}
               title="新しい住人を登録"

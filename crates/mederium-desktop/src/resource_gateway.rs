@@ -46,6 +46,8 @@ async fn ordered_transport_start<T>(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResourceGatewayFailure {
     Admission(Error),
+    CompanionConditionsChanged,
+    CompanionReviewExpired,
     Transport(TransportFailure),
     Result(ResultFailure),
     Invalidated,
@@ -54,6 +56,8 @@ impl ResourceGatewayFailure {
     pub(crate) fn public_error(self) -> Error {
         match self {
             Self::Admission(error) => error,
+            Self::CompanionConditionsChanged => Error::Conflict,
+            Self::CompanionReviewExpired => Error::GateClosed,
             Self::Result(ResultFailure::ContextLengthExceeded) => Error::ProviderContextExceeded,
             _ => Error::GateClosed,
         }
@@ -75,12 +79,13 @@ pub(crate) trait NativeHttpSource: Sync {
     fn validate_source(
         &self,
         store: &Generation2Store,
-    ) -> impl Future<Output = Result<(), Error>> + Send;
+    ) -> impl Future<Output = Result<(), ResourceGatewayFailure>> + Send;
     fn revalidate_route(
         &self,
         store: &Generation2Store,
         observed: &crate::route_policy::RouteSnapshot,
-    ) -> impl Future<Output = Result<crate::route_policy::RouteApproval, Error>> + Send {
+    ) -> impl Future<Output = Result<crate::route_policy::RouteApproval, ResourceGatewayFailure>> + Send
+    {
         async move {
             self.validate_source(store).await?;
             let facts = self.identity().facts();
@@ -93,6 +98,7 @@ pub(crate) trait NativeHttpSource: Sync {
                     observed,
                 )
                 .await
+                .map_err(Into::into)
         }
     }
 }
@@ -106,8 +112,13 @@ impl NativeHttpSource for NativeResourceDraft {
     fn identity(&self) -> &crate::resource_ledger::RequestIdentity {
         NativeResourceDraft::identity(self)
     }
-    async fn validate_source(&self, store: &Generation2Store) -> Result<(), Error> {
-        NativeResourceDraft::validate_source(self, store).await
+    async fn validate_source(
+        &self,
+        store: &Generation2Store,
+    ) -> Result<(), ResourceGatewayFailure> {
+        NativeResourceDraft::validate_source(self, store)
+            .await
+            .map_err(Into::into)
     }
 }
 impl NativeHttpSource for crate::resource_probe::ApprovedResourceProbe {
@@ -120,8 +131,11 @@ impl NativeHttpSource for crate::resource_probe::ApprovedResourceProbe {
     fn identity(&self) -> &crate::resource_ledger::RequestIdentity {
         Self::identity(self)
     }
-    async fn validate_source(&self, store: &Generation2Store) -> Result<(), Error> {
-        Self::validate_source(self, store).await
+    async fn validate_source(
+        &self,
+        store: &Generation2Store,
+    ) -> Result<(), ResourceGatewayFailure> {
+        Self::validate_source(self, store).await.map_err(Into::into)
     }
 }
 mod memory_recovery;
