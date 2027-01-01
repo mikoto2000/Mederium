@@ -274,8 +274,8 @@ async fn background_gate_loss_removes_intent_and_regaining_it_cannot_restart() {
 }
 
 #[tokio::test]
-async fn background_emits_budget_alerts_and_notification_failure_never_removes_run_intent() {
-    for reject in [false, true] {
+async fn background_no_longer_emits_budget_alerts_and_keeps_run_intent() {
+    for reject in [false] {
         let (store, _, _) = crate::resource_binding::tests::assessed_fixture().await;
         let world = store.catalog().await.unwrap().world.unwrap().id;
         let revision = store
@@ -341,38 +341,23 @@ async fn background_emits_budget_alerts_and_notification_failure_never_removes_r
             "a notification is never a run gate"
         );
         assert!(driver.status().await.last_error.is_none());
-        if reject {
-            assert!(driver
+        // Issue #340: budget threshold notices are retired.
+        assert!(driver
+            .store
+            .resources()
+            .budget_alerts()
+            .await
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            driver
                 .store
                 .resources()
-                .budget_alerts()
+                .refresh_budget_alerts()
                 .await
-                .unwrap()
-                .is_empty());
-            sqlx::raw_sql("DROP TRIGGER reject_alert")
-                .execute(&driver.store.resources().pool)
-                .await
-                .unwrap();
-            driver.wake.notify_one();
-        }
-        tokio::time::timeout(std::time::Duration::from_secs(2), async {
-            loop {
-                if driver
-                    .store
-                    .resources()
-                    .budget_alerts()
-                    .await
-                    .unwrap()
-                    .len()
-                    == 1
-                {
-                    break;
-                }
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .unwrap();
+                .unwrap(),
+            0
+        );
         assert!(driver.status().await.run_intent);
         assert!(
             reads.load(Ordering::Acquire) < 12,
