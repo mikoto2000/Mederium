@@ -1368,6 +1368,12 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
 .tree-toggle {
   flex: 0 0 26px;
 }
+.garden-tree button.garden-tree-toggle {
+  flex: 0 0 auto;
+  min-inline-size: 28px;
+  min-block-size: 32px;
+  text-align: center;
+}
 .garden-tree li li > button,
 .settings-contents button {
   width: 100%;
