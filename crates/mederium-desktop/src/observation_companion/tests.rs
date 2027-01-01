@@ -1340,14 +1340,16 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
             driver
                 .review_companion(target.clone(), request(), &model.id, false)
                 .await
-                .err(),
+                .err()
+                .map(|failure| failure.code),
             Some(Error::SendingDisabled)
         );
         assert_eq!(
             driver
                 .review_companion(target.clone(), request(), &model.id, true)
                 .await
-                .err(),
+                .err()
+                .map(|failure| failure.code),
             Some(Error::WorldBudgetUnconfigured)
         );
         let small = driver.set_companion_period(&world, None, 0).await.unwrap();
@@ -1355,7 +1357,8 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
             driver
                 .review_companion(target.clone(), request(), &model.id, true)
                 .await
-                .err(),
+                .err()
+                .map(|failure| failure.code),
             Some(Error::BudgetInsufficient)
         );
         let period = driver
@@ -1390,7 +1393,8 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
                         signal.permit()
                     )
                     .await
-                    .err(),
+                    .err()
+                    .map(|failure| failure.code),
                 Some(Error::ModelContractMissing)
             );
             cleared.model_profile_id = Some(model.id.clone());
@@ -1905,7 +1909,8 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
                             signal.permit(),
                         )
                         .await
-                        .err(),
+                        .err()
+                        .map(|failure| failure.code),
                     Some(Error::ModelContractChanged)
                 );
                 alias.revision = 2;

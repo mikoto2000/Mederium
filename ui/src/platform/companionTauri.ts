@@ -5,6 +5,8 @@ import type {
   CompanionEntry,
   CompanionSourceContext,
   CompanionHistory,
+  CompanionHoldReason,
+  CompanionPreparationFailure,
   CompanionProfile,
   CompanionRequest,
   CompanionResults,
@@ -19,6 +21,69 @@ import type {
   DiaryCandidate,
 } from "../companionApplication.js";
 
+const holdReasons: ReadonlySet<unknown> = new Set<CompanionHoldReason>([
+  "Transport",
+  "ProviderRejected",
+  "RecoveredUnknown",
+  "CredentialUnavailable",
+  "SecurityRejected",
+]);
+
+function normalizedPreparationFailure(
+  error: unknown,
+  requestedProfile: string,
+): string | CompanionPreparationFailure {
+  if (typeof error === "string") return error;
+  if (!error || typeof error !== "object" || !("code" in error))
+    return "Unknown";
+  const code = typeof error.code === "string" ? error.code : "Unknown";
+  if (
+    !("guidance" in error) ||
+    !error.guidance ||
+    typeof error.guidance !== "object"
+  )
+    return code;
+  const guidance = error.guidance as Record<string, unknown>;
+  const {
+    kind,
+    profileId,
+    profileRevision,
+    connectionId,
+    connectionRevision,
+    reason,
+  } = guidance;
+  if (code === "Conflict" && (kind === "busy" || kind === "conditionsChanged"))
+    return { code, guidance: { kind } };
+  if (
+    code === "GateClosed" &&
+    kind === "connectionHold" &&
+    profileId === requestedProfile &&
+    typeof connectionId === "string" &&
+    /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(connectionId) &&
+    typeof profileRevision === "number" &&
+    Number.isSafeInteger(profileRevision) &&
+    profileRevision >= 0 &&
+    typeof connectionRevision === "number" &&
+    Number.isSafeInteger(connectionRevision) &&
+    connectionRevision >= 0
+  ) {
+    return {
+      code,
+      guidance: {
+        kind,
+        profileId,
+        profileRevision,
+        connectionId,
+        connectionRevision,
+        reason: holdReasons.has(reason)
+          ? (reason as CompanionHoldReason)
+          : null,
+      },
+    };
+  }
+  return code;
+}
+
 export class TauriCompanionAdapter implements CompanionService {
   constructor(
     private readonly invoke: <T>(
@@ -29,6 +94,19 @@ export class TauriCompanionAdapter implements CompanionService {
 
   private request<T>(action: string, args: Record<string, unknown> = {}) {
     return this.invoke<T>("observation_companion", { action, ...args });
+  }
+
+  private async prepare<T>(
+    action: "review" | "send",
+    target: CompanionTarget,
+    request: CompanionRequest,
+    modelProfileId: string,
+  ): Promise<T> {
+    try {
+      return await this.request<T>(action, { target, request, modelProfileId });
+    } catch (error) {
+      throw normalizedPreparationFailure(error, modelProfileId);
+    }
   }
 
   tree() {
@@ -84,11 +162,12 @@ export class TauriCompanionAdapter implements CompanionService {
     request: CompanionRequest,
     modelProfileId: string,
   ) {
-    return this.request<CompanionReview>("review", {
+    return this.prepare<CompanionReview>(
+      "review",
       target,
       request,
       modelProfileId,
-    });
+    );
   }
   approve(reviewId: string) {
     return this.request<CompanionEntry>("approve", { reviewId });
@@ -110,11 +189,12 @@ export class TauriCompanionAdapter implements CompanionService {
     request: CompanionRequest,
     modelProfileId: string,
   ) {
-    return this.request<CompanionEntry>("send", {
+    return this.prepare<CompanionEntry>(
+      "send",
       target,
       request,
       modelProfileId,
-    });
+    );
   }
   approval() {
     return this.request<CompanionApproval | null>("approval");

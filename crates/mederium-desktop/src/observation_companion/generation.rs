@@ -60,6 +60,70 @@ pub struct Review {
     pub expires_ms: i64,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub(crate) enum PreparationGuidance {
+    ConnectionHold {
+        profile_id: String,
+        profile_revision: i64,
+        connection_id: String,
+        connection_revision: i64,
+        reason: Option<HoldReason>,
+    },
+    Busy,
+    ConditionsChanged,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) enum HoldReason {
+    Transport,
+    ProviderRejected,
+    RecoveredUnknown,
+    CredentialUnavailable,
+    SecurityRejected,
+}
+
+impl HoldReason {
+    fn from_stored(reason: &str) -> Option<Self> {
+        match reason {
+            "Transport" => Some(Self::Transport),
+            "ProviderRejected" => Some(Self::ProviderRejected),
+            "RecoveredUnknown" => Some(Self::RecoveredUnknown),
+            "CredentialUnavailable" => Some(Self::CredentialUnavailable),
+            "SecurityRejected" => Some(Self::SecurityRejected),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct PreparationFailure {
+    pub code: Error,
+    pub guidance: Option<PreparationGuidance>,
+}
+
+impl From<Error> for PreparationFailure {
+    fn from(code: Error) -> Self {
+        Self {
+            code,
+            guidance: None,
+        }
+    }
+}
+
+impl PreparationFailure {
+    pub(crate) fn with_guidance(code: Error, guidance: PreparationGuidance) -> Self {
+        Self {
+            code,
+            guidance: Some(guidance),
+        }
+    }
+}
+
 struct Binding {
     identity: RequestIdentity,
     route: RouteSnapshot,
@@ -136,7 +200,8 @@ async fn binding_in(
     operation: &str,
     period: &str,
     payload_sha256: &str,
-) -> Result<(Binding, LoadedTokenModel), Error> {
+    include_guidance: bool,
+) -> Result<(Binding, LoadedTokenModel), PreparationFailure> {
     ensure_target(tx, target).await?;
     let inference: (String, i64) =
         sqlx::query_as("SELECT mode,revision FROM inference_mode WHERE singleton=1")
@@ -144,13 +209,33 @@ async fn binding_in(
             .await
             .map_err(storage)?;
     if inference.0 != "Native" {
-        return Err(Error::SendingDisabled);
+        return Err(Error::SendingDisabled.into());
     }
     let model = model_resource(tx, profile_id).await?;
     account::check_model_contract_in(tx, &target.world_id, &model).await?;
     let profile = model.profile();
     let connection = model.connection();
-    let guard = ResourceLedger::connection_ready_in(tx, &connection.id).await?;
+    let guard = match ResourceLedger::connection_ready_in(tx, &connection.id).await {
+        Ok(revision) => revision,
+        Err(Error::GateClosed) if include_guidance => {
+            if let Ok(Some(reason)) =
+                ResourceLedger::active_connection_hold_reason_in(tx, &connection.id).await
+            {
+                return Err(PreparationFailure::with_guidance(
+                    Error::GateClosed,
+                    PreparationGuidance::ConnectionHold {
+                        profile_id: profile.id.clone(),
+                        profile_revision: profile.revision,
+                        connection_id: connection.id.clone(),
+                        connection_revision: connection.revision,
+                        reason: HoldReason::from_stored(&reason),
+                    },
+                ));
+            }
+            return Err(Error::GateClosed.into());
+        }
+        Err(error) => return Err(error.into()),
+    };
     let route = model_route_in(tx, connection).await?;
     let scope: Vec<(String, i64)> = sqlx::query_as(
         "SELECT id,revision FROM places WHERE world_id=?1 AND (?2 IS NULL OR id=?2) ORDER BY id",
@@ -271,7 +356,7 @@ impl Generation2Store {
         id: uuid::Uuid,
         now: i64,
         signal: SignalPermit,
-    ) -> Result<Prepared, Error> {
+    ) -> Result<Prepared, PreparationFailure> {
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
         ensure_target(&mut tx, &target).await?;
         let profile = profile_in(&mut tx).await?;
@@ -280,7 +365,10 @@ impl Generation2Store {
             .as_deref()
             .ok_or(Error::ModelContractMissing)?;
         if saved_id != model_id {
-            return Err(Error::Conflict);
+            return Err(PreparationFailure::with_guidance(
+                Error::Conflict,
+                PreparationGuidance::ConditionsChanged,
+            ));
         }
         let model_id = saved_id;
         let mut report = None;
@@ -299,7 +387,7 @@ impl Generation2Store {
                 source,
             } => {
                 if text.trim().is_empty() || text.len() > 4_096 || text.contains('\0') {
-                    return Err(Error::InvalidInput);
+                    return Err(Error::InvalidInput.into());
                 }
                 secondary_range = reports::SecondaryRange::from_bounds(search.from, search.through);
                 let keywords = if search.keyword.trim().is_empty() {
@@ -307,7 +395,7 @@ impl Generation2Store {
                 } else {
                     let word = search.keyword.trim();
                     if word.len() > 256 || word.contains('\0') {
-                        return Err(Error::InvalidInput);
+                        return Err(Error::InvalidInput.into());
                     }
                     vec![word]
                 };
@@ -343,7 +431,7 @@ impl Generation2Store {
                             .as_ref()
                             .is_some_and(|place| place != &source.place_id)
                     {
-                        return Err(Error::InvalidInput);
+                        return Err(Error::InvalidInput.into());
                     }
                     let event = source_in(&mut tx, &source).await?.ok_or(Error::Conflict)?;
                     events.retain(|e| e.source != source);
@@ -371,7 +459,7 @@ impl Generation2Store {
                     remaining = next;
                 }
                 if protected_source && count == 0 {
-                    return Err(Error::RequestBodyTooLarge);
+                    return Err(Error::RequestBodyTooLarge.into());
                 }
                 search_limited |= count < events.len();
                 events.truncate(count);
@@ -383,15 +471,16 @@ impl Generation2Store {
                 let range = match (from, through) {
                     (None, None) => None,
                     (Some(from), Some(through)) => Some((from, through)),
-                    _ => return Err(Error::InvalidInput),
+                    _ => return Err(Error::InvalidInput.into()),
                 };
                 let frozen = reports::freeze_report_in(&mut tx, &target, range).await?;
                 if frozen.events.is_empty() {
-                    return Err(if frozen.remaining_turns == 0 {
+                    return Err((if frozen.remaining_turns == 0 {
                         Error::InvalidInput
                     } else {
                         Error::RequestBodyTooLarge
-                    });
+                    })
+                    .into());
                 }
                 let values = (
                     "Diary",
@@ -407,7 +496,7 @@ impl Generation2Store {
             .await?
             .ok_or(Error::WorldBudgetUnconfigured)?;
         if budget.guarded {
-            return Err(Error::AccountingReviewRequired);
+            return Err(Error::AccountingReviewRequired.into());
         }
         let model = model_resource(&mut tx, model_id).await?;
         let saved = model.profile();
@@ -445,7 +534,7 @@ impl Generation2Store {
             }
             if let Some(frozen) = &mut report {
                 if frozen.coverage.len() <= 1 {
-                    return Err(Error::ModelContextExceeded);
+                    return Err(Error::ModelContextExceeded.into());
                 }
                 let omitted = frozen.coverage.pop().ok_or(Error::InvariantViolation)?;
                 frozen.turn_ids.pop().ok_or(Error::InvariantViolation)?;
@@ -462,11 +551,11 @@ impl Generation2Store {
                 events.pop();
                 search_limited = true;
             } else {
-                return Err(Error::ModelContextExceeded);
+                return Err(Error::ModelContextExceeded.into());
             }
         };
         if budget.available < maximum_tokens {
-            return Err(Error::BudgetInsufficient);
+            return Err(Error::BudgetInsufficient.into());
         }
         let id = id.to_string();
         let (binding, _) = binding_in(
@@ -476,6 +565,7 @@ impl Generation2Store {
             &id,
             &budget.period_id,
             &hash(payload.generation_body()),
+            true,
         )
         .await?;
         let mut kinds = vec!["SOUL", "公開観察ログ"];
@@ -570,8 +660,10 @@ impl Prepared {
             &self.entry.operation_id,
             &self.period,
             &facts.payload_sha256,
+            false,
         )
-        .await?;
+        .await
+        .map_err(|failure| failure.code)?;
         if current.identity != self.binding.identity {
             return Err(Error::Conflict);
         }

@@ -1,3 +1,23 @@
+export type CompanionHoldReason =
+  | "Transport"
+  | "ProviderRejected"
+  | "RecoveredUnknown"
+  | "CredentialUnavailable"
+  | "SecurityRejected";
+
+export type CompanionConnectionHold = {
+  kind: "connectionHold";
+  profileId: string;
+  profileRevision: number;
+  connectionId: string;
+  connectionRevision: number;
+  reason: CompanionHoldReason | null;
+};
+
+export type CompanionPreparationFailure =
+  | { code: "GateClosed"; guidance: CompanionConnectionHold }
+  | { code: "Conflict"; guidance: { kind: "busy" | "conditionsChanged" } };
+
 export type CompanionTarget = { worldId: string; placeId: string | null };
 export type CompanionSource = {
   worldId: string;

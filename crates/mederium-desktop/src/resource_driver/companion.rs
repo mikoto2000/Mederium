@@ -2,7 +2,10 @@ use super::*;
 use crate::{
     dispatch_permit::CombinedPermit,
     network_observation::{NativeNetworkSource, OsAddressResolver},
-    observation_companion::{generation::Prepared, Entry, Request, Review, Target},
+    observation_companion::{
+        generation::{PreparationFailure, PreparationGuidance, Prepared},
+        Entry, Request, Review, Target,
+    },
     resource_gateway::ResourceGateway,
 };
 
@@ -13,27 +16,30 @@ pub(super) struct CompanionWork {
 }
 
 impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
-    pub async fn review_companion(
+    pub(crate) async fn review_companion(
         &self,
         target: Target,
         request: Request,
         profile: &str,
         enabled: bool,
-    ) -> Result<Review, Error> {
+    ) -> Result<Review, PreparationFailure> {
         let mut work = self.companion_work.lock().await;
         if !enabled
             || self.suspended.load(Ordering::Acquire)
             || self.closing.load(Ordering::Acquire)
         {
-            return Err(Error::SendingDisabled);
+            return Err(Error::SendingDisabled.into());
         }
         if work.active.is_some() {
-            return Err(Error::Conflict);
+            return Err(PreparationFailure::with_guidance(
+                Error::Conflict,
+                PreparationGuidance::Busy,
+            ));
         }
         {
             let _order = self.observation_order();
             if self.suspended.load(Ordering::Acquire) || self.closing.load(Ordering::Acquire) {
-                return Err(Error::GateClosed);
+                return Err(Error::GateClosed.into());
             }
             self.companion_signal.activate();
             self.companion_flight.activate();
@@ -93,20 +99,22 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     /// review is still bound to the exact target, model, period and expiry as
     /// the explicit path, and sends are refused while the approval is not
     /// active on the current profile/model/connection revisions.
-    pub async fn send_companion(
+    pub(crate) async fn send_companion(
         &self,
         target: Target,
         request: Request,
         profile: &str,
         enabled: bool,
-    ) -> Result<Entry, Error> {
+    ) -> Result<Entry, PreparationFailure> {
         if !self.store.companion_approval_active().await? {
-            return Err(Error::ApprovalRequired);
+            return Err(Error::ApprovalRequired.into());
         }
         let review = self
             .review_companion(target, request, profile, enabled)
             .await?;
-        self.run_companion(&review.id, enabled).await
+        self.run_companion(&review.id, enabled)
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn approve_companion(
@@ -281,7 +289,10 @@ mod tests {
                 true,
             )
             .await;
-        assert_eq!(result.err(), Some(Error::ApprovalRequired));
+        assert_eq!(
+            result.err().map(|failure| failure.code),
+            Some(Error::ApprovalRequired)
+        );
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM companion_executions")
                 .fetch_one(&store.resources().pool)

@@ -227,7 +227,10 @@ async fn run(case: Case) -> Value {
             .review_companion(target, request, profile, true)
             .await;
         match case {
-            Case::Exhausted => assert_eq!(candidate.err(), Some(Error::BudgetInsufficient)),
+            Case::Exhausted => assert_eq!(
+                candidate.err().map(|failure| failure.code),
+                Some(Error::BudgetInsufficient)
+            ),
             Case::Success | Case::Overrun | Case::KnownUnsettled | Case::Unknown => {
                 if case == Case::KnownUnsettled {
                     sqlx::raw_sql("CREATE TRIGGER fixture_companion_known BEFORE UPDATE OF consumed ON companion_periods
@@ -694,7 +697,8 @@ async fn companion_settlement_overflow_preserves_restart_observation_and_explici
         driver
             .review_companion(target, ask, profile, true)
             .await
-            .err(),
+            .err()
+            .map(|failure| failure.code),
         Some(Error::AccountingReviewRequired)
     );
     wire.state.lock().unwrap().script = script();
