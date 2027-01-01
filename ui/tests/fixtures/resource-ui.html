@@ -3884,7 +3884,7 @@
           await wait(() => active()?.querySelector("textarea"));
           stage = "world-correction-edit";
           check(
-            active().querySelector("h2").textContent === "WORLDの誤記訂正",
+            active().querySelector("h2").textContent === "世界の背景の誤記訂正",
             "WORLD correction uses the definition name",
           );
           const editor = active().querySelector("textarea");
@@ -3929,7 +3929,7 @@
             );
           await wait(() => active()?.querySelector("textarea"));
           check(
-            active().querySelector("h2").textContent === "SOULの誤記訂正",
+            active().querySelector("h2").textContent === "住人設定の誤記訂正",
             "SOUL correction uses the definition name",
           );
           const soul = active().querySelector("textarea");
@@ -4044,7 +4044,7 @@
             stopCause()?.textContent.includes("タイムアウト") &&
               document
                 .querySelector("#observation-preparation")
-                ?.textContent.includes("再開の条件") &&
+                ?.textContent.includes("観察に必要な準備") &&
               button("再開する").disabled,
             "timeout is separate from current preparation blockers",
           );
@@ -4312,7 +4312,7 @@
           await visit("設定");
           await wait(() => button("現在の設定で整理方針を確認"));
           check(
-            !button("記憶整理を上限内で続ける"),
+            !button("前回の続きから記憶を整理"),
             "changed settings show only a new plan",
           );
           button("現在の設定で整理方針を確認").click();

@@ -12,12 +12,14 @@ export function CompanionDiaryPreview({
   world,
   revision,
   placeName,
+  approved,
 }: {
   service: CompanionService;
   target: CompanionTarget;
   world: CompanionWorld;
   revision: number;
   placeName: (id: string) => string;
+  approved: boolean;
 }) {
   const [candidate, setCandidate] = useState<DiaryCandidate | "failed">();
   // Compare counts per place so opposite changes within a world are visible.
@@ -94,7 +96,11 @@ export function CompanionDiaryPreview({
         <p>
           欠測 {missingTurns} ターン · 候補外の未確認 {remainingTurns} ターン
         </p>
-        <p>実際に送る範囲は、報告を依頼したときの送信確認に表示します。</p>
+        <p>
+          {approved
+            ? "報告された範囲は保存済みの日誌で確認できます。"
+            : "実際に送る範囲は確認画面に表示します。"}
+        </p>
       </section>
     </>
   );

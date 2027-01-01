@@ -54,7 +54,7 @@ export function ResourceSampleEditor({
       }}
     >
       <p>
-        登録する前に名前と本文を確認・編集できます。WORLDとSOULは登録後も、会話を停止してから誤記を訂正できます。持続力評価と場への招待は登録後に行えます。
+        登録後は会話を停止して世界の背景と住人設定の誤記を訂正できます。持続力評価と場への招待は登録後に行えます。
       </p>
       {definitions.map(([prefix, label, definition]) => (
         <fieldset key={prefix} disabled={busy}>
@@ -162,7 +162,7 @@ export function ResourceWorldEditor({
         />
       </label>
       <label>
-        世界の背景（WORLD）
+        世界の背景
         <textarea
           name="markdown"
           defaultValue={value?.markdown ?? ""}
@@ -402,11 +402,11 @@ export function ResourceResidentEditor({
               設定が揃っていれば、登録時に1回だけ記憶特性を評価する
             </label>
             <p>
-              生成リクエストは最大{evaluationCount}
-              回です。記憶特性は短期・長期を1回で評価します。
+              送信回数は最大{evaluationCount}
+              回です。記憶特性は短期・長期をまとめて評価します。
             </p>
             <p>
-              評価では本人のSOULを接続先へ外部送信し、世界トークンを利用します。API利用料金が発生する場合があります。設定が不足している場合は準備待ちで登録します。設定をあとで揃えても自動評価しません。
+              評価では本人の設定を外部送信します。送信先と料金は登録前の確認欄に表示します。設定が足りない場合は準備待ちで登録します。設定をあとで揃えても自動評価しません。
             </p>
             <p>登録後、場への招待は別の操作で行えます。</p>
           </>
@@ -441,7 +441,7 @@ export function ResourceResidentEditor({
             合計最大{evaluationCount}回。
           </p>
           <p>
-            評価では本人のSOULを外部送信します。世界トークンを利用し、API利用料金が発生する場合があります。
+            評価では本人の設定（SOUL）を外部送信します。世界のトークン予算を使用し、接続先で料金が発生する場合があります。
           </p>
           {!review.result.confirmation && review.result.recipient && (
             <p>
@@ -799,7 +799,11 @@ export function DefinitionCorrection({
   return (
     <>
       <ActionDialog
-        title={`${definitionName}の誤記訂正`}
+        title={
+          definitionName === "WORLD"
+            ? "世界の背景の誤記訂正"
+            : "住人設定の誤記訂正"
+        }
         buttonLabel="誤記を訂正する"
         busy={busy}
         disabled={!stopped}
@@ -874,7 +878,10 @@ export function DefinitionCorrection({
         )}
       </ActionDialog>
       {!stopped && !disclosure && (
-        <small>{definitionName}の誤記訂正は会話を停止してから行えます。</small>
+        <small>
+          {definitionName === "WORLD" ? "世界の背景" : "住人設定"}
+          の誤記訂正は会話を停止してから行えます。
+        </small>
       )}
     </>
   );

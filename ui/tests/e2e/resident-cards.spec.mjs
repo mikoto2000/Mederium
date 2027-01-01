@@ -133,7 +133,7 @@ test("ready residents show their profile at a glance and their saved values in s
   await dialog.getByRole("button", { name: "記憶特性を再評価" }).click();
   await expect(
     page.getByRole("dialog", { name: /記憶特性を評価/ }),
-  ).toContainText("本人のSOULを外部へ送信");
+  ).toContainText("本人の設定（SOUL）を外部へ1回送信");
   await page.keyboard.press("Escape");
   await expect(
     dialog.getByRole("button", { name: "記憶特性を再評価" }),
@@ -152,7 +152,7 @@ test("card disclosures dismiss and existing confirmations return focus to the or
   const source = cards.nth(1);
   const menu = source.getByRole("button", { name: /その他の操作/ });
   const firstMenu = cards.first().getByRole("button", { name: /その他の操作/ });
-  const listHeading = page.getByRole("heading", { name: "住人たち" });
+  const listHeading = page.getByRole("heading", { name: "住人", exact: true });
   await menu.click();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Escape");
@@ -190,7 +190,7 @@ test("card disclosures dismiss and existing confirmations return focus to the or
 
   await menu.click();
   await source.getByRole("button", { name: "誤記を訂正する" }).click();
-  const correction = page.getByRole("dialog", { name: "SOULの誤記訂正" });
+  const correction = page.getByRole("dialog", { name: "住人設定の誤記訂正" });
   await expect(correction).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(correction).toHaveCount(0);

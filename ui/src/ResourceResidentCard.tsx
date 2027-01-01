@@ -195,7 +195,7 @@ export function ResourceResidentCard({
             connections={memoryConfirmation.catalog.connections}
           />
           <p>
-            本人のSOULを外部へ送信し、短期と長期の記憶力を1回のリクエストで評価します。世界のトークン予算を使用し、API利用料金が発生する場合があります。失敗時は現在の容量と記憶を保持します。
+            本人の設定（SOUL）を外部へ1回送信し、短期と長期の記憶力を評価します。世界のトークン予算を使用し、接続先でAPI利用料金が発生する場合があります。評価が確定しなければ、現在の容量と記憶を保持します。
           </p>
           {memoryEvaluating && <p role="status">記憶特性を評価しています。</p>}
           {memoryConfirmation.consent.priorUnknownExecutionId && (
@@ -351,9 +351,7 @@ export function ResourceResidentCard({
             guideTarget={guideTarget}
             busy={busy}
           >
-            <p>
-              {catalog.place?.name}に{displayName}を招きます。
-            </p>
+            <p>招く場　{catalog.place?.name}</p>
             <button
               disabled={busy}
               onClick={() =>
@@ -427,22 +425,22 @@ export function ResourceResidentCard({
           )}
           {resident?.memoryAssessmentState === "Failed" && (
             <p>
-              記憶特性の評価結果を確定できませんでした。確定済みの記憶と容量は保持しています。接続とモデルを確認し、停止中にもう一度評価を承認してください。
+              記憶特性の評価に失敗しました。確定済みの記憶と容量は保持しています。接続とモデルを確認し、停止中にもう一度評価を承認してください。
             </p>
           )}
           {resident?.memoryAssessmentState === "ReviewRequired" && (
             <p>
-              前回の記憶特性評価の利用実績を設定の「復旧」で確認してください。通信が中断した場合は対象モデルの応答も確認してください。
+              前回の利用実績は未確定です。設定の「復旧」で確認してください。通信が中断した場合は対象モデルの応答も確認してください。
             </p>
           )}
           {resident?.memoryAssessmentState === "SettlementRequired" && (
             <p>
-              前回の評価は利用実績の精算が未完了です。設定の「復旧」で利用実績を確認してください。
+              前回の評価は精算待ちです。設定の「復旧」で利用実績を確認してください。
             </p>
           )}
           {resident?.memoryAssessmentState === "SettledUnapplied" && (
             <p>
-              前回の評価の利用実績は精算済みですが、容量は確定しませんでした。既存の容量は保持しています。もう一度評価する場合は、会話を停止して新しい評価を承認してください。追加の利用量や料金が発生する場合があります。
+              前回の利用実績は精算済みです。評価結果は適用されず、既存の容量を保持しています。再評価するには停止して承認してください。追加の利用量や料金が発生する場合があります。
             </p>
           )}
           <ResourceResidentEditor
@@ -528,7 +526,7 @@ export function ResourceResidentCard({
               connections={snapshot.catalog.connections}
             />
             <p>
-              SOULを設定済みの接続先へ送信し、世界トークンとAPI利用料金を消費します。成功した評価は一度だけ確定し、元気の量を決めます。
+              本人の設定（SOUL）を上記の接続先へ1回送ります。世界のトークン予算を使用し、接続先で料金が発生する場合があります。評価が確定すると元気の量に反映します。
             </p>
             {!snapshot.realInferenceEnabled && (
               <p>

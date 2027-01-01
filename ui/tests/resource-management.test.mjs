@@ -256,13 +256,13 @@ test("a settled memory assessment offers explicit reevaluation and explains extr
       }),
     );
   const html = render();
-  assert.match(html, /精算済みですが、容量は確定しませんでした/);
+  assert.match(html, /精算済みです。評価結果は適用されず/);
   assert.match(html, /追加の利用量や料金/);
   assert.match(html, /記憶特性を再評価/);
   assert.doesNotMatch(html, /confirmed native state/);
   resident.memoryAssessmentState = "SettlementRequired";
   const pending = render();
-  assert.match(pending, /精算が未完了/);
+  assert.match(pending, /前回の評価は精算待ち/);
   assert.doesNotMatch(pending, /記憶特性を再評価/);
 });
 
@@ -299,7 +299,7 @@ test("garden renders definitions as named text, including literal angle brackets
       command: () => {},
     }),
   );
-  assert.match(html, /世界の定義 — WORLD<\/h4>/);
+  assert.match(html, /世界の背景<\/h4>/);
   assert.match(html, /&lt;b&gt;ただの文字&lt;\/b&gt;/);
   assert.doesNotMatch(html, /(?:WORLD|PLACE|SOUL)\.md/);
 });

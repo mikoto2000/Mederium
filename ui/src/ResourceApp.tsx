@@ -55,7 +55,7 @@ export function resourceErrorMessage(error: unknown): string {
     BudgetInsufficient:
       "世界の残量が足りません。上限や期間を確認してください。",
     AccountingReviewRequired:
-      "利用実績や期間の確認が必要です。「設定」の「復旧」を開いてください。「期間と時計を確認」が表示されていれば開き、「確認が必要な利用」に精算待ちがあれば「保存済み実績で精算」を選んでください。未確定の実績は接続先の明細で確認できた値を入力してください。",
+      "利用実績や期間の確認が必要です。「設定」の「復旧」で、「期間と時計を確認」や「確認が必要な利用」の「保存済み実績で精算」に進んでください。未確定の実績は「利用量」から開き、接続先の明細で確認した値を入力してください。",
     ConnectionResponseCheckRequired:
       "接続が保留されているため、記憶整理を進められません。この画面を閉じ、「設定」の「復旧」で対象モデルの「モデルの応答を確認」を実行してください。成功したら、記憶整理の復旧を開き直してください。",
     StaleBudgetSnapshot:
@@ -85,9 +85,9 @@ export function resourceErrorMessage(error: unknown): string {
     ModelSourceRequired:
       "入力計数と総出力上限の根拠を、接続とモデルの設定で確認してください。",
     CompanionModelInUse:
-      "このモデルに観察仲間の利用保留があります。「観察仲間」の「予算・利用実績」で確認してから削除してください。",
+      "このモデルに観察仲間の利用保留があります。「利用量」の「観察仲間の利用量」で確認してから削除してください。",
     ModelInUse:
-      "このモデルを選んでいる住人がいます。「住人たち」の「設定を見る」で会話に使うモデルを変更し、保存してから削除してください。",
+      "このモデルを選んでいる住人がいます。「住人」の「設定を見る」で会話に使うモデルを変更し、保存してから削除してください。",
     SendingDisabled:
       "外部送信が無効です。「接続とモデル」で「外部送信を有効にする」を確認してください。",
     RouteApprovalRequired:
@@ -895,6 +895,68 @@ export function ResourceApp({
                 onConnectionSettings={() =>
                   navigate("settings", undefined, "settings-connections")
                 }
+                renderResponseCheck={(hold, savedModelId, onCompleted) => {
+                  const profile = snapshot.catalog.profiles.find(
+                    (item) =>
+                      item.id === hold.profileId &&
+                      item.connectionId === hold.connectionId,
+                  );
+                  const connection = snapshot.catalog.connections.find(
+                    (item) => item.id === hold.connectionId,
+                  );
+                  const pendingProfile = snapshot.editingCatalog.profiles.find(
+                    (item) => item.id === hold.profileId,
+                  );
+                  const pendingConnection =
+                    snapshot.editingCatalog.connections.find(
+                      (item) => item.id === hold.connectionId,
+                    );
+                  const stale =
+                    profile?.revision !== hold.profileRevision ||
+                    connection?.revision !== hold.connectionRevision ||
+                    pendingProfile?.connectionId !== hold.connectionId ||
+                    pendingProfile?.revision !== hold.profileRevision ||
+                    pendingConnection?.revision !== hold.connectionRevision ||
+                    savedModelId !== hold.profileId;
+                  const stopped =
+                    ["Stopped", "Paused"].includes(snapshot.lifecycle) &&
+                    !snapshot.runIntent;
+                  const blocked = stale
+                    ? "対象の登録が変更されたか、反映されていません。接続とモデルの設定を確認してください。"
+                    : !snapshot.realInferenceEnabled || !snapshot.catalog.world
+                      ? "応答確認に必要な世界と外部送信の設定を確認してください。"
+                      : !stopped
+                        ? "観察を停止してから、モデルの応答確認を開いてください。"
+                        : snapshotPending || pollError
+                          ? "最新の状態を読み込んでから、モデルの応答確認を開いてください。"
+                          : undefined;
+                  return (
+                    <>
+                      <dl className="review-details">
+                        <dt>接続先</dt>
+                        <dd>
+                          {connection?.name ?? "登録を確認できません"}
+                          {connection && <small>{connection.url}</small>}
+                        </dd>
+                        <dt>対象モデル</dt>
+                        <dd>{profile?.modelId ?? "登録を確認できません"}</dd>
+                      </dl>
+                      {blocked && <p role="status">{blocked}</p>}
+                      {profile && (
+                        <ModelResponseCheck
+                          profile={profile}
+                          snapshot={snapshot}
+                          busy={busy || interrupting || snapshot.busy}
+                          service={service}
+                          command={command}
+                          buttonLabel="モデルの応答確認へ"
+                          blocked={!!blocked}
+                          onCompleted={onCompleted}
+                        />
+                      )}
+                    </>
+                  );
+                }}
                 onUsage={(worldId) => {
                   navigate("usage");
                   setCompanionUsageWorldId(worldId);
