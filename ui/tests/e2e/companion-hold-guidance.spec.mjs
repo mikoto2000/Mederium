@@ -41,6 +41,7 @@ for (const { mode, approved, reason } of cases) {
       await page.goto(
         "/ui/tests/fixtures/resource-ui.html?scene=companion&persistCompanion",
       );
+      await page.waitForFunction(() => !!window.companionFixture);
       await page.evaluate(
         ({ approved, reason, profileId, connectionId }) => {
           window.companionFixture.setApproval(
@@ -161,6 +162,10 @@ async function openNormalCompanion({ page, context, baseURL }) {
   await page.addInitScript(
     ({ fixture, profileId, connectionId }) => {
       fixture.profile.modelProfileId = profileId;
+      fixture.snapshot.editingCatalog = structuredClone(
+        fixture.snapshot.editingCatalog,
+      );
+      const originalCatalog = structuredClone(fixture.snapshot.catalog);
       const world = fixture.worlds[0];
       const source = {
         worldId: world.id,
@@ -200,7 +205,16 @@ async function openNormalCompanion({ page, context, baseURL }) {
       window.__TAURI_INTERNALS__ = {
         transformCallback: () => 1,
         invoke: async (command, args) => {
-          if (command === "snapshot") return structuredClone(fixture.snapshot);
+          if (command === "snapshot") {
+            window.issue346CatalogRevisions = [
+              fixture.snapshot.catalog,
+              fixture.snapshot.editingCatalog,
+            ].map(
+              ({ profiles }) =>
+                profiles.find(({ id }) => id === profileId)?.revision ?? null,
+            );
+            return structuredClone(fixture.snapshot);
+          }
           if (command === "plugin:event|listen") return 1;
           if (command === "plugin:event|unlisten") return;
           if (command !== "observation_companion") {
@@ -256,22 +270,31 @@ async function openNormalCompanion({ page, context, baseURL }) {
           }
         },
       };
-      window.issue346Revise = () => {
-        for (const catalog of [
-          fixture.snapshot.catalog,
-          fixture.snapshot.editingCatalog,
-        ]) {
-          const connection = catalog.connections.find(
+      window.issue346Revise = (side = "both", revision = 2) => {
+        const { catalog, editingCatalog } = fixture.snapshot;
+        const catalogs =
+          side === "applied"
+            ? [catalog]
+            : side === "editing"
+              ? [editingCatalog]
+              : [catalog, editingCatalog];
+        for (const current of catalogs) {
+          const connection = current.connections.find(
             ({ id }) => id === connectionId,
           );
           Object.assign(connection, {
-            revision: 2,
+            revision,
             name: "改訂した西",
             url: "https://revised.example.invalid/v1",
           });
-          const profile = catalog.profiles.find(({ id }) => id === profileId);
-          Object.assign(profile, { revision: 2, modelId: "revised-model" });
+          const profile = current.profiles.find(({ id }) => id === profileId);
+          Object.assign(profile, { revision, modelId: "revised-model" });
         }
+        document.dispatchEvent(new Event("visibilitychange"));
+      };
+      window.issue346RestoreCatalog = () => {
+        fixture.snapshot.catalog = structuredClone(originalCatalog);
+        fixture.snapshot.editingCatalog = structuredClone(originalCatalog);
         document.dispatchEvent(new Event("visibilitychange"));
       };
       window.issue346Retire = () => {
@@ -380,6 +403,122 @@ test("normal entry shows confirmed guidance and never opens an obsolete model", 
   expect(errors).toEqual([]);
 });
 
+test("hold guidance appears when both catalogs catch up without another review", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const { companion, external, errors } = await openNormalCompanion({
+    page,
+    context,
+    baseURL,
+  });
+  const question = companion.getByLabel("観察仲間に話す");
+  const target = companion.getByLabel("観察仲間の現在の対象");
+  const review = companion.getByRole("button", {
+    name: "返答の送信内容を確認",
+  });
+  const opener = companion.getByRole("button", { name: "モデルの応答確認へ" });
+  const status = companion.getByRole("status");
+  const readRevisions = () =>
+    page.evaluate(() => window.issue346CatalogRevisions);
+  await question.fill("新しい版で拒否された下書き");
+  const selected = await target.innerText();
+  await expect.poll(readRevisions).toEqual([1, 1]);
+  await page.evaluate(() => {
+    const guidance = window.issue346Error.guidance;
+    guidance.profileRevision = 2;
+    guidance.connectionRevision = 2;
+  });
+  await review.click();
+  await expect(status).toHaveText("保留に対応する登録版の反映を待っています。");
+  await expect(opener).toHaveCount(0);
+  await expect(companion).not.toContainText(
+    /west\.example|selected-fixture-model|リクエストを受け付けませんでした/,
+  );
+
+  await page.evaluate(() => window.issue346Revise("editing"));
+  await expect.poll(readRevisions).toEqual([1, 2]);
+  await expect(status).toHaveText("保留に対応する登録版の反映を待っています。");
+  await expect(opener).toHaveCount(0);
+  await expect(companion).not.toContainText(/revised\.example|revised-model/);
+
+  await page.evaluate(() => window.issue346Revise("applied"));
+  await expect.poll(readRevisions).toEqual([2, 2]);
+  await expect(opener).toBeEnabled();
+  await expect(companion.getByRole("alert")).toContainText(
+    "リクエストを受け付けませんでした",
+  );
+  await expect(
+    companion.getByText("revised-model", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    companion
+      .getByText("https://revised.example.invalid/v1", { exact: true })
+      .filter({ visible: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await opener.click();
+  const dialog = page.getByRole("dialog", {
+    name: /改訂した西 \/ revised-model/,
+  });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("https://revised.example.invalid/v1");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+  await expect(question).toHaveValue("新しい版で拒否された下書き");
+  await expect(target).toHaveText(selected);
+  expect(await page.evaluate(() => window.issue346Commands)).toEqual([
+    "review",
+  ]);
+  expect(external).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("a hold for an already superseded registration stays invalid", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const { companion, external, errors } = await openNormalCompanion({
+    page,
+    context,
+    baseURL,
+  });
+  const question = companion.getByLabel("観察仲間に話す");
+  await question.fill("旧版の拒否より先にカタログが更新された下書き");
+  const readRevisions = () =>
+    page.evaluate(() => window.issue346CatalogRevisions);
+  await page.evaluate(() => window.issue346Revise("both"));
+  await expect.poll(readRevisions).toEqual([2, 2]);
+  await companion.getByRole("button", { name: "返答の送信内容を確認" }).click();
+  const notice = companion.getByRole("status");
+  const opener = companion.getByRole("button", { name: "モデルの応答確認へ" });
+  await expect(notice).toContainText(
+    "対象の登録が変更されたか、削除されました",
+  );
+  await expect(opener).toHaveCount(0);
+  await expect(companion).not.toContainText(
+    /revised\.example|revised-model|リクエストを受け付けませんでした/,
+  );
+
+  await page.evaluate(() => window.issue346RestoreCatalog());
+  await expect.poll(readRevisions).toEqual([1, 1]);
+  await expect(notice).toContainText(
+    "対象の登録が変更されたか、削除されました",
+  );
+  await expect(opener).toHaveCount(0);
+  await expect(question).toHaveValue(
+    "旧版の拒否より先にカタログが更新された下書き",
+  );
+  expect(await page.evaluate(() => window.issue346Commands)).toEqual([
+    "review",
+  ]);
+  expect(external).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 for (const change of ["revise", "retire"]) {
   test(
     "hold guidance and open response dialog invalidate on " + change,
@@ -416,7 +555,7 @@ for (const change of ["revise", "retire"]) {
         if (change === "revise") window.issue346Revise();
         else window.issue346Retire();
       }, change);
-      const invalid = "対象の登録が変更されたか、反映されていません";
+      const invalid = "対象の登録が変更されたか、削除されました";
       await expect(dialog.getByRole("status")).toContainText(invalid);
       await expect(dialog.getByRole("status")).toBeFocused();
       await expect(dialog).not.toContainText(
@@ -429,6 +568,12 @@ for (const change of ["revise", "retire"]) {
       await expect(dialog).toBeHidden();
       await expect(companion.getByRole("status")).toContainText(invalid);
       await expect(companion.getByRole("status")).toBeFocused();
+      await expect(open).toHaveCount(0);
+      await page.evaluate(() => window.issue346RestoreCatalog());
+      await expect
+        .poll(() => page.evaluate(() => window.issue346CatalogRevisions))
+        .toEqual([1, 1]);
+      await expect(companion.getByRole("status")).toContainText(invalid);
       await expect(open).toHaveCount(0);
       await expect(companion).not.toContainText(
         /リクエストを受け付けませんでした|revised\.example|revised-model|改訂した西/,

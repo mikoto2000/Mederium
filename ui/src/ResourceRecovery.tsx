@@ -336,7 +336,8 @@ const holdReasons: Record<CompanionHoldReason, string> = {
 };
 
 const holdTargetChanged =
-  "対象の登録が変更されたか、反映されていません。接続とモデルの設定を確認してください。";
+  "対象の登録が変更されたか、削除されました。接続とモデルの設定を確認してください。";
+const holdTargetPending = "保留に対応する登録版の反映を待っています。";
 
 export function CompanionResponseCheck({
   hold,
@@ -357,32 +358,61 @@ export function CompanionResponseCheck({
     profile: Profile;
     connection: Connection;
   } | null>(null);
-  const [invalidatedHold, setInvalidatedHold] =
-    useState<CompanionConnectionHold | null>(null);
+  const [observedHold, setObservedHold] = useState<{
+    hold: CompanionConnectionHold;
+    status: "matched" | "invalidated";
+  } | null>(null);
   const changedNotice = useRef<HTMLParagraphElement>(null);
-  const matchesProfile = (item: Profile) =>
-    item.id === hold.profileId &&
-    item.connectionId === hold.connectionId &&
+
+  const findProfile = (catalog: Snapshot["catalog"]) =>
+    catalog.profiles.find((item) => item.id === hold.profileId);
+  const findConnection = (catalog: Snapshot["catalog"]) =>
+    catalog.connections.find((item) => item.id === hold.connectionId);
+  const profile = findProfile(snapshot.catalog);
+  const connection = findConnection(snapshot.catalog);
+  const editingProfile = findProfile(snapshot.editingCatalog);
+  const editingConnection = findConnection(snapshot.editingCatalog);
+  const matchesProfile = (item: Profile | undefined) =>
+    item?.connectionId === hold.connectionId &&
     item.revision === hold.profileRevision;
-  const matchesConnection = (item: Connection) =>
-    item.id === hold.connectionId && item.revision === hold.connectionRevision;
 
-  const profile = snapshot.catalog.profiles.find(matchesProfile);
-  const connection = snapshot.catalog.connections.find(matchesConnection);
-  const targetChanged =
-    !profile ||
-    !connection ||
-    !snapshot.editingCatalog.profiles.some(matchesProfile) ||
-    !snapshot.editingCatalog.connections.some(matchesConnection) ||
-    savedModelId !== hold.profileId;
+  const matches =
+    matchesProfile(profile) &&
+    matchesProfile(editingProfile) &&
+    connection?.revision === hold.connectionRevision &&
+    editingConnection?.revision === hold.connectionRevision &&
+    savedModelId === hold.profileId;
+  const superseded =
+    (savedModelId !== undefined && savedModelId !== hold.profileId) ||
+    [profile, editingProfile].some(
+      (item) => item !== undefined && item.revision > hold.profileRevision,
+    ) ||
+    [connection, editingConnection].some(
+      (item) => item !== undefined && item.revision > hold.connectionRevision,
+    );
+  const observedStatus =
+    observedHold?.hold === hold ? observedHold.status : undefined;
+  const invalidated =
+    observedStatus === "invalidated" ||
+    (observedStatus === "matched" && !matches) ||
+    superseded;
+  const nextStatus = invalidated
+    ? "invalidated"
+    : matches
+      ? "matched"
+      : undefined;
 
-  useEffect(() => {
-    if (targetChanged) setInvalidatedHold(hold);
-  }, [targetChanged, hold]);
+  useLayoutEffect(() => {
+    // An initial mismatch can be an older read. Only a known change invalidates
+    // this hold, so matching catalog reads can surface it without a new review.
+    if (nextStatus && nextStatus !== observedStatus)
+      setObservedHold({ hold, status: nextStatus });
+  }, [hold, nextStatus, observedStatus]);
 
-  const invalidated = targetChanged || invalidatedHold === hold;
   const current =
-    !invalidated && profile && connection ? { profile, connection } : null;
+    matches && !invalidated && profile && connection
+      ? { profile, connection }
+      : null;
   const dialogTarget = opened ?? current;
   const stopped =
     ["Stopped", "Paused"].includes(snapshot.lifecycle) && !snapshot.runIntent;
@@ -420,7 +450,7 @@ export function CompanionResponseCheck({
         </>
       ) : (
         <p role="status" ref={changedNotice} tabIndex={-1}>
-          {holdTargetChanged}
+          {invalidated ? holdTargetChanged : holdTargetPending}
         </p>
       )}
       {dialogTarget && (
