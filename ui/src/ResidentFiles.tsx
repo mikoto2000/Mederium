@@ -109,12 +109,13 @@ function RegistrationDetails({
     <>
       <p>
         {registration.deleted
-          ? "このファイルの取込先は削除済みです。"
+          ? "このファイルで登録した住人は削除済みです。"
           : "このファイルは取込済みです。"}
       </p>
       <p>
-        初回登録先　{registration.worldName ?? registration.worldId} /{" "}
-        {registration.placeName ?? registration.placeId}
+        初回登録先　
+        {registration.worldName ?? registration.worldId ?? "世界未所属"} /{" "}
+        {registration.placeName ?? registration.placeId ?? "場未配置"}
       </p>
       <p>初回の住人 ID　{registration.residentId}</p>
     </>
@@ -133,8 +134,8 @@ export function ResidentImportDetails({
         {preview.name} · {labels[preview.kind]}
       </p>
       <p>
-        {preview.existing ? "追加登録先" : "取込先"}　{preview.worldName} /{" "}
-        {preview.placeName}
+        {preview.existing ? "追加登録先" : "取込先"}　
+        {preview.worldName ?? "世界未所属"} / {preview.placeName ?? "場未配置"}
       </p>
       {preview.kind === "copy" ? (
         <p>
@@ -171,7 +172,11 @@ export function ResidentFileImport({
   command,
   destinationName,
   onWorldSetFile,
-}: Props & { destinationName?: string; onWorldSetFile?: () => void }) {
+}: Omit<Props, "target"> & {
+  target: ResidentFileTarget | Pick<ResidentFileTarget, "operationContext">;
+  destinationName?: string;
+  onWorldSetFile?: () => void;
+}) {
   const cancel = useCallback(
     (id: string) => service.cancelImport(id),
     [service],
@@ -215,8 +220,8 @@ export function ResidentFileImport({
           {destinationName && <p>取込先　{destinationName}</p>}
           <p>
             {service.memoryAvailable
-              ? "対象の世界・場に取り込むファイルを端末のダイアログで選びます。住人ファイルは暗号化されていません。記憶付きのファイルには、本人の非公開記憶と本人が見聞きした発話が含まれます。共有範囲を確認してから取り込んでください。"
-              : "対象の世界・場に取り込む定義ファイルを端末のダイアログで選びます。住人ファイルは暗号化されていません。自由記述の共有範囲を確認してください。"}
+              ? "端末のダイアログで住人ファイルを選びます。住人ファイルは暗号化されていません。記憶付きのファイルには、本人の非公開記憶と本人が見聞きした発話が含まれます。共有範囲を確認してから取り込んでください。"
+              : "端末のダイアログで住人の定義ファイルを選びます。住人ファイルは暗号化されていません。自由記述の共有範囲を確認してください。"}
           </p>
           <button
             type="button"

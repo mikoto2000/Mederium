@@ -104,6 +104,8 @@ export function ResourceResidentCard({
     snapshot.lifecycle === "Stopped" && !snapshot.runIntent && !snapshot.busy;
   const otherPlace =
     resident?.placeId != null && resident.placeId !== catalog.place?.id;
+  const unplaced =
+    snapshot.managedResidents !== undefined && resident?.placeId == null;
   const placement = otherPlace
     ? snapshot.observationWorlds
         ?.find((item) => item.id === agent.worldId)
@@ -122,7 +124,9 @@ export function ResourceResidentCard({
     ? `配置先：${placement?.name ?? "別の場"}${placementStatus}`
     : present
       ? (catalog.place?.name ?? "場") + "に参加中"
-      : "招待待ち";
+      : unplaced
+        ? "場未配置"
+        : "招待待ち";
   const staminaState =
     staminaStatuses[resident?.assessmentState ?? ""] ?? "準備待ち";
   const memoryState = resident?.memoryAssessmentState
@@ -345,7 +349,7 @@ export function ResourceResidentCard({
       />
       <p className="resident-participation">{participation}</p>
       <div className="resident-card-actions">
-        {guideTarget === `invite:${agent.id}` && !present ? (
+        {guideTarget === `invite:${agent.id}` && !present && !unplaced ? (
           <ActionDialog
             title={`${displayName}を場に招く`}
             guideTarget={guideTarget}
@@ -366,7 +370,7 @@ export function ResourceResidentCard({
           </ActionDialog>
         ) : (
           <button
-            disabled={busy || otherPlace}
+            disabled={busy || otherPlace || unplaced}
             onClick={() =>
               void command(
                 () => service.setMember(agent.id, !present),

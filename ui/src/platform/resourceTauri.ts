@@ -85,7 +85,9 @@ class TauriResidentFiles implements ResidentFiles {
       kind,
     });
   }
-  previewImport(target: ResidentFileTarget) {
+  previewImport(
+    target: ResidentFileTarget | Pick<ResidentFileTarget, "operationContext">,
+  ) {
     return this.call<ResidentImportPreview | null>("preview_resident_file", {
       target,
     });
@@ -328,6 +330,32 @@ export class TauriResourceAdapter implements ResourceApplicationService {
     return this.call<void>("load_samples", {
       value,
       operationContext: this.context(),
+    });
+  }
+  saveManagedResident(
+    operationId: string,
+    definition: import("../resourceApplication.js").ResidentDefinitionChange,
+    operationContext: Snapshot["operationContext"],
+  ) {
+    return this.call<void>("save_managed_resident", {
+      operationId,
+      definition,
+      operationContext,
+    });
+  }
+  changeResidentMembership(
+    operationId: string,
+    id: string,
+    revision: number,
+    change: import("../resourceApplication.js").MembershipChange,
+    operationContext: Snapshot["operationContext"],
+  ) {
+    return this.call<void>("change_resident_membership", {
+      operationId,
+      id,
+      revision,
+      change,
+      operationContext,
     });
   }
   transferLocalResident(

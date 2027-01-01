@@ -20,6 +20,7 @@ import {
   ObservationCreation,
 } from "./ObservationCreation.js";
 import type { ObservationCreationTarget } from "./ObservationCreation.js";
+import { ResidentMembership } from "./ResidentMembership.js";
 import { ResourceResidentCard } from "./ResourceResidentCard.js";
 import {
   ResourceResidentEditor,
@@ -185,6 +186,8 @@ export function ResourceManagement({
     snapshot.editingMemberships.map((m) => [m.agentId, m.present]),
   );
   const residents = new Map(snapshot.residents.map((r) => [r.id, r]));
+  const managedDefinitions =
+    snapshot.managedResidents?.map(({ definition }) => definition) ?? [];
   const presentIds = new Set(
     snapshot.memberships
       ?.filter((member) => member.present)
@@ -627,7 +630,169 @@ export function ResourceManagement({
           </div>
         </>
       )}
-      {page === "residents" && world && (
+      {page === "residents" && snapshot.managedResidents && (
+        <section className="settings-card">
+          <div className="section-heading">
+            <h2 id="world-residents" ref={residentListHeading} tabIndex={-1}>
+              住人
+            </h2>
+            <ActionDialog
+              title="新しい住人を登録"
+              guideTarget="new-resident"
+              busy={busy}
+              disabled={snapshot.lifecycle !== "Stopped" || snapshot.runIntent}
+              onOpened={() =>
+                setDefaultAtRegistrationOpen(
+                  snapshot.settings.defaultResidentModelProfileId,
+                )
+              }
+            >
+              <ResourceResidentEditor
+                worldId=""
+                defaultModelProfileId={defaultAtRegistrationOpen}
+                profiles={snapshot.catalog.profiles}
+                connections={snapshot.catalog.connections}
+                busy={busy}
+                saveDefinition={(operation, definition) =>
+                  command(
+                    () =>
+                      service.saveManagedResident(
+                        operation,
+                        definition,
+                        snapshot.operationContext,
+                      ),
+                    `${definition.name}を世界未所属で登録しました。`,
+                  )
+                }
+              />
+            </ActionDialog>
+          </div>
+          <div className="resident-cards">
+            {snapshot.managedResidents.map((entry, index) => {
+              const definition = entry.definition;
+              const displayName = distinctName(managedDefinitions, index);
+              const scoped = catalog.agents.find(
+                ({ id }) => id === definition.id,
+              );
+              return (
+                <div className="settings-card" key={definition.id}>
+                  {scoped ? (
+                    <ResourceResidentCard
+                      key={JSON.stringify([scoped.id, catalog.place?.id])}
+                      agent={scoped}
+                      displayName={displayName}
+                      resident={residents.get(scoped.id)}
+                      present={entry.present}
+                      snapshot={snapshot}
+                      service={service}
+                      busy={busy}
+                      command={command}
+                      onNavigate={onNavigate}
+                      guideTarget={guideTarget}
+                      listHeading={residentListHeading}
+                    />
+                  ) : (
+                    <>
+                      <h3>{displayName}</h3>
+                      <AgentAvatar
+                        name={definition.name}
+                        iconDataUrl={definition.iconDataUrl}
+                      />
+                      {entry.worldId === null && (
+                        <>
+                          <ActionDialog
+                            title={`${displayName}の設定`}
+                            buttonLabel="設定を見る"
+                            busy={busy}
+                            disabled={
+                              snapshot.lifecycle !== "Stopped" ||
+                              snapshot.runIntent
+                            }
+                          >
+                            <ResourceResidentEditor
+                              key={definition.revision}
+                              value={{
+                                ...definition,
+                                worldId: "",
+                                markdown: definition.markdown ?? "",
+                              }}
+                              worldId=""
+                              profiles={snapshot.catalog.profiles}
+                              connections={snapshot.catalog.connections}
+                              busy={busy}
+                              saveDefinition={(operation, value) =>
+                                command(
+                                  () =>
+                                    service.saveManagedResident(
+                                      operation,
+                                      value,
+                                      snapshot.operationContext,
+                                    ),
+                                  "住人の設定を保存しました。",
+                                )
+                              }
+                            />
+                          </ActionDialog>
+                          <DefinitionCorrection
+                            definition={{
+                              ...definition,
+                              worldId: "",
+                              markdown: definition.markdown ?? "",
+                            }}
+                            definitionName="SOUL"
+                            operationContext={snapshot.operationContext}
+                            stopped={
+                              snapshot.lifecycle === "Stopped" &&
+                              !snapshot.runIntent
+                            }
+                            busy={busy}
+                            save={(value, markdown, context) =>
+                              command(
+                                () =>
+                                  service.correctDefinition(
+                                    "Soul",
+                                    value.id,
+                                    value.revision,
+                                    markdown,
+                                    context,
+                                  ),
+                                "SOULを訂正しました。",
+                              )
+                            }
+                          />
+                        </>
+                      )}
+                    </>
+                  )}
+                  <ResidentMembership
+                    resident={entry}
+                    displayName={displayName}
+                    snapshot={snapshot}
+                    service={service}
+                    busy={busy}
+                    command={command}
+                  />
+                </div>
+              );
+            })}
+          </div>
+          {world && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void command(
+                  () => service.care(world.id),
+                  "お手入れを受け付けました。",
+                )
+              }
+            >
+              お手入れ
+            </button>
+          )}
+        </section>
+      )}
+      {page === "residents" && world && !snapshot.managedResidents && (
         <section className="settings-card">
           <div className="section-heading">
             <h2 id="world-residents" ref={residentListHeading} tabIndex={-1}>
@@ -765,11 +930,13 @@ export function ResourceManagement({
           busy={busy}
         />
       ) : null}
-      {!world && (page === "residents" || page === "usage") && (
-        <button onClick={() => onNavigate("garden")}>
-          箱庭で世界を登録する
-        </button>
-      )}
+      {!world &&
+        ((page === "residents" && !snapshot.managedResidents) ||
+          page === "usage") && (
+          <button onClick={() => onNavigate("garden")}>
+            箱庭で世界を登録する
+          </button>
+        )}
       {page === "settings" && (
         <SettingsContents
           snapshot={snapshot}

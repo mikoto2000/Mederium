@@ -251,7 +251,11 @@ export function SettingsFileTransfer({
       )}
       {(worldSets || residentFiles) && worlds.length > 0 && (
         <fieldset disabled={busy}>
-          <legend>書き出し対象・住人の取り込み先</legend>
+          <legend>
+            {snapshot.managedResidents
+              ? "書き出し対象"
+              : "書き出し対象・住人の取り込み先"}
+          </legend>
           {world && place && (
             <p>
               現在の観察対象　
@@ -360,15 +364,21 @@ export function SettingsFileTransfer({
           <h4 ref={residentImportHeading} tabIndex={-1}>
             住人ファイルの取り込み
           </h4>
-          {target ? (
+          {snapshot.managedResidents || target ? (
             <ResidentFileImport
               key={`${targetKey}:${redirect?.version ?? 0}`}
               service={residentFiles}
-              target={target}
+              target={
+                snapshot.managedResidents
+                  ? { operationContext: snapshot.operationContext }
+                  : target!
+              }
               busy={busy}
               stopped={!disabled}
               command={command}
-              destinationName={destinationName}
+              destinationName={
+                snapshot.managedResidents ? undefined : destinationName
+              }
               onWorldSetFile={
                 worldSets ? () => showImport("world-import") : undefined
               }

@@ -72,6 +72,7 @@ export function ResidentTransferControl({
       : choice.worldId !== world.id);
   const kinds = (Object.keys(actionLabels) as LocalTransferKind[]).filter(
     (type) =>
+      (snapshot.managedResidents === undefined || type === "Copy") &&
       (type === "Relocate" || assessed) &&
       targets.some((choice) => allowed(type, choice)),
   );

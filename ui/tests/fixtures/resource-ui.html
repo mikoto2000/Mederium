@@ -17,6 +17,7 @@
       import { createSamplePreparation } from "./world-set-sample-preparation.mjs";
       import { createGardenAdditions } from "./garden-additions.mjs";
       import { createUsageHistoryFixture } from "./usage-history.mjs";
+      import { residentMembershipFixture } from "./resident-membership.mjs";
       const scene =
         new URLSearchParams(location.search).get("scene") ?? "observe";
       const worldId = "11111111-1111-4111-8111-111111111111";
@@ -1769,6 +1770,10 @@
           },
         };
       }
+      const residentMembership =
+        scene === "resident-membership"
+          ? residentMembershipFixture(snapshot, world, catalog.place)
+          : null;
       const nativeCall = async (command, args) => {
         if (
           scene === "tray-confirmation" &&
@@ -1994,6 +1999,7 @@
           return true;
         }
         calls.push({ command, args });
+        if (residentMembership) return residentMembership(command, args);
         if (window.residentCardFixture) {
           if (command === "transfer_local_resident") {
             catalog.agents = catalog.agents.filter(
@@ -3535,6 +3541,7 @@
             "period-adjustments",
             "resident-files",
             "resident-definition",
+            "resident-membership",
             "world-sets",
             "garden-additions",
             "garden-additions-empty",
