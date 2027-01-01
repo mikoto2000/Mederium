@@ -499,7 +499,35 @@ async fn standing_approval_is_recorded_revoked_and_invalidated_by_revision_chang
         "http://127.0.0.1:19876/v1",
     )
     .await;
-    let model = store.catalog().await.unwrap().profiles[0].clone();
+    let mut model = store.catalog().await.unwrap().profiles[0].clone();
+    model.id = uuid::Uuid::new_v4().to_string();
+    model.revision = 0;
+    store.save_profile(model.clone()).await.unwrap();
+    let connection_revision = store
+        .catalog()
+        .await
+        .unwrap()
+        .connections
+        .iter()
+        .find(|connection| connection.id == model.connection_id)
+        .unwrap()
+        .revision;
+    let setting = crate::resource_model::TokenModelSetting {
+        profile_id: model.id.clone(),
+        profile_revision: 1,
+        connection_revision,
+        revision: 0,
+        model_name: "退役確認用のモデル".into(),
+        adapter: "OpenAIChatCompletions".into(),
+        input_method: "Unavailable".into(),
+        total_output_confirmed: false,
+        evidence_source: "synthetic fixture".into(),
+        reasoning: Default::default(),
+    };
+    store
+        .save_token_model(&uuid::Uuid::new_v4().to_string(), setting.clone())
+        .await
+        .unwrap();
     let mut draft = store.companion_profile().await.unwrap();
     assert_eq!(store.companion_approval().await.unwrap(), None);
     assert_eq!(
@@ -541,9 +569,14 @@ async fn standing_approval_is_recorded_revoked_and_invalidated_by_revision_chang
         .unwrap();
     assert!(renewed.active);
     assert_ne!(renewed.id, view.id);
-    store.revoke_companion_approval().await.unwrap();
+    store.delete_profile(&model.id, 1).await.unwrap();
     assert_eq!(store.companion_approval().await.unwrap(), None);
     assert!(!store.companion_approval_active().await.unwrap());
+    let remaining: i64 = sqlx::query_scalar("SELECT count(*) FROM companion_approvals")
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(remaining, 0);
     store.close().await;
 }
 

@@ -65,7 +65,6 @@ function companionError(
       };
     case "SendingDisabled":
     case "RouteApprovalRequired":
-    case "ApprovalRequired":
     case "CredentialUnavailable":
     case "ModelContractMissing":
     case "ModelContractChanged":
@@ -73,6 +72,12 @@ function companionError(
       return {
         message:
           "「設定」で、外部送信と登録済みの接続・モデルの確認を済ませてください。",
+        section: "connections",
+      };
+    case "ApprovalRequired":
+      return {
+        message:
+          "「設定」の観察仲間で外部送信を事前承認するか、もう一度送信して内容を確認してください。",
         section: "connections",
       };
     case "ConnectionResponseCheckRequired":

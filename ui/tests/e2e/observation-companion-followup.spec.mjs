@@ -613,3 +613,47 @@ test("pre-approved companion sends in one action without a review card", async (
   await page.evaluate(() => window.companionFixture.release());
   await page.clock.runFor(1);
 });
+
+test("settings shows pre-approval, revoke, and load failure distinctly", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await page.clock.install();
+  await openFixture({ page, context, baseURL });
+  // A failed approval read must not be shown as "no approval".
+  await page.evaluate(() => window.companionFixture.failApprovalRead(true));
+  const nav = page.getByRole("navigation", { name: "画面の切り替え" });
+  await nav.getByRole("button", { name: "設定", exact: true }).press("Enter");
+  await page
+    .getByRole("navigation", { name: "設定の目次" })
+    .getByRole("button", { name: "観察仲間", exact: true })
+    .press("Enter");
+  const settings = page.locator("#settings-companion");
+  await expect(settings).toContainText("状態を読み込めませんでした");
+  await expect(settings).not.toContainText("事前承認はありません");
+  await page.evaluate(() => window.companionFixture.failApprovalRead(false));
+  await settings
+    .getByRole("button", { name: "事前承認を再読み込みする" })
+    .press("Enter");
+  await expect(settings).toContainText("事前承認はありません");
+  // The explanation must list the sent materials, destination and budget.
+  await expect(
+    settings.getByRole("region", { name: "観察仲間の事前承認" }),
+  ).toContainText("同じ対象の直近チャット");
+  await expect(
+    settings.getByRole("region", { name: "観察仲間の事前承認" }),
+  ).toContainText("観察仲間専用の予算");
+  await expect(
+    settings.getByRole("region", { name: "観察仲間の事前承認" }),
+  ).toContainText("https://east.example.invalid/v1");
+  await settings
+    .getByRole("button", { name: "上記の送信先で事前承認する" })
+    .press("Enter");
+  await expect(settings).toContainText("事前承認済みです");
+  await settings
+    .getByRole("button", { name: "事前承認を取り消す" })
+    .press("Enter");
+  await expect(settings).toContainText("事前承認はありません");
+  await expect(settings).toContainText("実行中の処理は取り消されず");
+});

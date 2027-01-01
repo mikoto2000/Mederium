@@ -1348,6 +1348,7 @@
       }
       let companionReview, companionResume, companionDiary;
       let companionApproval = null;
+      let companionApprovalReadError = false;
       const precisionUsage = new URLSearchParams(location.search).has(
         "usagePrecision",
       )
@@ -1445,6 +1446,9 @@
           },
           setApproval: (approval) => {
             companionApproval = approval ? structuredClone(approval) : null;
+          },
+          failApprovalRead: (fail) => {
+            companionApprovalReadError = fail;
           },
           getApproval: () =>
             companionApproval ? structuredClone(companionApproval) : null,
@@ -1616,6 +1620,7 @@
             return;
           }
           case "approval":
+            if (companionApprovalReadError) throw "Storage";
             return companionApproval
               ? structuredClone(companionApproval)
               : null;
