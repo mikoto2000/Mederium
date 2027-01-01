@@ -166,7 +166,10 @@ test("resource management presents native balances and current pending state wit
   );
   // Issue #340: the world budget summary, cap settings and period renewal are
   // removed from the usage page; actual recorded usage stays in the history.
-  assert.doesNotMatch(html, /世界のトークン|世界の上限|上限なし|世界の上限設定|新しい期間に更新/);
+  assert.doesNotMatch(
+    html,
+    /世界のトークン|世界の上限|上限なし|世界の上限設定|新しい期間に更新/,
+  );
   assert.doesNotMatch(html, /9007199254740000/);
   assert.doesNotMatch(html, /0\.00%/);
   const residents = renderToStaticMarkup(
