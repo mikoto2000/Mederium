@@ -165,6 +165,29 @@ test("normal entry shows confirmed guidance and never opens an obsolete model", 
   await page.addInitScript(
     ({ fixture, profileId, connectionId }) => {
       fixture.profile.modelProfileId = profileId;
+      const world = fixture.worlds[0];
+      const source = {
+        worldId: world.id,
+        placeId: world.places[0].id,
+        position: 8,
+        eventId: "issue-346-public-source",
+      };
+      const diary = {
+        cursor: "1",
+        entry: {
+          operationId: "issue-346-published-diary",
+          target: { worldId: world.id, placeId: null },
+          savedMs: 0,
+          speaker: fixture.profile.name,
+          question: null,
+          claims: [
+            { kind: "Observed", text: "合成の公開記録", sources: [source] },
+          ],
+          coverage: [],
+          missingTurns: 0,
+          remainingTurns: 0,
+        },
+      };
       window.issue346Commands = [];
       window.issue346Error = {
         code: "GateClosed",
@@ -193,7 +216,16 @@ test("normal entry shows confirmed guidance and never opens an obsolete model", 
             case "profile":
               return fixture.profile;
             case "history":
-              return [];
+              return args.diary && args.target.worldId === world.id
+                ? [diary]
+                : [];
+            case "diaryCandidate":
+              return {
+                coverage: [],
+                missingTurns: 0,
+                remainingTurns: 0,
+                confirmedPositions: [],
+              };
             case "approval":
               return null;
             case "review":
@@ -225,8 +257,16 @@ test("normal entry shows confirmed guidance and never opens an obsolete model", 
     .getByRole("button", { name: "観察仲間", exact: true })
     .click();
   const companion = page.getByRole("region", { name: "観察仲間", exact: true });
+  await companion
+    .getByRole("button", { name: "観察日誌", exact: true })
+    .click();
+  await companion
+    .getByRole("button", { name: "この出来事について話す" })
+    .click();
   const question = companion.getByLabel("観察仲間に話す");
+  const source = companion.getByText(/下書きの出典 · .*ターン 8/);
   await question.fill("通常版からの下書き");
+  await expect(source).toBeVisible();
   const submit = companion.getByRole("button", {
     name: "返答の送信内容を確認",
   });
@@ -282,6 +322,7 @@ test("normal entry shows confirmed guidance and never opens an obsolete model", 
   await expect(opener).toHaveCount(0);
   await expect(companion.getByRole("status")).toContainText("対象の登録が変更");
   await expect(question).toHaveValue("通常版からの下書き");
+  await expect(source).toBeVisible();
   expect(await page.evaluate(() => window.issue346Commands)).toEqual(
     Array(failures.length + 1).fill("review"),
   );
