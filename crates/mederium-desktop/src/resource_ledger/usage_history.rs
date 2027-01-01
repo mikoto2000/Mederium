@@ -545,31 +545,38 @@ impl HistorySource {
         (from, to): (i64, i64),
         cursor: Option<&ScanKey>,
     ) -> Result<Vec<ScanKey>, Error> {
-        let at = cursor.map_or(from - 1, |key| key.at);
+        // Start the text-key scans at the first possible ID at the inclusive lower
+        // bound. On subsequent batches, skip only the row at the saved position.
+        let at = cursor.map_or(from, |key| key.at);
         let id = cursor.and_then(|key| key.id.as_deref()).unwrap_or("");
+        let previous_row = cursor.map(|key| key.rowid);
         let limit = SCAN_BATCH_SIZE as i64;
         let rows = match self {
             Self::Generation => sqlx::query_as(
                 "SELECT rowid, created_ms, id FROM resource_executions
-                 WHERE world_id=?1 AND (created_ms,id)>(?2,?3) AND created_ms<?4
-                 ORDER BY created_ms,id LIMIT ?5",
+                 WHERE world_id=?1 AND (created_ms,id)>=(?2,?3) AND created_ms<?4
+                   AND rowid IS NOT ?5
+                 ORDER BY created_ms,id LIMIT ?6",
             )
             .bind(world)
             .bind(at)
             .bind(id)
             .bind(to)
+            .bind(previous_row)
             .bind(limit)
             .fetch_all(conn)
             .await
             .map_err(storage)?,
             Self::InputCount => sqlx::query_as(
                 "SELECT rowid, created_utc_ms, id FROM resource_metadata_counts
-                 WHERE (created_utc_ms,id)>(?1,?2) AND created_utc_ms<?3
-                 ORDER BY created_utc_ms,id LIMIT ?4",
+                 WHERE (created_utc_ms,id)>=(?1,?2) AND created_utc_ms<?3
+                   AND rowid IS NOT ?4
+                 ORDER BY created_utc_ms,id LIMIT ?5",
             )
             .bind(at)
             .bind(id)
             .bind(to)
+            .bind(previous_row)
             .bind(limit)
             .fetch_all(conn)
             .await
@@ -578,6 +585,7 @@ impl HistorySource {
                 // companion_usage_world has an implicit ascending rowid suffix.
                 // Seek its same-timestamp remainder, then reverse-scan later
                 // timestamps. No sort or repeated prefix scan within a tie.
+                let at = cursor.map_or(from - 1, |key| key.at);
                 let mut rows = if let Some(cursor) = cursor {
                     sqlx::query_as(
                         "SELECT rowid, used_ms, NULL FROM companion_executions

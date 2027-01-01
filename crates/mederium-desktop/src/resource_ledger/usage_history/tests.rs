@@ -503,6 +503,171 @@ async fn statement_updates_original_position_without_resolving_communication() {
 }
 
 #[tokio::test]
+async fn all_four_ledgers_use_the_same_half_open_interval_for_history_and_csv() {
+    let store = fixture().await;
+    let ledger = store.resources();
+    let pool = &ledger.pool;
+    let period = ledger.world(A).await.unwrap().unwrap().period_id;
+
+    for (at, total) in [(999, 400), (1000, 10), (1999, 20), (2000, 500)] {
+        generation(
+            &store,
+            A,
+            Generation {
+                at,
+                purpose: "Decision",
+                turn: None,
+                state: "Response",
+                total: Some(total),
+                evidence: json!({}),
+            },
+        )
+        .await;
+        companion(&store, A, at, "Response", Some(total * 10)).await;
+
+        // The schema allows an empty text ID, including at the first included instant.
+        let count_id = if at == 1000 {
+            String::new()
+        } else {
+            format!("count-{at}")
+        };
+        sqlx::query(
+            "INSERT INTO resource_metadata_counts
+             VALUES(?1,?2,json_object('connectionId',?3),printf('%064d',1),printf('%064d',2),
+                    16,'fixture',0,?4,0,1)",
+        )
+        .bind(&count_id)
+        .bind(format!("request-{at}"))
+        .bind(CONNECTION)
+        .bind(at)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO resource_metadata_context VALUES(?1,?2,?3,'World')")
+            .bind(&count_id)
+            .bind(A)
+            .bind(&period)
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO resource_metadata_claims VALUES(?1,?2)")
+            .bind(&count_id)
+            .bind(at)
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO resource_metadata_completions VALUES(?1,'Complete',1)")
+            .bind(&count_id)
+            .execute(pool)
+            .await
+            .unwrap();
+
+        let list_id = format!("list-{at}");
+        sqlx::query(
+            "INSERT INTO resource_model_list_claims VALUES(?1,?2,1,'Synthetic',?3,?4,NULL)",
+        )
+        .bind(&list_id)
+        .bind(CONNECTION)
+        .bind(at)
+        .bind(A)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO resource_model_list_outcomes VALUES(?1,'Completed',200,2048)")
+            .bind(&list_id)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+
+    let q = query(A, None);
+    let report = read(&store, &q).await;
+    assert_eq!(report["rowCount"], "8");
+    assert_eq!(report["totals"]["known"], "330");
+    assert_eq!(report["totals"]["requests"], "4");
+    assert_eq!(report["totals"]["metadata"], "4");
+    let mut groups: Vec<_> = report["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|group| {
+            (
+                group["purpose"].as_str().unwrap(),
+                group["totals"]["known"].as_str(),
+                group["totals"]["requests"].as_str().unwrap(),
+                group["totals"]["metadata"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    groups.sort_unstable();
+    assert_eq!(
+        groups,
+        [
+            ("Decision", Some("30"), "2", "0"),
+            ("Diary", Some("300"), "2", "0"),
+            ("InputCount", None, "0", "2"),
+            ("ModelList", None, "0", "2"),
+        ]
+    );
+    let expected_rows = [
+        ("1000", "Decision"),
+        ("1000", "Diary"),
+        ("1000", "InputCount"),
+        ("1000", "ModelList"),
+        ("1999", "Decision"),
+        ("1999", "Diary"),
+        ("1999", "InputCount"),
+        ("1999", "ModelList"),
+    ];
+    let mut rows: Vec<_> = report["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["acceptedMs"].as_str().unwrap(),
+                row["purpose"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    rows.sort_unstable();
+    assert_eq!(rows, expected_rows);
+    let points: Vec<_> = report["points"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|point| {
+            (
+                point["acceptedMs"].as_str().unwrap(),
+                point["known"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        points,
+        [
+            ("1000", "0"),
+            ("1000", "110"),
+            ("1999", "330"),
+            ("2000", "330")
+        ]
+    );
+
+    let csv = String::from_utf8(ledger.usage_history_csv(&q.filter).await.unwrap()).unwrap();
+    let mut exported: Vec<_> = csv
+        .lines()
+        .skip(1)
+        .map(|line| {
+            // These columns precede the quoted connection name, which may contain a comma.
+            let mut fields = line.split(',').map(|field| field.trim_matches('"'));
+            (fields.next().unwrap(), fields.nth(5).unwrap())
+        })
+        .collect();
+    exported.sort_unstable();
+    assert_eq!(exported, expected_rows);
+}
+
+#[tokio::test]
 async fn same_timestamp_pages_csv_and_chart_keep_exact_decimals_and_scope() {
     let store = fixture().await;
     let ledger = store.resources();
