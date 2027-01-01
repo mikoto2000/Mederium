@@ -6200,7 +6200,7 @@ PR #345 の先行範囲を公開 main の b30fcad に統合。通常の利用量
 
 ### 残作業・未検証事項
 
-独立レビュー、PR・CI、main 統合後の回帰確認が残る。Windows WebView2 での実際の200%表示、高コントラスト、スクリーンリーダーは未検証。基点にもある回帰失敗の調査は [#360](https://github.com/mikoto2000/Mederium/issues/360) で追跡する。
+独立再レビュー、PR・CI、main 統合後の回帰確認が残る。Windows WebView2 での実際の200%表示、高コントラスト、スクリーンリーダーは未検証。[#360](https://github.com/mikoto2000/Mederium/issues/360) の調査範囲は既存 Playwright 4ファイルの6件、390 px の `navigation` タイムアウト、旧UI分離検査1件。別途、`resource-app` で基点・候補とも同じ12件が失敗し、追跡先は未確認。
 
 ### 更新履歴
 

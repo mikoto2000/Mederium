@@ -59,7 +59,10 @@
 | `npm test` | — | 85成功、終了コード0 |
 | `npm run build` / `npm run build:memory-dev` / `npm run format:check` | — | 3コマンドとも終了コード0 |
 
-両版で `settings-file-transfer` 7/7、`model-onboarding` 23/23、`resident-cards` 7/7 が成功した。`resource-app` は24/36が成功し、書き出し・同名住人と記憶共有確認の既存ケースを含む。[#360](https://github.com/mikoto2000/Mederium/issues/360) が挙げた4ファイルは今回の両版で23成功・6失敗。残る12件は `resource-app` の navigation/manage/models/recovery（500・1182 px）、準備2件、利用量復旧1件、住人ファイル複製1件。失敗した経路の確認は未完了。
+両版で `settings-file-transfer` 7/7、`model-onboarding` 23/23、`resident-cards` 7/7 が成功した。`resource-app` は24/36が成功し、書き出し・同名住人と記憶共有確認の既存ケースを含む。
+
+- [#360](https://github.com/mikoto2000/Mederium/issues/360) の調査範囲は既存 Playwright 4ファイルの6件、390 px の `navigation` タイムアウト、旧UI分離検査1件。今回の4ファイルは基点・候補とも23成功・6失敗だった。
+- `resource-app` では基点・候補とも同じ12件が失敗した。内訳は navigation/manage/models/recovery（500・1182 px）8件、準備2件、利用量復旧1件、住人ファイル複製1件。12件の追跡先は未確認で、失敗した経路の確認は未完了。
 
 ## AC6 追跡と情報境界レビュー
 
@@ -67,4 +70,4 @@ UI仕様と IMP-108 を更新し、採否「採用」と対応状況「検証中
 
 製品差分はラベル要素のクラス、文言の `span`、その要素だけの折り返し CSS。ネイティブ入力の `checked`、`disabled`、変更ハンドラー、`aria-label`、`aria-describedby` の式を差分で照合した。IPC、選択キー、停止条件、共有確認、保存、資格情報、記憶・予算の処理は既存の経路を使用する。依存関係・ライセンス差分は0件。
 
-検証は合成データの選択と Fake IPC の照合に限定した。利用者データ、長期記憶本文、実DB、実ファイル保存、実LLM、外部送信の利用は0件。Windows WebView2 での実際の200%表示、高コントラスト、スクリーンリーダー、独立レビュー、PR・CI、main 統合後の回帰は未実施。
+検証は合成データの選択と Fake IPC の照合に限定した。利用者データ、長期記憶本文、実DB、実ファイル保存、実LLM、外部送信の利用は0件。Windows WebView2 での実際の200%表示、高コントラスト、スクリーンリーダー、独立再レビュー、PR・CI、main 統合後の回帰は未実施。
