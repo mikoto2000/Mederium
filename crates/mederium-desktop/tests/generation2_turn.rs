@@ -723,17 +723,17 @@ async fn failed_terminal_recovery_write_rolls_back_all_publication_but_keeps_spe
     close(product, pool, dir).await;
 }
 
+// Issue #340: a spent world cap no longer blocks the turn. The remaining gate
+// is zero energy, which still needs an open world for the recovery witness.
 #[tokio::test]
-async fn world_cap_blocks_all_participants_and_zero_energy_needs_an_open_world() {
-    for (cap, raw, can_run) in [(60, 40000, false), (20, 0, false), (1000, 0, true)] {
+async fn zero_energy_needs_an_open_world_but_a_spent_cap_does_not_block() {
+    for (cap, raw, can_run) in [(60, 0, true), (20, 0, true), (1000, 0, true)] {
         let (product, clock, pool, dir) = fixture(cap, raw).await;
-        if !can_run {
-            sqlx::query("UPDATE world_token_periods SET consumed=capacity WHERE world_id=?")
-                .bind(WORLD)
-                .execute(&pool)
-                .await
-                .unwrap();
-        }
+        sqlx::query("UPDATE world_token_periods SET consumed=capacity WHERE world_id=?")
+            .bind(WORLD)
+            .execute(&pool)
+            .await
+            .unwrap();
         let prepared = product.prepare_turn(TURN).await.unwrap();
         let started = product
             .begin_turn(prepared, decision_requests(), &clock, 1000)
@@ -792,10 +792,9 @@ async fn world_cap_blocks_all_participants_and_zero_energy_needs_an_open_world()
             );
         }
         let world = product.resources().world(WORLD).await.unwrap().unwrap();
-        assert_eq!(
-            (world.consumed, world.held),
-            (if can_run { 14 } else { cap }, 0)
-        );
+        // Issue #340: the turn is admitted even at a spent cap; usage is recorded
+        // on top of the legacy consumed value.
+        assert_eq!((world.consumed, world.held), (cap + 14, 0));
         close(product, pool, dir).await;
     }
 }
