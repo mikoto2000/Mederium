@@ -61,11 +61,13 @@ export function usageUtc(ms: string) {
 }
 export function ResourceUsage({
   worldId,
+  worldName,
   retiredWorldIds = [],
   service,
   busy,
 }: {
   worldId: string | null;
+  worldName?: string;
   retiredWorldIds?: string[];
   service: ResourceApplicationService;
   busy: boolean;
@@ -155,7 +157,9 @@ export function ResourceUsage({
               defaultValue={worldId ?? retiredWorldIds[0]}
               disabled={working}
             >
-              {worldId && <option value={worldId}>現在の世界</option>}
+              {worldId && (
+                <option value={worldId}>{worldName ?? "現在の世界"}</option>
+              )}
               {retiredWorldIds.map((id) => (
                 <option key={id} value={id}>
                   削除した世界（{id}）
@@ -201,7 +205,7 @@ export function ResourceUsage({
             {retiredWorldIds.length > 0 && (
               <span>
                 {query.worldId === worldId
-                  ? "現在の世界"
+                  ? (worldName ?? "現在の世界")
                   : `削除した世界（${query.worldId}）`}{" "}
               </span>
             )}

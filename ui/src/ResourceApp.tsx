@@ -9,6 +9,8 @@ import {
 import type {
   Connection,
   DiscoveredModel,
+  GardenTarget,
+  ObservationDestination,
   ResourceApplicationService,
   SceneDraft,
   Snapshot,
@@ -168,6 +170,10 @@ export function ResourceApp({
   const [fileTransferDestination, setFileTransferDestination] =
     useState<FileTransferDestination>();
   const [companionMounted, setCompanionMounted] = useState(false);
+  const [gardenTarget, setGardenTarget] = useState<GardenTarget>();
+  const [gardenResidentTarget, setGardenResidentTarget] =
+    useState<GardenTarget>();
+  const [gardenUsageWorldId, setGardenUsageWorldId] = useState<string>();
   const [companionUsageWorldId, setCompanionUsageWorldId] = useState<string>();
   const [companionRevision, setCompanionRevision] = useState(0);
   const guidance = useRef<string | undefined>(undefined);
@@ -191,6 +197,8 @@ export function ResourceApp({
       );
       if (destination === "companion") setCompanionMounted(true);
       setCompanionUsageWorldId(undefined);
+      setGardenResidentTarget(undefined);
+      setGardenUsageWorldId(undefined);
       setPage(destination);
     },
     [],
@@ -205,6 +213,17 @@ export function ResourceApp({
         operation: "samples",
       });
       return;
+    }
+    const catalog = latestSnapshot.current?.editingCatalog;
+    if (
+      action.page === "garden" &&
+      catalog?.world &&
+      (action.target === "world" || action.target === "place")
+    ) {
+      setGardenTarget({
+        worldId: catalog.world.id,
+        placeId: action.target === "place" ? catalog.place?.id : undefined,
+      });
     }
     navigate(action.page, action.target);
   }
@@ -640,21 +659,30 @@ export function ResourceApp({
     snapshot.busy ||
     snapshot.runIntent ||
     snapshot.lifecycle !== "Stopped";
-  function selectScope(world: ObservationWorld, place: ObservationPlace) {
+  function switchScope(
+    destination: ObservationDestination,
+    after: NonNullable<typeof page>,
+  ) {
+    if (scopeLocked || snapshotPending || pollError) return;
     void command(
-      () =>
-        service.selectObservationScope({
-          worldId: world.id,
-          worldRevision: world.revision,
-          placeId: place.id,
-          placeRevision: place.revision,
-        }),
+      () => service.selectObservationScope(destination),
       "観察する場を切り替えました。",
       "切替先の場を開けませんでした。",
       false,
     ).then((selected) => {
-      if (selected) navigate(page ?? "observe");
+      if (selected) navigate(after);
     });
+  }
+  function selectScope(world: ObservationWorld, place: ObservationPlace) {
+    switchScope(
+      {
+        worldId: world.id,
+        worldRevision: world.revision,
+        placeId: place.id,
+        placeRevision: place.revision,
+      },
+      page ?? "observe",
+    );
   }
   function tab(id: ManagementPage | "observe" | "companion", label: string) {
     const unavailable = id === "observe" && !snapshot?.catalog.world;
@@ -716,6 +744,9 @@ export function ResourceApp({
             {service.companion && tab("companion", "観察仲間")}
           </div>
           {management &&
+          activePage !== "garden" &&
+          !gardenResidentTarget &&
+          !gardenUsageWorldId &&
           !companionVisible &&
           (worlds.length > 1 ||
             (worlds.length > 0 && !currentWorld) ||
@@ -778,7 +809,7 @@ export function ResourceApp({
                 </select>
               )}
             </div>
-          ) : scopeWorld ? (
+          ) : scopeWorld && !gardenResidentTarget && !gardenUsageWorldId ? (
             <span className="nav-scope world-scope">
               <small>世界</small> {scopeWorld.name}
             </span>
@@ -959,6 +990,26 @@ export function ResourceApp({
                   companionRevision={companionRevision}
                   page={activePage === "preparation" ? "garden" : activePage}
                   onNavigate={navigate}
+                  gardenTarget={gardenTarget}
+                  onGardenTarget={setGardenTarget}
+                  residentTarget={gardenResidentTarget}
+                  usageWorldId={gardenUsageWorldId}
+                  onGardenResidents={(target) => {
+                    navigate("residents");
+                    setGardenResidentTarget(target);
+                  }}
+                  onGardenUsage={(target) => {
+                    navigate("usage");
+                    setGardenUsageWorldId(target.worldId);
+                  }}
+                  onObserveTarget={(target) => {
+                    if (
+                      target.worldId === snapshot.catalog.world?.id &&
+                      target.placeId === snapshot.catalog.place?.id
+                    )
+                      navigate("observe");
+                    else switchScope(target, "observe");
+                  }}
                   guideTarget={guideTarget}
                   preparation={
                     !snapshot.editingCatalog.world && !guideTarget

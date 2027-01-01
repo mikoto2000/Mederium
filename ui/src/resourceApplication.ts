@@ -594,6 +594,30 @@ export type ObservationWorld = {
   selectedPlaceId: string | null;
   places: ObservationPlace[];
 };
+export type GardenTarget = { worldId: string; placeId?: string };
+export type GardenVersions = {
+  acceptedRevision: number;
+  appliedRevision: number;
+};
+export type GardenEdit =
+  | { kind: "World"; name: string; intervalSeconds: number }
+  | { kind: "Place"; name: string; markdown: string };
+export type GardenResident = {
+  id: string;
+  name: string;
+  placeId: string | null;
+  present: boolean;
+  iconDataUrl?: string | null;
+};
+export type GardenDetail = {
+  world: World;
+  place: Place | null;
+  versions: GardenVersions;
+  pending: boolean;
+  placeCount: number;
+  vigor: { worldId: string; value: Vigor; revision: number };
+  residents: GardenResident[];
+};
 export type LocalTransferKind = "Relocate" | "Copy" | "Move";
 export type LocalTransferSource = {
   residentId: string;
@@ -884,6 +908,25 @@ export interface ResourceApplicationService {
     operationContext: Snapshot["operationContext"],
   ): Promise<void>;
   selectObservationScope(destination: ObservationDestination): Promise<void>;
+  gardenDetail(target: GardenTarget): Promise<GardenDetail | null>;
+  editGardenDefinition(
+    target: GardenTarget,
+    versions: GardenVersions,
+    edit: GardenEdit,
+    operationContext: Snapshot["operationContext"],
+  ): Promise<void>;
+  correctGardenWorld(
+    worldId: string,
+    versions: GardenVersions,
+    markdown: string,
+    operationContext: Snapshot["operationContext"],
+  ): Promise<void>;
+  saveGardenVigor(
+    worldId: string,
+    revision: number,
+    value: Vigor,
+    operationContext: Snapshot["operationContext"],
+  ): Promise<void>;
   saveWorld(value: World): Promise<void>;
   correctDefinition(
     kind: "World" | "Soul",

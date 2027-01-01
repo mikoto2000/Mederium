@@ -759,6 +759,7 @@ export function DefinitionCorrection({
   definition,
   definitionName,
   operationContext,
+  revisionGuard,
   stopped,
   busy,
   save,
@@ -767,6 +768,7 @@ export function DefinitionCorrection({
   definition: World | Agent;
   definitionName: "WORLD" | "SOUL";
   operationContext: { sessionId: string; epoch: string };
+  revisionGuard?: number;
   stopped: boolean;
   busy: boolean;
   disclosure?: DialogDisclosure;
@@ -779,6 +781,7 @@ export function DefinitionCorrection({
   const [original, setOriginal] = useState<{
     definition: World | Agent;
     context: typeof operationContext;
+    revisionGuard?: number;
   }>();
   const [markdown, setMarkdown] = useState("");
   const [reviewed, setReviewed] = useState(false);
@@ -786,7 +789,9 @@ export function DefinitionCorrection({
   const current = Boolean(
     stopped &&
     original &&
+    original.definition.id === definition.id &&
     original.definition.revision === definition.revision &&
+    original.revisionGuard === revisionGuard &&
     original.context.sessionId === operationContext.sessionId &&
     original.context.epoch === operationContext.epoch,
   );
@@ -809,7 +814,11 @@ export function DefinitionCorrection({
         disabled={!stopped}
         disclosure={disclosure}
         onOpened={() => {
-          setOriginal({ definition, context: { ...operationContext } });
+          setOriginal({
+            definition,
+            context: { ...operationContext },
+            revisionGuard,
+          });
           setMarkdown(definition.markdown);
           setReviewed(false);
           setAgreed(false);

@@ -16,6 +16,10 @@ import type {
   Snapshot,
   ObservationPage,
   ObservationDestination,
+  GardenTarget,
+  GardenDetail,
+  GardenVersions,
+  GardenEdit,
   LocalTransferKind,
   LocalTransferSource,
   TargetVersion,
@@ -377,6 +381,50 @@ export class TauriResourceAdapter implements ResourceApplicationService {
     });
     this.operationContext = null;
     this.currentWorldId = null;
+  }
+  gardenDetail(target: GardenTarget) {
+    return this.call<GardenDetail | null>("garden_detail", { target });
+  }
+  editGardenDefinition(
+    target: GardenTarget,
+    versions: GardenVersions,
+    edit: GardenEdit,
+    operationContext: Snapshot["operationContext"],
+  ) {
+    return this.call<void>("edit_garden_definition", {
+      commandId: this.commandId(),
+      target,
+      versions,
+      edit,
+      operationContext,
+    });
+  }
+  correctGardenWorld(
+    worldId: string,
+    versions: GardenVersions,
+    markdown: string,
+    operationContext: Snapshot["operationContext"],
+  ) {
+    return this.call<void>("correct_garden_world", {
+      worldId,
+      versions,
+      markdown,
+      operationContext,
+    });
+  }
+  saveGardenVigor(
+    worldId: string,
+    revision: number,
+    value: Vigor,
+    operationContext: Snapshot["operationContext"],
+  ) {
+    return this.call<void>("save_garden_vigor", {
+      commandId: this.commandId(),
+      worldId,
+      revision,
+      value,
+      operationContext,
+    });
   }
   saveWorld(value: World) {
     return this.change(

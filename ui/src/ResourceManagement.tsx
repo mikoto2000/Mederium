@@ -1,15 +1,21 @@
 import { distinctName } from "./WorldSetFiles.js";
 import { SettingsFileTransfer } from "./SettingsFileTransfer.js";
 import type { FileTransferDestination } from "./SettingsFileTransfer.js";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
-  Place,
+  GardenTarget,
+  ObservationDestination,
   ResourceApplicationService,
   SampleDraft,
   Snapshot,
 } from "./resourceApplication.js";
 import { ActionDialog } from "./ActionDialog.js";
-import { AgentAvatar } from "./AgentAvatar.js";
+import {
+  GardenDetails,
+  GardenResidentList,
+  ResourcePlaceEditor,
+  useGardenDetail,
+} from "./GardenDetails.js";
 import { ResourceConnections } from "./ResourceConnections.js";
 import { CompanionSettings } from "./CompanionSettings.js";
 import { ResourceRecovery, UsageReviewDetails } from "./ResourceRecovery.js";
@@ -24,10 +30,8 @@ import { ResourceResidentCard } from "./ResourceResidentCard.js";
 import {
   ResourceResidentEditor,
   ResourceSampleEditor,
-  ResourceVigorSettings,
   ResourceWorldEditor,
   ResourceWorldDeletion,
-  DefinitionCorrection,
 } from "./ResourceEditors.js";
 export type ManagementPage = "garden" | "residents" | "usage" | "settings";
 export type SettingsSection =
@@ -55,59 +59,6 @@ export type ResourceCommand = (
   completesGuide?: boolean,
 ) => Promise<boolean>;
 
-function ResourcePlaceEditor({
-  value,
-  worldId,
-  busy,
-  save,
-}: {
-  value: Place | null;
-  worldId: string;
-  busy: boolean;
-  save: (value: Place) => Promise<boolean>;
-}) {
-  const [id] = useState(() => value?.id ?? crypto.randomUUID());
-  const submitting = useRef(false);
-  return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (submitting.current) return;
-        submitting.current = true;
-        const form = new FormData(event.currentTarget);
-        void save({
-          id,
-          worldId,
-          name: String(form.get("name") ?? ""),
-          markdown: String(form.get("markdown") ?? ""),
-          revision: value?.revision ?? 0,
-        }).finally(() => {
-          submitting.current = false;
-        });
-      }}
-    >
-      <label>
-        場の名前
-        <input
-          name="name"
-          required
-          maxLength={100}
-          defaultValue={value?.name ?? ""}
-          disabled={busy}
-        />
-      </label>
-      <label>
-        場の様子
-        <textarea
-          name="markdown"
-          defaultValue={value?.markdown ?? ""}
-          disabled={busy}
-        />
-      </label>
-      <button disabled={busy}>場を保存</button>
-    </form>
-  );
-}
 export function ResourceManagement({
   snapshot,
   service,
@@ -124,7 +75,21 @@ export function ResourceManagement({
   gardenWorldAdd,
   snapshotPending,
   snapshotStale,
+  gardenTarget,
+  onGardenTarget,
+  residentTarget,
+  usageWorldId,
+  onGardenResidents,
+  onGardenUsage,
+  onObserveTarget,
 }: {
+  gardenTarget?: GardenTarget;
+  onGardenTarget: (target: GardenTarget) => void;
+  residentTarget?: GardenTarget;
+  usageWorldId?: string;
+  onGardenResidents: (target: GardenTarget) => void;
+  onGardenUsage: (target: GardenTarget) => void;
+  onObserveTarget: (target: ObservationDestination) => void;
   settingsSection?: SettingsSection;
   fileTransferDestination?: FileTransferDestination;
   companionUsageWorldId?: string;
@@ -142,12 +107,6 @@ export function ResourceManagement({
   command: ResourceCommand;
 }) {
   const residentListHeading = useRef<HTMLHeadingElement>(null);
-  const [selection, setSelection] = useState<"world" | "place">(
-    guideTarget === "place" ? "place" : "world",
-  );
-  useLayoutEffect(() => {
-    if (guideTarget === "place") setSelection("place");
-  }, [guideTarget]);
   const [treeExpansion, setTreeExpansion] = useState<Record<string, boolean>>(
     {},
   );
@@ -168,10 +127,54 @@ export function ResourceManagement({
           {
             ...world,
             selectedPlaceId: catalog.place?.id ?? null,
-            places: catalog.place ? [catalog.place] : [],
+            places: catalog.place
+              ? [{ ...catalog.place, participants: [] }]
+              : [],
           },
         ]
       : []);
+  const initialWorldId = world?.id ?? gardenWorlds[0]?.id;
+  const linkedResidents = page === "residents" && residentTarget;
+  const residentScopeIsLocal =
+    !residentTarget ||
+    (residentTarget.worldId === snapshot.catalog.world?.id &&
+      (!residentTarget.placeId ||
+        residentTarget.placeId === snapshot.catalog.place?.id));
+  const selectedTarget =
+    page === "garden"
+      ? (gardenTarget ??
+        (initialWorldId ? { worldId: initialWorldId } : undefined))
+      : linkedResidents || undefined;
+  useEffect(() => {
+    if (page === "garden" && !gardenTarget && initialWorldId && !guideTarget) {
+      onGardenTarget({ worldId: initialWorldId });
+    }
+  }, [page, gardenTarget, initialWorldId, guideTarget, onGardenTarget]);
+  const treeWorldIndex = gardenWorlds.findIndex(
+    (item) => item.id === selectedTarget?.worldId,
+  );
+  const treeWorld = gardenWorlds[treeWorldIndex];
+  const treePlaceIndex =
+    treeWorld?.places.findIndex(
+      (item) => item.id === selectedTarget?.placeId,
+    ) ?? -1;
+  const selectedExists =
+    !!treeWorld && (!selectedTarget?.placeId || treePlaceIndex >= 0);
+  const loaded = useGardenDetail(
+    selectedExists ? selectedTarget : undefined,
+    snapshot,
+    service,
+  );
+  const missing =
+    !!selectedTarget && (!selectedExists || loaded.detail === null);
+  const placeRegistration =
+    guideTarget === "place" && !catalog.place ? world : null;
+  const displayWorldName =
+    treeWorld && distinctName(gardenWorlds, treeWorldIndex);
+  const displayPlaceName =
+    treeWorld && treePlaceIndex >= 0
+      ? distinctName(treeWorld.places, treePlaceIndex)
+      : undefined;
   const creationDisabled =
     busy ||
     snapshot.busy ||
@@ -180,20 +183,12 @@ export function ResourceManagement({
     !["Stopped", "Paused"].includes(snapshot.lifecycle);
 
   const tokens = snapshot.settings.worldTokens;
-  const vigor = snapshot.settings.worldVigor;
   const memberships = new Map(
     snapshot.editingMemberships.map((m) => [m.agentId, m.present]),
   );
   const residents = new Map(snapshot.residents.map((r) => [r.id, r]));
-  const presentIds = new Set(
-    snapshot.memberships
-      ?.filter((member) => member.present)
-      .map((member) => member.agentId),
-  );
-  const occupants = snapshot.catalog.agents.filter((agent) =>
-    presentIds.has(agent.id),
-  );
-  const initialGarden = page === "garden" && !world && !guideTarget;
+  const initialGarden =
+    page === "garden" && !gardenWorlds.length && !guideTarget;
   return (
     <section
       className={
@@ -201,19 +196,20 @@ export function ResourceManagement({
       }
       aria-label={pageNames[page]}
     >
-      {!(world && (page === "garden" || page === "residents")) && (
-        <h2>{pageNames[page]}</h2>
-      )}
+      {!(
+        (gardenWorlds.length && page === "garden") ||
+        (world && page === "residents")
+      ) && <h2>{pageNames[page]}</h2>}
       {page === "settings" && <p className="scope-caption">アプリ共通設定</p>}
       {page === "garden" && (
         <>
-          {!world && preparation}
+          {!gardenWorlds.length && preparation}
           {snapshot.legacyDataPresent && (
             <p className="notice">
               以前の保存データはそのまま残しています。この画面では新しい保存領域の箱庭を使います。
             </p>
           )}
-          {!world && (
+          {!gardenWorlds.length && (
             <section className="settings-card" id="world-registration">
               <h3>ローカルから箱庭を始める</h3>
               <p>
@@ -275,8 +271,12 @@ export function ResourceManagement({
               )}
             </section>
           )}
-          <div className={world || !guideTarget ? "garden-panes" : undefined}>
-            {(world || !guideTarget) && (
+          <div
+            className={
+              gardenWorlds.length || !guideTarget ? "garden-panes" : undefined
+            }
+          >
+            {(gardenWorlds.length > 0 || !guideTarget) && (
               <aside aria-label="世界と場" className="garden-tree">
                 <div className="garden-tree-heading">
                   <h2>箱庭一覧</h2>
@@ -299,10 +299,6 @@ export function ResourceManagement({
                     const current = item.id === world?.id;
                     const expanded = treeExpansion[item.id] ?? current;
                     const displayName = distinctName(gardenWorlds, index);
-                    const places =
-                      current && !catalog.place && !item.places.length
-                        ? [{ id: "", name: "場を登録" }]
-                        : item.places;
                     return (
                       <li key={item.id}>
                         <div className="tree-row">
@@ -322,34 +318,24 @@ export function ResourceManagement({
                           >
                             {expanded ? "▾" : "▸"}
                           </button>
-                          {current ? (
-                            <button
-                              className="tree-world-name"
-                              type="button"
-                              title={displayName}
-                              aria-current={
-                                selection === "world" ? "true" : undefined
-                              }
-                              onClick={() => setSelection("world")}
-                            >
-                              <span
-                                className="tree-mark world-mark"
-                                aria-hidden="true"
-                              />
-                              {displayName}
-                            </button>
-                          ) : (
+                          <button
+                            className="tree-world-name"
+                            type="button"
+                            title={displayName}
+                            aria-current={
+                              selectedTarget?.worldId === item.id &&
+                              !selectedTarget.placeId
+                                ? "true"
+                                : undefined
+                            }
+                            onClick={() => onGardenTarget({ worldId: item.id })}
+                          >
                             <span
-                              className="tree-world-name"
-                              title={displayName}
-                            >
-                              <span
-                                className="tree-mark world-mark"
-                                aria-hidden="true"
-                              />
-                              {displayName}
-                            </span>
-                          )}
+                              className="tree-mark world-mark"
+                              aria-hidden="true"
+                            />
+                            {displayName}
+                          </button>
                           {!guideTarget && (
                             <ObservationAddButton
                               kind="place"
@@ -370,34 +356,31 @@ export function ResourceManagement({
                             />
                           )}
                         </div>
-                        {expanded && (
+                        {expanded && item.places.length > 0 && (
                           <ul>
-                            {places.map((place) => (
+                            {item.places.map((place, placeIndex) => (
                               <li key={place.id}>
-                                {current &&
-                                place.id === (catalog.place?.id ?? "") ? (
-                                  <button
-                                    type="button"
-                                    aria-current={
-                                      selection === "place" ? "true" : undefined
-                                    }
-                                    onClick={() => setSelection("place")}
-                                  >
-                                    <span
-                                      className="tree-mark place-mark"
-                                      aria-hidden="true"
-                                    />
-                                    {catalog.place?.name ?? place.name}
-                                  </button>
-                                ) : (
-                                  <span className="tree-place-name">
-                                    <span
-                                      className="tree-mark place-mark"
-                                      aria-hidden="true"
-                                    />
-                                    {place.name}
-                                  </span>
-                                )}
+                                <button
+                                  type="button"
+                                  aria-current={
+                                    selectedTarget?.worldId === item.id &&
+                                    selectedTarget.placeId === place.id
+                                      ? "true"
+                                      : undefined
+                                  }
+                                  onClick={() =>
+                                    onGardenTarget({
+                                      worldId: item.id,
+                                      placeId: place.id,
+                                    })
+                                  }
+                                >
+                                  <span
+                                    className="tree-mark place-mark"
+                                    aria-hidden="true"
+                                  />
+                                  {distinctName(item.places, placeIndex)}
+                                </button>
                               </li>
                             ))}
                           </ul>
@@ -409,15 +392,19 @@ export function ResourceManagement({
               </aside>
             )}
             <section className="settings-card garden-detail">
-              {world && (
+              {selectedExists && !placeRegistration && (
                 <small>
-                  {selection === "world" ? "世界" : `${world.name} / 場`}
+                  {selectedTarget?.placeId
+                    ? `${displayWorldName} / 場`
+                    : "世界"}
                 </small>
               )}
               <h3>
-                {selection === "world" || !world
-                  ? (world?.name ?? "世界を登録")
-                  : (catalog.place?.name ?? "場を登録")}
+                {placeRegistration
+                  ? "場を登録"
+                  : missing && gardenWorlds.length
+                    ? "対象を選択"
+                    : (displayPlaceName ?? displayWorldName ?? "世界を登録")}
               </h3>
               {creation && !guideTarget && (
                 <ObservationCreation
@@ -442,192 +429,132 @@ export function ResourceManagement({
                   }}
                 />
               )}
-              {(selection === "world" || !world) && (
-                <>
-                  {world && (
-                    <>
-                      <p>
-                        場{" "}
-                        {gardenWorlds.find((item) => item.id === world.id)
-                          ?.places.length ?? 0}{" "}
-                        件　住人 {catalog.agents.length} 人
-                      </p>
-                      <h4>世界の背景</h4>
-                      <pre className="registered-definition">
-                        {world.markdown}
-                      </pre>
-                    </>
-                  )}
-                  <ActionDialog
-                    title={world ? "世界の設定" : "自分で世界を登録"}
-                    guideTarget="world"
+              {placeRegistration && (
+                <ActionDialog title="場の設定" guideTarget="place" busy={busy}>
+                  <ResourcePlaceEditor
+                    value={null}
+                    worldId={placeRegistration.id}
                     busy={busy}
-                  >
-                    <ResourceWorldEditor
-                      key={`${world?.id}:${world?.revision}`}
-                      value={world ?? undefined}
-                      busy={busy}
-                      save={(value) =>
-                        command(
-                          () => service.saveWorld(value),
-                          "世界の設定を受け付けました。",
-                        )
-                      }
-                    />
-                  </ActionDialog>
-                  {world && (
-                    <DefinitionCorrection
-                      definition={world}
-                      definitionName="WORLD"
-                      operationContext={snapshot.operationContext}
-                      stopped={
-                        snapshot.lifecycle === "Stopped" &&
-                        !snapshot.runIntent &&
-                        !snapshot.busy
-                      }
-                      busy={busy}
-                      save={(value, markdown, context) =>
-                        command(
-                          () =>
-                            service.correctDefinition(
-                              "World",
-                              value.id,
-                              value.revision,
-                              markdown,
-                              context,
-                            ),
-                          "WORLDを訂正しました。",
-                        )
-                      }
-                    />
-                  )}
-                  {world && vigor?.worldId === world.id && (
-                    <ActionDialog title="世界の活気" busy={busy}>
-                      <ResourceVigorSettings
-                        key={`${world.id}:${vigor.revision}`}
-                        value={vigor.value}
-                        busy={busy}
-                        save={(value) =>
-                          command(
-                            () =>
-                              service.configureWorldVigor(
-                                world.id,
-                                vigor.revision,
-                                value,
-                              ),
-                            "世界の活気を保存しました。",
-                          )
-                        }
-                      />
-                    </ActionDialog>
-                  )}
-                  {world && (
-                    <div className="detail-links">
-                      <button onClick={() => onNavigate("residents")}>
-                        住人を見る
-                      </button>
-                      <button onClick={() => onNavigate("usage")}>
-                        利用量を見る
-                      </button>
-                    </div>
-                  )}
-                  {world && snapshot.catalog.world?.id === world.id && (
-                    <ResourceWorldDeletion
-                      world={world}
-                      operationContext={snapshot.operationContext}
-                      stopped={
-                        snapshot.lifecycle === "Stopped" &&
-                        !snapshot.runIntent &&
-                        !snapshot.busy
-                      }
-                      busy={busy}
-                      save={async (target, context) => {
-                        const deleted = await command(
-                          () =>
-                            service.deleteWorld(
-                              target.id,
-                              target.revision,
-                              target.name,
-                              context,
-                            ),
-                          "世界を削除しました。新しい世界を登録できます。",
-                          "世界を削除できませんでした。",
-                        );
-                        if (deleted) onNavigate("garden");
-                        return deleted;
-                      }}
-                    />
-                  )}
-                </>
+                    save={(value) =>
+                      command(
+                        () => service.savePlace(value),
+                        "場の設定を受け付けました。",
+                      )
+                    }
+                  />
+                </ActionDialog>
               )}
-              {selection === "place" && world && (
-                <>
-                  {catalog.place && (
-                    <>
-                      <h4>場の定義 — PLACE</h4>
-                      <pre className="registered-definition">
-                        {catalog.place.markdown}
-                      </pre>
-                    </>
-                  )}
-                  <ActionDialog
-                    title="場の設定"
-                    guideTarget="place"
+              {gardenWorlds.length === 0 && !placeRegistration && (
+                <ActionDialog
+                  title="自分で世界を登録"
+                  guideTarget="world"
+                  busy={busy}
+                >
+                  <ResourceWorldEditor
                     busy={busy}
-                  >
-                    <ResourcePlaceEditor
-                      key={`${catalog.place?.id}:${catalog.place?.revision}`}
-                      value={catalog.place}
-                      worldId={world.id}
+                    save={(value) =>
+                      command(
+                        () => service.saveWorld(value),
+                        "世界の設定を受け付けました。",
+                      )
+                    }
+                  />
+                </ActionDialog>
+              )}
+              {!placeRegistration && missing && gardenWorlds.length > 0 && (
+                <p role="status">
+                  対象が見つかりません。箱庭一覧から選び直してください。
+                </p>
+              )}
+              {!placeRegistration &&
+                !missing &&
+                selectedTarget &&
+                (loaded.error ? (
+                  <p role="status">
+                    箱庭の詳細を読み込めませんでした。{" "}
+                    <button type="button" onClick={loaded.retry}>
+                      詳細を読み直す
+                    </button>
+                  </p>
+                ) : loaded.detail ? (
+                  <>
+                    <GardenDetails
+                      key={JSON.stringify(selectedTarget)}
+                      detail={loaded.detail}
+                      treeWorld={treeWorld}
+                      snapshot={snapshot}
+                      stale={snapshotStale}
                       busy={busy}
-                      save={(value) =>
-                        command(
-                          () => service.savePlace(value),
-                          "場の設定を受け付けました。",
-                        )
-                      }
+                      service={service}
+                      command={command}
+                      onResidents={onGardenResidents}
+                      onUsage={onGardenUsage}
+                      onObserve={onObserveTarget}
                     />
-                  </ActionDialog>
-                  {catalog.place && (
-                    <>
-                      <h4>在席中の住人</h4>
-                      {occupants.length ? (
-                        <ul className="place-occupants">
-                          {occupants.map((agent) => (
-                            <li key={agent.id}>
-                              <AgentAvatar
-                                name={agent.name}
-                                iconDataUrl={agent.iconDataUrl}
-                              />
-                              {agent.name}
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <p>在席中の住人はいません。</p>
+                    {!loaded.detail.place &&
+                      snapshot.catalog.world?.id === loaded.detail.world.id && (
+                        <ResourceWorldDeletion
+                          key={loaded.detail.world.id}
+                          world={loaded.detail.world}
+                          operationContext={snapshot.operationContext}
+                          stopped={
+                            snapshot.lifecycle === "Stopped" &&
+                            !snapshot.runIntent &&
+                            !snapshot.busy &&
+                            !snapshotStale
+                          }
+                          busy={busy}
+                          save={async (target, context) => {
+                            const deleted = await command(
+                              () =>
+                                service.deleteWorld(
+                                  target.id,
+                                  target.revision,
+                                  target.name,
+                                  context,
+                                ),
+                              "世界を削除しました。新しい世界を登録できます。",
+                              "世界を削除できませんでした。",
+                            );
+                            if (deleted) onNavigate("garden");
+                            return deleted;
+                          }}
+                        />
                       )}
-                      <div className="detail-links">
-                        <button onClick={() => onNavigate("residents")}>
-                          住人を招く・退出する
-                        </button>
-                        {snapshot.catalog.place?.id === catalog.place.id && (
-                          <button
-                            className="primary"
-                            onClick={() => onNavigate("observe")}
-                          >
-                            この場を観察する
-                          </button>
-                        )}
-                      </div>
-                    </>
-                  )}
-                </>
-              )}
+                  </>
+                ) : (
+                  <p role="status">箱庭の詳細を読み込んでいます…</p>
+                ))}
             </section>
           </div>
         </>
       )}
-      {page === "residents" && world && (
+      {linkedResidents && (
+        <section className="settings-card" aria-label="選んだ対象の住人">
+          <h2>{displayPlaceName ?? displayWorldName ?? "選んだ対象"}の住人</h2>
+          {missing ? (
+            <p>対象が見つかりません。箱庭から選び直してください。</p>
+          ) : loaded.error ? (
+            <p>
+              住人を読み込めませんでした。{" "}
+              <button type="button" onClick={loaded.retry}>
+                詳細を読み直す
+              </button>
+            </p>
+          ) : loaded.detail ? (
+            <GardenResidentList detail={loaded.detail} world={treeWorld} />
+          ) : (
+            <p role="status">住人を読み込んでいます…</p>
+          )}
+          {!residentScopeIsLocal && (
+            <p>招待や退出を行うには、対象の場を観察先に切り替えてください。</p>
+          )}
+          <button type="button" onClick={() => onNavigate("garden")}>
+            箱庭に戻る
+          </button>
+        </section>
+      )}
+      {page === "residents" && world && residentScopeIsLocal && (
         <section className="settings-card">
           <div className="section-heading">
             <h2 id="world-residents" ref={residentListHeading} tabIndex={-1}>
@@ -731,20 +658,23 @@ export function ResourceManagement({
           key={JSON.stringify([
             snapshot.catalog.world?.id,
             companionUsageWorldId,
+            usageWorldId,
           ])}
           liveWorlds={gardenWorlds}
           retiredWorldIds={snapshot.settings.retiredUsageWorldIds ?? []}
-          initialWorldId={companionUsageWorldId ?? snapshot.catalog.world?.id}
+          initialWorldId={
+            usageWorldId ?? companionUsageWorldId ?? snapshot.catalog.world?.id
+          }
           fromCompanion={companionUsageWorldId !== undefined}
           service={service}
         />
       )}
-      {page === "usage" && tokens?.admissionBlocked && (
+      {page === "usage" && !usageWorldId && tokens?.admissionBlocked && (
         <p className="notice">
           確定した利用の計上処理を確認するまで、新しい会話を待機します。
         </p>
       )}
-      {page === "usage" && (
+      {page === "usage" && !usageWorldId && (
         <UsagePeriodTools
           key={`${world?.id ?? ""}:${companionUsageWorldId ?? ""}`}
           snapshot={snapshot}
@@ -756,20 +686,30 @@ export function ResourceManagement({
         />
       )}
       {page === "usage" &&
-      (world || snapshot.settings.retiredUsageWorldIds?.length) ? (
+      (usageWorldId ||
+        world ||
+        snapshot.settings.retiredUsageWorldIds?.length) ? (
         <ResourceUsage
-          key={world?.id ?? "retired-worlds"}
-          worldId={world?.id ?? null}
+          key={usageWorldId ?? world?.id ?? "retired-worlds"}
+          worldId={usageWorldId ?? world?.id ?? null}
+          worldName={
+            usageWorldId
+              ? gardenWorlds.find((item) => item.id === usageWorldId)?.name
+              : undefined
+          }
           retiredWorldIds={snapshot.settings.retiredUsageWorldIds}
           service={service}
           busy={busy}
         />
       ) : null}
-      {!world && (page === "residents" || page === "usage") && (
-        <button onClick={() => onNavigate("garden")}>
-          箱庭で世界を登録する
-        </button>
-      )}
+      {!world &&
+        !linkedResidents &&
+        !usageWorldId &&
+        (page === "residents" || page === "usage") && (
+          <button onClick={() => onNavigate("garden")}>
+            箱庭で世界を登録する
+          </button>
+        )}
       {page === "settings" && (
         <SettingsContents
           snapshot={snapshot}

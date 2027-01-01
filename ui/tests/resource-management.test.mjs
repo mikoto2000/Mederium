@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { GardenDetails } from "../../.test-build/GardenDetails.js";
 import { ResourceManagement } from "../../.test-build/ResourceManagement.js";
 const empty = () => ({
   catalog: {
@@ -292,8 +293,15 @@ test("garden renders definitions as named text, including literal angle brackets
     },
   };
   const html = renderToStaticMarkup(
-    React.createElement(ResourceManagement, {
-      page: "garden",
+    React.createElement(GardenDetails, {
+      detail: {
+        world: catalog.world,
+        place: null,
+        placeCount: 1,
+        residents: [],
+        versions: { acceptedRevision: 1, appliedRevision: 1 },
+        vigor: { worldId: "w", value: "Moderate", revision: 0 },
+      },
       snapshot: {
         ...snapshot,
         catalog,
