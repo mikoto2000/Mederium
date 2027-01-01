@@ -89,7 +89,7 @@ test("resource observation renders only supplied public events without starting 
   assert.deepEqual(calls, []);
 });
 
-test("resource observation aggregates only consecutive normal silence and offers direct care and budget settings", () => {
+test("resource observation aggregates only consecutive normal silence and offers direct care without budget settings", () => {
   let calls = 0;
   const quiet = (sequence, turnNumber) => ({
     sequence,
@@ -153,8 +153,8 @@ test("resource observation aggregates only consecutive normal silence and offers
   assert.match(html, /ターン 4〜5/);
   assert.equal((html.match(/場は静かだった。/g) ?? []).length, 3);
   assert.match(html, /休眠/);
-  assert.match(html, /世界の予算/);
-  assert.match(html, /9007199254740000/);
+  // Issue #340: the world budget display and settings entry are removed.
+  assert.doesNotMatch(html, /世界の予算|9007199254740000|世界の残量/);
   assert.match(html, /お手入れ/);
   assert.doesNotMatch(html, /<dialog[^>]*>(?:(?!<\/dialog>).)*お手入れ/s);
   assert.equal(calls, 0);

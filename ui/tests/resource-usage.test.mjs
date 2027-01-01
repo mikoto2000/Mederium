@@ -47,7 +47,8 @@ test("usage controls explain historical search separately and never send on rend
   );
   assert.match(html, /過去の利用量/);
   assert.match(html, /UTC/);
-  assert.match(html, /現在の予算期間/);
+  assert.match(html, /予算期間ではありません/);
+  assert.doesNotMatch(html, /世界のトークン予算/);
   assert.match(html, /CSV/);
   assert.doesNotMatch(html, /料金表|円グラフ|agentId|purpose|MEMORY/);
   assert.equal(calls, 0);

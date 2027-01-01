@@ -12,13 +12,9 @@ import { ActionDialog } from "./ActionDialog.js";
 import { AgentAvatar } from "./AgentAvatar.js";
 import { ResourceConnections } from "./ResourceConnections.js";
 import { CompanionSettings } from "./CompanionSettings.js";
-import { CompanionUsageSection } from "./CompanionBudgetPanel.js";
 import { ResourceRecovery, UsageReviewDetails } from "./ResourceRecovery.js";
-import { PeriodUsageAdjustments } from "./PeriodUsageAdjustments.js";
 import { ResourceUsage } from "./ResourceUsage.js";
 import { ResourceUsageHistory } from "./ResourceUsageHistory.js";
-import { WorldUsageHistory } from "./WorldUsageHistory.js";
-import { tokenPercent, tokenQuantity } from "./worldUsageChart.js";
 import {
   ObservationAddButton,
   ObservationCreation,
@@ -28,7 +24,6 @@ import { ResourceResidentCard } from "./ResourceResidentCard.js";
 import {
   ResourceResidentEditor,
   ResourceSampleEditor,
-  ResourceTokenSettings,
   ResourceVigorSettings,
   ResourceWorldEditor,
   ResourceWorldDeletion,
@@ -738,99 +733,10 @@ export function ResourceManagement({
           service={service}
         />
       )}
-      {page === "usage" && service.companion && (
-        <a href="#companion-usage">観察仲間の利用量</a>
-      )}
-      {page === "usage" && world && (
-        <>
-          <section className="settings-card budget-overview">
-            <h3 id="world-budget">世界のトークン</h3>
-            {tokens ? (
-              <>
-                <dl className="budget-summary">
-                  <div>
-                    <dt>世界の上限</dt>
-                    <dd>
-                      {tokens.mode === "Uncapped" ? "上限なし" : tokens.limit}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>利用可能量</dt>
-                    <dd>{tokens.available ?? "上限なし"}</dd>
-                  </div>
-                  <div>
-                    <dt>確定した利用の消費率</dt>
-                    <dd>
-                      {tokens.limit === "0"
-                        ? "表示できません"
-                        : tokens.consumptionBasisPoints == null
-                          ? "上限なし"
-                          : tokenPercent(BigInt(tokens.consumptionBasisPoints))}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>確定した利用</dt>
-                    <dd>{tokenQuantity.format(BigInt(tokens.consumed))}</dd>
-                  </div>
-                  {tokens.overspent != null && tokens.overspent !== "0" && (
-                    <div>
-                      <dt>確定した超過</dt>
-                      <dd>{tokenQuantity.format(BigInt(tokens.overspent))}</dd>
-                    </div>
-                  )}
-                </dl>
-                <WorldUsageHistory tokens={tokens} service={service} />
-                {tokens.admissionBlocked && (
-                  <p className="notice">
-                    確定した利用の計上処理を確認するまで、新しい会話を待機します。
-                  </p>
-                )}
-              </>
-            ) : (
-              <p>世界の上限を確認してから、外部送信を始められます。</p>
-            )}
-            <ActionDialog
-              title="世界の上限設定"
-              guideTarget="budget"
-              busy={busy}
-            >
-              <ResourceTokenSettings
-                key={tokens?.revision ?? 0}
-                value={tokens ?? undefined}
-                busy={busy}
-                save={(value) =>
-                  command(
-                    () =>
-                      service.configureWorld(
-                        world.id,
-                        tokens?.revision ?? 0,
-                        value,
-                      ),
-                    "世界の上限を保存しました。",
-                  )
-                }
-              />
-            </ActionDialog>
-            {tokens?.cycle === "Manual" && (
-              <ActionDialog title="新しい期間に更新" busy={busy}>
-                <p>
-                  過去期間の利用・保留と履歴を残し、新しい期間を始めます。会話は自動開始しません。
-                </p>
-                <button
-                  disabled={busy}
-                  onClick={() =>
-                    void command(
-                      () => service.renewWorldPeriod(world.id, tokens.revision),
-                      "新しい期間へ更新しました。",
-                    )
-                  }
-                >
-                  期間を更新する
-                </button>
-              </ActionDialog>
-            )}
-          </section>
-        </>
+      {page === "usage" && tokens?.admissionBlocked && (
+        <p className="notice">
+          確定した利用の計上処理を確認するまで、新しい会話を待機します。
+        </p>
       )}
       {page === "usage" && (
         <UsagePeriodTools
@@ -853,15 +759,6 @@ export function ResourceManagement({
           busy={busy}
         />
       ) : null}
-      {page === "usage" && service.companion && (
-        <CompanionUsageSection
-          service={service.companion}
-          resources={service}
-          initialWorldId={companionUsageWorldId ?? world?.id}
-          focusOnOpen={false}
-          revision={companionRevision}
-        />
-      )}
       {!world && (page === "residents" || page === "usage") && (
         <button onClick={() => onNavigate("garden")}>
           箱庭で世界を登録する
@@ -927,22 +824,8 @@ function UsagePeriodTools({
     id: world.id,
     name: distinctName(named, index),
   }));
-  const tokens = snapshot.settings.worldTokens;
   return (
     <>
-      <PeriodUsageAdjustments
-        service={service}
-        busy={busy}
-        worlds={choices}
-        initialWorld={companionUsageWorldId ?? current?.id ?? ""}
-        initialAccount={companionUsageWorldId ? "Companion" : "World"}
-        revision={JSON.stringify([
-          tokens?.periodId,
-          tokens?.revision,
-          tokens?.consumed,
-          companionRevision,
-        ])}
-      />
       <UsageReviewDetails
         snapshot={snapshot}
         service={service}

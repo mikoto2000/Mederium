@@ -45,7 +45,7 @@ const preparationLabels: Record<string, string> = {
   InferenceUnavailable: "この環境では現在、会話の接続機能を利用できません。",
   ConnectionMissing: "接続先を登録してください。",
   ModelMissing: "モデルを登録し、API形式とモデル情報を確認してください。",
-  BudgetMissing: "世界の予算を設定してください。",
+  BudgetMissing: "接続先とモデルを確認してください。",
   SendingDisabled: "送信先を確認して、外部送信を有効にしてください。",
   ClockReviewRequired: "期間と時計を確認してください。",
   AccountingReviewRequired: "利用実績や期間の確認が必要です。",
@@ -149,7 +149,6 @@ export function ResourceObserver({
   onConnectionSettings = onManage,
   stopMessage,
   renderResponseCheck,
-  onBudget = onManage,
 }: {
   snapshot: Snapshot;
   worldTree?: ReactNode;
@@ -169,7 +168,6 @@ export function ResourceObserver({
   onConnectionSettings?: () => void;
   stopMessage?: string;
   renderResponseCheck: (profile: Profile) => ReactNode;
-  onBudget?: () => void;
 }) {
   const log = useObservationReading(snapshot, loadHistory, readingSession);
   const rows = useMemo(() => observationTimeline(log.events), [log.events]);
@@ -298,13 +296,6 @@ export function ResourceObserver({
               ? "詳しい停止理由は不明です。"
               : stopMessage}
           </p>
-          {["BudgetInsufficient", "WorldBudgetUnconfigured"].includes(
-            stopReason,
-          ) && (
-            <button type="button" onClick={onBudget}>
-              世界の予算へ
-            </button>
-          )}
           {[
             "AccountingReviewRequired",
             "ConnectionResponseCheckRequired",
@@ -373,33 +364,19 @@ export function ResourceObserver({
       </div>
       {snapshot.lifecycle === "Dormant" && (
         <p className="notice">
-          世界は休眠中です。世界の予算と利用実績を確認してください。
+          世界は休眠中です。利用実績と接続の状態を確認してください。
         </p>
       )}
-      <div className="observer-world-budget">
-        <small>
-          現在の予算期間 ·{" "}
-          {tokens ? (
-            tokens.mode === "Uncapped" ? (
-              "上限なし（利用量を制限しません）"
-            ) : (
-              <>
-                世界の残量: {tokens.available} / {tokens.limit} tokens
-              </>
-            )
-          ) : (
-            "世界の予算は未設定です"
-          )}
-        </small>
-        <button type="button" onClick={onBudget}>
-          世界の予算設定
-        </button>
-        {tokens?.admissionBlocked && (
+      {tokens?.admissionBlocked && (
+        <div className="observer-world-budget">
+          <small>
+            確定した利用の計上処理を確認するまで、新しい会話を待機します。
+          </small>
           <button type="button" onClick={onRecovery}>
             復旧を確認する
           </button>
-        )}
-      </div>
+        </div>
+      )}
       <ul className="observer-participants" aria-label="参加中の住人">
         {participants.map((agent) => {
           const resident = residents.get(agent.id);

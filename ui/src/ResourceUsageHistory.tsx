@@ -372,8 +372,7 @@ export function ResourceUsageHistory({
             <p>削除済みの世界では、観察仲間の記録は閲覧対象外です。</p>
           )}
           <p>
-            <a href="#period-usage-adjustments">予算期間と過去の調整を見る</a>
-            。過去の調整値はこの画面の集計とCSVの対象外です。
+            過去の調整値は、実測の利用量とは区別して保存されています。この画面の集計とCSVは実測の記録を対象とします。
           </p>
           <p role="status">
             {loading ? "利用量を読み込んでいます。" : message}

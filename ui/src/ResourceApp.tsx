@@ -989,7 +989,6 @@ export function ResourceApp({
               onStop={interrupt}
               onManage={() => navigate("garden")}
               onPreparation={showPreparation ? returnToPreparation : undefined}
-              onBudget={() => navigate("usage")}
               onRecovery={() => navigate("recovery")}
               onConnectionSettings={() =>
                 navigate("settings", undefined, "settings-connections")
