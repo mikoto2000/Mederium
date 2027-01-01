@@ -257,6 +257,7 @@ export function ObservationCompanion({
   renderResponseCheck: (
     hold: CompanionConnectionHold,
     savedModelId: string | undefined,
+    visible: boolean,
     onCompleted: () => void,
   ) => React.ReactNode;
   onUsage: (worldId: string) => void;
@@ -462,37 +463,43 @@ export function ObservationCompanion({
             観察仲間の設定を読み込めませんでした。
           </p>
         )}
-        {shownFailure && (
-          <section className="settings-card">
-            {shownFailure.hold ? (
+        {/* Keep observing the same hold while its target or tab is hidden. */}
+        {failure && (failure.hold || shownFailure) && (
+          <section className="settings-card" hidden={!shownFailure}>
+            {failure.hold ? (
               <>
-                {renderResponseCheck(shownFailure.hold, modelId, () => {
-                  setFailure((current) =>
-                    current === shownFailure ? null : current,
-                  );
-                  heading.current?.focus();
-                })}
+                {renderResponseCheck(
+                  failure.hold,
+                  modelId,
+                  !!shownFailure,
+                  () => {
+                    setFailure((current) =>
+                      current === failure ? null : current,
+                    );
+                    heading.current?.focus();
+                  },
+                )}
                 <p>過去の利用実績は「利用量」で別に確認できます。</p>
               </>
             ) : (
               <div role="alert" className="error">
-                <p>{shownFailure.message}</p>
+                <p>{failure.message}</p>
               </div>
             )}
-            {(shownFailure.section === "usage" || shownFailure.hold) && (
+            {(failure.section === "usage" || failure.hold) && (
               <button
                 type="button"
-                onClick={() => onUsage(shownFailure.target.worldId)}
+                onClick={() => onUsage(failure.target.worldId)}
               >
                 観察仲間の利用量
               </button>
             )}
-            {(shownFailure.section === "connections" || shownFailure.hold) && (
+            {(failure.section === "connections" || failure.hold) && (
               <button type="button" onClick={onConnectionSettings}>
                 接続とモデルの設定へ
               </button>
             )}
-            {shownFailure.section === "settings" && (
+            {failure.section === "settings" && (
               <button type="button" onClick={onSettings}>
                 観察仲間の設定へ
               </button>

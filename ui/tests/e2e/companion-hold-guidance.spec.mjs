@@ -590,6 +590,102 @@ for (const change of ["revise", "retire"]) {
   );
 }
 
+for (const { change, whileHidden } of [
+  { change: "revise", whileHidden: false },
+  { change: "retire", whileHidden: false },
+  { change: "revise", whileHidden: true },
+]) {
+  test(
+    "obsolete hold stays invalid across tabs: " +
+      change +
+      (whileHidden ? " while hidden" : " before switching"),
+    async ({ page, context, baseURL }) => {
+      const { companion, external, errors } = await openNormalCompanion({
+        page,
+        context,
+        baseURL,
+      });
+      const tabs = companion.getByRole("navigation", {
+        name: "観察仲間の表示",
+      });
+      const diary = tabs.getByRole("button", { name: "観察日誌", exact: true });
+      const chat = tabs.getByRole("button", { name: "チャット", exact: true });
+      await diary.click();
+      await companion
+        .getByRole("button", { name: "この出来事について話す" })
+        .click();
+
+      const question = companion.getByLabel("観察仲間に話す");
+      const source = companion.getByText(/下書きの出典 · .*ターン 8/);
+      const scope = companion.getByLabel("観察仲間の現在の対象");
+      const selected = await scope.innerText();
+      await question.fill("タブを往復しても残る下書き");
+      await companion
+        .getByRole("button", { name: "返答の送信内容を確認" })
+        .click();
+
+      const reason = "リクエストを受け付けませんでした";
+      const invalid = "対象の登録が変更されたか、削除されました";
+      const notice = companion.getByRole("status").filter({ hasText: invalid });
+      const open = companion.getByRole("button", {
+        name: "モデルの応答確認へ",
+      });
+      await expect(companion.getByRole("alert")).toContainText(reason);
+      await expect(open).toBeEnabled();
+
+      if (whileHidden) await diary.click();
+      await page.evaluate((change) => {
+        if (change === "retire") window.issue346Retire();
+        else window.issue346Revise();
+      }, change);
+      await expect
+        .poll(() => page.evaluate(() => window.issue346CatalogRevisions))
+        .toEqual(change === "retire" ? [null, null] : [2, 2]);
+      if (!whileHidden) {
+        await expect(notice).toBeVisible();
+        await diary.click();
+      }
+      await expect(notice).toHaveCount(0);
+      await expect(open).toHaveCount(0);
+
+      if (change === "retire") {
+        await chat.click();
+        await expect(notice).toBeVisible();
+        await expect(open).toHaveCount(0);
+        await diary.click();
+      }
+      // Allow the committed catalog read to be observed while the diary is shown.
+      await page.evaluate(
+        () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+          ),
+      );
+      await page.evaluate(() => window.issue346RestoreCatalog());
+      await expect
+        .poll(() => page.evaluate(() => window.issue346CatalogRevisions))
+        .toEqual([1, 1]);
+      await chat.click();
+
+      await expect(notice).toBeVisible();
+      await expect(
+        companion.getByText("保留に対応する登録版の反映を待っています。"),
+      ).not.toBeVisible();
+      await expect(companion.getByText(reason)).not.toBeVisible();
+      await expect(open).toHaveCount(0);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(question).toHaveValue("タブを往復しても残る下書き");
+      await expect(source).toBeVisible();
+      await expect(scope).toHaveText(selected);
+      expect(await page.evaluate(() => window.issue346Commands)).toEqual([
+        "review",
+      ]);
+      expect(external).toEqual([]);
+      expect(errors).toEqual([]);
+    },
+  );
+}
+
 test("budget or usage guidance is visible only for the rejected world, place and panel", async ({
   page,
   context,

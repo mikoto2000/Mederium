@@ -898,10 +898,16 @@ export function ResourceApp({
                 onConnectionSettings={() =>
                   navigate("settings", undefined, "settings-connections")
                 }
-                renderResponseCheck={(hold, savedModelId, onCompleted) => (
+                renderResponseCheck={(
+                  hold,
+                  savedModelId,
+                  visible,
+                  onCompleted,
+                ) => (
                   <CompanionResponseCheck
                     hold={hold}
                     savedModelId={savedModelId}
+                    visible={visible}
                     snapshot={snapshot}
                     snapshotStale={snapshotPending || !!pollError}
                     busy={busy || interrupting || snapshot.busy}

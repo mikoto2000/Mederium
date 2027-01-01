@@ -342,6 +342,7 @@ const holdTargetPending = "保留に対応する登録版の反映を待って�
 export function CompanionResponseCheck({
   hold,
   savedModelId,
+  visible,
   snapshot,
   snapshotStale,
   busy,
@@ -351,6 +352,7 @@ export function CompanionResponseCheck({
 }: Props & {
   hold: CompanionConnectionHold;
   savedModelId?: string;
+  visible: boolean;
   snapshotStale: boolean;
   onCompleted: () => void;
 }) {
@@ -408,6 +410,11 @@ export function CompanionResponseCheck({
     if (nextStatus && nextStatus !== observedStatus)
       setObservedHold({ hold, status: nextStatus });
   }, [hold, nextStatus, observedStatus]);
+
+  useLayoutEffect(() => {
+    if (!visible) setOpened(null);
+  }, [visible]);
+  if (!visible) return null;
 
   const current =
     matches && !invalidated && profile && connection
