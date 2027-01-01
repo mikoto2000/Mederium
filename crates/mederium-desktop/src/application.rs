@@ -728,6 +728,39 @@ async fn query_usage(
     output(state.driver.query_usage(&query).await)
 }
 #[tauri::command]
+async fn query_usage_history(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let query: crate::resource_ledger::usage_history::UsageHistoryQuery = arguments(&request)?;
+    output(state.driver.store().resources().read_usage_history(&query).await)
+}
+
+#[tauri::command]
+async fn export_usage_history<R: tauri::Runtime>(
+    state: State<'_, ApplicationService>,
+    window: tauri::WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<bool, String> {
+    let filter: crate::resource_ledger::usage_history::UsageHistoryFilter = arguments(&request)?;
+    let _guard = crate::usage_export::ExportGuard::acquire().map_err(safe)?;
+    let bytes = state
+        .driver
+        .store()
+        .resources()
+        .usage_history_csv(&filter)
+        .await
+        .map_err(safe)?;
+    save_usage_csv(
+        window,
+        bytes,
+        "mederium-recorded-usage.csv",
+        "記録された利用量CSVの保存",
+    )
+    .await
+}
+
+#[tauri::command]
 async fn query_usage_review(
     state: State<'_, ApplicationService>,
     request: tauri::ipc::Request<'_>,
@@ -1522,6 +1555,8 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         dismiss_budget_alert,
         world_usage_chart,
         query_usage,
+        query_usage_history,
+        export_usage_history,
         query_usage_review,
         export_usage,
         period_adjustment::adjustment_periods,

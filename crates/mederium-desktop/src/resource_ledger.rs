@@ -29,6 +29,7 @@ mod outcomes;
 pub mod period_adjustment;
 mod result_failure;
 mod transport_failure;
+pub mod usage_history;
 pub mod usage_report;
 pub mod world_usage_chart;
 pub use connection_holds::{ResourceConnectionHold, ResourceConnectionIssue};
