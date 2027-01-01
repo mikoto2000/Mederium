@@ -31,4 +31,21 @@ Windows、Node.js 24.22.1、Microsoft Edge 159.0.4402.78（ヘッドレス）。
 
 作業ツリーの `.workflow-state/issue-349/red.json` と `green.json` に Playwright の結果、添付の座標、失敗時の診断を保存した。同じディレクトリの `red.log` と `green.log` に標準出力を保存した。
 
-独立レビュー、公開 CI、統合後の回帰、WebView2 ホストでの表示、報告元スクリーンショットとの比較が残る。
+## PR #361 統合後の再検証
+
+公開 main `b02b33c91a5d6d8856a53c2aee09dbd6f1b894c7` を PR #358 の候補 `0cb9ec5` に通常マージした。前回の未登録時の失敗を測定した製品3ファイル、Fake IPC fixture、対象 E2E、Playwright 設定、依存ロックは新旧の基点で同一。候補側の製品3ファイルと追加 E2E も前回から同一で、候補の未登録・登録済みの座標添付は前回と今回で一致した。
+
+| 検証 | コマンド | 終了コード・結果 |
+|---|---|---|
+| 対象の Edge / Fake IPC | 上記「候補」と同じコマンド | 0。5件成功 |
+| UI 全体の整形 | `npm run format:check` | 0 |
+| 文書リンク・契約 | `python scripts/check_docs.py` | 0。459 Markdown ファイル |
+| 製品構造 | `python scripts/check_product.py` | 0 |
+| 台帳検査器 | `python -m unittest discover -s scripts -p test_backlog_contract.py -v` | 0。12件成功 |
+| UI テスト | `npm test` | 0。85件成功 |
+| UI ビルド | `npm run build` | 0 |
+| 差分の空白検査 | `git diff --cached --check origin/main` | 0 |
+
+作業ツリーの `.workflow-state/issue-349/recheck-b02b33c/` に各コマンドのログと Edge の座標を含む JSON を保存した。広範な UI 検査は今回の再検証に含まれない。390px のナビゲーション、広範な Playwright の6件の失敗、旧 UI 分離検査の1件の失敗は [#360](https://github.com/mikoto2000/Mederium/issues/360) で追跡する。
+
+新基点での独立再レビュー、PR 更新、公開 CI、統合後の回帰、WebView2 ホストでの表示、報告元スクリーンショットとの比較が残る。

@@ -6128,7 +6128,7 @@ PR #345 の先行範囲を公開 main の b30fcad に統合。通常の利用量
 - 関連する改善項目: IMP-017・IMP-050・IMP-084
 - 関連ADR: なし
 - 関連Issue: [#349](https://github.com/mikoto2000/Mederium/issues/349)
-- 関連PR: なし
+- 関連PR: [#358](https://github.com/mikoto2000/Mederium/pull/358)
 
 ### 背景・問題
 
@@ -6152,12 +6152,13 @@ PR #345 の先行範囲を公開 main の b30fcad に統合。通常の利用量
 
 ### 残作業・未検証事項
 
-独立レビュー、PR、公開 CI、統合後の回帰、専用 worktree の削除が残る。Windows 通常版の WebView2 と利用者のスクリーンショットとの比較は未確認。全 UI の整形検査と文書リンク検査には基点からの指摘がある。 [検証記録](../verification/issue-349/RUN_RESULTS.md)
+[#359](https://github.com/mikoto2000/Mederium/issues/359) の統合後、全 UI の整形検査と文書リンク検査は成功した。新基点での独立再レビュー、PR 更新、公開 CI、統合後の回帰、専用 worktree の削除が残る。Windows 通常版の WebView2 と報告元スクリーンショットの比較は未確認。広範な UI 検査の既存失敗は [#360](https://github.com/mikoto2000/Mederium/issues/360) で追跡する。 [検証記録](../verification/issue-349/RUN_RESULTS.md)
 
 ### 更新履歴
 
 - 2027-01-01: 利用者依頼により [#349](https://github.com/mikoto2000/Mederium/issues/349) と IMP-107 を未決定／未着手で登録。優先度P2案。
 - 2027-01-01: 後続依頼により候補を作成し、基点の再現と候補の Fake IPC 検証を記録。採否は未決定、対応状況は検証中。 [検証記録](../verification/issue-349/RUN_RESULTS.md)
+- 2027-01-02: PR #361 を含む公開 main `b02b33c` を取り込み、Edge / Fake IPC の対象5件と整形・文書・製品構造・台帳・UI テスト・ビルドを再検証。採否は未決定、対応状況は検証中。 [再検証記録](../verification/issue-349/RUN_RESULTS.md#pr-361-統合後の再検証)
 
 <a id="imp-108"></a>
 
@@ -6195,7 +6196,7 @@ mainの静的確認ではワールドセットの「定義を含める」「長�
 
 ### 実装・検証の根拠
 
-利用者のスクリーンショット、[WorldSetFiles.tsx](../../ui/src/WorldSetFiles.tsx) L125–154、[style.css](../../ui/src/style.css) L297–302・388–399・1110–1116、[PeriodUsageAdjustments.tsx](../../ui/src/PeriodUsageAdjustments.tsx) L479–482、[CompanionBudgetPanel.tsx](../../ui/src/CompanionBudgetPanel.tsx) L527–534、[Issue #350](https://github.com/mikoto2000/Mederium/issues/350)。今回は登録・静的確認のみ。
+利用者のスクリーンショット、[WorldSetFiles.tsx](../../ui/src/WorldSetFiles.tsx) L125–154、[style.css](../../ui/src/style.css) L297–302・388–399・1110–1116、[PeriodUsageAdjustments.tsx](https://github.com/mikoto2000/Mederium/blob/ee70d978b8eccf763d5cc383f3ce731896d335d8/ui/src/PeriodUsageAdjustments.tsx#L479-L482) L479–482、[CompanionBudgetPanel.tsx](https://github.com/mikoto2000/Mederium/blob/ee70d978b8eccf763d5cc383f3ce731896d335d8/ui/src/CompanionBudgetPanel.tsx#L527-L534) L527–534、[Issue #350](https://github.com/mikoto2000/Mederium/issues/350)。今回は登録・静的確認のみ。
 
 ### 残作業・未検証事項
 
