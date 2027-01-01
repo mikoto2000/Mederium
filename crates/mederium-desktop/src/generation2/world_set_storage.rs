@@ -411,12 +411,7 @@ impl Generation2Store {
             let place = places
                 .get(resident.place_key.as_str())
                 .ok_or(Error::InvariantViolation)?;
-            sqlx::query("UPDATE resident_placements SET place_id=? WHERE agent_id=?")
-                .bind(place)
-                .bind(&agent.id)
-                .execute(&mut *tx)
-                .await
-                .map_err(storage)?;
+            super::management::place_agent(&mut tx, &agent.id, place).await?;
             install_profile(&mut tx, &operation, &agent, &resident.initial_profile).await?;
             if let Some(text) = intake
                 .initial_memory

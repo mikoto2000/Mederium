@@ -49,6 +49,8 @@
             "allow-correct-definition",
             "allow-review-resident-registration",
             "allow-register-resident",
+            "allow-save-managed-resident",
+            "allow-change-resident-membership",
             "allow-simulation-control",
             "allow-care",
             "allow-save-world-tokens",

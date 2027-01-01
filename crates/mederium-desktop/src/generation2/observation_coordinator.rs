@@ -268,12 +268,15 @@ impl Generation2Store {
             .execute(&mut *tx)
             .await
             .map_err(storage)?;
-        sqlx::query("UPDATE world_selected_places SET place_id=? WHERE world_id=?")
-            .bind(&destination.place_id)
-            .bind(&destination.world_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(storage)?;
+        sqlx::query(
+            "INSERT INTO world_selected_places(world_id,place_id) VALUES(?,?)
+            ON CONFLICT(world_id) DO UPDATE SET place_id=excluded.place_id",
+        )
+        .bind(&destination.world_id)
+        .bind(&destination.place_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(storage)?;
         sqlx::query(
             "UPDATE checkpoint SET lifecycle=?,run_intent=0,opened_once=? WHERE singleton=1",
         )

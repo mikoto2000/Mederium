@@ -224,6 +224,7 @@ pub struct ConnectionDiscovery {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerStoreSnapshot {
+    pub managed_residents: Vec<crate::generation2::ManagedResident>,
     pub observation_worlds:
         Vec<crate::generation2::observation_coordinator::ObservationWorldOption>,
     pub model_preparation: Vec<ModelPreparation>,
@@ -294,6 +295,7 @@ impl Generation2Store {
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
         let observation_worlds =
             crate::generation2::observation_coordinator::options_in(&mut tx).await?;
+        let managed_residents = crate::generation2::resident_membership::list_in(&mut tx).await?;
         let world: Option<WorldDto> =
             sqlx::query_scalar("SELECT data FROM worlds WHERE singleton=1")
                 .fetch_optional(&mut *tx)
@@ -608,6 +610,7 @@ impl Generation2Store {
         }
         tx.commit().await.map_err(storage)?;
         Ok(PlayerStoreSnapshot {
+            managed_residents,
             connection_discovery,
             observation_worlds,
             credential_states: administration.credential_states,

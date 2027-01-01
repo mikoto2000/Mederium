@@ -16,6 +16,101 @@ pub struct RegistrationReceipt {
 }
 impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     #[cfg(any(test, all(windows, feature = "app-shell")))]
+    pub(crate) async fn preview_unaffiliated_resident(
+        &self,
+        name: &str,
+        context: &OperationContext,
+    ) -> Result<bool, Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        require_stopped(&state)?;
+        self.check_context(context, &lease)?;
+        let mut tx = self.store.resources().pool.begin().await.map_err(storage)?;
+        crate::generation2::resident_membership::require_quiet(&mut tx).await?;
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM agents a WHERE a.data->>'name'=?
+                AND NOT EXISTS(SELECT 1 FROM resident_retirements r WHERE r.agent_id=a.id))",
+        )
+        .bind(name)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)
+    }
+
+    #[cfg(any(test, all(windows, feature = "app-shell")))]
+    pub(crate) async fn accept_unaffiliated_resident(
+        &self,
+        operation: uuid::Uuid,
+        intake: crate::resident_transfer::ResidentIntake<'_>,
+        copy: crate::resident_transfer::PackageCopy,
+        context: &OperationContext,
+    ) -> Result<crate::resident_transfer::AcceptanceReceipt, Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        require_stopped(&state)?;
+        self.check_context(context, &lease)?;
+        let mut tx = self
+            .store
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let receipt = crate::generation2::resident_transfer::accept_unaffiliated_in(
+            &mut tx,
+            operation,
+            intake,
+            copy,
+            || self.check_context(context, &lease),
+        )
+        .await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(receipt)
+    }
+
+    pub async fn save_managed_resident(
+        &self,
+        operation: uuid::Uuid,
+        definition: crate::generation2::ResidentDefinitionChange,
+        context: &OperationContext,
+    ) -> Result<(), Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        require_stopped(&state)?;
+        self.check_context(context, &lease)?;
+        self.store
+            .save_managed_resident(operation, definition, || {
+                self.check_context(context, &lease)
+            })
+            .await
+    }
+
+    pub async fn change_resident_membership(
+        &self,
+        operation: uuid::Uuid,
+        id: &str,
+        revision: i64,
+        change: &crate::generation2::MembershipChange,
+        context: &OperationContext,
+    ) -> Result<(), Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        require_stopped(&state)?;
+        self.check_context(context, &lease)?;
+        self.store
+            .change_resident_membership(operation, id, revision, change, || {
+                self.check_context(context, &lease)
+            })
+            .await?;
+        state.clear_stopped_handles();
+        Ok(())
+    }
+
+    #[cfg(any(test, all(windows, feature = "app-shell")))]
     pub(crate) async fn capture_resident_with_initial(
         &self,
         guard: &crate::resident_transfer::SourceGuard,

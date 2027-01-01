@@ -2489,6 +2489,12 @@ pub(crate) mod tests {
             )
             .await
             .unwrap();
+        sqlx::query("INSERT INTO resident_placements VALUES(?,?) ON CONFLICT(agent_id) DO NOTHING")
+            .bind(AGENT)
+            .bind("22222222-2222-4222-8222-222222222222")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
         assess_registered_fixture(&store, AGENT, &signal, &clock).await;
         (store, signal, clock)
     }

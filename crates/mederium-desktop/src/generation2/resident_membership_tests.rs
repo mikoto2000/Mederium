@@ -1,0 +1,452 @@
+use super::*;
+use crate::{
+    resident_transfer::{
+        DefinitionPackage, DestinationGuard, PackageCopy, ResidentDefinition, ResidentIntake,
+        ResidentOrigin,
+    },
+    resource_driver::{ResourceControl, ResourceDriver},
+    resource_management::ResourceChange,
+    runtime::{SystemClock, SystemRandom},
+};
+use serde_json::json;
+use std::sync::Arc;
+use uuid::Uuid;
+
+fn fixture_destination(world: &WorldDto, place: &PlaceDto) -> DestinationGuard {
+    DestinationGuard {
+        world_id: world.id.clone(),
+        world_revision: 1,
+        place_id: place.id.clone(),
+        place_revision: 1,
+    }
+}
+
+fn fixture_world(name: &str) -> (WorldDto, PlaceDto) {
+    let world = WorldDto {
+        id: Uuid::new_v4().to_string(),
+        name: name.into(),
+        markdown: "世界".into(),
+        revision: 0,
+        interval_seconds: 180,
+    };
+    let place = PlaceDto {
+        id: Uuid::new_v4().to_string(),
+        world_id: world.id.clone(),
+        name: name.into(),
+        revision: 0,
+        markdown: "場".into(),
+    };
+    (world, place)
+}
+
+#[tokio::test]
+async fn independent_registration_reopens_then_requires_world_placement_and_separate_invite() {
+    let root = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
+    let id = Uuid::new_v4().to_string();
+    let operation = Uuid::new_v4();
+    let request = || {
+        serde_json::from_value(json!({
+            "id": id, "revision": 0, "name": "合成住人", "markdown": "本人のSOUL",
+            "iconDataUrl": null, "modelProfileId": null,
+        }))
+        .unwrap()
+    };
+    let store = Arc::new(Generation2Store::open(root.path()).await.unwrap());
+    let driver = ResourceDriver::new(store.clone(), SystemClock::default(), SystemRandom)
+        .await
+        .unwrap();
+    driver.control(ResourceControl::Stop, false).await.unwrap();
+    driver
+        .save_managed_resident(operation, request(), &driver.operation_context())
+        .await
+        .unwrap();
+    let snapshot = store.player_snapshot().await.unwrap();
+    assert!(snapshot.catalog.agents.is_empty());
+    assert!(snapshot.observation_worlds.is_empty());
+    drop(driver);
+    Arc::try_unwrap(store).ok().unwrap().close().await;
+
+    let store = Arc::new(Generation2Store::open(root.path()).await.unwrap());
+    let driver = ResourceDriver::new(store.clone(), SystemClock::default(), SystemRandom)
+        .await
+        .unwrap();
+    driver.control(ResourceControl::Stop, false).await.unwrap();
+    let context = driver.operation_context();
+    driver
+        .save_managed_resident(operation, request(), &context)
+        .await
+        .unwrap();
+    let snapshot = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+    assert_eq!(snapshot["managedResidents"].as_array().unwrap().len(), 1);
+    assert_eq!(snapshot["managedResidents"][0]["definition"]["id"], id);
+    assert_eq!(
+        snapshot["managedResidents"][0]["worldId"],
+        serde_json::Value::Null
+    );
+    assert_eq!(snapshot["managedResidents"][0]["present"], false);
+
+    let (world, place) = fixture_world("居間");
+    let (other, other_place) = fixture_world("居間");
+    store.save_world(world.clone()).await.unwrap();
+    store
+        .create_observation_world(other.clone(), other_place.clone(), || Ok(()))
+        .await
+        .unwrap();
+    let membership = MembershipChange::World {
+        world_id: world.id.clone(),
+        world_revision: 1,
+    };
+    let assign = Uuid::new_v4();
+    driver
+        .change_resident_membership(assign, &id, 1, &membership, &context)
+        .await
+        .unwrap();
+    driver
+        .change_resident_membership(assign, &id, 1, &membership, &context)
+        .await
+        .unwrap();
+    assert_eq!(
+        driver
+            .change_resident_membership(assign, &id, 2, &MembershipChange::Unassign, &context)
+            .await,
+        Err(Error::Conflict)
+    );
+    store.save_place(place.clone()).await.unwrap();
+    let pool = &store.resources().pool;
+    assert!(
+        sqlx::query("UPDATE memberships SET present=1 WHERE agent_id=?")
+            .bind(&id)
+            .execute(pool)
+            .await
+            .is_err()
+    );
+    assert!(sqlx::query("INSERT INTO resident_placements VALUES(?,?)")
+        .bind(&id)
+        .bind(&other_place.id)
+        .execute(pool)
+        .await
+        .is_err());
+    assert_eq!(
+        driver
+            .change_resident_membership(
+                Uuid::new_v4(),
+                &id,
+                2,
+                &MembershipChange::Place {
+                    destination: fixture_destination(&other, &other_place)
+                },
+                &context
+            )
+            .await,
+        Err(Error::Conflict)
+    );
+    let place_change = MembershipChange::Place {
+        destination: fixture_destination(&world, &place),
+    };
+    driver
+        .change_resident_membership(Uuid::new_v4(), &id, 2, &place_change, &context)
+        .await
+        .unwrap();
+    let present: bool = sqlx::query_scalar("SELECT present FROM memberships WHERE agent_id=?")
+        .bind(&id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert!(!present);
+    store
+        .accept_resource_change(
+            &Uuid::new_v4().to_string(),
+            ResourceChange::Member {
+                agent_id: id.clone(),
+                present: true,
+                revision: 1,
+            },
+            1,
+            1,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        driver
+            .change_resident_membership(
+                Uuid::new_v4(),
+                &id,
+                3,
+                &MembershipChange::Unassign,
+                &context
+            )
+            .await,
+        Err(Error::GateClosed)
+    );
+    store.apply_resource_management_boundary().await.unwrap();
+    let move_world = MembershipChange::World {
+        world_id: other.id.clone(),
+        world_revision: 1,
+    };
+    driver
+        .change_resident_membership(Uuid::new_v4(), &id, 3, &move_world, &context)
+        .await
+        .unwrap();
+    let destination: (String, bool, Option<String>, i64) = sqlx::query_as(
+        "SELECT a.world_id,m.present,p.place_id,a.revision FROM agents a
+         JOIN memberships m ON m.agent_id=a.id LEFT JOIN resident_placements p ON p.agent_id=a.id
+         WHERE a.id=?",
+    )
+    .bind(&id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(destination, (other.id, false, None, 4));
+    let departure: String = sqlx::query_scalar(
+        "SELECT p.place_id FROM publication_pending q JOIN publication_places p USING(sequence)
+         WHERE q.subject_agent_id=? AND q.kind='AgentLeft'",
+    )
+    .bind(&id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(departure, place.id);
+    let sent: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_executions")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(sent, 0);
+    drop(driver);
+    Arc::try_unwrap(store).ok().unwrap().close().await;
+}
+
+#[tokio::test]
+async fn last_place_and_world_deletion_preserve_private_experience_and_original_scope() {
+    let store = Generation2Store::memory().await.unwrap();
+    store
+        .register_samples(catalog::sample_draft())
+        .await
+        .unwrap();
+    let original = store.catalog().await.unwrap();
+    let world = original.world.unwrap();
+    let place = original.place.unwrap();
+    let agent = &original.agents[0];
+    let pool = &store.resources().pool;
+    sqlx::query("UPDATE checkpoint SET lifecycle='Stopped'")
+        .execute(pool)
+        .await
+        .unwrap();
+    let mut metadata = agent.clone();
+    metadata.name = "編集した住人".into();
+    store
+        .accept_resource_change(
+            &Uuid::new_v4().to_string(),
+            ResourceChange::Agent(metadata),
+            agent.revision,
+            agent.revision,
+        )
+        .await
+        .unwrap();
+    store.apply_resource_management_boundary().await.unwrap();
+    sqlx::query("UPDATE memberships SET present=1 WHERE agent_id=?")
+        .bind(&agent.id)
+        .execute(pool)
+        .await
+        .unwrap();
+    let turn = Uuid::new_v4();
+    let event = Uuid::new_v4();
+    sqlx::query("INSERT INTO simulation_turns VALUES(?,8,?,'[]','spoken',NULL)")
+        .bind(turn.to_string())
+        .bind(json!({"worldId":world.id,"placeId":place.id}).to_string())
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO simulation_events(id,turn_id,visibility,kind,payload)
+        VALUES(?,?,'Place','UtterancePublished',json_object('text','合成発話'))",
+    )
+    .bind(event.to_string())
+    .bind(turn.to_string())
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO experienced_turns VALUES(?,?)")
+        .bind(&agent.id)
+        .bind(turn.to_string())
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO agent_experiences VALUES(?,?)")
+        .bind(&agent.id)
+        .bind(event.to_string())
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(store.player_snapshot().await.unwrap().timeline.len(), 1);
+    let target = fixture_destination(&world, &place);
+    assert_eq!(
+        store.delete_place(&target, || Err(Error::GateClosed)).await,
+        Err(Error::GateClosed)
+    );
+    store.delete_place(&target, || Ok(())).await.unwrap();
+    let snapshot = store.player_snapshot().await.unwrap();
+    assert!(snapshot.catalog.place.is_none() && snapshot.timeline.is_empty());
+    assert_eq!(snapshot.managed_residents.len(), 3);
+    assert_eq!(snapshot.catalog.world.unwrap().id, world.id);
+    assert!(store
+        .observation_history(&world.id, &place.id, "99")
+        .await
+        .is_err());
+    store
+        .delete_world(&world.id, world.revision, || Ok(()))
+        .await
+        .unwrap();
+    let snapshot = store.player_snapshot().await.unwrap();
+    assert!(snapshot.catalog.world.is_none() && snapshot.catalog.agents.is_empty());
+    assert_eq!(snapshot.managed_residents.len(), 3);
+    let saved: (Option<String>, bool, String, i64, String, String) = sqlx::query_as(
+        "SELECT a.world_id,m.present,a.data->>'markdown',e.position,o.world_id,o.place_id
+         FROM agents a JOIN memberships m ON a.id=m.agent_id
+         JOIN resident_memory_events e ON e.agent_id=a.id
+         JOIN observation_turn_origins o ON o.turn_id=e.turn_id WHERE a.id=?",
+    )
+    .bind(&agent.id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        saved,
+        (
+            None,
+            false,
+            agent.markdown.clone(),
+            8,
+            world.id.clone(),
+            place.id
+        )
+    );
+    assert!(sqlx::query(
+        "UPDATE agents SET world_id=?1,data=json_set(data,'$.worldId',?1) WHERE id=?2"
+    )
+    .bind(&world.id)
+    .bind(&agent.id)
+    .execute(pool)
+    .await
+    .is_err());
+    assert!(sqlx::query("PRAGMA foreign_key_check")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+        .is_empty());
+
+    let (replacement, next_place) = fixture_world("別の世界");
+    store
+        .create_observation_world(replacement.clone(), next_place.clone(), || Ok(()))
+        .await
+        .unwrap();
+    let version: i64 = sqlx::query_scalar("SELECT revision FROM agents WHERE id=?")
+        .bind(&agent.id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    store
+        .change_resident_membership(
+            Uuid::new_v4(),
+            &agent.id,
+            version,
+            &MembershipChange::World {
+                world_id: replacement.id.clone(),
+                world_revision: 1,
+            },
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    store
+        .change_resident_membership(
+            Uuid::new_v4(),
+            &agent.id,
+            version + 1,
+            &MembershipChange::Place {
+                destination: fixture_destination(&replacement, &next_place),
+            },
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    let next = Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO simulation_turns VALUES(?,200,?,'[]','spoken',NULL)")
+        .bind(&next)
+        .bind(json!({"worldId":replacement.id,"placeId":next_place.id}).to_string())
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO experienced_turns VALUES(?,?)")
+        .bind(&agent.id)
+        .bind(&next)
+        .execute(pool)
+        .await
+        .unwrap();
+    let positions: Vec<i64> = sqlx::query_scalar(
+        "SELECT position FROM resident_memory_turns WHERE agent_id=? ORDER BY position",
+    )
+    .bind(&agent.id)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(positions, [8, 9]);
+    assert!(store.player_snapshot().await.unwrap().timeline.is_empty());
+}
+
+#[tokio::test]
+async fn shared_intake_creates_only_unaffiliated_residents_even_in_world_creation_transaction() {
+    let store = Generation2Store::memory().await.unwrap();
+    let pool = &store.resources().pool;
+    sqlx::query("UPDATE checkpoint SET lifecycle='Stopped'")
+        .execute(pool)
+        .await
+        .unwrap();
+    for create_world in [false, true] {
+        let package = DefinitionPackage {
+            origin: ResidentOrigin {
+                store_id: Uuid::new_v4(),
+                world_id: Uuid::new_v4(),
+                place_id: Some(Uuid::new_v4()),
+                resident_id: Uuid::new_v4(),
+            },
+            package_id: Uuid::new_v4(),
+            fingerprint: [3; 32],
+            definition: ResidentDefinition {
+                name: "同名".into(),
+                soul: "定義".into(),
+                icon_data_url: None,
+            },
+        };
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        if create_world {
+            let (world, place) = fixture_world("同梱");
+            catalog::write_record(&mut tx, Table::World, &world)
+                .await
+                .unwrap();
+            catalog::write_record(&mut tx, Table::Place, &place)
+                .await
+                .unwrap();
+        }
+        let operation = Uuid::new_v4();
+        let accepted = super::resident_transfer::accept_unaffiliated_in(
+            &mut tx,
+            operation,
+            ResidentIntake::Definition(&package),
+            PackageCopy::Existing,
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+        assert_eq!((accepted.world_id, accepted.place_id), (None, None));
+        tx.commit().await.unwrap();
+        let location: (Option<String>, Option<String>, bool) = sqlx::query_as(
+            "SELECT a.world_id,p.place_id,m.present FROM agents a JOIN memberships m ON m.agent_id=a.id
+             LEFT JOIN resident_placements p ON p.agent_id=a.id WHERE a.id=?",
+        ).bind(&accepted.resident_id).fetch_one(pool).await.unwrap();
+        assert_eq!(location, (None, None, false));
+    }
+    let counts: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM worlds),(SELECT count(*) FROM places),(SELECT count(*) FROM resource_executions)",
+    ).fetch_one(pool).await.unwrap();
+    assert_eq!(counts, (1, 1, 0));
+}

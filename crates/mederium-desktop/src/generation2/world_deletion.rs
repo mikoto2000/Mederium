@@ -24,32 +24,156 @@ impl Generation2Store {
             return Err(Error::Conflict);
         }
 
-        let stopped: bool = sqlx::query_scalar(
-            "SELECT lifecycle='Stopped' AND run_intent=0 FROM checkpoint WHERE singleton=1",
+        check_removal_in(&mut tx, id).await?;
+        invalidate()?;
+        sqlx::query("INSERT INTO world_purge_guard VALUES(1,?)")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+
+        let residents: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT id,revision FROM agents a WHERE world_id=?
+             AND NOT EXISTS(SELECT 1 FROM resident_retirements r WHERE r.agent_id=a.id)",
         )
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(storage)?;
+        for (resident, revision) in residents {
+            super::resident_membership::depart_in(&mut tx, &resident, None).await?;
+            super::resident_membership::set_location_in(&mut tx, &resident, revision, None, None)
+                .await?;
+        }
+        let places: Vec<String> = sqlx::query_scalar("SELECT id FROM places WHERE world_id=?")
+            .bind(id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(storage)?;
+        for place in places {
+            remove_place_in(&mut tx, &place).await?;
+        }
+        sqlx::query(
+            "DELETE FROM publication_pending WHERE command_id IN (
+                SELECT command_id FROM management_receipt_scopes WHERE world_id=?)",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(storage)?;
+        sqlx::query("DELETE FROM companion_history WHERE world_id=?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        sqlx::query("UPDATE checkpoint SET opened_once=0 WHERE singleton=1")
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        sqlx::query("UPDATE worlds SET singleton=NULL,data=json_object('id',id,'revision',revision) WHERE id=?")
+            .bind(id).execute(&mut *tx).await.map_err(storage)?;
+        sqlx::query("DELETE FROM world_purge_guard")
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        tx.commit().await.map_err(storage)
+    }
+
+    pub(crate) async fn delete_place(
+        &self,
+        destination: &crate::resident_transfer::DestinationGuard,
+        authorize: impl FnOnce() -> Result<(), Error> + Send,
+    ) -> Result<(), Error> {
+        let mut tx = self
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        super::resident_transfer::check_scope(&mut tx, destination, false).await?;
+        check_removal_in(&mut tx, &destination.world_id).await?;
+        let selected: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM selected_observation_place WHERE id=?)",
+        )
+        .bind(&destination.place_id)
         .fetch_one(&mut *tx)
         .await
         .map_err(storage)?;
-        if !stopped {
-            return Err(Error::GateClosed);
-        }
+        authorize()?;
 
-        let unresolved_history: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM simulation_turns t
+        let residents: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT a.id,a.revision FROM agents a JOIN resident_placements r ON r.agent_id=a.id
+             WHERE r.place_id=? AND NOT EXISTS(SELECT 1 FROM resident_retirements t WHERE t.agent_id=a.id)",
+        ).bind(&destination.place_id).fetch_all(&mut *tx).await.map_err(storage)?;
+        for (id, revision) in residents {
+            super::resident_membership::depart_in(&mut tx, &id, None).await?;
+            super::resident_membership::set_location_in(
+                &mut tx,
+                &id,
+                revision,
+                Some(&destination.world_id),
+                None,
+            )
+            .await?;
+        }
+        remove_place_in(&mut tx, &destination.place_id).await?;
+        if selected {
+            sqlx::query("UPDATE checkpoint SET opened_once=0 WHERE singleton=1")
+                .execute(&mut *tx)
+                .await
+                .map_err(storage)?;
+        }
+        tx.commit().await.map_err(storage)
+    }
+}
+
+async fn remove_place_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    id: &str,
+) -> Result<(), Error> {
+    for statement in [
+        "INSERT INTO retired_world_entities VALUES('Place',?)",
+        "DELETE FROM publication_pending WHERE sequence IN (SELECT sequence FROM publication_places WHERE place_id=?)",
+        "DELETE FROM observation_turn_positions WHERE place_id=?",
+        "DELETE FROM places WHERE id=?",
+    ] {
+        sqlx::query(statement).bind(id).execute(&mut **tx).await.map_err(storage)?;
+    }
+    Ok(())
+}
+
+async fn check_removal_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    id: &str,
+) -> Result<(), Error> {
+    let stopped: bool = sqlx::query_scalar(
+        "SELECT lifecycle='Stopped' AND run_intent=0 FROM checkpoint WHERE singleton=1",
+    )
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if !stopped {
+        return Err(Error::GateClosed);
+    }
+
+    let unresolved_history: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM simulation_turns t
              WHERE NOT EXISTS(SELECT 1 FROM observation_turn_origins o WHERE o.turn_id=t.id))",
-        )
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(storage)?;
-        if unresolved_history {
-            return Err(Error::InvariantViolation);
-        }
+    )
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if unresolved_history {
+        return Err(Error::InvariantViolation);
+    }
 
-        let unfinished: bool = sqlx::query_scalar(
+    let unfinished: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM simulation_turns t JOIN observation_turn_origins o ON o.turn_id=t.id
                   WHERE o.world_id=?1 AND t.outcome IS NULL)
               OR EXISTS(SELECT 1 FROM pending_commands p LEFT JOIN management_target_scopes s ON s.target=p.target
                   WHERE p.status='Accepted' AND (s.world_id=?1 OR s.world_id IS NULL))
+              OR EXISTS(SELECT 1 FROM resource_residents WHERE world_id=?1 AND state='Evaluating')
+              OR EXISTS(SELECT 1 FROM memory_h1_reset_required WHERE world_id=?1)
               OR EXISTS(SELECT 1 FROM memory_jobs j JOIN agents a ON a.id=j.agent_id
                   WHERE a.world_id=?1 AND j.status NOT IN ('Committed','Superseded'))
               OR EXISTS(SELECT 1 FROM resource_memory_recovery_runs r
@@ -59,15 +183,15 @@ impl Generation2Store {
                   SELECT 1 FROM care_completions c WHERE c.command_id=q.command_id))",
         )
         .bind(id)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await
         .map_err(storage)?;
-        if unfinished {
-            return Err(Error::WorldDeletionPending);
-        }
+    if unfinished {
+        return Err(Error::WorldDeletionPending);
+    }
 
-        let uncertain_metadata: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM resource_metadata_context m
+    let uncertain_metadata: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM resource_metadata_context m
                  JOIN resource_metadata_claims d ON d.count_id=m.count_id
                  LEFT JOIN resource_metadata_completions c ON c.count_id=d.count_id
                  LEFT JOIN resource_metadata_headers h ON h.count_id=d.count_id
@@ -76,16 +200,16 @@ impl Generation2Store {
               OR EXISTS(SELECT 1 FROM resource_model_list_claims m
                  LEFT JOIN resource_model_list_outcomes o ON o.request_id=m.id
                  WHERE m.world_id=?1 AND (o.status IS NULL OR o.status='Unknown'))",
-        )
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(storage)?;
-        if uncertain_metadata {
-            return Err(Error::WorldDeletionMetadataUnknown);
-        }
+    )
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if uncertain_metadata {
+        return Err(Error::WorldDeletionMetadataUnknown);
+    }
 
-        let unsettled: bool = sqlx::query_scalar(
+    let unsettled: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM resource_executions e
                  LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
                  LEFT JOIN resource_header_facts h ON h.execution_id=e.id
@@ -106,23 +230,12 @@ impl Generation2Store {
               OR EXISTS(SELECT 1 FROM resource_clock WHERE singleton=1 AND review IS NOT NULL)",
         )
         .bind(id)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await
         .map_err(storage)?;
-        if unsettled {
-            return Err(Error::AccountingReviewRequired);
-        }
-
-        invalidate()?;
-        sqlx::query("INSERT INTO world_purge_guard VALUES(1,?)")
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .map_err(storage)?;
-        sqlx::raw_sql(include_str!("../../schema/purge_world.sql"))
-            .execute(&mut *tx)
-            .await
-            .map_err(storage)?;
-        tx.commit().await.map_err(storage)
+    if unsettled {
+        return Err(Error::AccountingReviewRequired);
     }
+
+    Ok(())
 }

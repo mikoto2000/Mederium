@@ -1,4 +1,5 @@
 //! Native storage, credentials, transport and composition.
+#![recursion_limit = "256"]
 #[cfg(all(feature = "app-shell", feature = "memory-inspector"))]
 compile_error!("Build the standard application and memory inspector separately");
 #[cfg(feature = "memory-dev")]

@@ -159,7 +159,7 @@ pub(crate) async fn pending_placement_in(
     tx: &mut Transaction<'_, Sqlite>,
     resident_id: &str,
 ) -> Result<Option<Placement>, Error> {
-    let world: Option<String> = sqlx::query_scalar(
+    let world: Option<Option<String>> = sqlx::query_scalar(
         "SELECT a.world_id FROM agents a WHERE a.id=?
          AND NOT EXISTS(SELECT 1 FROM memory_heads h WHERE h.agent_id=a.id AND h.summary_source_id IS NOT NULL)",
     )
@@ -170,10 +170,10 @@ pub(crate) async fn pending_placement_in(
     let Some(world) = world else {
         return Ok(None);
     };
-    if let Some(placement) = transferred_in(tx, &world, resident_id).await? {
+    if let Some(placement) = transferred_in(tx, world.as_deref(), resident_id).await? {
         return Ok(Some(placement));
     }
-    Ok(read_world_seed_in(tx, &world, resident_id)
+    Ok(read_world_seed_in(tx, world.as_deref(), resident_id)
         .await?
         .map(|seed| Placement { seed, slot: 0 }))
 }
@@ -181,6 +181,14 @@ pub(crate) async fn pending_placement_in(
 pub(crate) async fn read_in(
     tx: &mut Transaction<'_, Sqlite>,
     world_id: &str,
+    resident_id: &str,
+) -> Result<Option<InitialMemory>, Error> {
+    read_current_in(tx, Some(world_id), resident_id).await
+}
+
+async fn read_current_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    world_id: Option<&str>,
     resident_id: &str,
 ) -> Result<Option<InitialMemory>, Error> {
     if let Some(placement) = transferred_in(tx, world_id, resident_id).await? {
@@ -191,23 +199,23 @@ pub(crate) async fn read_in(
 
 async fn read_world_seed_in(
     tx: &mut Transaction<'_, Sqlite>,
-    world_id: &str,
+    world_id: Option<&str>,
     resident_id: &str,
 ) -> Result<Option<InitialMemory>, Error> {
-    let row: Option<(String, String, String, String, String)> = sqlx::query_as(
-            "SELECT store.id,m.operation_id,m.resident_key,m.body,m.body_sha256
-             FROM world_set_initial_memory m JOIN agents a ON a.id=m.agent_id AND a.world_id=m.world_id
+    let row: Option<(String, String, String, String, String, String)> = sqlx::query_as(
+        "SELECT store.id,m.operation_id,m.resident_key,m.body,m.body_sha256,m.world_id
+             FROM world_set_initial_memory m JOIN agents a ON a.id=m.agent_id
              CROSS JOIN resource_store_identity store
-             WHERE m.world_id=? AND m.agent_id=? AND store.singleton=1
-               AND NOT EXISTS(SELECT 1 FROM retired_worlds r WHERE r.id=m.world_id)
+             WHERE a.world_id IS ? AND m.agent_id=? AND store.singleton=1
                AND NOT EXISTS(SELECT 1 FROM resident_retirements r WHERE r.agent_id=m.agent_id)",
-        )
-        .bind(world_id)
-        .bind(resident_id)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(storage)?;
-    let Some((store_id, operation_id, resident_key, body, body_sha256)) = row else {
+    )
+    .bind(world_id)
+    .bind(resident_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?;
+    let Some((store_id, operation_id, resident_key, body, body_sha256, original_world)) = row
+    else {
         return Ok(None);
     };
     if body.trim().is_empty() || digest_body(&body) != body_sha256 {
@@ -217,7 +225,7 @@ async fn read_world_seed_in(
         origin: InitialMemoryOrigin {
             store_id,
             operation_id,
-            world_id: world_id.to_owned(),
+            world_id: original_world,
             resident_id: resident_id.to_owned(),
             resident_key,
             body_sha256,
@@ -228,14 +236,14 @@ async fn read_world_seed_in(
 
 async fn transferred_in(
     tx: &mut Transaction<'_, Sqlite>,
-    world: &str,
+    world: Option<&str>,
     agent: &str,
 ) -> Result<Option<Placement>, Error> {
     let value: Option<String> = sqlx::query_scalar(
         "SELECT s.placement FROM resident_transfer_initial_memory s
          JOIN resident_transfer_acceptances t ON t.id=s.acceptance_id AND t.resident_id=s.agent_id
-         JOIN agents a ON a.id=t.resident_id AND a.world_id=t.world_id
-         WHERE a.world_id=? AND a.id=?
+         JOIN agents a ON a.id=t.resident_id
+         WHERE a.world_id IS ? AND a.id=?
            AND NOT EXISTS(SELECT 1 FROM retired_worlds r WHERE r.id=a.world_id)
            AND NOT EXISTS(SELECT 1 FROM resident_retirements r WHERE r.agent_id=a.id)",
     )
@@ -261,13 +269,14 @@ pub(crate) async fn owned_in(
     tx: &mut Transaction<'_, Sqlite>,
     agent: &str,
 ) -> Result<Option<InitialMemory>, Error> {
-    let world: Option<String> = sqlx::query_scalar("SELECT world_id FROM agents WHERE id=?")
-        .bind(agent)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(storage)?;
+    let world: Option<Option<String>> =
+        sqlx::query_scalar("SELECT world_id FROM agents WHERE id=?")
+            .bind(agent)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(storage)?;
     match world {
-        Some(world) => read_in(tx, &world, agent).await,
+        Some(world) => read_current_in(tx, world.as_deref(), agent).await,
         None => Ok(None),
     }
 }

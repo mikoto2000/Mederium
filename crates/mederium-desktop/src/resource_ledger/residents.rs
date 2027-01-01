@@ -371,17 +371,17 @@ impl ResourceLedger {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        Self::register_resident_in(&mut tx, world, agent, soul).await?;
+        Self::register_resident_in(&mut tx, Some(world), agent, soul).await?;
         tx.commit().await.map_err(storage)?;
         self.resource_resident(agent).await?.ok_or(Error::Storage)
     }
     pub(crate) async fn register_resident_in(
         tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-        world: &str,
+        world: Option<&str>,
         agent: &str,
         soul: &str,
     ) -> Result<(), Error> {
-        WorldId::parse(world)?;
+        world.map(WorldId::parse).transpose()?;
         AgentId::parse(agent)?;
         let hash = soul_hash(soul)?;
         if let Some(row) = sqlx::query("SELECT world_id FROM resource_residents WHERE agent_id=?")
@@ -390,7 +390,7 @@ impl ResourceLedger {
             .await
             .map_err(storage)?
         {
-            if row.get::<String, _>("world_id") != world {
+            if row.get::<Option<String>, _>("world_id").as_deref() != world {
                 return Err(Error::Conflict);
             }
         } else {

@@ -171,7 +171,7 @@ impl Generation2Store {
             operation_id,
             package,
             remembered,
-            (destination, true),
+            Some((destination, true)),
             copy,
             authorize,
             None,
@@ -196,7 +196,7 @@ pub(super) async fn accept_remembered_in(
         operation_id,
         &definition,
         Some(&package.resident),
-        target,
+        Some(target),
         copy,
         authorize,
         None,
@@ -218,7 +218,7 @@ pub(super) async fn accept_with_initial_in(
         operation,
         &remembered_definition(base),
         Some(&base.resident),
-        target,
+        Some(target),
         copy,
         authorize,
         Some(package),
@@ -256,27 +256,73 @@ impl Generation2Store {
     }
 }
 
+// Shared acceptance for a resident record selected independently of any world
+// or place. A world-set importer can call it inside its own writer transaction.
+pub(crate) async fn accept_unaffiliated_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    operation: Uuid,
+    intake: crate::resident_transfer::ResidentIntake<'_>,
+    copy: PackageCopy,
+    authorize: impl FnOnce() -> Result<(), Error>,
+) -> Result<AcceptanceReceipt, Error> {
+    use crate::resident_transfer::ResidentIntake;
+    match intake {
+        ResidentIntake::Definition(package) => {
+            accept_package_in(tx, operation, package, None, None, copy, authorize, None).await
+        }
+        ResidentIntake::Remembered(package) => {
+            accept_package_in(
+                tx,
+                operation,
+                &remembered_definition(package),
+                Some(&package.resident),
+                None,
+                copy,
+                authorize,
+                None,
+            )
+            .await
+        }
+        ResidentIntake::WithInitial(package) => {
+            let base = package.base();
+            accept_package_in(
+                tx,
+                operation,
+                &remembered_definition(base),
+                Some(&base.resident),
+                None,
+                copy,
+                authorize,
+                Some(package),
+            )
+            .await
+        }
+    }
+}
+
 async fn accept_package_in(
     tx: &mut Transaction<'_, Sqlite>,
     operation_id: Uuid,
     package: &DefinitionPackage,
     remembered: Option<&RememberedResident>,
-    (destination, selected): (&DestinationGuard, bool),
+    target: Option<(&DestinationGuard, bool)>,
     copy: PackageCopy,
     authorize: impl FnOnce() -> Result<(), Error>,
     provenance: Option<&crate::resident_transfer::initial_memory::Package>,
 ) -> Result<AcceptanceReceipt, Error> {
     package.origin.validate()?;
-    if operation_id.is_nil()
-        || package.package_id.is_nil()
-        || destination.world_revision <= 0
-        || destination.place_revision <= 0
-    {
+    if operation_id.is_nil() || package.package_id.is_nil() {
         return Err(Error::InvalidInput);
     }
-    WorldId::parse(&destination.world_id)?;
-    PlaceId::parse(&destination.place_id)?;
-    let agent = definition_agent(package, &destination.world_id)?;
+    if let Some((destination, _)) = target {
+        if destination.world_revision <= 0 || destination.place_revision <= 0 {
+            return Err(Error::InvalidInput);
+        }
+        WorldId::parse(&destination.world_id)?;
+        PlaceId::parse(&destination.place_id)?;
+    }
+    let agent = definition_agent(package, &package.origin.world_id.to_string())?;
+    let destination = target.map(|(destination, _)| destination);
     let source_store_id = package.origin.store_id.to_string();
     let package_id = package.package_id.to_string();
     let source_world_id = package.origin.world_id.to_string();
@@ -289,9 +335,11 @@ async fn accept_package_in(
         PackageCopy::Additional(id) => Some(id.to_string()),
     };
     let request = json!({"fingerprint": hash(&json!([
-            source_store_id, package_id, fingerprint, destination.world_id, destination.world_revision,
-            destination.place_id, destination.place_revision, prior
-        ]))?}).to_string();
+            source_store_id, package_id, fingerprint, destination.map(|d| &d.world_id),
+            destination.map(|d| d.world_revision), destination.map(|d| &d.place_id),
+            destination.map(|d| d.place_revision), prior
+        ]))?})
+    .to_string();
     let operation_id = operation_id.to_string();
     let replay: Option<(String, String, String)> = sqlx::query_as(
             "SELECT operation,request,COALESCE(json_extract(receipt,'$.acceptanceId'),'') FROM resource_commands WHERE id=?",
@@ -318,20 +366,24 @@ async fn accept_package_in(
     let acceptance_id = if let Some(id) = acceptance_id {
         id
     } else {
-        if selected {
-            check_destination(tx, destination).await?;
+        if let Some((destination, selected)) = target {
+            if selected {
+                check_destination(tx, destination).await?;
+            } else {
+                check_scope(tx, destination, false).await?;
+            }
         } else {
-            check_scope(tx, destination, false).await?;
+            super::resident_membership::require_quiet(tx).await?;
         }
         authorize()?;
-        catalog::write_record(tx, Table::Agent, &agent).await?;
-        management::register_agent(tx, &agent).await?;
-        sqlx::query("UPDATE resident_placements SET place_id=? WHERE agent_id=?")
-            .bind(&destination.place_id)
-            .bind(&agent.id)
-            .execute(&mut **tx)
-            .await
-            .map_err(storage)?;
+        let world_id = destination.map(|d| d.world_id.as_str());
+        let mut data = serde_json::to_value(&agent).map_err(|_| Error::Storage)?;
+        data["worldId"] = json!(world_id);
+        catalog::write_record(tx, Table::Agent, &data).await?;
+        management::register_resident(tx, world_id, &agent.id, &agent.markdown).await?;
+        if let Some(destination) = destination {
+            management::place_agent(tx, &agent.id, &destination.place_id).await?;
+        }
         sqlx::query(
                 "INSERT INTO resident_transfer_acceptances(
                     id,source_store_id,package_id,payload_fingerprint,source_world_id,source_place_id,
@@ -345,8 +397,8 @@ async fn accept_package_in(
             .bind(&source_world_id)
             .bind(source_place_id.as_deref())
             .bind(&source_resident_id)
-            .bind(&destination.world_id)
-            .bind(&destination.place_id)
+            .bind(world_id)
+            .bind(destination.map(|d| &d.place_id))
             .bind(&agent.id)
             .bind(prior.as_deref())
             .execute(&mut **tx)
@@ -534,7 +586,7 @@ async fn receipt_in(
         "SELECT s.id AS store_id,a.world_id,a.place_id,a.resident_id,
                 json_extract(w.data,'$.name') AS world_name,
                 json_extract(p.data,'$.name') AS place_name,
-                NOT EXISTS(SELECT 1 FROM agents r WHERE r.id=a.resident_id AND r.world_id=a.world_id) AS deleted
+                NOT EXISTS(SELECT 1 FROM agents r WHERE r.id=a.resident_id) AS deleted
          FROM resident_transfer_acceptances a CROSS JOIN resource_store_identity s
          LEFT JOIN worlds w ON w.id=a.world_id
          LEFT JOIN places p ON p.id=a.place_id AND p.world_id=a.world_id

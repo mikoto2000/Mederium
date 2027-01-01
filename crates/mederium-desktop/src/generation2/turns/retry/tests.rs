@@ -647,7 +647,7 @@ async fn a_retry_cannot_survive_a_new_run_or_follow_the_selection_to_b() {
 }
 
 #[tokio::test]
-async fn committed_purge_only_removes_the_targets_turn_retry_links() {
+async fn committed_purge_preserves_retry_audit_under_original_owners() {
     use crate::{
         catalog::{AgentDto, PlaceDto, WorldDto},
         resource_ledger::WorldConfiguration,
@@ -800,11 +800,17 @@ async fn committed_purge_only_removes_the_targets_turn_retry_links() {
         .unwrap();
 
     let links: Vec<(String, String)> =
-        sqlx::query_as("SELECT original_execution_id,execution_id FROM resource_turn_retries")
+        sqlx::query_as("SELECT original_execution_id,execution_id FROM resource_turn_retries ORDER BY original_execution_id")
             .fetch_all(&ledger.pool)
             .await
             .unwrap();
-    assert_eq!(links, [("b-original".into(), "b-retry".into())]);
+    assert_eq!(
+        links,
+        [
+            ("a-original".into(), "a-retry".into()),
+            ("b-original".into(), "b-retry".into()),
+        ]
+    );
     let preserved: (i64,i64,i64) = sqlx::query_as("SELECT
         (SELECT count(*) FROM resource_turn_retry_releases WHERE original_execution_id IN ('a-original','b-original')),
         (SELECT count(*) FROM resource_connection_issues WHERE source_id IN ('a-original','b-original')),
@@ -1005,7 +1011,7 @@ async fn observation_resolves_only_the_proven_unsent_issues_in_its_chain() {
         "SELECT (SELECT count(*) FROM observation_generation_retries),
                 (SELECT count(*) FROM observation_retry_issue_releases WHERE successful_execution_id=?)",
     ).bind(draft.generation_id()).fetch_one(&ledger.pool).await.unwrap();
-    assert_eq!(chain_and_release_counts, (0, 3));
+    assert_eq!(chain_and_release_counts, (3, 3));
     assert_eq!(
         ledger.usage_history(draft.generation_id()).await.unwrap()[0].total,
         Some(10)
