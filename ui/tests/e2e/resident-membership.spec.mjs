@@ -237,3 +237,41 @@ test("a new stamina assessment in the current world requires explicit confirmati
     .poll(assessmentCalls)
     .toMatchObject([{ command: "assess_stamina", args: { agentId: id } }]);
 });
+
+test("preparation and the resident card explain a prior-world stamina interruption", async ({
+  page,
+  baseURL,
+}) => {
+  await page.route("**/*", (route) =>
+    new URL(route.request().url()).origin === baseURL
+      ? route.continue()
+      : route.abort(),
+  );
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=onboarding-models&journey",
+  );
+  await page.waitForFunction(() => Boolean(window.onboardingSnapshot));
+  await page.evaluate(() => {
+    const snapshot = window.onboardingSnapshot;
+    snapshot.modelPreparation[1].status = "Ready";
+    Object.assign(snapshot.residents[0], {
+      placeId: null,
+      canAssess: false,
+      assessmentExecutionId: null,
+      assessmentBlockReason: "InterruptedInPreviousWorld",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  const reason =
+    /前の世界で持続力評価の通信が中断したため、移住先での新規評価は利用できません/;
+  await button(page, "観察をはじめる準備").click();
+  const preparation = page.getByRole("region", { name: "観察をはじめる準備" });
+  await expect(preparation.getByText(reason)).toBeVisible();
+  await expect(button(preparation, "持続力を評価")).toHaveCount(0);
+  await expect(button(preparation, "持続力評価の復旧へ")).toHaveCount(0);
+  await residents(page);
+  await expect(page.getByText(reason)).toBeVisible();
+  await expect(button(page, "準備を進める")).toHaveCount(0);
+  await expect(button(page, "持続力評価の復旧へ")).toHaveCount(0);
+  expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
+});

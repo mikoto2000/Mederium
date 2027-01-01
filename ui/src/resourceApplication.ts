@@ -326,6 +326,7 @@ export type Resident = {
   activity: string | null;
   canAssess: boolean;
   assessmentExecutionId: string | null;
+  assessmentBlockReason?: "InterruptedInPreviousWorld";
   memoryAssessmentExecutionId?: string;
   memoryAssessmentRevision?: string | null;
   memoryUnknownExecutionId?: string | null;

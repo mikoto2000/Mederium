@@ -5,6 +5,7 @@ import { discoveryState } from "./resourceModelDiscovery.js";
 import type { DiscoveryResults } from "./resourceModelDiscovery.js";
 import type {
   ModelPreparationStatus,
+  Resident,
   Snapshot,
 } from "./resourceApplication.js";
 
@@ -16,6 +17,13 @@ export type PreparationAction = {
   detail?: string;
   unavailable?: boolean;
 };
+
+export function staminaAssessmentNotice(
+  reason: Resident["assessmentBlockReason"],
+) {
+  if (reason === "InterruptedInPreviousWorld")
+    return "前の世界で持続力評価の通信が中断したため、移住先での新規評価は利用できません。";
+}
 
 const modelSteps: Record<
   ModelPreparationStatus,
@@ -357,7 +365,9 @@ export function ResourcePreparation({
       placementStatus,
       placementAction,
       action: action && { subject: agent.name, ...action },
-      detail: issue && "準備を確認してください。",
+      detail:
+        staminaAssessmentNotice(resident?.assessmentBlockReason) ??
+        (issue && "準備を確認してください。"),
     };
   });
   const candidateSteps = [

@@ -2519,7 +2519,7 @@ pub(crate) mod tests {
             agent,
             signal,
             clock,
-            r#"{"staminaLevel":3,"reason":"fixture"}"#,
+            Some(r#"{"staminaLevel":3,"reason":"fixture"}"#),
             Some(0),
         )
         .await;
@@ -2530,7 +2530,7 @@ pub(crate) mod tests {
         agent: &str,
         signal: &Arc<PermitSignal>,
         clock: &crate::resource_ledger::ResourceClockSession,
-        reply: &str,
+        reply: Option<&str>,
         known_output_tokens: Option<i64>,
     ) {
         use crate::resource_ledger::*;
@@ -2619,9 +2619,13 @@ pub(crate) mod tests {
             .resources()
             .record_stamina_observation(
                 &claim,
-                CommunicationFact::Response,
+                if reply.is_some() {
+                    CommunicationFact::Response
+                } else {
+                    CommunicationFact::Interrupted
+                },
                 usage,
-                Some(reply),
+                reply,
                 &[],
             )
             .await
@@ -2646,11 +2650,46 @@ pub(crate) mod tests {
             .await
             .unwrap();
     }
+    async fn stopped_stamina_destination(
+        store: &Generation2Store,
+    ) -> crate::resident_transfer::DestinationGuard {
+        use crate::{catalog::PlaceDto, resident_transfer::DestinationGuard};
+        use uuid::Uuid;
+
+        let world = WorldDto {
+            id: Uuid::new_v4().to_string(),
+            name: "destination".into(),
+            markdown: "fixture world".into(),
+            revision: 0,
+            interval_seconds: 180,
+        };
+        let place = PlaceDto {
+            id: Uuid::new_v4().to_string(),
+            world_id: world.id.clone(),
+            name: "destination place".into(),
+            markdown: "fixture place".into(),
+            revision: 0,
+        };
+        let destination = DestinationGuard {
+            world_id: world.id.clone(),
+            world_revision: 1,
+            place_id: place.id.clone(),
+            place_revision: 1,
+        };
+        sqlx::query("UPDATE checkpoint SET lifecycle='Stopped'")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        store
+            .create_observation_world(world, place, || Ok(()))
+            .await
+            .unwrap();
+        destination
+    }
+
     #[tokio::test]
     async fn settled_failed_stamina_can_start_an_explicit_new_assessment_after_moving() {
-        use crate::{
-            catalog::PlaceDto, generation2::MembershipChange, resident_transfer::DestinationGuard,
-        };
+        use crate::generation2::MembershipChange;
         use mederium_domain::{budget::ClockReading, Error};
         use uuid::Uuid;
 
@@ -2660,7 +2699,15 @@ pub(crate) mod tests {
         agent.id = Uuid::new_v4().to_string();
         agent.revision = 0;
         store.save_agent(agent.clone()).await.unwrap();
-        finish_registered_fixture(&store, &agent.id, &signal, &clock, "invalid", Some(11)).await;
+        finish_registered_fixture(
+            &store,
+            &agent.id,
+            &signal,
+            &clock,
+            Some("invalid"),
+            Some(11),
+        )
+        .await;
         let before = store.player_snapshot().await.unwrap();
         let resident = before.residents.iter().find(|r| r.id == agent.id).unwrap();
         assert!(!resident.can_assess);
@@ -2689,32 +2736,19 @@ pub(crate) mod tests {
         let mut unresolved = agent.clone();
         unresolved.id = Uuid::new_v4().to_string();
         store.save_agent(unresolved.clone()).await.unwrap();
-        finish_registered_fixture(&store, &unresolved.id, &signal, &clock, "invalid", None).await;
-        let world = WorldDto {
-            id: Uuid::new_v4().to_string(),
-            name: "destination".into(),
-            markdown: "fixture world".into(),
-            revision: 0,
-            interval_seconds: 180,
-        };
-        let place = PlaceDto {
-            id: Uuid::new_v4().to_string(),
-            world_id: world.id.clone(),
-            name: "destination place".into(),
-            markdown: "fixture place".into(),
-            revision: 0,
-        };
-        sqlx::query("UPDATE checkpoint SET lifecycle='Stopped'")
-            .execute(pool)
-            .await
-            .unwrap();
-        store
-            .create_observation_world(world.clone(), place.clone(), || Ok(()))
-            .await
-            .unwrap();
+        finish_registered_fixture(
+            &store,
+            &unresolved.id,
+            &signal,
+            &clock,
+            Some("invalid"),
+            None,
+        )
+        .await;
+        let destination = stopped_stamina_destination(&store).await;
         let change = MembershipChange::World {
-            world_id: world.id.clone(),
-            world_revision: 1,
+            world_id: destination.world_id.clone(),
+            world_revision: destination.world_revision,
         };
         assert_eq!(
             store
@@ -2727,28 +2761,21 @@ pub(crate) mod tests {
             .await
             .unwrap();
         store
-            .select_observation_scope(
-                &DestinationGuard {
-                    world_id: world.id.clone(),
-                    world_revision: 1,
-                    place_id: place.id,
-                    place_revision: 1,
-                },
-                || Ok(()),
-            )
+            .select_observation_scope(&destination, || Ok(()))
             .await
             .unwrap();
         let after = store.player_snapshot().await.unwrap();
         let resident = after.residents.iter().find(|r| r.id == agent.id).unwrap();
         assert_eq!(resident.assessment_execution_id, None);
         assert!(resident.can_assess);
+        assert_eq!(resident.assessment_block_reason, None);
 
         let draft = store
             .prepare_initial_stamina_draft(&agent.id, signal.permit())
             .await
             .unwrap();
         draft.validate_source(&store).await.unwrap();
-        assert_eq!(draft.world_id(), world.id);
+        assert_eq!(draft.world_id(), destination.world_id);
         assert_ne!(draft.generation_id(), old);
         assert!(matches!(
             store
@@ -2788,13 +2815,136 @@ pub(crate) mod tests {
             (old_world.as_str(), old_total, claims, review_kept),
             (WORLD, 11, 0, true)
         );
-        let destination: String =
+        let charged_world: String =
             sqlx::query_scalar("SELECT world_id FROM resource_executions WHERE id=?")
                 .bind(draft.generation_id())
                 .fetch_one(pool)
                 .await
                 .unwrap();
-        assert_eq!(destination, world.id);
+        assert_eq!(charged_world, destination.world_id);
+        store.close().await;
+    }
+
+    #[tokio::test]
+    async fn settled_interrupted_stamina_explains_refusal_after_moving() {
+        use crate::{generation2::MembershipChange, resource_ledger::QuantityEvidenceSource};
+        use mederium_domain::{
+            budget::ClockReading,
+            resources::usage::{NormalizedUsage, Report, ReportedUsage},
+            Error,
+        };
+        use uuid::Uuid;
+
+        let (store, signal, clock) = assessed_fixture().await;
+        let ledger = store.resources();
+        let mut resident = store.catalog().await.unwrap().agents.remove(0);
+        resident.id = Uuid::new_v4().to_string();
+        resident.revision = 0;
+        store.save_agent(resident.clone()).await.unwrap();
+        finish_registered_fixture(&store, &resident.id, &signal, &clock, None, None).await;
+        let source = store.player_snapshot().await.unwrap();
+        let pending = source
+            .residents
+            .iter()
+            .find(|r| r.id == resident.id)
+            .unwrap();
+        let execution = pending.assessment_execution_id.as_ref().unwrap();
+        assert_eq!(pending.assessment_block_reason, None);
+
+        let destination = stopped_stamina_destination(&store).await;
+        let change = MembershipChange::World {
+            world_id: destination.world_id.clone(),
+            world_revision: destination.world_revision,
+        };
+        assert_eq!(
+            store
+                .change_resident_membership(Uuid::new_v4(), &resident.id, 1, &change, || Ok(()))
+                .await,
+            Err(Error::GateClosed)
+        );
+        let reading = ClockReading {
+            utc_ms: 1000,
+            monotonic_ms: 0,
+        };
+        let reported = ReportedUsage::new(Some(5), Some(6), None, None, Some(11)).unwrap();
+        let usage = NormalizedUsage::resolve(Report::Valid(reported), None, None).unwrap();
+        let review = ledger
+            .prepare_usage_review(
+                execution,
+                usage,
+                QuantityEvidenceSource::ProviderStatement,
+                &clock,
+                reading,
+            )
+            .await
+            .unwrap();
+        let receipt = ledger
+            .approve_usage_review(
+                &Uuid::new_v4().to_string(),
+                &review.review_id,
+                &clock,
+                reading,
+            )
+            .await
+            .unwrap();
+        assert_eq!(receipt.usage_revision, 2);
+        ledger.settle_world(execution).await.unwrap();
+        store
+            .change_resident_membership(Uuid::new_v4(), &resident.id, 1, &change, || Ok(()))
+            .await
+            .unwrap();
+        store
+            .select_observation_scope(&destination, || Ok(()))
+            .await
+            .unwrap();
+
+        let snapshot = store.player_snapshot().await.unwrap();
+        let blocked = snapshot
+            .residents
+            .iter()
+            .find(|r| r.id == resident.id)
+            .unwrap();
+        assert_eq!(blocked.assessment_execution_id, None);
+        assert!(!blocked.can_assess);
+        let view = serde_json::to_value(blocked).unwrap();
+        assert_eq!(view["assessmentBlockReason"], "InterruptedInPreviousWorld");
+        assert!(matches!(
+            store
+                .prepare_initial_stamina_draft(&resident.id, signal.permit())
+                .await,
+            Err(Error::GateClosed)
+        ));
+        assert!(matches!(
+            store
+                .prepare_stamina_draft(&resident.id, signal.permit())
+                .await,
+            Err(Error::GateClosed)
+        ));
+
+        let settled: (String, i64, i64, i64) = sqlx::query_as(
+            "SELECT e.world_id,u.total,a.target,p.consumed FROM resource_executions e
+             JOIN world_token_periods p ON p.id=e.period_id
+             JOIN resource_effective_usage u ON u.execution_id=e.id
+             JOIN resource_account_versions a ON a.execution_id=e.id AND a.usage_revision=u.revision
+             WHERE e.id=? AND a.account='World'",
+        )
+        .bind(execution)
+        .fetch_one(&ledger.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            (settled.0.as_str(), settled.1, settled.2, settled.3),
+            (WORLD, 11, 11, 11)
+        );
+        let new_executions: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM resource_executions WHERE agent_id=? AND world_id=?",
+        )
+        .bind(&resident.id)
+        .bind(&destination.world_id)
+        .fetch_one(&ledger.pool)
+        .await
+        .unwrap();
+        assert_eq!(new_executions, 0);
         store.close().await;
     }
 
@@ -2816,7 +2966,8 @@ pub(crate) mod tests {
             .prepare_initial_stamina_draft(&agent.id, signal.permit())
             .await
             .is_ok());
-        finish_registered_fixture(&store, &agent.id, &signal, &clock, "invalid", Some(0)).await;
+        finish_registered_fixture(&store, &agent.id, &signal, &clock, Some("invalid"), Some(0))
+            .await;
         let view = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
         let resident = view["residents"]
             .as_array()
@@ -2902,7 +3053,7 @@ pub(crate) mod tests {
             &agent.id,
             &signal,
             &clock,
-            r#"{"staminaLevel":3,"reason":"PRIVATE_REASON"}"#,
+            Some(r#"{"staminaLevel":3,"reason":"PRIVATE_REASON"}"#),
             None,
         )
         .await;

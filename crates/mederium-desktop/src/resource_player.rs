@@ -172,6 +172,8 @@ pub struct PlayerResident {
     pub activity: Option<String>,
     pub can_assess: bool,
     pub assessment_execution_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assessment_block_reason: Option<&'static str>,
     pub memory_traits: Option<PlayerMemoryTraits>,
     pub memory_assessment_state: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -339,7 +341,12 @@ impl Generation2Store {
                 (SELECT a.execution_id FROM stamina_attempts a
                  JOIN resource_executions x ON x.id=a.execution_id
                  WHERE a.agent_id=r.agent_id AND x.world_id=r.world_id
-                 ORDER BY x.created_ms DESC,x.rowid DESC LIMIT 1) AS last_attempt
+                 ORDER BY x.created_ms DESC,x.rowid DESC LIMIT 1) AS last_attempt,
+                EXISTS(SELECT 1 FROM stamina_attempts a
+                 JOIN resource_executions x ON x.id=a.execution_id
+                 JOIN stamina_completions d ON d.execution_id=x.id AND d.successful=0
+                 JOIN resource_communication_facts f ON f.execution_id=x.id AND f.status='Interrupted'
+                 WHERE a.agent_id=r.agent_id AND x.world_id<>r.world_id) AS prior_interruption
              FROM resource_residents r
              LEFT JOIN resident_assessments s ON s.agent_id=r.agent_id
              LEFT JOIN resident_energy e ON e.agent_id=r.agent_id
@@ -383,6 +390,11 @@ impl Generation2Store {
             } else {
                 None
             };
+            let assessment_block_reason = (state == "Pending"
+                && assessment_execution_id.is_none()
+                && !can_assess
+                && row.get::<bool, _>("prior_interruption"))
+            .then_some("InterruptedInPreviousWorld");
             let memory_traits = sqlx::query(
                 "SELECT origin,short_capacity,long_capacity,short_level,long_level,short_basis,long_basis
                  FROM resident_memory_traits WHERE agent_id=?",
@@ -460,6 +472,7 @@ impl Generation2Store {
                 activity: row.get("text"),
                 can_assess,
                 assessment_execution_id,
+                assessment_block_reason,
             });
         }
         let memberships: Vec<Membership> = sqlx::query(

@@ -13,7 +13,10 @@ import type {
   ResourceNavigation,
 } from "./ResourceManagement.js";
 import { ResourceGauge } from "./ResourceObserver.js";
-import { modelPreparation } from "./ResourcePreparation.js";
+import {
+  modelPreparation,
+  staminaAssessmentNotice,
+} from "./ResourcePreparation.js";
 import type {
   Agent,
   MemoryTraitConsent,
@@ -138,6 +141,9 @@ export function ResourceResidentCard({
     (resident?.memoryAssessmentState === "Assessed" &&
       guideTarget !== memoryGuide);
   const staminaExecution = resident?.assessmentExecutionId;
+  const staminaNotice = staminaAssessmentNotice(
+    resident?.assessmentBlockReason,
+  );
   const memoryExecution = resident?.memoryAssessmentExecutionId;
   const memoryRecovery =
     resident?.memoryAssessmentState === "ReviewRequired" ||
@@ -503,6 +509,7 @@ export function ResourceResidentCard({
             持続力：{staminaExecution ? "前回の評価は未確定" : staminaState}
           </p>
         )}
+        {staminaNotice && <p>{staminaNotice}</p>}
         {staminaExecution && (
           <button
             type="button"
