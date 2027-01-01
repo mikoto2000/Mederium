@@ -1349,6 +1349,7 @@
       let companionReview, companionResume, companionDiary;
       let companionApproval = null;
       let companionApprovalReadError = false;
+      let companionApprovalHold = null;
       const precisionUsage = new URLSearchParams(location.search).has(
         "usagePrecision",
       )
@@ -1449,6 +1450,13 @@
           },
           failApprovalRead: (fail) => {
             companionApprovalReadError = fail;
+          },
+          holdApprovalRead: () => {
+            companionApprovalHold = [];
+          },
+          releaseApprovalRead: () => {
+            companionApprovalHold?.forEach((resolve) => resolve());
+            companionApprovalHold = null;
           },
           getApproval: () =>
             companionApproval ? structuredClone(companionApproval) : null,
@@ -1623,9 +1631,20 @@
             return;
           }
           case "approval":
+            if (companionApprovalHold) {
+              await new Promise((resolve) => {
+                companionApprovalHold.push(resolve);
+              });
+            }
             if (companionApprovalReadError) throw "Storage";
             return companionApproval
-              ? structuredClone(companionApproval)
+              ? {
+                  ...structuredClone(companionApproval),
+                  active:
+                    companionApproval.active &&
+                    companionApproval.modelProfileId ===
+                      companionProfile.modelProfileId,
+                }
               : null;
           case "approveCompanion": {
             if (

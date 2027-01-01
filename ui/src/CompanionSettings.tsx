@@ -117,6 +117,7 @@ export function CompanionSettings({
 
   function reloadApproval() {
     setApprovalLoaded(false);
+    setApprovalLoadFailed(false);
     setApprovalRefresh((count) => count + 1);
   }
 
@@ -196,10 +197,13 @@ export function CompanionSettings({
                   setSaved(profile);
                   setDraft(profile);
                   setMessage("プロフィールを保存しました。");
-                  void service.approval().then(
-                    (current) => setApproval(current),
-                    () => undefined,
-                  );
+                  // Saving can change the selected model even when the
+                  // registration list is unchanged. Re-read through the same
+                  // loading/failure path so the old "pre-approved" state does not
+                  // sit beside the new destination.
+                  setApprovalLoaded(false);
+                  setApprovalLoadFailed(false);
+                  setApprovalRefresh((count) => count + 1);
                 },
                 (error) => {
                   setSaveFailed(true);

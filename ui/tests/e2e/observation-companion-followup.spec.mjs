@@ -676,3 +676,37 @@ test("settings shows pre-approval, revoke, and load failure distinctly", async (
   await expect(settings).toContainText("事前承認はありません");
   await expect(settings).toContainText("実行中の処理は取り消されず");
 });
+
+test("changing the saved model only re-reads the pre-approval with a loading state", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await page.clock.install();
+  await openFixture({ page, context, baseURL });
+  const nav = page.getByRole("navigation", { name: "画面の切り替え" });
+  await nav.getByRole("button", { name: "設定", exact: true }).press("Enter");
+  await page
+    .getByRole("navigation", { name: "設定の目次" })
+    .getByRole("button", { name: "観察仲間", exact: true })
+    .press("Enter");
+  const settings = page.locator("#settings-companion");
+  await settings
+    .getByRole("button", { name: "上記の送信先で事前承認する" })
+    .press("Enter");
+  await expect(settings).toContainText("事前承認済みです");
+  const model = settings.getByLabel("観察仲間が使う登録済みモデル");
+  await model.selectOption("88888888-8888-4888-8888-888888888888");
+  // Hold the approval re-read so the in-flight state is observable.
+  await page.evaluate(() => window.companionFixture.holdApprovalRead());
+  await settings
+    .getByRole("button", { name: "プロフィールを保存" })
+    .press("Enter");
+  await expect(settings).toContainText("プロフィールを保存しました。");
+  await expect(settings).toContainText("事前承認を読み込んでいます…");
+  await expect(settings).not.toContainText("事前承認済みです");
+  await page.evaluate(() => window.companionFixture.releaseApprovalRead());
+  // The saved model changed, so the old pre-approval no longer applies.
+  await expect(settings).toContainText("事前承認は失効しました");
+  await expect(settings).not.toContainText("事前承認済みです");
+});
