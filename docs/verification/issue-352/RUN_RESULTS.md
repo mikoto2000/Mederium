@@ -74,4 +74,28 @@ Tauri MockRuntime は `cargo test --offline -p mederium-desktop --features 'app-
 
 旧v67の既存fixtureは、現行DBから一部を巻き戻す際に schema 78 の `companion_approvals` が残って再開時に失敗する。旧v67の定義一式からDBを作る確認は残件。
 
-接続・承認・停止の既存経路を使い、所属変更、削除、画面表示で自動評価は行わない。管理定義の除去は対象IDに限定し、私的記憶と実行・精算・承認の台帳への書き込みを持たない。今回の修正で依存関係とライセンスの差分は0件。修正候補の独立再レビューは未実施。
+接続・承認・停止の既存経路を使い、所属変更、削除、画面表示で自動評価は行わない。管理定義の除去は対象IDに限定し、私的記憶と実行・精算・承認の台帳への書き込みを持たない。依存関係とライセンスの差分は0件。
+
+## 再レビューの指摘と #355 の取り込み
+
+`307e9c130d28c9596e84b99915d069780941cb10` の独立再レビューでは、削除対象の管理定義と場未配置の案内が修正済みと確認された。通信中断後に利用実績を精算して移住した住人に、新規評価が利用できない理由の表示を追加した。既存の新規評価条件では、旧試行の未送信証明か、通信の応答記録と確定利用量の全口座精算が必要となる。通信中断の事実は精算後も保持する。旧実行の復旧操作は移住先の画面に表示せず、当該住人の新規評価は引き続き拒否する。
+
+[#355 の統合](https://github.com/mikoto2000/Mederium/pull/363) を含む `origin/main` の `82342c46558aea544f0021aa30ff370ee1508a2e` を通常マージした。マージコミットは `63fadf2223c74cedb160e079c48f24a7783d208f`。#355 のツリー開閉の実装と試験に競合は発生しなかった。
+
+- `settled_interrupted_stamina_explains_refusal_after_moving` は合成の通信中断を Native に記録し、利用量 Unknown 時の移住拒否、明示確認による利用量11の元世界での精算、移住後の拒否理由と旧復旧IDの非表示を照合する。移住先の新規実行は0件。応答が記録された別の合成ケースは、引き続き新規IDで評価を準備できる。
+- Playwright の `preparation and the resident card explain a prior-world stamina interruption` は準備画面と住人カードの両方で理由を確認する。新規評価および旧復旧の操作を表示せず、Fake IPC の操作呼出しは0件。修正前はNativeの理由項目と準備画面の理由が欠け、対応するテストが失敗した。
+- 実行可否、承認・停止・会計・接続隔離・再送防止の判定は既存のまま。Native から画面へ返す追加項目は固定の理由コードに限る。レビューの元の証跡を保全し、今回のログは `.workflow-state/issue-352/rereview-fix/` に保存した。
+
+| コマンドまたは Native 実行ファイルのフィルター | 結果 |
+|---|---|
+| `cargo test --offline -p mederium-desktop --lib --no-run` | 終了コード0 |
+| `settled_interrupted_stamina_explains_refusal_after_moving settled_failed_stamina_can_start_an_explicit_new_assessment_after_moving initial_stamina_requires_fresh_pending_and_funding_before_count_metadata last_place_and_world_deletion_preserve_private_experience_and_original_scope stopped_world_deletion_keeps_app_settings_and_gives_the_next_samples_fresh_ids independent_registration_reopens_then_requires_world_placement_and_separate_invite` | 6成功、終了コード0 |
+| `generation2:: resident_portability:: resident_file_lifecycle world_set::native_tests context_contracts --test-threads=6` | 93成功・旧v67 fixtureの既存失敗1件・子プロセス用1件対象外、終了コード101。失敗したテストは前候補と同一 |
+| `resource_binding::tests compatible_recovery_keeps_unknown_and_retries_stamina_for_both_formats --test-threads=6` | 15成功、終了コード0 |
+| `npm run test:resources-e2e -- resident-membership observation-world-tree garden-additions --workers=1 --reporter=list` | #352 の5件と #355 の28件が成功、終了コード0。 Edge と Fake IPC を使用 |
+| 上記の対象に `preparation-entry` を追加 | 35成功・既存の1失敗、終了コード1。失敗は予算待ちの文言確認で、#355 の統合前比較と同じ。選択先による準備入口の切替は成功 |
+| `npm test`、`npm run build`、`npm run format:check`、`cargo fmt --all --check` | UI 単体85成功、すべて終了コード0 |
+| `cargo check --offline -p mederium-desktop --features app-shell` | 終了コード0 |
+| `python -B scripts/check_docs.py`、`python -B -m unittest discover -s scripts -p test_backlog_contract.py -v` | Markdown 462ファイル、台帳検査12件、終了コード0 |
+
+修正候補の独立再レビュー、実利用DB、実アカウント、実モデル、実機 WebView2、OS ファイルダイアログは未確認。製品からの外部送信は0件。
