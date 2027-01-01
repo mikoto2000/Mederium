@@ -6194,7 +6194,7 @@ mainの静的確認ではワールドセットの「定義を含める」「長�
 
 ### 実装・検証の根拠
 
-利用者のスクリーンショット、[WorldSetFiles.tsx](../../ui/src/WorldSetFiles.tsx) L125–154、[style.css](../../ui/src/style.css) L297–302・388–399・1110–1116、[PeriodUsageAdjustments.tsx](../../ui/src/PeriodUsageAdjustments.tsx) L479–482、[CompanionBudgetPanel.tsx](../../ui/src/CompanionBudgetPanel.tsx) L527–534、[Issue #350](https://github.com/mikoto2000/Mederium/issues/350)。今回は登録・静的確認のみ。
+利用者のスクリーンショット、[WorldSetFiles.tsx](../../ui/src/WorldSetFiles.tsx) L125–154、[style.css](../../ui/src/style.css) L297–302・388–399・1110–1116、[PeriodUsageAdjustments.tsx](https://github.com/mikoto2000/Mederium/blob/ee70d978b8eccf763d5cc383f3ce731896d335d8/ui/src/PeriodUsageAdjustments.tsx#L479-L482) L479–482、[CompanionBudgetPanel.tsx](https://github.com/mikoto2000/Mederium/blob/ee70d978b8eccf763d5cc383f3ce731896d335d8/ui/src/CompanionBudgetPanel.tsx#L527-L534) L527–534、[Issue #350](https://github.com/mikoto2000/Mederium/issues/350)。今回は登録・静的確認のみ。
 
 ### 残作業・未検証事項
 
