@@ -17,3 +17,14 @@
 - 旧DB（v72〜v78）移行と利用量参照の回帰、旧予算休眠・未確定通信・遅延応答・複数世界・観察仲間・並行操作の隔離回帰の再実行。
 - 旧予算テーブル・調整履歴の物理削除やスキーマ廃止は行っていない（保全を優先）。
 - 変更前の基点でも失敗する既存テスト4件（initial_memory の schema 73/74 再構築、native_definition_round_trip、immutable_definitions の sqlite_body_updates、obsolete_approvals）は今回の変更による復帰ではない。
+
+## 追加作業（2026-01-01 夜）
+
+- 初期持続力評価ドラフトから世界予算設定・残量の必須を撤去（予算設定なしでも評価準備ができる。帰属用に期間を初回生成）。
+- 観察仲間の専用予算の必須と残量不足拒否を撤去し、帰属用期間を初回生成。
+- 観察画面・準備画面・利用量画面から予算表示・設定・期間更新・専用予算パネル・期間調整の作成入口を撤去。CompanionBudgetPanel.tsx と PeriodUsageAdjustments.tsx を削除。
+- UI の予算案内文言・エラー案内を更新。UI 単体/Fake IPC 85件成功。
+- 登録契約テストの予算枯渇シナリオ4件、generation2_turn の世界上限シナリオを新方針へ更新し通過。
+- 統合テスト（個別実行）すべて成功（ただし基点から失敗の4件: initial_memory の schema 73/74 再構築2件、native_definition_round_trip、immutable_definitions の sqlite_body_updates、obsolete_approvals は変化前から失敗）。
+- README、OPEN_ISSUES、IMPROVEMENT_BACKLOG（IMP-106）、RUN_RESULTS を更新。
+- git push が環境のタイムアウト（120秒/180秒/300秒・バックグラウンド）で完了できず、リモートブランチ・PR 作成・CI は未実施。ローカルブランチは 14コミット（基点から）で保持。
