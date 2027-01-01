@@ -1289,6 +1289,13 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
   font-size: 1.5rem;
   margin: 0 0 0.75rem;
 }
+.initial-garden > :is(h2, .settings-card, .notice),
+.garden-observation-notice {
+  width: 100%;
+  max-width: var(--main-content-width);
+  margin-inline: auto;
+  padding-inline: var(--main-padding);
+}
 .settings-detail > .settings-card,
 .garden-detail {
   min-width: 0;

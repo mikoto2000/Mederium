@@ -158,7 +158,7 @@
 | IMP-104 | 通常観察の世界・場ツリーと在席者 | FEATURE/UX | 2026-12-31利用者の進行依頼 / [#318](https://github.com/mikoto2000/Mederium/issues/318) | 未設定 | 採用 | 検証中 | P4後改善 #318 | R14/R16/R26/R46 | AC39/AC58/AC137（関連）、#318 AC1〜5 |
 | IMP-105 | 予算期間の利用量調整・未確定明細 | UX/FEATURE | 2026-12-31利用者の実装依頼・合意 / [#327](https://github.com/mikoto2000/Mederium/issues/327) | 未設定 | 不採用 | 検証中 | V1向けUX改善 #327 | R50 | AC158〜164 |
 | IMP-106 | 利用量の記録・可視化と予算管理の整理 | UX/FEATURE | 2026-12-31 V1方針 / [#340](https://github.com/mikoto2000/Mederium/issues/340) | 未設定 | 採用 | 一部実装済み | V1向けUX改善 #340 | R29/R33/R36/R47/R49/R50（関連） | 340-D1〜D6（先行範囲） |
-| IMP-107 | 箱庭の初期設定画面の左余白 | BUG/UX | 2027-01-01利用者体験評価・登録依頼 / [#349](https://github.com/mikoto2000/Mederium/issues/349) | P2（案） | 未決定 | 未着手 | 未定 | 未採番（候補） | 未採番（候補） |
+| IMP-107 | 箱庭の初期設定画面の左余白 | BUG/UX | 2027-01-01利用者体験評価・登録依頼 / [#349](https://github.com/mikoto2000/Mederium/issues/349) | P2（案） | 未決定 | 検証中 | Windows通常版 #349 | R08/R16/NFR02（関連） | AC46（準備導線の回帰）/ #349 AC1〜4 |
 | IMP-108 | ワールドセット書き出しのチェックボックス配置の修正と全画面への横展開 | BUG/UX | 2027-01-01利用者体験評価・修正方針指定 / [#350](https://github.com/mikoto2000/Mederium/issues/350) | P2（案） | 採用 | 未着手 | 未定 | 未採番（候補） | 未採番（候補） |
 | IMP-109 | ワールドセットの独立選択入出力・現在配置の非移送・本人記憶の引継ぎ拡張 | 仕様変更/UX | 2027-01-01利用者方針指定 / [#351](https://github.com/mikoto2000/Mederium/issues/351) | P1（案） | 採用 | 未着手 | 未定 | R48（関連） | 未採番（候補） |
 | IMP-110 | 世界未所属の住人を許容し世界・場の所属と住人管理を分離 | 仕様変更/UX | 2027-01-01利用者方針指定 / [#352](https://github.com/mikoto2000/Mederium/issues/352) | P1（案） | 採用 | 未着手 | 未定 | R41/R46/R48（関連） | 未採番（候補） |
@@ -6121,14 +6121,14 @@ PR #345 の先行範囲を公開 main の b30fcad に統合。通常の利用量
 - 登録日: 2027-01-01
 - 優先度: P2（案）
 - 採否: 未決定
-- 対応状況: 未着手
-- 対応フェーズ: 未定
-- 関連要求: 未採番（候補）
-- 関連受け入れ条件: 未採番（候補）
+- 対応状況: 検証中
+- 対応フェーズ: Windows通常版 #349
+- 関連要求: R08/R16/NFR02（関連）
+- 関連受け入れ条件: AC46（準備導線の回帰）/ #349 AC1〜4
 - 関連する改善項目: IMP-017・IMP-050・IMP-084
 - 関連ADR: なし
 - 関連Issue: [#349](https://github.com/mikoto2000/Mederium/issues/349)
-- 関連PR: なし
+- 関連PR: [#358](https://github.com/mikoto2000/Mederium/pull/358)
 
 ### 背景・問題
 
@@ -6140,23 +6140,25 @@ PR #345 の先行範囲を公開 main の b30fcad に統合。通常の利用量
 
 ### 採否・判断根拠
 
-利用者の体験評価と登録依頼に基づく。P2はAIによる優先度案。具体的な余白値・方式・採否・着手は未決定。
+利用者の体験評価と登録依頼に基づく。P2はAIによる優先度案。#349 の後続依頼で実装候補の作成と Fake IPC 検証に着手した。正式な採否は未決定。
 
 ### 現在の実装状況
 
-main d1cd9c8の静的確認では、通常mainのpaddingがgarden-panesの存在により0へ上書きされる。世界未登録時もguideTargetの条件によってgarden-panesが描画されるため、準備部分の余白が失われる可能性がある。世界未登録案内はmain外にあり別途確認が必要。修正は未着手、実機でのCSS適用結果は未検証。
+公開 main `b5d658d` の Edge / Fake IPC で、未登録案内と箱庭・準備見出しの左座標が 0px になることを再現した。候補 `c7764eb` で世界未登録の箱庭の見出しと準備・登録部分、および箱庭・準備の未登録案内に既存の本文幅と余白を適用した。登録済みの全幅ペインと分割幅は基点と一致した。
 
 ### 実装・検証の根拠
 
-利用者のスクリーンショット、[style.css](../../ui/src/style.css) L175–179・1217–1220、[ResourceManagement.tsx](../../ui/src/ResourceManagement.tsx) L202–216・277–279、[ResourceApp.tsx](../../ui/src/ResourceApp.tsx) L809–813、[Issue #349](https://github.com/mikoto2000/Mederium/issues/349)。今回は登録・静的確認のみ。
+利用者のスクリーンショットと [#349](https://github.com/mikoto2000/Mederium/issues/349) が起点。Edge / Fake IPC では基点で余白の回帰テストが失敗し、候補では関連5件が成功した。画面幅別の座標、操作、通信・IPC の確認範囲を記録した。 [検証記録](../verification/issue-349/RUN_RESULTS.md)
 
 ### 残作業・未検証事項
 
-Fake IPC/ブラウザで世界未登録と登録後、通常幅・狭幅・リサイズ・縦スクロール時の左余白、右端のはみ出し、不要な横スクロールを確認する。箱庭ツリー・分割ペイン・準備入口・他タブ・ダイアログの配置と操作を回帰検証する。実データ変更・実LLM送信は対象外。
+[#359](https://github.com/mikoto2000/Mederium/issues/359) の統合後、全 UI の整形検査と文書リンク検査は成功した。新基点での独立再レビュー、PR 更新、公開 CI、統合後の回帰、専用 worktree の削除が残る。Windows 通常版の WebView2 と報告元スクリーンショットの比較は未確認。広範な UI 検査の既存失敗は [#360](https://github.com/mikoto2000/Mederium/issues/360) で追跡する。 [検証記録](../verification/issue-349/RUN_RESULTS.md)
 
 ### 更新履歴
 
 - 2027-01-01: 利用者依頼により [#349](https://github.com/mikoto2000/Mederium/issues/349) と IMP-107 を未決定／未着手で登録。優先度P2案。
+- 2027-01-01: 後続依頼により候補を作成し、基点の再現と候補の Fake IPC 検証を記録。採否は未決定、対応状況は検証中。 [検証記録](../verification/issue-349/RUN_RESULTS.md)
+- 2027-01-02: PR #361 を含む公開 main `b02b33c` を取り込み、Edge / Fake IPC の対象5件と整形・文書・製品構造・台帳・UI テスト・ビルドを再検証。採否は未決定、対応状況は検証中。 [再検証記録](../verification/issue-349/RUN_RESULTS.md#pr-361-統合後の再検証)
 
 <a id="imp-108"></a>
 

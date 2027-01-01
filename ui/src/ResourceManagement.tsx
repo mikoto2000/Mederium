@@ -193,8 +193,14 @@ export function ResourceManagement({
   const occupants = snapshot.catalog.agents.filter((agent) =>
     presentIds.has(agent.id),
   );
+  const initialGarden = page === "garden" && !world && !guideTarget;
   return (
-    <section className="management-hub" aria-label={pageNames[page]}>
+    <section
+      className={
+        initialGarden ? "management-hub initial-garden" : "management-hub"
+      }
+      aria-label={pageNames[page]}
+    >
       {!(world && (page === "garden" || page === "residents")) && (
         <h2>{pageNames[page]}</h2>
       )}
