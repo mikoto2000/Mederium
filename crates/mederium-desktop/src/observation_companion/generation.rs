@@ -511,9 +511,7 @@ impl Generation2Store {
                 values
             }
         };
-        let budget = account::budget_in(&mut tx, &target.world_id)
-            .await?
-            .ok_or(Error::WorldBudgetUnconfigured)?;
+        let budget = account::ensure_budget_in(&mut tx, &target.world_id, now).await?;
         if budget.guarded {
             return Err(Error::AccountingReviewRequired.into());
         }
@@ -573,9 +571,8 @@ impl Generation2Store {
                 return Err(Error::ModelContextExceeded.into());
             }
         };
-        if budget.available < maximum_tokens {
-            return Err(Error::BudgetInsufficient.into());
-        }
+        // Issue #340: the companion's own budget period and remaining capacity no
+        // longer gate the request. Usage is still recorded against the period.
         let id = id.to_string();
         let (binding, _) = binding_in(
             &mut tx,

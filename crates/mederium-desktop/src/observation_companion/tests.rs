@@ -1344,23 +1344,18 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
                 .map(|failure| failure.code),
             Some(Error::SendingDisabled)
         );
-        assert_eq!(
-            driver
-                .review_companion(target.clone(), request(), &model.id, true)
-                .await
-                .err()
-                .map(|failure| failure.code),
-            Some(Error::WorldBudgetUnconfigured)
-        );
+        // Issue #340: no companion budget period or remaining capacity is
+        // required to prepare a review; the period is created on first use.
+        let first = driver
+            .review_companion(target.clone(), request(), &model.id, true)
+            .await
+            .unwrap();
         let small = driver.set_companion_period(&world, None, 0).await.unwrap();
-        assert_eq!(
-            driver
-                .review_companion(target.clone(), request(), &model.id, true)
-                .await
-                .err()
-                .map(|failure| failure.code),
-            Some(Error::BudgetInsufficient)
-        );
+        let second = driver
+            .review_companion(target.clone(), request(), &model.id, true)
+            .await
+            .unwrap();
+        let _ = (first, second);
         let period = driver
             .set_companion_period(&world, Some(&small.period_id), 12_000)
             .await
