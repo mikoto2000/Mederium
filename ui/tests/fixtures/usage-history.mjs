@@ -1,0 +1,116 @@
+export function createUsageHistoryFixture(worldId) {
+  const calls = [];
+  let hold = false;
+  let release;
+  const empty = {
+    known: null,
+    reported: "0",
+    statement: "0",
+    estimated: "0",
+    unrecorded: "0",
+    requests: "0",
+    metadata: "0",
+    missing: "0",
+    partial: "0",
+    unresolved: "0",
+    transmissionUnknown: "0",
+  };
+  return {
+    calls,
+    hold: () => {
+      hold = true;
+    },
+    ready: () => typeof release === "function",
+    release: () => release?.(),
+    async invoke(command, args) {
+      calls.push({ command, args });
+      if (command === "export_usage_history") return false;
+      const { filter, after } = args;
+      if (hold) {
+        hold = false;
+        await new Promise((resolve) => {
+          release = resolve;
+        });
+        release = undefined;
+      }
+      if (filter.modelId === "read-failed")
+        throw new Error("synthetic read failure");
+      const companionAvailable = !filter.worldId.endsWith("113");
+      const rowCount = filter.worldId === worldId ? "51" : "0";
+      const value =
+        filter.modelId === "missing" || rowCount === "0"
+          ? null
+          : "9007199254740993";
+      const at = (acceptedMs, known, confirmed) => ({
+        acceptedMs,
+        known,
+        confirmed,
+      });
+      const totals =
+        value === null
+          ? { ...empty, missing: rowCount === "0" ? "0" : "1" }
+          : {
+              ...empty,
+              known: value,
+              unrecorded: value,
+              requests: "50",
+              missing: "1",
+              partial: "4",
+            };
+      const attribution = {
+        kind: "Companion",
+        purpose: "Diary",
+        profileId: "historical-profile",
+        modelId: "sample-model",
+        modelName: after ? "２ページ目のモデル" : "使ったモデル",
+        connectionId: "historical-connection",
+        connectionName: "要求時の接続先",
+      };
+      return {
+        rowCount,
+        totals,
+        companionAvailable,
+        private: "PRIVATE_HISTORY",
+        next:
+          after || rowCount === "0"
+            ? null
+            : {
+                filter,
+                position: {
+                  acceptedMs: filter.fromMs,
+                  category: "Companion",
+                  id: "fixture",
+                },
+              },
+        points:
+          value === null
+            ? []
+            : [at(filter.fromMs, "0", "0"), at(filter.toMs, value, "0")],
+        groups: rowCount === "0" ? [] : [{ ...attribution, totals }],
+        rows:
+          rowCount === "0"
+            ? []
+            : [
+                {
+                  ...attribution,
+                  acceptedMs: filter.fromMs,
+                  placeId: null,
+                  placeName: null,
+                  placeScope: "World",
+                  transmission: "Response",
+                  settlement: "Pending",
+                  usageState: value === null ? "Missing" : "Partial",
+                  totalSource: value === null ? null : "Unrecorded",
+                  input: null,
+                  output: null,
+                  total: value,
+                  inputSource: null,
+                  outputSource: null,
+                  cachedInput: null,
+                  reasoningOutput: null,
+                },
+              ],
+      };
+    },
+  };
+}

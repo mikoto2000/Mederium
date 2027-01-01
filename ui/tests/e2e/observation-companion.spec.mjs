@@ -258,9 +258,14 @@ test("companion recovery opens the budget of the failed request's world", async 
     nav.getByRole("button", { name: "利用量", exact: true }),
   ).toHaveAttribute("aria-current", "page");
   const usage = page.getByRole("region", { name: "観察仲間の利用量" });
+  const recorded = page.getByRole("region", { name: "利用量を振り返る" });
+  await expect(recorded.getByRole("heading")).toBeFocused();
+  await expect(recorded.getByLabel("用途", { exact: true })).toHaveValue(
+    "Companion",
+  );
   await expect(
-    usage.getByRole("heading", { name: "観察仲間の利用量" }),
-  ).toBeFocused();
+    recorded.getByLabel("利用記録を探す世界").locator("option:checked"),
+  ).toHaveText("窓辺の箱庭（2）");
   await expect(
     usage.getByRole("heading", { name: "窓辺の箱庭（2）の観察仲間予算" }),
   ).toBeVisible();

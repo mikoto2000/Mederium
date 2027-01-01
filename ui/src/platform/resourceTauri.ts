@@ -50,6 +50,9 @@ import type {
   WorldUsageChart,
   WorldUsageChartQuery,
   UsageReport,
+  UsageHistoryFilter,
+  UsageHistoryQuery,
+  UsageHistoryReport,
   PeriodUsageAccount,
   PeriodUsageScope,
   UsageAdjustmentPeriods,
@@ -130,6 +133,12 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       () => {},
     );
     return read;
+  }
+  queryUsageHistory(query: UsageHistoryQuery) {
+    return this.call<UsageHistoryReport>("query_usage_history", { ...query });
+  }
+  exportUsageHistory(filter: UsageHistoryFilter) {
+    return this.call<boolean>("export_usage_history", { ...filter });
   }
   queryUsage(query: UsageQuery) {
     return this.call<UsageReport>("query_usage", { ...query });

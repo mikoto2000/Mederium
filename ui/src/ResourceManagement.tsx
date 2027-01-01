@@ -16,6 +16,7 @@ import { CompanionUsageSection } from "./CompanionBudgetPanel.js";
 import { ResourceRecovery, UsageReviewDetails } from "./ResourceRecovery.js";
 import { PeriodUsageAdjustments } from "./PeriodUsageAdjustments.js";
 import { ResourceUsage } from "./ResourceUsage.js";
+import { ResourceUsageHistory } from "./ResourceUsageHistory.js";
 import { WorldUsageHistory } from "./WorldUsageHistory.js";
 import { tokenPercent, tokenQuantity } from "./worldUsageChart.js";
 import {
@@ -722,6 +723,19 @@ export function ResourceManagement({
           </button>
         </section>
       )}
+      {page === "usage" && (
+        <ResourceUsageHistory
+          key={JSON.stringify([
+            snapshot.catalog.world?.id,
+            companionUsageWorldId,
+          ])}
+          liveWorlds={gardenWorlds}
+          retiredWorldIds={snapshot.settings.retiredUsageWorldIds ?? []}
+          initialWorldId={companionUsageWorldId ?? snapshot.catalog.world?.id}
+          fromCompanion={companionUsageWorldId !== undefined}
+          service={service}
+        />
+      )}
       {page === "usage" && service.companion && (
         <a href="#companion-usage">観察仲間の利用量</a>
       )}
@@ -842,7 +856,7 @@ export function ResourceManagement({
           service={service.companion}
           resources={service}
           initialWorldId={companionUsageWorldId ?? world?.id}
-          focusOnOpen={companionUsageWorldId !== undefined}
+          focusOnOpen={false}
           revision={companionRevision}
         />
       )}

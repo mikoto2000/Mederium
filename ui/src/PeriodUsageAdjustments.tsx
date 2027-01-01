@@ -51,6 +51,7 @@ export function PeriodUsageAdjustments({
   return (
     <section
       className="settings-card period-usage"
+      id="period-usage-adjustments"
       aria-label="予算期間の利用量"
     >
       <h3>予算期間の利用量</h3>
