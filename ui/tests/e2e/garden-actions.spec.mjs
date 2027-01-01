@@ -296,3 +296,180 @@ test("an unregistered garden offers embedded preparation and sample registration
     page.getByRole("dialog", { name: "サンプルを確認" }),
   ).toBeVisible();
 });
+
+const gardenWidths = [1182, 860, 500, 320, 1182];
+
+async function gardenGeometry(page, selectors) {
+  const measurements = [];
+  for (const width of gardenWidths) {
+    await page.setViewportSize({ width, height: width === 1182 ? 832 : 620 });
+    measurements.push(
+      await page.evaluate((selectors) => {
+        const main = document.querySelector("main");
+        const root = document.documentElement;
+        const styles = getComputedStyle(root);
+        const rect = (element) => {
+          const { left, right, width } = element.getBoundingClientRect();
+          return { left, right, width };
+        };
+        return {
+          viewport: root.clientWidth,
+          pageOverflow: root.scrollWidth - root.clientWidth,
+          mainOverflow: main.scrollWidth - main.clientWidth,
+          padding:
+            parseFloat(styles.getPropertyValue("--main-padding")) *
+            parseFloat(styles.fontSize),
+          contentWidth: parseFloat(
+            styles.getPropertyValue("--main-content-width"),
+          ),
+          boxes: Object.fromEntries(
+            Object.entries(selectors).map(([key, selector]) => {
+              const element = document.querySelector(selector);
+              if (key !== "heading" && key !== "notice")
+                return [key, rect(element)];
+              const text = document.createRange();
+              text.selectNodeContents(element);
+              return [key, rect(text)];
+            }),
+          ),
+        };
+      }, selectors),
+    );
+  }
+  return measurements;
+}
+
+test("initial garden aligns its notice and preparation through resize and scroll", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=onboarding");
+  const guide = page.getByRole("region", { name: preparation });
+  const sample = button(guide, "サンプルを確認");
+  await expect(guide).toBeVisible();
+  await expect(sample).toBeVisible();
+  await expect(button(page, "観察")).toBeDisabled();
+  await expect(button(page, "観察")).toHaveAttribute(
+    "aria-describedby",
+    "observe-unavailable",
+  );
+  await expect(page.locator("#observe-unavailable")).toHaveText(
+    "世界を登録すると観察できます。",
+  );
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+
+  const measurements = await gardenGeometry(page, {
+    notice: "#observe-unavailable",
+    heading: ".management-hub > h2",
+    preparation: ".resource-preparation > h2",
+    next: ".resource-preparation > h3",
+    required: ".resource-preparation > h3:nth-of-type(2)",
+    firstItem: ".resource-preparation > ol > li",
+    primary: ".resource-preparation > div > button",
+    registration: "#world-registration > h3",
+    registrationButton: "#world-registration > button",
+  });
+  await testInfo.attach("initial-garden-geometry", {
+    body: JSON.stringify(measurements, null, 2),
+    contentType: "application/json",
+  });
+  for (const measurement of measurements) {
+    const { viewport, padding, contentWidth, boxes } = measurement;
+    const gutter = (viewport - Math.min(viewport, contentWidth)) / 2 + padding;
+    for (const key of [
+      "heading",
+      "notice",
+      "preparation",
+      "next",
+      "required",
+      "registration",
+    ]) {
+      expect
+        .soft(boxes[key].left, `${viewport}px: ${key}`)
+        .toBeCloseTo(gutter, 0);
+    }
+    for (const key of ["firstItem", "primary", "registrationButton"]) {
+      expect.soft(boxes[key].left).toBeGreaterThanOrEqual(gutter);
+      expect.soft(boxes[key].right).toBeLessThanOrEqual(viewport - gutter);
+    }
+    for (const box of Object.values(boxes))
+      expect.soft(box.right).toBeLessThanOrEqual(viewport);
+    expect.soft(measurement.pageOverflow).toBe(0);
+    expect.soft(measurement.mainOverflow).toBe(0);
+  }
+
+  await page.setViewportSize({ width: 320, height: 400 });
+  const manual = button(page.locator(".garden-detail"), "自分で世界を登録");
+  await manual.scrollIntoViewIfNeeded();
+  await expect(manual).toBeInViewport();
+  expect(
+    await page.locator("main").evaluate((main) => main.scrollTop),
+  ).toBeGreaterThan(0);
+
+  await sample.click();
+  const dialog = page.getByRole("dialog", { name: "サンプルを確認" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "サンプルを確認を閉じる" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(guide.getByRole("heading", { name: preparation })).toBeFocused();
+  expect(
+    await page.evaluate(() =>
+      window.onboardingCalls.map(({ command }) => command),
+    ),
+  ).toEqual(["sample_definitions"]);
+});
+
+test("registered garden keeps full-width panes and read-only navigation", async ({
+  page,
+}, testInfo) => {
+  await openGarden(page, 1182);
+  await expect(page.locator("#observe-unavailable")).toHaveCount(0);
+  const measurements = await gardenGeometry(page, {
+    main: "main",
+    panes: ".garden-panes",
+    tree: ".garden-tree",
+    detail: ".garden-detail",
+  });
+  await testInfo.attach("registered-garden-geometry", {
+    body: JSON.stringify(measurements, null, 2),
+    contentType: "application/json",
+  });
+  for (const { viewport, boxes, pageOverflow, mainOverflow } of measurements) {
+    expect(boxes.main.left).toBe(0);
+    expect(boxes.panes.left).toBe(0);
+    expect(boxes.panes.right).toBe(viewport);
+    expect(boxes.tree.right).toBe(boxes.detail.left);
+    expect(boxes.detail.right).toBe(boxes.panes.right);
+    expect(pageOverflow).toBe(0);
+    expect(mainOverflow).toBe(0);
+  }
+
+  const worldSettings = button(page, "世界の設定");
+  await worldSettings.click();
+  const dialog = page.getByRole("dialog", { name: "世界の設定" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "世界の設定を閉じる" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(worldSettings).toBeFocused();
+
+  await button(page, preparation).click();
+  await expect(page.getByRole("region", { name: preparation })).toBeVisible();
+  await visit(page, "箱庭");
+  await expect(page.locator(".garden-panes")).toBeVisible();
+  await visit(page, "観察");
+  await expect(page.getByRole("region", { name: "箱庭の観察" })).toBeVisible();
+  await visit(page, "住人");
+  await expect(page.getByRole("region", { name: "住人" })).toBeVisible();
+  await visit(page, "観察仲間");
+  await expect(
+    page.getByRole("region", { name: "観察仲間", exact: true }),
+  ).toBeVisible();
+  await visit(page, "利用量");
+  await expect(
+    page.getByRole("region", { name: "利用量を振り返る" }),
+  ).toBeVisible();
+  await visit(page, "設定");
+  await expect(
+    page.getByRole("navigation", { name: "設定の目次" }),
+  ).toBeVisible();
+  expect(await actionCalls(page)).toEqual([]);
+});

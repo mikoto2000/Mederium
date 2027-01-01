@@ -807,7 +807,16 @@ export function ResourceApp({
           </div>
         </nav>
         {snapshot && !snapshot.catalog.world && (
-          <small id="observe-unavailable">世界を登録すると観察できます。</small>
+          <small
+            id="observe-unavailable"
+            className={
+              activePage === "garden" || activePage === "preparation"
+                ? "garden-observation-notice"
+                : undefined
+            }
+          >
+            世界を登録すると観察できます。
+          </small>
         )}
         <main aria-busy={busy || interrupting || !snapshot}>
           {showGardenPreparation && (
