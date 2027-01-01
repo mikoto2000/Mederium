@@ -962,40 +962,59 @@ export function UsageReviewDetails({
   busy,
   command,
   worlds,
-}: Props & { worlds: { id: string; name: string }[] }) {
+  initialWorldId,
+}: Props & {
+  worlds: { id: string; name: string }[];
+  initialWorldId?: string;
+}) {
   const [opened, setOpened] = useState(false);
   const [selection, setSelection] = useState({
-    id: snapshot.catalog.world?.id ?? "",
+    id: initialWorldId ?? snapshot.catalog.world?.id ?? "",
     page: 0,
   });
-  const [response, setResponse] = useState<UsageReviewPage>();
-  const [failed, setFailed] = useState(false);
+  const [result, setResult] = useState<{
+    worldId: string;
+    page: number;
+    response?: UsageReviewPage;
+    failed?: boolean;
+  }>();
   const [refresh, setRefresh] = useState(0);
   const feedback = useContext(CommandFeedbackContext);
   const worldId = worlds.some((world) => world.id === selection.id)
     ? selection.id
-    : worlds[0]?.id;
+    : initialWorldId === undefined
+      ? worlds[0]?.id
+      : undefined;
+  const currentResult =
+    result?.worldId === worldId && result?.page === selection.page
+      ? result
+      : undefined;
+  const response = currentResult?.response;
   useEffect(() => {
     if (!opened || !worldId) return;
     let active = true;
     void service.queryUsageReview(worldId, selection.page).then(
       (value) => {
         if (!active) return;
-        setResponse(value);
-        setFailed(false);
+        setResult({ worldId, page: selection.page, response: value });
       },
       () => {
-        if (active) setFailed(true);
+        if (active) setResult({ worldId, page: selection.page, failed: true });
       },
     );
     return () => {
       active = false;
     };
   }, [opened, worldId, selection.page, service, feedback.version, refresh]);
-  if (!worldId) return null;
+  if (!worldId) {
+    return initialWorldId ? (
+      <p className="notice">
+        選んだ世界の明細を表示できません。箱庭から世界を選び直してください。
+      </p>
+    ) : null;
+  }
   function select(id: string, page: number) {
-    setResponse(undefined);
-    setFailed(false);
+    setResult(undefined);
     setSelection({ id, page });
   }
   return (
@@ -1026,12 +1045,20 @@ export function UsageReviewDetails({
           >
             明細を更新
           </button>
-          {failed ? (
+          {currentResult?.failed ? (
             <p role="alert">明細を取得できませんでした。</p>
           ) : !response ? (
             <p role="status">明細を読み込んでいます…</p>
           ) : (
             <>
+              {initialWorldId &&
+                worldId !== snapshot.catalog.world?.id &&
+                response.executions.some(
+                  (execution) =>
+                    execution.worldId === worldId &&
+                    execution.scope === "World" &&
+                    execution.status === "PendingSettlement",
+                ) && <p>表示中の世界に確定済みで精算待ちの利用があります。</p>}
               {response.executions.length > 0 ? (
                 <AccountingTable
                   snapshot={snapshot}

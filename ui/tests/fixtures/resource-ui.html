@@ -1876,6 +1876,8 @@
           return result;
         }
         if (command === "query_usage_review") {
+          if (scene === "garden-additions-management")
+            calls.push({ command, args });
           const executions = snapshot.accountingExecutions.filter(
             (row) =>
               row.worldId === args.worldId &&

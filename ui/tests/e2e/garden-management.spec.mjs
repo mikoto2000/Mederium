@@ -336,3 +336,113 @@ test("箱庭の初期管理世界の枝を開き、観察先の枝は独立し�
   ).toEqual(original);
   expect(await writes(page)).toEqual([]);
 });
+
+test("箱庭の利用量から観察先と別世界それぞれの精算待ちと未確定を確認できる", async ({
+  page,
+}) => {
+  await page.goto(nativeFixture);
+  await tab(page, "箱庭").click();
+  const observed = await page.evaluate(() => {
+    const fixture = window.gardenManagement;
+    const [a, b] = fixture.snapshot.observationWorlds;
+    fixture.snapshot.accountingExecutions = [a, b].flatMap((owner, index) =>
+      ["PendingSettlement", "Unknown"].map((status) => ({
+        executionId: `${owner.id}-${status}`,
+        worldId: owner.id,
+        worldName: `所有世界${index === 0 ? "A" : "B"}`,
+        connectionName: "合成の共通接続",
+        modelId: "fixture",
+        modelName: "合成モデル",
+        scope: "World",
+        status,
+        input: status === "Unknown" ? null : "10",
+        output: status === "Unknown" ? null : "5",
+        total: status === "Unknown" ? null : "15",
+        usageRevision: 3,
+      })),
+    );
+    fixture.snapshot.settings.worldTokens = {
+      ...fixture.snapshot.settings.worldTokens,
+      worldId: a.id,
+      admissionBlocked: true,
+    };
+    Object.assign(fixture.snapshot, {
+      lifecycle: "Running",
+      runIntent: true,
+      busy: false,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    return fixture.observations();
+  });
+  const heading = page.getByText("未確定・精算待ちの明細", { exact: true });
+  for (const [owner, id, world] of [
+    [
+      "A",
+      observed[0],
+      garden(page).getByRole("button", { name: /^長い世界の名前.*（1）$/ }),
+    ],
+    ["B", "world-b", worldB(page)],
+  ]) {
+    await world.click();
+    await page
+      .getByRole("button", { name: "利用量を見る", exact: true })
+      .click();
+    await expect(page.getByLabel("利用記録を探す世界")).toHaveValue(id);
+    await expect(
+      page.getByText(
+        /確定した利用の計上処理を確認するまで、新しい会話を待機します。/,
+      ),
+    ).toBeVisible();
+    await heading.click();
+    await expect(page.getByLabel("明細を表示する世界")).toHaveValue(id);
+    const table = page.getByRole("table", { name: "確認が必要な利用" });
+    await expect(
+      table.getByRole("row").filter({ hasText: `所有世界${owner}` }),
+    ).toHaveCount(2);
+    await expect(
+      table
+        .getByRole("row")
+        .filter({ hasText: `所有世界${owner === "A" ? "B" : "A"}` }),
+    ).toHaveCount(0);
+    if (owner === "B") {
+      await expect(page.getByText(/観察先「.*」の案内。/)).toBeVisible();
+      await expect(
+        page.getByText("表示中の世界に確定済みで精算待ちの利用があります。"),
+      ).toBeVisible();
+    }
+    await expect(
+      table.getByRole("button", { name: "保存済み実績で精算" }),
+    ).toBeDisabled();
+    await table.getByRole("button", { name: "利用実績を確認" }).click();
+    const dialog = page.getByRole("dialog", { name: "利用実績を確認" });
+    await expect(dialog).toContainText(`所有世界${owner}`);
+    await expect(dialog).toContainText(id);
+    await expect(
+      dialog.getByRole("button", { name: "この実績を承認" }),
+    ).toHaveCount(0);
+    await dialog
+      .getByRole("button", { name: "利用実績を確認を閉じる" })
+      .click();
+    await tab(page, "箱庭").click();
+  }
+  expect(
+    await page.evaluate(() => window.gardenManagement.observations()),
+  ).toEqual(observed);
+  expect(
+    await page.evaluate(() =>
+      window.gardenManagement.calls.filter(({ command }) =>
+        [
+          "query_usage_review",
+          "select_observation_scope",
+          "simulation_control",
+          "repair_known_usage",
+          "review_usage",
+          "approve_usage",
+        ].includes(command),
+      ),
+    ),
+  ).toEqual([
+    { command: "query_usage_review", args: { worldId: observed[0], page: 0 } },
+    { command: "query_usage_review", args: { worldId: "world-b", page: 0 } },
+  ]);
+});

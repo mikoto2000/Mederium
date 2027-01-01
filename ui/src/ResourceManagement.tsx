@@ -68,7 +68,6 @@ export function ResourceManagement({
   settingsSection,
   fileTransferDestination,
   companionUsageWorldId,
-  companionRevision,
   page,
   onNavigate,
   guideTarget,
@@ -95,7 +94,6 @@ export function ResourceManagement({
   settingsSection?: SettingsSection;
   fileTransferDestination?: FileTransferDestination;
   companionUsageWorldId?: string;
-  companionRevision: number;
   guideTarget?: string;
   preparation?: React.ReactNode;
   gardenWorldAdd: React.RefObject<HTMLButtonElement | null>;
@@ -669,20 +667,27 @@ export function ResourceManagement({
           service={service}
         />
       )}
-      {page === "usage" && !usageWorldId && tokens?.admissionBlocked && (
+      {page === "usage" && tokens?.admissionBlocked && (
         <p className="notice">
+          {usageWorldId &&
+            usageWorldId !== tokens.worldId &&
+            `観察先「${snapshot.catalog.world?.name ?? tokens.worldId}」の案内。 `}
           確定した利用の計上処理を確認するまで、新しい会話を待機します。
         </p>
       )}
-      {page === "usage" && !usageWorldId && (
+      {page === "usage" && (
         <UsagePeriodTools
-          key={`${world?.id ?? ""}:${companionUsageWorldId ?? ""}`}
+          key={JSON.stringify([
+            "review",
+            world?.id,
+            companionUsageWorldId,
+            usageWorldId,
+          ])}
           snapshot={snapshot}
           service={service}
           busy={busy}
           command={command}
-          companionUsageWorldId={companionUsageWorldId}
-          companionRevision={companionRevision}
+          initialReviewWorldId={usageWorldId}
         />
       )}
       {page === "usage" &&
@@ -746,15 +751,13 @@ function UsagePeriodTools({
   service,
   busy,
   command,
-  companionUsageWorldId,
-  companionRevision,
+  initialReviewWorldId,
 }: {
   snapshot: Snapshot;
   service: ResourceApplicationService;
   busy: boolean;
   command: ResourceCommand;
-  companionUsageWorldId?: string;
-  companionRevision: number;
+  initialReviewWorldId?: string;
 }) {
   const current = snapshot.catalog.world;
   const all = snapshot.observationWorlds?.length
@@ -778,6 +781,7 @@ function UsagePeriodTools({
         busy={busy}
         command={command}
         worlds={choices.slice(0, all.length)}
+        initialWorldId={initialReviewWorldId}
       />
     </>
   );

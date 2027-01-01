@@ -1019,7 +1019,6 @@ export function ResourceApp({
                   settingsSection={settingsSection}
                   fileTransferDestination={fileTransferDestination}
                   companionUsageWorldId={companionUsageWorldId}
-                  companionRevision={companionRevision}
                   page={activePage === "preparation" ? "garden" : activePage}
                   onNavigate={navigate}
                   gardenTarget={selectedGardenTarget}
