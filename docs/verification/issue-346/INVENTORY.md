@@ -8,7 +8,7 @@
 | 維持項目 | 0 | 2 | 0 | 0 | 34 | 36 |
 | 全体 | 44 | 3 | 1 | 3 | 34 | 85 |
 
-O07・O08 の廃止は #341 の実績。C02 の現行の個別確認と事前承認は #315 の実績。C03 は候補と確定位置の扱いを維持し、既存の承認状態に合う説明を添えた。S01 の目次・見出し整理は保留。U02・U08・U13 の予算整理は #340 に継続する。実装と検証の範囲は実行記録に記載した。
+O07・O08 の廃止は #341 の実績。C02 の現行の個別確認と事前承認は #315 の実績。C03 は候補と確定位置の扱いを維持し、既存の承認状態に合う説明を添えた。S01 の目次・見出し整理は保留。U02・U08・U13 の予算整理は #340 に継続する。S01 は #346 の完了項目に含めず、後続の実表示で再判定する。[保留の記録](../../product/OPEN_ISSUES.md#346-の保留と後続範囲) · [#340 の追跡先](https://github.com/mikoto2000/Mederium/issues/340)
 
 [実装・受入条件・検証](RUN_RESULTS.md) · [#346 の追加方針](https://github.com/mikoto2000/Mederium/issues/346#issuecomment-8275408843) · [#339 の承認整理](../issue-339/HANDOFF.md) · [#340 の先行範囲](../issue-340/RUN_RESULTS.md)
 
@@ -63,7 +63,7 @@ O07・O08 の廃止は #341 の実績。C02 の現行の個別確認と事前承
 | [C02](https://github.com/mikoto2000/Mederium/blob/b30fcadc63d3c67fb0139a3f9e6c4bd1f2f71e35/ui/src/ObservationCompanion.tsx#L703) | P2 | チャット草稿・公開出典・空・入力上限と、承認状態に応じた一操作送信／個別確認。 | **対応済**。失敗時のチャット草稿と入力超過の2種類を現行の対照にする。#343 で有効な事前承認は「返答を送信」、個別承認は「返答の送信内容を確認」。応答確認への往復保持は C05/#305。 | #315・#305・AC151・154 |
 | [C03](https://github.com/mikoto2000/Mederium/blob/b30fcadc63d3c67fb0139a3f9e6c4bd1f2f71e35/ui/src/CompanionDiaryPreview.tsx#L52) | 維持 | 連続確認位置・候補・欠測等に加え、候補が実送信範囲でない旨を案内。送信確認に触れる固定文が残る。 | **維持**。日誌の候補・連続確認位置・確定日誌・欠測と候補外を維持。現行の「実際に送る範囲は…送信確認」は有効な事前承認で出ない確認を指すため、C04 と合わせて個別確認時だけ表示し、事前承認時は結果に範囲が載ると案内する。 | #315・AC152〜153 |
 | [C04](https://github.com/mikoto2000/Mederium/blob/b30fcadc63d3c67fb0139a3f9e6c4bd1f2f71e35/ui/src/ObservationCompanion.tsx#L414) | P1 | 個別確認のカードは現存。事前承認有効時は #343 の一操作送信に入り、カードは表示されない。 | **採用・候補実装**。個別の確認欄で宛先、モデル、回数、今回の上限、最大出力と資料を項目表示。対象・用途・欠測・残り・料金・共有枠・専用予算を表示。 [候補実装](../../../ui/src/ObservationCompanion.tsx) | #315・AC154〜156 |
-| [C05](https://github.com/mikoto2000/Mederium/blob/b30fcadc63d3c67fb0139a3f9e6c4bd1f2f71e35/ui/src/ObservationCompanion.tsx#L46) | P1 | 設定・予算・利用実績・容量には既存の案内。接続の guard が返す GateClosed は競合等と同文。応答確認の汎用案内は接続設定への遷移。 | **採用・候補実装**。確定した保留の理由・接続・モデル、既存応答確認へ進む操作、利用実績の別入口を表示。#305 を引き継ぎ、取消・復帰時の草稿保持を合成確認。 [候補実装](../../../ui/src/ObservationCompanion.tsx) | #305・#315・AC156 |
+| [C05](https://github.com/mikoto2000/Mederium/blob/b30fcadc63d3c67fb0139a3f9e6c4bd1f2f71e35/ui/src/ObservationCompanion.tsx#L46) | P1 | 設定・予算・利用実績・容量には既存の案内。接続の guard が返す GateClosed は競合等と同文。応答確認の汎用案内は接続設定への遷移。 | **採用・候補実装**。確定した保留の理由・接続・モデル、既存応答確認へ進む操作、利用実績の別入口を表示。#305 を引き継いだ。版更新・退役時の無効化、予算・利用実績の世界・場・タブへの帰属、確認後の条件変更と失効、取消・復帰時の草稿保持を合成確認。 [候補実装](../../../ui/src/ObservationCompanion.tsx) | #305・#315・AC156 |
 | [U01](https://github.com/mikoto2000/Mederium/blob/b30fcadc63d3c67fb0139a3f9e6c4bd1f2f71e35/ui/src/ResourceManagement.tsx#L745) | 維持 | 世界のトークン、利用可能量・確定消費・超過・未設定・精算待ち | **維持**。現在の世界・期間、上限なし、旧期間や未確定との違いを保持 | R29〜33・R47・AC77〜82・141 |
 | [U02](https://github.com/mikoto2000/Mederium/blob/b30fcadc63d3c67fb0139a3f9e6c4bd1f2f71e35/ui/src/ResourceManagement.tsx#L790) | P1 | 「世界の上限設定」、有限／上限なし、期間等。保存前 | **他Issue**。設定値は現行で必要。現期間や停止の判断を残し、予算固有の確認自体の整理は #340 に引き継ぐ。 | ResourceEditors:470、AC77・81〜82 |
 | [U03](https://github.com/mikoto2000/Mederium/blob/b30fcadc63d3c67fb0139a3f9e6c4bd1f2f71e35/ui/src/ResourceManagement.tsx#L813) | 維持 | 「新しい期間に更新」→「過去期間の利用・保留と履歴を残し、新しい期間を始めます。会話は自動開始しません。」 | **維持**。過去実績や保留の扱いと明示開始。観察仲間の専用期間と見分けられること | AC81〜82・156 |
