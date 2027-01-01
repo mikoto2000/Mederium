@@ -140,6 +140,7 @@ export function ResourceUsageHistory({
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [message, setMessage] = useState("");
+  const [exportMessage, setExportMessage] = useState("");
   const worlds = [
     ...liveWorlds.map(({ id }, index) => ({
       id,
@@ -164,6 +165,7 @@ export function ResourceUsageHistory({
   function clearSearch() {
     serial.current++;
     setResult(null);
+    setExportMessage("");
     setLoading(false);
     setMessage("");
   }
@@ -223,18 +225,18 @@ export function ResourceUsageHistory({
     if (saving.current) return;
     saving.current = true;
     setExporting(true);
-    setMessage("");
+    setExportMessage("");
     const request = serial.current;
     try {
       const saved = await service.exportUsageHistory(filter);
       if (serial.current === request) {
-        setMessage(
+        setExportMessage(
           saved ? "CSVを保存しました。" : "CSVの保存を取り消しました。",
         );
       }
     } catch {
       if (serial.current === request) {
-        setMessage(
+        setExportMessage(
           "CSVを保存できませんでした。件数が多い場合は期間を分けてください。",
         );
       }
@@ -245,10 +247,7 @@ export function ResourceUsageHistory({
   }
 
   return (
-    <section
-      className="settings-card resource-usage reported-usage"
-      aria-labelledby={title}
-    >
+    <section className="settings-card reported-usage" aria-labelledby={title}>
       <h3 tabIndex={-1} ref={heading} id={title}>
         利用量を振り返る
       </h3>
@@ -442,6 +441,7 @@ export function ResourceUsageHistory({
           >
             全件をCSVに保存
           </button>
+          <p role="status">{exportMessage}</p>
         </div>
       )}
     </section>

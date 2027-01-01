@@ -1043,25 +1043,26 @@ footer {
   font-size: 0.8rem;
 }
 .resource-usage,
+.reported-usage,
 .usage-group,
 .usage-requests li {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.resource-usage form {
+:is(.resource-usage, .reported-usage) form {
   display: grid;
   gap: 0.6rem;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
 }
-.resource-usage label {
+:is(.resource-usage, .reported-usage) label {
   min-width: 0;
 }
-.resource-usage input {
+:is(.resource-usage, .reported-usage) input {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
 }
-.resource-usage nav {
+:is(.resource-usage, .reported-usage) nav {
   display: flex;
   gap: 0.5rem;
   align-items: center;

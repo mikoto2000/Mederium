@@ -48,6 +48,8 @@ for (const width of [1182, 500, 320]) {
       await expect(
         graph.getByText(/判明分 9,007,199,254,740,993 トークン/),
       ).toBeVisible();
+      await graph.locator("canvas").tap({ position: { x: 3, y: 15 } });
+      await expect(graph.getByText(/判明分 0 トークン/)).toBeVisible();
       await review.getByRole("button", { name: "次の明細" }).click();
       await expect(
         review.getByText(/T[\d:.]+Z · 観察仲間.*２ページ目のモデル/),
