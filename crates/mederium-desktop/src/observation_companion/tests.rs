@@ -569,6 +569,15 @@ async fn standing_approval_is_recorded_revoked_and_invalidated_by_revision_chang
         .unwrap();
     assert!(renewed.active);
     assert_ne!(renewed.id, view.id);
+    store.revoke_companion_approval().await.unwrap();
+    assert_eq!(store.companion_approval().await.unwrap(), None);
+    assert!(!store.companion_approval_active().await.unwrap());
+    let reapproved = store
+        .approve_companion(edited.revision, &model.id, 3000)
+        .await
+        .unwrap();
+    assert!(reapproved.active);
+    assert_ne!(reapproved.id, renewed.id);
     store.delete_profile(&model.id, 1).await.unwrap();
     assert_eq!(store.companion_approval().await.unwrap(), None);
     assert!(!store.companion_approval_active().await.unwrap());

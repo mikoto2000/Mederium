@@ -12,18 +12,19 @@
 
 ## この候補で新たに確認したこと
 
-- Native `observation_companion` の新規1件: 承認記録の保存、プロフィール変更による失効、再承認、モデル退役による承認削除、取り消し（退役確認用に別IDの登録モデルを追加し、`delete_profile` 後に `companion_approvals` が0件になることを確認）。
+- Native `observation_companion` の新規1件: 承認記録の保存、プロフィール変更による失効、再承認、明示取り消し（`revoke_companion_approval` 後に承認なし・非有効）、再承認、モデル退役による承認削除（退役確認用に別IDの登録モデルを追加し、`delete_profile` 後に `companion_approvals` が0件になることを確認）。
 - Native `resource_driver::companion` の新規1件: 事前承認がない状態で `send` が `ApprovalRequired` になり、実行が作られないこと。
 - Native `resource_ledger::reservation_migration_tests` の新規1件: `0077 → 0078` で既存データ（プロフィール・履歴・日誌・MEMORY・確認済みターン・公開ビュー・期間・実行・調整）を保全し、承認が0件で始まること。
 - Native `v75_migration_rolls_back_then_retries_without_changing_existing_facts`: `0078` のテーブル・トリガー・記録も除いて旧版 `0075` を再現するよう更新した。
 - Fake IPC の新規1件: 事前承認済みの1操作送信で確認画面を表示せず、`send` 1件・内部 `review` 1件・`approve` 1件・`cancel` 0件になること。
-- Fake IPC の新規1件: 設定画面の事前承認の説明（SOUL・MEMORY・公開観察ログ・確定日誌・質問本文・同じ対象の直近チャット・一致した確定日誌、接続名と送信先 URL、モデル、世界ごとの専用予算、版変更での失効）と、取得失敗（「状態を読み込めませんでした」で「事前承認はありません」と表示しない）・未承認・承認・取り消し・再読み込みを確認する。
+- Fake IPC の新規1件: 設定画面の説明文に「同じ対象の直近チャット」「観察仲間専用の予算」「接続先 URL」が含まれること、取得失敗（「状態を読み込めませんでした」で「事前承認はありません」と表示しない）・再読み込み・未承認・事前承認ボタンによる承認（「事前承認済みです」）・取り消し（「事前承認はありません」と実行中の処理の中止の区別）を確認する。
 
 ## 既存の回帰試験
 
 - Native `observation_companion` の既存10件、`resource_driver::companion` の既存1件、`resource_ledger` の既存移行試験。
 - UI 単体78件、TypeScript `--noEmit`、Prettier、`cargo fmt --check`、製品構造、文書、台帳契約12件。
 - Fake IPC（ローカル Edge）全171件（既存170件と新規1件）が通過。設定画面・観察仲間ツリー・設定目次の関連 E2E も通過。
+- 実行は固定候補の作業ツリーで、`cargo +1.99.1 test -p mederium-desktop --lib --features app-shell,custom-protocol,tauri/test --locked -- observation_companion resource_driver::companion resource_ledger::reservation_migration_tests resource_ledger::period_adjustment`、`npm test`、`npx tsc --noEmit`、`npx playwright test`（`MEDERIUM_PLAYWRIGHT_CHANNEL=msedge`）の各コマンドで行った。
 
 ## 未確認・残件
 

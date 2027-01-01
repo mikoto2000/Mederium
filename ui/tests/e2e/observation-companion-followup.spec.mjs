@@ -651,6 +651,25 @@ test("settings shows pre-approval, revoke, and load failure distinctly", async (
     .getByRole("button", { name: "上記の送信先で事前承認する" })
     .press("Enter");
   await expect(settings).toContainText("事前承認済みです");
+  // A catalog change starts an approval re-read. While it is in flight the
+  // previous "pre-approved" state must not stay beside the new destination.
+  await page.evaluate(() => window.companionFixture.failApprovalRead(true));
+  await page.evaluate(() => {
+    const catalog = window.companionFixture.snapshot.editingCatalog;
+    catalog.connections[0].revision += 1;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(settings).toContainText("状態を読み込めませんでした");
+  await expect(settings).not.toContainText("事前承認済みです");
+  // The revoke button stays reachable even when the state cannot be read.
+  await expect(
+    settings.getByRole("button", { name: "事前承認を取り消す" }),
+  ).toBeVisible();
+  await page.evaluate(() => window.companionFixture.failApprovalRead(false));
+  await settings
+    .getByRole("button", { name: "事前承認を再読み込みする" })
+    .press("Enter");
+  await expect(settings).toContainText("事前承認済みです");
   await settings
     .getByRole("button", { name: "事前承認を取り消す" })
     .press("Enter");

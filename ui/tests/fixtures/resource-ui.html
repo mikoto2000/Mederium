@@ -1458,6 +1458,9 @@
             companionProfile.revision++;
           },
           retireModel: (id, publishCatalog = true) => {
+            if (companionApproval?.modelProfileId === id) {
+              companionApproval = null;
+            }
             if (companionProfile.modelProfileId === id) {
               companionProfile.modelProfileId = null;
               companionProfile.revision++;

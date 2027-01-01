@@ -508,6 +508,7 @@ export function ObservationCompanion({
             visible={visible}
             revision={revision}
             startReview={startReview}
+            approved={approvalActive}
             disabled={!!review || working || !modelId || !canSend}
           />
         ) : (
@@ -527,6 +528,7 @@ function CompanionConversation({
   visible,
   revision,
   startReview,
+  approved,
   disabled,
 }: {
   service: CompanionService;
@@ -537,6 +539,7 @@ function CompanionConversation({
   visible: boolean;
   revision: number;
   startReview: (request: CompanionRequest) => Promise<void>;
+  approved: boolean;
   disabled: boolean;
 }) {
   const [history, setHistory] = useState<{
@@ -745,7 +748,11 @@ function CompanionConversation({
           />
         )}
         <button disabled={disabled}>
-          {diary ? "経過を報告してもらう" : "返答の送信内容を確認"}
+          {diary
+            ? "経過を報告してもらう"
+            : approved
+              ? "返答を送信"
+              : "返答の送信内容を確認"}
         </button>
       </form>
       {context && (

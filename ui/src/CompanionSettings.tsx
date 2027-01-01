@@ -94,6 +94,9 @@ export function CompanionSettings({
   ].join("|");
   useEffect(() => {
     let active = true;
+    // While the approval is re-read after a catalog change, do not keep showing
+    // the previous "pre-approved" state beside the new destination.
+    setApprovalLoaded(false);
     setApprovalLoadFailed(false);
     void service.approval().then(
       (current) => {
@@ -368,13 +371,17 @@ export function CompanionSettings({
         ) : (
           <p>事前承認はありません。</p>
         )}
-        {approval && (
+        {(approval || approvalLoadFailed) && (
           <button type="button" disabled={approvalBusy} onClick={revoke}>
             事前承認を取り消す
           </button>
         )}
         {saved && savedModelId && (
-          <button type="button" disabled={approvalBusy} onClick={approve}>
+          <button
+            type="button"
+            disabled={approvalBusy || !approvalLoaded}
+            onClick={approve}
+          >
             上記の送信先で事前承認する
           </button>
         )}
