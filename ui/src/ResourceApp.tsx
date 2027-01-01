@@ -56,15 +56,14 @@ export function resourceErrorMessage(error: unknown): string {
     UnsupportedResidentFile:
       "この住人ファイルは以前の暗号化形式か、未対応の版です。この版では取り込めません。元のファイルは変更せずに残しています。",
     BudgetInsufficient:
-      "世界の残量が足りません。上限や期間を確認してください。",
+      "利用の上限で処理を停止しました。接続先の利用制限と利用量を確認してください。",
     AccountingReviewRequired:
       "利用実績や期間の確認が必要です。「設定」の「復旧」で、「期間と時計を確認」や「確認が必要な利用」の「保存済み実績で精算」に進んでください。未確定の実績は「利用量」から開き、接続先の明細で確認した値を入力してください。",
     ConnectionResponseCheckRequired:
       "接続が保留されているため、記憶整理を進められません。この画面を閉じ、「設定」の「復旧」で対象モデルの「モデルの応答を確認」を実行してください。成功したら、記憶整理の復旧を開き直してください。",
     StaleBudgetSnapshot:
       "確認を開いてから設定や利用状況が変わりました。画面を閉じ、今回の内容と上限を確認し直してください。",
-    GateClosed:
-      "会話を止めて、接続・モデル・世界の上限と住人の準備を確認してください。",
+    GateClosed: "会話を止めて、接続・モデルと住人の準備を確認してください。",
     CredentialUnavailable:
       "OSの資格情報ストアのロックとアクセス許可、および接続先のAPIキー登録を確認してください。",
     ConnectionTimedOut:
@@ -100,7 +99,7 @@ export function resourceErrorMessage(error: unknown): string {
     WorldDeletionMetadataUnknown:
       "モデル一覧取得または入力計数の送信結果が未確定です。「利用量」で記録を確認してください。この状態から削除に進む操作はありません。",
     WorldBudgetUnconfigured:
-      "世界の予算が未設定です。「利用量」の世界の上限設定を保存してください。",
+      "外部送信の準備が未完了です。接続とモデル、送信先の承認を確認してください。",
     ModelApiFormatInvalid:
       "この接続先では OpenAI 公式の入力計数を使えません。「API形式とモデル情報を確認」で、接続先に対応する形式を選んで再保存してください。",
     ModelReasoningUnavailable:
