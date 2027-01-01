@@ -1,0 +1,618 @@
+use super::*;
+use crate::{generation2::Generation2Store, resource_player::PlayerUsageEvidence};
+use mederium_domain::budget::ClockReading;
+use serde_json::{json, Value};
+
+const A: &str = "11111111-1111-4111-8111-111111111111";
+const B: &str = "11111111-1111-4111-8111-111111111112";
+const PLACE_A: &str = "22222222-2222-4222-8222-222222222221";
+const PLACE_B: &str = "22222222-2222-4222-8222-222222222222";
+const CONNECTION: &str = "33333333-3333-4333-8333-333333333333";
+const OTHER_CONNECTION: &str = "33333333-3333-4333-8333-333333333334";
+const PROFILE: &str = "44444444-4444-4444-8444-444444444444";
+
+fn query(world: &str, kind: Option<UsageKind>) -> UsageHistoryQuery {
+    UsageHistoryQuery {
+        filter: UsageHistoryFilter {
+            world_id: world.into(),
+            kind,
+            from_ms: "1000".into(),
+            to_ms: "2000".into(),
+            connection_id: None,
+            model_id: None,
+        },
+        after: None,
+    }
+}
+
+async fn fixture() -> Generation2Store {
+    let store = Generation2Store::memory().await.unwrap();
+    let ledger = store.resources();
+    for (world, place) in [(A, PLACE_A), (B, PLACE_B)] {
+        sqlx::query("INSERT INTO worlds VALUES(?1,1,NULL,json_object('id',?1,'revision',1,'name','Same world'))")
+            .bind(world).execute(&ledger.pool).await.unwrap();
+        sqlx::query("INSERT INTO places VALUES(?1,1,?2,json_object('id',?1,'revision',1,'worldId',?2,'name','Same place'))")
+            .bind(place).bind(world).execute(&ledger.pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO companion_periods(id,world_id,capacity,starts_ms) VALUES(?1,?1,1000,0)",
+        )
+        .bind(world)
+        .execute(&ledger.pool)
+        .await
+        .unwrap();
+        ledger
+            .configure(
+                &uuid::Uuid::new_v4().to_string(),
+                world,
+                0,
+                WorldConfiguration {
+                    policy: Policy::Capped {
+                        capacity: 1000,
+                        cycle: Cycle::Manual,
+                    },
+                    cycle: Cycle::Manual,
+                    timezone: "UTC".into(),
+                    alert_enabled: false,
+                    alert_threshold: 20,
+                },
+                0,
+            )
+            .await
+            .unwrap();
+    }
+    for id in [CONNECTION, OTHER_CONNECTION] {
+        store
+            .save_connection(crate::catalog::ConnectionDto {
+                id: id.into(),
+                name: "Same connection".into(),
+                url: "https://fixture.invalid/v1".into(),
+                auth_mode: "none".into(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome)
+                 VALUES('place-a',1,json_object('worldId',?,'placeId',?),'[]','spoken')",
+    )
+    .bind(A)
+    .bind(PLACE_A)
+    .execute(&ledger.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome)
+                 VALUES('place-b',2,json_object('worldId',?,'placeId',?),'[]','spoken')",
+    )
+    .bind(B)
+    .bind(PLACE_B)
+    .execute(&ledger.pool)
+    .await
+    .unwrap();
+    store
+}
+
+async fn companion(
+    store: &Generation2Store,
+    world: &str,
+    at: i64,
+    state: &str,
+    total: Option<i64>,
+) -> String {
+    let pool = &store.resources().pool;
+    let id = uuid::Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO companion_executions
+        (id,world_id,place_id,period_id,purpose,connection_id,connection_name,profile_id,model,contract_revision,upper,used_ms,communication,known,reported,coverage)
+        VALUES(?1,?2,?3,?2,'Diary',?4,'=1, original',?5,'old-model',1,100,?6,?7,?8,?8,'{}')")
+        .bind(&id).bind(world).bind((world == A && at == 1001).then_some(PLACE_A))
+        .bind(CONNECTION).bind(PROFILE).bind(at).bind(state).bind(total).execute(pool).await.unwrap();
+    id
+}
+
+struct Generation<'a> {
+    at: i64,
+    purpose: &'a str,
+    turn: Option<&'a str>,
+    state: &'a str,
+    total: Option<i64>,
+    evidence: Value,
+}
+
+async fn generation(store: &Generation2Store, world: &str, value: Generation<'_>) -> String {
+    let ledger = store.resources();
+    let id = uuid::Uuid::new_v4().to_string();
+    let period = ledger.world(world).await.unwrap().unwrap().period_id;
+    let connection_test = value.purpose == "ConnectionTest";
+    let identity = json!({"profileId": PROFILE, "connectionId": CONNECTION,
+        "connectionName": "=1, original", "modelId": "old-model",
+        "modelName": "Archived", "payloadSha256":"PRIVATE_EXECUTION_FIELD"});
+    sqlx::query(
+        "INSERT INTO resource_executions
+        (id,cohort_id,world_id,period_id,turn_id,scope,purpose,configuration_revision,identity,
+         input_upper,output_upper,reservation_total,bound_evidence,created_ms)
+        VALUES(?1,?1,?2,?3,?4,?5,?6,?7,?8,300,100,400,'VerifiedEnvelope',?9)",
+    )
+    .bind(&id)
+    .bind(world)
+    .bind((!connection_test).then_some(period))
+    .bind(value.turn)
+    .bind(if connection_test {
+        "ConnectionTest"
+    } else {
+        "World"
+    })
+    .bind(value.purpose)
+    .bind((!connection_test).then_some(1_i64))
+    .bind(identity.to_string())
+    .bind(value.at)
+    .execute(&ledger.pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO resource_send_intents VALUES(?,1000)")
+        .bind(&id)
+        .execute(&ledger.pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO resource_dispatch_claims(execution_id,claimed_ms) VALUES(?,1000)")
+        .bind(&id)
+        .execute(&ledger.pool)
+        .await
+        .unwrap();
+    if matches!(value.state, "Response" | "Interrupted") {
+        sqlx::query("INSERT INTO resource_communication_facts VALUES(?,?)")
+            .bind(&id)
+            .bind(value.state)
+            .execute(&ledger.pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO resource_usage_facts VALUES(?,?,?,?)")
+            .bind(&id)
+            .bind(if value.total.is_some() {
+                "Known"
+            } else {
+                "Unknown"
+            })
+            .bind(value.total)
+            .bind(value.evidence.to_string())
+            .execute(&ledger.pool)
+            .await
+            .unwrap();
+    }
+    id
+}
+
+async fn read(store: &Generation2Store, query: &UsageHistoryQuery) -> Value {
+    serde_json::to_value(store.resources().read_usage_history(query).await.unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn mixed_history_separates_missing_unknown_metadata_and_legacy_adjustments() {
+    let store = fixture().await;
+    let pool = &store.resources().pool;
+    let observed = json!({"input":{"tokens":60,"source":"Reported"},"output":{"tokens":40,"source":"Reported"},"reported":{"cachedInput":20,"reasoningOutput":10},"private":"PRIVATE_BODY"});
+    for (at, purpose, turn, state, total, evidence) in [
+        (
+            1000,
+            "Decision",
+            Some("place-a"),
+            "Response",
+            Some(100),
+            observed.clone(),
+        ),
+        (
+            1001,
+            "Utterance",
+            Some("place-b"),
+            "Response",
+            Some(30),
+            json!({"input":{"tokens":20,"source":"Tokenizer"},"output":{"tokens":10,"source":"Reported"}}),
+        ),
+        (
+            1002,
+            "Summary",
+            None,
+            "Response",
+            None,
+            json!({"input":{"tokens":20,"source":"Reported"}}),
+        ),
+        (1003, "Utterance", None, "Interrupted", None, json!({})),
+        (
+            1009,
+            "Stamina",
+            None,
+            "Response",
+            Some(0),
+            json!({"input":{"tokens":0,"source":"Reported"},"output":{"tokens":0,"source":"Reported"}}),
+        ),
+        (
+            1010,
+            "ConnectionTest",
+            None,
+            "Response",
+            Some(0),
+            json!({"input":{"tokens":0,"source":"Reported"},"output":{"tokens":0,"source":"Reported"}}),
+        ),
+        (
+            2000,
+            "Decision",
+            None,
+            "Response",
+            Some(100),
+            observed.clone(),
+        ),
+    ] {
+        generation(
+            &store,
+            A,
+            Generation {
+                at,
+                purpose,
+                turn,
+                state,
+                total,
+                evidence,
+            },
+        )
+        .await;
+    }
+    generation(
+        &store,
+        B,
+        Generation {
+            at: 1000,
+            purpose: "Decision",
+            turn: Some("place-b"),
+            state: "Response",
+            total: Some(100),
+            evidence: observed,
+        },
+    )
+    .await;
+
+    companion(&store, A, 1001, "Response", Some(60)).await;
+    let corrected = companion(&store, A, 1004, "Response", Some(25)).await;
+    sqlx::query(
+        "INSERT INTO companion_usage_corrections VALUES('statement',?,24,0,25,'ProviderStatement')",
+    )
+    .bind(&corrected)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE companion_executions SET usage_revision=1 WHERE id=?")
+        .bind(&corrected)
+        .execute(pool)
+        .await
+        .unwrap();
+    companion(&store, A, 1005, "Response", None).await;
+    companion(&store, A, 1006, "NotDispatched", Some(0)).await;
+    companion(&store, B, 1001, "Response", Some(200)).await;
+    sqlx::query(
+        "INSERT INTO resource_model_list_claims VALUES('list',?,1,'Same connection',1007,?,NULL)",
+    )
+    .bind(OTHER_CONNECTION)
+    .bind(A)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO resource_model_list_outcomes VALUES('list','Completed',200,2048)")
+        .execute(pool)
+        .await
+        .unwrap();
+    let all = query(A, None);
+    let before = read(&store, &all).await;
+    assert_eq!(before["rowCount"], "11");
+    assert_eq!(
+        before["totals"],
+        json!({
+            "known":"215","reported":"100","statement":"25","estimated":"30","unrecorded":"60",
+            "requests":"9","metadata":"1","missing":"1","partial":"3","unresolved":"1","transmissionUnknown":"1"
+        })
+    );
+    let rows = before["rows"].as_array().unwrap();
+    assert_eq!(rows[0]["placeId"], PLACE_A);
+    assert_eq!(rows[0]["cachedInput"], "20");
+    assert_eq!(
+        rows.iter().find(|r| r["purpose"] == "Utterance").unwrap()["placeScope"],
+        "Unknown"
+    );
+    assert_eq!(
+        rows.iter().find(|r| r["purpose"] == "Summary").unwrap()["input"],
+        "20"
+    );
+    assert_eq!(
+        rows.iter().find(|r| r["transmission"] == "Unsent").unwrap()["total"],
+        Value::Null
+    );
+    let measured_zero = rows.iter().find(|r| r["purpose"] == "Stamina").unwrap();
+    assert_eq!(
+        (
+            measured_zero["total"].as_str(),
+            measured_zero["totalSource"].as_str()
+        ),
+        (Some("0"), Some("Reported"))
+    );
+    assert_eq!(
+        read(&store, &query(A, Some(UsageKind::Observation))).await["totals"]["known"],
+        "130"
+    );
+    assert_eq!(
+        read(&store, &query(A, Some(UsageKind::Companion))).await["totals"]["known"],
+        "85"
+    );
+    assert_eq!(
+        read(&store, &query(A, Some(UsageKind::Metadata))).await["totals"]["known"],
+        Value::Null
+    );
+    assert_eq!(
+        read(&store, &query(B, None)).await["totals"]["known"],
+        "300"
+    );
+    let mut filtered = query(A, None);
+    filtered.filter.model_id = Some("old-model".into());
+    filtered.filter.connection_id = Some(OTHER_CONNECTION.into());
+    assert_eq!(read(&store, &filtered).await["rowCount"], "0");
+    filtered.filter.connection_id = Some(CONNECTION.into());
+    assert_eq!(read(&store, &filtered).await["rowCount"], "10");
+
+    sqlx::query("INSERT INTO period_usage_adjustments VALUES
+        (1,'adjustment',?1,'Companion',?1,NULL,1200,50,'PRIVATE_ADJUSTMENT',60,110,NULL,'[]','{}'),
+        (2,'cancel',?1,'Companion',?1,'adjustment',1201,NULL,'PRIVATE_CANCELLATION',60,60,NULL,'[]','{}')")
+        .bind(A).execute(pool).await.unwrap();
+    assert_eq!(read(&store, &all).await, before);
+    let csv = String::from_utf8(
+        store
+            .resources()
+            .usage_history_csv(&all.filter)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(csv.starts_with('\u{feff}'));
+    assert!(csv.contains("\"'=1, original\""));
+    assert!(!csv.contains("PRIVATE_"));
+    assert!(!before.to_string().contains("PRIVATE_"));
+
+    sqlx::query("UPDATE checkpoint SET lifecycle='Stopped',run_intent=0 WHERE singleton=1")
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE worlds SET singleton=1 WHERE id=?")
+        .bind(A)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO world_purge_guard VALUES(1,?)")
+        .bind(A)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE worlds SET singleton=NULL,data=json_object('id',id,'revision',revision) WHERE id=?",
+    )
+    .bind(A)
+    .execute(pool)
+    .await
+    .unwrap();
+    let retired = read(&store, &all).await;
+    assert_eq!(retired["companionAvailable"], false);
+    assert_eq!(retired["totals"]["known"], "130");
+    assert!(retired["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|r| r["placeId"].is_null()));
+    let companion_only = query(A, Some(UsageKind::Companion));
+    assert!(matches!(
+        store.resources().read_usage_history(&companion_only).await,
+        Err(Error::InvalidInput)
+    ));
+    assert!(matches!(
+        store
+            .resources()
+            .usage_history_csv(&companion_only.filter)
+            .await,
+        Err(Error::InvalidInput)
+    ));
+    assert!(matches!(
+        store.companion_usage_page(A, None, None).await,
+        Err(Error::InvalidInput)
+    ));
+}
+
+#[tokio::test]
+async fn statement_updates_original_position_without_resolving_communication() {
+    let store = fixture().await;
+    let ledger = store.resources();
+    let execution = generation(
+        &store,
+        A,
+        Generation {
+            at: 1200,
+            purpose: "Decision",
+            turn: None,
+            state: "Interrupted",
+            total: None,
+            evidence: json!({}),
+        },
+    )
+    .await;
+    companion(&store, A, 1200, "Response", Some(215)).await;
+    let query = query(A, None);
+    let before = read(&store, &query).await;
+    assert_eq!(before["totals"]["known"], "215");
+    let session = ledger.clock_session().await.unwrap();
+    for (index, (tokens, expected)) in [(40, "255"), (35, "250")].into_iter().enumerate() {
+        let clock = ClockReading {
+            utc_ms: 1900,
+            monotonic_ms: index as u64,
+        };
+        let usage = PlayerUsageEvidence {
+            input: tokens.to_string(),
+            output: "0".into(),
+        }
+        .normalized()
+        .unwrap();
+        let review = ledger
+            .prepare_usage_review(
+                &execution,
+                usage,
+                QuantityEvidenceSource::ProviderStatement,
+                &session,
+                clock,
+            )
+            .await
+            .unwrap();
+        ledger
+            .approve_usage_review(
+                &uuid::Uuid::new_v4().to_string(),
+                &review.review_id,
+                &session,
+                clock,
+            )
+            .await
+            .unwrap();
+        let now = read(&store, &query).await;
+        assert_eq!(now["totals"]["known"], expected);
+        assert_eq!(now["rowCount"], "2");
+        assert_eq!(now["totals"]["transmissionUnknown"], "1");
+        assert_eq!(now["rows"][1]["acceptedMs"], "1200");
+        assert_eq!(now["rows"][1]["transmission"], "Interrupted");
+        assert_eq!(now["rows"][1]["totalSource"], "Statement");
+        assert_eq!(
+            now["points"].as_array().unwrap().last().unwrap()["known"],
+            expected
+        );
+    }
+    let old = ledger.usage_history(&execution).await.unwrap();
+    assert_eq!(
+        old.into_iter().map(|row| row.total).collect::<Vec<_>>(),
+        vec![None, Some(40), Some(35)]
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_dispatch_claims")
+            .fetch_one(&ledger.pool)
+            .await
+            .unwrap(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn same_timestamp_pages_csv_and_chart_keep_exact_decimals_and_scope() {
+    let store = fixture().await;
+    let ledger = store.resources();
+    let pool = &ledger.pool;
+    sqlx::query("WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM numbers WHERE n<122)
+      INSERT INTO companion_executions
+      (id,world_id,period_id,purpose,connection_id,connection_name,profile_id,model,contract_revision,upper,used_ms,communication,known,reported,coverage)
+      SELECT printf('id%04d',n),?1,?1,'Chat',?2,' @formula',?3,printf('model%04d',n),1,100,1000,'Response',
+      CASE WHEN n=1 THEN 9007199254740993 ELSE n END,NULL,'{}' FROM numbers")
+        .bind(A).bind(CONNECTION).bind(PROFILE).execute(pool).await.unwrap();
+    let mut q = query(A, None);
+    let mut page_models = Vec::new();
+    let mut csv_sum = 0_u128;
+    let mut pages = 0;
+    loop {
+        let report = ledger.read_usage_history(&q).await.unwrap();
+        pages += 1;
+        assert_eq!(report.totals.known.unwrap().0, 9_007_199_254_748_495);
+        assert_eq!(
+            report.points.last().unwrap().known.0,
+            report.totals.known.unwrap().0
+        );
+        for row in report.rows {
+            page_models.push(row.attribution.model_id.unwrap());
+            csv_sum += row.total.unwrap().parse::<u128>().unwrap();
+        }
+        let Some(cursor) = report.next else { break };
+        let mut wrong = query(B, None);
+        wrong.after = Some(cursor.clone());
+        assert!(matches!(
+            ledger.read_usage_history(&wrong).await,
+            Err(Error::InvalidInput)
+        ));
+        let mut wrong = query(A, Some(UsageKind::Companion));
+        wrong.after = Some(cursor.clone());
+        assert!(matches!(
+            ledger.read_usage_history(&wrong).await,
+            Err(Error::InvalidInput)
+        ));
+        let mut absent = cursor.clone();
+        absent.position.id = "outside-filter".into();
+        q.after = Some(absent);
+        assert!(matches!(
+            ledger.read_usage_history(&q).await,
+            Err(Error::InvalidInput)
+        ));
+        q.after = Some(cursor);
+    }
+    assert_eq!(pages, 3);
+    assert_eq!(page_models.len(), 122);
+    let csv = String::from_utf8(ledger.usage_history_csv(&q.filter).await.unwrap()).unwrap();
+    assert_eq!(csv.lines().count(), 123);
+    let mut csv_models = Vec::new();
+    let total: u128 = csv
+        .lines()
+        .skip(1)
+        .map(|line| {
+            let cells: Vec<_> = line
+                .split(',')
+                .map(|field| field.trim_matches('"'))
+                .collect();
+            assert_eq!(cells[8], "' @formula");
+            csv_models.push(cells[10].to_owned());
+            cells[18].parse::<u128>().unwrap()
+        })
+        .sum();
+    assert_eq!(csv_models, page_models);
+    assert_eq!(total, csv_sum);
+}
+
+#[tokio::test]
+async fn export_rejects_the_capacity_limit_without_changing_usage() {
+    let store = fixture().await;
+    let ledger = store.resources();
+    sqlx::query("WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM numbers WHERE n<340)
+        INSERT INTO companion_executions
+        (id,world_id,period_id,purpose,connection_id,connection_name,profile_id,model,contract_revision,upper,used_ms,communication,known,coverage)
+        SELECT printf('large%04d',n),?1,?1,'Chat',?2,hex(zeroblob(50000)),?3,'model',1,100,1000,'Response',1,'{}' FROM numbers")
+        .bind(A).bind(CONNECTION).bind(PROFILE).execute(&ledger.pool).await.unwrap();
+    assert!(matches!(
+        ledger.usage_history_csv(&query(A, None).filter).await,
+        Err(Error::InvalidInput)
+    ));
+    let count = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM companion_executions")
+        .fetch_one(&ledger.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 340);
+}
+
+#[tokio::test]
+#[ignore = "opt-in 100k and 1M row synthetic scan measurements"]
+async fn usage_history_synthetic_scan_measurements() {
+    for count in [100_000_i64, 1_000_000_i64] {
+        let store = fixture().await;
+        let ledger = store.resources();
+        sqlx::query("WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM numbers WHERE n<?4)
+            INSERT INTO companion_executions
+            (id,world_id,period_id,purpose,connection_id,connection_name,profile_id,model,contract_revision,upper,used_ms,communication,known,coverage)
+            SELECT printf('perf%07d',n),?1,?1,'Chat',?2,'Synthetic',?3,'model',1,100,1000+n%1000,'Response',1,'{}' FROM numbers")
+            .bind(A).bind(CONNECTION).bind(PROFILE).bind(count).execute(&ledger.pool).await.unwrap();
+        let start = std::time::Instant::now();
+        let report = ledger.read_usage_history(&query(A, None)).await.unwrap();
+        let elapsed = start.elapsed();
+        assert_eq!(report.row_count.0, count as u128);
+        assert_eq!(report.totals.known.unwrap().0, count as u128);
+        assert_eq!(report.points.last().unwrap().known.0, count as u128);
+        assert_eq!(report.points.len(), GRAPH_BUCKETS as usize + 2);
+        assert_eq!(report.rows.len(), PAGE_SIZE);
+        eprintln!(
+            "{count} rows: {:.3} ms read, {} JSON bytes, {} graph points",
+            elapsed.as_secs_f64() * 1000.0,
+            serde_json::to_vec(&report).unwrap().len(),
+            report.points.len(),
+        );
+    }
+}
