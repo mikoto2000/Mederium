@@ -258,9 +258,23 @@ export function ResourcePreparation({
     snapshot.realInferenceEnabled &&
     ["Stopped", "Paused"].includes(snapshot.lifecycle) &&
     !snapshot.runIntent;
+  const managedResidents = new Map(
+    snapshot.managedResidents?.map((resident) => [
+      resident.definition.id,
+      resident,
+    ]),
+  );
   const residentSteps = agents.map((agent) => {
     const issue = issues.find((item) => item.agentId === agent.id);
     const resident = residents.get(agent.id);
+    const managed = managedResidents.get(agent.id);
+    const placement = managed ? managed.placeId : resident?.placeId;
+    const placementStatus =
+      placement === null
+        ? "場未配置"
+        : place && placement !== undefined && placement !== place.id
+          ? "別の場に配置済み"
+          : undefined;
     const model = agent.modelProfileId
       ? modelPreparation(snapshot, agent.modelProfileId)
       : undefined;
@@ -268,7 +282,20 @@ export function ResourcePreparation({
       editing.agents.find((item) => item.id === agent.id)?.revision !==
       agent.revision
     )
-      return { agent, detail: "住人設定の反映を待っています。" };
+      return {
+        agent,
+        placementStatus,
+        detail: "住人設定の反映を待っています。",
+      };
+    const placementAction: PreparationAction | undefined =
+      placementStatus && place
+        ? {
+            page: "residents",
+            target: `placement:${agent.id}`,
+            label: "場に配置する",
+            unavailable: snapshot.lifecycle !== "Stopped" || snapshot.runIntent,
+          }
+        : undefined;
     let action: PreparationAction | undefined;
     if (!agent.modelProfileId) {
       action = {
@@ -313,6 +340,7 @@ export function ResourcePreparation({
           !resident?.memoryAssessmentRevision,
       };
     } else if (
+      !placementStatus &&
       !members.has(agent.id) &&
       !editingMembers.get(agent.id) &&
       place
@@ -323,8 +351,11 @@ export function ResourcePreparation({
         label: "場に招く",
       };
     }
+    action ??= placementAction;
     return {
       agent,
+      placementStatus,
+      placementAction,
       action: action && { subject: agent.name, ...action },
       detail: issue && "準備を確認してください。",
     };
@@ -452,30 +483,45 @@ export function ResourcePreparation({
           {addResident && addResident !== next && button(addResident)}
           {residents.size > 0 && (
             <ul>
-              {residentSteps.map(({ agent, action, detail }) => {
-                const resident = residents.get(agent.id);
-                return (
-                  <li key={agent.id}>
-                    {agent.name} ·{" "}
-                    {members.has(agent.id)
-                      ? editingMembers.get(agent.id) === false
-                        ? "退出の反映待ち"
-                        : "参加中"
-                      : editingMembers.get(agent.id)
-                        ? "招待済み・参加の反映待ち"
-                        : "招待待ち"}
-                    {resident?.assessmentState === "Assessed" &&
-                      " · 持続力評価済み"}
-                    {resident?.memoryAssessmentState &&
-                      ` · ${memoryDetails[resident.memoryAssessmentState]}`}
-                    {resident?.memoryTraits &&
-                      resident.memoryAssessmentState !== "Assessed" &&
-                      " · 現在使える記憶容量あり"}
-                    {detail && ` · ${detail}`}
-                    {action && action.target !== next?.target && button(action)}
-                  </li>
-                );
-              })}
+              {residentSteps.map(
+                ({
+                  agent,
+                  action,
+                  detail,
+                  placementStatus,
+                  placementAction,
+                }) => {
+                  const resident = residents.get(agent.id);
+                  return (
+                    <li key={agent.id}>
+                      {agent.name} ·{" "}
+                      {placementStatus ??
+                        (members.has(agent.id)
+                          ? editingMembers.get(agent.id) === false
+                            ? "退出の反映待ち"
+                            : "参加中"
+                          : editingMembers.get(agent.id)
+                            ? "招待済み・参加の反映待ち"
+                            : "招待待ち")}
+                      {resident?.assessmentState === "Assessed" &&
+                        " · 持続力評価済み"}
+                      {resident?.memoryAssessmentState &&
+                        ` · ${memoryDetails[resident.memoryAssessmentState]}`}
+                      {resident?.memoryTraits &&
+                        resident.memoryAssessmentState !== "Assessed" &&
+                        " · 現在使える記憶容量あり"}
+                      {detail && ` · ${detail}`}
+                      {action &&
+                        action.target !== next?.target &&
+                        button(action)}
+                      {placementAction &&
+                        placementAction.target !== action?.target &&
+                        placementAction.target !== next?.target &&
+                        button(placementAction)}
+                    </li>
+                  );
+                },
+              )}
             </ul>
           )}
         </li>

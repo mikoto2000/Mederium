@@ -104,6 +104,7 @@ export function ResidentMembership({
         <ActionDialog
           title={`${displayName}の所属・配置`}
           buttonLabel="所属・配置を変更"
+          guideTarget={`placement:${resident.definition.id}`}
           disabled={!stopped}
           busy={busy}
           onOpened={() => {

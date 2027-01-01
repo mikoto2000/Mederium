@@ -120,3 +120,120 @@ test("existing resident-file entry imports without a selected world or place", a
     args: { previewId: "fixture-preview", additionalCopy: false },
   });
 });
+
+test("preparation guides an unplaced resident to explicit placement", async ({
+  page,
+  baseURL,
+}) => {
+  await page.route("**/*", (route) =>
+    new URL(route.request().url()).origin === baseURL
+      ? route.continue()
+      : route.abort(),
+  );
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=onboarding-models&journey",
+  );
+  await page.waitForFunction(() => Boolean(window.onboardingSnapshot));
+  const { residentName, placeName } = await page.evaluate(() => {
+    const snapshot = window.onboardingSnapshot;
+    const { world, place, profiles, agents } = snapshot.catalog;
+    const [definition] = agents;
+    definition.modelProfileId = profiles[0].id;
+    snapshot.lifecycle = "Stopped";
+    snapshot.runIntent = false;
+    snapshot.modelPreparation = [
+      { profileId: profiles[0].id, status: "Ready" },
+    ];
+    snapshot.setupResidents = [];
+    snapshot.observationWorlds = [
+      {
+        ...world,
+        selectedPlaceId: place.id,
+        places: [{ ...place, participants: [] }],
+      },
+    ];
+    snapshot.managedResidents = [
+      {
+        definition,
+        worldId: world.id,
+        placeId: null,
+        present: false,
+        assessmentState: "Assessed",
+      },
+    ];
+    snapshot.residents = [
+      {
+        id: definition.id,
+        placeId: null,
+        assessmentState: "Assessed",
+        memoryAssessmentState: "Assessed",
+        gauge: { label: "評価済み", ratio: null },
+      },
+    ];
+    document.dispatchEvent(new Event("visibilitychange"));
+    return { residentName: definition.name, placeName: place.name };
+  });
+  await button(page, "観察をはじめる準備").click();
+  const preparation = page.getByRole("region", { name: "観察をはじめる準備" });
+  await expect(preparation.getByText(/場未配置/)).toBeVisible();
+  await expect(button(preparation, "場に招く")).toHaveCount(0);
+  await button(preparation, "場に配置する").click();
+  const dialog = page.getByRole("dialog", {
+    name: `${residentName}の所属・配置`,
+  });
+  await expect(dialog).toBeVisible();
+  await dialog
+    .getByLabel("変更内容")
+    .selectOption({ label: `「${placeName}」に配置する` });
+  await expect(button(dialog, "変更を確定")).toBeEnabled();
+  await page.keyboard.press("Escape");
+  expect(
+    await page.evaluate(() =>
+      window.onboardingCalls.map(({ command }) => command),
+    ),
+  ).not.toContain("change_resident_membership");
+});
+
+test("a new stamina assessment in the current world requires explicit confirmation", async ({
+  page,
+  baseURL,
+}) => {
+  await page.route("**/*", (route) =>
+    new URL(route.request().url()).origin === baseURL
+      ? route.continue()
+      : route.abort(),
+  );
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=onboarding-models&journey",
+  );
+  await page.waitForFunction(() => Boolean(window.onboardingSnapshot));
+  const { id, name } = await page.evaluate(() => {
+    const snapshot = window.onboardingSnapshot;
+    const [agent] = snapshot.catalog.agents;
+    snapshot.modelPreparation[1].status = "Ready";
+    snapshot.residents[0].placeId = snapshot.catalog.place.id;
+    snapshot.residents[0].assessmentExecutionId = null;
+    document.dispatchEvent(new Event("visibilitychange"));
+    return { id: agent.id, name: agent.name };
+  });
+  const assessmentCalls = () =>
+    page.evaluate(() =>
+      window.onboardingCalls.filter(
+        ({ command }) => command === "assess_stamina",
+      ),
+    );
+  await button(page, "観察をはじめる準備").click();
+  const preparation = page.getByRole("region", { name: "観察をはじめる準備" });
+  await expect(button(preparation, "持続力評価の復旧へ")).toHaveCount(0);
+  await button(preparation, "持続力を評価").click();
+  const dialog = page.getByRole("dialog", { name: `${name}の持続力を評価` });
+  await expect(dialog).toBeVisible();
+  await expect(
+    dialog.getByText(/本人の設定（SOUL）を上記の接続先へ1回送ります/),
+  ).toBeVisible();
+  expect(await assessmentCalls()).toEqual([]);
+  await button(dialog, "1回だけ評価する").click();
+  await expect
+    .poll(assessmentCalls)
+    .toMatchObject([{ command: "assess_stamina", args: { agentId: id } }]);
+});
