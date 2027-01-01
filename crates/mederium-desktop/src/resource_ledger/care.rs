@@ -31,6 +31,20 @@ impl ResourceLedger {
         expected_revision: i64,
         vigor: Vigor,
     ) -> Result<WorldVigorView, Error> {
+        self.configure_vigor_guarded(command, world, expected_revision, vigor, false, || Ok(()))
+            .await
+            .map(|(receipt, _)| receipt)
+    }
+
+    pub(crate) async fn configure_vigor_guarded(
+        &self,
+        command: &str,
+        world: &str,
+        expected_revision: i64,
+        vigor: Vigor,
+        explicit_target: bool,
+        authorize: impl FnOnce() -> Result<(), Error> + Send,
+    ) -> Result<(WorldVigorView, bool), Error> {
         uuid(command)?;
         WorldId::parse(world)?;
         if expected_revision < 0 {
@@ -55,14 +69,50 @@ impl ResourceLedger {
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(storage)?;
-        if let Some((operation, original, receipt)) = prior {
-            if operation != "Vigor" || original != request {
-                return Err(Error::Conflict);
+        let prior = prior
+            .map(|(operation, original, receipt)| {
+                if operation != "Vigor" || original != request {
+                    return Err(Error::Conflict);
+                }
+                serde_json::from_str::<WorldVigorView>(&receipt).map_err(|_| Error::Storage)
+            })
+            .transpose()?;
+        if !explicit_target {
+            if let Some(receipt) = prior {
+                return Ok((receipt, true));
             }
-            return serde_json::from_str(&receipt).map_err(|_| Error::Storage);
         }
-        let current: Option<(String,i64)> = sqlx::query_as("SELECT COALESCE(v.value,'Moderate'),COALESCE(v.revision,0) FROM worlds w LEFT JOIN world_vigor v ON v.world_id=w.id WHERE w.id=? AND w.singleton=1").bind(world).fetch_optional(&mut *tx).await.map_err(storage)?;
-        let (old, revision) = current.ok_or(Error::InvalidInput)?;
+        let current: Option<(String, i64, bool)> = sqlx::query_as(
+            "SELECT COALESCE(v.value,'Moderate'),COALESCE(v.revision,0),w.singleton IS 1
+             FROM worlds w LEFT JOIN world_vigor v ON v.world_id=w.id
+             WHERE w.id=? AND (w.singleton=1 OR ?)
+             AND NOT EXISTS(SELECT 1 FROM retired_worlds r WHERE r.id=w.id)",
+        )
+        .bind(world)
+        .bind(explicit_target)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(storage)?;
+        let (old, revision, observing) = current.ok_or(if explicit_target {
+            Error::Conflict
+        } else {
+            Error::InvalidInput
+        })?;
+        if explicit_target {
+            let active: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM simulation_turns WHERE outcome IS NULL)",
+            )
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(storage)?;
+            if active {
+                return Err(Error::GateClosed);
+            }
+        }
+        authorize()?;
+        if let Some(receipt) = prior {
+            return Ok((receipt, observing));
+        }
         if revision != expected_revision {
             return Err(Error::Conflict);
         }
@@ -87,7 +137,7 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         tx.commit().await.map_err(storage)?;
-        Ok(receipt)
+        Ok((receipt, observing))
     }
     pub async fn world_vigor(&self, world: &str) -> Result<Vigor, Error> {
         WorldId::parse(world)?;

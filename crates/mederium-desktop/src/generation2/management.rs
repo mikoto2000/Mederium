@@ -18,6 +18,19 @@ impl Generation2Store {
         revision: i64,
         markdown: &str,
     ) -> Result<(), Error> {
+        self.correct_definition_guarded(kind, id, revision, markdown, None, || Ok(()))
+            .await
+    }
+
+    pub(crate) async fn correct_definition_guarded(
+        &self,
+        kind: DefinitionTarget,
+        id: &str,
+        revision: i64,
+        markdown: &str,
+        garden_accepted: Option<i64>,
+        authorize: impl FnOnce() -> Result<(), Error> + Send,
+    ) -> Result<(), Error> {
         let mut tx = self
             .resources()
             .pool
@@ -33,7 +46,11 @@ impl Generation2Store {
         let (table, query, target) = match kind {
             DefinitionTarget::World => (
                 Table::World,
-                "SELECT data FROM worlds WHERE singleton=1 AND id=? AND revision=?",
+                if garden_accepted.is_some() {
+                    "SELECT data FROM worlds WHERE id=? AND revision=? AND NOT EXISTS(SELECT 1 FROM retired_worlds WHERE id=worlds.id)"
+                } else {
+                    "SELECT data FROM worlds WHERE singleton=1 AND id=? AND revision=?"
+                },
                 format!("world:{id}"),
             ),
             DefinitionTarget::Soul => (
@@ -52,7 +69,8 @@ impl Generation2Store {
             .ok_or(Error::Conflict)?;
         let mut value: serde_json::Value =
             serde_json::from_str(&row).map_err(|_| Error::Storage)?;
-        if value["markdown"].as_str() == Some(markdown) {
+        let unchanged = value["markdown"].as_str() == Some(markdown);
+        if unchanged && garden_accepted.is_none() {
             return Ok(());
         }
         value["markdown"] = markdown.into();
@@ -72,6 +90,13 @@ impl Generation2Store {
             Some(_) => return Err(Error::Conflict),
             None => revision,
         };
+        if garden_accepted.is_some_and(|expected| expected != accepted) {
+            return Err(Error::Conflict);
+        }
+        authorize()?;
+        if unchanged {
+            return Ok(());
+        }
         let next = accepted.checked_add(1).ok_or(Error::Overflow)?;
         write_catalog_record(&mut tx, table, value, next).await?;
         if versions.is_some() {
@@ -192,6 +217,13 @@ impl Generation2Store {
     pub(crate) async fn apply_resource_management_boundary_in(
         tx: &mut Transaction<'_, Sqlite>,
     ) -> Result<(), Error> {
+        Self::apply_management_targets_in(tx, None).await
+    }
+
+    pub(crate) async fn apply_management_targets_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        only_target: Option<&str>,
+    ) -> Result<(), Error> {
         let active: i64 =
             sqlx::query_scalar("SELECT count(*) FROM simulation_turns WHERE outcome IS NULL")
                 .fetch_one(&mut **tx)
@@ -200,7 +232,7 @@ impl Generation2Store {
         if active != 0 {
             return Err(Error::Conflict);
         }
-        let rows=sqlx::query("SELECT id,target,before_revision,after_revision,payload FROM pending_commands WHERE status='Accepted' ORDER BY accept_sequence").fetch_all(&mut **tx).await.map_err(storage)?;
+        let rows=sqlx::query("SELECT id,target,before_revision,after_revision,payload FROM pending_commands WHERE status='Accepted' AND (? IS NULL OR target=?) ORDER BY accept_sequence").bind(only_target).bind(only_target).fetch_all(&mut **tx).await.map_err(storage)?;
         for row in rows {
             let id: String = row.get(0);
             let target: String = row.get(1);
@@ -253,8 +285,8 @@ impl Generation2Store {
         }
         // Completed failed chains retain their accepted history, but preview rebases
         // to the effective applied value. A new command must name both revisions.
-        sqlx::query("UPDATE management_targets SET preview=applied_payload WHERE NOT EXISTS(SELECT 1 FROM pending_commands p WHERE p.target=management_targets.target AND p.status='Accepted')")
-            .execute(&mut **tx).await.map_err(storage)?;
+        sqlx::query("UPDATE management_targets SET preview=applied_payload WHERE (? IS NULL OR target=?) AND NOT EXISTS(SELECT 1 FROM pending_commands p WHERE p.target=management_targets.target AND p.status='Accepted')")
+            .bind(only_target).bind(only_target).execute(&mut **tx).await.map_err(storage)?;
         Ok(())
     }
 }

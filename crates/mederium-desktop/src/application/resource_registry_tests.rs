@@ -1370,6 +1370,60 @@ fn world_place_and_local_transfer_commands_use_the_main_window_and_current_nativ
         .unwrap();
     assert_eq!(after_add["catalog"]["world"], *world_a);
     assert_eq!(after_add["catalog"]["place"], *place_a);
+    let target = serde_json::json!({"worldId":world_id,"placeId":new_place_id});
+    let read = serde_json::json!({"target":target});
+    assert!(call(&other, "garden_detail", read.clone()).is_err());
+    let detail = call(&main, "garden_detail", read.clone())
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(detail["world"]["id"], serde_json::json!(world_id));
+    assert_eq!(detail["place"]["id"], serde_json::json!(new_place_id));
+    assert_eq!(
+        detail["versions"],
+        serde_json::json!({"acceptedRevision":1,"appliedRevision":1})
+    );
+    assert_eq!(detail["placeCount"], 2);
+    assert_eq!(detail["residents"], serde_json::json!([]));
+    let edit = serde_json::json!({
+        "commandId":"garden-ipc-edit","target":target,"versions":detail["versions"],
+        "edit":{"kind":"Place","name":"編集した場","markdown":"更新した定義"},
+        "operationContext":context
+    });
+    assert!(call(&other, "edit_garden_definition", edit.clone()).is_err());
+    let mut invalid_edit = edit.clone();
+    invalid_edit["edit"]["worldId"] = world_a["id"].clone();
+    assert_eq!(
+        call(&main, "edit_garden_definition", invalid_edit).unwrap_err(),
+        serde_json::json!("InvalidInput")
+    );
+    call(&main, "edit_garden_definition", edit).unwrap();
+    let detail = call(&main, "garden_detail", read)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(detail["place"]["name"], "編集した場");
+    assert_eq!(detail["place"]["revision"], 2);
+    let vigor = serde_json::json!({
+        "commandId":uuid::Uuid::new_v4(),"worldId":world_id,"revision":0,
+        "value":"Lively","operationContext":context
+    });
+    assert!(call(&other, "save_garden_vigor", vigor.clone()).is_err());
+    let receipt = call(&main, "save_garden_vigor", vigor)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(receipt["worldId"], serde_json::json!(world_id));
+    assert_eq!(receipt["value"], "Lively");
+    let correction = serde_json::json!({
+        "worldId":world_id,"versions":{"acceptedRevision":1,"appliedRevision":1},
+        "markdown":"誤字を直した定義","operationContext":context
+    });
+    assert!(call(&other, "correct_garden_world", correction.clone()).is_err());
+    assert_eq!(
+        call(&main, "correct_garden_world", correction.clone()).unwrap_err(),
+        serde_json::json!("GateClosed")
+    );
     let destination_world = after_add["observationWorlds"]
         .as_array()
         .unwrap()
@@ -1391,7 +1445,8 @@ fn world_place_and_local_transfer_commands_use_the_main_window_and_current_nativ
             .await
             .unwrap();
     });
-    let destination = serde_json::json!({"worldId":world_id,"worldRevision":1,"placeId":place_id,"placeRevision":1});
+    call(&main, "correct_garden_world", correction).unwrap();
+    let destination = serde_json::json!({"worldId":world_id,"worldRevision":2,"placeId":place_id,"placeRevision":1});
     let select = serde_json::json!({"destination":destination,"operationContext":context});
     assert!(call(&other, "select_observation_scope", select.clone()).is_err());
     call(&main, "select_observation_scope", select.clone()).unwrap();

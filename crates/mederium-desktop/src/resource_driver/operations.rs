@@ -7,6 +7,7 @@ use crate::{
 };
 #[cfg(any(feature = "app-shell", test))]
 mod format_check;
+mod garden;
 mod memory_recovery;
 pub(super) mod model_list;
 mod registration;

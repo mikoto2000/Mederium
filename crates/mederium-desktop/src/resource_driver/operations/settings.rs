@@ -31,6 +31,18 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         revision: i64,
         value: &str,
     ) -> Result<crate::resource_ledger::WorldVigorView, Error> {
+        self.configure_world_vigor_target(command, world, revision, value, None)
+            .await
+    }
+
+    pub(crate) async fn configure_world_vigor_target(
+        &self,
+        command: &str,
+        world: &str,
+        revision: i64,
+        value: &str,
+        context: Option<&OperationContext>,
+    ) -> Result<crate::resource_ledger::WorldVigorView, Error> {
         use mederium_domain::resources::recovery::Vigor;
         let vigor = match value {
             "Calm" => Vigor::Calm,
@@ -48,13 +60,27 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         {
             return Err(Error::GateClosed);
         }
-        let receipt = self
+        let authorize = || match context {
+            Some(context) if self.context_is_current(context) && lease.is_current() => Ok(()),
+            Some(_) => Err(Error::GateClosed),
+            None => Ok(()),
+        };
+        let (receipt, observing) = self
             .store
             .resources()
-            .configure_vigor(command, world, revision, vigor)
+            .configure_vigor_guarded(
+                command,
+                world,
+                revision,
+                vigor,
+                context.is_some(),
+                authorize,
+            )
             .await?;
-        state.clear_stopped_handles();
-        self.wake.notify_one();
+        if observing {
+            state.clear_stopped_handles();
+            self.wake.notify_one();
+        }
         Ok(receipt)
     }
     /// Budget edits can wake an already requested Dormant world, but cannot

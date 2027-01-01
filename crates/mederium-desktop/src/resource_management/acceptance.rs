@@ -139,7 +139,7 @@ impl ResourceChange {
             _ => {}
         }
         let query = match self {
-            Self::World(_) => "SELECT revision,data FROM worlds WHERE singleton=1 AND id=?",
+            Self::World(_) => "SELECT revision,data FROM worlds WHERE id=? AND NOT EXISTS(SELECT 1 FROM retired_worlds WHERE id=worlds.id)",
             Self::Place(_) => "SELECT revision,data FROM places WHERE id=?",
             Self::Agent(_) => "SELECT revision,data FROM agents WHERE id=?",
             Self::Connection(_) => "SELECT revision,data FROM connections WHERE id=?",
