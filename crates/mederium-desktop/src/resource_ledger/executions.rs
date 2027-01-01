@@ -343,12 +343,14 @@ pub(super) async fn check_reserved_in(
     if reserved.ledger_id != ledger_id {
         return Err(Error::GateClosed);
     }
-    let row=sqlx::query("SELECT e.world_id,e.period_id,e.configuration_revision,e.identity,s.revision,s.current_period FROM resource_executions e JOIN world_token_settings s ON s.world_id=e.world_id WHERE e.id=?")
+    // Issue #340: the world budget and its settings revision no longer gate or
+    // invalidate a send. The execution still has to belong to this world, period
+    // and identity, and the period must remain current for attribution.
+    let row=sqlx::query("SELECT e.world_id,e.period_id,e.configuration_revision,e.identity,s.current_period FROM resource_executions e JOIN world_token_settings s ON s.world_id=e.world_id WHERE e.id=?")
         .bind(&reserved.id).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
     if row.get::<String, _>("world_id") != reserved.world
         || row.get::<Option<String>, _>("period_id").as_deref() != Some(&reserved.period)
         || row.get::<Option<i64>, _>("configuration_revision") != Some(reserved.revision)
-        || row.get::<i64, _>("revision") != reserved.revision
         || row.get::<String, _>("current_period") != reserved.period
         || row.get::<String, _>("identity") != reserved.identity.encode()?
     {
@@ -424,6 +426,66 @@ impl ResourceLedger {
         tx.commit().await.map_err(storage)?;
         Ok(reserved)
     }
+    /// Issue #340: make sure a world has a usage-attribution period without
+    /// requiring a budget configuration. Returns the period id.
+    pub(crate) async fn ensure_world_period(
+        &self,
+        world: &str,
+        utc_ms: i64,
+    ) -> Result<String, Error> {
+        WorldId::parse(world)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        Self::ensure_world_period_in(&mut tx, world, utc_ms).await?;
+        let period: String =
+            sqlx::query_scalar("SELECT current_period FROM world_token_settings WHERE world_id=?")
+                .bind(world)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+        Ok(period)
+    }
+    /// Issue #340: usage records still need a world period for attribution. A
+    /// world with no explicit budget settings receives one uncapped manual
+    /// period at first use; an existing configuration keeps its current period.
+    pub(crate) async fn ensure_world_period_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        world: &str,
+        utc_ms: i64,
+    ) -> Result<(), Error> {
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM world_token_settings WHERE world_id=?)",
+        )
+        .bind(world)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)?;
+        if exists {
+            return Ok(());
+        }
+        if utc_ms < 0 {
+            return Err(Error::InvalidInput);
+        }
+        let period_id = uuid::Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO world_token_settings(world_id,revision,mode,capacity,cycle,timezone,alert_enabled,alert_threshold,current_period) VALUES(?,1,'Uncapped',NULL,'Manual','UTC',0,20,?)")
+            .bind(world)
+            .bind(&period_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
+        sqlx::query("INSERT INTO world_token_periods(id,world_id,starts_ms,ends_ms,cycle,timezone,capacity,consumed,held,revision) VALUES(?,?,?,NULL,'Manual','UTC',NULL,0,0,1)")
+            .bind(&period_id)
+            .bind(world)
+            .bind(utc_ms)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
+        Ok(())
+    }
     /// Internal account mutation after a caller has checked its native clock and
     /// either the ordinary guard or one specific, finite recovery approval.
     pub(super) async fn reserve_world_in(
@@ -444,24 +506,19 @@ impl ResourceLedger {
         if requests.iter().any(|r| !ids.insert(&r.id)) {
             return Err(Error::AlreadySent);
         }
+        // Issue #340: observation no longer requires a world budget period to be
+        // configured. Usage still attributes to a period for history, so a world
+        // without settings gets the same manual, uncapped period as before, once.
+        Self::ensure_world_period_in(tx, world, utc_ms).await?;
         let row=sqlx::query("SELECT s.revision,s.capacity,s.current_period,p.capacity AS period_capacity,p.consumed,p.revision AS period_revision,p.starts_ms,p.ends_ms FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id WHERE s.world_id=?")
             .bind(world).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
-        if row.get::<i64, _>("revision") != expected_revision {
-            return Err(Error::StaleBudgetSnapshot);
-        }
         let period: String = row.get("current_period");
-        if utc_ms < row.get::<i64, _>("starts_ms")
-            || row
-                .get::<Option<i64>, _>("ends_ms")
-                .is_some_and(|end| utc_ms >= end)
-        {
-            return Err(Error::StaleBudgetSnapshot);
-        }
         let capacity: Option<i64> = row.get("capacity");
         if capacity != row.get::<Option<i64>, _>("period_capacity") {
             return Err(Error::InvariantViolation);
         }
-        let consumed: i64 = row.get("consumed");
+        // Issue #340: the stored period bounds no longer reject a request; the
+        // only remaining time check is that the attributed period is current.
         for request in &requests {
             let exists: bool =
                 sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions WHERE id=? UNION ALL SELECT 1 FROM resource_metadata_counts WHERE id=?)")
@@ -474,9 +531,7 @@ impl ResourceLedger {
                 return Err(Error::AlreadySent);
             }
         }
-        if capacity.is_some_and(|cap| consumed >= cap) {
-            return Err(Error::BudgetInsufficient);
-        }
+        // Issue #340: a spent cap no longer blocks a new request.
         let cohort = uuid::Uuid::new_v4().to_string();
         let mut reserved = vec![];
         for request in requests {
@@ -675,24 +730,12 @@ impl ResourceLedger {
                 return Err(Error::GateClosed);
             }
         }
-        // Test the committed period usage in the same writer transaction as
-        // the one-time claim. A prepared request can wait while usage changes.
-        let (consumed, capacity): (i64, Option<i64>) = sqlx::query_as(
-            "SELECT consumed,capacity FROM world_token_periods WHERE id=? AND world_id=?",
-        )
-        .bind(&reserved.period)
-        .bind(&reserved.world)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(storage)?;
-        if capacity.is_some_and(|cap| consumed >= cap) {
-            return Err(Error::BudgetInsufficient);
-        }
-        sqlx::query("INSERT INTO resource_dispatch_claims(execution_id,claimed_ms,world_usage_before,world_cap_before) VALUES(?,?,?,?)")
+        // Issue #340: the spent world cap no longer blocks the one-time claim.
+        // The old usage/cap snapshot columns stay NULL: they were a budget
+        // admission record, not a usage fact.
+        sqlx::query("INSERT INTO resource_dispatch_claims(execution_id,claimed_ms,world_usage_before,world_cap_before) VALUES(?,?,NULL,NULL)")
             .bind(&reserved.id)
             .bind(utc_ms)
-            .bind(consumed)
-            .bind(capacity)
             .execute(&mut *tx)
             .await
             .map_err(storage)?;

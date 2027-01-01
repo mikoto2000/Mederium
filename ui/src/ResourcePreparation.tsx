@@ -254,12 +254,6 @@ export function ResourcePreparation({
           ? `memoryRecovery:${memoryRecovery.jobId}`
           : undefined,
   };
-  const budget = world && {
-    page: "usage" as const,
-    target: "budget",
-    label: "世界の上限設定",
-    subject: world.name,
-  };
   const canEvaluate =
     snapshot.realInferenceEnabled &&
     ["Stopped", "Paused"].includes(snapshot.lifecycle) &&
@@ -339,10 +333,6 @@ export function ResourcePreparation({
     ...residentSteps.filter(({ agent }) => members.has(agent.id)),
     ...residentSteps.filter(({ agent }) => !members.has(agent.id)),
   ];
-  const budgetWaiting = snapshot.observationPreparation === "BudgetWaiting";
-  const budgetMissing = Boolean(
-    world && (!tokens || tokens.worldId !== world.id),
-  );
   const recoveryNeeded = Boolean(
     clockReview ||
     settlement ||
@@ -367,9 +357,7 @@ export function ResourcePreparation({
       (observationReady
         ? { page: "observe", label: "観察画面へ" }
         : undefined) ??
-      (budgetWaiting && budget ? budget : undefined) ??
       assignment ??
-      (budgetMissing && budget ? budget : undefined) ??
       candidateSteps.find(({ action }) => action && !action.unavailable)
         ?.action;
   }
@@ -494,15 +482,10 @@ export function ResourcePreparation({
         <li>
           <strong>参加・観察前の確認</strong>
           <p>
-            {budgetWaiting
-              ? "世界の予算残量がありません。開始すると予算待ちになります。"
-              : tokens?.admissionBlocked
-                ? "利用実績の確認が必要です。"
-                : tokens
-                  ? "世界の予算を設定済み。"
-                  : "世界を作成したら世界の予算を設定してください。"}
+            {tokens?.admissionBlocked
+              ? "利用実績の確認が必要です。"
+              : "世界の予算設定は不要です。準備が整ったら観察を開始できます。"}
           </p>
-          {budget && budget !== next && button(budget)}
           {recoveryNeeded && recovery !== next && button(recovery)}
           {observationReady && (
             <p>開始前の条件が揃いました。開始は観察画面で行います。</p>

@@ -1162,13 +1162,167 @@ async fn facts_are_durable_before_idempotent_settlement_and_invalid_result_still
     ));
     let after = ledger.world(WORLD).await.unwrap().unwrap();
     assert_eq!((after.consumed, after.held), (120, 0));
-    assert!(matches!(
-        ledger
-            .reserve_cohort(WORLD, 1, vec![request(X2, 1)], &clock, 1000)
-            .await,
-        Err(Error::BudgetInsufficient)
-    ));
+    // Issue #340: a spent cap no longer blocks the next request.
+    ledger
+        .reserve_cohort(WORLD, 1, vec![request(X2, 1)], &clock, 1000)
+        .await
+        .unwrap();
 }
+// Issue #340: a world does not ask for a budget configuration before observation.
+#[tokio::test]
+async fn world_without_budget_configuration_can_reserve_and_record_send_intent() {
+    let path = std::env::temp_dir().join(format!("mederium-no-budget-{}.db", uuid::Uuid::new_v4()));
+    let ledger = ResourceLedger::open(&path).await.unwrap();
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(&path)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+    // Production-seeded store: open_with_startup(Product) seeds worlds, the
+    // resident and clock state. This file has no budget configuration.
+    sqlx::query(
+        "INSERT INTO worlds VALUES(?,1,1,json_object('id',?,'revision',1,'name','fixture'))",
+    )
+    .bind(WORLD)
+    .bind(WORLD)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO agents VALUES(?,1,?,NULL,json_object('id',?,'revision',1,'worldId',?,'name','resident','markdown','soul'))")
+        .bind(AGENT)
+        .bind(WORLD)
+        .bind(AGENT)
+        .bind(WORLD)
+        .execute(&pool)
+        .await
+        .unwrap();
+    ledger
+        .register_resource_resident(WORLD, AGENT, "")
+        .await
+        .unwrap();
+    // Assessment provenance kept by the schema: the resident was assessed by an
+    // imported world set. The world still has no budget settings.
+    sqlx::query("INSERT INTO world_set_receipts VALUES('op-1','pkg-1',?,?,?,0)")
+        .bind("a".repeat(64))
+        .bind(WORLD)
+        .bind("00000000-0000-4000-8000-000000000001")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO world_set_profile_origins VALUES(?,?,?,?,1,0)")
+        .bind(AGENT)
+        .bind("op-1")
+        .bind(WORLD)
+        .bind("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO resident_assessments VALUES(?,NULL,3,100,1,NULL)")
+        .bind(AGENT)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO resident_energy VALUES(?,100,100,0,1)")
+        .bind(AGENT)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE resource_residents SET state='Assessed',revision=revision+1 WHERE agent_id=? AND world_id=?")
+        .bind(AGENT)
+        .bind(WORLD)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let settings: i64 = sqlx::query_scalar("SELECT count(*) FROM world_token_settings")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(settings, 0, "fixture starts without a budget configuration");
+    let (mut clock, _) = configured_clock(&ledger).await;
+    // The store has no budget configuration; the request must still be
+    // admitted and recorded.
+    let reserved = ledger
+        .reserve_cohort(
+            WORLD,
+            1,
+            vec![purpose_request(X1, 40, TokenPurpose::Summary)],
+            &clock,
+            1000,
+        )
+        .await
+        .expect("reserve without budget configuration");
+    ledger
+        .record_send_intent(&reserved[0], &clock, 1000)
+        .await
+        .unwrap();
+    assert!(ledger.execution(X1).await.unwrap().unwrap().has_send_intent);
+    let (mode, period_cycle): (String, String) = sqlx::query_as(
+        "SELECT s.mode, p.cycle FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period WHERE s.world_id=?",
+    )
+    .bind(WORLD)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (mode.as_str(), period_cycle.as_str()),
+        ("Uncapped", "Manual")
+    );
+    pool.close().await;
+    ledger.close().await;
+    std::fs::remove_file(path).unwrap();
+}
+
+// Issue #340: a spent cap no longer blocks a new request, and the old admission
+// snapshot columns are no longer filled with budget numbers.
+#[tokio::test]
+async fn spent_cap_does_not_block_new_reservation_or_dispatch_claim() {
+    let directory = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir(&directory).unwrap();
+    let path = directory.join("resources.db");
+    let (ledger, clock) = configured(ResourceLedger::open(&path).await.unwrap(), 200).await;
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&path))
+        .await
+        .unwrap();
+    // Model a period that was already fully spent under the old budget rules.
+    sqlx::query("UPDATE world_token_periods SET consumed=capacity WHERE world_id=?")
+        .bind(WORLD)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let revision = ledger.world(WORLD).await.unwrap().unwrap().revision;
+    let reserved = ledger
+        .reserve_cohort(WORLD, revision, vec![request(X1, 40)], &clock, 1000)
+        .await
+        .unwrap();
+    ledger
+        .record_send_intent(&reserved[0], &clock, 1000)
+        .await
+        .unwrap();
+    let claim = ledger
+        .claim_dispatch(&reserved[0], &identity(), &clock, 1000)
+        .await
+        .unwrap();
+    assert_eq!(claim.execution_id(), X1);
+    let recorded: (Option<i64>, Option<i64>) = sqlx::query_as(
+        "SELECT world_usage_before,world_cap_before FROM resource_dispatch_claims WHERE execution_id=?",
+    )
+    .bind(X1)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(recorded, (None, None));
+    pool.close().await;
+    ledger.close().await;
+    std::fs::remove_file(&path).unwrap();
+    std::fs::remove_dir(&directory).unwrap();
+}
+
 #[tokio::test]
 async fn an_opaque_claim_from_another_store_cannot_attach_facts_even_with_the_same_execution_id() {
     let (first, clock1) = fixture(100).await;
@@ -1419,6 +1573,20 @@ async fn fixture(cap: i64) -> (ResourceLedger, ResourceClockSession) {
     let ledger = ResourceLedger::memory().await.unwrap();
     configured(ledger, cap).await
 }
+async fn configured_clock(ledger: &ResourceLedger) -> (ResourceClockSession, ()) {
+    let mut clock = ledger.clock_session().await.unwrap();
+    ledger
+        .observe_clock(
+            &mut clock,
+            ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            },
+        )
+        .await
+        .unwrap();
+    (clock, ())
+}
 async fn configured(ledger: ResourceLedger, cap: i64) -> (ResourceLedger, ResourceClockSession) {
     ledger
         .configure(
@@ -1451,7 +1619,7 @@ async fn configured(ledger: ResourceLedger, cap: i64) -> (ResourceLedger, Resour
     (ledger, clock)
 }
 #[tokio::test]
-async fn dispatch_rechecks_the_committed_cap_before_claiming_waiting_work() {
+async fn spent_cap_does_not_block_a_waiting_claim() {
     let directory = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
     std::fs::create_dir(&directory).unwrap();
     let path = directory.join("resources.db");
@@ -1481,30 +1649,30 @@ async fn dispatch_rechecks_the_committed_cap_before_claiming_waiting_work() {
         .connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&path))
         .await
         .unwrap();
-    let recorded: (i64, i64) = sqlx::query_as(
+    let recorded: (Option<i64>, Option<i64>) = sqlx::query_as(
         "SELECT world_usage_before,world_cap_before FROM resource_dispatch_claims WHERE execution_id=?",
     )
     .bind(X1)
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(recorded, (0, 200));
+    // Issue #340: the claim no longer records a budget admission snapshot.
+    assert_eq!(recorded, (None, None));
 
-    // Model committed usage arriving while the next request waits for I/O.
+    // Model committed usage arriving while the next request waits for I/O; a
+    // spent cap no longer blocks the waiting claim.
     sqlx::query("UPDATE world_token_periods SET consumed=capacity WHERE world_id=?")
         .bind(WORLD)
         .execute(&pool)
         .await
         .unwrap();
-
-    assert!(matches!(
-        ledger
-            .claim_dispatch(&requests[1], &identity(), &clock, 1000)
-            .await,
-        Err(Error::BudgetInsufficient)
-    ));
+    let claim2 = ledger
+        .claim_dispatch(&requests[1], &identity(), &clock, 1000)
+        .await
+        .unwrap();
+    assert_eq!(claim2.execution_id(), X2);
     assert!(
-        !ledger
+        ledger
             .execution(X2)
             .await
             .unwrap()
@@ -1788,12 +1956,13 @@ async fn changed_native_facts_and_budget_revision_cannot_claim_an_old_request() 
         )
         .await
         .unwrap();
-    assert!(matches!(
-        ledger
-            .claim_dispatch(&reserved, &identity(), &clock, 1000)
-            .await,
-        Err(Error::StaleBudgetSnapshot)
-    ));
+    // Issue #340: a budget configuration change no longer invalidates an
+    // already prepared request. The native facts check above still applies.
+    let claim = ledger
+        .claim_dispatch(&reserved, &identity(), &clock, 1000)
+        .await
+        .unwrap();
+    assert_eq!(claim.execution_id(), X1);
     assert_eq!(ledger.world(WORLD).await.unwrap().unwrap().held, 0);
 }
 #[tokio::test]
@@ -2724,7 +2893,7 @@ async fn world_chart_reads_settlement_time_and_signed_corrections() {
 }
 
 #[tokio::test]
-async fn period_adjustment_leaves_native_cap_and_dispatch_guards_in_force() {
+async fn period_adjustment_does_not_block_new_reservations_but_same_id_still_does() {
     use mederium_desktop::resource_ledger::period_adjustment::{
         Account, Change, Confirmation, Draft, Scope,
     };
@@ -2781,18 +2950,248 @@ async fn period_adjustment_leaves_native_cap_and_dispatch_guards_in_force() {
         })
         .await
         .unwrap();
-    assert!(matches!(
-        ledger
-            .reserve_cohort(WORLD, 1, vec![request(X2, 10)], &clock, 1000)
-            .await,
-        Err(Error::BudgetInsufficient)
-    ));
+    // Issue #340: a period usage adjustment is a reference/history value only
+    // and no longer blocks new reservations; same-ID resend is still rejected.
+    ledger
+        .reserve_cohort(WORLD, 1, vec![request(X2, 10)], &clock, 1000)
+        .await
+        .unwrap();
     assert!(matches!(
         ledger
             .reserve_cohort(WORLD, 1, vec![request(X1, 10)], &clock, 1000)
             .await,
         Err(Error::AlreadySent)
     ));
-    assert!(ledger.execution(X2).await.unwrap().is_none());
+    assert!(ledger.execution(X2).await.unwrap().is_some());
     assert_eq!(claims().await, before);
+}
+
+// Issue #340 acceptance 5: with the world budget retired, the send-safety
+// contracts remain: same-ID resend is rejected, an unknown communication is
+// retained without automatic resend, and known-but-unsettled usage still
+// blocks admission until a durable account update exists.
+#[tokio::test]
+async fn budget_retirement_keeps_same_id_and_unknown_no_resend_contracts() {
+    let (ledger, clock) = fixture(100).await;
+    let reserved = ledger
+        .reserve_cohort(WORLD, 1, vec![request(X1, 40)], &clock, 1000)
+        .await
+        .unwrap()
+        .remove(0);
+    ledger
+        .record_send_intent(&reserved, &clock, 1000)
+        .await
+        .unwrap();
+    let claim = ledger
+        .claim_dispatch(&reserved, &identity(), &clock, 1000)
+        .await
+        .unwrap();
+    // Same-ID reservation is rejected while the first execution exists.
+    assert!(matches!(
+        ledger
+            .reserve_cohort(WORLD, 1, vec![request(X1, 40)], &clock, 1000)
+            .await,
+        Err(Error::AlreadySent)
+    ));
+    // Same-ID claim is rejected after the one-time dispatch claim.
+    assert!(matches!(
+        ledger
+            .claim_dispatch(&reserved, &identity(), &clock, 1000)
+            .await,
+        Err(Error::AlreadySent)
+    ));
+    // Unknown usage stays Unknown and no automatic resend happens.
+    ledger.record_headers(&claim, 200).await.unwrap();
+    ledger
+        .record_outcome(&claim, outcome(None, false))
+        .await
+        .unwrap();
+    let history = ledger.usage_history(X1).await.unwrap();
+    assert_eq!(history[0].total, None);
+    assert!(matches!(
+        ledger.settle_world(X1).await,
+        Err(Error::AccountingReviewRequired)
+    ));
+    // Re-recording the same facts is idempotent; a different fact conflicts.
+    ledger
+        .record_outcome(&claim, outcome(None, false))
+        .await
+        .unwrap();
+    assert!(matches!(
+        ledger
+            .record_outcome(&claim, outcome(Some(25), false))
+            .await,
+        Err(Error::Conflict)
+    ));
+    // Same-ID reserve still rejected after the unknown terminal fact.
+    assert!(matches!(
+        ledger
+            .reserve_cohort(WORLD, 1, vec![request(X1, 40)], &clock, 1000)
+            .await,
+        Err(Error::AlreadySent)
+    ));
+}
+
+// Issue #340 acceptance 5: known usage awaiting its durable settlement still
+// blocks admission; after settlement the spent cap no longer blocks.
+#[tokio::test]
+async fn budget_retirement_keeps_known_usage_settlement_guard() {
+    let (ledger, clock) = fixture(100).await;
+    let claim = claim(&ledger, &clock, X1, 40).await;
+    ledger
+        .record_outcome(&claim, outcome(Some(25), true))
+        .await
+        .unwrap();
+    // Known usage not yet settled blocks a new admission.
+    assert!(matches!(
+        ledger
+            .reserve_cohort(WORLD, 1, vec![request(X2, 10)], &clock, 1000)
+            .await,
+        Err(Error::AccountingReviewRequired)
+    ));
+    ledger.settle_world(X1).await.unwrap();
+    // Settled known usage is recorded exactly once and no longer blocks.
+    ledger
+        .reserve_cohort(WORLD, 1, vec![request(X2, 10)], &clock, 1000)
+        .await
+        .unwrap();
+    assert_eq!(ledger.world(WORLD).await.unwrap().unwrap().consumed, 25);
+}
+
+// Issue #340 acceptance 5: a late response is attributed to the original
+// execution period after a manual period renewal and is not double-recorded.
+#[tokio::test]
+async fn budget_retirement_keeps_late_usage_attribution_after_period_renewal() {
+    let path =
+        std::env::temp_dir().join(format!("mederium-late-usage-{}.db", uuid::Uuid::new_v4()));
+    let (ledger, mut clock) = configured(ResourceLedger::open(&path).await.unwrap(), 100).await;
+    let reserved = ledger
+        .reserve_cohort(WORLD, 1, vec![request(X1, 40)], &clock, 1000)
+        .await
+        .unwrap()
+        .remove(0);
+    let old_period = ledger.world(WORLD).await.unwrap().unwrap().period_id;
+    ledger
+        .record_send_intent(&reserved, &clock, 1000)
+        .await
+        .unwrap();
+    let claim = ledger
+        .claim_dispatch(&reserved, &identity(), &clock, 1000)
+        .await
+        .unwrap();
+    ledger
+        .renew_manual(
+            &uuid::Uuid::new_v4().to_string(),
+            WORLD,
+            1,
+            &mut clock,
+            ClockReading {
+                utc_ms: 2000,
+                monotonic_ms: 1000,
+            },
+        )
+        .await
+        .unwrap();
+    let new_period = ledger.world(WORLD).await.unwrap().unwrap().period_id;
+    assert_ne!(old_period, new_period);
+    // The late response settles against the original period, once.
+    ledger.record_headers(&claim, 200).await.unwrap();
+    ledger
+        .record_outcome(&claim, outcome(Some(25), true))
+        .await
+        .unwrap();
+    let receipt = ledger.settle_world(X1).await.unwrap();
+    assert_eq!((receipt.target, receipt.delta), (25, 25));
+    assert_eq!(ledger.settle_world(X1).await.unwrap(), receipt);
+    let history = ledger.usage_history(X1).await.unwrap();
+    assert_eq!(history[0].total, Some(25));
+    assert_eq!(history.len(), 1);
+    ledger.close().await;
+    let _ = std::fs::remove_file(path);
+}
+
+// Issue #340 acceptance 5: concurrent reservations of the same execution ID
+// admit exactly one execution, and no new automatic retry is enabled.
+#[tokio::test]
+async fn budget_retirement_keeps_concurrent_same_id_admission_atomic() {
+    let (ledger, clock) = fixture(100).await;
+    let (first, second) = tokio::join!(
+        ledger.reserve_cohort(WORLD, 1, vec![request(X1, 10)], &clock, 1000),
+        ledger.reserve_cohort(WORLD, 1, vec![request(X1, 10)], &clock, 1000),
+    );
+    let successes = usize::from(first.is_ok()) + usize::from(second.is_ok());
+    assert_eq!(successes, 1);
+    let failure = if first.is_err() { first } else { second };
+    assert!(matches!(failure, Err(Error::AlreadySent)));
+    assert!(ledger.execution(X1).await.unwrap().is_some());
+}
+
+// Issue #340 acceptance 6: two worlds without any budget configuration keep
+// independent usage records and both admit new work.
+#[tokio::test]
+async fn budget_retirement_keeps_worlds_independent_without_budget_configuration() {
+    use mederium_desktop::generation2::Generation2Store;
+    let root = tempfile::tempdir().unwrap();
+    let store = Generation2Store::open(root.path()).await.unwrap();
+    store
+        .register_samples(mederium_desktop::catalog::sample_draft())
+        .await
+        .unwrap();
+    let catalog = store.catalog().await.unwrap();
+    let world = catalog.world.unwrap();
+    let place = catalog.place.unwrap();
+    let world_id = world.id.clone();
+    store.close().await;
+
+    // A second independent world with no budget configuration.
+    let store = Generation2Store::open(root.path()).await.unwrap();
+    let second_world = "11111111-1111-4111-8111-111111111112";
+    store
+        .save_world(mederium_desktop::catalog::WorldDto {
+            id: second_world.into(),
+            name: "second".into(),
+            markdown: "second".into(),
+            revision: 0,
+            interval_seconds: 180,
+        })
+        .await
+        .unwrap();
+    store
+        .save_place(mederium_desktop::catalog::PlaceDto {
+            id: "22222222-2222-4222-8222-222222222223".into(),
+            world_id: second_world.into(),
+            name: "second place".into(),
+            markdown: "second place".into(),
+            revision: 0,
+        })
+        .await
+        .unwrap();
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(root.path().join("generation-2").join("mederium.db")),
+        )
+        .await
+        .unwrap();
+    let settings: i64 = sqlx::query_scalar("SELECT count(*) FROM world_token_settings")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(settings, 0);
+    let worlds: Vec<String> = sqlx::query_scalar("SELECT id FROM worlds ORDER BY id")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert!(worlds.contains(&world_id));
+    assert!(worlds.contains(&second_world.to_owned()));
+    let places: Vec<String> = sqlx::query_scalar("SELECT id FROM places ORDER BY id")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+    assert!(places.contains(&"22222222-2222-4222-8222-222222222223".to_owned()));
+    let catalog = store.catalog().await.unwrap();
+    assert_eq!(catalog.world.unwrap().id, world_id);
+    store.close().await;
 }

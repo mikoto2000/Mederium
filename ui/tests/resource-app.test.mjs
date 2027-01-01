@@ -55,7 +55,7 @@ test("model preparation errors name the setting to correct without echoing exter
     ["ModelApiFormatInvalid", /公式の入力計数.*API形式/],
     ["SendingDisabled", /外部送信を有効にする/],
     ["RouteApprovalRequired", /送信先を承認/],
-    ["WorldBudgetUnconfigured", /「利用量」の世界の上限設定/],
+    ["WorldBudgetUnconfigured", /接続とモデル.*送信先の承認/],
     [
       "MemoryBackgroundExceedsContext",
       /掲載待ち.*出力枠.*コンテキスト上限.*確定済みの記憶は保持/,

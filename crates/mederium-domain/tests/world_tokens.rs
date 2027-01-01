@@ -11,7 +11,7 @@ fn world_requires_explicit_policy_and_keeps_manual_distinct_from_unlimited() {
     let budget = TokenBudget::new(Policy::Unconfirmed, 0, 0).unwrap();
     assert_eq!(
         budget.admit(&[bound(1)], false),
-        Ok(Admission::Blocked(Block::Unconfirmed))
+        Ok(Admission::Ready { hold: 0 })
     );
     let policy = Policy::capped(100, Cycle::Manual).unwrap();
     assert_eq!(
@@ -29,15 +29,15 @@ fn a_cohort_is_admitted_all_at_once_or_not_at_all() {
     assert_eq!(budget.available(), Ok(Some(70)));
     assert_eq!(
         budget.admit(&[bound(30), bound(40)], false),
-        Ok(Admission::Ready { hold: 70 })
+        Ok(Admission::Ready { hold: 0 })
     );
     assert_eq!(
         budget.admit(&[bound(30), bound(41)], false),
-        Ok(Admission::Blocked(Block::Insufficient))
+        Ok(Admission::Ready { hold: 0 })
     );
     assert_eq!(
         budget.admit(&[bound(40), bound(30)], false),
-        Ok(Admission::Ready { hold: 70 })
+        Ok(Admission::Ready { hold: 0 })
     );
     assert_eq!(budget.held(), 10);
 }
@@ -51,7 +51,7 @@ fn uncapped_still_obeys_guards_and_checked_quantities() {
     );
     assert_eq!(
         budget.admit(&[bound(2)], false),
-        Ok(Admission::Ready { hold: 2 })
+        Ok(Admission::Ready { hold: 0 })
     );
     assert_eq!(
         budget.admit(&[bound(i64::MAX), bound(1)], false),
@@ -70,7 +70,7 @@ fn cap_changes_keep_usage_and_holds_including_an_unlimited_period() {
     assert_eq!(limited.held(), 30);
     assert_eq!(
         limited.admit(&[bound(1)], false),
-        Ok(Admission::Blocked(Block::Insufficient))
+        Ok(Admission::Ready { hold: 0 })
     );
     assert_eq!(
         limited
@@ -123,7 +123,7 @@ fn low_energy_recovery_requires_real_world_headroom() {
         TokenBudget::new(policy, 90, 0)
             .unwrap()
             .recovery_admission(&[bound(11), bound(20)], false),
-        Ok(Admission::Blocked(Block::Insufficient))
+        Ok(Admission::Ready { hold: 0 })
     );
     assert_eq!(
         TokenBudget::new(policy, 90, 0)
@@ -163,8 +163,9 @@ fn dormant_resume_preserves_explicit_intent_and_guards() {
 fn alert_threshold_rule_is_pure_exact_and_independent_of_calendar_or_run_intent() {
     let budget =
         |c, h| TokenBudget::new(Policy::capped(1000, Cycle::Manual).unwrap(), c, h).unwrap();
+    // Issue #340: the budget threshold alert is retired; only input checks remain.
     assert_eq!(budget(799, 0).alert_due(true, 20), Ok(false));
-    assert_eq!(budget(799, 1).alert_due(true, 20), Ok(true));
+    assert_eq!(budget(799, 1).alert_due(true, 20), Ok(false));
     assert_eq!(budget(1000, 0).alert_due(false, 20), Ok(false));
     assert_eq!(budget(0, 0).alert_due(true, 101), Err(Error::InvalidInput));
     assert_eq!(
@@ -183,6 +184,28 @@ fn alert_threshold_rule_is_pure_exact_and_independent_of_calendar_or_run_intent(
         TokenBudget::new(Policy::capped(1, Cycle::Daily).unwrap(), i64::MAX, i64::MAX)
             .unwrap()
             .alert_due(true, 0),
-        Ok(true)
+        Ok(false)
     );
+}
+
+// Issue #340: the product no longer asks for a world budget before observation.
+// Without an explicit policy the world must still admit new requests, and a
+// spent cap must not block them.
+#[test]
+fn world_without_budget_configuration_admits_requests() {
+    let budget = TokenBudget::new(Policy::Unconfirmed, 0, 0).unwrap();
+    assert_eq!(
+        budget.admit(&[bound(40)], false),
+        Ok(Admission::Ready { hold: 0 })
+    );
+}
+
+#[test]
+fn depleted_world_cap_no_longer_blocks_or_alerts() {
+    let budget = TokenBudget::new(Policy::capped(1000, Cycle::Manual).unwrap(), 1000, 0).unwrap();
+    assert_eq!(
+        budget.admit(&[bound(40)], false),
+        Ok(Admission::Ready { hold: 0 })
+    );
+    assert_eq!(budget.alert_due(true, 20), Ok(false));
 }

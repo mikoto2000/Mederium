@@ -89,7 +89,8 @@ test("gaps, failure events and waiting notices never become normal silence", () 
   assert.equal((html.match(/場は静かだった。/g) ?? []).length, 3);
   assert.match(html, /通信エラー/);
   assert.match(html, /休眠/);
-  assert.match(html, /世界の予算と利用実績/);
+  assert.match(html, /利用実績と接続の状態/);
+  assert.doesNotMatch(html, /世界の予算/);
   assert.doesNotMatch(html, /ターン 1〜/);
 });
 

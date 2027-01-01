@@ -13,23 +13,8 @@ impl ResourceLedger {
         let mut tx = self.pool.begin().await.map_err(storage)?;
         super::clock::check_clock_in(&mut tx, session, utc).await?;
         super::executions::world_guard_in(&mut tx, world, true).await?;
-        let r=sqlx::query("SELECT s.capacity,s.mode,p.capacity AS period_capacity,p.consumed,p.starts_ms,p.ends_ms FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id WHERE s.world_id=?").bind(world).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
-        let capacity: Option<i64> = r.get("capacity");
-        if capacity != r.get::<Option<i64>, _>("period_capacity") {
-            return Err(Error::InvariantViolation);
-        }
-        if utc < r.get::<i64, _>("starts_ms")
-            || r.get::<Option<i64>, _>("ends_ms")
-                .is_some_and(|end| utc >= end)
-        {
-            return Err(Error::StaleBudgetSnapshot);
-        }
-        if let Some(capacity) = capacity {
-            let consumed: i64 = r.get("consumed");
-            if consumed >= capacity {
-                return Err(Error::BudgetInsufficient);
-            }
-        }
+        // Issue #340: a world budget configuration, period and cap no longer
+        // block metadata counting; clock and world send guards above remain.
         tx.commit().await.map_err(storage)
     }
 
@@ -131,19 +116,10 @@ impl ResourceLedger {
         } else {
             Self::postpaid_guard_in(tx, world).await?;
         }
-        let r=sqlx::query("SELECT s.capacity,p.capacity AS period_capacity,p.consumed,p.starts_ms,p.ends_ms FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id WHERE s.world_id=?").bind(world).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
-        if utc < r.get::<i64, _>("starts_ms")
-            || r.get::<Option<i64>, _>("ends_ms")
-                .is_some_and(|end| utc >= end)
-        {
-            return Err(Error::StaleBudgetSnapshot);
-        }
-        let capacity: Option<i64> = r.get("capacity");
-        if capacity != r.get::<Option<i64>, _>("period_capacity") {
-            return Err(Error::InvariantViolation);
-        }
         minimum_energy.ok_or(Error::GateClosed)?;
-        let consumed: i64 = r.get("consumed");
-        Ok(capacity.is_none_or(|cap| consumed < cap))
+        // Issue #340: world budget headroom no longer gates the recovery turn;
+        // the energy witness above still applies.
+        let _ = world;
+        Ok(true)
     }
 }

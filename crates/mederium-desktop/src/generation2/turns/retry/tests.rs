@@ -178,7 +178,7 @@ async fn retry_claim_rechecks_stop_sending_consent_connection_and_model_after_in
         "UPDATE inference_mode SET mode='Disabled',revision=revision+1",
         "UPDATE connections SET revision=revision+1,data=json_set(data,'$.revision',revision+1)",
         "UPDATE model_profiles SET revision=revision+1,data=json_set(data,'$.revision',revision+1)",
-        "UPDATE world_token_periods SET consumed=capacity",
+        // Issue #340: a spent world cap is no longer a send gate.
         "",
     ] {
         let InterruptedDecision {

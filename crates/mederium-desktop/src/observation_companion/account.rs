@@ -130,6 +130,30 @@ pub(crate) async fn budget_in(
     .map_err(storage)
 }
 
+/// Issue #340: a world without a companion budget period gets an open period
+/// at first use so usage can still be attributed. A budget capacity is no
+/// longer required to send; capacity 0 keeps historical accounting shapes valid.
+pub(crate) async fn ensure_budget_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    world: &str,
+    now: i64,
+) -> Result<BudgetView, Error> {
+    if let Some(view) = budget_in(tx, world).await? {
+        return Ok(view);
+    }
+    if now < 0 {
+        return Err(Error::InvalidInput);
+    }
+    sqlx::query("INSERT INTO companion_periods(id,world_id,capacity,starts_ms) VALUES(?,?,0,?)")
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(world)
+        .bind(now)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+    budget_in(tx, world).await?.ok_or(Error::InvariantViolation)
+}
+
 impl Generation2Store {
     pub async fn companion_budget(&self, world: &str) -> Result<Option<BudgetView>, Error> {
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
@@ -328,18 +352,15 @@ pub(crate) async fn admit(
     tx: &mut Transaction<'_, Sqlite>,
     claim: ClaimRecord<'_>,
 ) -> Result<(), Error> {
-    let budget = budget_in(tx, &claim.target.world_id)
-        .await?
-        .ok_or(Error::WorldBudgetUnconfigured)?;
+    let budget = ensure_budget_in(tx, &claim.target.world_id, claim.now).await?;
     if budget.period_id != claim.period {
         return Err(Error::StaleBudgetSnapshot);
     }
     if budget.guarded {
         return Err(Error::AccountingReviewRequired);
     }
-    if budget.available < claim.upper {
-        return Err(Error::BudgetInsufficient);
-    }
+    // Issue #340: the companion budget capacity no longer blocks claiming.
+    let _ = claim.upper;
     let cancelled: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM companion_cancelled WHERE id=?)")
             .bind(claim.id)

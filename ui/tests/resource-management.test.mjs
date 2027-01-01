@@ -164,8 +164,11 @@ test("resource management presents native balances and current pending state wit
       command: () => {},
     }),
   );
-  assert.match(html, /9007199254740000/);
-  assert.match(html, /0\.00%/);
+  // Issue #340: the world budget summary, cap settings and period renewal are
+  // removed from the usage page; actual recorded usage stays in the history.
+  assert.doesNotMatch(html, /世界のトークン|世界の上限|上限なし|世界の上限設定|新しい期間に更新/);
+  assert.doesNotMatch(html, /9007199254740000/);
+  assert.doesNotMatch(html, /0\.00%/);
   const residents = renderToStaticMarkup(
     React.createElement(ResourceManagement, {
       page: "residents",
@@ -201,10 +204,10 @@ test("resource management presents native balances and current pending state wit
       command: () => {},
     }),
   );
-  assert.match(overrun, /125\.00%/);
-  assert.match(overrun, /確定した超過/);
+  assert.doesNotMatch(overrun, /125\.00%/);
+  assert.doesNotMatch(overrun, /確定した超過/);
   assert.doesNotMatch(overrun, /保留による不足/);
-  assert.match(overrun, /<dd>250<\/dd>/);
+  assert.doesNotMatch(overrun, /<dd>250<\/dd>/);
   assert.doesNotMatch(overrun, /<dd>200<\/dd>/);
 });
 
