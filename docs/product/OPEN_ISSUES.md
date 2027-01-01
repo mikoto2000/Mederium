@@ -443,6 +443,12 @@ PR #335 で、日誌の連続確認位置を場ごとに表示する範囲を限
 
 Issue 本文の UX 例にある「予算残量を調整する」は、2026-12-31 の利用者承認により「調整後の参考値を表示し、送信判定用予算残量を維持する」に置き換えた。[採用した設計合意](https://github.com/mikoto2000/Mederium/issues/327#issuecomment-8246299383) · [現在の会計仕様](../simulation/BUDGET_ACCOUNTING.md#period-usage-adjustments)
 
+## Issue #339 アプリ全体の確認・承認の範囲
+
+[現行の棚卸し](../verification/issue-339/INVENTORY.md)と[設計引き継ぎ](../verification/issue-339/HANDOFF.md)。公開 main の基点 `abe65be979dab5bdff176fd08e381dd0317af1ff` では #343 が統合済み。#315 の候補時点の試験と統合後の動作確認は別の記録として扱う。#326 の観察仲間の文言台帳は #343 より前の表示。処理中止の案内と日誌候補の説明は、状態ごとの操作と既存資料を静的に照合し、表示案の採否をレビューする。
+
+基点には世界と観察仲間の独立した予算がある。[#339 の更新コメント](https://github.com/mikoto2000/Mederium/issues/339#issuecomment-8265821941)に沿い、[#340](https://github.com/mikoto2000/Mederium/issues/340) の予算廃止・移行の統合後に、予算固有の確認と、維持する外部送信・利用量記録・明示復旧の案内を再照合する。
+
 ## Issue #326 通常版の説明文棚卸しと採用判断
 
 応答確認の承認上限・予約枠・確定利用量は、経路別に意味を確認してラベルを採否する。モデル削除時の保留案内には観察仲間の旧画面名が残る。実際のエラー経路と「利用量」の案内先を合成検証で照合する。[#326 の棚卸しと未決事項](../verification/issue-326/COPY_AUDIT.md#未決記録候補)
