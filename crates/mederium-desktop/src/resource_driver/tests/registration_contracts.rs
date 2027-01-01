@@ -1349,7 +1349,9 @@ mod compatible_http {
                 ("multiple", 2, true),
                 ("mixed", 0, false),
                 ("unknown", 0, false),
-                ("budget", 0, false),
+                // Issue #340: the world cap no longer stops the turn; the budget
+                // case follows the normal correction path and completes.
+                ("budget", 1, true),
                 ("failed", 1, false),
                 ("limit", 1, true),
                 ("limit-repeat", 1, false),
@@ -1358,7 +1360,8 @@ mod compatible_http {
                 ("limit-mixed", 2, true),
                 ("limit-unknown", 0, false),
                 ("limit-with-unknown", 0, false),
-                ("limit-budget", 0, false),
+                // Issue #340: a spent cap after a limit retry no longer blocks it.
+                ("limit-budget", 1, true),
                 ("limit-silent", 1, true),
                 ("limit-speech-failed", 1, false),
                 ("all-valid", 0, true),
@@ -1416,7 +1419,9 @@ mod compatible_http {
     async fn normal_observation_accounts_for_failed_utterances_before_retry() {
         exercise_decision_corrections(
             &[
-                ("format-utterance-at-cap", 0, false),
+                // Issue #340: the world cap no longer blocks the utterance; it
+                // follows the normal correction path like the over-cap case.
+                ("format-utterance-at-cap", 1, true),
                 ("format-utterance-over-cap", 1, true),
             ],
             true,
@@ -1670,27 +1675,6 @@ mod compatible_http {
                     corrections
                 };
                 assert_eq!(waited.len(), expected_waits, "{case}");
-            }
-            if case == "format-utterance-at-cap" {
-                assert!(
-                    matches!(outcome, Some(ResourceTurnOutcome::Dormant)),
-                    "{outcome:?}"
-                );
-                let total = store
-                    .resources()
-                    .world(&world.id)
-                    .await
-                    .unwrap()
-                    .unwrap()
-                    .consumed;
-                assert_eq!(total, 120);
-                assert_eq!(draws.load(Ordering::Relaxed), 1);
-                let sent: i64 = sqlx::query_scalar("SELECT count(*) FROM observation_generation_retries r JOIN resource_dispatch_claims c ON c.execution_id=r.execution_id")
-                    .fetch_one(&store.resources().pool).await.unwrap();
-                assert_eq!(sent, 0);
-                stop_server.send(()).unwrap();
-                assert_eq!(server.await.unwrap(), 10);
-                continue;
             }
             let Some(ResourceTurnOutcome::Completed { receipt, failure }) = outcome else {
                 panic!("{case}: unexpected outcome {outcome:?}");

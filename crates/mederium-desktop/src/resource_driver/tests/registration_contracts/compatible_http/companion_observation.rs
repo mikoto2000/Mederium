@@ -227,11 +227,13 @@ async fn run(case: Case) -> Value {
             .review_companion(target, request, profile, true)
             .await;
         match case {
-            Case::Exhausted => assert_eq!(
-                candidate.err().map(|failure| failure.code),
-                Some(Error::BudgetInsufficient)
-            ),
-            Case::Success | Case::Overrun | Case::KnownUnsettled | Case::Unknown => {
+            // Issue #340: a zero companion capacity no longer blocks the review;
+            // the request proceeds through the normal send path.
+            Case::Exhausted
+            | Case::Success
+            | Case::Overrun
+            | Case::KnownUnsettled
+            | Case::Unknown => {
                 if case == Case::KnownUnsettled {
                     sqlx::raw_sql("CREATE TRIGGER fixture_companion_known BEFORE UPDATE OF consumed ON companion_periods
                                    BEGIN SELECT RAISE(ABORT,'synthetic settlement failure'); END;")
@@ -245,7 +247,7 @@ async fn run(case: Case) -> Value {
                 let row = &usage[0];
                 assert_eq!(row.communication, "Response");
                 match case {
-                    Case::Success => {
+                    Case::Success | Case::Exhausted => {
                         assert!(result.is_ok());
                         assert_eq!(
                             (row.known, row.accounted, row.settlement.as_str()),
@@ -286,7 +288,7 @@ async fn run(case: Case) -> Value {
                         .await
                         .unwrap()
                         .is_some(),
-                    case == Case::Success
+                    matches!(case, Case::Success | Case::Exhausted)
                 );
             }
             Case::Cancelled | Case::CancelledAfterSend | Case::CancelledWithoutTerminal => {
@@ -339,10 +341,7 @@ async fn run(case: Case) -> Value {
     }
     assert_eq!(
         companion_wire.calls.load(Ordering::Relaxed),
-        usize::from(!matches!(
-            case,
-            Case::Control | Case::Exhausted | Case::Cancelled
-        ))
+        usize::from(!matches!(case, Case::Control | Case::Cancelled))
     );
     let hold = ledger.resource_connection_hold(connection).await.unwrap();
     let continued = driver.status().await;
@@ -389,9 +388,9 @@ async fn run(case: Case) -> Value {
         "{case:?}: {second:?}"
     );
     assert_eq!(draws.load(Ordering::Relaxed), 2);
-    assert_eq!(ledger.refresh_budget_alerts().await.unwrap(), 1);
-    let alerts = ledger.budget_alerts().await.unwrap();
-    assert_eq!(alerts[0].available, "4");
+    // Issue #340: budget threshold alerts are retired.
+    assert_eq!(ledger.refresh_budget_alerts().await.unwrap(), 0);
+    assert!(ledger.budget_alerts().await.unwrap().is_empty());
     assert_eq!(notices.load(Ordering::Relaxed), 0);
 
     let timeline = store
@@ -434,7 +433,7 @@ async fn run(case: Case) -> Value {
     let result = json!({
         "timeline":timeline,"memory":memory,"energy":energy,
         "budget":[budget.consumed,budget.held],"draws":draws.load(Ordering::Relaxed),
-        "alert":[alerts[0].threshold.to_string(),alerts[0].available.clone()],
+        "alerts": ledger.budget_alerts().await.unwrap().len(),
         "stopNotices":notices.load(Ordering::Relaxed),
         "observation":[json!(status.lifecycle),json!(status.run_intent),json!(status.observation_generation)],
         "observationWireCalls":wire.state.lock().unwrap().requests
