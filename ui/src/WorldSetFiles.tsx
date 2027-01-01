@@ -122,7 +122,7 @@ function Contents({
                     return (
                       <li key={key}>
                         <ResidentIdentity id={detailsId} identity={identity} />
-                        <label>
+                        <label className="checkbox-field">
                           <input
                             type="checkbox"
                             checked={selection.keys.has(key)}
@@ -133,10 +133,12 @@ function Contents({
                             aria-label={`一覧番号 ${identity.number} の住人の定義を含める`}
                             aria-describedby={detailsId}
                           />
-                          定義を含める
+                          <span className="world-set-resident-option">
+                            定義を含める
+                          </span>
                         </label>
                         {selection.keys.has(key) && (
-                          <label>
+                          <label className="checkbox-field">
                             <input
                               type="checkbox"
                               checked={selection.memoryKeys.has(key)}
@@ -150,7 +152,9 @@ function Contents({
                               aria-label={`一覧番号 ${identity.number} の長期記憶本文を含める`}
                               aria-describedby={detailsId}
                             />
-                            長期記憶本文を含める
+                            <span className="world-set-resident-option">
+                              長期記憶本文を含める
+                            </span>
                           </label>
                         )}
                       </li>

@@ -159,7 +159,7 @@
 | IMP-105 | 予算期間の利用量調整・未確定明細 | UX/FEATURE | 2026-12-31利用者の実装依頼・合意 / [#327](https://github.com/mikoto2000/Mederium/issues/327) | 未設定 | 不採用 | 検証中 | V1向けUX改善 #327 | R50 | AC158〜164 |
 | IMP-106 | 利用量の記録・可視化と予算管理の整理 | UX/FEATURE | 2026-12-31 V1方針 / [#340](https://github.com/mikoto2000/Mederium/issues/340) | 未設定 | 採用 | 一部実装済み | V1向けUX改善 #340 | R29/R33/R36/R47/R49/R50（関連） | 340-D1〜D6（先行範囲） |
 | IMP-107 | 箱庭の初期設定画面の左余白 | BUG/UX | 2027-01-01利用者体験評価・登録依頼 / [#349](https://github.com/mikoto2000/Mederium/issues/349) | P2（案） | 未決定 | 検証中 | Windows通常版 #349 | R08/R16/NFR02（関連） | AC46（準備導線の回帰）/ #349 AC1〜4 |
-| IMP-108 | ワールドセット書き出しのチェックボックス配置の修正と全画面への横展開 | BUG/UX | 2027-01-01利用者体験評価・修正方針指定 / [#350](https://github.com/mikoto2000/Mederium/issues/350) | P2（案） | 採用 | 未着手 | 未定 | 未採番（候補） | 未採番（候補） |
+| IMP-108 | ワールドセット書き出しのチェックボックス配置の修正と全画面への横展開 | BUG/UX | 2027-01-01利用者体験評価・修正方針指定 / [#350](https://github.com/mikoto2000/Mederium/issues/350) | P2（案） | 採用 | 検証中 | #350 | R48 | AC148 |
 | IMP-109 | ワールドセットの独立選択入出力・現在配置の非移送・本人記憶の引継ぎ拡張 | 仕様変更/UX | 2027-01-01利用者方針指定 / [#351](https://github.com/mikoto2000/Mederium/issues/351) | P1（案） | 採用 | 未着手 | 未定 | R48（関連） | 未採番（候補） |
 | IMP-110 | 世界未所属の住人を許容し世界・場の所属と住人管理を分離 | 仕様変更/UX | 2027-01-01利用者方針指定 / [#352](https://github.com/mikoto2000/Mederium/issues/352) | P1（案） | 採用 | 未着手 | 未定 | R41/R46/R48（関連） | 未採番（候補） |
 | IMP-111 | 箱庭の世界・場の個別削除と住人保全 | FEATURE/UX | 2027-01-01利用者要望 / [#353](https://github.com/mikoto2000/Mederium/issues/353) | P1（案） | 採用 | 未着手 | 未定 | R41/R46（関連） | 未採番（候補） |
@@ -6169,10 +6169,10 @@ PR #345 の先行範囲を公開 main の b30fcad に統合。通常の利用量
 - 登録日: 2027-01-01
 - 優先度: P2（案）
 - 採否: 採用
-- 対応状況: 未着手
-- 対応フェーズ: 未定
-- 関連要求: 未採番（候補）
-- 関連受け入れ条件: 未採番（候補）
+- 対応状況: 検証中
+- 対応フェーズ: #350
+- 関連要求: R48
+- 関連受け入れ条件: AC148
 - 関連する改善項目: IMP-092・IMP-103
 - 関連ADR: なし
 - 関連Issue: [#350](https://github.com/mikoto2000/Mederium/issues/350)（先行の同種改善 [#177](https://github.com/mikoto2000/Mederium/issues/177)、ワールドセット [#301](https://github.com/mikoto2000/Mederium/issues/301)）
@@ -6188,23 +6188,24 @@ PR #345 の先行範囲を公開 main の b30fcad に統合。通常の利用量
 
 ### 採否・判断根拠
 
-利用者が左側・同じ行への統一と横展開を明示したためその方針を採用。具体的な実装方式、対象の最終確定、着手時期は未決。P2はAIによる優先度案。
+利用者が左側・同じ行への統一と横展開を明示したため、その方針を採用。P2はAIによる優先度案。
 
 ### 現在の実装状況
 
-mainの静的確認ではワールドセットの「定義を含める」「長期記憶本文を含める」は共通クラス未適用。汎用 input の width: 100% と共通クラス内での幅解除が確認され、今回の表示崩れと整合する。利用料調整の差額対象一致確認、観察仲間の精算確認も共通クラス未適用の横展開候補。両箇所の実画面は未検証。修正未着手。
+作業ブランチでワールドセットの「定義を含める」「長期記憶本文を含める」の両行に共通クラスを適用した。最新版の棚卸しで、他の到達可能なチェック行は共通クラス適用済み、旧利用料調整と観察仲間の精算は #340 で撤去済みと確認した。
 
 ### 実装・検証の根拠
 
-利用者のスクリーンショット、[WorldSetFiles.tsx](../../ui/src/WorldSetFiles.tsx) L125–154、[style.css](../../ui/src/style.css) L297–302・388–399・1110–1116、[PeriodUsageAdjustments.tsx](https://github.com/mikoto2000/Mederium/blob/ee70d978b8eccf763d5cc383f3ce731896d335d8/ui/src/PeriodUsageAdjustments.tsx#L479-L482) L479–482、[CompanionBudgetPanel.tsx](https://github.com/mikoto2000/Mederium/blob/ee70d978b8eccf763d5cc383f3ce731896d335d8/ui/src/CompanionBudgetPanel.tsx#L527-L534) L527–534、[Issue #350](https://github.com/mikoto2000/Mederium/issues/350)。今回は登録・静的確認のみ。
+配置の修正前後の計測、合成データと Fake IPC による選択・共有確認、全画面の棚卸しは [#350 検証記録](../verification/issue-350/RUN_RESULTS.md) を参照。R48・AC148 は関連する既存の書き出し契約で、#350 固有の受け入れ条件は検証記録に対応付けた。
 
 ### 残作業・未検証事項
 
-製品UI全体の最新版で配置を棚卸しし、同種の不備を修正。通常幅・狭幅・拡大・長文の折り返し、ラベルと入力の位置関係、ラベルクリック・キーボード操作、全選択・解除・長期記憶本文選択、既存確認条件を Fake IPC/Playwright 等で回帰検証し、調査対象と結果を記録する。実機検証は今回未実施。
+独立再レビュー、PR・CI、main 統合後の回帰確認が残る。Windows WebView2 での実際の200%表示、高コントラスト、スクリーンリーダーは未検証。[#360](https://github.com/mikoto2000/Mederium/issues/360) の調査範囲は既存 Playwright 4ファイルの6件、390 px の `navigation` タイムアウト、旧UI分離検査1件。別途、`resource-app` で基点・候補とも同じ12件が失敗し、追跡先は未確認。
 
 ### 更新履歴
 
 - 2027-01-01: 利用者指定に基づき [#350](https://github.com/mikoto2000/Mederium/issues/350) と IMP-108 を採用／未着手で登録。優先度P2案。
+- 2027-01-01: #350 の配置修正と合成データの回帰検証を行い、採用／検証中に更新。統合前の根拠は [検証記録](../verification/issue-350/RUN_RESULTS.md) に記載。
 
 <a id="imp-109"></a>
 
