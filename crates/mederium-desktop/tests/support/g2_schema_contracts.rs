@@ -512,6 +512,14 @@ async fn logical_usage_snapshot(pool: &sqlx::SqlitePool) -> Vec<(String, Vec<Str
     snapshot
 }
 
+fn usage_snapshot_digest(snapshot: &[(String, Vec<String>)]) -> String {
+    use sha2::{Digest, Sha256};
+    format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(snapshot).unwrap())
+    )
+}
+
 #[tokio::test]
 async fn opening_old_bookmark_databases_retains_records_without_using_them_for_observation() {
     use crate::{resident_transfer::DestinationGuard, resource_ledger::SCHEMAS};
@@ -624,9 +632,9 @@ async fn opening_old_bookmark_databases_retains_records_without_using_them_for_o
              INSERT INTO companion_executions
                  (id,world_id,place_id,period_id,purpose,connection_id,connection_name,profile_id,model,contract_revision,upper,used_ms,communication,reported,known,coverage)
                  VALUES('88888888-8888-4888-8888-888888888882','11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333',
-                     'diary-period','Diary','77777777-7777-4777-8777-777777777777','Old route','retired-profile','retired-model',1,100,1000,'Response',60,60,'{}'),
+                     'diary-period','Diary','77777777-7777-4777-8777-777777777777','Old route','retired-profile','retired-model',1,100,1000,'Response',60,60,'[]'),
                      ('88888888-8888-4888-8888-888888888883','11111111-1111-4111-8111-111111111111',NULL,
-                     'diary-period','Chat','77777777-7777-4777-8777-777777777777','Old route','retired-profile','retired-model',1,100,1001,'Claimed',NULL,NULL,'{}');",
+                     'diary-period','Chat','77777777-7777-4777-8777-777777777777','Old route','retired-profile','retired-model',1,100,1001,'Claimed',NULL,NULL,'[]');",
         ).execute(&mut *tx).await.unwrap();
         if through >= 76 {
             sqlx::query("INSERT INTO period_usage_adjustments VALUES
@@ -641,6 +649,7 @@ async fn opening_old_bookmark_databases_retains_records_without_using_them_for_o
             Vec::new()
         };
         assert_eq!(bookmarks.len(), if through >= 73 { 2 } else { 0 });
+        let input_digest = usage_snapshot_digest(&logical_usage_snapshot(&old).await);
         old.close().await;
 
         let control_root = tempfile::tempdir().unwrap();
@@ -687,9 +696,15 @@ async fn opening_old_bookmark_databases_retains_records_without_using_them_for_o
         );
         candidate.close().await;
         let reopened = Generation2Store::open(candidate_root.path()).await.unwrap();
+        let reopened_snapshot = logical_usage_snapshot(&reopened.resources().pool).await;
         assert!(
-            logical_usage_snapshot(&reopened.resources().pool).await == baseline,
+            reopened_snapshot == baseline,
             "schema {through}: reopen differed"
+        );
+        eprintln!(
+            "D5 v{through} input={input_digest} migrated={} after_read_and_reopen={}",
+            usage_snapshot_digest(&baseline),
+            usage_snapshot_digest(&reopened_snapshot),
         );
         reopened.close().await;
         let visible = store.player_snapshot().await.unwrap();

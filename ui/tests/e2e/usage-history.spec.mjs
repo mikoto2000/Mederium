@@ -109,6 +109,11 @@ test("filters stay local and late results cannot replace the selected world", as
     "利用量を取得できませんでした",
   );
   await expect(review.getByText(/通知だけの設定/)).toBeVisible();
+  await model.fill("history-changed");
+  await search.click();
+  await expect(review.getByRole("status")).toContainText(
+    "読取り中に記録が更新されました",
+  );
   await model.fill("missing");
   await search.click();
   await expect(review.getByText("合計を確認できません。")).toBeVisible();
@@ -120,5 +125,64 @@ test("filters stay local and late results cannot replace the selected world", as
   ).toHaveAttribute("href", "#period-usage-adjustments");
   await expect(
     page.getByRole("region", { name: "予算期間の利用量" }),
+  ).toBeVisible();
+});
+
+test("live and retired worlds with the same label are separately identifiable", async ({
+  page,
+}) => {
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=usage-history&retiredNameCollision=1",
+  );
+  await expect(page.locator("#resource-ui-result")).not.toBeEmpty();
+  await page.getByRole("button", { name: "利用量", exact: true }).click();
+  const review = page.getByRole("region", { name: "利用量を振り返る" });
+  const world = review.getByLabel("利用記録を探す世界");
+  const names = await world.locator("option").allTextContents();
+  expect(new Set(names).size).toBe(names.length);
+  await world.selectOption({ index: 1 });
+  await expect(
+    review.getByRole("option", { name: "観察仲間", exact: true }),
+  ).toBeEnabled();
+  await world.selectOption({ index: 2 });
+  await expect(
+    review.getByRole("option", { name: "観察仲間", exact: true }),
+  ).toBeDisabled();
+  await review.getByRole("button", { name: "記録を検索" }).click();
+  await expect(review.getByText("該当する記録はありません。")).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => window.usageHistoryFixture.calls[0].args.filter.worldId,
+    ),
+  ).toBe("11111111-1111-4111-8111-111111111113");
+});
+
+test("usage details distinguish a confirmed unsent attempt from pending headers", async ({
+  page,
+}) => {
+  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=usage-history");
+  await expect(page.locator("#resource-ui-result")).not.toBeEmpty();
+  await page.getByRole("button", { name: "利用量", exact: true }).click();
+  const review = page.getByRole("region", { name: "利用量を振り返る" });
+  await review.getByText("接続先・モデルで絞り込む").click();
+  await review.getByLabel("要求時のモデルID").fill("transmission-fixture");
+  await review.getByRole("button", { name: "記録を検索" }).click();
+  const unsent = review.locator("details").filter({
+    has: page.locator("summary").filter({ hasText: "未送信の合成モデル" }),
+  });
+  const headers = review.locator("details").filter({
+    has: page
+      .locator("summary")
+      .filter({ hasText: "ヘッダーのみの合成モデル" }),
+  });
+  await unsent.locator("summary").click();
+  await expect(unsent.getByText("未送信確認済み")).toBeVisible();
+  await expect(unsent.getByText("対象外", { exact: true })).toBeVisible();
+  await expect(unsent.getByText("利用確認待ち")).toHaveCount(0);
+  await headers.locator("summary").click();
+  await expect(headers.getByText("応答ヘッダーあり")).toBeVisible();
+  await expect(headers.getByText("利用確認待ち")).toBeVisible();
+  await expect(
+    review.getByText("通信結果が未確定・中断").locator("..").getByText("1 件"),
   ).toBeVisible();
 });

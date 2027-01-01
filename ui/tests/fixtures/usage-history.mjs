@@ -35,6 +35,7 @@ export function createUsageHistoryFixture(worldId) {
       }
       if (filter.modelId === "read-failed")
         throw new Error("synthetic read failure");
+      if (filter.modelId === "history-changed") throw "Conflict";
       const companionAvailable = !filter.worldId.endsWith("113");
       const rowCount = filter.worldId === worldId ? "51" : "0";
       const value =
@@ -66,6 +67,54 @@ export function createUsageHistoryFixture(worldId) {
         connectionId: "historical-connection",
         connectionName: "要求時の接続先",
       };
+      if (filter.modelId === "transmission-fixture") {
+        const generation = {
+          ...attribution,
+          kind: "Observation",
+          purpose: "Decision",
+          acceptedMs: filter.fromMs,
+          placeId: null,
+          placeName: null,
+          placeScope: "Unknown",
+          total: null,
+          totalSource: null,
+          input: null,
+          output: null,
+          inputSource: null,
+          outputSource: null,
+          cachedInput: null,
+          reasoningOutput: null,
+        };
+        return {
+          rowCount: "2",
+          totals: {
+            ...empty,
+            requests: "1",
+            unresolved: "1",
+            transmissionUnknown: "1",
+          },
+          companionAvailable,
+          next: null,
+          points: [],
+          groups: [],
+          rows: [
+            {
+              ...generation,
+              modelName: "未送信の合成モデル",
+              transmission: "Unsent",
+              usageState: "NotGenerated",
+              settlement: "NotApplicable",
+            },
+            {
+              ...generation,
+              modelName: "ヘッダーのみの合成モデル",
+              transmission: "Headers",
+              usageState: "Unresolved",
+              settlement: "Unresolved",
+            },
+          ],
+        };
+      }
       return {
         rowCount,
         totals,

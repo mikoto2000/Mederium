@@ -141,16 +141,17 @@ export function ResourceUsageHistory({
   const [exporting, setExporting] = useState(false);
   const [message, setMessage] = useState("");
   const [exportMessage, setExportMessage] = useState("");
-  const worlds = [
-    ...liveWorlds.map(({ id }, index) => ({
-      id,
-      name: distinctName(liveWorlds, index),
-    })),
+  const choices = [
+    ...liveWorlds,
     ...retiredWorldIds.map((id) => ({
       id,
       name: "削除済みの世界（" + id + "）",
     })),
   ];
+  const worlds = choices.map(({ id }, index) => ({
+    id,
+    name: distinctName(choices, index),
+  }));
   const worldId =
     worlds.find(({ id }) => id === requestedWorld)?.id ?? worlds[0]?.id ?? "";
   const retired = retiredWorldIds.includes(worldId);
@@ -182,10 +183,12 @@ export function ResourceUsageHistory({
       if (serial.current === request) {
         setResult({ report, filter, cursors, received: String(Date.now()) });
       }
-    } catch {
+    } catch (error) {
       if (serial.current === request) {
         setMessage(
-          "利用量を取得できませんでした。条件を確かめ、期間を分けて再検索してください。",
+          String(error) === "Conflict"
+            ? "読取り中に記録が更新されました。もう一度検索してください。"
+            : "利用量を取得できませんでした。条件を確かめ、期間を分けて再検索してください。",
         );
       }
     } finally {
@@ -234,10 +237,12 @@ export function ResourceUsageHistory({
           saved ? "CSVを保存しました。" : "CSVの保存を取り消しました。",
         );
       }
-    } catch {
+    } catch (error) {
       if (serial.current === request) {
         setExportMessage(
-          "CSVを保存できませんでした。件数が多い場合は期間を分けてください。",
+          String(error) === "Conflict"
+            ? "読取り中に記録が更新されました。CSVの保存をもう一度試してください。"
+            : "CSVを保存できませんでした。件数が多い場合は期間を分けてください。",
         );
       }
     } finally {

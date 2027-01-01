@@ -1209,6 +1209,12 @@
         snapshot.settings.retiredUsageWorldIds = [
           "11111111-1111-4111-8111-111111111113",
         ];
+        if (new URLSearchParams(location.search).has("retiredNameCollision")) {
+          snapshot.observationWorlds[1].name =
+            "削除済みの世界（" +
+            snapshot.settings.retiredUsageWorldIds[0] +
+            "）";
+        }
       }
       const adjustmentCalls = [];
       const adjustmentRecords = new Map();

@@ -3,13 +3,70 @@ use super::{
     usage_report::{add, csv_field, optional_count, quantity, UsageQuery},
     *,
 };
-use sqlx::sqlite::SqliteRow;
-use std::collections::BTreeMap;
+use sqlx::sqlite::{SqlitePoolOptions, SqliteRow};
+use std::{
+    collections::BTreeMap,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+};
 
 const PAGE_SIZE: usize = 50;
+const SCAN_BATCH_SIZE: usize = 1024;
 const GRAPH_BUCKETS: i128 = 240;
 const CSV_LIMIT: usize = 32 * 1024 * 1024;
 const SQL: &str = include_str!("usage_history.sql");
+
+/// Serializes history scans only. The shared pool still serves normal reads
+/// and writes while each scan projects its current batch outside the pool.
+#[derive(Default)]
+pub(super) struct HistoryReadGate {
+    scan: tokio::sync::Mutex<()>,
+    connection_generation: Arc<AtomicU64>,
+}
+impl HistoryReadGate {
+    pub(super) fn pool_options(&self) -> SqlitePoolOptions {
+        let generation = Arc::clone(&self.connection_generation);
+        SqlitePoolOptions::new().after_connect(move |_, _| {
+            let generation = Arc::clone(&generation);
+            Box::pin(async move {
+                generation.fetch_add(1, Ordering::Relaxed);
+                Ok(())
+            })
+        })
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+struct HistoryStamp {
+    connection: u64,
+    changes: i64,
+    data_version: i64,
+}
+impl HistoryStamp {
+    async fn read(ledger: &ResourceLedger, conn: &mut SqliteConnection) -> Result<Self, Error> {
+        // Both values are connection-local. A replaced pool connection must
+        // invalidate the scan even if its counters happen to be the same.
+        // Reading the store identity pins the snapshot in this transaction
+        // before comparing the connection's SQLite write counters.
+        let (changes, data_version) = sqlx::query_as::<_, (i64, i64)>(
+            "SELECT total_changes(), (SELECT data_version FROM pragma_data_version)
+             FROM resource_store_identity WHERE singleton=1",
+        )
+        .fetch_one(conn)
+        .await
+        .map_err(storage)?;
+        Ok(Self {
+            connection: ledger
+                .usage_history_reads
+                .connection_generation
+                .load(Ordering::Relaxed),
+            changes,
+            data_version,
+        })
+    }
+}
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum UsageKind {
@@ -278,7 +335,10 @@ impl HistoryTotals {
                 add(&mut self.requests.0, 1)?;
             }
         }
-        if matches!(row.transmission.as_str(), "Unknown" | "Interrupted") {
+        if matches!(
+            row.transmission.as_str(),
+            "Unknown" | "Interrupted" | "Headers"
+        ) {
             add(&mut self.transmission_unknown.0, 1)?;
         }
         match row.usage_state {
@@ -342,49 +402,75 @@ impl ResourceLedger {
         (from, to): (i64, i64),
         mut consume: impl FnMut(Position, HistoryRow, i64) -> Result<(), Error>,
     ) -> Result<bool, Error> {
-        let mut tx = self.pool.begin().await.map_err(storage)?;
-        let live = sqlx::query_scalar::<_, bool>(
-            "SELECT r.id IS NULL FROM worlds w LEFT JOIN retired_worlds r ON r.id=w.id
-             WHERE w.id=?1 AND (r.id IS NULL OR
-               EXISTS(SELECT 1 FROM resource_executions e WHERE e.world_id=w.id) OR
-               EXISTS(SELECT 1 FROM resource_metadata_context c WHERE c.world_id=w.id) OR
-               EXISTS(SELECT 1 FROM resource_model_list_claims m WHERE m.world_id=w.id))",
-        )
-        .bind(&filter.world_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(storage)?
-        .ok_or(Error::InvalidInput)?;
-        if !live && filter.kind == Some(UsageKind::Companion) {
-            return Err(Error::InvalidInput);
-        }
-        {
-            let mut rows = sqlx::query(SQL)
+        let mut state = None;
+        let (mut at, mut category, mut id) = (from, String::new(), String::new());
+        loop {
+            let mut tx = self.pool.begin().await.map_err(storage)?;
+            let stamp = HistoryStamp::read(self, &mut tx).await?;
+            let live = match state {
+                Some((origin, live)) if stamp == origin => live,
+                Some(_) => return Err(Error::Conflict),
+                None => {
+                    let live = usage_history_world(&mut tx, filter).await?;
+                    state = Some((stamp, live));
+                    live
+                }
+            };
+            let batch = sqlx::query(SQL)
                 .bind(&filter.world_id)
-                .bind(from)
+                .bind(at)
                 .bind(to)
                 .bind(&filter.connection_id)
                 .bind(&filter.model_id)
                 .bind(filter.kind.as_ref().map(UsageKind::name))
                 .bind(live)
-                .fetch(&mut *tx);
-            while let Some(record) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-                let record = record.map_err(storage)?;
-                let at: i64 = record.try_get("accepted_ms").map_err(storage)?;
-                let position = Position {
-                    accepted_ms: at.to_string(),
-                    category: record.try_get("category").map_err(storage)?,
-                    id: record.try_get("id").map_err(storage)?,
-                };
-                let row = HistoryRow::project(&record, at.to_string())?;
-                consume(position, row, at)?;
+                .bind(&category)
+                .bind(&id)
+                .bind(SCAN_BATCH_SIZE as i64)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(storage)?;
+            tx.commit().await.map_err(storage)?;
+
+            let complete = batch.len() < SCAN_BATCH_SIZE;
+            if let Some(last) = batch.last() {
+                at = last.try_get("accepted_ms").map_err(storage)?;
+                category = last.try_get("category").map_err(storage)?;
+                id = last.try_get("id").map_err(storage)?;
+            }
+            for record in batch {
+                if record
+                    .try_get::<bool, _>("matches_filter")
+                    .map_err(storage)?
+                {
+                    let time: i64 = record.try_get("accepted_ms").map_err(storage)?;
+                    let position = Position {
+                        accepted_ms: time.to_string(),
+                        category: record.try_get("category").map_err(storage)?,
+                        id: record.try_get("id").map_err(storage)?,
+                    };
+                    let row = HistoryRow::project(&record, time.to_string())?;
+                    consume(position, row, time)?;
+                }
+            }
+            if complete {
+                return Ok(live);
             }
         }
-        tx.commit().await.map_err(storage)?;
-        Ok(live)
     }
 
     pub async fn read_usage_history(
+        &self,
+        query: &UsageHistoryQuery,
+    ) -> Result<UsageHistoryReport, Error> {
+        let _scan = self.usage_history_reads.scan.lock().await;
+        match self.read_usage_history_once(query).await {
+            Err(Error::Conflict) => self.read_usage_history_once(query).await,
+            result => result,
+        }
+    }
+
+    async fn read_usage_history_once(
         &self,
         query: &UsageHistoryQuery,
     ) -> Result<UsageHistoryReport, Error> {
@@ -476,6 +562,14 @@ impl ResourceLedger {
     }
 
     pub async fn usage_history_csv(&self, filter: &UsageHistoryFilter) -> Result<Vec<u8>, Error> {
+        let _scan = self.usage_history_reads.scan.lock().await;
+        match self.usage_history_csv_once(filter).await {
+            Err(Error::Conflict) => self.usage_history_csv_once(filter).await,
+            result => result,
+        }
+    }
+
+    async fn usage_history_csv_once(&self, filter: &UsageHistoryFilter) -> Result<Vec<u8>, Error> {
         let mut csv = String::from("\u{feff}");
         csv.push_str(
             &[
@@ -518,6 +612,28 @@ impl ResourceLedger {
         .await?;
         Ok(csv.into_bytes())
     }
+}
+
+async fn usage_history_world(
+    conn: &mut SqliteConnection,
+    filter: &UsageHistoryFilter,
+) -> Result<bool, Error> {
+    let live = sqlx::query_scalar::<_, bool>(
+        "SELECT r.id IS NULL FROM worlds w LEFT JOIN retired_worlds r ON r.id=w.id
+         WHERE w.id=?1 AND (r.id IS NULL OR
+           EXISTS(SELECT 1 FROM resource_executions e WHERE e.world_id=w.id) OR
+           EXISTS(SELECT 1 FROM resource_metadata_context c WHERE c.world_id=w.id) OR
+           EXISTS(SELECT 1 FROM resource_model_list_claims m WHERE m.world_id=w.id))",
+    )
+    .bind(&filter.world_id)
+    .fetch_optional(conn)
+    .await
+    .map_err(storage)?
+    .ok_or(Error::InvalidInput)?;
+    if !live && filter.kind == Some(UsageKind::Companion) {
+        return Err(Error::InvalidInput);
+    }
+    Ok(live)
 }
 
 #[cfg(test)]

@@ -26,7 +26,10 @@ fn query(world: &str, kind: Option<UsageKind>) -> UsageHistoryQuery {
 }
 
 async fn fixture() -> Generation2Store {
-    let store = Generation2Store::memory().await.unwrap();
+    seed_fixture(Generation2Store::memory().await.unwrap()).await
+}
+
+async fn seed_fixture(store: Generation2Store) -> Generation2Store {
     let ledger = store.resources();
     for (world, place) in [(A, PLACE_A), (B, PLACE_B)] {
         sqlx::query("INSERT INTO worlds VALUES(?1,1,NULL,json_object('id',?1,'revision',1,'name','Same world'))")
@@ -615,4 +618,193 @@ async fn usage_history_synthetic_scan_measurements() {
             report.points.len(),
         );
     }
+}
+
+#[tokio::test]
+async fn unsent_generation_and_pending_headers_have_distinct_history_and_csv_states() {
+    let store = fixture().await;
+    let pool = &store.resources().pool;
+    let unsent = generation(
+        &store,
+        A,
+        Generation {
+            at: 1100,
+            purpose: "Decision",
+            turn: None,
+            state: "Unknown",
+            total: None,
+            evidence: json!({}),
+        },
+    )
+    .await;
+    sqlx::query("INSERT INTO resource_unsent_receipts VALUES(?,400)")
+        .bind(unsent)
+        .execute(pool)
+        .await
+        .unwrap();
+    let pending = generation(
+        &store,
+        A,
+        Generation {
+            at: 1101,
+            purpose: "Utterance",
+            turn: None,
+            state: "Unknown",
+            total: None,
+            evidence: json!({}),
+        },
+    )
+    .await;
+    sqlx::query("INSERT INTO resource_header_facts VALUES(?,200)")
+        .bind(pending)
+        .execute(pool)
+        .await
+        .unwrap();
+    let q = query(A, None);
+    let report = read(&store, &q).await;
+    assert_eq!(report["totals"]["requests"], "1");
+    assert_eq!(report["totals"]["transmissionUnknown"], "1");
+    assert_eq!(report["totals"]["unresolved"], "1");
+    assert_eq!(report["rows"][0]["settlement"], "NotApplicable");
+    assert_eq!(report["rows"][0]["usageState"], "NotGenerated");
+    assert_eq!(report["rows"][1]["transmission"], "Headers");
+    assert_eq!(report["rows"][1]["settlement"], "Unresolved");
+    let csv = store
+        .resources()
+        .usage_history_csv(&q.filter)
+        .await
+        .unwrap();
+    let csv = String::from_utf8(csv).unwrap();
+    assert!(csv.contains("\"Unsent\",\"NotGenerated\",\"\",\"NotApplicable\""));
+    assert!(csv.contains("\"Headers\",\"Unresolved\",\"\",\"Unresolved\""));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "opt-in Release file DB measurement with synthetic SQLite saves"]
+async fn usage_history_file_read_and_save_measurement() {
+    use std::{
+        sync::Arc,
+        time::{Duration, Instant},
+    };
+
+    for count in [100_000_i64, 1_000_000_i64] {
+        let directory = tempfile::tempdir().unwrap();
+        let store =
+            Arc::new(seed_fixture(Generation2Store::open(directory.path()).await.unwrap()).await);
+        let ledger = store.resources();
+        sqlx::query(
+            "CREATE TABLE synthetic_notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL) STRICT",
+        )
+        .execute(&ledger.pool)
+        .await
+        .unwrap();
+        sqlx::query("WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<?4)
+            INSERT INTO companion_executions
+            (id,world_id,period_id,purpose,connection_id,connection_name,profile_id,model,contract_revision,upper,used_ms,communication,known,coverage)
+            SELECT printf('file%07d',n),?1,?1,'Chat',?2,'Synthetic',?3,'model',1,100,1000+n%1000,'Response',1,'{}' FROM seq")
+            .bind(A).bind(CONNECTION).bind(PROFILE).bind(count).execute(&ledger.pool).await.unwrap();
+
+        let journal: String = sqlx::query_scalar("PRAGMA journal_mode")
+            .fetch_one(&ledger.pool)
+            .await
+            .unwrap();
+        let single_start = Instant::now();
+        let initial = ledger.read_usage_history(&query(A, None)).await.unwrap();
+        let single_elapsed = single_start.elapsed();
+        assert_eq!(initial.row_count.0, count as u128);
+        let payload_bytes = serde_json::to_vec(&initial).unwrap().len();
+
+        for run in 1..=3 {
+            let reader = Arc::clone(&store);
+            let started = Instant::now();
+            let task = tokio::spawn(async move {
+                let report = reader
+                    .resources()
+                    .read_usage_history(&query(A, None))
+                    .await
+                    .unwrap();
+                (
+                    report.row_count.0,
+                    report.totals.known.unwrap().0,
+                    started.elapsed(),
+                )
+            });
+            tokio::time::sleep(Duration::from_millis(15)).await;
+            assert!(
+                !task.is_finished(),
+                "fixture read did not overlap the probes"
+            );
+            let pool = &ledger.pool;
+            let (ordinary_read, ordinary_save) = tokio::join!(
+                async {
+                    let start = Instant::now();
+                    let _: i64 = sqlx::query_scalar("SELECT count(*) FROM synthetic_notes")
+                        .fetch_one(pool)
+                        .await
+                        .unwrap();
+                    start.elapsed()
+                },
+                async {
+                    let start = Instant::now();
+                    sqlx::query(
+                        "INSERT INTO synthetic_notes(body) VALUES('synthetic fixture only')",
+                    )
+                    .execute(pool)
+                    .await
+                    .unwrap();
+                    start.elapsed()
+                },
+            );
+            let (rows, tokens, elapsed) = task.await.unwrap();
+            assert_eq!((rows, tokens), (count as u128, count as u128));
+            eprintln!(
+                "rows={count} run={run} journal={journal} single_ms={:.3} query_ms={:.3} response_bytes={payload_bytes} ordinary_read_ms={:.3} save_ms={:.3}",
+                single_elapsed.as_secs_f64()*1000.0,elapsed.as_secs_f64()*1000.0,
+                ordinary_read.as_secs_f64()*1000.0,ordinary_save.as_secs_f64()*1000.0,
+            );
+        }
+        Arc::try_unwrap(store).ok().unwrap().close().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn history_batches_release_the_connection_and_reject_mixed_snapshots() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = seed_fixture(Generation2Store::open(directory.path()).await.unwrap()).await;
+    let ledger = store.resources();
+    let pool = &ledger.pool;
+    sqlx::query("WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM numbers WHERE n<?4)
+        INSERT INTO companion_executions
+        (id,world_id,period_id,purpose,connection_id,connection_name,profile_id,model,contract_revision,upper,used_ms,communication,known,coverage)
+        SELECT printf('batch%04d',n),?1,?1,'Chat',?2,'Synthetic',?3,CASE WHEN n=?4 THEN 'needle' ELSE 'ordinary' END,1,100,1100,'Response',1,'{}' FROM numbers")
+        .bind(A).bind(CONNECTION).bind(PROFILE).bind(SCAN_BATCH_SIZE as i64 + 1).execute(pool).await.unwrap();
+
+    let mut seen = 0;
+    let q = query(A, None);
+    let interrupted = ledger.scan_usage_history(&q.filter, q.filter.validate().unwrap(), |_,_,_| {
+        seen += 1;
+        if seen == 1 {
+            tokio::task::block_in_place(|| {
+                tokio::runtime::Handle::current().block_on(async {
+                    tokio::time::timeout(std::time::Duration::from_secs(3),
+                        sqlx::query("UPDATE companion_executions SET known=2 WHERE id='batch0001'").execute(pool))
+                        .await.expect("the writer must be able to acquire the single connection between batches").unwrap();
+                });
+            });
+        }
+        Ok(())
+    }).await;
+    assert!(matches!(interrupted, Err(Error::Conflict)));
+    assert_eq!(seen, SCAN_BATCH_SIZE);
+    let report = read(&store, &q).await;
+    assert_eq!(report["rowCount"], (SCAN_BATCH_SIZE + 1).to_string());
+    assert_eq!(report["totals"]["known"], (SCAN_BATCH_SIZE + 2).to_string());
+
+    let mut q = q;
+    q.filter.model_id = Some("needle".into());
+    let sparse = read(&store, &q).await;
+    assert_eq!(sparse["rowCount"], "1");
+    assert_eq!(sparse["totals"]["known"], "1");
+    let csv = ledger.usage_history_csv(&q.filter).await.unwrap();
+    assert_eq!(String::from_utf8(csv).unwrap().lines().count(), 2);
 }
