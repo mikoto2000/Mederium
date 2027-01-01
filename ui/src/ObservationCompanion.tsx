@@ -74,6 +74,12 @@ function companionError(
           "「設定」で、外部送信と登録済みの接続・モデルの確認を済ませてください。",
         section: "connections",
       };
+    case "ApprovalRequired":
+      return {
+        message:
+          "「設定」の観察仲間で外部送信を事前承認するか、もう一度送信して内容を確認してください。",
+        section: "connections",
+      };
     case "ConnectionResponseCheckRequired":
       return {
         message:
@@ -228,6 +234,7 @@ export function ObservationCompanion({
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const [working, setWorking] = useState(false);
   const [running, setRunning] = useState(false);
+  const [approvalActive, setApprovalActive] = useState(false);
 
   useLayoutEffect(() => {
     if (visible && review) reviewHeading.current?.focus();
@@ -248,6 +255,14 @@ export function ObservationCompanion({
           setProfile(null);
           setProfileReadFailed(true);
         }
+      },
+    );
+    void service.approval().then(
+      (current) => {
+        if (active) setApprovalActive(!!current && current.active);
+      },
+      () => {
+        if (active) setApprovalActive(false);
       },
     );
     return () => {
@@ -303,6 +318,18 @@ export function ObservationCompanion({
     setWorking(true);
     setFailure(null);
     try {
+      if (approvalActive) {
+        // Pre-approved: the send button is the approval. Native freezes and runs
+        // the request in one action without a per-send confirmation card.
+        setRunning(true);
+        try {
+          await service.send(target, next, modelId);
+        } finally {
+          setRunning(false);
+          onExecutionFinished();
+        }
+        return;
+      }
       const review = await service.review(target, next, modelId);
       setOpenReview({ review, worlds });
     } catch (error) {
@@ -481,6 +508,7 @@ export function ObservationCompanion({
             visible={visible}
             revision={revision}
             startReview={startReview}
+            approved={approvalActive}
             disabled={!!review || working || !modelId || !canSend}
           />
         ) : (
@@ -500,6 +528,7 @@ function CompanionConversation({
   visible,
   revision,
   startReview,
+  approved,
   disabled,
 }: {
   service: CompanionService;
@@ -510,6 +539,7 @@ function CompanionConversation({
   visible: boolean;
   revision: number;
   startReview: (request: CompanionRequest) => Promise<void>;
+  approved: boolean;
   disabled: boolean;
 }) {
   const [history, setHistory] = useState<{
@@ -718,7 +748,11 @@ function CompanionConversation({
           />
         )}
         <button disabled={disabled}>
-          {diary ? "経過を報告してもらう" : "返答の送信内容を確認"}
+          {diary
+            ? "経過を報告してもらう"
+            : approved
+              ? "返答を送信"
+              : "返答の送信内容を確認"}
         </button>
       </form>
       {context && (

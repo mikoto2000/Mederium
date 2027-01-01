@@ -1334,6 +1334,9 @@
         if (saved) companionProfile = JSON.parse(saved);
       }
       let companionReview, companionResume, companionDiary;
+      let companionApproval = null;
+      let companionApprovalReadError = false;
+      let companionApprovalHold = null;
       const precisionUsage = new URLSearchParams(location.search).has(
         "usagePrecision",
       )
@@ -1429,12 +1432,30 @@
           setReviewError: (error) => {
             companionReviewError = error;
           },
+          setApproval: (approval) => {
+            companionApproval = approval ? structuredClone(approval) : null;
+          },
+          failApprovalRead: (fail) => {
+            companionApprovalReadError = fail;
+          },
+          holdApprovalRead: () => {
+            companionApprovalHold = [];
+          },
+          releaseApprovalRead: () => {
+            companionApprovalHold?.forEach((resolve) => resolve());
+            companionApprovalHold = null;
+          },
+          getApproval: () =>
+            companionApproval ? structuredClone(companionApproval) : null,
           savedProfile: () => structuredClone(companionProfile),
           editSavedSoul: (soul) => {
             companionProfile.soul = soul;
             companionProfile.revision++;
           },
           retireModel: (id, publishCatalog = true) => {
+            if (companionApproval?.modelProfileId === id) {
+              companionApproval = null;
+            }
             if (companionProfile.modelProfileId === id) {
               companionProfile.modelProfileId = null;
               companionProfile.revision++;
@@ -1596,6 +1617,52 @@
             row.settlement = "Settled";
             return;
           }
+          case "approval":
+            if (companionApprovalHold) {
+              await new Promise((resolve) => {
+                companionApprovalHold.push(resolve);
+              });
+            }
+            if (companionApprovalReadError) throw "Storage";
+            return companionApproval
+              ? {
+                  ...structuredClone(companionApproval),
+                  active:
+                    companionApproval.active &&
+                    companionApproval.modelProfileId ===
+                      companionProfile.modelProfileId,
+                }
+              : null;
+          case "approveCompanion": {
+            if (
+              !companionProfile.modelProfileId ||
+              args.modelProfileId !== companionProfile.modelProfileId ||
+              args.expectedProfileRevision !== companionProfile.revision
+            )
+              throw "Conflict";
+            const profile = catalog.profiles.find(
+              ({ id }) => id === args.modelProfileId,
+            );
+            if (!profile) throw "ModelContractMissing";
+            const connection = catalog.connections.find(
+              ({ id }) => id === profile.connectionId,
+            );
+            companionApproval = {
+              id: "companion-approval-fixture",
+              approved: true,
+              active: true,
+              modelProfileId: args.modelProfileId,
+              connectionName: connection?.name ?? profile.connectionId,
+              destination: "http://127.0.0.1:1/v1",
+              model: profile.modelId,
+              costPossible: true,
+              approvedMs: Date.now(),
+            };
+            return structuredClone(companionApproval);
+          }
+          case "revokeApproval":
+            companionApproval = null;
+            return;
           case "review":
             if (companionReviewError) throw companionReviewError;
             if (args.modelProfileId !== companionProfile.modelProfileId)
@@ -1663,6 +1730,17 @@
             companionWorlds[0].places[0].unread = 0;
             return companionDiary;
           }
+          case "send": {
+            if (!companionApproval || !companionApproval.active)
+              throw "ApprovalRequired";
+            const review = await callCompanion({
+              action: "review",
+              target: args.target,
+              request: args.request,
+              modelProfileId: args.modelProfileId,
+            });
+            return callCompanion({ action: "approve", reviewId: review.id });
+          }
           case "cancel":
             companionReview = null;
             return;
@@ -1709,6 +1787,9 @@
           if (scene === "companion") return callCompanion(args);
           if (args.action === "profile")
             return structuredClone(companionProfile);
+          if (args.action === "approval") return null;
+          if (args.action === "approveCompanion") throw "Conflict";
+          if (args.action === "revokeApproval") return;
           if (worldTreeFixture && logParams.has("companionScope")) {
             if (args.action === "history") return [];
             if (args.action === "tree") {

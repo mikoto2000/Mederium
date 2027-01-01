@@ -211,7 +211,7 @@ for (const replacement of ["east", "unset"]) {
       });
       expect(
         (await actions()).every((action) =>
-          ["profile", "saveProfile"].includes(action),
+          ["profile", "saveProfile", "approval"].includes(action),
         ),
       ).toBe(true);
       expect(external).toEqual([]);
@@ -311,6 +311,7 @@ test("companion recovery opens the budget of the failed request's world", async 
         "review",
         "saveProfile",
         "diaryCandidate",
+        "approval",
       ].includes(action),
     ),
   ).toBe(true);
@@ -345,7 +346,14 @@ test("companion settings and usage open in their top-level pages without writes"
   );
   expect(
     actions.every((action) =>
-      ["tree", "profile", "history", "budget", "usagePage"].includes(action),
+      [
+        "tree",
+        "profile",
+        "history",
+        "budget",
+        "usagePage",
+        "approval",
+      ].includes(action),
     ),
   ).toBe(true);
 });
@@ -496,7 +504,13 @@ test("diary progress is place-specific and viewing it is read-only", async ({
       commands: resourceCalls.map(({ command }) => command),
     };
   });
-  expect(actions).toEqual(["diaryCandidate", "history", "profile", "tree"]);
+  expect(actions).toEqual([
+    "approval",
+    "diaryCandidate",
+    "history",
+    "profile",
+    "tree",
+  ]);
   expect(targets).toEqual([
     { worldId: "diary-world", placeId: null },
     { worldId: "diary-world", placeId: "diary-b" },
@@ -527,7 +541,7 @@ test("companion and usage keep an explicit empty-world state", async ({
   const actions = await page.evaluate(() =>
     window.companionFixture.calls.map(({ action }) => action),
   );
-  expect(new Set(actions)).toEqual(new Set(["profile", "tree"]));
+  expect(new Set(actions)).toEqual(new Set(["approval", "profile", "tree"]));
 });
 
 for (const width of [410, 1182]) {

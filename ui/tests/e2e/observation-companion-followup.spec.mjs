@@ -201,6 +201,7 @@ async function openFixture({ page, context, baseURL }) {
               "source",
               "review",
               "cancel",
+              "approval",
             ].includes(action),
         ),
       ).toEqual([]);
@@ -560,4 +561,152 @@ test("refreshes diary candidates on in-scope count changes and keeps the open re
     .press("Enter");
   await expect(review).toHaveCount(0);
   await screen.expectReadOnly({ reviewCount: 1, cancelCount: 1 });
+});
+
+test("pre-approved companion sends in one action without a review card", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await page.clock.install();
+  const screen = await openFixture({ page, context, baseURL });
+  const { companion, tree, diary, review } = screen;
+  await seedDiary(page);
+  const before = await page.evaluate(() =>
+    window.companionFixture.getApproval(),
+  );
+  expect(before).toBeNull();
+  await page.evaluate(() =>
+    window.companionFixture.setApproval({
+      id: "companion-approval-fixture",
+      approved: true,
+      active: true,
+      modelProfileId: "66666666-6666-4666-8666-666666666666",
+      connectionName: "合成接続",
+      destination: "http://127.0.0.1:1/v1",
+      model: "検証モデル",
+      costPossible: true,
+      approvedMs: 1,
+    }),
+  );
+  // Reload the companion screen so it reads the standing approval.
+  const nav = page.getByRole("navigation", { name: "画面の切り替え" });
+  await nav.getByRole("button", { name: "観察", exact: true }).press("Enter");
+  await nav
+    .getByRole("button", { name: "観察仲間", exact: true })
+    .press("Enter");
+  await tree
+    .getByRole("button", { name: "庭（2）、未確認 1 ターン" })
+    .press("Enter");
+  await diary.press("Space");
+  await companion.getByRole("button", { name: reportButton }).press("Enter");
+  // No review card is shown: the frozen review is approved immediately.
+  await expect(review).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate(() => window.companionFixture.ready()))
+    .toBe(true);
+  const actions = (await screen.calls()).map(({ action }) => action);
+  expect(actions.filter((action) => action === "send")).toHaveLength(1);
+  expect(actions.filter((action) => action === "review")).toHaveLength(1);
+  expect(actions.filter((action) => action === "approve")).toHaveLength(1);
+  expect(actions.filter((action) => action === "cancel")).toHaveLength(0);
+  await page.evaluate(() => window.companionFixture.release());
+  await page.clock.runFor(1);
+});
+
+test("settings shows pre-approval, revoke, and load failure distinctly", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await page.clock.install();
+  await openFixture({ page, context, baseURL });
+  // A failed approval read must not be shown as "no approval".
+  await page.evaluate(() => window.companionFixture.failApprovalRead(true));
+  const nav = page.getByRole("navigation", { name: "画面の切り替え" });
+  await nav.getByRole("button", { name: "設定", exact: true }).press("Enter");
+  await page
+    .getByRole("navigation", { name: "設定の目次" })
+    .getByRole("button", { name: "観察仲間", exact: true })
+    .press("Enter");
+  const settings = page.locator("#settings-companion");
+  await expect(settings).toContainText("状態を読み込めませんでした");
+  await expect(settings).not.toContainText("事前承認はありません");
+  await page.evaluate(() => window.companionFixture.failApprovalRead(false));
+  await settings
+    .getByRole("button", { name: "事前承認を再読み込みする" })
+    .press("Enter");
+  await expect(settings).toContainText("事前承認はありません");
+  // The explanation must list the sent materials, destination and budget.
+  await expect(
+    settings.getByRole("region", { name: "観察仲間の事前承認" }),
+  ).toContainText("同じ対象の直近チャット");
+  await expect(
+    settings.getByRole("region", { name: "観察仲間の事前承認" }),
+  ).toContainText("観察仲間専用の予算");
+  await expect(
+    settings.getByRole("region", { name: "観察仲間の事前承認" }),
+  ).toContainText("https://east.example.invalid/v1");
+  await settings
+    .getByRole("button", { name: "上記の送信先で事前承認する" })
+    .press("Enter");
+  await expect(settings).toContainText("事前承認済みです");
+  // A catalog change starts an approval re-read. While it is in flight the
+  // previous "pre-approved" state must not stay beside the new destination.
+  await page.evaluate(() => window.companionFixture.failApprovalRead(true));
+  await page.evaluate(() => {
+    const catalog = window.companionFixture.snapshot.editingCatalog;
+    catalog.connections[0].revision += 1;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(settings).toContainText("状態を読み込めませんでした");
+  await expect(settings).not.toContainText("事前承認済みです");
+  // The revoke button stays reachable even when the state cannot be read.
+  await expect(
+    settings.getByRole("button", { name: "事前承認を取り消す" }),
+  ).toBeVisible();
+  await page.evaluate(() => window.companionFixture.failApprovalRead(false));
+  await settings
+    .getByRole("button", { name: "事前承認を再読み込みする" })
+    .press("Enter");
+  await expect(settings).toContainText("事前承認済みです");
+  await settings
+    .getByRole("button", { name: "事前承認を取り消す" })
+    .press("Enter");
+  await expect(settings).toContainText("事前承認はありません");
+  await expect(settings).toContainText("実行中の処理は取り消されず");
+});
+
+test("changing the saved model only re-reads the pre-approval with a loading state", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await page.clock.install();
+  await openFixture({ page, context, baseURL });
+  const nav = page.getByRole("navigation", { name: "画面の切り替え" });
+  await nav.getByRole("button", { name: "設定", exact: true }).press("Enter");
+  await page
+    .getByRole("navigation", { name: "設定の目次" })
+    .getByRole("button", { name: "観察仲間", exact: true })
+    .press("Enter");
+  const settings = page.locator("#settings-companion");
+  await settings
+    .getByRole("button", { name: "上記の送信先で事前承認する" })
+    .press("Enter");
+  await expect(settings).toContainText("事前承認済みです");
+  const model = settings.getByLabel("観察仲間が使う登録済みモデル");
+  await model.selectOption("88888888-8888-4888-8888-888888888888");
+  // Hold the approval re-read so the in-flight state is observable.
+  await page.evaluate(() => window.companionFixture.holdApprovalRead());
+  await settings
+    .getByRole("button", { name: "プロフィールを保存" })
+    .press("Enter");
+  await expect(settings).toContainText("プロフィールを保存しました。");
+  await expect(settings).toContainText("事前承認を読み込んでいます…");
+  await expect(settings).not.toContainText("事前承認済みです");
+  await page.evaluate(() => window.companionFixture.releaseApprovalRead());
+  // The saved model changed, so the old pre-approval no longer applies.
+  await expect(settings).toContainText("事前承認は失効しました");
+  await expect(settings).not.toContainText("事前承認済みです");
 });

@@ -79,6 +79,10 @@ A/B/C0〜C5の許可された製品実装・機械検証・全PR通常merge/main
 
 [#326 の棚卸し・文言案・回帰計画](verification/issue-326/COPY_AUDIT.md)と[全85項目の文言台帳](verification/issue-326/INVENTORY.md)。改善案はレビュー待ち。
 
+## Windows 通常版の確認・承認
+
+[#339 の現行36件の棚卸し](verification/issue-339/INVENTORY.md)と[説明・判断導線の提案](verification/issue-339/HANDOFF.md)。観察仲間の事前承認、モデルの応答確認、観察開始など、各操作で利用者が判断する範囲を示す。
+
 ## 観察画面の公開履歴
 
 #341 は手動検索・しおりの廃止と旧参照の互換保全を扱う。時系列の過去ページと観察仲間の出典・日誌の回帰を含む。[実装と検証](verification/issue-341/RUN_RESULTS.md)

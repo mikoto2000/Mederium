@@ -490,6 +490,106 @@ async fn profile_survives_reopen_with_no_send_or_observation_changes() {
 }
 
 #[tokio::test]
+async fn standing_approval_is_recorded_revoked_and_invalidated_by_revision_changes() {
+    use crate::resource_binding::tests::fixture_with_url;
+
+    let root = tempfile::tempdir().unwrap();
+    let (store, _) = fixture_with_url(
+        Generation2Store::open(root.path()).await.unwrap(),
+        "http://127.0.0.1:19876/v1",
+    )
+    .await;
+    let mut model = store.catalog().await.unwrap().profiles[0].clone();
+    model.id = uuid::Uuid::new_v4().to_string();
+    model.revision = 0;
+    store.save_profile(model.clone()).await.unwrap();
+    let connection_revision = store
+        .catalog()
+        .await
+        .unwrap()
+        .connections
+        .iter()
+        .find(|connection| connection.id == model.connection_id)
+        .unwrap()
+        .revision;
+    let setting = crate::resource_model::TokenModelSetting {
+        profile_id: model.id.clone(),
+        profile_revision: 1,
+        connection_revision,
+        revision: 0,
+        model_name: "退役確認用のモデル".into(),
+        adapter: "OpenAIChatCompletions".into(),
+        input_method: "Unavailable".into(),
+        total_output_confirmed: false,
+        evidence_source: "synthetic fixture".into(),
+        reasoning: Default::default(),
+    };
+    store
+        .save_token_model(&uuid::Uuid::new_v4().to_string(), setting.clone())
+        .await
+        .unwrap();
+    let mut draft = store.companion_profile().await.unwrap();
+    assert_eq!(store.companion_approval().await.unwrap(), None);
+    assert_eq!(
+        store
+            .approve_companion(draft.revision, &model.id, 1000)
+            .await
+            .err(),
+        Some(Error::Conflict)
+    );
+    draft.model_profile_id = Some(model.id.clone());
+    let saved = store.save_companion_profile(draft).await.unwrap();
+    assert_eq!(
+        store
+            .approve_companion(saved.revision - 1, &model.id, 1000)
+            .await
+            .err(),
+        Some(Error::Conflict)
+    );
+    let view = store
+        .approve_companion(saved.revision, &model.id, 1000)
+        .await
+        .unwrap();
+    assert!(view.approved && view.active);
+    assert_eq!(view.model_profile_id, model.id);
+    assert!(store.companion_approval_active().await.unwrap());
+    let current = store.companion_approval().await.unwrap().unwrap();
+    assert_eq!(current.id, view.id);
+    assert!(current.active);
+    let mut edited = saved.clone();
+    edited.soul = "変更後のプロフィール".into();
+    let edited = store.save_companion_profile(edited).await.unwrap();
+    assert_ne!(edited.revision, saved.revision);
+    assert!(!store.companion_approval_active().await.unwrap());
+    let stale = store.companion_approval().await.unwrap().unwrap();
+    assert!(!stale.active);
+    let renewed = store
+        .approve_companion(edited.revision, &model.id, 2000)
+        .await
+        .unwrap();
+    assert!(renewed.active);
+    assert_ne!(renewed.id, view.id);
+    store.revoke_companion_approval().await.unwrap();
+    assert_eq!(store.companion_approval().await.unwrap(), None);
+    assert!(!store.companion_approval_active().await.unwrap());
+    let reapproved = store
+        .approve_companion(edited.revision, &model.id, 3000)
+        .await
+        .unwrap();
+    assert!(reapproved.active);
+    assert_ne!(reapproved.id, renewed.id);
+    store.delete_profile(&model.id, 1).await.unwrap();
+    assert_eq!(store.companion_approval().await.unwrap(), None);
+    assert!(!store.companion_approval_active().await.unwrap());
+    let remaining: i64 = sqlx::query_scalar("SELECT count(*) FROM companion_approvals")
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(remaining, 0);
+    store.close().await;
+}
+
+#[tokio::test]
 async fn explicit_model_selection_survives_restart_and_retirement_disables_it() {
     use crate::resource_binding::tests::fixture_with_url;
 

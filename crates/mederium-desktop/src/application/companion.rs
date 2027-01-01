@@ -70,6 +70,17 @@ enum Action {
     Cancel {
         review_id: String,
     },
+    Approval {},
+    ApproveCompanion {
+        expected_profile_revision: i64,
+        model_profile_id: String,
+    },
+    RevokeApproval {},
+    Send {
+        target: Target,
+        request: Request,
+        model_profile_id: String,
+    },
 }
 
 #[tauri::command]
@@ -152,5 +163,37 @@ pub(super) async fn observation_companion(
             )
         }
         Action::Cancel { review_id } => output(driver.cancel_companion(&review_id).await),
+        Action::Approval {} => output(store.companion_approval().await),
+        Action::ApproveCompanion {
+            expected_profile_revision,
+            model_profile_id,
+        } => output(
+            driver
+                .approve_companion(
+                    expected_profile_revision,
+                    &model_profile_id,
+                    state.inference_enabled(),
+                )
+                .await,
+        ),
+        Action::RevokeApproval {} => output(driver.revoke_companion_approval().await),
+        Action::Send {
+            target,
+            request,
+            model_profile_id,
+        } => {
+            let driver = driver.clone();
+            let enabled = state.inference_enabled();
+            // Own the request through accounting even if the webview stops awaiting it.
+            output(
+                tauri::async_runtime::spawn(async move {
+                    driver
+                        .send_companion(target, request, &model_profile_id, enabled)
+                        .await
+                })
+                .await
+                .map_err(|_| safe(Error::Storage))?,
+            )
+        }
     }
 }
