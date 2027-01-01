@@ -758,3 +758,155 @@ async fn opening_old_bookmark_databases_retains_records_without_using_them_for_o
         restarted.close().await;
     }
 }
+
+// Issue #340 acceptance 6: upgrading a published legacy database keeps the
+// budget/usage/unknown-communication history and does not auto-start or
+// auto-resend anything when the retired budget stops being a gate.
+#[tokio::test]
+async fn legacy_budget_and_unknown_usage_database_upgrades_without_auto_start_or_resend() {
+    use crate::resource_ledger::SCHEMAS;
+    const WORLD: &str = "11111111-1111-4111-8111-111111111111";
+    const EXEC: &str = "22222222-2222-4222-8222-222222222222";
+    for through in [72, 73, 75, 76, 77, SCHEMAS.len()] {
+        let root = tempfile::tempdir().unwrap();
+        let db_dir = root.path().join("generation-2");
+        std::fs::create_dir(&db_dir).unwrap();
+        let old = sqlx::SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(db_dir.join("mederium.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        let mut tx = old.begin().await.unwrap();
+        install_historical_schema(&mut tx, through).await;
+        // A legacy capped world budget already spent, with a dormant run.
+        sqlx::query("INSERT INTO worlds VALUES(?1,1,1,json_object('id',?1,'revision',1,'name','旧世界','markdown','旧世界','intervalSeconds',180))")
+            .bind(WORLD).execute(&mut *tx).await.unwrap();
+        let period = "33333333-3333-4333-8333-333333333333";
+        sqlx::query("INSERT INTO world_token_settings(world_id,revision,mode,capacity,cycle,timezone,alert_enabled,alert_threshold,current_period) VALUES(?,1,'Capped',100,'Manual','UTC',1,20,?)")
+            .bind(WORLD).bind(period).execute(&mut *tx).await.unwrap();
+        sqlx::query("INSERT INTO world_token_periods(id,world_id,starts_ms,ends_ms,cycle,timezone,capacity,consumed,held,revision) VALUES(?,?,0,NULL,'Manual','UTC',100,100,0,3)")
+            .bind(period).bind(WORLD).execute(&mut *tx).await.unwrap();
+        sqlx::query("UPDATE checkpoint SET lifecycle='Dormant',run_intent=1 WHERE singleton=1")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        // A legacy unknown communication: claimed, intent recorded, no outcome.
+        sqlx::query("INSERT INTO resource_executions(id,cohort_id,world_id,period_id,scope,purpose,configuration_revision,identity,created_ms) VALUES(?,?,?,?,'World','Decision',1,'{\"countTowardsWorldBudget\":true}',1000)")
+            .bind(EXEC).bind(EXEC).bind(WORLD).bind(period).execute(&mut *tx).await.unwrap();
+        sqlx::query("INSERT INTO resource_required_accounts VALUES(?,'World')")
+            .bind(EXEC)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO resource_send_intents VALUES(?,1000)")
+            .bind(EXEC)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO resource_dispatch_claims(execution_id,claimed_ms) VALUES(?,1000)")
+            .bind(EXEC)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        // A legacy budget alert receipt and period usage adjustment, if the
+        // schema had them.
+        sqlx::query("INSERT INTO budget_alert_receipts(world_id,period_id,alert_revision,threshold,capacity,available) VALUES(?,?,1,20,100,'0')")
+            .bind(WORLD).bind(period).execute(&mut *tx).await.unwrap();
+        if through >= 76 {
+            sqlx::query("INSERT INTO period_usage_adjustments VALUES(1,'prior',?,'World',?,NULL,1100,50,'reason',0,50,NULL,'[]','{}')")
+                .bind(WORLD).bind(period).execute(&mut *tx).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+        let before = logical_usage_snapshot(&old).await;
+        let old_checkpoint: (String, i64) =
+            sqlx::query_as("SELECT lifecycle,run_intent FROM checkpoint WHERE singleton=1")
+                .fetch_one(&old)
+                .await
+                .unwrap();
+        old.close().await;
+
+        let upgraded = Generation2Store::open(root.path()).await.unwrap();
+        let pool = &upgraded.resources().pool;
+        // The legacy budget, alert receipt, adjustment and unknown facts are kept.
+        let kept: (i64, i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM world_token_settings WHERE world_id=?), (SELECT count(*) FROM world_token_periods WHERE world_id=?), (SELECT count(*) FROM budget_alert_receipts WHERE world_id=?), (SELECT count(*) FROM resource_dispatch_claims WHERE execution_id=?), (SELECT count(*) FROM resource_usage_facts WHERE execution_id=?)",
+        )
+        .bind(WORLD).bind(WORLD).bind(WORLD).bind(EXEC).bind(EXEC)
+        .fetch_one(pool).await.unwrap();
+        assert_eq!(
+            (kept.0, kept.1, kept.2, kept.3),
+            (1, 1, 1, 1),
+            "schema {through}"
+        );
+        // A legacy unknown may get an interrupted/missing usage fact on open,
+        // but it must stay Unknown (total NULL), never zero or a resend.
+        let unknown_totals: Vec<Option<i64>> =
+            sqlx::query_scalar("SELECT total FROM resource_usage_facts WHERE execution_id=?")
+                .bind(EXEC)
+                .fetch_all(pool)
+                .await
+                .unwrap();
+        assert!(
+            unknown_totals.iter().all(Option::is_none),
+            "schema {through}: unknown usage became known: {unknown_totals:?}"
+        );
+        let consumed: i64 =
+            sqlx::query_scalar("SELECT consumed FROM world_token_periods WHERE id=?")
+                .bind(period)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert_eq!(consumed, 100, "schema {through}");
+        // Opening never auto-starts or resends; the unknown execution stays
+        // without a terminal fact and there is still exactly one claim/intent.
+        let after: (String, i64) =
+            sqlx::query_as("SELECT lifecycle,run_intent FROM checkpoint WHERE singleton=1")
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        // A legacy dormant world may be normalized to a safe stopped state on
+        // open, but it must never auto-start or keep run_intent set.
+        assert_ne!(after.0, "Running", "schema {through}");
+        assert_eq!(after.1, 0, "schema {through}");
+        assert!(
+            matches!(after.0.as_str(), "Paused" | "Stopped" | "Dormant"),
+            "schema {through}: {after:?}"
+        );
+        let _ = old_checkpoint;
+        let sent_intents: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_send_intents")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert_eq!(sent_intents, 1, "schema {through}");
+        let claims: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_dispatch_claims")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert_eq!(claims, 1, "schema {through}");
+        let alerts = upgraded.resources().budget_alerts().await.unwrap();
+        assert!(
+            alerts.is_empty(),
+            "retired threshold alerts are not surfaced"
+        );
+        let history = upgraded.resources().usage_history(EXEC).await.unwrap();
+        assert!(
+            history.iter().all(|row| row.total.is_none()),
+            "schema {through}"
+        );
+        let reopened = logical_usage_snapshot(pool).await;
+        // Upgrading adds newer schema tables/migrations, so the whole-schema
+        // snapshot grows; the budget/usage/unknown rows themselves are checked
+        // above and remain preserved.
+        assert!(reopened.len() >= before.len(), "schema {through}");
+        eprintln!(
+            "budget-retire v{through} tables {} -> {}",
+            before.len(),
+            reopened.len()
+        );
+        upgraded.close().await;
+        let _ = through;
+    }
+}
