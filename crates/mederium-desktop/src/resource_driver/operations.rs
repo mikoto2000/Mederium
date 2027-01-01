@@ -142,6 +142,38 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .await
     }
 
+    /// Storage and exclusion boundary for the future individual-place picker.
+    pub async fn delete_place_scoped(
+        &self,
+        destination: &crate::resident_transfer::DestinationGuard,
+        context: &OperationContext,
+    ) -> Result<(), Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        require_stopped(&state)?;
+        self.check_context(context, &lease)?;
+        self.store
+            .delete_place(destination, || {
+                self.check_context(context, &lease)?;
+                self.invalidate_operation_epoch();
+                Ok(())
+            })
+            .await?;
+        if state
+            .observation_scope
+            .as_ref()
+            .is_some_and(|scope| scope.place_id.as_str() == destination.place_id)
+        {
+            self.clear_deleted_observation(&mut state);
+        } else {
+            state.clear_stopped_handles();
+            state.observed_epoch = self.epoch.load(Ordering::Acquire);
+            state.scope_epoch = state.observed_epoch;
+        }
+        Ok(())
+    }
+
     pub async fn delete_world_scoped(
         &self,
         id: &str,
@@ -171,6 +203,11 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 Ok(())
             })
             .await?;
+        self.clear_deleted_observation(&mut state);
+        Ok(())
+    }
+
+    fn clear_deleted_observation(&self, state: &mut DriverState<D>) {
         state.clear_stopped_handles();
         state.observed_epoch = self.epoch.load(Ordering::Acquire);
         state.scope_epoch = state.observed_epoch;
@@ -191,7 +228,6 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         state.observation_generation = 0;
         state.was_guarded = false;
         self.wake.notify_one();
-        Ok(())
     }
 
     pub async fn accept_change_scoped(

@@ -13,7 +13,10 @@ import type {
   ResourceNavigation,
 } from "./ResourceManagement.js";
 import { ResourceGauge } from "./ResourceObserver.js";
-import { modelPreparation } from "./ResourcePreparation.js";
+import {
+  modelPreparation,
+  staminaAssessmentNotice,
+} from "./ResourcePreparation.js";
 import type {
   Agent,
   MemoryTraitConsent,
@@ -104,6 +107,8 @@ export function ResourceResidentCard({
     snapshot.lifecycle === "Stopped" && !snapshot.runIntent && !snapshot.busy;
   const otherPlace =
     resident?.placeId != null && resident.placeId !== catalog.place?.id;
+  const unplaced =
+    snapshot.managedResidents !== undefined && resident?.placeId == null;
   const placement = otherPlace
     ? snapshot.observationWorlds
         ?.find((item) => item.id === agent.worldId)
@@ -122,7 +127,9 @@ export function ResourceResidentCard({
     ? `配置先：${placement?.name ?? "別の場"}${placementStatus}`
     : present
       ? (catalog.place?.name ?? "場") + "に参加中"
-      : "招待待ち";
+      : unplaced
+        ? "場未配置"
+        : "招待待ち";
   const staminaState =
     staminaStatuses[resident?.assessmentState ?? ""] ?? "準備待ち";
   const memoryState = resident?.memoryAssessmentState
@@ -134,6 +141,9 @@ export function ResourceResidentCard({
     (resident?.memoryAssessmentState === "Assessed" &&
       guideTarget !== memoryGuide);
   const staminaExecution = resident?.assessmentExecutionId;
+  const staminaNotice = staminaAssessmentNotice(
+    resident?.assessmentBlockReason,
+  );
   const memoryExecution = resident?.memoryAssessmentExecutionId;
   const memoryRecovery =
     resident?.memoryAssessmentState === "ReviewRequired" ||
@@ -345,7 +355,7 @@ export function ResourceResidentCard({
       />
       <p className="resident-participation">{participation}</p>
       <div className="resident-card-actions">
-        {guideTarget === `invite:${agent.id}` && !present ? (
+        {guideTarget === `invite:${agent.id}` && !present && !unplaced ? (
           <ActionDialog
             title={`${displayName}を場に招く`}
             guideTarget={guideTarget}
@@ -366,7 +376,7 @@ export function ResourceResidentCard({
           </ActionDialog>
         ) : (
           <button
-            disabled={busy || otherPlace}
+            disabled={busy || otherPlace || unplaced}
             onClick={() =>
               void command(
                 () => service.setMember(agent.id, !present),
@@ -499,6 +509,7 @@ export function ResourceResidentCard({
             持続力：{staminaExecution ? "前回の評価は未確定" : staminaState}
           </p>
         )}
+        {staminaNotice && <p>{staminaNotice}</p>}
         {staminaExecution && (
           <button
             type="button"

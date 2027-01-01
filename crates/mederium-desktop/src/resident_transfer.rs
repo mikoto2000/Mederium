@@ -50,7 +50,7 @@ pub struct DefinitionPackage {
 }
 
 /// Destination selected and confirmed through Native, independent of the file.
-#[derive(Clone, serde::Deserialize)]
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DestinationGuard {
     pub world_id: String,
@@ -110,8 +110,8 @@ pub enum PackageCopy {
 pub struct AcceptanceReceipt {
     pub acceptance_id: Uuid,
     pub store_id: Uuid,
-    pub world_id: String,
-    pub place_id: String,
+    pub world_id: Option<String>,
+    pub place_id: Option<String>,
     pub resident_id: String,
     pub world_name: Option<String>,
     pub place_name: Option<String>,
@@ -123,3 +123,10 @@ mod h1_tests;
 
 #[cfg(test)]
 mod assessment_tests;
+
+/// Shared, already decoded resident intake used by explicit local import.
+pub enum ResidentIntake<'a> {
+    Definition(&'a DefinitionPackage),
+    Remembered(&'a RememberedPackage),
+    WithInitial(&'a initial_memory::Package),
+}

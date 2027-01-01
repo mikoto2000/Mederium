@@ -4,7 +4,6 @@ use crate::resident_transfer::{
     SourceGuard,
 };
 use serde_json::json;
-use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
 impl Generation2Store {
@@ -56,7 +55,20 @@ impl Generation2Store {
             if previous != fingerprint {
                 return Err(Error::Conflict);
             }
-            return Ok(receipt(operation_id, resident_id, destination, kind));
+            let retired = kind == Move && resident_id != source.resident_id;
+            return Ok(receipt(operation_id, resident_id, destination, retired));
+        }
+        let used: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM resource_commands WHERE id=?1)
+                OR EXISTS(SELECT 1 FROM pending_commands WHERE id=?1)
+                OR EXISTS(SELECT 1 FROM management_receipts WHERE id=?1)",
+        )
+        .bind(&command)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if used {
+            return Err(Error::Conflict);
         }
         super::resident_transfer::check_destination(&mut tx, &source.scope).await?;
         super::resident_transfer::check_scope(&mut tx, destination, false).await?;
@@ -76,15 +88,23 @@ impl Generation2Store {
         .ok_or(Error::Conflict)?;
         authorize()?;
 
-        let (resident_id, acceptance_id) = if kind == Relocate {
+        let (resident_id, acceptance_id) = if kind != Copy {
             super::resident_capture::check_source_quiescent(&mut tx, source).await?;
-            depart(&mut tx, source, &command, &fingerprint, &name, present).await?;
-            sqlx::query("UPDATE resident_placements SET place_id=? WHERE agent_id=?")
-                .bind(&destination.place_id)
-                .bind(&source.resident_id)
-                .execute(&mut *tx)
-                .await
-                .map_err(storage)?;
+            let departure = present.then_some((
+                source.scope.place_id.as_str(),
+                name.as_str(),
+                command.as_str(),
+                fingerprint.as_str(),
+            ));
+            super::resident_membership::depart_in(&mut tx, &source.resident_id, departure).await?;
+            super::resident_membership::set_location_in(
+                &mut tx,
+                &source.resident_id,
+                source.resident_revision,
+                Some(&destination.world_id),
+                (kind == Relocate).then_some(destination.place_id.as_str()),
+            )
+            .await?;
             (source.resident_id.clone(), None)
         } else {
             let captured =
@@ -124,9 +144,6 @@ impl Generation2Store {
             if accepted.acceptance_id != acceptance_id {
                 return Err(Error::Conflict);
             }
-            if kind == Move {
-                depart(&mut tx, source, &command, &fingerprint, &name, present).await?;
-            }
             (accepted.resident_id, Some(acceptance_id.to_string()))
         };
 
@@ -139,73 +156,22 @@ impl Generation2Store {
         .bind(match kind { Relocate => "Relocate", Copy => "Copy", Move => "Move" })
         .bind(acceptance_id)
         .execute(&mut *tx).await.map_err(storage)?;
-        if kind == Move {
-            sqlx::query("INSERT INTO resident_retirements(agent_id,transfer_id) VALUES(?,?)")
-                .bind(&source.resident_id)
-                .bind(&command)
-                .execute(&mut *tx)
-                .await
-                .map_err(storage)?;
-        }
         tx.commit().await.map_err(storage)?;
-        Ok(receipt(operation_id, resident_id, destination, kind))
+        Ok(receipt(operation_id, resident_id, destination, false))
     }
-}
-
-async fn depart(
-    tx: &mut Transaction<'_, Sqlite>,
-    source: &SourceGuard,
-    command: &str,
-    fingerprint: &str,
-    name: &str,
-    present: bool,
-) -> Result<(), Error> {
-    let resident = &source.resident_id;
-    sqlx::query("DELETE FROM current_activity_kinds WHERE agent_id=?")
-        .bind(resident)
-        .execute(&mut **tx)
-        .await
-        .map_err(storage)?;
-    sqlx::query("DELETE FROM current_activities WHERE agent_id=?")
-        .bind(resident)
-        .execute(&mut **tx)
-        .await
-        .map_err(storage)?;
-    let target = format!("membership:{resident}");
-    let revision: i64 = sqlx::query_scalar(
-        "UPDATE memberships SET present=0,
-           revision=1+max(revision,coalesce((SELECT accepted_revision FROM management_targets WHERE target=?),0))
-         WHERE agent_id=? RETURNING revision",
-    ).bind(&target).bind(resident).fetch_one(&mut **tx).await.map_err(storage)?;
-    let payload = serde_json::to_string(&crate::resource_management::ResourceChange::Member {
-        agent_id: resident.clone(),
-        present: false,
-        revision,
-    })
-    .map_err(|_| Error::Storage)?;
-    sqlx::query(
-        "UPDATE management_targets SET accepted_revision=?1,applied_revision=?1,applied_payload=?2,preview=?2
-         WHERE target=?3",
-    ).bind(revision).bind(payload).bind(&target).execute(&mut **tx).await.map_err(storage)?;
-    if present {
-        crate::scene_storage::save_receipt(tx, command, fingerprint).await?;
-        sqlx::query("INSERT INTO publication_pending(command_id,kind,text,subject_agent_id) VALUES(?,'AgentLeft',?,?)")
-            .bind(command).bind(name).bind(resident).execute(&mut **tx).await.map_err(storage)?;
-    }
-    Ok(())
 }
 
 fn receipt(
     operation_id: Uuid,
     resident_id: String,
     destination: &DestinationGuard,
-    kind: LocalTransferKind,
+    source_retired: bool,
 ) -> LocalTransferReceipt {
     LocalTransferReceipt {
         operation_id,
         world_id: destination.world_id.clone(),
         place_id: destination.place_id.clone(),
         resident_id,
-        source_retired: kind == LocalTransferKind::Move,
+        source_retired,
     }
 }

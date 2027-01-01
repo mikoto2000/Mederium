@@ -157,7 +157,8 @@ async fn accepts_package_without_assessment_and_reuses_receipt_after_world_delet
         )
         .await
         .unwrap();
-    assert!(deleted.deleted);
+    assert!(!deleted.deleted);
+    assert_eq!(deleted.world_id, receipt.world_id);
     assert_eq!(deleted.resident_id, receipt.resident_id);
     assert!(store.catalog().await.unwrap().agents.is_empty());
 }
@@ -627,7 +628,7 @@ async fn remembered_acceptance_persists_an_owned_head_short_memory_and_exact_ene
 }
 
 #[tokio::test]
-async fn local_transfer_separates_copies_and_rolls_back_before_source_retirement() {
+async fn local_transfer_separates_copies_and_rolls_back_on_membership_change() {
     use crate::resident_transfer::{LocalTransferKind, SourceGuard};
     let root = std::env::temp_dir().join(format!("mederium-local-transfer-{}", Uuid::new_v4()));
     let (store, signal, _) = crate::resource_binding::tests::assessed_fixture_on(
@@ -730,7 +731,7 @@ async fn local_transfer_separates_copies_and_rolls_back_before_source_retirement
     assert_eq!(original, (true, false, -1));
     assert_eq!(flags(copy.resident_id.clone()).await, (false, false, -1));
 
-    sqlx::query("CREATE TRIGGER fixture_reject_retirement BEFORE INSERT ON resident_retirements BEGIN SELECT RAISE(ABORT,'fixture'); END")
+    sqlx::query("CREATE TRIGGER fixture_reject_move BEFORE UPDATE OF world_id ON agents WHEN NEW.world_id IS NOT OLD.world_id BEGIN SELECT RAISE(ABORT,'fixture'); END")
         .execute(&store.resources().pool).await.unwrap();
     store
         .prepare_memory_trait_draft(&resident.id, signal.permit())
@@ -752,7 +753,7 @@ async fn local_transfer_separates_copies_and_rolls_back_before_source_retirement
         .await
         .unwrap();
     assert_eq!(copies, 1);
-    sqlx::query("DROP TRIGGER fixture_reject_retirement")
+    sqlx::query("DROP TRIGGER fixture_reject_move")
         .execute(&store.resources().pool)
         .await
         .unwrap();
@@ -764,7 +765,8 @@ async fn local_transfer_separates_copies_and_rolls_back_before_source_retirement
         .await
         .unwrap();
     assert_ne!(moved.resident_id, copy.resident_id);
-    assert_eq!(flags(resident.id.clone()).await, (false, true, -1));
+    assert_eq!(moved.resident_id, resident.id);
+    assert!(!moved.source_retired);
     assert_eq!(flags(moved.resident_id.clone()).await, (false, false, -1));
     assert_eq!(
         store
@@ -818,7 +820,17 @@ async fn local_transfer_separates_copies_and_rolls_back_before_source_retirement
             .unwrap()
         }
     };
-    let moved_memory = read_memory(moved.resident_id.clone()).await;
+    let source_experience = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT payload FROM resident_memory_events WHERE agent_id=? AND id=?",
+        )
+        .bind(&moved.resident_id)
+        .bind(&origin_event)
+        .fetch_one(&reopened.resources().pool)
+        .await
+        .unwrap()
+    };
+    let moved_memory = source_experience().await;
     let copy_memory = read_memory(copy.resident_id.clone()).await;
     assert!(moved_memory.contains("元の世界で体験した発話"));
     assert!(copy_memory.contains("元の世界で体験した発話"));
@@ -828,7 +840,7 @@ async fn local_transfer_separates_copies_and_rolls_back_before_source_retirement
         })
         .await
         .unwrap();
-    assert_eq!(read_memory(moved.resident_id.clone()).await, moved_memory);
+    assert_eq!(source_experience().await, moved_memory);
     assert_eq!(read_memory(copy.resident_id.clone()).await, copy_memory);
 
     reopened
@@ -912,7 +924,7 @@ async fn relocation_keeps_identity_and_experience_origin_without_inviting_destin
     ).bind(&agent.id).fetch_one(&store.resources().pool).await.unwrap();
     assert_eq!(
         state,
-        (destination.place_id.clone(), false, agent.revision, 1)
+        (destination.place_id.clone(), false, agent.revision + 1, 1)
     );
     assert!(store.capture_remembered(&original).await.is_err());
 
@@ -922,6 +934,7 @@ async fn relocation_keeps_identity_and_experience_origin_without_inviting_destin
         .unwrap();
     let moved_source = SourceGuard {
         scope: destination.clone(),
+        resident_revision: original.resident_revision + 1,
         ..original
     };
     let captured = store.capture_remembered(&moved_source).await.unwrap();

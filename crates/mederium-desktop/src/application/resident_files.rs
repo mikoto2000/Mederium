@@ -11,7 +11,7 @@ use crate::{
     },
     resident_transfer::{
         AcceptanceReceipt, DefinitionPackage, DestinationGuard, PackageCopy, RememberedPackage,
-        ResidentDefinition, SourceGuard,
+        ResidentDefinition, ResidentIntake, SourceGuard,
     },
 };
 use mederium_domain::Error;
@@ -70,7 +70,29 @@ enum ExportKind {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PreviewArgs {
-    target: FileTarget,
+    target: ImportTarget,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ImportTarget {
+    Scoped(FileTarget),
+    Independent(IndependentImport),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct IndependentImport {
+    operation_context: OperationContext,
+}
+
+impl ImportTarget {
+    fn context(&self) -> &OperationContext {
+        match self {
+            Self::Scoped(target) => &target.operation_context,
+            Self::Independent(target) => &target.operation_context,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -87,7 +109,7 @@ struct CancelArgs {
 }
 
 pub(super) struct PendingImport {
-    target: FileTarget,
+    target: ImportTarget,
     package: ImportPackage,
     known_receipt: Option<Uuid>,
 }
@@ -99,6 +121,13 @@ enum ImportPackage {
 }
 
 impl ImportPackage {
+    fn intake(&self) -> ResidentIntake<'_> {
+        match self {
+            Self::Definition(package) => ResidentIntake::Definition(package),
+            Self::Remembered(package) => ResidentIntake::Remembered(package),
+            Self::RememberedWithProvenance(package) => ResidentIntake::WithInitial(package),
+        }
+    }
     fn definition(&self) -> &ResidentDefinition {
         match self {
             Self::Definition(package) => &package.definition,
@@ -136,8 +165,8 @@ pub(super) struct Preview {
     name: String,
     soul: String,
     icon_data_url: Option<String>,
-    world_name: String,
-    place_name: String,
+    world_name: Option<String>,
+    place_name: Option<String>,
     same_name: bool,
     existing: Option<Registration>,
 }
@@ -146,8 +175,8 @@ pub(super) struct Preview {
 #[serde(rename_all = "camelCase")]
 pub(super) struct Registration {
     resident_id: String,
-    world_id: String,
-    place_id: String,
+    world_id: Option<String>,
+    place_id: Option<String>,
     world_name: Option<String>,
     place_name: Option<String>,
     deleted: bool,
@@ -283,9 +312,16 @@ pub(super) async fn preview_resident_file<R: tauri::Runtime>(
     })
     .await
     .map_err(|_| safe(Error::Storage))??;
-    let catalog = state
+    if let ImportTarget::Scoped(target) = &args.target {
+        state
+            .driver
+            .definition_file_catalog(&target.destination(), &target.operation_context)
+            .await
+            .map_err(safe)?;
+    }
+    let same_name = state
         .driver
-        .definition_file_catalog(&args.target.destination(), &args.target.operation_context)
+        .preview_unaffiliated_resident(&package.definition().name, args.target.context())
         .await
         .map_err(safe)?;
     let existing = package
@@ -301,12 +337,9 @@ pub(super) async fn preview_resident_file<R: tauri::Runtime>(
         name: definition.name.clone(),
         soul: definition.soul.clone(),
         icon_data_url: definition.icon_data_url.clone(),
-        world_name: catalog.world.ok_or_else(|| safe(Error::Conflict))?.name,
-        place_name: catalog.place.ok_or_else(|| safe(Error::Conflict))?.name,
-        same_name: catalog
-            .agents
-            .iter()
-            .any(|agent| agent.name == definition.name),
+        world_name: None,
+        place_name: None,
+        same_name,
         existing: existing.map(Registration::from),
     };
     let expiry = Instant::now() + PREVIEW_TTL;
@@ -368,10 +401,19 @@ pub(super) async fn accept_resident_file(
         .take(&args.preview_id, Instant::now());
     let receipt = match pending {
         Ok(pending) if pending.known_receipt.is_some() && !args.additional_copy => {
-            let destination = pending.target.destination();
+            if let ImportTarget::Scoped(target) = &pending.target {
+                state
+                    .driver
+                    .definition_file_catalog(&target.destination(), &target.operation_context)
+                    .await
+                    .map_err(safe)?;
+            }
             state
                 .driver
-                .definition_file_catalog(&destination, &pending.target.operation_context)
+                .preview_unaffiliated_resident(
+                    &pending.package.definition().name,
+                    pending.target.context(),
+                )
                 .await
                 .map_err(safe)?;
             pending
@@ -387,29 +429,23 @@ pub(super) async fn accept_resident_file(
             } else {
                 PackageCopy::Existing
             };
-            let destination = pending.target.destination();
-            let context = &pending.target.operation_context;
-            match pending.package {
-                ImportPackage::Definition(package) => {
-                    state
-                        .driver
-                        .accept_definition_package(id, &package, &destination, copy, context)
-                        .await
-                }
-                ImportPackage::Remembered(package) => {
-                    state
-                        .driver
-                        .accept_remembered_package(id, &package, &destination, copy, context)
-                        .await
-                }
-                ImportPackage::RememberedWithProvenance(package) => {
-                    state
-                        .driver
-                        .accept_resident_with_initial(id, &package, &destination, copy, context)
-                        .await
-                }
+            if let ImportTarget::Scoped(target) = &pending.target {
+                state
+                    .driver
+                    .definition_file_catalog(&target.destination(), &target.operation_context)
+                    .await
+                    .map_err(safe)?;
             }
-            .map_err(safe)?
+            state
+                .driver
+                .accept_unaffiliated_resident(
+                    id,
+                    pending.package.intake(),
+                    copy,
+                    pending.target.context(),
+                )
+                .await
+                .map_err(safe)?
         }
         Err(_) => state
             .driver
@@ -543,13 +579,13 @@ mod tests {
                 assert_eq!(receipt.acceptance_id, lost_operation);
                 let preview_id = Uuid::new_v4().to_string();
                 let pending = PendingImport {
-                    target: FileTarget {
+                    target: ImportTarget::Scoped(FileTarget {
                         world_id: target.world_id.clone(),
                         world_revision: target.world_revision,
                         place_id: target.place_id.clone(),
                         place_revision: target.place_revision,
                         operation_context: driver.operation_context(),
-                    },
+                    }),
                     package,
                     known_receipt: Some(receipt.acceptance_id),
                 };
@@ -625,8 +661,8 @@ mod tests {
         let (new_copy, _) = prepare(&destination);
         let copied = accept(new_copy, true).unwrap();
         assert_ne!(copied["residentId"], result["residentId"]);
-        assert_eq!(copied["worldId"], destination.world_id);
-        assert_eq!(copied["placeId"], destination.place_id);
+        assert!(copied["worldId"].is_null());
+        assert!(copied["placeId"].is_null());
         assert_eq!(count(), (2, 2));
     }
 }

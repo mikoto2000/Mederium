@@ -237,6 +237,22 @@ export type Agent = {
   modelProfileId: string | null;
   iconDataUrl?: string | null;
 };
+export type ResidentDefinitionChange = Omit<Agent, "worldId">;
+export type ManagedResident = {
+  definition: Omit<ResidentDefinitionChange, "markdown"> & {
+    markdown: string | null;
+    worldId: string | null;
+  };
+  worldId: string | null;
+  placeId: string | null;
+  present: boolean;
+  assessmentState: string;
+};
+export type MembershipChange =
+  | { kind: "Unassign" }
+  | { kind: "World"; worldId: string; worldRevision: number }
+  | { kind: "Place"; destination: ObservationDestination }
+  | { kind: "Unplace" };
 export type Connection = {
   id: string;
   name: string;
@@ -310,6 +326,7 @@ export type Resident = {
   activity: string | null;
   canAssess: boolean;
   assessmentExecutionId: string | null;
+  assessmentBlockReason?: "InterruptedInPreviousWorld";
   memoryAssessmentExecutionId?: string;
   memoryAssessmentRevision?: string | null;
   memoryUnknownExecutionId?: string | null;
@@ -613,6 +630,7 @@ export type ObservationDestination = {
 };
 export type ObservationWindowMode = "Normal" | "Compact";
 export type Snapshot = {
+  managedResidents?: ManagedResident[];
   observationWindowMode?: ObservationWindowMode;
   observationOpenRequest?: string;
   observationOpenTarget?: ObservationStopTarget | null;
@@ -733,8 +751,8 @@ export type ResidentFileTarget = {
 };
 export type ResidentFileRegistration = {
   residentId: string;
-  worldId: string;
-  placeId: string;
+  worldId: string | null;
+  placeId: string | null;
   worldName: string | null;
   placeName: string | null;
   deleted: boolean;
@@ -745,8 +763,8 @@ export type ResidentImportPreview = {
   name: string;
   soul: string;
   iconDataUrl: string | null;
-  worldName: string;
-  placeName: string;
+  worldName: string | null;
+  placeName: string | null;
   sameName: boolean;
   existing: ResidentFileRegistration | null;
 };
@@ -759,7 +777,7 @@ export interface ResidentFiles {
     kind: ResidentFileKind,
   ): Promise<boolean>;
   previewImport(
-    target: ResidentFileTarget,
+    target: ResidentFileTarget | Pick<ResidentFileTarget, "operationContext">,
   ): Promise<ResidentImportPreview | null>;
   cancelImport(previewId: string): Promise<void>;
   acceptImport(
@@ -869,6 +887,18 @@ export interface ResourceApplicationService {
   ): Promise<ObservationPage>;
   sampleDefinitions(): Promise<SampleDraft>;
   loadSamples(value: SampleDraft): Promise<void>;
+  saveManagedResident(
+    operationId: string,
+    definition: ResidentDefinitionChange,
+    operationContext: Snapshot["operationContext"],
+  ): Promise<void>;
+  changeResidentMembership(
+    operationId: string,
+    id: string,
+    revision: number,
+    change: MembershipChange,
+    operationContext: Snapshot["operationContext"],
+  ): Promise<void>;
   transferLocalResident(
     operationId: string,
     source: LocalTransferSource,

@@ -166,6 +166,9 @@ pub(super) async fn project_in(
     let rows=sqlx::query("SELECT target,accepted_revision,applied_revision,preview FROM management_targets WHERE target NOT LIKE 'theme:%'
       AND target NOT LIKE 'scene:%'
       AND NOT EXISTS(SELECT 1 FROM resident_retirements r WHERE target IN ('agent:'||r.agent_id,'membership:'||r.agent_id))
+      AND NOT EXISTS(SELECT 1 FROM agents a WHERE a.world_id IS NULL AND target IN ('agent:'||a.id,'membership:'||a.id))
+      AND NOT EXISTS(SELECT 1 FROM retired_worlds w WHERE target='world:'||w.id)
+      AND NOT EXISTS(SELECT 1 FROM retired_world_entities r WHERE r.kind='Place' AND target='place:'||r.id)
       ORDER BY target").fetch_all(&mut **tx).await.map_err(storage)?;
     let mut targets = Vec::new();
     let mut editing_catalog = catalog.clone();

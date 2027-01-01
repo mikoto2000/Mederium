@@ -696,6 +696,7 @@ async fn world_set_memory_h1_commits_reexports_and_fences_legacy_transfer() {
                 .unwrap();
             let relocated_guard = SourceGuard {
                 scope: same_world,
+                resident_revision: guard.resident_revision + 1,
                 ..guard
             };
             check_v3_transfers(
@@ -726,7 +727,10 @@ async fn world_set_memory_h1_commits_reexports_and_fences_legacy_transfer() {
                     )
                     .await
                     .unwrap();
-                assert_ne!(transferred.resident_id, resident);
+                assert_eq!(
+                    transferred.resident_id == resident,
+                    kind == LocalTransferKind::Move
+                );
                 let head = store
                     .native_catalog()
                     .memory_head(&transferred.resident_id)
@@ -1001,8 +1005,11 @@ async fn check_v3_transfers(
                 .unwrap(),
             moved
         );
-        assert_eq!(moved.source_retired, kind == LocalTransferKind::Move);
-        assert_ne!(moved.resident_id, guard.resident_id);
+        assert!(!moved.source_retired);
+        assert_eq!(
+            moved.resident_id == guard.resident_id,
+            kind == LocalTransferKind::Move
+        );
         assert_eq!(
             store
                 .native_catalog()
