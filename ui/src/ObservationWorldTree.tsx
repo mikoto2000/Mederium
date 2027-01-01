@@ -6,6 +6,7 @@ import type {
   Snapshot,
 } from "./resourceApplication.js";
 import { AgentAvatar } from "./AgentAvatar.js";
+import type { WorldTreeExpansion } from "./useWorldTreeExpansion.js";
 
 const avatarSlot = 26;
 const emptyRoster: ObservationParticipant[] = [];
@@ -220,21 +221,17 @@ function PlaceRoster({
 export function ObservationWorldTree({
   worlds,
   catalog,
+  expansion: { expanded, isWorldOpen, toggleExpanded, toggleWorld },
   locked,
   onSelect,
 }: {
   worlds: ObservationWorld[];
   catalog: Snapshot["catalog"];
+  expansion: WorldTreeExpansion;
   locked: boolean;
   onSelect: (world: ObservationWorld, place: ObservationPlace) => void;
 }) {
   const listId = useId();
-  const [expanded, setExpanded] = useState(
-    () => !window.matchMedia("(max-width: 680px)").matches,
-  );
-  const [worldExpansion, setWorldExpansion] = useState(
-    () => new Map<string, boolean>(),
-  );
   const catalogIcons = new Map(
     catalog.agents.map(({ id, iconDataUrl }) => [id, iconDataUrl]),
   );
@@ -248,7 +245,7 @@ export function ObservationWorldTree({
         aria-label={expanded ? "世界と場を閉じる" : "世界と場を開く"}
         aria-expanded={expanded}
         aria-controls={listId}
-        onClick={() => setExpanded(!expanded)}
+        onClick={toggleExpanded}
       >
         <span aria-hidden="true">{expanded ? "«" : "»"}</span>
         {expanded && " 世界と場"}
@@ -262,7 +259,7 @@ export function ObservationWorldTree({
             <ul>
               {worlds.map((world, index) => {
                 const currentWorld = world.id === catalog.world?.id;
-                const open = worldExpansion.get(world.id) ?? currentWorld;
+                const open = isWorldOpen(world.id);
                 const placesId = `${listId}-${index}`;
                 const worldButtonId = `${placesId}-toggle`;
                 const placeLabels = open ? distinctLabels(world.places) : [];
@@ -274,11 +271,7 @@ export function ObservationWorldTree({
                       className="observation-tree-world"
                       aria-expanded={open}
                       aria-controls={placesId}
-                      onClick={() =>
-                        setWorldExpansion((previous) =>
-                          new Map(previous).set(world.id, !open),
-                        )
-                      }
+                      onClick={() => toggleWorld(world.id)}
                     >
                       <span aria-hidden="true">{open ? "▾" : "▸"} </span>
                       {worldLabels[index]}

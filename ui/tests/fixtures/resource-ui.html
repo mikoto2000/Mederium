@@ -842,8 +842,26 @@
       if (worldTreeFixture) {
         const refresh = () =>
           document.dispatchEvent(new Event("visibilitychange"));
+        const initialWorlds = new Map(
+          snapshot.observationWorlds.map((world) => [world.id, world]),
+        );
         window.worldTreeFixture = {
           calls,
+          setWorldList(worlds) {
+            snapshot.observationWorlds = worlds?.map(({ id, name }) => ({
+              revision: 1,
+              selectedPlaceId: null,
+              places: [],
+              ...initialWorlds.get(id),
+              id,
+              name,
+            }));
+            refresh();
+          },
+          failNextRead() {
+            failSnapshot = true;
+            refresh();
+          },
           setResidents(change) {
             placeB.participants = treeResidents.slice(
               0,
