@@ -77,7 +77,7 @@ A/B/C0〜C5の許可された製品実装・機械検証・全PR通常merge/main
 
 ## Windows 通常版の説明文棚卸し
 
-[#326 の棚卸し・文言案・回帰計画](verification/issue-326/COPY_AUDIT.md)と[全85項目の文言台帳](verification/issue-326/INVENTORY.md)。改善案はレビュー待ち。
+[#326 の棚卸し・文言案・回帰計画](verification/issue-326/COPY_AUDIT.md)と[全85項目の文言台帳](verification/issue-326/INVENTORY.md)。[#346 の実装候補と85項目の採否](verification/issue-346/INVENTORY.md)・[実施した検証](verification/issue-346/RUN_RESULTS.md)。
 
 ## Windows 通常版の確認・承認
 
