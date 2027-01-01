@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   AccountingExecution,
   ClockReview,
+  Connection,
   FiniteReview,
   Profile,
   ResourceApplicationService,
@@ -10,6 +11,10 @@ import type {
   UsageReviewPage,
 } from "./resourceApplication.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
+import type {
+  CompanionConnectionHold,
+  CompanionHoldReason,
+} from "./companionApplication.js";
 import { useContext } from "react";
 import {
   ActionDialog,
@@ -85,6 +90,9 @@ function FiniteDialog({
   buttonLabel,
   completionNotice,
   onCompleted,
+  onOpened,
+  onClosed,
+  invalidated,
   guideTarget,
   busy,
   enabled,
@@ -103,6 +111,9 @@ function FiniteDialog({
   buttonLabel?: string;
   completionNotice?: string;
   onCompleted?: () => void;
+  onOpened?: () => void;
+  onClosed?: () => void;
+  invalidated?: string;
   guideTarget?: string;
   busy: boolean;
   enabled: boolean;
@@ -120,6 +131,11 @@ function FiniteDialog({
   const [quote, setQuote] = useState<Quote | null>(null);
   const [completed, setCompleted] = useState(false);
   const { retrySnapshot } = useContext(CommandFeedbackContext);
+  const invalidatedNotice = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const notice = invalidatedNotice.current;
+    if (notice?.closest("dialog")?.open) notice.focus();
+  }, [invalidated]);
   const quoteCurrent =
     quote &&
     (activeReviewId === undefined || activeReviewId === quote.reviewId);
@@ -135,16 +151,28 @@ function FiniteDialog({
       busy={busy}
       disabled={!enabled || viewBlocked}
       closeOnSuccess={completed}
-      onOpened={reset}
+      onOpened={() => {
+        reset();
+        onOpened?.();
+      }}
       onClosed={() => {
         if (completed && onCompleted) queueMicrotask(onCompleted);
         reset();
+        onClosed?.();
       }}
     >
-      {children}
-      <p>
-        会話を停止してから、今回の内容と上限を確認してください。確認の段階では推論を送りません。
-      </p>
+      {invalidated ? (
+        <p role="status" tabIndex={-1} ref={invalidatedNotice}>
+          {invalidated}
+        </p>
+      ) : (
+        <>
+          {children}
+          <p>
+            会話を停止してから、今回の内容と上限を確認してください。確認の段階では推論を送りません。
+          </p>
+        </>
+      )}
       <form
         onSubmit={async (event) => {
           event.preventDefault();
@@ -162,7 +190,7 @@ function FiniteDialog({
           );
         }}
       >
-        {contextLimit !== undefined && (
+        {contextLimit !== undefined && !invalidated && (
           <p>
             事前の入力計数は行いません。設定済みの文脈容量（{contextLimit}
             トークン）を今回の上限として確保し、応答後に実際の利用量を精算します。
@@ -176,18 +204,18 @@ function FiniteDialog({
               inputMode="numeric"
               pattern="[1-9][0-9]*"
               required
-              disabled={busy}
+              disabled={busy || !!invalidated}
             />
           </label>
         )}
         <button disabled={busy || viewBlocked}>今回の内容と上限を確認</button>
       </form>
-      {quote && !quoteCurrent && !busy && !retrySnapshot && (
+      {quote && !quoteCurrent && !busy && !retrySnapshot && !invalidated && (
         <p role="status">
           確認内容は現在の状態で使えません。確認内容を作り直してください。
         </p>
       )}
-      {quoteCurrent && (
+      {quoteCurrent && !invalidated && (
         <ResourceRecoveryLimit
           quote={quote}
           busy={busy || !enabled || viewBlocked}
@@ -222,17 +250,26 @@ export function ModelResponseCheck({
   guideTarget,
   blocked = false,
   onCompleted,
+  companionTarget,
 }: Props & {
   profile: Profile;
   buttonLabel?: string;
   guideTarget?: string;
   blocked?: boolean;
   onCompleted?: () => void;
+  companionTarget?: {
+    connection: Connection;
+    invalidated?: string;
+    onOpened: () => void;
+    onClosed: () => void;
+  };
 }) {
-  if (!snapshot.catalog.world) return null;
-  const connection = snapshot.catalog.connections.find(
-    (item) => item.id === profile.connectionId,
-  );
+  if (!snapshot.catalog.world && !companionTarget) return null;
+  const connection =
+    companionTarget?.connection ??
+    snapshot.catalog.connections.find(
+      (item) => item.id === profile.connectionId,
+    );
   const needsConfiguredLimit = snapshot.settings.tokenModels?.some(
     (model) =>
       model.profileId === profile.id &&
@@ -255,6 +292,9 @@ export function ModelResponseCheck({
           : "モデルの応答を確認しました。観察の準備状況を確認してください。"
       }
       onCompleted={onCompleted}
+      onOpened={companionTarget?.onOpened}
+      onClosed={companionTarget?.onClosed}
+      invalidated={companionTarget?.invalidated}
       prepare={async (maxTokens) => {
         const review = await service.reviewProbe(profile.id, maxTokens);
         return {
@@ -284,6 +324,128 @@ export function ModelResponseCheck({
       </dl>
       <p>接続先で料金が発生する場合があります。</p>
     </FiniteDialog>
+  );
+}
+
+const holdReasons: Record<CompanionHoldReason, string> = {
+  Transport: "接続先との通信に問題がありました。",
+  ProviderRejected: "接続先がリクエストを受け付けませんでした。",
+  RecoveredUnknown: "前回の通信が完了したか確認できません。",
+  CredentialUnavailable: "接続先の認証を確認できませんでした。",
+  SecurityRejected: "接続先への送信に必要な安全条件を確認できませんでした。",
+};
+
+const holdTargetChanged =
+  "対象の登録が変更されたか、反映されていません。接続とモデルの設定を確認してください。";
+
+export function CompanionResponseCheck({
+  hold,
+  savedModelId,
+  snapshot,
+  snapshotStale,
+  busy,
+  service,
+  command,
+  onCompleted,
+}: Props & {
+  hold: CompanionConnectionHold;
+  savedModelId?: string;
+  snapshotStale: boolean;
+  onCompleted: () => void;
+}) {
+  const [opened, setOpened] = useState<{
+    profile: Profile;
+    connection: Connection;
+  } | null>(null);
+  const [invalidatedHold, setInvalidatedHold] =
+    useState<CompanionConnectionHold | null>(null);
+  const changedNotice = useRef<HTMLParagraphElement>(null);
+  const matchesProfile = (item: Profile) =>
+    item.id === hold.profileId &&
+    item.connectionId === hold.connectionId &&
+    item.revision === hold.profileRevision;
+  const matchesConnection = (item: Connection) =>
+    item.id === hold.connectionId && item.revision === hold.connectionRevision;
+
+  const profile = snapshot.catalog.profiles.find(matchesProfile);
+  const connection = snapshot.catalog.connections.find(matchesConnection);
+  const targetChanged =
+    !profile ||
+    !connection ||
+    !snapshot.editingCatalog.profiles.some(matchesProfile) ||
+    !snapshot.editingCatalog.connections.some(matchesConnection) ||
+    savedModelId !== hold.profileId;
+
+  useEffect(() => {
+    if (targetChanged) setInvalidatedHold(hold);
+  }, [targetChanged, hold]);
+
+  const invalidated = targetChanged || invalidatedHold === hold;
+  const current =
+    !invalidated && profile && connection ? { profile, connection } : null;
+  const dialogTarget = opened ?? current;
+  const stopped =
+    ["Stopped", "Paused"].includes(snapshot.lifecycle) && !snapshot.runIntent;
+  const blocked =
+    !snapshot.realInferenceEnabled || !snapshot.catalog.world
+      ? "応答確認に必要な世界と外部送信の設定を確認してください。"
+      : !stopped
+        ? "観察を停止してから、モデルの応答確認を開いてください。"
+        : snapshotStale
+          ? "最新の状態を読み込んでから、モデルの応答確認を開いてください。"
+          : undefined;
+
+  return (
+    <>
+      {current ? (
+        <>
+          <div role="alert" className="error">
+            <p>この接続先は保留中です</p>
+            <p>
+              {hold.reason
+                ? holdReasons[hold.reason]
+                : "保留理由を確認できません。"}
+            </p>
+          </div>
+          <dl className="review-details">
+            <dt>接続先</dt>
+            <dd>
+              {current.connection.name}
+              <small>{current.connection.url}</small>
+            </dd>
+            <dt>対象モデル</dt>
+            <dd>{current.profile.modelId}</dd>
+          </dl>
+          {blocked && <p role="status">{blocked}</p>}
+        </>
+      ) : (
+        <p role="status" ref={changedNotice} tabIndex={-1}>
+          {holdTargetChanged}
+        </p>
+      )}
+      {dialogTarget && (
+        <ModelResponseCheck
+          profile={dialogTarget.profile}
+          snapshot={snapshot}
+          busy={busy}
+          service={service}
+          command={command}
+          buttonLabel="モデルの応答確認へ"
+          blocked={invalidated || !!blocked}
+          onCompleted={onCompleted}
+          companionTarget={{
+            connection: dialogTarget.connection,
+            invalidated: invalidated ? holdTargetChanged : undefined,
+            onOpened: () => setOpened(dialogTarget),
+            onClosed: () => {
+              setOpened(null);
+              if (invalidated)
+                queueMicrotask(() => changedNotice.current?.focus());
+            },
+          }}
+        />
+      )}
+    </>
   );
 }
 

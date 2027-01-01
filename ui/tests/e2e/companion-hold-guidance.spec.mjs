@@ -141,11 +141,7 @@ for (const { mode, approved, reason } of cases) {
   );
 }
 
-test("normal entry shows confirmed guidance and never opens an obsolete model", async ({
-  page,
-  context,
-  baseURL,
-}) => {
+async function openNormalCompanion({ page, context, baseURL }) {
   const external = [];
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -189,6 +185,7 @@ test("normal entry shows confirmed guidance and never opens an obsolete model", 
         },
       };
       window.issue346Commands = [];
+      window.issue346ApproveError = "Conflict";
       window.issue346Error = {
         code: "GateClosed",
         guidance: {
@@ -230,12 +227,52 @@ test("normal entry shows confirmed guidance and never opens an obsolete model", 
               return null;
             case "review":
               window.issue346Commands.push("review");
-              throw window.issue346Error;
+              if (window.issue346DelayReview) {
+                await new Promise(
+                  (resolve) => (window.issue346ReleaseReview = resolve),
+                );
+              }
+              if (window.issue346Error) throw window.issue346Error;
+              return {
+                id: "fixture-review",
+                target: args.target,
+                purpose: "Chat",
+                connectionName: "西",
+                destination: "https://west.example.invalid/v1",
+                model: "selected-fixture-model",
+                maximumTokens: 100,
+                outputLimit: 10,
+                inputKinds: ["質問"],
+                events: [],
+                missingTurns: 0,
+                remainingTurns: 0,
+              };
+            case "approve":
+              window.issue346Commands.push("approve");
+              throw window.issue346ApproveError;
             default:
               window.issue346Commands.push(args.action);
               throw "UnexpectedFakeAction";
           }
         },
+      };
+      window.issue346Revise = () => {
+        for (const catalog of [
+          fixture.snapshot.catalog,
+          fixture.snapshot.editingCatalog,
+        ]) {
+          const connection = catalog.connections.find(
+            ({ id }) => id === connectionId,
+          );
+          Object.assign(connection, {
+            revision: 2,
+            name: "改訂した西",
+            url: "https://revised.example.invalid/v1",
+          });
+          const profile = catalog.profiles.find(({ id }) => id === profileId);
+          Object.assign(profile, { revision: 2, modelId: "revised-model" });
+        }
+        document.dispatchEvent(new Event("visibilitychange"));
       };
       window.issue346Retire = () => {
         for (const catalog of [
@@ -257,6 +294,19 @@ test("normal entry shows confirmed guidance and never opens an obsolete model", 
     .getByRole("button", { name: "観察仲間", exact: true })
     .click();
   const companion = page.getByRole("region", { name: "観察仲間", exact: true });
+  return { companion, external, errors, page };
+}
+
+test("normal entry shows confirmed guidance and never opens an obsolete model", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const { companion, external, errors } = await openNormalCompanion({
+    page,
+    context,
+    baseURL,
+  });
   await companion
     .getByRole("button", { name: "観察日誌", exact: true })
     .click();
@@ -325,6 +375,193 @@ test("normal entry shows confirmed guidance and never opens an obsolete model", 
   await expect(source).toBeVisible();
   expect(await page.evaluate(() => window.issue346Commands)).toEqual(
     Array(failures.length + 1).fill("review"),
+  );
+  expect(external).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+for (const change of ["revise", "retire"]) {
+  test(
+    "hold guidance and open response dialog invalidate on " + change,
+    async ({ page, context, baseURL }) => {
+      const { companion, external, errors } = await openNormalCompanion({
+        page,
+        context,
+        baseURL,
+      });
+      await companion
+        .getByRole("button", { name: "観察日誌", exact: true })
+        .click();
+      await companion
+        .getByRole("button", { name: "この出来事について話す" })
+        .click();
+      const question = companion.getByLabel("観察仲間に話す");
+      await question.fill("版が変わっても残る下書き");
+      const origin = companion.getByText(/下書きの出典 · .*ターン 8/);
+      const scope = companion.getByLabel("観察仲間の現在の対象");
+      const selected = await scope.innerText();
+      await companion
+        .getByRole("button", { name: "返答の送信内容を確認" })
+        .click();
+      const open = companion.getByRole("button", {
+        name: "モデルの応答確認へ",
+      });
+      await expect(companion.getByRole("alert")).toContainText(
+        "リクエストを受け付けませんでした",
+      );
+      await open.click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toContainText("https://west.example.invalid/v1");
+      await page.evaluate((change) => {
+        if (change === "revise") window.issue346Revise();
+        else window.issue346Retire();
+      }, change);
+      const invalid = "対象の登録が変更されたか、反映されていません";
+      await expect(dialog.getByRole("status")).toContainText(invalid);
+      await expect(dialog.getByRole("status")).toBeFocused();
+      await expect(dialog).not.toContainText(
+        /revised\.example|revised-model|改訂した西/,
+      );
+      await expect(
+        dialog.getByRole("button", { name: "今回の内容と上限を確認" }),
+      ).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(companion.getByRole("status")).toContainText(invalid);
+      await expect(companion.getByRole("status")).toBeFocused();
+      await expect(open).toHaveCount(0);
+      await expect(companion).not.toContainText(
+        /リクエストを受け付けませんでした|revised\.example|revised-model|改訂した西/,
+      );
+      await expect(question).toHaveValue("版が変わっても残る下書き");
+      await expect(origin).toBeVisible();
+      await expect(scope).toHaveText(selected);
+      expect(await page.evaluate(() => window.issue346Commands)).toEqual([
+        "review",
+      ]);
+      expect(external).toEqual([]);
+      expect(errors).toEqual([]);
+    },
+  );
+}
+
+test("budget or usage guidance is visible only for the rejected world, place and panel", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const { companion, external, errors } = await openNormalCompanion({
+    page,
+    context,
+    baseURL,
+  });
+  const tree = companion.getByRole("navigation", {
+    name: "観察仲間の世界と場",
+  });
+  const first = tree.getByRole("button", { name: /^窓辺の箱庭/ });
+  const second = tree.getByRole("button", { name: /^遠い箱庭/ });
+  const place = tree.getByRole("button", { name: /^同名の庭/ }).first();
+  const chat = companion.getByRole("button", { name: "チャット", exact: true });
+  const diary = companion.getByRole("button", {
+    name: "観察日誌",
+    exact: true,
+  });
+  const message = companion.getByRole("alert");
+  const usage = companion.getByRole("button", { name: "観察仲間の利用量" });
+  const prepare = companion.getByRole("button", {
+    name: "返答の送信内容を確認",
+  });
+  await first.click();
+  await companion.getByLabel("観察仲間に話す").fill("最初の世界の質問");
+  await page.evaluate(() => {
+    window.issue346Error = "BudgetInsufficient";
+  });
+  await prepare.click();
+  await expect(message).toContainText("予算が足りません");
+  await second.click();
+  await expect(message).toHaveCount(0);
+  await expect(usage).toHaveCount(0);
+
+  await first.click();
+  await companion.getByLabel("観察仲間に話す").fill("遅れて返る確認結果");
+  await page.evaluate(() => {
+    window.issue346Error = "AccountingReviewRequired";
+    window.issue346DelayReview = true;
+  });
+  await prepare.click();
+  await page.waitForFunction(() => !!window.issue346ReleaseReview);
+  await second.click();
+  await page.evaluate(() => window.issue346ReleaseReview());
+  await expect(message).toHaveCount(0);
+  await expect(usage).toHaveCount(0);
+  await first.click();
+  await expect(message).toContainText("利用実績や予算期間");
+  await expect(usage).toBeVisible();
+  await diary.click();
+  await expect(message).toHaveCount(0);
+  await chat.click();
+  await expect(usage).toBeVisible();
+  await place.click();
+  await expect(message).toHaveCount(0);
+  await expect(usage).toHaveCount(0);
+  expect(await page.evaluate(() => window.issue346Commands)).toEqual([
+    "review",
+    "review",
+  ]);
+  expect(external).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("individual confirmation displays only a confirmed rejection reason returned by Fake IPC", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const { companion, external, errors } = await openNormalCompanion({
+    page,
+    context,
+    baseURL,
+  });
+  await page.evaluate(() => {
+    window.issue346Error = null;
+  });
+  const question = companion.getByLabel("観察仲間に話す");
+  await question.fill("確認後の条件の対照");
+  const prepare = companion.getByRole("button", {
+    name: "返答の送信内容を確認",
+  });
+  const approval = companion.getByRole("button", { name: "承認して送信" });
+  const failures = [
+    [
+      {
+        code: "Conflict",
+        guidance: { kind: "conditionsChanged" },
+        raw: "private fixture text",
+      },
+      "確認した条件が変わりました",
+    ],
+    [
+      { code: "GateClosed", guidance: { kind: "reviewExpired" } },
+      "確認の有効期限が切れました",
+    ],
+    ["Conflict", "処理を進められませんでした"],
+    ["GateClosed", "処理を進められませんでした"],
+  ];
+  for (const [error, text] of failures) {
+    await page.evaluate((value) => {
+      window.issue346ApproveError = value;
+    }, error);
+    await prepare.click();
+    await approval.click();
+    await expect(companion.getByRole("alert")).toContainText(text);
+    await expect(
+      companion.getByRole("button", { name: "モデルの応答確認へ" }),
+    ).toHaveCount(0);
+    await expect(companion).not.toContainText("private fixture text");
+    await expect(question).toHaveValue("確認後の条件の対照");
+  }
+  expect(await page.evaluate(() => window.issue346Commands)).toEqual(
+    failures.flatMap(() => ["review", "approve"]),
   );
   expect(external).toEqual([]);
   expect(errors).toEqual([]);

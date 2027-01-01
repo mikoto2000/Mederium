@@ -29,7 +29,10 @@ import type {
   ManagementPage,
   SettingsSection,
 } from "./ResourceManagement.js";
-import { ModelResponseCheck } from "./ResourceRecovery.js";
+import {
+  CompanionResponseCheck,
+  ModelResponseCheck,
+} from "./ResourceRecovery.js";
 import { ResourcePreparation } from "./ResourcePreparation.js";
 import type { FileTransferDestination } from "./SettingsFileTransfer.js";
 import type { PreparationAction } from "./ResourcePreparation.js";
@@ -895,68 +898,18 @@ export function ResourceApp({
                 onConnectionSettings={() =>
                   navigate("settings", undefined, "settings-connections")
                 }
-                renderResponseCheck={(hold, savedModelId, onCompleted) => {
-                  const profile = snapshot.catalog.profiles.find(
-                    (item) =>
-                      item.id === hold.profileId &&
-                      item.connectionId === hold.connectionId,
-                  );
-                  const connection = snapshot.catalog.connections.find(
-                    (item) => item.id === hold.connectionId,
-                  );
-                  const pendingProfile = snapshot.editingCatalog.profiles.find(
-                    (item) => item.id === hold.profileId,
-                  );
-                  const pendingConnection =
-                    snapshot.editingCatalog.connections.find(
-                      (item) => item.id === hold.connectionId,
-                    );
-                  const stale =
-                    profile?.revision !== hold.profileRevision ||
-                    connection?.revision !== hold.connectionRevision ||
-                    pendingProfile?.connectionId !== hold.connectionId ||
-                    pendingProfile?.revision !== hold.profileRevision ||
-                    pendingConnection?.revision !== hold.connectionRevision ||
-                    savedModelId !== hold.profileId;
-                  const stopped =
-                    ["Stopped", "Paused"].includes(snapshot.lifecycle) &&
-                    !snapshot.runIntent;
-                  const blocked = stale
-                    ? "対象の登録が変更されたか、反映されていません。接続とモデルの設定を確認してください。"
-                    : !snapshot.realInferenceEnabled || !snapshot.catalog.world
-                      ? "応答確認に必要な世界と外部送信の設定を確認してください。"
-                      : !stopped
-                        ? "観察を停止してから、モデルの応答確認を開いてください。"
-                        : snapshotPending || pollError
-                          ? "最新の状態を読み込んでから、モデルの応答確認を開いてください。"
-                          : undefined;
-                  return (
-                    <>
-                      <dl className="review-details">
-                        <dt>接続先</dt>
-                        <dd>
-                          {connection?.name ?? "登録を確認できません"}
-                          {connection && <small>{connection.url}</small>}
-                        </dd>
-                        <dt>対象モデル</dt>
-                        <dd>{profile?.modelId ?? "登録を確認できません"}</dd>
-                      </dl>
-                      {blocked && <p role="status">{blocked}</p>}
-                      {profile && (
-                        <ModelResponseCheck
-                          profile={profile}
-                          snapshot={snapshot}
-                          busy={busy || interrupting || snapshot.busy}
-                          service={service}
-                          command={command}
-                          buttonLabel="モデルの応答確認へ"
-                          blocked={!!blocked}
-                          onCompleted={onCompleted}
-                        />
-                      )}
-                    </>
-                  );
-                }}
+                renderResponseCheck={(hold, savedModelId, onCompleted) => (
+                  <CompanionResponseCheck
+                    hold={hold}
+                    savedModelId={savedModelId}
+                    snapshot={snapshot}
+                    snapshotStale={snapshotPending || !!pollError}
+                    busy={busy || interrupting || snapshot.busy}
+                    service={service}
+                    command={command}
+                    onCompleted={onCompleted}
+                  />
+                )}
                 onUsage={(worldId) => {
                   navigate("usage");
                   setCompanionUsageWorldId(worldId);

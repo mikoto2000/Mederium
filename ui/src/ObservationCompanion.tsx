@@ -4,8 +4,7 @@ import { CompanionDiaryPreview } from "./CompanionDiaryPreview.js";
 import { distinctName } from "./WorldSetFiles.js";
 import type {
   CompanionConnectionHold,
-  CompanionHoldReason,
-  CompanionPreparationFailure,
+  CompanionActionFailure,
   CompanionEntry,
   CompanionDiaryMatch,
   CompanionSourceContext,
@@ -26,13 +25,6 @@ function sameTarget(first: CompanionTarget | null, second: CompanionTarget) {
   return first?.worldId === second.worldId && first.placeId === second.placeId;
 }
 
-const holdReasons: Record<CompanionHoldReason, string> = {
-  Transport: "接続先との通信に問題がありました。",
-  ProviderRejected: "接続先がリクエストを受け付けませんでした。",
-  RecoveredUnknown: "前回の通信が完了したか確認できません。",
-  CredentialUnavailable: "接続先の認証を確認できませんでした。",
-  SecurityRejected: "接続先への送信に必要な安全条件を確認できませんでした。",
-};
 type TreeState = {
   status: "loading" | "ready" | "error";
   worlds: CompanionWorld[];
@@ -69,7 +61,7 @@ function companionError(
   hold?: CompanionConnectionHold;
 } {
   if (error && typeof error === "object" && "guidance" in error) {
-    const { guidance } = error as CompanionPreparationFailure;
+    const { guidance } = error as CompanionActionFailure;
     if (!guidance) return companionError(undefined, mode);
     if (guidance.kind === "connectionHold") {
       return {
@@ -80,7 +72,12 @@ function companionError(
     if (guidance.kind === "busy") return { message: "別の処理が進行中です。" };
     if (guidance.kind === "conditionsChanged")
       return {
-        message: "確認した条件が変わりました。対象や設定を確認してください。",
+        message:
+          "確認した条件が変わりました。対象や設定を見直し、送信内容を確認し直してください。",
+      };
+    if (guidance.kind === "reviewExpired")
+      return {
+        message: "確認の有効期限が切れました。送信内容を確認し直してください。",
       };
   }
   switch (error) {
@@ -300,9 +297,7 @@ export function ObservationCompanion({
     | null
   >(null);
   const shownFailure =
-    failure &&
-    (!failure.hold ||
-      (sameTarget(target, failure.target) && panel === failure.mode))
+    failure && sameTarget(target, failure.target) && panel === failure.mode
       ? failure
       : null;
   const [openReview, setOpenReview] = useState<{
@@ -432,10 +427,7 @@ export function ObservationCompanion({
       await service.approve(review.id);
     } catch (error) {
       setFailure({
-        ...companionError(
-          typeof error === "string" ? error : undefined,
-          review.purpose === "Chat" ? "chat" : "diary",
-        ),
+        ...companionError(error, review.purpose === "Chat" ? "chat" : "diary"),
         target: review.target,
         mode: review.purpose === "Chat" ? "chat" : "diary",
       });
@@ -472,17 +464,7 @@ export function ObservationCompanion({
         )}
         {shownFailure && (
           <section className="settings-card">
-            <div role="alert" className="error">
-              <p>{shownFailure.message}</p>
-              {shownFailure.hold && (
-                <p>
-                  {shownFailure.hold.reason
-                    ? holdReasons[shownFailure.hold.reason]
-                    : "保留理由を確認できません。"}
-                </p>
-              )}
-            </div>
-            {shownFailure.hold && (
+            {shownFailure.hold ? (
               <>
                 {renderResponseCheck(shownFailure.hold, modelId, () => {
                   setFailure((current) =>
@@ -492,6 +474,10 @@ export function ObservationCompanion({
                 })}
                 <p>過去の利用実績は「利用量」で別に確認できます。</p>
               </>
+            ) : (
+              <div role="alert" className="error">
+                <p>{shownFailure.message}</p>
+              </div>
             )}
             {(shownFailure.section === "usage" || shownFailure.hold) && (
               <button
