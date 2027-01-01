@@ -963,7 +963,7 @@ mod memory_tests {
         store.close().await;
     }
     #[tokio::test]
-    async fn memory_wave_obeys_the_world_cap_and_includes_zero_energy() {
+    async fn memory_wave_includes_zero_energy_without_a_world_cap_gate() {
         use crate::{
             dispatch_permit::PermitSignal, memory::ResourceMemoryWaveFailure, resource_ledger::*,
         };
@@ -1146,38 +1146,8 @@ mod memory_tests {
                 mederium_domain::Error::StaleBudgetSnapshot
             ))
         ));
-        sqlx::query("UPDATE world_token_periods SET consumed=capacity WHERE world_id=?")
-            .bind(&world_id)
-            .execute(&store.resources().pool)
-            .await
-            .unwrap();
-        assert!(matches!(
-            store
-                .reserve_resource_memory_wave(
-                    inputs(&store, &signal, &jobs, &executions, &claims).await,
-                    &clock,
-                    1000
-                )
-                .await,
-            Err(ResourceMemoryWaveFailure::Native(
-                mederium_domain::Error::BudgetInsufficient
-            ))
-        ));
-        let balance = store.resources().world(&world_id).await.unwrap().unwrap();
-        assert_eq!((balance.consumed, balance.held), (800, 0));
-        for execution in executions {
-            assert!(store
-                .resources()
-                .execution(execution)
-                .await
-                .unwrap()
-                .is_none());
-        }
-        sqlx::query("UPDATE world_token_periods SET consumed=0 WHERE world_id=?")
-            .bind(&world_id)
-            .execute(&store.resources().pool)
-            .await
-            .unwrap();
+        // Issue #340: the world cap no longer gates the memory wave; the
+        // remaining checks are the job-set integrity and energy admission.
         sqlx::query("UPDATE resident_energy SET raw=0,revision=revision+1 WHERE agent_id=?")
             .bind(&second.id)
             .execute(&store.resources().pool)
