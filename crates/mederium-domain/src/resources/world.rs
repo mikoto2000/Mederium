@@ -77,22 +77,13 @@ impl TokenBudget {
     pub fn held(&self) -> i64 {
         self.held
     }
-    /// A notification decision only; never grants, reserves or changes intent.
-    pub fn alert_due(&self, enabled: bool, threshold: u8) -> Result<bool, Error> {
+    /// Issue #340: the world budget and its threshold alert are retired, so
+    /// the domain no longer raises budget alerts while keeping input validation.
+    pub fn alert_due(&self, _enabled: bool, threshold: u8) -> Result<bool, Error> {
         if threshold > 100 {
             return Err(Error::InvalidInput);
         }
-        if !enabled {
-            return Ok(false);
-        }
-        Ok(match self.policy {
-            Policy::Capped { capacity, .. } => {
-                let available =
-                    i128::from(capacity) - i128::from(self.consumed) - i128::from(self.held);
-                available * 100 <= i128::from(capacity) * i128::from(threshold)
-            }
-            Policy::Unconfirmed | Policy::Uncapped => false,
-        })
+        Ok(false)
     }
     pub fn available(&self) -> Result<Option<i64>, Error> {
         match self.policy {
@@ -113,28 +104,21 @@ impl TokenBudget {
     }
     /// The native layer must atomically compare the snapshot revision and apply
     /// this entire plan. It must never reserve a prefix of the cohort.
+    /// Issue #340: the product stops blocking on the world token budget or on
+    /// a missing budget configuration. Send guards, eligibility and checked
+    /// quantities for repeated sends remain. The hold is no longer used; the
+    /// caller keeps it at zero so new requests do not need a reservation.
     pub fn admit(&self, bounds: &[ReservationBound], guarded: bool) -> Result<Admission, Error> {
         if guarded {
             return Ok(Admission::Blocked(Block::Guarded));
         }
-        if self.policy == Policy::Unconfirmed {
-            return Ok(Admission::Blocked(Block::Unconfirmed));
-        }
         if bounds.is_empty() {
             return Ok(Admission::Blocked(Block::NoEligibleResident));
         }
-        let total = bounds.iter().try_fold(0i64, |sum, n| {
+        bounds.iter().try_fold(0i64, |sum, n| {
             sum.checked_add(n.total()).ok_or(Error::Overflow)
         })?;
-        self.consumed
-            .checked_add(self.held)
-            .and_then(|n| n.checked_add(total))
-            .ok_or(Error::Overflow)?;
-        if self.available()?.is_some_and(|available| available < total) {
-            Ok(Admission::Blocked(Block::Insufficient))
-        } else {
-            Ok(Admission::Ready { hold: total })
-        }
+        Ok(Admission::Ready { hold: 0 })
     }
     /// Only for residents blocked by energy, whose next request can fit their
     /// capacity. Configuration/pending/unknown failures are not recovery turns.
