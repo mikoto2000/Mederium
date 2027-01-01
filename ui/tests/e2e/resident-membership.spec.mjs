@@ -58,8 +58,17 @@ test("register while empty, reload, then assign and place in two confirmed opera
     .selectOption({ label: "「庭」に配置する" });
   await button(location, "変更を確定").click();
   await expect(page.getByText("庭の世界 ／ 庭 ／ 招待待ち")).toBeVisible();
+  await button(page, "所属・配置を変更").click();
+  await location
+    .getByLabel("変更内容")
+    .selectOption({ label: "世界との所属を解除する" });
+  await button(location, "変更を確定").click();
+  await expect(
+    page.getByText("世界未所属 ／ 場未配置 ／ 未参加"),
+  ).toBeVisible();
   const changes = await calls(page);
   expect(changes.map(({ command }) => command)).toEqual([
+    "change_resident_membership",
     "change_resident_membership",
     "change_resident_membership",
   ]);
@@ -68,7 +77,14 @@ test("register while empty, reload, then assign and place in two confirmed opera
   ).toEqual([
     [registered.args.definition.id, 1, "World"],
     [registered.args.definition.id, 2, "Place"],
+    [registered.args.definition.id, 3, "Unassign"],
   ]);
+  await page.reload();
+  await residents(page);
+  await expect(page.getByRole("heading", { name: "登録試験" })).toBeVisible();
+  await expect(
+    page.getByText("世界未所属 ／ 場未配置 ／ 未参加"),
+  ).toBeVisible();
   expect(external).toEqual([]);
 });
 

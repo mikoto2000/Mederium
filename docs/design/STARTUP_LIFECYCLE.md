@@ -6,7 +6,7 @@
 
 - [G2の版15](../../crates/mederium-desktop/schema/resources_0015.sql#L8) は `Paused,0,0` でチェックポイントを作る。[起動時復旧](../../crates/mederium-desktop/src/generation2/recovery.rs#L7) は未完ターンを終端し、保存状態にかかわらず `Paused,0,1` を書く。その後、[Driverの構築](../../crates/mederium-desktop/src/resource_driver.rs#L271) も `WorldRun::recovered_scheduler` から `Paused` を作り、DBへ保存する。
 - [登録済みのsnapshot IPC](../../crates/mederium-desktop/src/application.rs#L273) はDriverのライブ状態を返す。[住人カード](../../ui/src/ResourceManagement.tsx#L816) は評価実行ボタンに `Stopped` と実行意図なしを要求する。Nativeの[停止中操作](../../crates/mederium-desktop/src/resource_driver/operations.rs#L14) と[ストレージ側の停止境界](../../crates/mederium-desktop/src/storage/lifecycle.rs#L5) は安全な `Stopped` と `Paused` の両方を受け入れる。評価ダイアログと既存のNative判定は維持する。
-- [スキーマ初期化](../../crates/mederium-desktop/src/resource_ledger.rs#L369) は適用済みSQLの原文を照合する。版15の書き換えは既存DBの起動拒否を招く。[世界削除SQL](../../crates/mederium-desktop/schema/purge_world.sql#L66) も `opened_once` を0にするため、マーカーや世界・履歴の有無だけではDBの新規作成を特定できない。
+- [スキーマ初期化](../../crates/mederium-desktop/src/resource_ledger.rs#L369) は適用済みSQLの原文を照合する。版15の書き換えは既存DBの起動拒否を招く。[世界削除](../../crates/mederium-desktop/src/generation2/world_deletion.rs) も `opened_once` を0にするため、マーカーや世界・履歴の有無だけではDBの新規作成を特定できない。
 
 ## 状態の決定
 
