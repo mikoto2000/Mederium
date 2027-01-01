@@ -1111,8 +1111,11 @@ impl Generation2Store {
         signal: SignalPermit,
     ) -> Result<NativeResourceDraft, Error> {
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
-        let fresh: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_residents r WHERE r.agent_id=? AND r.state='Pending' AND r.active_execution IS NULL AND NOT EXISTS(SELECT 1 FROM stamina_attempts a WHERE a.agent_id=r.agent_id))").bind(agent).fetch_one(&mut *tx).await.map_err(storage)?;
-        if !fresh {
+        if !crate::resource_ledger::ResourceLedger::initial_stamina_available_in(
+            &mut tx, agent, None,
+        )
+        .await?
+        {
             return Err(Error::GateClosed);
         }
         tx.commit().await.map_err(storage)?;
@@ -2517,7 +2520,7 @@ pub(crate) mod tests {
             signal,
             clock,
             r#"{"staminaLevel":3,"reason":"fixture"}"#,
-            true,
+            Some(0),
         )
         .await;
         set_test_short_capacity(store, agent, 12_000).await;
@@ -2528,7 +2531,7 @@ pub(crate) mod tests {
         signal: &Arc<PermitSignal>,
         clock: &crate::resource_ledger::ResourceClockSession,
         reply: &str,
-        known_usage: bool,
+        known_output_tokens: Option<i64>,
     ) {
         use crate::resource_ledger::*;
         use mederium_domain::resources::usage::{
@@ -2599,9 +2602,10 @@ pub(crate) mod tests {
         store.resources().record_headers(&claim, 200).await.unwrap();
         let usage = ResourceUsage::Normalized(
             NormalizedUsage::resolve(
-                if known_usage {
+                if let Some(output) = known_output_tokens {
                     Report::Valid(
-                        ReportedUsage::new(Some(0), Some(0), None, None, Some(0)).unwrap(),
+                        ReportedUsage::new(Some(0), Some(output), None, None, Some(output))
+                            .unwrap(),
                     )
                 } else {
                     Report::Missing
@@ -2627,7 +2631,7 @@ pub(crate) mod tests {
             .finish_stamina(stamina.generation_id())
             .await
             .unwrap();
-        if known_usage {
+        if known_output_tokens.is_some() {
             store
                 .resources()
                 .settle_world(stamina.generation_id())
@@ -2642,6 +2646,158 @@ pub(crate) mod tests {
             .await
             .unwrap();
     }
+    #[tokio::test]
+    async fn settled_failed_stamina_can_start_an_explicit_new_assessment_after_moving() {
+        use crate::{
+            catalog::PlaceDto, generation2::MembershipChange, resident_transfer::DestinationGuard,
+        };
+        use mederium_domain::{budget::ClockReading, Error};
+        use uuid::Uuid;
+
+        let (store, signal, clock) = assessed_fixture().await;
+        let pool = &store.resources().pool;
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        agent.id = Uuid::new_v4().to_string();
+        agent.revision = 0;
+        store.save_agent(agent.clone()).await.unwrap();
+        finish_registered_fixture(&store, &agent.id, &signal, &clock, "invalid", Some(11)).await;
+        let before = store.player_snapshot().await.unwrap();
+        let resident = before.residents.iter().find(|r| r.id == agent.id).unwrap();
+        assert!(!resident.can_assess);
+        let old = resident.assessment_execution_id.as_ref().unwrap();
+        let reading = ClockReading {
+            utc_ms: 1000,
+            monotonic_ms: 0,
+        };
+        let old_retry = store
+            .prepare_stamina_draft(&agent.id, signal.permit())
+            .await
+            .unwrap();
+        let review = store
+            .resources()
+            .review_stamina_retry_scope(
+                &agent.id,
+                old,
+                old_retry.generation_id(),
+                old_retry.payload(),
+                old_retry.identity(),
+                &clock,
+                reading,
+            )
+            .await
+            .unwrap();
+        let mut unresolved = agent.clone();
+        unresolved.id = Uuid::new_v4().to_string();
+        store.save_agent(unresolved.clone()).await.unwrap();
+        finish_registered_fixture(&store, &unresolved.id, &signal, &clock, "invalid", None).await;
+        let world = WorldDto {
+            id: Uuid::new_v4().to_string(),
+            name: "destination".into(),
+            markdown: "fixture world".into(),
+            revision: 0,
+            interval_seconds: 180,
+        };
+        let place = PlaceDto {
+            id: Uuid::new_v4().to_string(),
+            world_id: world.id.clone(),
+            name: "destination place".into(),
+            markdown: "fixture place".into(),
+            revision: 0,
+        };
+        sqlx::query("UPDATE checkpoint SET lifecycle='Stopped'")
+            .execute(pool)
+            .await
+            .unwrap();
+        store
+            .create_observation_world(world.clone(), place.clone(), || Ok(()))
+            .await
+            .unwrap();
+        let change = MembershipChange::World {
+            world_id: world.id.clone(),
+            world_revision: 1,
+        };
+        assert_eq!(
+            store
+                .change_resident_membership(Uuid::new_v4(), &unresolved.id, 1, &change, || Ok(()))
+                .await,
+            Err(Error::GateClosed)
+        );
+        store
+            .change_resident_membership(Uuid::new_v4(), &agent.id, 1, &change, || Ok(()))
+            .await
+            .unwrap();
+        store
+            .select_observation_scope(
+                &DestinationGuard {
+                    world_id: world.id.clone(),
+                    world_revision: 1,
+                    place_id: place.id,
+                    place_revision: 1,
+                },
+                || Ok(()),
+            )
+            .await
+            .unwrap();
+        let after = store.player_snapshot().await.unwrap();
+        let resident = after.residents.iter().find(|r| r.id == agent.id).unwrap();
+        assert_eq!(resident.assessment_execution_id, None);
+        assert!(resident.can_assess);
+
+        let draft = store
+            .prepare_initial_stamina_draft(&agent.id, signal.permit())
+            .await
+            .unwrap();
+        draft.validate_source(&store).await.unwrap();
+        assert_eq!(draft.world_id(), world.id);
+        assert_ne!(draft.generation_id(), old);
+        assert!(matches!(
+            store
+                .resources()
+                .review_stamina_retry_scope(
+                    &agent.id,
+                    old,
+                    draft.generation_id(),
+                    draft.payload(),
+                    draft.identity(),
+                    &clock,
+                    reading,
+                )
+                .await,
+            Err(Error::GateClosed)
+        ));
+        store
+            .resources()
+            .begin_stamina(draft.postpaid_stamina_preparation(1).unwrap(), &clock, 1000)
+            .await
+            .unwrap();
+        let (old_world, old_total, claims, review_kept): (String, i64, i64, bool) = sqlx::query_as(
+            "SELECT e.world_id,u.total,(SELECT count(*) FROM resource_dispatch_claims WHERE execution_id=?2),
+                EXISTS(SELECT 1 FROM resource_stamina_retry_reviews r
+                    WHERE r.id=?3 AND r.old_execution_id=e.id AND r.world_id=e.world_id)
+             FROM resource_executions e JOIN resource_effective_usage u ON u.execution_id=e.id
+             JOIN resource_account_versions a ON a.execution_id=e.id AND a.usage_revision=u.revision
+             WHERE e.id=?1 AND a.account='World'",
+        )
+        .bind(old)
+        .bind(draft.generation_id())
+        .bind(review.review_id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            (old_world.as_str(), old_total, claims, review_kept),
+            (WORLD, 11, 0, true)
+        );
+        let destination: String =
+            sqlx::query_scalar("SELECT world_id FROM resource_executions WHERE id=?")
+                .bind(draft.generation_id())
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert_eq!(destination, world.id);
+        store.close().await;
+    }
+
     #[tokio::test]
     async fn initial_stamina_requires_fresh_pending_and_funding_before_count_metadata() {
         use mederium_domain::Error;
@@ -2660,7 +2816,7 @@ pub(crate) mod tests {
             .prepare_initial_stamina_draft(&agent.id, signal.permit())
             .await
             .is_ok());
-        finish_registered_fixture(&store, &agent.id, &signal, &clock, "invalid", true).await;
+        finish_registered_fixture(&store, &agent.id, &signal, &clock, "invalid", Some(0)).await;
         let view = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
         let resident = view["residents"]
             .as_array()
@@ -2747,7 +2903,7 @@ pub(crate) mod tests {
             &signal,
             &clock,
             r#"{"staminaLevel":3,"reason":"PRIVATE_REASON"}"#,
-            false,
+            None,
         )
         .await;
         let view = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
