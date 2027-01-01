@@ -34,7 +34,10 @@ test("preparation entry follows the selected world and place", async ({
     page.getByRole("button", { name: "観察を始める" }),
   ).toBeDisabled();
   await expectBothEntries(page, true);
-  await button(tree, "庭の世界").click();
+  await expect(button(tree, "庭の世界")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
   await button(tree, "庭").click();
   await expect(
     page.getByRole("button", { name: "観察を始める" }),

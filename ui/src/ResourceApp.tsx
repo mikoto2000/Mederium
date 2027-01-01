@@ -25,6 +25,7 @@ import { ObservationWorldTree } from "./ObservationWorldTree.js";
 import { ResourceObserver } from "./ResourceObserver.js";
 import { CompactObservation } from "./CompactObservation.js";
 import type { ObservationReadingSession } from "./useObservationReading.js";
+import { useWorldTreeExpansion } from "./useWorldTreeExpansion.js";
 import { ResourceManagement } from "./ResourceManagement.js";
 import type {
   ResourceCommand,
@@ -649,6 +650,37 @@ export function ResourceApp({
         ? snapshot?.editingCatalog.world
         : null;
   const worlds = snapshot?.observationWorlds ?? [];
+  const observationExpansion = useWorldTreeExpansion({
+    worlds: snapshot?.observationWorlds,
+    currentWorldId: snapshot?.catalog.world?.id,
+    visible: activePage === "observe" && !compact && worlds.length > 0,
+    collapseOnNarrowScreen: true,
+  });
+  const initialGardenWorldId =
+    snapshot?.editingCatalog.world?.id ?? worlds[0]?.id;
+  const selectedGardenTarget =
+    gardenTarget ??
+    (initialGardenWorldId ? { worldId: initialGardenWorldId } : undefined);
+  const gardenVisible =
+    activePage === "garden" &&
+    !compact &&
+    !!snapshot &&
+    (!!initialGardenWorldId || !guideTarget);
+  useEffect(() => {
+    if (
+      gardenVisible &&
+      !guideTarget &&
+      !gardenTarget &&
+      initialGardenWorldId
+    ) {
+      setGardenTarget({ worldId: initialGardenWorldId });
+    }
+  }, [gardenVisible, guideTarget, gardenTarget, initialGardenWorldId]);
+  const gardenExpansion = useWorldTreeExpansion({
+    worlds: snapshot?.observationWorlds,
+    currentWorldId: selectedGardenTarget?.worldId,
+    visible: gardenVisible,
+  });
   const currentWorld = worlds.find(
     (world) => world.id === snapshot?.catalog.world?.id,
   );
@@ -990,7 +1022,7 @@ export function ResourceApp({
                   companionRevision={companionRevision}
                   page={activePage === "preparation" ? "garden" : activePage}
                   onNavigate={navigate}
-                  gardenTarget={gardenTarget}
+                  gardenTarget={selectedGardenTarget}
                   onGardenTarget={setGardenTarget}
                   residentTarget={gardenResidentTarget}
                   usageWorldId={gardenUsageWorldId}
@@ -1018,6 +1050,7 @@ export function ResourceApp({
                   }
                   snapshot={snapshot}
                   gardenWorldAdd={gardenWorldAdd}
+                  gardenExpansion={gardenExpansion}
                   snapshotPending={snapshotPending}
                   snapshotStale={snapshotPending || !!pollError}
                   service={service}
@@ -1035,6 +1068,7 @@ export function ResourceApp({
                   <ObservationWorldTree
                     worlds={worlds}
                     catalog={snapshot.catalog}
+                    expansion={observationExpansion}
                     locked={scopeLocked || snapshotPending || !!pollError}
                     onSelect={selectScope}
                   />

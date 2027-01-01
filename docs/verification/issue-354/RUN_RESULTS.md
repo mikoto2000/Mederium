@@ -40,4 +40,21 @@ Edge の新規試験は [garden-management.spec.mjs](../../../ui/tests/e2e/garde
 
 ## 残作業
 
-Windows WebView2 の実画面と、最新 main への統合後の回帰・CI は別途確認する。並行作業の #352 の住人管理と #355 の開閉状態は、統合時に同じ画面と Native 境界を照合する。個別削除は #353 で扱う。ローカル候補の独立レビュー後に PR を作る。実利用 DB、実アカウント、実 LLM は検証に使用していない。
+Windows WebView2 の実画面と、最新 main への統合後の回帰・CI は別途確認する。並行作業の #352 の住人管理は、統合時に同じ画面と Native 境界を照合する。#355 との照合結果は下記。個別削除は #353 で扱う。ローカル候補の独立レビュー後に PR を作る。実利用 DB、実アカウント、実 LLM は検証に使用していない。
+
+## #355 との合同検証
+
+PR #363 統合後の main `82342c46558aea544f0021aa30ff370ee1508a2e` を、#354 の候補 `6d59969` に取り込んだ。箱庭の初期展開と右ペインは `ResourceApp` の同じ管理対象 ID を参照する。#355 のタブ別・世界 ID 別の開閉状態を使用し、世界名・場名の操作は管理対象だけを更新する。全体を閉じていても右ペインから対象の詳細を確認できる。
+
+| 検査 | 実施内容と結果 |
+| --- | --- |
+| 初期展開の Red | 管理対象が世界 B、観察先が世界 A の試験を、#355 取り込み後・接続修正前に実行。右ペインは B を選択しているのに B の枝が閉じており、1 件失敗・終了コード 1。 |
+| 合同 Fake IPC | 初回の管理対象の展開、A の別場と B の世界・場の閲覧、320・390・500・1182 px の開閉とキーボード操作、一覧を閉じたままの右ペイン、タブ往復、観察先切替に伴う再マウントを確認。閲覧と開閉による切替 IPC は 0 件で、明示切替だけが対象 ID と両方の版を送った。 |
+| Playwright | 既存 7 ファイルで基点は 75 成功・18 失敗。候補は既存 75 件と #354 の 6 件が成功し、同じ 18 件が失敗。両者の終了コードは 1、候補固有の失敗は 0 件。関連 3 ファイルを単独実行した候補は 34 件成功、終了コード 0。 |
+| `npm test` | 基点・候補とも 85 件成功、終了コード 0。 |
+| 静的検査・ビルド | `npm run build`、`npm run format:check`、`python -B scripts/check_docs.py`、台帳検査器 12 件は候補で終了コード 0。旧 UI 分離検査は基点・候補とも 35 成功・同じ 1 失敗、終了コード 1。 |
+| Native 合成・通常版モック IPC | #354 の初期候補から Rust・依存ロックに差分がないことを確認し、同じ通常版テストバイナリで受入 5 件と関連回帰 31 件を再実行。36 件成功、終了コード 0。 |
+
+Playwright の既存ファイルは `observation-world-tree`、`garden-additions`、`garden-actions`、`preparation-entry`、`resident-cards`、`usage-history`、`resource-app`。候補では `garden-management` も実行した。両版とも `MEDERIUM_PLAYWRIGHT_CHANNEL=msedge`、`--workers=1 --timeout=15000 --reporter=list` を指定した。基点のログは `.worktrees/issue-354-base-82342c4/playwright-baseline.log`、候補と Red のログは専用 worktree の `.workflow-state/issue-354-integration/` に保存した。失敗ケース名の照合は同ディレクトリの `comparison.json` を参照。
+
+#354 の版・操作世代の確認、既存の停止・承認・送信・適用条件と IPC の公開項目に合同差分はない。#352 の変更は未取り込み。Windows WebView2 実機、独立レビュー、#354 の PR・CI・main 統合後の確認は残っている。

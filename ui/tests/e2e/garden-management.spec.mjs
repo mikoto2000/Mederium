@@ -308,3 +308,31 @@ test("別世界の活気とWORLDの訂正は表示した世界にだけ保存す
     await page.evaluate(() => window.gardenManagement.observations()),
   ).toEqual(original);
 });
+
+test("箱庭の初期管理世界の枝を開き、観察先の枝は独立して保持する", async ({
+  page,
+}) => {
+  await page.goto(nativeFixture + "&garden-first-world");
+  const original = await page.evaluate(() =>
+    window.gardenManagement.observations(),
+  );
+  await tab(page, "箱庭").press("Enter");
+  const tree = garden(page);
+  const managementWorld = tree.getByRole("button", {
+    name: /^長い世界の名前.*（1）/,
+  });
+  await expect(managementWorld).toHaveAttribute("aria-current", "true");
+  await expect(
+    tree.getByRole("button", { name: "Bの場", exact: true }),
+  ).toBeVisible({ timeout: 2500 });
+  await expect(placeA2(page)).toHaveCount(0);
+  await tab(page, "観察").press("Enter");
+  const observation = page.getByRole("region", { name: "世界と場" });
+  await expect(observation.locator('[aria-current="location"]')).toHaveText(
+    "庭（1）",
+  );
+  expect(
+    await page.evaluate(() => window.gardenManagement.observations()),
+  ).toEqual(original);
+  expect(await writes(page)).toEqual([]);
+});

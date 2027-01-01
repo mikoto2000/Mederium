@@ -845,8 +845,26 @@
       if (worldTreeFixture) {
         const refresh = () =>
           document.dispatchEvent(new Event("visibilitychange"));
+        const initialWorlds = new Map(
+          snapshot.observationWorlds.map((world) => [world.id, world]),
+        );
         window.worldTreeFixture = {
           calls,
+          setWorldList(worlds) {
+            snapshot.observationWorlds = worlds?.map(({ id, name }) => ({
+              revision: 1,
+              selectedPlaceId: null,
+              places: [],
+              ...initialWorlds.get(id),
+              id,
+              name,
+            }));
+            refresh();
+          },
+          failNextRead() {
+            failSnapshot = true;
+            refresh();
+          },
           setResidents(change) {
             placeB.participants = treeResidents.slice(
               0,
@@ -1763,6 +1781,15 @@
         scene === "garden-additions-management"
           ? createGardenManagement(snapshot, calls)
           : null;
+      if (gardenManagement && logParams.has("garden-first-world")) {
+        snapshot.editingCatalog = {
+          ...snapshot.catalog,
+          world: null,
+          place: null,
+        };
+        const [worldA, worldB, ...remaining] = snapshot.observationWorlds;
+        snapshot.observationWorlds = [worldB, worldA, ...remaining];
+      }
       if (scene === "settings-contents") {
         const params = new URLSearchParams(location.search);
         snapshot.lastError = params.get("stop");

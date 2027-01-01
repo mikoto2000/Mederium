@@ -1,7 +1,8 @@
 import { distinctName } from "./WorldSetFiles.js";
 import { SettingsFileTransfer } from "./SettingsFileTransfer.js";
 import type { FileTransferDestination } from "./SettingsFileTransfer.js";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import type { WorldTreeExpansion } from "./useWorldTreeExpansion.js";
 import type {
   GardenTarget,
   ObservationDestination,
@@ -73,6 +74,7 @@ export function ResourceManagement({
   guideTarget,
   preparation,
   gardenWorldAdd,
+  gardenExpansion,
   snapshotPending,
   snapshotStale,
   gardenTarget,
@@ -97,6 +99,7 @@ export function ResourceManagement({
   guideTarget?: string;
   preparation?: React.ReactNode;
   gardenWorldAdd: React.RefObject<HTMLButtonElement | null>;
+  gardenExpansion: WorldTreeExpansion;
   snapshotPending: boolean;
   snapshotStale: boolean;
   page: ManagementPage;
@@ -107,9 +110,7 @@ export function ResourceManagement({
   command: ResourceCommand;
 }) {
   const residentListHeading = useRef<HTMLHeadingElement>(null);
-  const [treeExpansion, setTreeExpansion] = useState<Record<string, boolean>>(
-    {},
-  );
+  const gardenListId = useId();
   const [creation, setCreation] = useState<{
     target: ObservationCreationTarget;
     opener: HTMLButtonElement;
@@ -133,7 +134,6 @@ export function ResourceManagement({
           },
         ]
       : []);
-  const initialWorldId = world?.id ?? gardenWorlds[0]?.id;
   const linkedResidents = page === "residents" && residentTarget;
   const residentScopeIsLocal =
     !residentTarget ||
@@ -141,15 +141,7 @@ export function ResourceManagement({
       (!residentTarget.placeId ||
         residentTarget.placeId === snapshot.catalog.place?.id));
   const selectedTarget =
-    page === "garden"
-      ? (gardenTarget ??
-        (initialWorldId ? { worldId: initialWorldId } : undefined))
-      : linkedResidents || undefined;
-  useEffect(() => {
-    if (page === "garden" && !gardenTarget && initialWorldId && !guideTarget) {
-      onGardenTarget({ worldId: initialWorldId });
-    }
-  }, [page, gardenTarget, initialWorldId, guideTarget, onGardenTarget]);
+    page === "garden" ? gardenTarget : linkedResidents || undefined;
   const treeWorldIndex = gardenWorlds.findIndex(
     (item) => item.id === selectedTarget?.worldId,
   );
@@ -175,6 +167,8 @@ export function ResourceManagement({
     treeWorld && treePlaceIndex >= 0
       ? distinctName(treeWorld.places, treePlaceIndex)
       : undefined;
+  const gardenExpanded = page === "garden" && gardenExpansion.expanded;
+  const visibleGardenWorlds = gardenExpanded ? gardenWorlds : [];
   const creationDisabled =
     busy ||
     snapshot.busy ||
@@ -279,6 +273,18 @@ export function ResourceManagement({
             {(gardenWorlds.length > 0 || !guideTarget) && (
               <aside aria-label="世界と場" className="garden-tree">
                 <div className="garden-tree-heading">
+                  <button
+                    className="garden-tree-toggle"
+                    type="button"
+                    aria-label={
+                      gardenExpanded ? "箱庭一覧を閉じる" : "箱庭一覧を開く"
+                    }
+                    aria-expanded={gardenExpanded}
+                    aria-controls={gardenListId}
+                    onClick={gardenExpansion.toggleExpanded}
+                  >
+                    <span aria-hidden="true">{gardenExpanded ? "«" : "»"}</span>
+                  </button>
                   <h2>箱庭一覧</h2>
                   {!guideTarget && (
                     <ObservationAddButton
@@ -294,10 +300,9 @@ export function ResourceManagement({
                     />
                   )}
                 </div>
-                <ul>
-                  {gardenWorlds.map((item, index) => {
-                    const current = item.id === world?.id;
-                    const expanded = treeExpansion[item.id] ?? current;
+                <ul id={gardenListId} hidden={!gardenExpanded}>
+                  {visibleGardenWorlds.map((item, index) => {
+                    const expanded = gardenExpansion.isWorldOpen(item.id);
                     const displayName = distinctName(gardenWorlds, index);
                     return (
                       <li key={item.id}>
@@ -309,12 +314,7 @@ export function ResourceManagement({
                               expanded ? "場の一覧を閉じる" : "場の一覧を開く"
                             }
                             aria-expanded={expanded}
-                            onClick={() =>
-                              setTreeExpansion({
-                                ...treeExpansion,
-                                [item.id]: !expanded,
-                              })
-                            }
+                            onClick={() => gardenExpansion.toggleWorld(item.id)}
                           >
                             {expanded ? "▾" : "▸"}
                           </button>

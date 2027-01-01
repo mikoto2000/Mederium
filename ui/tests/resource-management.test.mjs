@@ -4,6 +4,12 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GardenDetails } from "../../.test-build/GardenDetails.js";
 import { ResourceManagement } from "../../.test-build/ResourceManagement.js";
+const expandedGarden = (worldId) => ({
+  expanded: true,
+  isWorldOpen: (id) => id === worldId,
+  toggleExpanded: () => {},
+  toggleWorld: () => {},
+});
 const empty = () => ({
   catalog: {
     world: null,
@@ -33,6 +39,7 @@ test("resource setup starts with local samples and has no legacy migration actio
   const html = renderToStaticMarkup(
     React.createElement(ResourceManagement, {
       page: "garden",
+      gardenExpansion: expandedGarden(),
       snapshot: empty(),
       service: new Proxy(
         {},

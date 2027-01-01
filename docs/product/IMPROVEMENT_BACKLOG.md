@@ -164,7 +164,7 @@
 | IMP-110 | 世界未所属の住人を許容し世界・場の所属と住人管理を分離 | 仕様変更/UX | 2027-01-01利用者方針指定 / [#352](https://github.com/mikoto2000/Mederium/issues/352) | P1（案） | 採用 | 未着手 | 未定 | R41/R46/R48（関連） | 未採番（候補） |
 | IMP-111 | 箱庭の世界・場の個別削除と住人保全 | FEATURE/UX | 2027-01-01利用者要望 / [#353](https://github.com/mikoto2000/Mederium/issues/353) | P1（案） | 採用 | 未着手 | 未定 | R41/R46（関連） | 未採番（候補） |
 | IMP-112 | 箱庭ツリーの閲覧・設定対象と観察対象の分離 | UX/仕様変更 | 2027-01-01利用者方針指定 / [#354](https://github.com/mikoto2000/Mederium/issues/354) | P1（案） | 採用 | 検証中 | V1 #354 | R01/R34/R46 | AC75/AC101〜104/AC137〜138 |
-| IMP-113 | 世界・場ツリーの開閉状態の維持 | BUG/UX | 2027-01-01利用者体験評価 / [#355](https://github.com/mikoto2000/Mederium/issues/355) | P2（案） | 採用 | 未着手 | 未定 | R46（関連） | 未採番（候補） |
+| IMP-113 | 世界・場ツリーの開閉状態の維持 | BUG/UX | 2027-01-01利用者体験評価 / [#355](https://github.com/mikoto2000/Mederium/issues/355) | P2（案） | 採用 | 検証中 | P4後改善 #355 | R46（関連） | AC137（関連）、#355 AC1〜3 |
 | IMP-114 | 住人単体の削除機能 | FEATURE/UX | 2027-01-01利用者依頼 / [#356](https://github.com/mikoto2000/Mederium/issues/356) | P1（案） | 採用 | 未着手 | 未定 | R41/R46（関連） | 未採番（候補） |
 | IMP-115 | 住人単体入出力をワールドセットに統合して廃止 | 仕様変更/UX | 2027-01-01利用者方針指定 / [#357](https://github.com/mikoto2000/Mederium/issues/357) | P1（案） | 採用 | 未着手 | 未定 | R48・住人転送関連 | 未採番（候補） |
 
@@ -6404,12 +6404,13 @@ IMP-110の削除・所属契約を先行合意。対象世界/場の選択、同
 
 ### 残作業・未検証事項
 
-独立レビュー後のPR作成、#352・#355 との統合、最新 main のCIと統合後回帰、Windows WebView2 の実画面確認。個別削除は #353 の作業。
+独立レビュー後の PR 作成、#352 との統合、最新 main の CI と統合後回帰、Windows WebView2 の実画面確認。個別削除は #353 の作業。
 
 ### 更新履歴
 
 - 2027-01-01: 利用者指定により #354 と IMP-112 を採用／未着手で登録。優先度P1案。
 - 2027-01-01: #354 の実装依頼を受けて着手。管理選択と局所保存を実装し、候補の受け入れ検証へ進んだ。
+- 2027-01-02: #355 統合済みの main を #354 専用ブランチに取り込み、管理対象の世界 ID と箱庭ツリーの初期展開を接続した。[合同検証](../verification/issue-354/RUN_RESULTS.md#355-との合同検証)
 
 <a id="imp-113"></a>
 
@@ -6420,14 +6421,14 @@ IMP-110の削除・所属契約を先行合意。対象世界/場の選択、同
 - 登録日: 2027-01-01
 - 優先度: P2（案）
 - 採否: 採用
-- 対応状況: 未着手
-- 対応フェーズ: 未定
+- 対応状況: 検証中
+- 対応フェーズ: P4後改善 #355
 - 関連要求: R46（関連）
-- 関連受け入れ条件: 未採番（候補）
+- 関連受け入れ条件: AC137（関連）、#355 AC1〜3
 - 関連する改善項目: IMP-104・IMP-112
 - 関連ADR: なし
 - 関連Issue: [#355](https://github.com/mikoto2000/Mederium/issues/355)
-- 関連PR: なし
+- 関連PR: [#363](https://github.com/mikoto2000/Mederium/pull/363)
 
 ### 背景・問題
 
@@ -6439,23 +6440,25 @@ IMP-110の削除・所属契約を先行合意。対象世界/場の選択、同
 
 ### 採否・判断根拠
 
-利用者指定により開閉状態の維持を採用。箱庭への横展開と再起動後の保持範囲はAI提案（再起動後は必須外）。優先度P2案。
+利用者指定により、観察と箱庭で開閉状態を維持する。今回の候補はアプリ起動中だけ保持し、各タブの最初の一覧表示で既定の枝を開く。優先度P2案。
 
 ### 現在の実装状況
 
-ObservationWorldTreeのexpanded/worldExpansionとResourceManagementのtreeExpansionはローカルstate。ResourceAppのscopeKey/観察スコープ版のkey更新による再マウントや選択世界に依存した既定展開でリセットが起き得る。実装未着手。
+PR #363 を main `82342c4` へ統合し、観察と箱庭それぞれのツリー全体と世界 ID ごとの開閉状態を `ResourceApp` に保持する。対象切替に伴う画面の再マウントをまたいで開閉状態を引き継ぐ。箱庭の見出しに全体開閉を追加した。
 
 ### 実装・検証の根拠
 
-利用者スクリーンショット、[ObservationWorldTree.tsx](../../ui/src/ObservationWorldTree.tsx)、[ResourceManagement.tsx](../../ui/src/ResourceManagement.tsx) L151–153・292–295、[ResourceApp.tsx](../../ui/src/ResourceApp.tsx) L945–946・970–980、[#355](https://github.com/mikoto2000/Mederium/issues/355)。静的確認のみ。
+利用者スクリーンショットと [#355](https://github.com/mikoto2000/Mederium/issues/355)。[UI 仕様](../ui/UI_SPECIFICATION.md#o01-場の観察)、[実装・検証記録](../verification/issue-355/RUN_RESULTS.md)、[Fake IPC/Playwright](../../ui/tests/e2e/observation-world-tree.spec.mjs) に対象操作と判定を記録。
 
 ### 残作業・未検証事項
 
-世界・場選択、同名、世界追加/削除、スナップショット更新、タブ往復、狭幅、全体開閉に対する保持のFake/Playwright回帰検証。IMP-112の選択変更との整合を確認する。
+#354 の専用候補で、観察先と異なる管理対象の選択と開閉保持を合同検証した。Windows WebView2 実機と、#354 統合後の同じ操作の回帰確認が残る。
 
 ### 更新履歴
 
 - 2027-01-01: 利用者要望により #355 と IMP-113 を採用／未着手で登録。優先度P2案。
+- 2027-01-01: #355 の実装候補と合成検証を記録し、採否「採用」のまま対応状況を「検証中」、対応フェーズを「P4後改善 #355」に更新した。 [検証記録](../verification/issue-355/RUN_RESULTS.md)
+- 2027-01-02: PR #363 の main 統合を確認し、#354 候補で開閉保持と管理対象の選択を照合した。[合同検証](../verification/issue-354/RUN_RESULTS.md#355-との合同検証)
 
 ## IMP-107〜115 実装依存関係（2027-01-01）
 
