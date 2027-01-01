@@ -286,6 +286,25 @@ async fn scene_switch_fences_old_registration_but_leaves_the_new_scene_writable(
         .register_resident_scoped(request(current), false)
         .await
         .unwrap();
+    let placement: Option<String> =
+        sqlx::query_scalar("SELECT place_id FROM resident_placements WHERE agent_id=?")
+            .bind(&agent.id)
+            .fetch_optional(&driver.store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(placement, None);
+    driver
+        .change_resident_membership(
+            uuid::Uuid::new_v4(),
+            &agent.id,
+            1,
+            &crate::generation2::MembershipChange::Place {
+                destination: destination.clone(),
+            },
+            &driver.operation_context(),
+        )
+        .await
+        .unwrap();
     let placement: String =
         sqlx::query_scalar("SELECT place_id FROM resident_placements WHERE agent_id=?")
             .bind(&agent.id)

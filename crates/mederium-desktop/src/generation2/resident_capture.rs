@@ -81,12 +81,15 @@ async fn capture_in(
                     t.origin,t.short_capacity,t.long_capacity,t.short_level,t.long_level,
                     t.short_basis,t.long_basis,t.soul_hash,t.evaluation_version,t.table_version,
                     t.execution_id AS trait_execution_id,s.id AS store_id,
+                    se.world_id AS stamina_world,te.world_id AS trait_world,
                     p.stamina_origin,p.trait_origin
              FROM agents a JOIN resource_residents r ON r.agent_id=a.id AND r.world_id=a.world_id
              JOIN resident_assessments st ON st.agent_id=a.id JOIN resident_energy e ON e.agent_id=a.id
              JOIN memberships m ON m.agent_id=a.id JOIN resident_placements l ON l.agent_id=a.id
              JOIN resident_memory_traits t ON t.agent_id=a.id
              CROSS JOIN resource_store_identity s
+             LEFT JOIN resource_executions se ON se.id=st.execution_id
+             LEFT JOIN resource_executions te ON te.id=t.execution_id
              LEFT JOIN resident_remembered_transfers p ON p.agent_id=a.id
              WHERE a.id=? AND a.revision=? AND a.world_id=? AND r.state='Assessed' AND s.singleton=1
                AND l.place_id=? AND NOT EXISTS(SELECT 1 FROM resident_retirements x WHERE x.agent_id=a.id)",
@@ -132,6 +135,7 @@ async fn capture_in(
                 origin: provenance(
                     &origin,
                     source.get("trait_execution_id"),
+                    source.get("trait_world"),
                     source.get("trait_origin"),
                     source.get("evaluation_version"),
                     soul_sha256,
@@ -151,6 +155,7 @@ async fn capture_in(
         stamina_origin: provenance(
             &origin,
             source.get("execution_id"),
+            source.get("stamina_world"),
             source.get("stamina_origin"),
             crate::stamina_contract::VERSION,
             soul_sha256,
@@ -236,13 +241,20 @@ pub(super) async fn check_resident_quiescent(
               OR EXISTS(SELECT 1 FROM resident_energy WHERE agent_id=?1 AND held<>0)
               OR EXISTS(SELECT 1 FROM resource_residents WHERE agent_id=?1 AND state='Evaluating')
               OR EXISTS(SELECT 1 FROM memory_h1_reset_required WHERE world_id=?2)
+              OR EXISTS(SELECT 1 FROM resource_memory_recovery_runs r
+                  JOIN resource_memory_recovery_reviews v ON v.id=r.review_id
+                  WHERE v.world_id=?2 AND r.state='Active')
+              OR EXISTS(SELECT 1 FROM resource_clock WHERE singleton=1 AND review IS NOT NULL)
               OR EXISTS(SELECT 1 FROM care_queue q WHERE q.world_id=?2 AND NOT EXISTS(
                   SELECT 1 FROM care_completions c WHERE c.command_id=q.command_id))
               OR EXISTS(SELECT 1 FROM resource_executions e
                   LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
+                  LEFT JOIN resource_header_facts h ON h.execution_id=e.id
+                  LEFT JOIN resource_communication_facts c ON c.execution_id=e.id
                   WHERE e.agent_id=?1
                   AND NOT EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id)
-                  AND (u.total IS NULL OR EXISTS(SELECT 1 FROM resource_required_accounts a
+                  AND (u.total IS NULL OR (h.execution_id IS NULL AND c.status IS NOT 'Response')
+                    OR EXISTS(SELECT 1 FROM resource_required_accounts a
                       WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM resource_account_versions v
                           WHERE v.execution_id=e.id AND v.account=a.account AND v.usage_revision=u.revision))))",
         )
@@ -261,14 +273,21 @@ pub(super) async fn check_resident_quiescent(
 fn provenance(
     resident: &ResidentOrigin,
     execution: Option<&str>,
+    execution_world: Option<&str>,
     transferred: Option<&str>,
     version: &str,
     soul_sha256: [u8; 32],
     static_source: Option<(&WorldSetAssessmentReceipt, AssessmentKind)>,
 ) -> Result<AssessmentOrigin, Error> {
     if let Some(id) = execution {
+        let mut origin = resident.clone();
+        if let Some(world) = execution_world {
+            origin.world_id = uuid(world)?;
+            // These evaluations have a world scope, with no recorded place.
+            origin.place_id = None;
+        }
         return Ok(AssessmentProvenance {
-            resident: resident.clone(),
+            resident: origin,
             execution_id: uuid(id)?,
             version: version.into(),
             soul_sha256,
@@ -294,33 +313,34 @@ async fn static_profile_in(
     owner: &ResidentOrigin,
     soul_sha256: &str,
 ) -> Result<Option<(WorldSetAssessmentReceipt, bool, bool)>, Error> {
-    let source: Option<(String, String, String, bool, bool)> = sqlx::query_as(
-        "SELECT r.operation_id,r.package_id,r.fingerprint,p.stamina_assessed,p.traits_assessed
+    let source: Option<(String, String, String, String, bool, bool)> = sqlx::query_as(
+        "SELECT r.operation_id,r.package_id,r.fingerprint,p.world_id,p.stamina_assessed,p.traits_assessed
          FROM world_set_profile_origins p JOIN world_set_receipts r
            ON r.operation_id=p.operation_id AND r.world_id=p.world_id
-         WHERE p.agent_id=? AND p.world_id=? AND p.soul_sha256=?",
+         WHERE p.agent_id=? AND p.soul_sha256=?",
     )
     .bind(owner.resident_id.to_string())
-    .bind(owner.world_id.to_string())
     .bind(soul_sha256)
     .fetch_optional(&mut **tx)
     .await
     .map_err(storage)?;
     source
-        .map(|(acceptance, package, package_sha256, stamina, traits)| {
-            Ok((
-                WorldSetAssessmentReceipt {
-                    store_id: owner.store_id,
-                    world_id: owner.world_id,
-                    resident_id: owner.resident_id,
-                    acceptance_id: uuid(&acceptance)?,
-                    package_id: uuid(&package)?,
-                    package_sha256,
-                },
-                stamina,
-                traits,
-            ))
-        })
+        .map(
+            |(acceptance, package, package_sha256, world, stamina, traits)| {
+                Ok((
+                    WorldSetAssessmentReceipt {
+                        store_id: owner.store_id,
+                        world_id: uuid(&world)?,
+                        resident_id: owner.resident_id,
+                        acceptance_id: uuid(&acceptance)?,
+                        package_id: uuid(&package)?,
+                        package_sha256,
+                    },
+                    stamina,
+                    traits,
+                ))
+            },
+        )
         .transpose()
 }
 

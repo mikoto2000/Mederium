@@ -405,7 +405,9 @@ test("箱庭の利用量から観察先と別世界それぞれの精算待ち�
         .filter({ hasText: `所有世界${owner === "A" ? "B" : "A"}` }),
     ).toHaveCount(0);
     if (owner === "B") {
-      await expect(page.getByText(/観察先「.*」の案内。/)).toBeVisible();
+      await expect(
+        page.getByText(/世界「長い世界の名前.*（1）」の案内。/),
+      ).toBeVisible();
       await expect(
         page.getByText("表示中の世界に確定済みで精算待ちの利用があります。"),
       ).toBeVisible();
@@ -445,4 +447,87 @@ test("箱庭の利用量から観察先と別世界それぞれの精算待ち�
     { command: "query_usage_review", args: { worldId: observed[0], page: 0 } },
     { command: "query_usage_review", args: { worldId: "world-b", page: 0 } },
   ]);
+});
+
+test("箱庭の世界と場で住人を絞り込み、全住人一覧では未所属の住人を管理できる", async ({
+  page,
+}) => {
+  await page.goto(nativeFixture + "&garden-membership");
+  await tab(page, "箱庭").click();
+  const observed = await page.evaluate(() =>
+    window.gardenManagement.observations(),
+  );
+  await worldB(page).click();
+  const detail = page.locator(".garden-detail");
+  await expect(detail).toContainText("場 1 件　住人 2 人");
+  await detail.getByRole("button", { name: "住人を見る" }).click();
+  const scoped = page.getByRole("region", { name: "選んだ対象の住人" });
+  await expect(scoped).toContainText("別の世界の住人");
+  await expect(scoped).toContainText("場未配置の住人B");
+  await expect(scoped).toContainText("場未配置");
+  await expect(page.getByText("世界未所属の住人", { exact: true })).toHaveCount(
+    0,
+  );
+  await expect(page.getByText("別の場の住人", { exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: /^(場に招く|場から退出|お手入れ)$/ }),
+  ).toHaveCount(0);
+  await expect(scoped.getByText(/対象の場を観察先に切り替え/)).toBeVisible();
+
+  const unplaced = page.locator(".resident-cards > .settings-card").filter({
+    has: page.getByRole("heading", { name: "場未配置の住人B", exact: true }),
+  });
+  await unplaced.getByRole("button", { name: "所属・配置を変更" }).click();
+  const placement = page.getByRole("dialog", {
+    name: "場未配置の住人Bの所属・配置",
+  });
+  await expect(
+    placement.getByRole("button", { name: "変更を確定" }),
+  ).toBeDisabled();
+  await placement
+    .getByLabel("変更内容")
+    .selectOption({ label: "「Bの場」に配置する" });
+  await expect(
+    placement.getByRole("button", { name: "変更を確定" }),
+  ).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(placement).toBeHidden();
+
+  await scoped.getByRole("button", { name: "箱庭に戻る" }).click();
+  const bRow = garden(page)
+    .locator(".tree-row")
+    .filter({
+      has: page.getByRole("button", { name: /^長い世界の名前.*（2）/ }),
+    });
+  await bRow.getByRole("button", { name: "場の一覧を開く" }).click();
+  await garden(page)
+    .getByRole("button", { name: "Bの場", exact: true })
+    .click();
+  await detail.getByRole("button", { name: "住人を見る" }).click();
+  await expect(scoped).toContainText("別の世界の住人");
+  await expect(page.getByText("場未配置の住人B", { exact: true })).toHaveCount(
+    0,
+  );
+  await scoped.getByRole("button", { name: "住人一覧を開く" }).click();
+  await expect(
+    page.getByRole("heading", { name: "世界未所属の住人" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("世界未所属 ／ 場未配置 ／ 未参加"),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => window.gardenManagement.observations()),
+  ).toEqual(observed);
+  expect(await writes(page)).toEqual([]);
+  expect(
+    await page.evaluate(() =>
+      window.gardenManagement.calls.filter(({ command }) =>
+        [
+          "change_resident_membership",
+          "save_managed_resident",
+          "register_resident",
+        ].includes(command),
+      ),
+    ),
+  ).toEqual([]);
 });

@@ -743,6 +743,56 @@ async fn review_resident_registration(
     )
 }
 #[tauri::command]
+async fn save_managed_resident(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Args {
+        operation_id: uuid::Uuid,
+        definition: crate::generation2::ResidentDefinitionChange,
+        operation_context: crate::resource_driver::OperationContext,
+    }
+    let a: Args = arguments(&request)?;
+    output(
+        state
+            .driver
+            .save_managed_resident(a.operation_id, a.definition, &a.operation_context)
+            .await,
+    )
+}
+
+#[tauri::command]
+async fn change_resident_membership(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Args {
+        operation_id: uuid::Uuid,
+        id: String,
+        revision: i64,
+        change: crate::generation2::MembershipChange,
+        operation_context: crate::resource_driver::OperationContext,
+    }
+    let a: Args = arguments(&request)?;
+    output(
+        state
+            .driver
+            .change_resident_membership(
+                a.operation_id,
+                &a.id,
+                a.revision,
+                &a.change,
+                &a.operation_context,
+            )
+            .await,
+    )
+}
+
+#[tauri::command]
 async fn register_resident(
     state: State<'_, ApplicationService>,
     request: tauri::ipc::Request<'_>,
@@ -1635,6 +1685,8 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         correct_definition,
         review_resident_registration,
         register_resident,
+        save_managed_resident,
+        change_resident_membership,
         resident_files::export_resident_file,
         resident_files::preview_resident_file,
         resident_files::cancel_resident_file_preview,

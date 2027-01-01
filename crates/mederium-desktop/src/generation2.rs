@@ -22,8 +22,12 @@ mod observation_scope_tests;
 mod recovery;
 mod registration;
 mod resident_capture;
+pub(crate) mod resident_membership;
+pub use resident_membership::{ManagedResident, MembershipChange, ResidentDefinitionChange};
+#[cfg(test)]
+mod resident_membership_tests;
 mod resident_remembered;
-mod resident_transfer;
+pub(crate) mod resident_transfer;
 #[cfg(test)]
 mod resident_transfer_tests;
 mod scene;
@@ -348,6 +352,19 @@ impl Generation2Store {
             .map_err(storage)?;
         catalog::write_record(&mut tx, Table::Agent, &value).await?;
         management::register_agent(&mut tx, &value).await?;
+        if value.revision == 0 {
+            // Native setup passes a world-scoped definition. Interactive registration is independent.
+            if let Some(place) = sqlx::query_scalar::<_, String>(
+                "SELECT place_id FROM world_selected_places WHERE world_id=?",
+            )
+            .bind(&value.world_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(storage)?
+            {
+                management::place_agent(&mut tx, &value.id, &place).await?;
+            }
+        }
         tx.commit().await.map_err(storage)
     }
     /// Native actor-only snapshot of the owner's normal Memory sources. This
@@ -1519,6 +1536,13 @@ mod management_tests {
                 .state,
             ResidentAssessmentState::Pending
         );
+        let place = store.catalog().await.unwrap().place.unwrap();
+        sqlx::query("INSERT INTO resident_placements VALUES(?,?)")
+            .bind(&agent.id)
+            .bind(place.id)
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
         store
             .accept_resource_change(
                 "invite",

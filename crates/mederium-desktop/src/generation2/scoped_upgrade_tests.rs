@@ -10,6 +10,7 @@ async fn scope_upgrade_preserves_legacy_canonical_h1_and_rolls_back_conflicting_
     for (previous, contradictory, no_place) in [
         (52, false, false),
         (53, false, false),
+        (78, false, false),
         (52, true, false),
         (53, false, true),
     ] {
@@ -93,6 +94,8 @@ async fn scope_upgrade_preserves_legacy_canonical_h1_and_rolls_back_conflicting_
             .execute(&mut old).await.unwrap();
         let archive = if contradictory {
             json!({"worldId":retired,"placeId":place})
+        } else if previous == 78 {
+            json!({"worldId":live,"placeId":place})
         } else {
             json!({})
         };

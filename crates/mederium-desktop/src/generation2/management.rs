@@ -55,7 +55,7 @@ impl Generation2Store {
             ),
             DefinitionTarget::Soul => (
                 Table::Agent,
-                "SELECT a.data FROM agents a JOIN worlds w ON w.id=a.world_id AND w.singleton=1
+                "SELECT a.data FROM agents a
                  WHERE a.id=? AND a.revision=? AND NOT EXISTS(SELECT 1 FROM resident_retirements x WHERE x.agent_id=a.id)",
                 format!("agent:{id}"),
             ),
@@ -74,13 +74,26 @@ impl Generation2Store {
             return Ok(());
         }
         value["markdown"] = markdown.into();
-        let change = match kind {
-            DefinitionTarget::World => ResourceChange::World(normalize_world(
-                serde_json::from_value(value.clone()).map_err(|_| Error::Storage)?,
-            )?),
-            DefinitionTarget::Soul => ResourceChange::Agent(normalize_agent(
-                serde_json::from_value(value.clone()).map_err(|_| Error::Storage)?,
-            )?),
+        let change_kind = match kind {
+            DefinitionTarget::World => {
+                normalize_world(
+                    serde_json::from_value(value.clone()).map_err(|_| Error::Storage)?,
+                )?;
+                "World"
+            }
+            DefinitionTarget::Soul => {
+                let mut id = id.to_owned();
+                let mut icon = value["iconDataUrl"].as_str().map(str::to_owned);
+                normalize_resident_definition(
+                    &mut id,
+                    value["name"].as_str().ok_or(Error::Storage)?,
+                    markdown,
+                    revision,
+                    value["modelProfileId"].as_str(),
+                    &mut icon,
+                )?;
+                "Agent"
+            }
         };
         let versions: Option<(i64, i64, bool)> = sqlx::query_as(
             "SELECT accepted_revision, applied_revision, EXISTS(SELECT 1 FROM pending_commands p WHERE p.target=t.target AND p.status='Accepted') FROM management_targets t WHERE target=?",
@@ -98,10 +111,10 @@ impl Generation2Store {
             return Ok(());
         }
         let next = accepted.checked_add(1).ok_or(Error::Overflow)?;
-        write_catalog_record(&mut tx, table, value, next).await?;
+        write_catalog_record(&mut tx, table, value.clone(), next).await?;
         if versions.is_some() {
-            let payload =
-                serde_json::to_string(&change.with_revision(next)).map_err(|_| Error::Storage)?;
+            value["revision"] = next.into();
+            let payload = json!({"kind":change_kind,"value":value}).to_string();
             sqlx::query("UPDATE management_targets SET accepted_revision=?,applied_revision=?,preview=?,applied_payload=? WHERE target=?")
                 .bind(next).bind(next).bind(&payload).bind(&payload).bind(target)
                 .execute(&mut *tx).await.map_err(storage)?;
@@ -200,6 +213,7 @@ impl Generation2Store {
         for agent in agents {
             write_record(tx, Table::Agent, &agent).await?;
             register_agent(tx, &agent).await?;
+            place_agent(tx, &agent.id, &place.id).await?;
         }
         Ok(())
     }
@@ -294,9 +308,30 @@ pub(super) async fn register_agent(
     tx: &mut Transaction<'_, Sqlite>,
     agent: &AgentDto,
 ) -> Result<(), Error> {
-    ResourceLedger::register_resident_in(tx, &agent.world_id, &agent.id, &agent.markdown).await?;
+    register_resident(tx, Some(&agent.world_id), &agent.id, &agent.markdown).await
+}
+pub(super) async fn register_resident(
+    tx: &mut Transaction<'_, Sqlite>,
+    world: Option<&str>,
+    id: &str,
+    markdown: &str,
+) -> Result<(), Error> {
+    ResourceLedger::register_resident_in(tx, world, id, markdown).await?;
     sqlx::query("INSERT INTO memberships VALUES(?,0,1) ON CONFLICT(agent_id) DO NOTHING")
-        .bind(&agent.id)
+        .bind(id)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+    Ok(())
+}
+pub(super) async fn place_agent(
+    tx: &mut Transaction<'_, Sqlite>,
+    resident: &str,
+    place: &str,
+) -> Result<(), Error> {
+    sqlx::query("INSERT INTO resident_placements(agent_id,place_id) VALUES(?,?)")
+        .bind(resident)
+        .bind(place)
         .execute(&mut **tx)
         .await
         .map_err(storage)?;
@@ -359,13 +394,17 @@ async fn apply_member(
     if row.map(|r| r.1).unwrap_or(0) != revision {
         return Err(Error::Conflict);
     }
-    let name: String =
-        sqlx::query_scalar("SELECT json_extract(data,'$.name') FROM agents WHERE id=?")
-            .bind(agent)
-            .fetch_optional(&mut **tx)
-            .await
-            .map_err(storage)?
-            .ok_or(Error::InvalidInput)?;
+    let name: String = sqlx::query_scalar(
+        "SELECT a.data->>'name' FROM agents a WHERE a.id=?
+                AND (NOT ? OR EXISTS(SELECT 1 FROM resident_placements l WHERE l.agent_id=a.id))
+                AND NOT EXISTS(SELECT 1 FROM resident_retirements r WHERE r.agent_id=a.id)",
+    )
+    .bind(agent)
+    .bind(present)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?
+    .ok_or(Error::InvalidInput)?;
     if next <= revision {
         return Err(Error::Conflict);
     }

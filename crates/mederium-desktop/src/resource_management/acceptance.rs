@@ -217,6 +217,19 @@ impl Generation2Store {
                     ensure_profile_not_retired(tx, profile).await?;
                 }
             }
+            ResourceChange::Member {
+                agent_id,
+                present: true,
+                ..
+            } => {
+                let can_invite: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM resident_placements l WHERE l.agent_id=?
+                        AND NOT EXISTS(SELECT 1 FROM resident_retirements r WHERE r.agent_id=l.agent_id))",
+                ).bind(agent_id).fetch_one(&mut **tx).await.map_err(storage)?;
+                if !can_invite {
+                    return Err(Error::Conflict);
+                }
+            }
             _ => {}
         }
         let record = change.record()?;
@@ -238,13 +251,15 @@ impl Generation2Store {
             ResourceChange::World(world) => Some((world.id.clone(), None)),
             ResourceChange::Place(place) => Some((place.world_id.clone(), None)),
             ResourceChange::Agent(agent) => Some((agent.world_id.clone(), None)),
-            ResourceChange::Member { agent_id, .. } => {
-                sqlx::query_as("SELECT a.world_id,NULL FROM agents a WHERE a.id=?")
-                    .bind(agent_id)
-                    .fetch_optional(&mut **tx)
-                    .await
-                    .map_err(storage)?
-            }
+            ResourceChange::Member { agent_id, .. } => sqlx::query_as(
+                "SELECT a.world_id,l.place_id FROM agents a
+                    LEFT JOIN resident_placements l ON l.agent_id=a.id
+                    WHERE a.id=? AND a.world_id IS NOT NULL AND l.place_id IS NOT NULL",
+            )
+            .bind(agent_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(storage)?,
             ResourceChange::Theme { .. } => {
                 sqlx::query_as("SELECT world_id,id FROM selected_observation_place")
                     .fetch_optional(&mut **tx)

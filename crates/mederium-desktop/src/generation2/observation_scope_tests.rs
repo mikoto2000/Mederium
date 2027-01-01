@@ -311,12 +311,20 @@ async fn scoped_turn_preparation_checks_both_world_and_place() {
         revision: 0,
     };
     store.save_place(another.clone()).await.unwrap();
+    let pool = &store.resources().pool;
+    let mut tx = pool.begin().await.unwrap();
+    // Seed a second, independently seated place without changing the selected scope.
+    sqlx::query("UPDATE memberships SET present=0 WHERE agent_id IN (SELECT agent_id FROM resident_placements WHERE place_id=?)")
+        .bind(&place_id).execute(&mut *tx).await.unwrap();
     sqlx::query("UPDATE resident_placements SET place_id=? WHERE place_id=?")
         .bind(&another.id)
         .bind(&place_id)
-        .execute(&store.resources().pool)
+        .execute(&mut *tx)
         .await
         .unwrap();
+    sqlx::query("UPDATE memberships SET present=1 WHERE agent_id IN (SELECT agent_id FROM resident_placements WHERE place_id=?)")
+        .bind(&another.id).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
     let scoped = ObservationScope::parse(&world_id, &another.id).unwrap();
     let separate = store
         .prepare_turn_for(&Uuid::new_v4().to_string(), &scoped)

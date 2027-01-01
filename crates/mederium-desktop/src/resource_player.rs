@@ -172,6 +172,8 @@ pub struct PlayerResident {
     pub activity: Option<String>,
     pub can_assess: bool,
     pub assessment_execution_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assessment_block_reason: Option<&'static str>,
     pub memory_traits: Option<PlayerMemoryTraits>,
     pub memory_assessment_state: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -224,6 +226,7 @@ pub struct ConnectionDiscovery {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerStoreSnapshot {
+    pub managed_residents: Vec<crate::generation2::ManagedResident>,
     pub observation_worlds:
         Vec<crate::generation2::observation_coordinator::ObservationWorldOption>,
     pub model_preparation: Vec<ModelPreparation>,
@@ -294,6 +297,7 @@ impl Generation2Store {
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
         let observation_worlds =
             crate::generation2::observation_coordinator::options_in(&mut tx).await?;
+        let managed_residents = crate::generation2::resident_membership::list_in(&mut tx).await?;
         let world: Option<WorldDto> =
             sqlx::query_scalar("SELECT data FROM worlds WHERE singleton=1")
                 .fetch_optional(&mut *tx)
@@ -332,7 +336,30 @@ impl Generation2Store {
                 .into_iter()
                 .map(|s| decode::<ProfileDto>(s).map(Into::into))
                 .collect::<Result<Vec<_>, _>>()?;
-        let rows=sqlx::query("SELECT r.agent_id,l.place_id,r.state,s.stamina_level,e.capacity,e.raw,e.held,c.text,(SELECT a.execution_id FROM stamina_attempts a JOIN resource_executions x ON x.id=a.execution_id WHERE a.agent_id=r.agent_id ORDER BY x.created_ms DESC,x.rowid DESC LIMIT 1) AS last_attempt FROM resource_residents r LEFT JOIN resident_assessments s ON s.agent_id=r.agent_id LEFT JOIN resident_energy e ON e.agent_id=r.agent_id LEFT JOIN resident_placements l ON l.agent_id=r.agent_id LEFT JOIN current_activities c ON c.agent_id=r.agent_id AND EXISTS(SELECT 1 FROM selected_resident_placements p WHERE p.agent_id=r.agent_id) JOIN worlds w ON w.id=r.world_id AND w.singleton=1 WHERE NOT EXISTS(SELECT 1 FROM resident_retirements x WHERE x.agent_id=r.agent_id) ORDER BY r.agent_id").fetch_all(&mut *tx).await.map_err(storage)?;
+        let rows = sqlx::query(
+            "SELECT r.agent_id,l.place_id,r.state,s.stamina_level,e.capacity,e.raw,e.held,c.text,
+                (SELECT a.execution_id FROM stamina_attempts a
+                 JOIN resource_executions x ON x.id=a.execution_id
+                 WHERE a.agent_id=r.agent_id AND x.world_id=r.world_id
+                 ORDER BY x.created_ms DESC,x.rowid DESC LIMIT 1) AS last_attempt,
+                EXISTS(SELECT 1 FROM stamina_attempts a
+                 JOIN resource_executions x ON x.id=a.execution_id
+                 JOIN stamina_completions d ON d.execution_id=x.id AND d.successful=0
+                 JOIN resource_communication_facts f ON f.execution_id=x.id AND f.status='Interrupted'
+                 WHERE a.agent_id=r.agent_id AND x.world_id<>r.world_id) AS prior_interruption
+             FROM resource_residents r
+             LEFT JOIN resident_assessments s ON s.agent_id=r.agent_id
+             LEFT JOIN resident_energy e ON e.agent_id=r.agent_id
+             LEFT JOIN resident_placements l ON l.agent_id=r.agent_id
+             LEFT JOIN current_activities c ON c.agent_id=r.agent_id
+                AND EXISTS(SELECT 1 FROM selected_resident_placements p WHERE p.agent_id=r.agent_id)
+             JOIN worlds w ON w.id=r.world_id AND w.singleton=1
+             WHERE NOT EXISTS(SELECT 1 FROM resident_retirements x WHERE x.agent_id=r.agent_id)
+             ORDER BY r.agent_id",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(storage)?;
         let mut residents = Vec::new();
         for row in rows {
             let state: String = row.get("state");
@@ -351,13 +378,23 @@ impl Generation2Store {
                 None
             };
             let last_attempt: Option<String> = row.get("last_attempt");
-            let can_assess = state == "Pending" && last_attempt.is_none();
+            let agent_id: String = row.get("agent_id");
+            let can_assess = state == "Pending"
+                && last_attempt.is_none()
+                && crate::resource_ledger::ResourceLedger::initial_stamina_available_in(
+                    &mut tx, &agent_id, None,
+                )
+                .await?;
             let assessment_execution_id = if state == "Pending" {
                 last_attempt
             } else {
                 None
             };
-            let agent_id: String = row.get("agent_id");
+            let assessment_block_reason = (state == "Pending"
+                && assessment_execution_id.is_none()
+                && !can_assess
+                && row.get::<bool, _>("prior_interruption"))
+            .then_some("InterruptedInPreviousWorld");
             let memory_traits = sqlx::query(
                 "SELECT origin,short_capacity,long_capacity,short_level,long_level,short_basis,long_basis
                  FROM resident_memory_traits WHERE agent_id=?",
@@ -435,6 +472,7 @@ impl Generation2Store {
                 activity: row.get("text"),
                 can_assess,
                 assessment_execution_id,
+                assessment_block_reason,
             });
         }
         let memberships: Vec<Membership> = sqlx::query(
@@ -608,6 +646,7 @@ impl Generation2Store {
         }
         tx.commit().await.map_err(storage)?;
         Ok(PlayerStoreSnapshot {
+            managed_residents,
             connection_discovery,
             observation_worlds,
             credential_states: administration.credential_states,

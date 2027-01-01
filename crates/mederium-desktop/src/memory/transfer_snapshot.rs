@@ -267,9 +267,6 @@ fn turn_origin(
         .transpose()
         .map_err(|_| Error::Storage)?
         .ok_or(Error::Conflict)?;
-    if world_id != origin.world_id {
-        return Err(Error::Conflict);
-    }
     Ok(ExperienceOrigin {
         store_id: origin.store_id,
         world_id,

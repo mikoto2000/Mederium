@@ -37,12 +37,10 @@ async fn world_set_upgrade_from_schema_74_preserves_store_binding_and_memory_tra
 }
 
 async fn check_world_set_upgrade(previous: i64) {
-    const SCHEMA_74: &str = include_str!("../../../schema/resources_0074.sql");
-    const SCHEMA_75: &str = include_str!("../../../schema/resources_0075.sql");
-    const SCHEMA_76: &str = include_str!("../../../schema/resources_0076.sql");
-    const SCHEMA_77: &str = include_str!("../../../schema/resources_0077.sql");
+    use crate::resource_ledger::SCHEMAS;
+    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
     let directory = tempfile::tempdir().unwrap();
-    let store = Generation2Store::open(directory.path()).await.unwrap();
+    let store = Generation2Store::memory().await.unwrap();
     store
         .register_samples(crate::catalog::sample_draft())
         .await
@@ -74,33 +72,115 @@ async fn check_world_set_upgrade(previous: i64) {
         .unwrap();
     let catalog = store.catalog().await.unwrap();
     let legacy_catalog = serde_json::to_value(&catalog).unwrap();
-    let world = catalog.world.unwrap();
-    let place = catalog.place.unwrap();
+    let world = catalog.world.as_ref().unwrap();
+    let place = catalog.place.as_ref().unwrap();
     let legacy_scope = Scope {
-        world_id: world.id,
+        world_id: world.id.clone(),
         world_revision: world.revision,
-        place_id: place.id,
+        place_id: place.id.clone(),
         place_revision: place.revision,
     };
     let legacy_state =
         serde_json::to_value(store.credential_state(&connection).await.unwrap()).unwrap();
 
-    // Recreate the two published schema shapes in a scratch DB. The
-    // credential fixtures contain metadata only and never access a vault.
-    let mut old = pool.begin().await.unwrap();
-    sqlx::raw_sql(
-        "DROP TRIGGER clear_companion_model_after_retirement;
-         ALTER TABLE companion_profile DROP COLUMN model_profile_id;
-         DROP INDEX companion_period_execution_lookup; DROP TABLE period_usage_adjustments;
-         DROP TABLE IF EXISTS resident_transfer_initial_memory;
-         DROP TABLE IF EXISTS world_set_initial_memory;",
+    // Build the actual old schema and seed only synthetic catalog and credential metadata.
+    let data = directory.path().join("generation-2");
+    std::fs::create_dir(&data).unwrap();
+    let previous_pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            SqliteConnectOptions::new()
+                .filename(data.join("mederium.db"))
+                .create_if_missing(true)
+                .foreign_keys(false),
+        )
+        .await
+        .unwrap();
+    let mut old = previous_pool.begin().await.unwrap();
+    sqlx::query(
+        "CREATE TABLE resource_schema(generation INTEGER NOT NULL CHECK(generation=2),
+        version INTEGER PRIMARY KEY,source TEXT NOT NULL) STRICT",
     )
     .execute(&mut *old)
     .await
     .unwrap();
-    let fingerprint = vec![74_u8; 32];
+    for (index, &source) in SCHEMAS[..previous as usize].iter().enumerate() {
+        sqlx::raw_sql(source).execute(&mut *old).await.unwrap();
+        sqlx::query("INSERT INTO resource_schema VALUES(2,?,?)")
+            .bind(index as i64 + 1)
+            .bind(source)
+            .execute(&mut *old)
+            .await
+            .unwrap();
+    }
+    let identity: String = sqlx::query_scalar("SELECT id FROM resource_store_identity")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO resource_store_identity VALUES(1,?)")
+        .bind(identity)
+        .execute(&mut *old)
+        .await
+        .unwrap();
+    catalog::write_record(
+        &mut old,
+        Table::World,
+        &WorldDto {
+            revision: 0,
+            ..world.clone()
+        },
+    )
+    .await
+    .unwrap();
+    catalog::write_record(
+        &mut old,
+        Table::Place,
+        &PlaceDto {
+            revision: 0,
+            ..place.clone()
+        },
+    )
+    .await
+    .unwrap();
+    for agent in &catalog.agents {
+        catalog::write_record(
+            &mut old,
+            Table::Agent,
+            &AgentDto {
+                revision: 0,
+                ..agent.clone()
+            },
+        )
+        .await
+        .unwrap();
+        crate::generation2::management::register_agent(&mut old, agent)
+            .await
+            .unwrap();
+    }
+    catalog::write_record(
+        &mut old,
+        Table::Connection,
+        &crate::catalog::ConnectionDto {
+            revision: 0,
+            ..catalog.connections[0].clone()
+        },
+    )
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO credential_states VALUES(?,1,1,1,'Stored')")
+        .bind(&connection)
+        .execute(&mut *old)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO credential_operations VALUES(?,?,1,0,1,'Set',1,'Applied')")
+        .bind(&command)
+        .bind(&connection)
+        .execute(&mut *old)
+        .await
+        .unwrap();
     let mut expected_bindings = Vec::new();
     if previous == 74 {
+        let fingerprint = vec![74_u8; 32];
         sqlx::query("INSERT INTO credential_store_bindings VALUES(?,?,0)")
             .bind(&command)
             .bind(&fingerprint)
@@ -108,23 +188,9 @@ async fn check_world_set_upgrade(previous: i64) {
             .await
             .unwrap();
         expected_bindings.push((command.clone(), fingerprint, 0_i64));
-    } else {
-        sqlx::query("DROP TABLE credential_store_bindings")
-            .execute(&mut *old)
-            .await
-            .unwrap();
     }
-    sqlx::query("DELETE FROM resource_schema WHERE version > ?")
-        .bind(previous)
-        .execute(&mut *old)
-        .await
-        .unwrap();
     old.commit().await.unwrap();
-    let old_tip: i64 = sqlx::query_scalar("SELECT max(version) FROM resource_schema")
-        .fetch_one(pool)
-        .await
-        .unwrap();
-    assert_eq!(old_tip, previous);
+    previous_pool.close().await;
     store.close().await;
 
     let upgraded = Generation2Store::open(directory.path()).await.unwrap();
@@ -135,15 +201,13 @@ async fn check_world_set_upgrade(previous: i64) {
     .fetch_all(pool)
     .await
     .unwrap();
-    assert_eq!(
-        migrations,
-        [
-            (74, SCHEMA_74.to_owned()),
-            (75, SCHEMA_75.to_owned()),
-            (76, SCHEMA_76.to_owned()),
-            (77, SCHEMA_77.to_owned())
-        ]
-    );
+    let expected_migrations: Vec<_> = SCHEMAS
+        .iter()
+        .enumerate()
+        .skip(73)
+        .map(|(index, source)| (index as i64 + 1, (*source).to_owned()))
+        .collect();
+    assert_eq!(migrations, expected_migrations);
     assert_eq!(
         serde_json::to_value(upgraded.catalog().await.unwrap()).unwrap(),
         legacy_catalog
@@ -461,7 +525,20 @@ async fn file_and_local_copy_preserve_static_assessment_and_initial_memory() {
         )
         .await
         .unwrap();
-    assert!(local_move.source_retired);
+    assert!(!local_move.source_retired);
+    assert_eq!(local_move.resident_id, guard.resident_id);
+    store
+        .change_resident_membership(
+            id(28),
+            &local_move.resident_id,
+            guard.resident_revision + 1,
+            &super::super::MembershipChange::Place {
+                destination: destination.clone(),
+            },
+            || Ok(()),
+        )
+        .await
+        .unwrap();
     assert!(store
         .read_initial_world_memory(&scope.world_id, &guard.resident_id)
         .await
@@ -517,17 +594,17 @@ async fn file_and_local_copy_preserve_static_assessment_and_initial_memory() {
             .world_set_receipt()
             .unwrap()
     );
-    for resident_id in [
-        local_copy.resident_id,
-        local_move.resident_id,
-        accepted.resident_id,
+    for (resident_id, revision) in [
+        (local_copy.resident_id, 1),
+        (local_move.resident_id, guard.resident_revision + 2),
+        (accepted.resident_id, 1),
     ] {
         let recaptured = store
             .capture_remembered_with_initial(
                 &SourceGuard {
                     scope: destination.clone(),
                     resident_id: resident_id.clone(),
-                    resident_revision: 1,
+                    resident_revision: revision,
                 },
                 || Ok(()),
             )

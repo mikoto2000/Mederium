@@ -206,6 +206,7 @@ export function ResourceResidentEditor({
   save,
   reviewRegistration,
   register,
+  saveDefinition,
 }: {
   value?: Agent;
   defaultModelProfileId?: string | null;
@@ -214,6 +215,10 @@ export function ResourceResidentEditor({
   connections: Connection[];
   busy: boolean;
   save?: (value: Agent) => Promise<boolean>;
+  saveDefinition?: (
+    operationId: string,
+    value: Omit<Agent, "worldId">,
+  ) => Promise<boolean>;
   reviewRegistration?: (
     value: ResidentRegistration,
   ) => Promise<ResidentRegistrationReview | null>;
@@ -284,7 +289,16 @@ export function ResourceResidentEditor({
           assessMemoryTraits,
         };
         const submit = async () => {
-          if (registered) {
+          if (saveDefinition) {
+            const { worldId: _, ...definition } = agent;
+            if (
+              (await saveDefinition(identity.commandId, definition)) &&
+              !registered
+            ) {
+              element.reset();
+              clearRegistration();
+            }
+          } else if (registered) {
             await save?.(agent);
           } else if (evaluationCount > 0 && !review) {
             const result = await reviewRegistration?.(request);
@@ -377,7 +391,7 @@ export function ResourceResidentEditor({
           profiles={profiles}
           connections={connections}
         />
-        {!registered && (
+        {!registered && !saveDefinition && (
           <>
             <label className="checkbox-field">
               <input
@@ -722,7 +736,7 @@ export function ResourceWorldDeletion({
     >
       <p>対象の世界は「{original?.world.name ?? world.name}」です。</p>
       <p>
-        世界と場の定義、住人、記憶、会話・行動の履歴を削除します。削除した世界は元に戻せません。
+        世界と場の定義、公開された会話・行動の履歴を削除します。削除した世界は元に戻せません。住人は世界未所属に戻り、本人の記憶・経験は残ります。
       </p>
       <p>
         接続先、登録モデル、APIキー、アプリ共通設定と、確定済みの利用実績は保持します。

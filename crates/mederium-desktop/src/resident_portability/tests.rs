@@ -661,7 +661,7 @@ async fn remembers_a_stopped_resident_without_changing_the_source() {
         .unwrap();
     assert_ne!(copied.resident_id, resident.id);
     assert_ne!(copied.store_id, captured.origin.store_id);
-    assert_eq!(copied.place_id, target.place_id);
+    assert_eq!(copied.place_id.as_deref(), Some(target.place_id.as_str()));
     assert_eq!(
         receiving
             .known_remembered_file(&restored.package)
@@ -888,8 +888,11 @@ async fn reopening_the_same_file_keeps_the_first_receipt_after_a_scope_change() 
         .unwrap();
     assert_eq!(first.acceptance_id, lost_reply_id);
     assert_eq!(
-        (&first.world_id, &first.place_id),
-        (&target_a.world_id, &target_a.place_id)
+        (first.world_id.as_deref(), first.place_id.as_deref()),
+        (
+            Some(target_a.world_id.as_str()),
+            Some(target_a.place_id.as_str())
+        )
     );
     assert_eq!(first.world_name.as_deref(), Some(world_a.name.as_str()));
     assert_eq!(first.place_name.as_deref(), Some(place_a.name.as_str()));

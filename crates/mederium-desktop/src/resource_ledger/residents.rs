@@ -60,6 +60,46 @@ pub(super) fn soul_hash(soul: &str) -> Result<String, Error> {
     Ok(format!("{:x}", Sha256::digest(soul.as_bytes())))
 }
 impl ResourceLedger {
+    pub(crate) async fn initial_stamina_available_in(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        agent: &str,
+        world: Option<&str>,
+    ) -> Result<bool, Error> {
+        // A new assessment in the current world must not reuse an old execution
+        // or leave an earlier charge unsettled.
+        sqlx::query_scalar(
+            "SELECT EXISTS(
+                SELECT 1 FROM resource_residents r
+                WHERE r.agent_id=?1 AND r.world_id IS NOT NULL
+                  AND (?2 IS NULL OR r.world_id=?2)
+                  AND r.state='Pending' AND r.active_execution IS NULL
+                  AND NOT EXISTS(SELECT 1 FROM resident_retirements t WHERE t.agent_id=r.agent_id)
+                  AND NOT EXISTS(
+                    SELECT 1 FROM stamina_attempts a
+                    JOIN resource_executions e ON e.id=a.execution_id
+                    LEFT JOIN stamina_completions c ON c.execution_id=e.id
+                    LEFT JOIN resource_communication_facts f ON f.execution_id=e.id
+                    LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
+                    WHERE a.agent_id=r.agent_id AND (
+                      e.world_id=r.world_id OR c.successful IS NOT 0
+                      OR (NOT EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id)
+                        AND (f.status IS NOT 'Response' OR u.total IS NULL
+                          OR NOT EXISTS(SELECT 1 FROM resource_required_accounts b
+                                        WHERE b.execution_id=e.id AND b.account='World')
+                          OR EXISTS(SELECT 1 FROM resource_required_accounts b
+                                    WHERE b.execution_id=e.id AND NOT EXISTS(
+                                      SELECT 1 FROM resource_account_versions v WHERE v.execution_id=e.id
+                                        AND v.account=b.account AND v.usage_revision=u.revision)))))
+                  )
+            )",
+        )
+        .bind(agent)
+        .bind(world)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)
+    }
+
     pub async fn begin_stamina(
         &self,
         preparation: StaminaPreparation,
@@ -73,17 +113,15 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         super::clock::check_clock_in(&mut tx, session, utc_ms).await?;
-        if preparation.request.is_postpaid() {
-            let fresh: bool = sqlx::query_scalar(
-                "SELECT NOT EXISTS(SELECT 1 FROM stamina_attempts WHERE agent_id=?)",
+        if preparation.request.is_postpaid()
+            && !Self::initial_stamina_available_in(
+                &mut tx,
+                preparation.request.agent_id().ok_or(Error::InvalidInput)?,
+                Some(&preparation.world),
             )
-            .bind(preparation.request.agent_id().ok_or(Error::InvalidInput)?)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(storage)?;
-            if !fresh {
-                return Err(Error::GateClosed);
-            }
+            .await?
+        {
+            return Err(Error::GateClosed);
         }
         let result = self.begin_stamina_in(&mut tx, preparation, utc_ms).await?;
         tx.commit().await.map_err(storage)?;
@@ -371,17 +409,17 @@ impl ResourceLedger {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        Self::register_resident_in(&mut tx, world, agent, soul).await?;
+        Self::register_resident_in(&mut tx, Some(world), agent, soul).await?;
         tx.commit().await.map_err(storage)?;
         self.resource_resident(agent).await?.ok_or(Error::Storage)
     }
     pub(crate) async fn register_resident_in(
         tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-        world: &str,
+        world: Option<&str>,
         agent: &str,
         soul: &str,
     ) -> Result<(), Error> {
-        WorldId::parse(world)?;
+        world.map(WorldId::parse).transpose()?;
         AgentId::parse(agent)?;
         let hash = soul_hash(soul)?;
         if let Some(row) = sqlx::query("SELECT world_id FROM resource_residents WHERE agent_id=?")
@@ -390,7 +428,7 @@ impl ResourceLedger {
             .await
             .map_err(storage)?
         {
-            if row.get::<String, _>("world_id") != world {
+            if row.get::<Option<String>, _>("world_id").as_deref() != world {
                 return Err(Error::Conflict);
             }
         } else {

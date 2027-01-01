@@ -156,7 +156,7 @@ export function GardenResidentList({
             <span>{distinctName(residents, index)}</span>
             {!presentOnly && (
               <small>
-                {placeIndex < 0 ? "配置なし" : distinctName(places, placeIndex)}
+                {placeIndex < 0 ? "場未配置" : distinctName(places, placeIndex)}
                 {resident.present ? " ／ 在席中" : " ／ 不在"}
               </small>
             )}

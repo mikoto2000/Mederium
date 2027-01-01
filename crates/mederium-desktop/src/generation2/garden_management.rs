@@ -142,7 +142,8 @@ impl Generation2Store {
             .await
             .map_err(storage)?;
         let residents = sqlx::query_as::<_, (String, String, Option<String>, bool, Option<String>)>(
-            "SELECT a.id,a.data->>'name',p.id,COALESCE(m.present,0),a.data->>'iconDataUrl'
+            "SELECT a.id,a.data->>'name',p.id,m.present IS 1 AND p.id IS NOT NULL,
+                    CASE WHEN m.present=1 AND p.id IS NOT NULL THEN a.data->>'iconDataUrl' END
              FROM agents a LEFT JOIN memberships m ON m.agent_id=a.id
              LEFT JOIN resident_placements l ON l.agent_id=a.id
              LEFT JOIN places p ON p.id=l.place_id AND p.world_id=a.world_id

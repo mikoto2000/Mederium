@@ -178,7 +178,12 @@ impl SqliteStore {
                     )
                     .await?
                     .pop(),
-                    agents: read_rows(&mut tx, "SELECT data FROM agents ORDER BY id").await?,
+                    agents: read_rows(
+                        &mut tx,
+                        "SELECT a.data FROM agents a WHERE a.world_id IS NOT NULL AND
+                            NOT EXISTS(SELECT 1 FROM retired_worlds w WHERE w.id=a.world_id) ORDER BY a.id",
+                    )
+                    .await?,
                     connections: read_rows(&mut tx, "SELECT data FROM connections ORDER BY id")
                         .await?,
                     profiles: read_rows(
@@ -319,20 +324,31 @@ pub(crate) fn normalize_place(mut value: PlaceDto) -> Result<PlaceDto, Error> {
 }
 
 pub(crate) fn normalize_agent(mut value: AgentDto) -> Result<AgentDto, Error> {
-    value.icon_data_url = crate::avatar::normalize(value.icon_data_url)?;
-    value.id = identifier(&value.id)?;
-    let agent = Agent {
-        id: AgentId::parse(&value.id)?,
-        world_id: WorldId::parse(&value.world_id)?,
-        definition: definition(&value.name, &value.markdown, value.revision),
-        model_profile_id: value
-            .model_profile_id
-            .as_deref()
-            .map(ModelProfileId::parse)
-            .transpose()?,
-    };
-    agent.definition.validate()?;
+    WorldId::parse(&value.world_id)?;
+    normalize_resident_definition(
+        &mut value.id,
+        &value.name,
+        &value.markdown,
+        value.revision,
+        value.model_profile_id.as_deref(),
+        &mut value.icon_data_url,
+    )?;
     Ok(value)
+}
+
+pub(crate) fn normalize_resident_definition(
+    id: &mut String,
+    name: &str,
+    markdown: &str,
+    revision: i64,
+    model: Option<&str>,
+    icon: &mut Option<String>,
+) -> Result<(), Error> {
+    *icon = crate::avatar::normalize(icon.take())?;
+    *id = identifier(id)?;
+    AgentId::parse(id)?;
+    model.map(ModelProfileId::parse).transpose()?;
+    definition(name, markdown, revision).validate()
 }
 
 pub(crate) fn normalize_connection(mut value: ConnectionDto) -> Result<ConnectionDto, Error> {
@@ -490,7 +506,7 @@ pub(crate) async fn write_catalog_record(
         match table {
             Table::World=>sqlx::query("INSERT INTO worlds(id,revision,singleton,data) VALUES(?,?,(SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM worlds WHERE singleton=1)),?)").bind(&id).bind(next).bind(&data).execute(&mut **tx).await,
             Table::Place=>sqlx::query("INSERT INTO places VALUES(?,?,?,?)").bind(&id).bind(next).bind(world).bind(&data).execute(&mut **tx).await,
-            Table::Agent=>sqlx::query("INSERT INTO agents VALUES(?,?,?,?,?)").bind(&id).bind(next).bind(world).bind(profile).bind(&data).execute(&mut **tx).await,
+            Table::Agent=>sqlx::query("INSERT INTO agents VALUES(?,?,?,?,?)").bind(&id).bind(next).bind(json["worldId"].as_str()).bind(profile).bind(&data).execute(&mut **tx).await,
             Table::Connection=>sqlx::query("INSERT INTO connections VALUES(?,?,?)").bind(&id).bind(next).bind(&data).execute(&mut **tx).await,
             Table::Profile=>sqlx::query("INSERT INTO model_profiles VALUES(?,?,?,?)").bind(&id).bind(next).bind(connection).bind(&data).execute(&mut **tx).await,
         }
@@ -498,7 +514,7 @@ pub(crate) async fn write_catalog_record(
         match table {
             Table::World=>sqlx::query("UPDATE worlds SET revision=?,data=? WHERE id=? AND revision=? AND NOT EXISTS(SELECT 1 FROM retired_worlds WHERE id=worlds.id)").bind(next).bind(&data).bind(&id).bind(revision).execute(&mut **tx).await,
             Table::Place=>sqlx::query("UPDATE places SET revision=?,data=? WHERE id=? AND revision=? AND world_id=? AND NOT EXISTS(SELECT 1 FROM retired_worlds WHERE id=places.world_id)").bind(next).bind(&data).bind(&id).bind(revision).bind(world).execute(&mut **tx).await,
-            Table::Agent=>sqlx::query("UPDATE agents SET revision=?,data=?,model_profile_id=? WHERE id=? AND revision=? AND world_id=?").bind(next).bind(&data).bind(profile).bind(&id).bind(revision).bind(world).execute(&mut **tx).await,
+            Table::Agent=>sqlx::query("UPDATE agents SET revision=?,data=?,model_profile_id=? WHERE id=? AND revision=? AND world_id IS ?").bind(next).bind(&data).bind(profile).bind(&id).bind(revision).bind(json["worldId"].as_str()).execute(&mut **tx).await,
             Table::Connection=>sqlx::query("UPDATE connections SET revision=?,data=? WHERE id=? AND revision=?").bind(next).bind(&data).bind(&id).bind(revision).execute(&mut **tx).await,
             Table::Profile=>sqlx::query("UPDATE model_profiles SET revision=?,data=? WHERE id=? AND revision=? AND connection_id=?").bind(next).bind(&data).bind(&id).bind(revision).bind(connection).execute(&mut **tx).await,
         }

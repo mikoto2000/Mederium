@@ -1256,6 +1256,18 @@ async fn registered_portrait_survives_both_definition_zip_round_trips() {
         .await
         .unwrap();
     assert_eq!(receipt.agent_id, resident_id);
+    source_driver
+        .change_resident_membership(
+            uuid::Uuid::new_v4(),
+            &resident_id,
+            1,
+            &crate::generation2::MembershipChange::Place {
+                destination: destination(&scope),
+            },
+            &source_driver.operation_context(),
+        )
+        .await
+        .unwrap();
     let mut source_residents = source.catalog().await.unwrap().agents;
     assert_eq!(source_residents.len(), 1);
     let saved = source_residents.pop().unwrap();

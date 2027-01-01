@@ -86,6 +86,8 @@ fn main() {
                 "correct_definition",
                 "review_resident_registration",
                 "register_resident",
+                "save_managed_resident",
+                "change_resident_membership",
                 "export_resident_file",
                 "preview_resident_file",
                 "cancel_resident_file_preview",

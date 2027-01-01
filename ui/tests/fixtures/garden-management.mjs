@@ -45,35 +45,48 @@ export function gardenDetail(snapshot, target) {
       storedVigor?.worldId === world.id
         ? storedVigor
         : { worldId: world.id, value: "Moderate", revision: 0 },
-    residents: [
-      ...(world.id === catalog.world?.id
-        ? catalog.agents.map(({ id, name }) => ({
-            id,
-            name,
-            placeId: catalog.place?.id ?? null,
-            present: snapshot.memberships.some(
-              (member) => member.agentId === id && member.present,
-            ),
-          }))
-        : []),
-      ...places
-        .filter(
-          ({ id }) =>
-            world.id !== catalog.world?.id || id !== catalog.place?.id,
-        )
-        .flatMap(({ id: placeId, participants }) =>
-          (participants ?? []).map(({ id, name }) => ({
-            id,
-            name,
+    residents: snapshot.managedResidents
+      ? snapshot.managedResidents
+          .filter(
+            (entry) =>
+              entry.worldId === world.id &&
+              (!place || entry.placeId === place.id),
+          )
+          .map(({ definition, placeId, present }) => ({
+            id: definition.id,
+            name: definition.name,
             placeId,
-            present: true,
-          })),
-        ),
-    ].filter((resident) => !place || resident.placeId === place.id),
+            present,
+          }))
+      : [
+          ...(world.id === catalog.world?.id
+            ? catalog.agents.map(({ id, name }) => ({
+                id,
+                name,
+                placeId: catalog.place?.id ?? null,
+                present: snapshot.memberships.some(
+                  (member) => member.agentId === id && member.present,
+                ),
+              }))
+            : []),
+          ...places
+            .filter(
+              ({ id }) =>
+                world.id !== catalog.world?.id || id !== catalog.place?.id,
+            )
+            .flatMap(({ id: placeId, participants }) =>
+              (participants ?? []).map(({ id, name }) => ({
+                id,
+                name,
+                placeId,
+                present: true,
+              })),
+            ),
+        ].filter((resident) => !place || resident.placeId === place.id),
   });
 }
 
-export function createGardenManagement(snapshot, calls) {
+export function createGardenManagement(snapshot, calls, withMembership) {
   const options = snapshot.observationWorlds;
   const first = options[0];
   first.places.push({
@@ -84,6 +97,54 @@ export function createGardenManagement(snapshot, calls) {
   });
   const [second] = options[1].places;
   second.participants = [{ id: "resident-b", name: "別の世界の住人" }];
+  if (withMembership) {
+    const selection = [
+      {
+        id: "resident-a2",
+        name: "別の場の住人",
+        worldId: first.id,
+        placeId: "other-a",
+        present: true,
+      },
+      {
+        id: "resident-b",
+        name: "別の世界の住人",
+        worldId: options[1].id,
+        placeId: second.id,
+        present: true,
+      },
+      {
+        id: "unplaced-b",
+        name: "場未配置の住人B",
+        worldId: options[1].id,
+        placeId: null,
+        present: false,
+      },
+      {
+        id: "unassigned",
+        name: "世界未所属の住人",
+        worldId: null,
+        placeId: null,
+        present: false,
+      },
+    ];
+    snapshot.managedResidents = selection.map(
+      ({ id, name, worldId, placeId, present }) => ({
+        definition: {
+          id,
+          name,
+          worldId,
+          revision: 1,
+          markdown: null,
+          modelProfileId: null,
+        },
+        worldId,
+        placeId,
+        present,
+        assessmentState: "Pending",
+      }),
+    );
+  }
   const observations = () => [
     snapshot.catalog.world.id,
     snapshot.catalog.place.id,
