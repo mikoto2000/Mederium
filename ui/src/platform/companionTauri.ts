@@ -6,7 +6,7 @@ import type {
   CompanionSourceContext,
   CompanionHistory,
   CompanionHoldReason,
-  CompanionPreparationFailure,
+  CompanionActionFailure,
   CompanionProfile,
   CompanionRequest,
   CompanionResults,
@@ -29,10 +29,13 @@ const holdReasons: ReadonlySet<unknown> = new Set<CompanionHoldReason>([
   "SecurityRejected",
 ]);
 
-function normalizedPreparationFailure(
+type CompanionGenerationAction = "review" | "send" | "approve";
+
+function normalizedFailure(
   error: unknown,
-  requestedProfile: string,
-): string | CompanionPreparationFailure {
+  action: CompanionGenerationAction,
+  requestedProfile: unknown,
+): string | CompanionActionFailure {
   if (typeof error === "string") return error;
   if (!error || typeof error !== "object" || !("code" in error))
     return "Unknown";
@@ -52,11 +55,18 @@ function normalizedPreparationFailure(
     connectionRevision,
     reason,
   } = guidance;
-  if (code === "Conflict" && (kind === "busy" || kind === "conditionsChanged"))
+  if (
+    code === "Conflict" &&
+    (kind === "conditionsChanged" || (kind === "busy" && action !== "approve"))
+  )
+    return { code, guidance: { kind } };
+  if (code === "GateClosed" && kind === "reviewExpired" && action !== "review")
     return { code, guidance: { kind } };
   if (
     code === "GateClosed" &&
     kind === "connectionHold" &&
+    action !== "approve" &&
+    typeof profileId === "string" &&
     profileId === requestedProfile &&
     typeof connectionId === "string" &&
     /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(connectionId) &&
@@ -96,16 +106,14 @@ export class TauriCompanionAdapter implements CompanionService {
     return this.invoke<T>("observation_companion", { action, ...args });
   }
 
-  private async prepare<T>(
-    action: "review" | "send",
-    target: CompanionTarget,
-    request: CompanionRequest,
-    modelProfileId: string,
+  private async generation<T>(
+    action: CompanionGenerationAction,
+    args: Record<string, unknown>,
   ): Promise<T> {
     try {
-      return await this.request<T>(action, { target, request, modelProfileId });
+      return await this.request<T>(action, args);
     } catch (error) {
-      throw normalizedPreparationFailure(error, modelProfileId);
+      throw normalizedFailure(error, action, args.modelProfileId);
     }
   }
 
@@ -162,15 +170,14 @@ export class TauriCompanionAdapter implements CompanionService {
     request: CompanionRequest,
     modelProfileId: string,
   ) {
-    return this.prepare<CompanionReview>(
-      "review",
+    return this.generation<CompanionReview>("review", {
       target,
       request,
       modelProfileId,
-    );
+    });
   }
   approve(reviewId: string) {
-    return this.request<CompanionEntry>("approve", { reviewId });
+    return this.generation<CompanionEntry>("approve", { reviewId });
   }
   correctUsage(review: CompanionCorrection) {
     return this.request<void>("correctUsage", { review });
@@ -189,12 +196,11 @@ export class TauriCompanionAdapter implements CompanionService {
     request: CompanionRequest,
     modelProfileId: string,
   ) {
-    return this.prepare<CompanionEntry>(
-      "send",
+    return this.generation<CompanionEntry>("send", {
       target,
       request,
       modelProfileId,
-    );
+    });
   }
   approval() {
     return this.request<CompanionApproval | null>("approval");

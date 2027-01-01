@@ -1401,7 +1401,10 @@ async fn approved_raw_wire_companion_has_its_own_account_on_the_registered_local
             store.save_companion_profile(cleared).await.unwrap();
             let mut tx = store.resources().pool.begin().await.unwrap();
             assert_eq!(
-                prepared.validate_in(&mut tx, 1000).await,
+                prepared
+                    .validate_in(&mut tx, 1000)
+                    .await
+                    .map_err(|failure| failure.public_error()),
                 Err(Error::Conflict)
             );
             tx.rollback().await.unwrap();

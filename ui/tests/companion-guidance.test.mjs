@@ -57,3 +57,33 @@ test("companion preparation accepts only scoped, allowlisted hold guidance", asy
     (result) => result === "BudgetInsufficient",
   );
 });
+
+test("individual approval keeps only a confirmed conditions change or expiry", async () => {
+  let reply;
+  const service = new TauriCompanionAdapter(async () => {
+    throw reply;
+  });
+  const cases = [
+    ["Conflict", "conditionsChanged"],
+    ["GateClosed", "reviewExpired"],
+  ];
+  for (const [code, kind] of cases) {
+    reply = { code, guidance: { kind, raw: "private fixture text" } };
+    await assert.rejects(service.approve("review"), (error) => {
+      assert.deepEqual(error, { code, guidance: { kind } });
+      return true;
+    });
+  }
+  for (const [raw, expected] of [
+    [hold, "GateClosed"],
+    [{ code: "Conflict", guidance: { kind: "busy" } }, "Conflict"],
+    [{ code: "Conflict", guidance: { kind: "reviewExpired" } }, "Conflict"],
+    ["GateClosed", "GateClosed"],
+  ]) {
+    reply = raw;
+    await assert.rejects(
+      service.approve("review"),
+      (error) => error === expected,
+    );
+  }
+});

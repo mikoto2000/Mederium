@@ -86,6 +86,8 @@ fn preparation(error: Error) -> MemoryWorkError {
 fn network_error(error: ResourceGatewayFailure) -> MemoryWorkError {
     match error {
         ResourceGatewayFailure::Admission(error) => preparation(error),
+        ResourceGatewayFailure::CompanionConditionsChanged
+        | ResourceGatewayFailure::CompanionReviewExpired => preparation(error.public_error()),
         ResourceGatewayFailure::Invalidated => MemoryWorkError::Infrastructure(Error::GateClosed),
         ResourceGatewayFailure::Transport(_) => {
             MemoryWorkError::Blocked(MemoryFailure::ProviderFailed)

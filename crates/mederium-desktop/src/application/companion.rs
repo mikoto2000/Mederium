@@ -2,11 +2,11 @@
 
 use super::*;
 use crate::observation_companion::{
-    generation::PreparationFailure, Correction, Profile, Request, Search, Source, Target,
+    generation::CompanionFailure, Correction, Profile, Request, Search, Source, Target,
 };
 use serde_json::{json, Value};
 
-fn preparation_output<T: Serialize>(value: Result<T, PreparationFailure>) -> Result<Value, Value> {
+fn companion_output<T: Serialize>(value: Result<T, CompanionFailure>) -> Result<Value, Value> {
     match value {
         Ok(value) => output(Ok(value)).map_err(Value::String),
         Err(failure) => {
@@ -157,7 +157,7 @@ pub(super) async fn observation_companion(
             request,
             model_profile_id,
         } => {
-            return preparation_output(
+            return companion_output(
                 driver
                     .review_companion(
                         target,
@@ -172,13 +172,15 @@ pub(super) async fn observation_companion(
             let driver = driver.clone();
             let enabled = state.inference_enabled();
             // Own the request through accounting even if the webview stops awaiting it.
-            output(
+            return companion_output(
                 tauri::async_runtime::spawn(async move {
-                    driver.run_companion(&review_id, enabled).await
+                    driver
+                        .run_companion_with_guidance(&review_id, enabled)
+                        .await
                 })
                 .await
                 .map_err(|_| safe(Error::Storage))?,
-            )
+            );
         }
         Action::Cancel { review_id } => output(driver.cancel_companion(&review_id).await),
         Action::Approval {} => output(store.companion_approval().await),
@@ -203,7 +205,7 @@ pub(super) async fn observation_companion(
             let driver = driver.clone();
             let enabled = state.inference_enabled();
             // Own the request through accounting even if the webview stops awaiting it.
-            return preparation_output(
+            return companion_output(
                 tauri::async_runtime::spawn(async move {
                     driver
                         .send_companion(target, request, &model_profile_id, enabled)

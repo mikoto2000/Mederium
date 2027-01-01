@@ -14,8 +14,9 @@ export type CompanionConnectionHold = {
   reason: CompanionHoldReason | null;
 };
 
-export type CompanionPreparationFailure =
+export type CompanionActionFailure =
   | { code: "GateClosed"; guidance: CompanionConnectionHold }
+  | { code: "GateClosed"; guidance: { kind: "reviewExpired" } }
   | { code: "Conflict"; guidance: { kind: "busy" | "conditionsChanged" } };
 
 export type CompanionTarget = { worldId: string; placeId: string | null };

@@ -3,7 +3,7 @@ use crate::{
     dispatch_permit::CombinedPermit,
     network_observation::{NativeNetworkSource, OsAddressResolver},
     observation_companion::{
-        generation::{PreparationFailure, PreparationGuidance, Prepared},
+        generation::{CompanionFailure, CompanionGuidance, Prepared},
         Entry, Request, Review, Target,
     },
     resource_gateway::ResourceGateway,
@@ -22,7 +22,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         request: Request,
         profile: &str,
         enabled: bool,
-    ) -> Result<Review, PreparationFailure> {
+    ) -> Result<Review, CompanionFailure> {
         let mut work = self.companion_work.lock().await;
         if !enabled
             || self.suspended.load(Ordering::Acquire)
@@ -31,9 +31,9 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             return Err(Error::SendingDisabled.into());
         }
         if work.active.is_some() {
-            return Err(PreparationFailure::with_guidance(
+            return Err(CompanionFailure::with_guidance(
                 Error::Conflict,
-                PreparationGuidance::Busy,
+                CompanionGuidance::Busy,
             ));
         }
         {
@@ -62,11 +62,21 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     }
 
     pub async fn run_companion(&self, review: &str, enabled: bool) -> Result<Entry, Error> {
+        self.run_companion_with_guidance(review, enabled)
+            .await
+            .map_err(|failure| failure.code)
+    }
+
+    pub(crate) async fn run_companion_with_guidance(
+        &self,
+        review: &str,
+        enabled: bool,
+    ) -> Result<Entry, CompanionFailure> {
         if !enabled
             || self.suspended.load(Ordering::Acquire)
             || self.closing.load(Ordering::Acquire)
         {
-            return Err(Error::SendingDisabled);
+            return Err(Error::SendingDisabled.into());
         }
         if let Some(result) = self.store.companion_receipt(review).await? {
             return Ok(result);
@@ -80,7 +90,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .as_ref()
             .is_none_or(|draft| draft.review.id != review)
         {
-            return Err(Error::GateClosed);
+            return Err(Error::GateClosed.into());
         }
         let session = ResourceNetworkSession::native()?;
         let now = || self.reading();
@@ -105,16 +115,14 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         request: Request,
         profile: &str,
         enabled: bool,
-    ) -> Result<Entry, PreparationFailure> {
+    ) -> Result<Entry, CompanionFailure> {
         if !self.store.companion_approval_active().await? {
             return Err(Error::ApprovalRequired.into());
         }
         let review = self
             .review_companion(target, request, profile, enabled)
             .await?;
-        self.run_companion(&review.id, enabled)
-            .await
-            .map_err(Into::into)
+        self.run_companion_with_guidance(&review.id, enabled).await
     }
 
     pub async fn approve_companion(
@@ -157,6 +165,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         let _lease = self.lease()?;
         self.run_companion_leased(review, ResourceNetworkSession::fixture(network), gateway)
             .await
+            .map_err(|failure| failure.code)
     }
 
     async fn run_companion_leased<R, N, Now>(
@@ -164,7 +173,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         review: &str,
         session: ResourceNetworkSession,
         gateway: &ResourceGateway<'_, R, N, Now>,
-    ) -> Result<Entry, Error>
+    ) -> Result<Entry, CompanionFailure>
     where
         R: crate::network_observation::AddressResolver,
         N: crate::network_observation::NetworkSource,
@@ -177,7 +186,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 .as_ref()
                 .is_none_or(|draft| draft.review.id != review)
             {
-                return Err(Error::GateClosed);
+                return Err(Error::GateClosed.into());
             }
             let mut state = self.state.lock().await;
             let clock = state.clock.take().ok_or(Error::Conflict)?;
@@ -196,7 +205,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 receive,
             )
             .await
-            .map_err(|error| error.public_error());
+            .map_err(Into::into);
         self.state.lock().await.clock = Some(clock);
         self.companion_work.lock().await.active = None;
         self.wake.notify_one();

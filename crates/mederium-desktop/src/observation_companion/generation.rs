@@ -6,7 +6,7 @@ use super::{
 use crate::{
     dispatch_permit::{DispatchPermit, SignalPermit},
     resource_binding::model_route_in,
-    resource_gateway::NativeHttpSource,
+    resource_gateway::{NativeHttpSource, ResourceGatewayFailure},
     resource_ledger::{NativeRequestFacts, RequestIdentity, ResourceLedger},
     resource_model::{self, LoadedTokenModel},
     responses_payload::ResponsesPayload,
@@ -66,7 +66,7 @@ pub struct Review {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-pub(crate) enum PreparationGuidance {
+pub(crate) enum CompanionGuidance {
     ConnectionHold {
         profile_id: String,
         profile_revision: i64,
@@ -76,6 +76,7 @@ pub(crate) enum PreparationGuidance {
     },
     Busy,
     ConditionsChanged,
+    ReviewExpired,
 }
 
 #[derive(Debug, Serialize)]
@@ -101,12 +102,12 @@ impl HoldReason {
 }
 
 #[derive(Debug)]
-pub(crate) struct PreparationFailure {
+pub(crate) struct CompanionFailure {
     pub code: Error,
-    pub guidance: Option<PreparationGuidance>,
+    pub guidance: Option<CompanionGuidance>,
 }
 
-impl From<Error> for PreparationFailure {
+impl From<Error> for CompanionFailure {
     fn from(code: Error) -> Self {
         Self {
             code,
@@ -115,8 +116,26 @@ impl From<Error> for PreparationFailure {
     }
 }
 
-impl PreparationFailure {
-    pub(crate) fn with_guidance(code: Error, guidance: PreparationGuidance) -> Self {
+impl From<ResourceGatewayFailure> for CompanionFailure {
+    fn from(failure: ResourceGatewayFailure) -> Self {
+        let guidance = match failure {
+            ResourceGatewayFailure::CompanionConditionsChanged => {
+                Some(CompanionGuidance::ConditionsChanged)
+            }
+            ResourceGatewayFailure::CompanionReviewExpired => {
+                Some(CompanionGuidance::ReviewExpired)
+            }
+            _ => None,
+        };
+        Self {
+            code: failure.public_error(),
+            guidance,
+        }
+    }
+}
+
+impl CompanionFailure {
+    pub(crate) fn with_guidance(code: Error, guidance: CompanionGuidance) -> Self {
         Self {
             code,
             guidance: Some(guidance),
@@ -201,7 +220,7 @@ async fn binding_in(
     period: &str,
     payload_sha256: &str,
     include_guidance: bool,
-) -> Result<(Binding, LoadedTokenModel), PreparationFailure> {
+) -> Result<(Binding, LoadedTokenModel), CompanionFailure> {
     ensure_target(tx, target).await?;
     let inference: (String, i64) =
         sqlx::query_as("SELECT mode,revision FROM inference_mode WHERE singleton=1")
@@ -221,9 +240,9 @@ async fn binding_in(
             if let Ok(Some(reason)) =
                 ResourceLedger::active_connection_hold_reason_in(tx, &connection.id).await
             {
-                return Err(PreparationFailure::with_guidance(
+                return Err(CompanionFailure::with_guidance(
                     Error::GateClosed,
-                    PreparationGuidance::ConnectionHold {
+                    CompanionGuidance::ConnectionHold {
                         profile_id: profile.id.clone(),
                         profile_revision: profile.revision,
                         connection_id: connection.id.clone(),
@@ -356,7 +375,7 @@ impl Generation2Store {
         id: uuid::Uuid,
         now: i64,
         signal: SignalPermit,
-    ) -> Result<Prepared, PreparationFailure> {
+    ) -> Result<Prepared, CompanionFailure> {
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
         ensure_target(&mut tx, &target).await?;
         let profile = profile_in(&mut tx).await?;
@@ -365,9 +384,9 @@ impl Generation2Store {
             .as_deref()
             .ok_or(Error::ModelContractMissing)?;
         if saved_id != model_id {
-            return Err(PreparationFailure::with_guidance(
+            return Err(CompanionFailure::with_guidance(
                 Error::Conflict,
-                PreparationGuidance::ConditionsChanged,
+                CompanionGuidance::ConditionsChanged,
             ));
         }
         let model_id = saved_id;
@@ -642,16 +661,19 @@ impl Prepared {
         &self,
         tx: &mut Transaction<'_, Sqlite>,
         now: i64,
-    ) -> Result<(), Error> {
-        if !self.signal.is_current() || now >= self.review.expires_ms {
-            return Err(Error::GateClosed);
+    ) -> Result<(), ResourceGatewayFailure> {
+        if !self.signal.is_current() {
+            return Err(Error::GateClosed.into());
+        }
+        if now >= self.review.expires_ms {
+            return Err(ResourceGatewayFailure::CompanionReviewExpired);
         }
         let facts = self.binding.identity.facts();
         let profile = profile_in(tx).await?;
         if profile.revision != self.companion_revision
             || profile.model_profile_id.as_deref() != Some(facts.profile_id.as_str())
         {
-            return Err(Error::Conflict);
+            return Err(ResourceGatewayFailure::CompanionConditionsChanged);
         }
         let (current, _) = binding_in(
             tx,
@@ -665,15 +687,17 @@ impl Prepared {
         .await
         .map_err(|failure| failure.code)?;
         if current.identity != self.binding.identity {
-            return Err(Error::Conflict);
+            return Err(ResourceGatewayFailure::CompanionConditionsChanged);
         }
         for event in &self.events {
-            let current = source_in(tx, &event.source).await?.ok_or(Error::Conflict)?;
+            let current = source_in(tx, &event.source)
+                .await?
+                .ok_or(ResourceGatewayFailure::CompanionConditionsChanged)?;
             if current.text != event.text
                 || current.kind != event.kind
                 || current.speaker != event.speaker
             {
-                return Err(Error::Conflict);
+                return Err(ResourceGatewayFailure::CompanionConditionsChanged);
             }
         }
         Ok(())
@@ -732,8 +756,47 @@ impl NativeHttpSource for Prepared {
     fn identity(&self) -> &RequestIdentity {
         &self.binding.identity
     }
-    async fn validate_source(&self, store: &Generation2Store) -> Result<(), Error> {
+    async fn validate_source(
+        &self,
+        store: &Generation2Store,
+    ) -> Result<(), ResourceGatewayFailure> {
         let mut tx = store.resources().pool.begin().await.map_err(storage)?;
         self.validate_in(&mut tx, self.entry.saved_ms).await
+    }
+}
+
+#[cfg(test)]
+mod guidance_tests {
+    use super::*;
+
+    #[test]
+    fn companion_review_guidance_preserves_codes_and_only_classifies_confirmed_failures() {
+        for (failure, code, guidance) in [
+            (
+                ResourceGatewayFailure::CompanionConditionsChanged,
+                Error::Conflict,
+                Some("conditionsChanged"),
+            ),
+            (
+                ResourceGatewayFailure::CompanionReviewExpired,
+                Error::GateClosed,
+                Some("reviewExpired"),
+            ),
+            (
+                ResourceGatewayFailure::Admission(Error::Conflict),
+                Error::Conflict,
+                None,
+            ),
+            (ResourceGatewayFailure::Invalidated, Error::GateClosed, None),
+        ] {
+            let failure = CompanionFailure::from(failure);
+            assert_eq!(failure.code, code);
+            assert_eq!(
+                failure
+                    .guidance
+                    .map(|guidance| serde_json::to_value(guidance).unwrap()),
+                guidance.map(|kind| json!({"kind": kind})),
+            );
+        }
     }
 }
