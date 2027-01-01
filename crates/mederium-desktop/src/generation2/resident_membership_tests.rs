@@ -217,7 +217,7 @@ async fn independent_registration_reopens_then_requires_world_placement_and_sepa
 
 #[tokio::test]
 async fn last_place_and_world_deletion_preserve_private_experience_and_original_scope() {
-    let store = Generation2Store::memory().await.unwrap();
+    let store = Arc::new(Generation2Store::memory().await.unwrap());
     store
         .register_samples(catalog::sample_draft())
         .await
@@ -231,6 +231,47 @@ async fn last_place_and_world_deletion_preserve_private_experience_and_original_
         .execute(pool)
         .await
         .unwrap();
+    let (other_world, other_place) = fixture_world("削除対象外");
+    store
+        .create_observation_world(other_world.clone(), other_place.clone(), || Ok(()))
+        .await
+        .unwrap();
+    let mut world_edit = world.clone();
+    world_edit.name = "削除する世界の名前".into();
+    let mut place_edit = place.clone();
+    place_edit.markdown = "削除する場の本文".into();
+    let mut other_place_edit = other_place.clone();
+    other_place_edit.revision = 1;
+    other_place_edit.markdown = "残す場の本文".into();
+    for change in [
+        ResourceChange::World(world_edit),
+        ResourceChange::Place(place_edit),
+        ResourceChange::Place(other_place_edit.clone()),
+    ] {
+        store
+            .accept_resource_change(&Uuid::new_v4().to_string(), change, 1, 1)
+            .await
+            .unwrap();
+        store.apply_resource_management_boundary().await.unwrap();
+    }
+    let catalog = store.catalog().await.unwrap();
+    let world = catalog.world.unwrap();
+    let place = catalog.place.unwrap();
+    let management_counts = |target: String| async move {
+        sqlx::query_as::<_, (i64, i64, i64)>(
+            "SELECT (SELECT count(*) FROM management_targets WHERE target=?1),
+                    (SELECT count(*) FROM pending_commands WHERE target=?1),
+                    (SELECT count(*) FROM management_target_scopes WHERE target=?1)",
+        )
+        .bind(target)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    };
+    let world_target = format!("world:{}", world.id);
+    let place_target = format!("place:{}", place.id);
+    assert_eq!(management_counts(world_target.clone()).await, (1, 1, 1));
+    assert_eq!(management_counts(place_target.clone()).await, (1, 1, 1));
     let mut metadata = agent.clone();
     metadata.name = "編集した住人".into();
     store
@@ -278,12 +319,27 @@ async fn last_place_and_world_deletion_preserve_private_experience_and_original_
         .await
         .unwrap();
     assert_eq!(store.player_snapshot().await.unwrap().timeline.len(), 1);
-    let target = fixture_destination(&world, &place);
+    let target = DestinationGuard {
+        world_id: world.id.clone(),
+        world_revision: world.revision,
+        place_id: place.id.clone(),
+        place_revision: place.revision,
+    };
     assert_eq!(
         store.delete_place(&target, || Err(Error::GateClosed)).await,
         Err(Error::GateClosed)
     );
-    store.delete_place(&target, || Ok(())).await.unwrap();
+    assert_eq!(management_counts(place_target.clone()).await, (1, 1, 1));
+    let driver = ResourceDriver::new(store.clone(), SystemClock::default(), SystemRandom)
+        .await
+        .unwrap();
+    driver.control(ResourceControl::Stop, false).await.unwrap();
+    driver
+        .delete_place_scoped(&target, &driver.operation_context())
+        .await
+        .unwrap();
+    assert_eq!(management_counts(place_target).await, (0, 0, 0));
+    assert_eq!(management_counts(world_target.clone()).await, (1, 1, 1));
     let snapshot = store.player_snapshot().await.unwrap();
     assert!(snapshot.catalog.place.is_none() && snapshot.timeline.is_empty());
     assert_eq!(snapshot.managed_residents.len(), 3);
@@ -292,10 +348,37 @@ async fn last_place_and_world_deletion_preserve_private_experience_and_original_
         .observation_history(&world.id, &place.id, "99")
         .await
         .is_err());
-    store
-        .delete_world(&world.id, world.revision, || Ok(()))
+    driver
+        .delete_world_scoped(
+            &world.id,
+            world.revision,
+            &world.name,
+            &driver.operation_context(),
+        )
         .await
         .unwrap();
+    assert_eq!(management_counts(world_target).await, (0, 0, 0));
+    assert_eq!(
+        management_counts(format!("agent:{}", agent.id)).await,
+        (1, 1, 0)
+    );
+    assert_eq!(
+        management_counts(format!("place:{}", other_place.id)).await,
+        (1, 1, 1),
+    );
+    let other_definition: (String, String) = sqlx::query_as(
+        "SELECT w.data->>'markdown',p.data->>'markdown'
+         FROM worlds w JOIN places p ON p.world_id=w.id WHERE w.id=? AND p.id=?",
+    )
+    .bind(&other_world.id)
+    .bind(&other_place.id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        other_definition,
+        (other_world.markdown, other_place_edit.markdown)
+    );
     let snapshot = store.player_snapshot().await.unwrap();
     assert!(snapshot.catalog.world.is_none() && snapshot.catalog.agents.is_empty());
     assert_eq!(snapshot.managed_residents.len(), 3);

@@ -56,6 +56,7 @@ async fn stopped_world_deletion_keeps_app_settings_and_gives_the_next_samples_fr
     use crate::resource_ledger::{
         usage_report::UsageQuery, CommunicationFact, NativeOutcome, ResourceUsage, ResultFact,
     };
+    use crate::resource_management::ResourceChange;
     use mederium_domain::resources::usage::{NormalizedUsage, Report, ReportedUsage};
     let probe =
         crate::test_support::pending_probe_for_world(&store, &connection.id, &world.id).await;
@@ -94,10 +95,58 @@ async fn stopped_world_deletion_keeps_app_settings_and_gives_the_next_samples_fr
         .settle_token_probe(probe.execution_id())
         .await
         .unwrap();
-    store
-        .delete_world(&world.id, world.revision, || Ok(()))
+    let place = old.place.as_ref().unwrap();
+    let mut world_edit = world.clone();
+    world_edit.name = "削除対象の世界名".into();
+    let mut place_edit = place.clone();
+    place_edit.markdown = "削除対象の場の本文".into();
+    for (id, change) in [
+        ("fixture-world-edit", ResourceChange::World(world_edit)),
+        ("fixture-place-edit", ResourceChange::Place(place_edit)),
+    ] {
+        store
+            .accept_resource_change(id, change, 1, 1)
+            .await
+            .unwrap();
+        store.apply_resource_management_boundary().await.unwrap();
+    }
+    let pool = &store.resources().pool;
+    let definition_counts = || async {
+        sqlx::query_as::<_, (i64, i64)>(
+            "SELECT
+                (SELECT count(*) FROM management_targets WHERE target IN ('world:'||?1,'place:'||?2)),
+                (SELECT count(*) FROM pending_commands WHERE id IN ('fixture-world-edit','fixture-place-edit'))",
+        )
+        .bind(&world.id)
+        .bind(&place.id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(definition_counts().await, (2, 2));
+    sqlx::query(
+        "CREATE TRIGGER fixture_abort_retirement BEFORE UPDATE OF singleton ON worlds
+         WHEN NEW.singleton IS NULL BEGIN SELECT RAISE(ABORT,'fixture'); END",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        store
+            .delete_world(&world.id, world.revision + 1, || Ok(()))
+            .await,
+        Err(Error::Storage),
+    );
+    assert_eq!(definition_counts().await, (2, 2));
+    sqlx::query("DROP TRIGGER fixture_abort_retirement")
+        .execute(pool)
         .await
         .unwrap();
+    store
+        .delete_world(&world.id, world.revision + 1, || Ok(()))
+        .await
+        .unwrap();
+    assert_eq!(definition_counts().await, (0, 0));
     let history = store
         .resources()
         .usage_report(&UsageQuery {

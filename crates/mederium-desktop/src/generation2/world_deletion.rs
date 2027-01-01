@@ -53,6 +53,7 @@ impl Generation2Store {
         for place in places {
             remove_place_in(&mut tx, &place).await?;
         }
+        remove_managed_definition_in(&mut tx, &format!("world:{id}")).await?;
         sqlx::query(
             "DELETE FROM publication_pending WHERE command_id IN (
                 SELECT command_id FROM management_receipt_scopes WHERE world_id=?)",
@@ -131,6 +132,7 @@ async fn remove_place_in(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     id: &str,
 ) -> Result<(), Error> {
+    remove_managed_definition_in(tx, &format!("place:{id}")).await?;
     for statement in [
         "INSERT INTO retired_world_entities VALUES('Place',?)",
         "DELETE FROM publication_pending WHERE sequence IN (SELECT sequence FROM publication_places WHERE place_id=?)",
@@ -139,6 +141,23 @@ async fn remove_place_in(
     ] {
         sqlx::query(statement).bind(id).execute(&mut **tx).await.map_err(storage)?;
     }
+    Ok(())
+}
+
+async fn remove_managed_definition_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    target: &str,
+) -> Result<(), Error> {
+    sqlx::query("DELETE FROM pending_commands WHERE target=?")
+        .bind(target)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+    sqlx::query("DELETE FROM management_targets WHERE target=?")
+        .bind(target)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
     Ok(())
 }
 
