@@ -1043,29 +1043,65 @@ footer {
   font-size: 0.8rem;
 }
 .resource-usage,
+.reported-usage,
 .usage-group,
 .usage-requests li {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.resource-usage form {
+:is(.resource-usage, .reported-usage) form {
   display: grid;
   gap: 0.6rem;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
 }
-.resource-usage label {
+:is(.resource-usage, .reported-usage) label {
   min-width: 0;
 }
-.resource-usage input {
+:is(.resource-usage, .reported-usage) input {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
 }
-.resource-usage nav {
+:is(.resource-usage, .reported-usage) nav {
   display: flex;
   gap: 0.5rem;
   align-items: center;
   flex-wrap: wrap;
+}
+.reported-usage :is(select, input) {
+  display: block;
+  max-width: 100%;
+}
+.reported-usage-total {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.reported-usage-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 0.5rem 1rem;
+}
+.reported-usage-values dd {
+  margin-inline-start: 0;
+}
+.reported-usage-list {
+  list-style: none;
+  padding-inline-start: 0;
+}
+.reported-usage-list li {
+  padding-block: 0.5rem;
+  border-block-end: 1px solid currentColor;
+}
+.reported-usage-chart canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.reported-usage-axis {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
 }
 .period-usage {
   min-width: 0;

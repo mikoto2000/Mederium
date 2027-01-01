@@ -7,7 +7,7 @@ use mederium_domain::{
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{
-    sqlite::{SqliteConnectOptions, SqlitePoolOptions, SqliteSynchronous},
+    sqlite::{SqliteConnectOptions, SqliteSynchronous},
     Connection as _, Row, SqliteConnection, SqlitePool,
 };
 use std::{path::Path, time::Duration};
@@ -29,6 +29,7 @@ mod outcomes;
 pub mod period_adjustment;
 mod result_failure;
 mod transport_failure;
+pub mod usage_history;
 pub mod usage_report;
 pub mod world_usage_chart;
 pub use connection_holds::{ResourceConnectionHold, ResourceConnectionIssue};
@@ -231,6 +232,7 @@ pub struct WorldTokenView {
 }
 pub struct ResourceLedger {
     pub(crate) pool: SqlitePool,
+    usage_history_reads: usage_history::HistoryReadGate,
     settlement_clock: Box<dyn mederium_engine::Clock + Send + Sync>,
     instance_id: uuid::Uuid,
     store_id: uuid::Uuid,
@@ -344,7 +346,9 @@ impl ResourceLedger {
                 .locking_mode(sqlx::sqlite::SqliteLockingMode::Exclusive)
                 .journal_mode(sqlx::sqlite::SqliteJournalMode::Persist)
         };
-        let pool = SqlitePoolOptions::new()
+        let usage_history_reads = usage_history::HistoryReadGate::default();
+        let pool = usage_history_reads
+            .pool_options()
             .max_connections(1)
             .max_lifetime(None)
             .idle_timeout(None)
@@ -398,6 +402,7 @@ impl ResourceLedger {
         };
         Ok(Self {
             pool,
+            usage_history_reads,
             settlement_clock: Box::new(crate::runtime::SystemClock::default()),
             instance_id: uuid::Uuid::new_v4(),
             store_id,
@@ -412,7 +417,9 @@ impl ResourceLedger {
         path: Option<&Path>,
         startup: StartupLifecycle,
     ) -> Result<Self, Error> {
-        let pool = SqlitePoolOptions::new()
+        let usage_history_reads = usage_history::HistoryReadGate::default();
+        let pool = usage_history_reads
+            .pool_options()
             .max_connections(1)
             .connect_with(
                 options
@@ -424,6 +431,7 @@ impl ResourceLedger {
             .map_err(storage)?;
         let mut ledger = Self {
             pool,
+            usage_history_reads,
             settlement_clock: Box::new(crate::runtime::SystemClock::default()),
             instance_id: uuid::Uuid::new_v4(),
             store_id: uuid::Uuid::nil(),

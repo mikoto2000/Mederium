@@ -71,6 +71,8 @@
           "allow-dismiss-budget-alert",
           "allow-world-usage-chart",
           "allow-query-usage",
+          "allow-query-usage-history",
+          "allow-export-usage-history",
           "allow-query-usage-review",
           "allow-export-usage",
           "allow-adjustment-periods",

@@ -456,6 +456,70 @@ async fn compatibility_bookmarks(pool: &sqlx::SqlitePool) -> Vec<(i64, String)> 
     .unwrap()
 }
 
+async fn logical_usage_snapshot(pool: &sqlx::SqlitePool) -> Vec<(String, Vec<String>)> {
+    fn identifier(value: &str) -> String {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    }
+    let mut tx = pool.begin().await.unwrap();
+    let tables: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name")
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+    let schema: Vec<String> = sqlx::query_scalar(
+        "SELECT json_array(type,name,tbl_name,sql) FROM sqlite_schema ORDER BY type,name",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    let mut snapshot = vec![("sqlite_schema".to_string(), schema)];
+    for table in tables {
+        let columns: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM pragma_table_xinfo(?) ORDER BY cid")
+                .bind(&table)
+                .fetch_all(&mut *tx)
+                .await
+                .unwrap();
+        let fields = columns
+            .iter()
+            .map(|column| format!("quote({})", identifier(column)))
+            .collect::<Vec<_>>()
+            .join(",");
+        // This diagnostic walks identifiers from the synthetic database's own schema.
+        // Double quoting keeps even embedded quotes inside a single identifier.
+        let rows = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT json_array({fields}) FROM {} ORDER BY 1",
+            identifier(&table),
+        )))
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        snapshot.push((table, rows));
+    }
+    assert!(sqlx::query("PRAGMA foreign_key_check")
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("PRAGMA integrity_check")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap(),
+        "ok"
+    );
+    tx.commit().await.unwrap();
+    snapshot
+}
+
+fn usage_snapshot_digest(snapshot: &[(String, Vec<String>)]) -> String {
+    use sha2::{Digest, Sha256};
+    format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(snapshot).unwrap())
+    )
+}
+
 #[tokio::test]
 async fn opening_old_bookmark_databases_retains_records_without_using_them_for_observation() {
     use crate::{resident_transfer::DestinationGuard, resource_ledger::SCHEMAS};
@@ -480,7 +544,7 @@ async fn opening_old_bookmark_databases_retains_records_without_using_them_for_o
         .is_empty());
     fresh.close().await;
 
-    for through in [72, 73, SCHEMAS.len()] {
+    for through in [72, 73, 75, 76, SCHEMAS.len()] {
         let root = tempfile::tempdir().unwrap();
         let db_dir = root.path().join("generation-2");
         std::fs::create_dir(&db_dir).unwrap();
@@ -558,6 +622,25 @@ async fn opening_old_bookmark_databases_retains_records_without_using_them_for_o
             .bind(WORLD_A).bind(PLACE_A).execute(&mut *tx).await.unwrap();
         sqlx::query("INSERT INTO companion_memos SELECT sequence,json_object('text','合成のメモ'),64 FROM companion_history")
             .execute(&mut *tx).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO connections VALUES('77777777-7777-4777-8777-777777777777',1,json_object('id','77777777-7777-4777-8777-777777777777','revision',1,'name','Old route','url','https://fixture.invalid/v1','authMode','none'));
+             INSERT INTO resource_model_list_claims VALUES('88888888-8888-4888-8888-888888888881','77777777-7777-4777-8777-777777777777',1,'Old route',1000,
+                 '11111111-1111-4111-8111-111111111111',NULL);
+             INSERT INTO resource_model_list_outcomes VALUES('88888888-8888-4888-8888-888888888881','Completed',200,1);
+             INSERT INTO companion_periods(id,world_id,capacity,held,starts_ms) VALUES('diary-period',
+                 '11111111-1111-4111-8111-111111111111',1000,200,0);
+             INSERT INTO companion_executions
+                 (id,world_id,place_id,period_id,purpose,connection_id,connection_name,profile_id,model,contract_revision,upper,used_ms,communication,reported,known,coverage)
+                 VALUES('88888888-8888-4888-8888-888888888882','11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333',
+                     'diary-period','Diary','77777777-7777-4777-8777-777777777777','Old route','retired-profile','retired-model',1,100,1000,'Response',60,60,'[]'),
+                     ('88888888-8888-4888-8888-888888888883','11111111-1111-4111-8111-111111111111',NULL,
+                     'diary-period','Chat','77777777-7777-4777-8777-777777777777','Old route','retired-profile','retired-model',1,100,1001,'Claimed',NULL,NULL,'[]');",
+        ).execute(&mut *tx).await.unwrap();
+        if through >= 76 {
+            sqlx::query("INSERT INTO period_usage_adjustments VALUES
+                (1,'prior-adjustment',?,'Companion','diary-period',NULL,1100,50,'private fixture',0,50,NULL,'[]','{}')")
+                .bind(WORLD_A).execute(&mut *tx).await.unwrap();
+        }
         tx.commit().await.unwrap();
         let retained = compatibility_rows(&old).await;
         let bookmarks = if through >= 73 {
@@ -566,9 +649,64 @@ async fn opening_old_bookmark_databases_retains_records_without_using_them_for_o
             Vec::new()
         };
         assert_eq!(bookmarks.len(), if through >= 73 { 2 } else { 0 });
+        let input_digest = usage_snapshot_digest(&logical_usage_snapshot(&old).await);
         old.close().await;
 
-        let store = Generation2Store::open(root.path()).await.unwrap();
+        let control_root = tempfile::tempdir().unwrap();
+        let candidate_root = tempfile::tempdir().unwrap();
+        for copy in [&control_root, &candidate_root] {
+            let copy_dir = copy.path().join("generation-2");
+            std::fs::create_dir(&copy_dir).unwrap();
+            std::fs::copy(db_dir.join("mederium.db"), copy_dir.join("mederium.db")).unwrap();
+        }
+        let store = Generation2Store::open(control_root.path()).await.unwrap();
+        let candidate = Generation2Store::open(candidate_root.path()).await.unwrap();
+        let baseline = logical_usage_snapshot(&store.resources().pool).await;
+        assert!(
+            logical_usage_snapshot(&candidate.resources().pool).await == baseline,
+            "schema {through}: startup differed"
+        );
+        let ledger = candidate.resources();
+        for (world, kind, known) in [
+            (WORLD_A, serde_json::Value::Null, Some("60")),
+            (WORLD_A, serde_json::json!("Companion"), Some("60")),
+            (WORLD_B, serde_json::Value::Null, None),
+        ] {
+            let filter = serde_json::json!({
+                "worldId":world,"fromMs":"0","toMs":"2000","connectionId":null,
+                "modelId":null,"kind":kind
+            });
+            let query =
+                serde_json::from_value(serde_json::json!({"filter":filter,"after":null})).unwrap();
+            let report =
+                serde_json::to_value(ledger.read_usage_history(&query).await.unwrap()).unwrap();
+            assert_eq!(report["totals"]["known"].as_str(), known);
+            let csv = ledger
+                .usage_history_csv(&serde_json::from_value(filter).unwrap())
+                .await
+                .unwrap();
+            assert!(crate::usage_export::write_selected(None, &csv).is_ok_and(|saved| !saved));
+            let csv = String::from_utf8(csv).unwrap();
+            assert!(!csv.contains("private fixture"));
+            assert!(!csv.contains("合成長期記憶"));
+        }
+        assert!(
+            logical_usage_snapshot(&candidate.resources().pool).await == baseline,
+            "schema {through}: after use differed"
+        );
+        candidate.close().await;
+        let reopened = Generation2Store::open(candidate_root.path()).await.unwrap();
+        let reopened_snapshot = logical_usage_snapshot(&reopened.resources().pool).await;
+        assert!(
+            reopened_snapshot == baseline,
+            "schema {through}: reopen differed"
+        );
+        eprintln!(
+            "D5 v{through} input={input_digest} migrated={} after_read_and_reopen={}",
+            usage_snapshot_digest(&baseline),
+            usage_snapshot_digest(&reopened_snapshot),
+        );
+        reopened.close().await;
         let visible = store.player_snapshot().await.unwrap();
         assert_eq!(visible.timeline.len(), 1);
         assert_eq!(visible.timeline[0].text, "庭Aの公開記録");
@@ -592,7 +730,7 @@ async fn opening_old_bookmark_databases_retains_records_without_using_them_for_o
         );
         store.close().await;
 
-        let restarted = Generation2Store::open(root.path()).await.unwrap();
+        let restarted = Generation2Store::open(control_root.path()).await.unwrap();
         let visible = restarted.player_snapshot().await.unwrap();
         assert_eq!(visible.timeline.len(), 1);
         assert_eq!(visible.timeline[0].text, "庭Bの公開記録");

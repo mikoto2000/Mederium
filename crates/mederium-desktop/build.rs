@@ -100,6 +100,8 @@ fn main() {
                 "dismiss_budget_alert",
                 "world_usage_chart",
                 "query_usage",
+                "query_usage_history",
+                "export_usage_history",
                 "query_usage_review",
                 "export_usage",
                 "adjustment_periods",

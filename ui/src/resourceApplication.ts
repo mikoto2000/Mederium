@@ -12,6 +12,78 @@ export type WorldUsageChart = WorldUsageChartQuery & {
   pending: boolean;
   series: WorldUsageSeries | null;
 };
+export type UsageKind =
+  "Observation" | "Companion" | "Evaluation" | "Metadata" | "Other";
+export type UsageHistoryFilter = {
+  worldId: string;
+  fromMs: string;
+  toMs: string;
+  connectionId: string | null;
+  modelId: string | null;
+  kind: UsageKind | null;
+};
+export type UsageHistoryCursor = {
+  filter: UsageHistoryFilter;
+  position: { acceptedMs: string; category: string; id: string };
+};
+export type UsageHistoryQuery = {
+  filter: UsageHistoryFilter;
+  after: UsageHistoryCursor | null;
+};
+export type UsageHistoryTotals = {
+  known: string | null;
+  reported: string;
+  statement: string;
+  estimated: string;
+  unrecorded: string;
+  requests: string;
+  metadata: string;
+  missing: string;
+  partial: string;
+  unresolved: string;
+  transmissionUnknown: string;
+};
+export type UsageHistoryAttribution = {
+  kind: UsageKind;
+  purpose: string;
+  connectionId: string | null;
+  connectionName: string | null;
+  profileId: string | null;
+  modelId: string | null;
+  modelName: string | null;
+};
+export type UsageHistoryRow = UsageHistoryAttribution & {
+  acceptedMs: string;
+  placeId: string | null;
+  placeName: string | null;
+  placeScope: "Unknown" | "Place" | "World";
+  transmission: string;
+  usageState: string;
+  totalSource: string | null;
+  settlement: string;
+  input: string | null;
+  output: string | null;
+  total: string | null;
+  inputSource: string | null;
+  outputSource: string | null;
+  cachedInput: string | null;
+  reasoningOutput: string | null;
+};
+export type UsageHistoryPoint = {
+  acceptedMs: string;
+  known: string;
+  confirmed: string;
+};
+export type UsageHistoryReport = {
+  rows: UsageHistoryRow[];
+  groups: (UsageHistoryAttribution & { totals: UsageHistoryTotals })[];
+  totals: UsageHistoryTotals;
+  points: UsageHistoryPoint[];
+  rowCount: string;
+  next: UsageHistoryCursor | null;
+  companionAvailable: boolean;
+};
+
 export type UsageQuery = {
   worldId: string;
   fromMs: string;
@@ -762,6 +834,11 @@ export interface ResourceApplicationService {
   onObservationOpened?(open: () => void): () => void;
   setObservationWindowMode?(mode: ObservationWindowMode): Promise<void>;
   worldUsageChart(query: WorldUsageChartQuery): Promise<WorldUsageChart>;
+  queryUsageHistory(
+    query: UsageHistoryQuery,
+    signal?: AbortSignal,
+  ): Promise<UsageHistoryReport>;
+  exportUsageHistory(filter: UsageHistoryFilter): Promise<boolean>;
   queryUsage(query: UsageQuery): Promise<UsageReport>;
   exportUsage(query: UsageQuery): Promise<boolean>;
   adjustmentPeriods(

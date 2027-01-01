@@ -14,7 +14,7 @@ pub struct UsageQuery {
     pub page_size: u16,
 }
 impl UsageQuery {
-    fn validate(&self) -> Result<(i64, i64), Error> {
+    pub(super) fn validate(&self) -> Result<(i64, i64), Error> {
         uuid(&self.world_id)?;
         if let Some(id) = &self.connection_id {
             uuid(id)?;
@@ -155,7 +155,10 @@ WITH facts AS (
 SELECT * FROM facts WHERE world_id=? AND created_ms>=? AND created_ms<? AND (? IS NULL OR connection_id=?) AND (? IS NULL OR model_id=?) ORDER BY created_ms DESC,id DESC
 "#;
 
-fn quantity(e: &serde_json::Value, key: &str) -> Result<(Option<String>, Option<String>), Error> {
+pub(super) fn quantity(
+    e: &serde_json::Value,
+    key: &str,
+) -> Result<(Option<String>, Option<String>), Error> {
     if e[key].is_null() {
         return Ok((None, None));
     }
@@ -169,7 +172,7 @@ fn quantity(e: &serde_json::Value, key: &str) -> Result<(Option<String>, Option<
         .ok_or(Error::Storage)?;
     Ok((Some(n.to_string()), Some(source.to_owned())))
 }
-fn optional_count(e: &serde_json::Value, key: &str) -> Result<Option<String>, Error> {
+pub(super) fn optional_count(e: &serde_json::Value, key: &str) -> Result<Option<String>, Error> {
     if e["reported"][key].is_null() {
         return Ok(None);
     }
@@ -292,7 +295,7 @@ type GroupKey = (
     Option<String>,
     Option<String>,
 );
-fn add(n: &mut u128, value: u128) -> Result<(), Error> {
+pub(super) fn add(n: &mut u128, value: u128) -> Result<(), Error> {
     *n = n.checked_add(value).ok_or(Error::Overflow)?;
     Ok(())
 }
@@ -534,6 +537,47 @@ impl ResourceLedger {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn usage_history_reads_observation_and_companion_without_changing_legacy_totals() {
+        use crate::resource_ledger::usage_history::UsageHistoryQuery;
+        let (store, world_id) = fixture_with_purposes(true).await;
+        let ledger = store.resources();
+        let filters = serde_json::json!({
+            "worldId": world_id, "fromMs": "1000", "toMs": "1003",
+            "connectionId": null, "modelId": null, "kind": null
+        });
+        let report = ledger
+            .read_usage_history(&UsageHistoryQuery {
+                filter: serde_json::from_value(filters.clone()).unwrap(),
+                after: None,
+                search_id: None,
+            })
+            .await
+            .unwrap();
+        let result = serde_json::to_value(report).unwrap();
+        assert_eq!(result["totals"]["known"], "15");
+        assert_eq!(result["totals"]["missing"], "1");
+        assert_eq!(result["totals"]["transmissionUnknown"], "1");
+        assert_eq!(result["rowCount"], "3");
+        assert_eq!(
+            result["points"].as_array().unwrap().last().unwrap()["known"],
+            "15"
+        );
+        let mut legacy = filters;
+        let args = legacy.as_object_mut().unwrap();
+        args.remove("kind");
+        args.insert("page".into(), 0.into());
+        args.insert("pageSize".into(), 10.into());
+        assert_eq!(
+            ledger
+                .usage_report(&serde_json::from_value(legacy).unwrap())
+                .await
+                .unwrap()
+                .known_total,
+            "15"
+        );
+    }
 
     async fn fixture() -> (crate::generation2::Generation2Store, String) {
         fixture_with_purposes(false).await

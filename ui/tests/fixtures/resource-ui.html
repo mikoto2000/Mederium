@@ -16,9 +16,13 @@
       import worldSetSamples from "/ui/src/worldSetSamples.json";
       import { createSamplePreparation } from "./world-set-sample-preparation.mjs";
       import { createGardenAdditions } from "./garden-additions.mjs";
+      import { createUsageHistoryFixture } from "./usage-history.mjs";
       const scene =
         new URLSearchParams(location.search).get("scene") ?? "observe";
       const worldId = "11111111-1111-4111-8111-111111111111";
+      const usageHistoryFixture = createUsageHistoryFixture(worldId);
+      if (scene === "usage-history")
+        window.usageHistoryFixture = usageHistoryFixture;
       const agentId = "33333333-3333-4333-8333-333333333333";
       const world = {
         id: worldId,
@@ -1192,6 +1196,26 @@
           set: updateChartScope,
         };
       }
+      if (scene === "usage-history") {
+        snapshot.observationWorlds = [
+          { id: worldId, name: world.name, revision: 1, places: [] },
+          {
+            id: "11111111-1111-4111-8111-111111111112",
+            name: world.name,
+            revision: 1,
+            places: [],
+          },
+        ];
+        snapshot.settings.retiredUsageWorldIds = [
+          "11111111-1111-4111-8111-111111111113",
+        ];
+        if (new URLSearchParams(location.search).has("retiredNameCollision")) {
+          snapshot.observationWorlds[1].name =
+            "削除済みの世界（" +
+            snapshot.settings.retiredUsageWorldIds[0] +
+            "）";
+        }
+      }
       const adjustmentCalls = [];
       const adjustmentRecords = new Map();
       const oldAdjustmentPeriod = "old-adjustment-period";
@@ -1267,6 +1291,22 @@
           ],
         },
       ];
+      if (scene === "companion" && logParams.has("sameWorldNames")) {
+        snapshot.observationWorlds = companionWorlds.map(
+          ({ id, name, places }) => ({
+            id,
+            name,
+            revision: 1,
+            selectedPlaceId: places[0]?.id,
+            places: places.map(({ id: placeId, name: placeName }) => ({
+              id: placeId,
+              name: placeName,
+              worldId: id,
+              revision: 1,
+            })),
+          }),
+        );
+      }
       const companionSource = {
         worldId,
         placeId: companionPlaceId,
@@ -3076,6 +3116,12 @@
             chartRelease = undefined;
           }
           return chart;
+        }
+        if (
+          command === "query_usage_history" ||
+          command === "export_usage_history"
+        ) {
+          return usageHistoryFixture.invoke(command, args);
         }
         if (command === "query_usage" && args.modelId === "no-results")
           return {

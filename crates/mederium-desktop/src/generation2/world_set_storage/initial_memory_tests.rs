@@ -40,6 +40,7 @@ async fn check_world_set_upgrade(previous: i64) {
     const SCHEMA_74: &str = include_str!("../../../schema/resources_0074.sql");
     const SCHEMA_75: &str = include_str!("../../../schema/resources_0075.sql");
     const SCHEMA_76: &str = include_str!("../../../schema/resources_0076.sql");
+    const SCHEMA_77: &str = include_str!("../../../schema/resources_0077.sql");
     let directory = tempfile::tempdir().unwrap();
     let store = Generation2Store::open(directory.path()).await.unwrap();
     store
@@ -88,7 +89,9 @@ async fn check_world_set_upgrade(previous: i64) {
     // credential fixtures contain metadata only and never access a vault.
     let mut old = pool.begin().await.unwrap();
     sqlx::raw_sql(
-        "DROP INDEX companion_period_execution_lookup; DROP TABLE period_usage_adjustments;
+        "DROP TRIGGER clear_companion_model_after_retirement;
+         ALTER TABLE companion_profile DROP COLUMN model_profile_id;
+         DROP INDEX companion_period_execution_lookup; DROP TABLE period_usage_adjustments;
          DROP TABLE IF EXISTS resident_transfer_initial_memory;
          DROP TABLE IF EXISTS world_set_initial_memory;",
     )
@@ -137,7 +140,8 @@ async fn check_world_set_upgrade(previous: i64) {
         [
             (74, SCHEMA_74.to_owned()),
             (75, SCHEMA_75.to_owned()),
-            (76, SCHEMA_76.to_owned())
+            (76, SCHEMA_76.to_owned()),
+            (77, SCHEMA_77.to_owned())
         ]
     );
     assert_eq!(

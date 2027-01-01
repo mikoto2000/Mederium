@@ -30,7 +30,7 @@ expected = {
     "cancel-world-set-preview", "accept-world-set",
     "create-observation-world", "create-observation-place", "select-observation-scope", "transfer-local-resident",
     "simulation-control", "care", "save-world-tokens", "save-world-vigor", "dismiss-budget-alert", "world-usage-chart", "query-usage", "export-usage", "repair-known-usage", "renew-world-period", "save-token-model", "save-generation-timeout",
-    "query-usage-review", "adjustment-periods", "adjustment-detail",
+    "query-usage-review", "query-usage-history", "export-usage-history", "adjustment-periods", "adjustment-detail",
     "preview-period-adjustment", "confirm-period-adjustment", "export-period-adjustments",
     "enable-native", "review-connection-route", "approve-connection-route", "list-connection-models",
     "assess-stamina", "assess-memory-traits", "review-stamina-retry", "approve-stamina-retry", "execute-stamina-retry",

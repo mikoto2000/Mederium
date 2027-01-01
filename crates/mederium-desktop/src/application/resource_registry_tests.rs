@@ -429,6 +429,45 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         .unwrap();
     assert_eq!(usage["rowCount"], "0");
     assert_eq!(usage["groups"], serde_json::json!([]));
+    let filter = serde_json::json!({
+        "worldId":"11111111-1111-4111-8111-111111111111",
+        "fromMs":"0","toMs":"2000","connectionId":null,"modelId":null,"kind":null
+    });
+    let history_query = serde_json::json!({"filter":filter, "after":null});
+    let other = tauri::WebviewWindowBuilder::new(&app, "usage-denied", Default::default())
+        .build()
+        .unwrap();
+    for (cmd, body) in [
+        ("query_usage_history", history_query.clone()),
+        ("export_usage_history", filter),
+    ] {
+        assert_eq!(
+            invoke(cmd, body.clone(), local).unwrap_err(),
+            serde_json::json!("InvalidInput")
+        );
+        assert!(invoke(cmd, body.clone(), "https://remote.invalid").is_err());
+        let denied = tauri::test::get_ipc_response(
+            &other,
+            tauri::webview::InvokeRequest {
+                cmd: cmd.into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: local.parse().unwrap(),
+                body: tauri::ipc::InvokeBody::Json(body.clone()),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.into(),
+            },
+        )
+        .unwrap_err();
+        assert!(denied.as_str().unwrap().contains("not allowed"));
+        let mut injected = body;
+        injected["path"] = serde_json::json!("C:/PRIVATE_FIXTURE.csv");
+        assert_eq!(
+            invoke(cmd, injected, local).unwrap_err(),
+            serde_json::json!("InvalidInput")
+        );
+    }
+
     assert_eq!(invoke("repair_known_usage",serde_json::json!({"executionId":"77777777-7777-4777-8777-777777777777","usageRevision":1,"input":"0","output":"0"}),local).unwrap_err(),serde_json::json!("InvalidInput"));
     assert_eq!(invoke("repair_known_usage",serde_json::json!({"executionId":"77777777-7777-4777-8777-777777777777","usageRevision":1}),local).unwrap_err(),serde_json::json!("InvalidInput"));
     let chart_query = serde_json::json!({
@@ -484,6 +523,33 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
             .await
             .unwrap()
     });
+    let search_id = "11111111-1111-4111-8111-111111111122";
+    let cancel = serde_json::json!({"cancelSearchId":search_id});
+    assert!(invoke(
+        "query_usage_history",
+        cancel.clone(),
+        "https://remote.invalid"
+    )
+    .is_err());
+    assert_eq!(
+        invoke("query_usage_history", cancel, local)
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap(),
+        serde_json::Value::Null,
+    );
+    let mut abandoned = history_query.clone();
+    abandoned["searchId"] = serde_json::json!(search_id);
+    assert_eq!(
+        invoke("query_usage_history", abandoned, local).unwrap_err(),
+        "GateClosed"
+    );
+    let recorded = invoke("query_usage_history", history_query, local)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(recorded["rowCount"], "0");
+    assert_eq!(recorded["companionAvailable"], true);
     let chart = invoke(
         "world_usage_chart",
         serde_json::json!({
