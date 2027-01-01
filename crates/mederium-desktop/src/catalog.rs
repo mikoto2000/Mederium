@@ -512,8 +512,8 @@ pub(crate) async fn write_catalog_record(
         }
     } else {
         match table {
-            Table::World=>sqlx::query("UPDATE worlds SET revision=?,data=? WHERE id=? AND revision=?").bind(next).bind(&data).bind(&id).bind(revision).execute(&mut **tx).await,
-            Table::Place=>sqlx::query("UPDATE places SET revision=?,data=? WHERE id=? AND revision=? AND world_id=?").bind(next).bind(&data).bind(&id).bind(revision).bind(world).execute(&mut **tx).await,
+            Table::World=>sqlx::query("UPDATE worlds SET revision=?,data=? WHERE id=? AND revision=? AND NOT EXISTS(SELECT 1 FROM retired_worlds WHERE id=worlds.id)").bind(next).bind(&data).bind(&id).bind(revision).execute(&mut **tx).await,
+            Table::Place=>sqlx::query("UPDATE places SET revision=?,data=? WHERE id=? AND revision=? AND world_id=? AND NOT EXISTS(SELECT 1 FROM retired_worlds WHERE id=places.world_id)").bind(next).bind(&data).bind(&id).bind(revision).bind(world).execute(&mut **tx).await,
             Table::Agent=>sqlx::query("UPDATE agents SET revision=?,data=?,model_profile_id=? WHERE id=? AND revision=? AND world_id IS ?").bind(next).bind(&data).bind(profile).bind(&id).bind(revision).bind(json["worldId"].as_str()).execute(&mut **tx).await,
             Table::Connection=>sqlx::query("UPDATE connections SET revision=?,data=? WHERE id=? AND revision=?").bind(next).bind(&data).bind(&id).bind(revision).execute(&mut **tx).await,
             Table::Profile=>sqlx::query("UPDATE model_profiles SET revision=?,data=? WHERE id=? AND revision=? AND connection_id=?").bind(next).bind(&data).bind(&id).bind(revision).bind(connection).execute(&mut **tx).await,

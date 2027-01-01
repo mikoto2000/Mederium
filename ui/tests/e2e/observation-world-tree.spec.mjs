@@ -85,9 +85,12 @@ test("expansion survives same-world and cross-world selections", async ({
   await expect(worldA).toHaveAttribute("aria-expanded", "true");
   await worldA.press("Space");
   await button(page, "箱庭").press("Enter");
-  await page.getByLabel("世界を選択").selectOption(firstWorldId);
-  await expect(page.getByLabel("場を選択")).toHaveValue(firstPlaceId);
-  await button(page, "観察").press("Enter");
+  await gardenBranch(page, "庭の世界（1）").press("Space");
+  await button(gardenTree(page), "庭（1）").press("Enter");
+  expect(await calls(page)).toHaveLength(2);
+  await button(page.locator(".garden-detail"), "この場を観察する").press(
+    "Enter",
+  );
   await expect(log(page)).toContainText("Aの場にだけ表示する発話");
   await expect(log(page)).not.toContainText("Bの場にだけ表示する発話");
   await expect(worldA).toHaveAttribute("aria-expanded", "false");
@@ -222,7 +225,7 @@ for (const width of [320, 390, 500, 1182]) {
     await button(page, "取り消す").click();
     await expect(addWorld).toBeFocused();
     await expect(page.locator(".garden-detail h3").first()).toHaveText(
-      "庭の世界",
+      "庭の世界（1）",
     );
     expect(
       await gardenTree(page).evaluate((node) => node.scrollWidth),
@@ -262,47 +265,80 @@ for (const width of [320, 390, 500, 1182]) {
   });
 }
 
-test("garden branches and collapsed list survive a scope remount", async ({
+test("garden branches, list and detail survive an explicit observation scope remount", async ({
   page,
 }) => {
   await open(page);
   await button(page, "箱庭").press("Enter");
   const worldA = gardenBranch(page, "庭の世界（1）");
   const worldB = gardenBranch(page, "庭の世界（2）");
-  await worldA.press("Enter");
+  const detail = page.locator(".garden-detail");
+  await button(gardenTree(page), "庭（2）").press("Enter");
+  await expect(
+    detail.getByRole("heading", { name: "庭（2）", exact: true }),
+  ).toBeVisible();
+  await worldA.press("Space");
+  await expect(
+    detail.getByRole("heading", { name: "庭（2）", exact: true }),
+  ).toBeVisible();
+
+  await button(gardenTree(page), "庭の世界（2）").press("Enter");
+  await expect(
+    detail.getByRole("heading", { name: "庭の世界（2）", exact: true }),
+  ).toBeVisible();
+  await expect(worldB).toHaveAttribute("aria-expanded", "false");
   await worldB.press("Space");
-  await page.getByLabel("場を選択").selectOption("second-place");
-  await expect(page.getByLabel("場を選択")).toHaveValue("second-place");
-  await expect(worldA).toHaveAttribute("aria-expanded", "false");
-  await expect(worldB).toHaveAttribute("aria-expanded", "true");
-  await button(gardenTree(page), "箱庭一覧を閉じる").press("Enter");
-  await page.getByLabel("世界を選択").selectOption("world-b");
-  await expect(page.getByLabel("場を選択")).toHaveCount(0);
-  await button(gardenTree(page), "箱庭一覧を開く").press("Space");
-  await expect(worldA).toHaveAttribute("aria-expanded", "false");
-  await expect(worldB).toHaveAttribute("aria-expanded", "true");
   await button(gardenTree(page), "Bの場").press("Enter");
   await expect(
-    page.locator(".garden-detail").getByRole("heading", { name: "Bの場" }),
+    detail.getByRole("heading", { name: "Bの場", exact: true }),
   ).toBeVisible();
   await button(gardenTree(page), "箱庭一覧を閉じる").press("Enter");
   await expect(
-    page.locator(".garden-detail").getByRole("heading", { name: "Bの場" }),
+    detail.getByRole("heading", { name: "Bの場", exact: true }),
+  ).toBeVisible();
+  await button(page, "観察").press("Enter");
+  await expect(current(page)).toHaveText("庭（1）");
+  await expect(log(page)).toContainText("Aの場にだけ表示する発話");
+  expect(await calls(page)).toEqual([]);
+
+  await button(page, "箱庭").press("Enter");
+  await expect(button(gardenTree(page), "箱庭一覧を開く")).toBeVisible();
+  await expect(
+    detail.getByRole("heading", { name: "Bの場", exact: true }),
+  ).toBeVisible();
+  await button(detail, "この場を観察する").press("Enter");
+  await expect(log(page)).toContainText("Bの場にだけ表示する発話");
+  const observationWorldB = button(tree(page), "庭の世界（2）");
+  await expect(observationWorldB).toHaveAttribute("aria-expanded", "false");
+  await expect(current(page)).toHaveCount(0);
+  await observationWorldB.press("Space");
+  await expect(current(page)).toHaveText("Bの場");
+  expect(await calls(page)).toEqual([
+    {
+      command: "select_observation_scope",
+      args: expect.objectContaining({
+        destination: {
+          worldId: "world-b",
+          worldRevision: 1,
+          placeId: "place-b",
+          placeRevision: 1,
+        },
+      }),
+    },
+  ]);
+
+  await button(page, "箱庭").press("Enter");
+  await expect(
+    detail.getByRole("heading", { name: "Bの場", exact: true }),
   ).toBeVisible();
   await button(gardenTree(page), "箱庭一覧を開く").press("Space");
+  await expect(worldA).toHaveAttribute("aria-expanded", "false");
+  await expect(worldB).toHaveAttribute("aria-expanded", "true");
   await expect(button(gardenTree(page), "Bの場")).toHaveAttribute(
     "aria-current",
     "true",
   );
-  expect(
-    (await calls(page)).map(({ command, args }) => [
-      command,
-      args.destination.placeId,
-    ]),
-  ).toEqual([
-    ["select_observation_scope", "second-place"],
-    ["select_observation_scope", "place-b"],
-  ]);
+  expect(await calls(page)).toHaveLength(1);
 });
 
 test("overflow shows all names, stays open across pointer movement and updates with confirmed participation", async ({

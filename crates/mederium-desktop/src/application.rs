@@ -1,6 +1,9 @@
 use crate::{
     catalog::{self, SampleDraft},
-    generation2::Generation2Store,
+    generation2::{
+        garden_management::{GardenEdit, GardenTarget, GardenVersions},
+        Generation2Store,
+    },
     resource_driver::{OperationContext, ResourceControl, ResourceDriver, WorldWriteScope},
     resource_player::{
         ObservationPage, PlayerChange, PlayerSettingsSnapshot, PlayerStoreSnapshot,
@@ -190,6 +193,29 @@ args!(ChangeArgs {
     expected_accepted: i64,
     expected_applied: i64,
     world_scope: Option<WorldWriteScope>
+});
+args!(GardenDetailArgs {
+    target: GardenTarget
+});
+args!(GardenDefinitionArgs {
+    command_id: String,
+    target: GardenTarget,
+    versions: GardenVersions,
+    edit: GardenEdit,
+    operation_context: OperationContext
+});
+args!(GardenCorrectionArgs {
+    world_id: String,
+    versions: GardenVersions,
+    markdown: String,
+    operation_context: OperationContext
+});
+args!(GardenVigorArgs {
+    command_id: String,
+    world_id: String,
+    revision: i64,
+    value: String,
+    operation_context: OperationContext
 });
 args!(CreateObservationWorldArgs {
     world: catalog::WorldDto,
@@ -532,6 +558,69 @@ async fn apply_change(
             .await,
     )
 }
+#[tauri::command]
+async fn garden_detail(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let a: GardenDetailArgs = arguments(&request)?;
+    output(state.driver.store().garden_detail(&a.target).await)
+}
+
+#[tauri::command]
+async fn edit_garden_definition(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let a: GardenDefinitionArgs = arguments(&request)?;
+    output(
+        state
+            .driver
+            .edit_garden_definition(
+                &a.command_id,
+                &a.target,
+                a.versions,
+                a.edit,
+                &a.operation_context,
+            )
+            .await,
+    )
+}
+
+#[tauri::command]
+async fn correct_garden_world(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let a: GardenCorrectionArgs = arguments(&request)?;
+    output(
+        state
+            .driver
+            .correct_garden_world(&a.world_id, a.versions, &a.markdown, &a.operation_context)
+            .await,
+    )
+}
+
+#[tauri::command]
+async fn save_garden_vigor(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let a: GardenVigorArgs = arguments(&request)?;
+    output(
+        state
+            .driver
+            .configure_world_vigor_target(
+                &a.command_id,
+                &a.world_id,
+                a.revision,
+                &a.value,
+                Some(&a.operation_context),
+            )
+            .await,
+    )
+}
+
 #[tauri::command]
 async fn create_observation_world(
     state: State<'_, ApplicationService>,
@@ -1582,6 +1671,10 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         sample_definitions,
         load_samples,
         apply_change,
+        garden_detail,
+        edit_garden_definition,
+        correct_garden_world,
+        save_garden_vigor,
         create_observation_world,
         create_observation_place,
         select_observation_scope,

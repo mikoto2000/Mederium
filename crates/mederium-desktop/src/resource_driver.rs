@@ -1155,6 +1155,7 @@ mod tests {
     mod c5_contracts;
     mod clock_contracts;
     mod context_contracts;
+    mod garden_management;
     mod memory_recovery_contracts;
     mod model_list_contracts;
     mod observation_retry_boundary;

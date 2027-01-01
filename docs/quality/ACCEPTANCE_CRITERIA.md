@@ -442,6 +442,8 @@ AC39・AC69・AC109 に関連し、専用検索・しおりの撤去、通常閲
 
 [受入条件別の検証記録](../verification/issue-228/RUN_RESULTS.md)
 
+箱庭の管理選択と明示観察切替は [#354 の AC1〜4](https://github.com/mikoto2000/Mederium/issues/354) で追跡する。関連条件は AC75、AC101〜104、AC137〜138。[#354 の検証記録](../verification/issue-354/RUN_RESULTS.md)
+
 <a id="ac141-145"></a>
 
 ## AC141〜145 世界の累積確定トークン消費量（R47 / Issue #242）

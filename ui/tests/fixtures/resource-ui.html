@@ -16,6 +16,10 @@
       import worldSetSamples from "/ui/src/worldSetSamples.json";
       import { createSamplePreparation } from "./world-set-sample-preparation.mjs";
       import { createGardenAdditions } from "./garden-additions.mjs";
+      import {
+        gardenDetail,
+        createGardenManagement,
+      } from "./garden-management.mjs";
       import { createUsageHistoryFixture } from "./usage-history.mjs";
       import { residentMembershipFixture } from "./resident-membership.mjs";
       const scene =
@@ -1774,6 +1778,23 @@
       const gardenAdditions = scene.startsWith("garden-additions")
         ? createGardenAdditions(snapshot, scene.endsWith("-empty"), calls)
         : null;
+      const gardenManagement =
+        scene === "garden-additions-management"
+          ? createGardenManagement(
+              snapshot,
+              calls,
+              logParams.has("garden-membership"),
+            )
+          : null;
+      if (gardenManagement && logParams.has("garden-first-world")) {
+        snapshot.editingCatalog = {
+          ...snapshot.catalog,
+          world: null,
+          place: null,
+        };
+        const [worldA, worldB, ...remaining] = snapshot.observationWorlds;
+        snapshot.observationWorlds = [worldB, worldA, ...remaining];
+      }
       if (scene === "settings-contents") {
         const params = new URLSearchParams(location.search);
         snapshot.lastError = params.get("stop");
@@ -1864,6 +1885,8 @@
           return result;
         }
         if (command === "query_usage_review") {
+          if (scene === "garden-additions-management")
+            calls.push({ command, args });
           const executions = snapshot.accountingExecutions.filter(
             (row) =>
               row.worldId === args.worldId &&
@@ -2016,7 +2039,20 @@
           adjustmentCalls.push({ command, args });
           return true;
         }
+        if (command === "garden_detail")
+          return gardenManagement
+            ? gardenManagement.detail(args.target)
+            : gardenDetail(snapshot, args.target);
         calls.push({ command, args });
+        if (
+          ["edit_garden_definition", "save_garden_vigor"].includes(command) ||
+          (command === "correct_garden_world" && scene !== "setup") ||
+          (gardenManagement && command === "select_observation_scope")
+        ) {
+          if (gardenManagement)
+            failSnapshot = gardenManagement.write(command, args);
+          return;
+        }
         if (residentMembership) return residentMembership(command, args);
         if (window.residentCardFixture) {
           if (command === "transfer_local_resident") {
@@ -3231,15 +3267,22 @@
           snapshot.settings.budgetAlerts = [];
           return;
         }
-        if (command === "correct_definition" && scene === "setup") {
-          const registered =
-            args.kind === "World"
-              ? snapshot.catalog.world
-              : snapshot.catalog.agents.find((agent) => agent.id === args.id);
+        if (
+          scene === "setup" &&
+          ["correct_definition", "correct_garden_world"].includes(command)
+        ) {
+          const worldCorrection = command === "correct_garden_world";
+          const registered = worldCorrection
+            ? snapshot.catalog.world
+            : snapshot.catalog.agents.find((agent) => agent.id === args.id);
+          const revision = worldCorrection
+            ? args.versions.appliedRevision
+            : args.revision;
           if (
             !registered ||
+            (worldCorrection && args.worldId !== registered.id) ||
             snapshot.lifecycle !== "Stopped" ||
-            args.revision !== registered.revision ||
+            revision !== registered.revision ||
             args.operationContext.epoch !== snapshot.operationContext.epoch
           )
             throw "Conflict";
@@ -3563,6 +3606,7 @@
             "world-sets",
             "garden-additions",
             "garden-additions-empty",
+            "garden-additions-management",
             "default-resident-model",
             "tray-confirmation",
             "settings-contents",
@@ -3875,6 +3919,7 @@
             "opening setup is local",
           );
           await visit("箱庭");
+          await wait(() => button("世界の設定"));
           button("世界の設定").click();
           await wait(() => document.querySelector("dialog[open] textarea"));
           check(
@@ -3907,7 +3952,7 @@
           );
           active().close();
           check(
-            commandCount("correct_definition") === 0,
+            commandCount("correct_garden_world") === 0,
             "cancel does not save",
           );
           button("誤記を訂正する").click();
@@ -3939,7 +3984,7 @@
           button("訂正を確定する").click();
           await wait(() => snapshot.catalog.world.markdown === "訂正したWORLD");
           check(
-            commandCount("correct_definition") === 1,
+            commandCount("correct_garden_world") === 1,
             "correction saves only once",
           );
           await wait(() => !active());
@@ -3989,6 +4034,7 @@
           );
           await wait(() => !active());
           await visit("箱庭");
+          await wait(() => button("世界を削除する"));
           button("世界を削除する").click();
           await wait(() => active()?.querySelector("input"));
           check(
@@ -5551,18 +5597,21 @@
             form.elements.interval.value = "90";
             form.requestSubmit();
             form.requestSubmit();
-            await wait(() => calls.some((c) => c.command === "apply_change"));
+            await wait(() =>
+              calls.some((c) => c.command === "edit_garden_definition"),
+            );
             await wait(() => !document.querySelector("dialog[open]"));
-            const saved = calls.find((c) => c.command === "apply_change").args
-              .value.value;
+            const saved = calls.find(
+              (c) => c.command === "edit_garden_definition",
+            ).args.edit;
             check(
-              saved.markdown === world.markdown &&
+              !Object.hasOwn(saved, "markdown") &&
                 saved.name === "送信する世界名" &&
                 saved.intervalSeconds === 90,
               "name and interval change without rewriting WORLD",
             );
             check(
-              commandCount("apply_change") === 1,
+              commandCount("edit_garden_definition") === 1,
               "world submit is single-flight",
             );
             button("世界の活気").click();
@@ -5572,11 +5621,11 @@
             form.elements.vigor.value = "Lively";
             form.requestSubmit();
             form.requestSubmit();
-            await wait(() => commandCount("save_world_vigor") === 1);
+            await wait(() => commandCount("save_garden_vigor") === 1);
             await wait(() => !document.querySelector("dialog[open]"));
             check(
-              calls.find((c) => c.command === "save_world_vigor").args.value ===
-                "Lively",
+              calls.find((c) => c.command === "save_garden_vigor").args
+                .value === "Lively",
               "vigor is sent as the selected native choice",
             );
             await visit("住人");

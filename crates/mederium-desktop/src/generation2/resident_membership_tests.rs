@@ -319,6 +319,34 @@ async fn last_place_and_world_deletion_preserve_private_experience_and_original_
         .await
         .unwrap();
     assert_eq!(store.player_snapshot().await.unwrap().timeline.len(), 1);
+    // The garden uses explicit IDs while observation remains in the original place.
+    use super::garden_management::GardenTarget;
+    let garden_world = GardenTarget {
+        world_id: world.id.clone(),
+        place_id: None,
+    };
+    let garden_place = GardenTarget {
+        world_id: world.id.clone(),
+        place_id: Some(place.id.clone()),
+    };
+    let other_garden = GardenTarget {
+        world_id: other_world.id.clone(),
+        place_id: Some(other_place.id.clone()),
+    };
+    let place_detail =
+        serde_json::to_value(store.garden_detail(&garden_place).await.unwrap().unwrap()).unwrap();
+    assert_eq!(place_detail["place"]["revision"], place.revision);
+    let resident = place_detail["residents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"] == agent.id)
+        .unwrap();
+    assert_eq!(resident["placeId"], place.id);
+    assert_eq!(resident["present"], true);
+    assert!(resident.get("markdown").is_none());
+    let other_before =
+        serde_json::to_value(store.garden_detail(&other_garden).await.unwrap().unwrap()).unwrap();
     let target = DestinationGuard {
         world_id: world.id.clone(),
         world_revision: world.revision,
@@ -338,6 +366,18 @@ async fn last_place_and_world_deletion_preserve_private_experience_and_original_
         .delete_place_scoped(&target, &driver.operation_context())
         .await
         .unwrap();
+    assert!(store.garden_detail(&garden_place).await.unwrap().is_none());
+    let world_detail =
+        serde_json::to_value(store.garden_detail(&garden_world).await.unwrap().unwrap()).unwrap();
+    assert_eq!(world_detail["placeCount"], 0);
+    let formerly_placed = world_detail["residents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"] == agent.id)
+        .unwrap();
+    assert!(formerly_placed["placeId"].is_null());
+    assert_eq!(formerly_placed["present"], false);
     assert_eq!(management_counts(place_target).await, (0, 0, 0));
     assert_eq!(management_counts(world_target.clone()).await, (1, 1, 1));
     let snapshot = store.player_snapshot().await.unwrap();
@@ -357,6 +397,11 @@ async fn last_place_and_world_deletion_preserve_private_experience_and_original_
         )
         .await
         .unwrap();
+    assert!(store.garden_detail(&garden_world).await.unwrap().is_none());
+    assert_eq!(
+        serde_json::to_value(store.garden_detail(&other_garden).await.unwrap().unwrap()).unwrap(),
+        other_before,
+    );
     assert_eq!(management_counts(world_target).await, (0, 0, 0));
     assert_eq!(
         management_counts(format!("agent:{}", agent.id)).await,

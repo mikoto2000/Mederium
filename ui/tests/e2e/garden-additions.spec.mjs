@@ -58,7 +58,7 @@ test("world expansion, selection and addition work at a direct 390px viewport", 
   await openGarden(page);
   expect(await page.evaluate(() => innerWidth)).toBe(390);
   const garden = tree(page);
-  const world = garden.locator("button.tree-world-name");
+  const world = garden.getByRole("button", { name: /^長い世界の名前.*（1）$/ });
   const row = world.locator("..");
   const toggle = row.locator("button[aria-expanded]");
   const addPlace = row.getByRole("button", { name: /^場を追加 — / });
@@ -133,10 +133,10 @@ test("keyboard focus shows both addition labels in the narrow garden", async ({
   await expect(worldLabel).toBeInViewport();
   await expect(worldLabel).toHaveText("世界を追加");
 
-  await addPlace
-    .locator("..")
-    .getByRole("button", { name: /場の一覧を開く/ })
-    .focus();
+  const row = addPlace.locator("..");
+  await row.getByRole("button", { name: "場の一覧を開く" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(row.locator(".tree-world-name")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(addPlace).toBeFocused();
   await expect(worldLabel).toBeHidden();
@@ -144,10 +144,10 @@ test("keyboard focus shows both addition labels in the narrow garden", async ({
   await expect(placeLabel).toHaveText("場を追加");
   const target = await addPlace.boundingBox();
   const label = await placeLabel.boundingBox();
-  const row = await addPlace.locator("..").boundingBox();
+  const rowBox = await row.boundingBox();
   expect(Math.abs(target.x + target.width - edge)).toBeLessThanOrEqual(1);
   expect(label.y).toBeGreaterThanOrEqual(target.y + target.height);
-  expect(label.y + label.height).toBeLessThanOrEqual(row.y + row.height);
+  expect(label.y + label.height).toBeLessThanOrEqual(rowBox.y + rowBox.height);
   expect(
     await tree(page).evaluate((element) => element.scrollWidth),
   ).toBeLessThanOrEqual(
@@ -169,8 +169,16 @@ test("keyboard and mouse add to the explicit same-name world without opening or 
   await expect(preparation).toHaveCount(0);
   const actions = page.locator(".management-actions");
   await expect(actions).toHaveCount(0);
-  const worldSelection = page.getByRole("combobox", { name: "世界を選択" });
-  const selectedWorldId = await worldSelection.inputValue();
+  const observedScope = () =>
+    page.evaluate(() => {
+      const catalog = window.gardenAdditions.snapshot.catalog;
+      return [catalog.world.id, catalog.place.id];
+    });
+  const originalScope = await observedScope();
+  const selectedWorld = tree(page).getByRole("button", {
+    name: /^長い世界の名前.*（1）$/,
+  });
+  await expect(selectedWorld).toHaveAttribute("aria-current", "true");
   const add = placeButtons(page).nth(1);
   const name = (await add.getAttribute("aria-label")).split(" — ")[1];
   expect(name).toMatch(/（2）$/);
@@ -179,12 +187,15 @@ test("keyboard and mouse add to the explicit same-name world without opening or 
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   const detail = page.locator(".garden-detail > h3");
   const original = await detail.textContent();
+  const otherWorld = button(row, name);
   await toggle.focus();
+  await page.keyboard.press("Tab");
+  await expect(otherWorld).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(add).toBeFocused();
   await expect(add).toHaveCSS("outline-style", "solid");
   await page.keyboard.press("Shift+Tab");
-  await expect(toggle).toBeFocused();
+  await expect(otherWorld).toBeFocused();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Space");
   const input = page.getByRole("textbox", { name: "新しい場の名前" });
@@ -204,7 +215,8 @@ test("keyboard and mouse add to the explicit same-name world without opening or 
   await expect(add).toBeFocused();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(detail).toHaveText(original);
-  await expect(worldSelection).toHaveValue(selectedWorldId);
+  await expect(selectedWorld).toHaveAttribute("aria-current", "true");
+  expect(await observedScope()).toEqual(originalScope);
   await expect(preparation).toHaveCount(0);
   await expect(actions).toHaveCount(0);
   expect(await calls(page)).toEqual([
