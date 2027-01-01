@@ -24,7 +24,8 @@
 - Native `observation_companion` の既存10件、`resource_driver::companion` の既存1件、`resource_ledger` の既存移行試験。
 - UI 単体78件、TypeScript `--noEmit`、Prettier、`cargo fmt --check`、製品構造、文書、台帳契約12件。
 - Fake IPC（ローカル Edge）全171件（既存170件と新規1件）が通過。設定画面・観察仲間ツリー・設定目次の関連 E2E も通過。
-- 実行は固定候補の作業ツリーで、`cargo +1.99.1 test -p mederium-desktop --lib --features app-shell,custom-protocol,tauri/test --locked -- observation_companion resource_driver::companion resource_ledger::reservation_migration_tests resource_ledger::period_adjustment`、`npm test`、`npx tsc --noEmit`、`npx playwright test`（`MEDERIUM_PLAYWRIGHT_CHANNEL=msedge`）の各コマンドで行った。
+- 実行は固定候補 `8e3aaa0543d772daeab76ff6513187501c95e46e` のクリーンな作業ツリーで、`cargo +1.99.1 test -p mederium-desktop --lib --features app-shell,custom-protocol,tauri/test --locked -- observation_companion resource_driver::companion resource_ledger::reservation_migration_tests resource_ledger::period_adjustment`（23件通過）、`npm test`（78件通過）、`npx tsc --noEmit`、`npx playwright test`（`MEDERIUM_PLAYWRIGHT_CHANNEL=msedge`、171件通過）の各コマンドで行った。
+- 実行ログは作業ワークスペースの `issue-315-preapproval-evidence/`（`HEAD.txt`, `native.log`, `ui-unit.log`, `tsc.log`, `playwright.json`, `playwright-targeted.json`）に保全した。`HEAD.txt` は `8e3aaa0543d772daeab76ff6513187501c95e46e`、作業ツリーはクリーンで実行した。
 
 ## 未確認・残件
 
