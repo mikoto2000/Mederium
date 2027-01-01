@@ -1127,23 +1127,19 @@ impl Generation2Store {
         signal: SignalPermit,
     ) -> Result<NativeResourceDraft, Error> {
         let draft = Box::pin(self.prepare_stamina_draft(agent, signal)).await?;
-        let world = self
-            .resources()
-            .world(draft.world_id())
-            .await?
-            .ok_or(Error::WorldBudgetUnconfigured)?;
+        // Issue #340: no world budget configuration or remaining cap is required
+        // before an initial evaluation. A usage-attribution period is created on
+        // first use, and the unsettled-usage guard still applies.
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
         crate::resource_ledger::ResourceLedger::postpaid_guard_in(&mut tx, draft.world_id())
             .await?;
+        crate::resource_ledger::ResourceLedger::ensure_world_period_in(
+            &mut tx,
+            draft.world_id(),
+            0,
+        )
+        .await?;
         tx.commit().await.map_err(storage)?;
-        use mederium_domain::resources::world::Policy;
-        match world.configuration.policy {
-            Policy::Unconfirmed => return Err(Error::WorldBudgetUnconfigured),
-            Policy::Capped { capacity, .. } if world.consumed >= capacity => {
-                return Err(Error::BudgetInsufficient);
-            }
-            _ => {}
-        }
         Ok(draft)
     }
     /// Invoked only by the exclusive native registration/evaluation operation.
@@ -2704,12 +2700,12 @@ pub(crate) mod tests {
             .execute(&store.resources().pool)
             .await
             .unwrap();
-        assert!(matches!(
-            store
-                .prepare_initial_stamina_draft(&agent.id, signal.permit())
-                .await,
-            Err(Error::BudgetInsufficient)
-        ));
+        // Issue #340: a spent world cap no longer blocks the initial evaluation
+        // draft; no metadata count is created by preparing it.
+        assert!(store
+            .prepare_initial_stamina_draft(&agent.id, signal.permit())
+            .await
+            .is_ok());
         let counts: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_metadata_claims")
             .fetch_one(&store.resources().pool)
             .await

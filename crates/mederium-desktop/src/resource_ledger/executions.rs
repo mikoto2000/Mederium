@@ -426,10 +426,33 @@ impl ResourceLedger {
         tx.commit().await.map_err(storage)?;
         Ok(reserved)
     }
+    /// Issue #340: make sure a world has a usage-attribution period without
+    /// requiring a budget configuration. Returns the period id.
+    pub(crate) async fn ensure_world_period(
+        &self,
+        world: &str,
+        utc_ms: i64,
+    ) -> Result<String, Error> {
+        WorldId::parse(world)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        Self::ensure_world_period_in(&mut tx, world, utc_ms).await?;
+        let period: String =
+            sqlx::query_scalar("SELECT current_period FROM world_token_settings WHERE world_id=?")
+                .bind(world)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+        Ok(period)
+    }
     /// Issue #340: usage records still need a world period for attribution. A
     /// world with no explicit budget settings receives one uncapped manual
     /// period at first use; an existing configuration keeps its current period.
-    pub(super) async fn ensure_world_period_in(
+    pub(crate) async fn ensure_world_period_in(
         tx: &mut Transaction<'_, Sqlite>,
         world: &str,
         utc_ms: i64,
