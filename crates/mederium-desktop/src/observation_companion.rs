@@ -58,6 +58,36 @@ pub struct Profile {
     pub model_profile_id: Option<String>,
 }
 
+/// Standing pre-approval the user gave in settings: the companion may use the
+/// selected model for public observation logs and may have cost. It is bound to
+/// the recorded profile/model/connection revisions and can be revoked; a
+/// mismatch makes the companion ask again instead of sending.
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Approval {
+    pub id: String,
+    pub profile_revision: i64,
+    pub model_profile_id: String,
+    pub connection_id: String,
+    pub connection_revision: i64,
+    pub profile_model_revision: i64,
+    pub approved_ms: i64,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalView {
+    pub id: String,
+    pub approved: bool,
+    pub active: bool,
+    pub model_profile_id: String,
+    pub connection_name: String,
+    pub destination: String,
+    pub model: String,
+    pub cost_possible: bool,
+    pub approved_ms: i64,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Source {
@@ -280,6 +310,148 @@ impl Generation2Store {
         let saved = profile_in(&mut tx).await?;
         tx.commit().await.map_err(storage)?;
         Ok(saved)
+    }
+
+    /// Current standing approval, joined with the catalog so the settings page
+    /// can show what was approved and whether it is still active.
+    pub async fn companion_approval(&self) -> Result<Option<ApprovalView>, Error> {
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        let row: Option<(String, i64, String, String, i64, i64, i64)> = sqlx::query_as(
+            "SELECT a.id,a.profile_revision,a.model_profile_id,a.connection_id,
+                    a.connection_revision,a.profile_model_revision,a.approved_ms
+             FROM companion_approvals a ORDER BY a.approved_ms DESC LIMIT 1",
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(storage)?;
+        let Some((
+            id,
+            profile_revision,
+            model_profile_id,
+            connection_id,
+            connection_revision,
+            profile_model_revision,
+            approved_ms,
+        )) = row
+        else {
+            return Ok(None);
+        };
+        let profile = profile_in(&mut tx).await?;
+        let model = crate::resource_model::load_in(&mut tx, &model_profile_id).await?;
+        let contract = model.profile().clone();
+        let connection = model.connection().clone();
+        let active = profile.revision == profile_revision
+            && profile.model_profile_id.as_deref() == Some(model_profile_id.as_str())
+            && connection.id == connection_id
+            && connection.revision == connection_revision
+            && contract.revision == profile_model_revision;
+        Ok(Some(ApprovalView {
+            id,
+            approved: true,
+            active,
+            model_profile_id,
+            connection_name: connection.name.clone(),
+            destination: connection.url.clone(),
+            model: contract.model_id.clone(),
+            cost_possible: true,
+            approved_ms,
+        }))
+    }
+
+    /// Record the standing approval for the model currently selected in the
+    /// companion profile. The caller must have shown the public/model/cost
+    /// terms (the settings page does); Native records the exact revisions.
+    pub async fn approve_companion(
+        &self,
+        expected_profile_revision: i64,
+        model_profile_id: &str,
+        now: i64,
+    ) -> Result<ApprovalView, Error> {
+        let mut tx = self
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let profile = profile_in(&mut tx).await?;
+        if profile.revision != expected_profile_revision {
+            return Err(Error::Conflict);
+        }
+        if profile.model_profile_id.as_deref() != Some(model_profile_id) {
+            return Err(Error::Conflict);
+        }
+        let model = crate::resource_model::load_in(&mut tx, model_profile_id).await?;
+        let contract = model.profile().clone();
+        let connection = model.connection().clone();
+        let id = uuid::Uuid::new_v4().to_string();
+        sqlx::query("DELETE FROM companion_approvals")
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        sqlx::query(
+            "INSERT INTO companion_approvals(id,profile_revision,model_profile_id,connection_id,connection_revision,profile_model_revision,approved_ms)
+             VALUES(?,?,?,?,?,?,?)",
+        )
+        .bind(&id)
+        .bind(profile.revision)
+        .bind(model_profile_id)
+        .bind(&connection.id)
+        .bind(connection.revision)
+        .bind(contract.revision)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+        Ok(ApprovalView {
+            id,
+            approved: true,
+            active: true,
+            model_profile_id: model_profile_id.to_string(),
+            connection_name: connection.name,
+            destination: connection.url,
+            model: contract.model_id,
+            cost_possible: true,
+            approved_ms: now,
+        })
+    }
+
+    pub async fn revoke_companion_approval(&self) -> Result<(), Error> {
+        let mut tx = self
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        sqlx::query("DELETE FROM companion_approvals")
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+        Ok(())
+    }
+
+    /// True when the standing approval covers the current profile, model and
+    /// connection revisions. Any change makes it false so review asks again.
+    pub async fn companion_approval_active(&self) -> Result<bool, Error> {
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        Self::companion_approval_active_in(&mut tx).await
+    }
+    pub(crate) async fn companion_approval_active_in(
+        tx: &mut Transaction<'_, Sqlite>,
+    ) -> Result<bool, Error> {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM companion_approvals a
+             JOIN companion_profile p ON p.singleton=1 AND p.revision=a.profile_revision
+               AND a.model_profile_id IS p.model_profile_id
+             JOIN model_profiles m ON m.id=a.model_profile_id AND m.revision=a.profile_model_revision
+             JOIN connections c ON c.id=a.connection_id AND c.revision=a.connection_revision
+             WHERE m.connection_id=a.connection_id",
+        )
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)?;
+        Ok(count == 1)
     }
 
     pub async fn companion_tree(&self) -> Result<Vec<WorldNode>, Error> {

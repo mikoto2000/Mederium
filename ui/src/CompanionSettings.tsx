@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type {
+  CompanionApproval,
   CompanionProfile,
   CompanionService,
 } from "./companionApplication.js";
@@ -20,6 +21,13 @@ export function CompanionSettings({
   const [needsModelChoice, setNeedsModelChoice] = useState(false);
   const [message, setMessage] = useState("");
   const [saveFailed, setSaveFailed] = useState(false);
+  const [approval, setApproval] = useState<CompanionApproval | null>(null);
+  const [approvalLoaded, setApprovalLoaded] = useState(false);
+  const [approvalLoadFailed, setApprovalLoadFailed] = useState(false);
+  const [approvalBusy, setApprovalBusy] = useState(false);
+  const [approvalFailed, setApprovalFailed] = useState(false);
+  const [approvalMessage, setApprovalMessage] = useState("");
+  const [approvalRefresh, setApprovalRefresh] = useState(0);
   const modelId = draft?.modelProfileId ?? "";
   const validModel = catalog.profiles.some((profile) => profile.id === modelId);
   const savedModelId = saved?.modelProfileId;
@@ -80,6 +88,92 @@ export function CompanionSettings({
       .finally(() => setOperation(undefined));
   }
 
+  const catalogRevision = [
+    ...catalog.profiles.map(({ id, revision }) => `${id}:${revision}`),
+    ...catalog.connections.map(({ id, revision }) => `${id}:${revision}`),
+  ].join("|");
+  useEffect(() => {
+    let active = true;
+    // While the approval is re-read after a catalog change, do not keep showing
+    // the previous "pre-approved" state beside the new destination.
+    setApprovalLoaded(false);
+    setApprovalLoadFailed(false);
+    void service.approval().then(
+      (current) => {
+        if (!active) return;
+        setApproval(current);
+        setApprovalLoaded(true);
+      },
+      () => {
+        if (!active) return;
+        setApprovalLoaded(true);
+        setApprovalLoadFailed(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [service, catalogRevision, approvalRefresh]);
+
+  function reloadApproval() {
+    setApprovalLoaded(false);
+    setApprovalLoadFailed(false);
+    setApprovalRefresh((count) => count + 1);
+  }
+
+  function approve() {
+    if (approvalBusy || !saved || !saved.modelProfileId) return;
+    setApprovalBusy(true);
+    setApprovalFailed(false);
+    setApprovalMessage("");
+    void service
+      .approveCompanion(saved.revision, saved.modelProfileId)
+      .then(
+        (next) => {
+          setApproval(next);
+          setApprovalLoaded(true);
+          setApprovalLoadFailed(false);
+          setApprovalMessage("事前承認を記録しました。");
+        },
+        () => {
+          setApprovalFailed(true);
+          setApprovalMessage(
+            "事前承認を記録できませんでした。モデルとプロフィールを保存し直してください。",
+          );
+        },
+      )
+      .finally(() => setApprovalBusy(false));
+  }
+
+  function revoke() {
+    if (approvalBusy) return;
+    setApprovalBusy(true);
+    setApprovalFailed(false);
+    setApprovalMessage("");
+    void service
+      .revokeApproval()
+      .then(
+        () => {
+          setApproval(null);
+          setApprovalLoaded(true);
+          setApprovalLoadFailed(false);
+          setApprovalMessage(
+            "事前承認を取り消しました。実行中の処理は取り消されず、観察仲間画面で「観察仲間の処理を中止」から止められます。",
+          );
+        },
+        () => {
+          setApprovalFailed(true);
+          setApprovalMessage("事前承認を取り消せませんでした。");
+        },
+      )
+      .finally(() => setApprovalBusy(false));
+  }
+
+  const approvedModel = catalog.profiles.find(({ id }) => id === savedModelId);
+  const approvedConnection = catalog.connections.find(
+    ({ id }) => id === approvedModel?.connectionId,
+  );
+
   return (
     <>
       <h3 tabIndex={-1}>観察仲間</h3>
@@ -103,6 +197,13 @@ export function CompanionSettings({
                   setSaved(profile);
                   setDraft(profile);
                   setMessage("プロフィールを保存しました。");
+                  // Saving can change the selected model even when the
+                  // registration list is unchanged. Re-read through the same
+                  // loading/failure path so the old "pre-approved" state does not
+                  // sit beside the new destination.
+                  setApprovalLoaded(false);
+                  setApprovalLoadFailed(false);
+                  setApprovalRefresh((count) => count + 1);
                 },
                 (error) => {
                   setSaveFailed(true);
@@ -228,6 +329,67 @@ export function CompanionSettings({
           <button disabled={!canSave}>プロフィールを保存</button>
         </form>
       )}
+      <section className="settings-card" aria-label="観察仲間の事前承認">
+        <h4>外部送信の事前承認</h4>
+        <p>
+          観察仲間のチャットと観察日誌は、登録済みの接続とモデルへデータを送信します。次の内容を事前に承認すると、承認済みのあいだは毎回の確認を表示せず、送信の操作だけで依頼できます。承認はすべての世界・場に適用され、送信のたびに対象の世界・場が決まります。
+        </p>
+        <ul>
+          <li>
+            送信するデータ: SOUL（観察仲間のプロフィール）、観察仲間の
+            MEMORY、対象の世界・場の公開観察ログ（発話・テーマ・入退席・確定した沈黙・公開行動の描写）、確定日誌、チャットでは質問の本文・同じ対象の直近チャット・質問に一致した確定日誌。
+          </li>
+          <li>
+            送信先: {approvedConnection?.name ?? "未選択"}
+            {approvedConnection ? `（${approvedConnection.url}）` : ""}
+          </li>
+          <li>モデル: {approvedModel?.modelId ?? "未選択"}</li>
+          <li>
+            接続先で料金が発生する場合があります。トークンの使用量は、対象の世界ごとの観察仲間専用の予算から引かれます。世界観察の予算とは別に管理します。
+          </li>
+          <li>
+            接続・モデル・プロフィールを変更すると予算やモデルの条件が変わるため、事前承認は失効し、もう一度確認が必要になります。
+          </li>
+        </ul>
+        {approvalFailed && <p className="error">{approvalMessage}</p>}
+        {!approvalFailed && approvalMessage && <p>{approvalMessage}</p>}
+        {!approvalLoaded ? (
+          <p>事前承認を読み込んでいます…</p>
+        ) : approvalLoadFailed ? (
+          <>
+            <p className="error">
+              事前承認の状態を読み込めませんでした。状態が分からないため、事前承認済みとして送信しません。
+            </p>
+            <button type="button" onClick={reloadApproval}>
+              事前承認を再読み込みする
+            </button>
+          </>
+        ) : approval && approval.active ? (
+          <p>
+            事前承認済みです。モデル・プロフィール・接続を変更すると承認は失効します。実行中の処理は取り消せません。処理を止めるには観察仲間画面の「観察仲間の処理を中止」を使います。
+          </p>
+        ) : approval ? (
+          <p>
+            保存済みのモデル・プロフィール・接続が変わったため、事前承認は失効しました。承認し直すか、取り消してください。
+          </p>
+        ) : (
+          <p>事前承認はありません。</p>
+        )}
+        {(approval || approvalLoadFailed) && (
+          <button type="button" disabled={approvalBusy} onClick={revoke}>
+            事前承認を取り消す
+          </button>
+        )}
+        {saved && savedModelId && (
+          <button
+            type="button"
+            disabled={approvalBusy || !approvalLoaded}
+            onClick={approve}
+          >
+            上記の送信先で事前承認する
+          </button>
+        )}
+      </section>
     </>
   );
 }

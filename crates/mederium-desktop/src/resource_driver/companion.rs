@@ -88,6 +88,52 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         self.run_companion_leased(review, session, &gateway).await
     }
 
+    /// One-action send for a pre-approved companion: prepares the frozen
+    /// review and runs it without a separate per-send confirmation. The frozen
+    /// review is still bound to the exact target, model, period and expiry as
+    /// the explicit path, and sends are refused while the approval is not
+    /// active on the current profile/model/connection revisions.
+    pub async fn send_companion(
+        &self,
+        target: Target,
+        request: Request,
+        profile: &str,
+        enabled: bool,
+    ) -> Result<Entry, Error> {
+        if !self.store.companion_approval_active().await? {
+            return Err(Error::ApprovalRequired);
+        }
+        let review = self
+            .review_companion(target, request, profile, enabled)
+            .await?;
+        self.run_companion(&review.id, enabled).await
+    }
+
+    pub async fn approve_companion(
+        &self,
+        expected_profile_revision: i64,
+        model_profile_id: &str,
+        enabled: bool,
+    ) -> Result<crate::observation_companion::ApprovalView, Error> {
+        if !enabled
+            || self.suspended.load(Ordering::Acquire)
+            || self.closing.load(Ordering::Acquire)
+        {
+            return Err(Error::SendingDisabled);
+        }
+        self.store
+            .approve_companion(
+                expected_profile_revision,
+                model_profile_id,
+                self.reading()?.utc_ms,
+            )
+            .await
+    }
+
+    pub async fn revoke_companion_approval(&self) -> Result<(), Error> {
+        self.store.revoke_companion_approval().await
+    }
+
     #[cfg(test)]
     pub(crate) async fn run_companion_fixture<R, N, Now>(
         &self,
@@ -206,6 +252,36 @@ mod tests {
             .run_companion(&uuid::Uuid::new_v4().to_string(), true)
             .await;
         assert_eq!(result.err(), Some(Error::Conflict));
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM companion_executions")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            0,
+        );
+    }
+
+    #[tokio::test]
+    async fn one_action_send_requires_an_active_standing_approval() {
+        let store = Arc::new(Generation2Store::memory().await.unwrap());
+        let driver = ResourceDriver::new(store.clone(), SystemClock::default(), SystemRandom)
+            .await
+            .unwrap();
+        let result = driver
+            .send_companion(
+                Target {
+                    world_id: uuid::Uuid::new_v4().to_string(),
+                    place_id: None,
+                },
+                Request::Diary {
+                    from: None,
+                    through: None,
+                },
+                &uuid::Uuid::new_v4().to_string(),
+                true,
+            )
+            .await;
+        assert_eq!(result.err(), Some(Error::ApprovalRequired));
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM companion_executions")
                 .fetch_one(&store.resources().pool)

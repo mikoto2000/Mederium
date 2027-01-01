@@ -401,11 +401,13 @@ async fn v75_migration_rolls_back_then_retries_without_changing_existing_facts()
     .await
     .unwrap();
     sqlx::raw_sql(
-        "DROP TRIGGER clear_companion_model_after_retirement;
+        "DROP TRIGGER companion_approval_revoked_after_retirement;
+         DROP TABLE companion_approvals;
+         DROP TRIGGER clear_companion_model_after_retirement;
          ALTER TABLE companion_profile DROP COLUMN model_profile_id;
          DROP INDEX companion_period_execution_lookup;
          DROP TABLE period_usage_adjustments;
-         DELETE FROM resource_schema WHERE version IN (76,77);
+         DELETE FROM resource_schema WHERE version IN (76,77,78);
          CREATE INDEX companion_period_execution_lookup ON companion_executions(id);",
     )
     .execute(&ledger.pool)

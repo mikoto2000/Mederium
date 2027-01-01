@@ -142,6 +142,7 @@ fn safe(error: Error) -> String {
         Error::CompanionModelInUse => "CompanionModelInUse",
         Error::SendingDisabled => "SendingDisabled",
         Error::RouteApprovalRequired => "RouteApprovalRequired",
+        Error::ApprovalRequired => "ApprovalRequired",
         Error::WorldBudgetUnconfigured => "WorldBudgetUnconfigured",
         Error::WorldDeletionPending => "WorldDeletionPending",
         Error::WorldDeletionMetadataUnknown => "WorldDeletionMetadataUnknown",
