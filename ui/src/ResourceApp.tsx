@@ -23,6 +23,7 @@ import { ObservationWorldTree } from "./ObservationWorldTree.js";
 import { ResourceObserver } from "./ResourceObserver.js";
 import { CompactObservation } from "./CompactObservation.js";
 import type { ObservationReadingSession } from "./useObservationReading.js";
+import { useWorldTreeExpansion } from "./useWorldTreeExpansion.js";
 import { ResourceManagement } from "./ResourceManagement.js";
 import type {
   ResourceCommand,
@@ -630,6 +631,21 @@ export function ResourceApp({
         ? snapshot?.editingCatalog.world
         : null;
   const worlds = snapshot?.observationWorlds ?? [];
+  const observationExpansion = useWorldTreeExpansion({
+    worlds: snapshot?.observationWorlds,
+    currentWorldId: snapshot?.catalog.world?.id,
+    visible: activePage === "observe" && !compact && worlds.length > 0,
+    collapseOnNarrowScreen: true,
+  });
+  const gardenExpansion = useWorldTreeExpansion({
+    worlds: snapshot?.observationWorlds,
+    currentWorldId: snapshot?.editingCatalog.world?.id,
+    visible:
+      activePage === "garden" &&
+      !compact &&
+      !!snapshot &&
+      (!!snapshot.editingCatalog.world || !guideTarget),
+  });
   const currentWorld = worlds.find(
     (world) => world.id === snapshot?.catalog.world?.id,
   );
@@ -967,6 +983,7 @@ export function ResourceApp({
                   }
                   snapshot={snapshot}
                   gardenWorldAdd={gardenWorldAdd}
+                  gardenExpansion={gardenExpansion}
                   snapshotPending={snapshotPending}
                   snapshotStale={snapshotPending || !!pollError}
                   service={service}
@@ -984,6 +1001,7 @@ export function ResourceApp({
                   <ObservationWorldTree
                     worlds={worlds}
                     catalog={snapshot.catalog}
+                    expansion={observationExpansion}
                     locked={scopeLocked || snapshotPending || !!pollError}
                     onSelect={selectScope}
                   />
