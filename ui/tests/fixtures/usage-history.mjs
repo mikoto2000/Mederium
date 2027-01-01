@@ -1,7 +1,7 @@
 export function createUsageHistoryFixture(worldId) {
   const calls = [];
   let hold = false;
-  let release;
+  let pending;
   const empty = {
     known: null,
     reported: "0",
@@ -20,18 +20,27 @@ export function createUsageHistoryFixture(worldId) {
     hold: () => {
       hold = true;
     },
-    ready: () => typeof release === "function",
-    release: () => release?.(),
+    ready: () => pending !== undefined,
+    release: () => pending?.finish(false),
     async invoke(command, args) {
       calls.push({ command, args });
+      if (args.cancelSearchId) {
+        if (pending?.id === args.cancelSearchId) pending.finish(true);
+        return null;
+      }
+      if (pending) await pending.done;
       if (command === "export_usage_history") return false;
-      const { filter, after } = args;
+      const { filter, after, searchId } = args;
       if (hold) {
         hold = false;
-        await new Promise((resolve) => {
-          release = resolve;
+        let finish;
+        const done = new Promise((resolve) => {
+          finish = resolve;
         });
-        release = undefined;
+        pending = { id: searchId, done, finish };
+        const cancelled = await done;
+        pending = undefined;
+        if (cancelled) throw "GateClosed";
       }
       if (filter.modelId === "read-failed")
         throw new Error("synthetic read failure");

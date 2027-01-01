@@ -834,7 +834,10 @@ export interface ResourceApplicationService {
   onObservationOpened?(open: () => void): () => void;
   setObservationWindowMode?(mode: ObservationWindowMode): Promise<void>;
   worldUsageChart(query: WorldUsageChartQuery): Promise<WorldUsageChart>;
-  queryUsageHistory(query: UsageHistoryQuery): Promise<UsageHistoryReport>;
+  queryUsageHistory(
+    query: UsageHistoryQuery,
+    signal?: AbortSignal,
+  ): Promise<UsageHistoryReport>;
   exportUsageHistory(filter: UsageHistoryFilter): Promise<boolean>;
   queryUsage(query: UsageQuery): Promise<UsageReport>;
   exportUsage(query: UsageQuery): Promise<boolean>;

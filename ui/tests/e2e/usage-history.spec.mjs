@@ -186,3 +186,42 @@ test("usage details distinguish a confirmed unsent attempt from pending headers"
     review.getByText("通信結果が未確定・中断").locator("..").getByText("1 件"),
   ).toBeVisible();
 });
+
+test("a repeated search is coalesced and changing criteria releases the next read and CSV", async ({
+  page,
+}) => {
+  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=usage-history");
+  await expect(page.locator("#resource-ui-result")).not.toBeEmpty();
+  await page.getByRole("button", { name: "利用量", exact: true }).click();
+  const review = page.getByRole("region", { name: "利用量を振り返る" });
+  const search = review.getByRole("button", { name: "記録を検索" });
+  await page.evaluate(() => window.usageHistoryFixture.hold());
+  await search.click();
+  await expect
+    .poll(() => page.evaluate(() => window.usageHistoryFixture.ready()))
+    .toBe(true);
+  await review.locator("form").evaluate((form) => {
+    form.requestSubmit();
+    form.requestSubmit();
+  });
+  expect(
+    await page.evaluate(() => window.usageHistoryFixture.calls.length),
+  ).toBe(1);
+
+  await review.getByLabel("用途", { exact: true }).selectOption("Companion");
+  await search.click();
+  await expect(
+    review.getByText("9,007,199,254,740,993 トークン").first(),
+  ).toBeVisible();
+  await review.getByRole("button", { name: "全件をCSVに保存" }).click();
+  await expect(review.getByText("CSVの保存を取り消しました。")).toBeVisible();
+  const calls = await page.evaluate(() => window.usageHistoryFixture.calls);
+  expect(calls.map(({ command }) => command)).toEqual([
+    "query_usage_history",
+    "query_usage_history",
+    "query_usage_history",
+    "export_usage_history",
+  ]);
+  expect(calls[1].args.cancelSearchId).toBe(calls[0].args.searchId);
+  expect(calls[3].args.kind).toBe("Companion");
+});

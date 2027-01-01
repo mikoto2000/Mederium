@@ -732,15 +732,12 @@ async fn query_usage_history(
     state: State<'_, ApplicationService>,
     request: tauri::ipc::Request<'_>,
 ) -> Result<serde_json::Value, String> {
-    let query: crate::resource_ledger::usage_history::UsageHistoryQuery = arguments(&request)?;
-    output(
-        state
-            .driver
-            .store()
-            .resources()
-            .read_usage_history(&query)
-            .await,
-    )
+    use crate::resource_ledger::usage_history::UsageHistoryRequest;
+    let ledger = state.driver.store().resources();
+    match arguments(&request)? {
+        UsageHistoryRequest::Read(query) => output(ledger.read_usage_history(&query).await),
+        UsageHistoryRequest::Cancel(query) => output(ledger.cancel_usage_history(query)),
+    }
 }
 
 #[tauri::command]

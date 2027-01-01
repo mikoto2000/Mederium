@@ -1,8 +1,7 @@
--- Bindings: 1 world, 2 next UTC ms, 3 exclusive end, 4 connection,
--- 5 model, 6 kind, 7 live world, 8 previous category, 9 previous ID, 10 batch size.
--- Limit each indexed source before merging the acceptance keys. Apply the
--- attribution filter after batching so even a sparse filter advances the scan.
-WITH generation_batch AS (
+-- Project only a single source's bounded rowid batch in the same read
+-- transaction that selected those rowids. The ids never leave Native.
+-- Bindings: keys, source, world, live, kind, connection, model, from, to.
+WITH facts AS (
  SELECT e.id, e.created_ms AS accepted_ms, 'Generation' AS category,
         CASE e.purpose
           WHEN 'Decision' THEN 'Observation' WHEN 'Utterance' THEN 'Observation'
@@ -39,8 +38,8 @@ WITH generation_batch AS (
                                           AND r.usage_revision=ur.revision)
                            END) THEN 'Pending'
              ELSE 'Settled' END AS settlement
- FROM resource_executions e
- LEFT JOIN simulation_turns t ON t.id=e.turn_id AND ?7 AND json_valid(t.snapshot)
+ FROM json_each(?1) keys CROSS JOIN resource_executions e ON e.rowid=keys.value
+ LEFT JOIN simulation_turns t ON t.id=e.turn_id AND ?4 AND json_valid(t.snapshot)
      AND json_extract(t.snapshot,'$.worldId')=e.world_id
  LEFT JOIN places p ON p.world_id=e.world_id AND p.id=json_extract(t.snapshot,'$.placeId')
  LEFT JOIN resource_dispatch_claims d ON d.execution_id=e.id
@@ -52,11 +51,8 @@ WITH generation_batch AS (
      SELECT max(v.revision) FROM resource_usage_revisions v WHERE v.execution_id=e.id
  )
  LEFT JOIN resource_usage_reviews v ON v.id=ur.review_id
- WHERE e.world_id=?1 AND e.created_ms>=?2 AND e.created_ms<?3
-   AND (?6 IS NULL OR ?6 IN ('Observation','Evaluation','Other'))
-   AND (e.created_ms,'Generation',e.id)>(?2,?8,?9)
- ORDER BY e.created_ms, e.id LIMIT ?10
-), companion_batch AS (
+ WHERE ?2='Generation' AND e.world_id=?3
+ UNION ALL
  SELECT e.id, e.used_ms, 'Companion', 'Companion', e.purpose,
         e.place_id, json_extract(p.data,'$.name'),
         CASE WHEN e.place_id IS NULL THEN 'World' ELSE 'Place' END,
@@ -72,13 +68,10 @@ WITH generation_batch AS (
              THEN 'Statement' ELSE 'Unrecorded' END,
         0, CASE e.settlement WHEN 'Settled' THEN 'Settled'
                 ELSE CASE WHEN e.known IS NULL THEN 'Unresolved' ELSE 'Pending' END END
- FROM companion_executions e
+ FROM json_each(?1) keys CROSS JOIN companion_executions e ON e.rowid=keys.value
  LEFT JOIN places p ON p.id=e.place_id AND p.world_id=e.world_id
- WHERE ?7 AND e.world_id=?1 AND e.used_ms>=?2 AND e.used_ms<?3
-   AND (?6 IS NULL OR ?6='Companion')
-   AND (e.used_ms,'Companion',e.id)>(?2,?8,?9)
- ORDER BY e.used_ms, e.id LIMIT ?10
-), count_batch AS (
+ WHERE ?2='Companion' AND ?4 AND e.world_id=?3
+ UNION ALL
  SELECT m.id, m.created_utc_ms, 'InputCount', 'Metadata', 'InputCount',
         NULL, NULL, 'Unknown',
         json_extract(m.identity,'$.connectionId'), json_extract(m.identity,'$.connectionName'),
@@ -88,34 +81,24 @@ WITH generation_batch AS (
              WHEN c.status='Complete' THEN 'Response'
              WHEN h.count_id IS NOT NULL THEN 'Headers' ELSE 'Unknown' END,
         NULL, NULL, NULL, 0, 'NotApplicable'
- FROM resource_metadata_counts m JOIN resource_metadata_context x ON x.count_id=m.id
+ FROM json_each(?1) keys CROSS JOIN resource_metadata_counts m ON m.rowid=keys.value
+ JOIN resource_metadata_context x ON x.count_id=m.id
  LEFT JOIN resource_metadata_claims d ON d.count_id=m.id
  LEFT JOIN resource_metadata_headers h ON h.count_id=m.id
  LEFT JOIN resource_metadata_completions c ON c.count_id=m.id
- WHERE x.world_id=?1 AND m.created_utc_ms>=?2 AND m.created_utc_ms<?3
-   AND (?6 IS NULL OR ?6='Metadata')
-   AND (m.created_utc_ms,'InputCount',m.id)>(?2,?8,?9)
- ORDER BY m.created_utc_ms, m.id LIMIT ?10
-), list_batch AS (
+ WHERE ?2='InputCount' AND x.world_id=?3
+ UNION ALL
  SELECT m.id, m.created_ms, 'ModelList', 'Metadata', 'ModelList',
         NULL, NULL, 'Unknown', m.connection_id, m.connection_name, NULL, NULL, NULL,
         CASE WHEN o.status='Unsent' THEN 'Unsent'
              WHEN o.status='Completed' THEN 'Response'
              WHEN o.http_status IS NOT NULL THEN 'Headers' ELSE 'Unknown' END,
         NULL, NULL, NULL, 0, 'NotApplicable'
- FROM resource_model_list_claims m
+ FROM json_each(?1) keys CROSS JOIN resource_model_list_claims m ON m.rowid=keys.value
  LEFT JOIN resource_model_list_outcomes o ON o.request_id=m.id
- WHERE m.world_id=?1 AND m.created_ms>=?2 AND m.created_ms<?3
-   AND (?6 IS NULL OR ?6='Metadata')
-   AND (m.created_ms,'ModelList',m.id)>(?2,?8,?9)
- ORDER BY m.created_ms, m.id LIMIT ?10
-), facts AS (
- SELECT * FROM generation_batch
- UNION ALL SELECT * FROM companion_batch
- UNION ALL SELECT * FROM count_batch
- UNION ALL SELECT * FROM list_batch
+ WHERE ?2='ModelList' AND m.world_id=?3 AND m.created_ms>=?8 AND m.created_ms<?9
 )
-SELECT *, ((?4 IS NULL OR connection_id IS ?4)
-       AND (?5 IS NULL OR model_id IS ?5)
-       AND (?6 IS NULL OR kind=?6)) AS matches_filter
- FROM facts ORDER BY accepted_ms, category, id LIMIT ?10
+SELECT * FROM facts
+ WHERE (?5 IS NULL OR kind=?5)
+   AND (?6 IS NULL OR connection_id IS ?6)
+   AND (?7 IS NULL OR model_id IS ?7)

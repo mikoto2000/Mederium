@@ -22,6 +22,7 @@ fn query(world: &str, kind: Option<UsageKind>) -> UsageHistoryQuery {
             model_id: None,
         },
         after: None,
+        search_id: None,
     }
 }
 
@@ -781,7 +782,7 @@ async fn history_batches_release_the_connection_and_reject_mixed_snapshots() {
 
     let mut seen = 0;
     let q = query(A, None);
-    let interrupted = ledger.scan_usage_history(&q.filter, q.filter.validate().unwrap(), |_,_,_| {
+    let interrupted = ledger.scan_usage_history(&q.filter, q.filter.validate().unwrap(), None, |_,_,_| {
         seen += 1;
         if seen == 1 {
             tokio::task::block_in_place(|| {
@@ -807,4 +808,235 @@ async fn history_batches_release_the_connection_and_reject_mixed_snapshots() {
     assert_eq!(sparse["totals"]["known"], "1");
     let csv = ledger.usage_history_csv(&q.filter).await.unwrap();
     assert_eq!(String::from_utf8(csv).unwrap().lines().count(), 2);
+
+    let id = uuid::Uuid::new_v4();
+    let search = ledger.usage_history_reads.register(id).unwrap();
+    let mut delivered = 0;
+    let q = query(A, None);
+    let cancelled = ledger
+        .scan_usage_history(
+            &q.filter,
+            q.filter.validate().unwrap(),
+            Some(&search),
+            |_, _, _| {
+                delivered += 1;
+                if delivered == 1 {
+                    ledger
+                        .cancel_usage_history(CancelUsageHistory {
+                            cancel_search_id: id,
+                        })
+                        .unwrap();
+                }
+                Ok(())
+            },
+        )
+        .await;
+    assert!(matches!(cancelled, Err(Error::GateClosed)));
+    assert_eq!(delivered, SCAN_BATCH_SIZE);
+    assert!(ledger.usage_history_csv(&q.filter).await.is_ok());
+}
+
+async fn seed_dense_history(store: &Generation2Store, count: i64, distribution: &str) {
+    let ledger = store.resources();
+    let pool = &ledger.pool;
+    let companion_count = if distribution == "mixed" {
+        count / 4
+    } else {
+        count
+    };
+    sqlx::query("WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<?4)
+        INSERT INTO companion_executions
+        (id,world_id,period_id,purpose,connection_id,connection_name,profile_id,model,contract_revision,upper,used_ms,communication,known,coverage)
+        SELECT printf('dense%07d',?4-n),?1,?1,'Diary',?2,'Synthetic',?3,'model',1,100,
+               CASE WHEN ?5='spread' THEN 1000+n%1000 ELSE 1100 END,'Response',1,'[]' FROM seq")
+        .bind(A).bind(CONNECTION).bind(PROFILE).bind(companion_count).bind(distribution).execute(pool).await.unwrap();
+    if distribution == "mixed" {
+        let period = ledger.world(A).await.unwrap().unwrap().period_id;
+        let identity = json!({"connectionId":CONNECTION,"connectionName":"Synthetic","profileId":PROFILE,"modelId":"model","modelName":"Synthetic"});
+        sqlx::query("WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<?4)
+            INSERT INTO resource_executions
+            (id,cohort_id,world_id,period_id,scope,purpose,configuration_revision,identity,created_ms)
+            SELECT printf('gen%07d',n),printf('cohort%07d',n),?1,?2,'World',
+                   CASE WHEN n%2=0 THEN 'Decision' ELSE 'Stamina' END,1,?3,1100 FROM seq")
+            .bind(A).bind(&period).bind(identity.to_string()).bind(companion_count).execute(pool).await.unwrap();
+        sqlx::query("WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<?2)
+            INSERT INTO resource_metadata_counts
+            SELECT printf('count%07d',n),printf('native%07d',n),?1,printf('%064d',1),printf('%064d',2),
+                   16,'fixture',0,1100,0,1 FROM seq")
+            .bind(identity.to_string()).bind(companion_count).execute(pool).await.unwrap();
+        sqlx::query("INSERT INTO resource_metadata_context SELECT id,?1,?2,'World' FROM resource_metadata_counts")
+            .bind(A).bind(&period).execute(pool).await.unwrap();
+        sqlx::query(
+            "WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<?3)
+            INSERT INTO resource_model_list_claims
+            SELECT printf('list%07d',n),?1,1,'Synthetic',1100,?2,NULL FROM seq",
+        )
+        .bind(CONNECTION)
+        .bind(A)
+        .bind(companion_count)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "opt-in D4 Release measurement against synthetic SQLite file stores"]
+async fn usage_history_dense_file_measurement() {
+    use std::{
+        sync::Arc,
+        time::{Duration, Instant},
+    };
+    for distribution in ["spread", "same-time", "mixed"] {
+        let directory = tempfile::tempdir().unwrap();
+        let store =
+            Arc::new(seed_fixture(Generation2Store::open(directory.path()).await.unwrap()).await);
+        let pool = &store.resources().pool;
+        sqlx::query(
+            "CREATE TABLE synthetic_notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL) STRICT",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+        seed_dense_history(&store, 100_000, distribution).await;
+        for run in 1..=3 {
+            let reader = Arc::clone(&store);
+            let started = Instant::now();
+            let task = tokio::spawn(async move {
+                let report = reader
+                    .resources()
+                    .read_usage_history(&query(A, None))
+                    .await
+                    .unwrap();
+                (report, started.elapsed())
+            });
+            tokio::time::sleep(Duration::from_millis(15)).await;
+            assert!(
+                !task.is_finished(),
+                "the synthetic scan should overlap the probes"
+            );
+            let (ordinary_read, ordinary_save) = tokio::join!(
+                async {
+                    let start = Instant::now();
+                    let _: i64 = sqlx::query_scalar("SELECT count(*) FROM synthetic_notes")
+                        .fetch_one(pool)
+                        .await
+                        .unwrap();
+                    start.elapsed()
+                },
+                async {
+                    let start = Instant::now();
+                    sqlx::query(
+                        "INSERT INTO synthetic_notes(body) VALUES('synthetic fixture only')",
+                    )
+                    .execute(pool)
+                    .await
+                    .unwrap();
+                    start.elapsed()
+                },
+            );
+            let (report, elapsed) = task.await.unwrap();
+            assert_eq!(report.row_count.0, 100_000);
+            let known = if distribution == "mixed" {
+                25_000
+            } else {
+                100_000
+            };
+            assert_eq!(report.totals.known.unwrap().0, known);
+            assert_eq!(report.points.last().unwrap().known.0, known);
+            eprintln!(
+                "distribution={distribution} run={run} query_ms={:.3} ordinary_read_ms={:.3} save_ms={:.3} response_bytes={}",
+                elapsed.as_secs_f64()*1000.0,ordinary_read.as_secs_f64()*1000.0,
+                ordinary_save.as_secs_f64()*1000.0,serde_json::to_vec(&report).unwrap().len(),
+            );
+        }
+        Arc::try_unwrap(store).ok().unwrap().close().await;
+    }
+}
+
+#[tokio::test]
+async fn cancelled_display_waiter_exits_before_gate_is_released_and_csv_still_works() {
+    let store = fixture().await;
+    let ledger = store.resources();
+    let held = ledger.usage_history_reads.scan.lock().await;
+    let id = uuid::Uuid::new_v4();
+    let mut q = query(A, None);
+    q.search_id = Some(id);
+    let (read, _) = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        tokio::join!(ledger.read_usage_history(&q), async {
+            loop {
+                if ledger
+                    .usage_history_reads
+                    .display_searches
+                    .lock()
+                    .unwrap()
+                    .active
+                    .contains_key(&id)
+                {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            ledger
+                .cancel_usage_history(CancelUsageHistory {
+                    cancel_search_id: id,
+                })
+                .unwrap();
+        },)
+    })
+    .await
+    .expect("a cancelled display read should leave the queue while the gate is still held");
+    assert!(matches!(read, Err(Error::GateClosed)));
+    drop(held);
+
+    let early = uuid::Uuid::new_v4();
+    ledger
+        .cancel_usage_history(CancelUsageHistory {
+            cancel_search_id: early,
+        })
+        .unwrap();
+    q.search_id = Some(early);
+    assert!(matches!(
+        ledger.read_usage_history(&q).await,
+        Err(Error::GateClosed)
+    ));
+    assert!(ledger.usage_history_csv(&q.filter).await.is_ok());
+    q.search_id = Some(uuid::Uuid::new_v4());
+    assert!(ledger.read_usage_history(&q).await.is_ok());
+}
+
+#[tokio::test]
+async fn dense_mixed_sources_keep_the_report_order_and_csv_totals_across_batches() {
+    let store = fixture().await;
+    let count = SCAN_BATCH_SIZE as i64 * 4 + 16;
+    seed_dense_history(&store, count, "mixed").await;
+    let ledger = store.resources();
+    let first = query(A, None);
+    let report = ledger.read_usage_history(&first).await.unwrap();
+    assert_eq!(report.row_count.0, count as u128);
+    assert_eq!(report.totals.known.unwrap().0, count as u128 / 4);
+    assert_eq!(report.points[1].accepted_ms, "1100");
+    assert_eq!(report.points[1].known.0, count as u128 / 4);
+    let first_cursor = report.next.unwrap();
+    assert_eq!(first_cursor.position.category, "Companion");
+    assert_eq!(first_cursor.position.id, "dense0000049");
+    let next = ledger
+        .read_usage_history(&UsageHistoryQuery {
+            after: Some(first_cursor),
+            ..first
+        })
+        .await
+        .unwrap();
+    assert_eq!(next.next.unwrap().position.id, "dense0000099");
+    let csv = ledger
+        .usage_history_csv(&query(A, None).filter)
+        .await
+        .unwrap();
+    let csv = String::from_utf8(csv).unwrap();
+    assert_eq!(csv.lines().count(), count as usize + 1);
+    let csv_rows: Vec<_> = csv.lines().skip(1).collect();
+    assert!(csv_rows[0].contains("\"Companion\",\"Diary\""));
+    assert!(csv_rows[(count / 4) as usize].contains("\"Evaluation\",\"Stamina\""));
+    assert!(csv_rows[(count / 2) as usize].contains("\"Metadata\",\"InputCount\""));
+    assert!(csv_rows[(count / 4 * 3) as usize].contains("\"Metadata\",\"ModelList\""));
 }

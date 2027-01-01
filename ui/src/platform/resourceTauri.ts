@@ -134,8 +134,23 @@ export class TauriResourceAdapter implements ResourceApplicationService {
     );
     return read;
   }
-  queryUsageHistory(query: UsageHistoryQuery) {
-    return this.call<UsageHistoryReport>("query_usage_history", { ...query });
+  async queryUsageHistory(query: UsageHistoryQuery, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    const searchId = crypto.randomUUID();
+    const cancel = () => {
+      void this.call<null>("query_usage_history", {
+        cancelSearchId: searchId,
+      }).catch(() => {});
+    };
+    signal?.addEventListener("abort", cancel, { once: true });
+    try {
+      return await this.call<UsageHistoryReport>("query_usage_history", {
+        ...query,
+        searchId,
+      });
+    } finally {
+      signal?.removeEventListener("abort", cancel);
+    }
   }
   exportUsageHistory(filter: UsageHistoryFilter) {
     return this.call<boolean>("export_usage_history", { ...filter });

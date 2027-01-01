@@ -523,6 +523,27 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
             .await
             .unwrap()
     });
+    let search_id = "11111111-1111-4111-8111-111111111122";
+    let cancel = serde_json::json!({"cancelSearchId":search_id});
+    assert!(invoke(
+        "query_usage_history",
+        cancel.clone(),
+        "https://remote.invalid"
+    )
+    .is_err());
+    assert_eq!(
+        invoke("query_usage_history", cancel, local)
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap(),
+        serde_json::Value::Null,
+    );
+    let mut abandoned = history_query.clone();
+    abandoned["searchId"] = serde_json::json!(search_id);
+    assert_eq!(
+        invoke("query_usage_history", abandoned, local).unwrap_err(),
+        "GateClosed"
+    );
     let recorded = invoke("query_usage_history", history_query, local)
         .unwrap()
         .deserialize::<serde_json::Value>()

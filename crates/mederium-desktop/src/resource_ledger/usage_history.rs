@@ -5,12 +5,13 @@ use super::{
 };
 use sqlx::sqlite::{SqlitePoolOptions, SqliteRow};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc,
+        Arc, Mutex,
     },
 };
+use tokio::sync::watch;
 
 const PAGE_SIZE: usize = 50;
 const SCAN_BATCH_SIZE: usize = 1024;
@@ -24,8 +25,78 @@ const SQL: &str = include_str!("usage_history.sql");
 pub(super) struct HistoryReadGate {
     scan: tokio::sync::Mutex<()>,
     connection_generation: Arc<AtomicU64>,
+    display_searches: Mutex<DisplaySearches>,
 }
+#[derive(Default)]
+struct DisplaySearches {
+    active: BTreeMap<uuid::Uuid, watch::Sender<bool>>,
+    early_cancellations: VecDeque<uuid::Uuid>,
+}
+
+struct DisplaySearch<'a> {
+    searches: &'a Mutex<DisplaySearches>,
+    id: uuid::Uuid,
+    cancelled: watch::Receiver<bool>,
+}
+impl Drop for DisplaySearch<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut searches) = self.searches.lock() {
+            searches.active.remove(&self.id);
+        }
+    }
+}
+
+fn check_search(search: Option<&DisplaySearch<'_>>) -> Result<(), Error> {
+    if search.is_some_and(|search| *search.cancelled.borrow()) {
+        return Err(Error::GateClosed);
+    }
+    Ok(())
+}
+
 impl HistoryReadGate {
+    fn register(&self, id: uuid::Uuid) -> Result<DisplaySearch<'_>, Error> {
+        if id.is_nil() {
+            return Err(Error::InvalidInput);
+        }
+        let mut searches = self.display_searches.lock().map_err(|_| Error::Storage)?;
+        if let Some(index) = searches
+            .early_cancellations
+            .iter()
+            .position(|value| *value == id)
+        {
+            searches.early_cancellations.remove(index);
+            return Err(Error::GateClosed);
+        }
+        if searches.active.contains_key(&id) {
+            return Err(Error::Conflict);
+        }
+        let (cancel, cancelled) = watch::channel(false);
+        searches.active.insert(id, cancel);
+        Ok(DisplaySearch {
+            searches: &self.display_searches,
+            id,
+            cancelled,
+        })
+    }
+
+    fn cancel(&self, id: uuid::Uuid) -> Result<(), Error> {
+        if id.is_nil() {
+            return Err(Error::InvalidInput);
+        }
+        let mut searches = self.display_searches.lock().map_err(|_| Error::Storage)?;
+        if let Some(cancel) = searches.active.get(&id) {
+            cancel.send_replace(true);
+        } else if !searches.early_cancellations.contains(&id) {
+            // Cancellation IPC can arrive before its read is registered.
+            const EARLY_CANCELLATION_LIMIT: usize = 64;
+            if searches.early_cancellations.len() == EARLY_CANCELLATION_LIMIT {
+                searches.early_cancellations.pop_front();
+            }
+            searches.early_cancellations.push_back(id);
+        }
+        Ok(())
+    }
+
     pub(super) fn pool_options(&self) -> SqlitePoolOptions {
         let generation = Arc::clone(&self.connection_generation);
         SqlitePoolOptions::new().after_connect(move |_, _| {
@@ -131,6 +202,21 @@ pub struct UsageHistoryCursor {
 pub struct UsageHistoryQuery {
     pub filter: UsageHistoryFilter,
     pub after: Option<UsageHistoryCursor>,
+    #[serde(rename = "searchId")]
+    pub search_id: Option<uuid::Uuid>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CancelUsageHistory {
+    pub cancel_search_id: uuid::Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub enum UsageHistoryRequest {
+    Read(UsageHistoryQuery),
+    Cancel(CancelUsageHistory),
 }
 
 #[derive(Clone, Eq, Ord, PartialEq, PartialOrd, Serialize)]
@@ -359,15 +445,44 @@ impl HistoryTotals {
         }
         Ok(())
     }
-    fn point(&self, at: i64) -> Result<HistoryPoint, Error> {
-        let mut confirmed = self.reported;
-        add(&mut confirmed.0, self.statement.0)?;
-        Ok(HistoryPoint {
-            accepted_ms: at.to_string(),
-            known: self.known.unwrap_or_default(),
-            confirmed,
-        })
+}
+
+#[derive(Default)]
+struct HistoryBucket {
+    latest: i64,
+    known: u128,
+    confirmed: u128,
+}
+
+fn history_points(
+    from: i64,
+    to: i64,
+    buckets: BTreeMap<i128, HistoryBucket>,
+) -> Result<Vec<HistoryPoint>, Error> {
+    if buckets.is_empty() {
+        return Ok(Vec::new());
     }
+    let (mut known, mut confirmed) = (Count::default(), Count::default());
+    let mut points = vec![HistoryPoint {
+        accepted_ms: from.to_string(),
+        known,
+        confirmed,
+    }];
+    for bucket in buckets.into_values() {
+        add(&mut known.0, bucket.known)?;
+        add(&mut confirmed.0, bucket.confirmed)?;
+        points.push(HistoryPoint {
+            accepted_ms: bucket.latest.to_string(),
+            known,
+            confirmed,
+        });
+    }
+    points.push(HistoryPoint {
+        accepted_ms: to.to_string(),
+        known,
+        confirmed,
+    });
+    Ok(points)
 }
 
 #[derive(Serialize)]
@@ -395,77 +510,246 @@ pub struct UsageHistoryReport {
     companion_available: bool,
 }
 
+#[derive(Clone, Copy)]
+enum HistorySource {
+    Generation,
+    Companion,
+    InputCount,
+    ModelList,
+}
+impl HistorySource {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Generation => "Generation",
+            Self::Companion => "Companion",
+            Self::InputCount => "InputCount",
+            Self::ModelList => "ModelList",
+        }
+    }
+
+    fn selected(self, live: bool, kind: Option<&UsageKind>) -> bool {
+        match self {
+            Self::Companion => live && matches!(kind, None | Some(UsageKind::Companion)),
+            Self::Generation => matches!(
+                kind,
+                None | Some(UsageKind::Observation | UsageKind::Evaluation | UsageKind::Other)
+            ),
+            Self::InputCount | Self::ModelList => matches!(kind, None | Some(UsageKind::Metadata)),
+        }
+    }
+
+    async fn keys(
+        self,
+        conn: &mut SqliteConnection,
+        world: &str,
+        (from, to): (i64, i64),
+        cursor: Option<&ScanKey>,
+    ) -> Result<Vec<ScanKey>, Error> {
+        let at = cursor.map_or(from - 1, |key| key.at);
+        let id = cursor.and_then(|key| key.id.as_deref()).unwrap_or("");
+        let limit = SCAN_BATCH_SIZE as i64;
+        let rows = match self {
+            Self::Generation => sqlx::query_as(
+                "SELECT rowid, created_ms, id FROM resource_executions
+                 WHERE world_id=?1 AND (created_ms,id)>(?2,?3) AND created_ms<?4
+                 ORDER BY created_ms,id LIMIT ?5",
+            )
+            .bind(world)
+            .bind(at)
+            .bind(id)
+            .bind(to)
+            .bind(limit)
+            .fetch_all(conn)
+            .await
+            .map_err(storage)?,
+            Self::InputCount => sqlx::query_as(
+                "SELECT rowid, created_utc_ms, id FROM resource_metadata_counts
+                 WHERE (created_utc_ms,id)>(?1,?2) AND created_utc_ms<?3
+                 ORDER BY created_utc_ms,id LIMIT ?4",
+            )
+            .bind(at)
+            .bind(id)
+            .bind(to)
+            .bind(limit)
+            .fetch_all(conn)
+            .await
+            .map_err(storage)?,
+            Self::Companion => {
+                // companion_usage_world has an implicit ascending rowid suffix.
+                // Seek its same-timestamp remainder, then reverse-scan later
+                // timestamps. No sort or repeated prefix scan within a tie.
+                let mut rows = if let Some(cursor) = cursor {
+                    sqlx::query_as(
+                        "SELECT rowid, used_ms, NULL FROM companion_executions
+                         WHERE world_id=?1 AND used_ms=?2 AND rowid<?3
+                         ORDER BY rowid DESC LIMIT ?4",
+                    )
+                    .bind(world)
+                    .bind(at)
+                    .bind(cursor.rowid)
+                    .bind(limit)
+                    .fetch_all(&mut *conn)
+                    .await
+                    .map_err(storage)?
+                } else {
+                    Vec::new()
+                };
+                if rows.len() < SCAN_BATCH_SIZE {
+                    let later: Vec<_> = sqlx::query_as(
+                        "SELECT rowid, used_ms, NULL FROM companion_executions
+                         WHERE world_id=?1 AND used_ms>?2 AND used_ms<?3
+                         ORDER BY used_ms ASC,rowid DESC LIMIT ?4",
+                    )
+                    .bind(world)
+                    .bind(at)
+                    .bind(to)
+                    .bind(limit - rows.len() as i64)
+                    .fetch_all(conn)
+                    .await
+                    .map_err(storage)?;
+                    rows.extend(later);
+                }
+                rows
+            }
+            Self::ModelList => {
+                // No world/time index spans all periods for model lists. Cap
+                // the raw rowid scan before applying the world/time projection.
+                if let Some(cursor) = cursor {
+                    sqlx::query_as(
+                        "SELECT rowid, created_ms, NULL FROM resource_model_list_claims
+                         WHERE rowid>?1 ORDER BY rowid LIMIT ?2",
+                    )
+                    .bind(cursor.rowid)
+                    .bind(limit)
+                    .fetch_all(conn)
+                    .await
+                    .map_err(storage)?
+                } else {
+                    sqlx::query_as(
+                        "SELECT rowid, created_ms, NULL FROM resource_model_list_claims
+                         ORDER BY rowid LIMIT ?1",
+                    )
+                    .bind(limit)
+                    .fetch_all(conn)
+                    .await
+                    .map_err(storage)?
+                }
+            }
+        };
+        Ok(rows
+            .into_iter()
+            .map(|(rowid, at, id)| ScanKey { rowid, at, id })
+            .collect())
+    }
+}
+
+struct ScanKey {
+    rowid: i64,
+    at: i64,
+    id: Option<String>,
+}
+
 impl ResourceLedger {
     async fn scan_usage_history(
         &self,
         filter: &UsageHistoryFilter,
-        (from, to): (i64, i64),
+        bounds: (i64, i64),
+        search: Option<&DisplaySearch<'_>>,
         mut consume: impl FnMut(Position, HistoryRow, i64) -> Result<(), Error>,
     ) -> Result<bool, Error> {
-        let mut state = None;
-        let (mut at, mut category, mut id) = (from, String::new(), String::new());
-        loop {
-            let mut tx = self.pool.begin().await.map_err(storage)?;
-            let stamp = HistoryStamp::read(self, &mut tx).await?;
-            let live = match state {
-                Some((origin, live)) if stamp == origin => live,
-                Some(_) => return Err(Error::Conflict),
-                None => {
-                    let live = usage_history_world(&mut tx, filter).await?;
-                    state = Some((stamp, live));
-                    live
-                }
-            };
-            let batch = sqlx::query(SQL)
-                .bind(&filter.world_id)
-                .bind(at)
-                .bind(to)
-                .bind(&filter.connection_id)
-                .bind(&filter.model_id)
-                .bind(filter.kind.as_ref().map(UsageKind::name))
-                .bind(live)
-                .bind(&category)
-                .bind(&id)
-                .bind(SCAN_BATCH_SIZE as i64)
-                .fetch_all(&mut *tx)
-                .await
-                .map_err(storage)?;
-            tx.commit().await.map_err(storage)?;
+        check_search(search)?;
+        let mut tx = self.pool.begin().await.map_err(storage)?;
+        let origin = HistoryStamp::read(self, &mut tx).await?;
+        let live = usage_history_world(&mut tx, filter).await?;
+        tx.commit().await.map_err(storage)?;
 
-            let complete = batch.len() < SCAN_BATCH_SIZE;
-            if let Some(last) = batch.last() {
-                at = last.try_get("accepted_ms").map_err(storage)?;
-                category = last.try_get("category").map_err(storage)?;
-                id = last.try_get("id").map_err(storage)?;
-            }
-            for record in batch {
-                if record
-                    .try_get::<bool, _>("matches_filter")
-                    .map_err(storage)?
-                {
-                    let time: i64 = record.try_get("accepted_ms").map_err(storage)?;
+        for source in [
+            HistorySource::Companion,
+            HistorySource::Generation,
+            HistorySource::InputCount,
+            HistorySource::ModelList,
+        ]
+        .into_iter()
+        .filter(|source| source.selected(live, filter.kind.as_ref()))
+        {
+            let mut cursor = None;
+            loop {
+                check_search(search)?;
+                let mut tx = self.pool.begin().await.map_err(storage)?;
+                check_search(search)?;
+                if HistoryStamp::read(self, &mut tx).await? != origin {
+                    return Err(Error::Conflict);
+                }
+                let mut keys = source
+                    .keys(&mut tx, &filter.world_id, bounds, cursor.as_ref())
+                    .await?;
+                if keys.is_empty() {
+                    tx.commit().await.map_err(storage)?;
+                    break;
+                }
+                let complete = keys.len() < SCAN_BATCH_SIZE;
+                let ids = keys.iter().map(|key| key.rowid).collect::<Vec<_>>();
+                let keys_json = serde_json::to_string(&ids).map_err(|_| Error::Storage)?;
+                let batch = sqlx::query(SQL)
+                    .bind(keys_json)
+                    .bind(source.name())
+                    .bind(&filter.world_id)
+                    .bind(live)
+                    .bind(filter.kind.as_ref().map(UsageKind::name))
+                    .bind(&filter.connection_id)
+                    .bind(&filter.model_id)
+                    .bind(bounds.0)
+                    .bind(bounds.1)
+                    .fetch_all(&mut *tx)
+                    .await
+                    .map_err(storage)?;
+                tx.commit().await.map_err(storage)?;
+                check_search(search)?;
+                cursor = keys.pop();
+                for record in batch {
+                    let at: i64 = record.try_get("accepted_ms").map_err(storage)?;
                     let position = Position {
-                        accepted_ms: time.to_string(),
-                        category: record.try_get("category").map_err(storage)?,
+                        accepted_ms: at.to_string(),
+                        category: source.name().into(),
                         id: record.try_get("id").map_err(storage)?,
                     };
-                    let row = HistoryRow::project(&record, time.to_string())?;
-                    consume(position, row, time)?;
+                    let row = HistoryRow::project(&record, at.to_string())?;
+                    consume(position, row, at)?;
+                }
+                if complete {
+                    break;
                 }
             }
-            if complete {
-                return Ok(live);
-            }
         }
+        check_search(search)?;
+        Ok(live)
+    }
+
+    pub fn cancel_usage_history(&self, request: CancelUsageHistory) -> Result<(), Error> {
+        self.usage_history_reads.cancel(request.cancel_search_id)
     }
 
     pub async fn read_usage_history(
         &self,
         query: &UsageHistoryQuery,
     ) -> Result<UsageHistoryReport, Error> {
-        let _scan = self.usage_history_reads.scan.lock().await;
-        match self.read_usage_history_once(query).await {
-            Err(Error::Conflict) => self.read_usage_history_once(query).await,
+        let mut search = query
+            .search_id
+            .map(|id| self.usage_history_reads.register(id))
+            .transpose()?;
+        let lock = self.usage_history_reads.scan.lock();
+        let _scan = if let Some(search) = &mut search {
+            tokio::select! {
+                _ = search.cancelled.wait_for(|cancelled| *cancelled) => {
+                    return Err(Error::GateClosed);
+                }
+                scan = lock => scan,
+            }
+        } else {
+            lock.await
+        };
+        match self.read_usage_history_once(query, search.as_ref()).await {
+            Err(Error::Conflict) => self.read_usage_history_once(query, search.as_ref()).await,
             result => result,
         }
     }
@@ -473,27 +757,36 @@ impl ResourceLedger {
     async fn read_usage_history_once(
         &self,
         query: &UsageHistoryQuery,
+        search: Option<&DisplaySearch<'_>>,
     ) -> Result<UsageHistoryReport, Error> {
         let filter = &query.filter;
         let bounds @ (from, to) = filter.validate()?;
-        let mut reached_cursor = query.after.is_none();
-        if query
+        let after = query
             .after
             .as_ref()
-            .is_some_and(|cursor| cursor.filter != *filter || cursor.position.id.len() > 128)
-        {
-            return Err(Error::InvalidInput);
-        }
+            .map(|cursor| {
+                if cursor.filter != *filter || cursor.position.id.len() > 128 {
+                    return Err(Error::InvalidInput);
+                }
+                let position = &cursor.position;
+                let time = position
+                    .accepted_ms
+                    .parse::<i64>()
+                    .map_err(|_| Error::InvalidInput)?;
+                if time.to_string() != position.accepted_ms {
+                    return Err(Error::InvalidInput);
+                }
+                Ok((time, position.category.clone(), position.id.clone()))
+            })
+            .transpose()?;
+        let mut seen_cursor = after.is_none();
         let mut totals = HistoryTotals::default();
         let mut groups = BTreeMap::<Attribution, HistoryTotals>::new();
-        let mut rows = Vec::new();
-        let mut last = None;
-        let mut next = None;
+        let mut page = BTreeMap::<(i64, String, String), HistoryRow>::new();
         let mut count = Count::default();
-        let mut points = vec![totals.point(from)?];
-        let mut last_bucket = None;
+        let mut buckets = BTreeMap::<i128, HistoryBucket>::new();
         let companion_available = self
-            .scan_usage_history(filter, bounds, |position, row, at| {
+            .scan_usage_history(filter, bounds, search, |position, row, at| {
                 let value = row
                     .total
                     .as_deref()
@@ -509,43 +802,49 @@ impl ResourceLedger {
                     .or_default()
                     .accumulate(&row, value)?;
                 add(&mut count.0, 1)?;
-                if value.is_some() {
+                if let Some(value) = value {
                     let bucket = i128::from(at - from) * GRAPH_BUCKETS / i128::from(to - from);
-                    if last_bucket == Some(bucket) {
-                        points.pop();
+                    let bucket = buckets.entry(bucket).or_default();
+                    bucket.latest = bucket.latest.max(at);
+                    add(&mut bucket.known, value)?;
+                    if matches!(row.total_source, Some("Reported" | "Statement")) {
+                        add(&mut bucket.confirmed, value)?;
                     }
-                    points.push(totals.point(at)?);
-                    last_bucket = Some(bucket);
                 }
-                if reached_cursor {
-                    if rows.len() < PAGE_SIZE {
-                        last = Some(position);
-                        rows.push(row);
-                    } else if next.is_none() {
-                        next = last.take().map(|position| UsageHistoryCursor {
-                            filter: filter.clone(),
-                            position,
-                        });
+                let rank = (at, position.category, position.id);
+                seen_cursor |= after.as_ref() == Some(&rank);
+                if after.as_ref().is_none_or(|cursor| rank > *cursor)
+                    && (page.len() <= PAGE_SIZE
+                        || page.last_key_value().is_some_and(|(last, _)| rank < *last))
+                {
+                    page.insert(rank, row);
+                    if page.len() > PAGE_SIZE + 1 {
+                        page.pop_last();
                     }
-                } else {
-                    reached_cursor = query
-                        .after
-                        .as_ref()
-                        .is_some_and(|cursor| cursor.position == position);
                 }
                 Ok(())
             })
             .await?;
-        if !reached_cursor {
+        if !seen_cursor {
             return Err(Error::InvalidInput);
         }
-        if totals.known.is_some() {
-            points.push(totals.point(to)?);
+        let next = if page.len() > PAGE_SIZE {
+            page.pop_last();
+            page.last_key_value()
+                .map(|((at, category, id), _)| UsageHistoryCursor {
+                    filter: filter.clone(),
+                    position: Position {
+                        accepted_ms: at.to_string(),
+                        category: category.clone(),
+                        id: id.clone(),
+                    },
+                })
         } else {
-            points.clear();
-        }
+            None
+        };
+        let points = history_points(from, to, buckets)?;
         Ok(UsageHistoryReport {
-            rows,
+            rows: page.into_values().collect(),
             totals,
             points,
             next,
@@ -601,15 +900,23 @@ impl ResourceLedger {
             .join(","),
         );
         csv.push_str("\r\n");
-        self.scan_usage_history(filter, filter.validate()?, |_, row, _| {
+        let mut lines = Vec::new();
+        let mut bytes = csv.len();
+        self.scan_usage_history(filter, filter.validate()?, None, |position, row, at| {
             let line = row.csv(&filter.world_id);
-            if csv.len() + line.len() > CSV_LIMIT {
+            bytes += line.len();
+            if bytes > CSV_LIMIT {
                 return Err(Error::InvalidInput);
             }
-            csv.push_str(&line);
+            lines.push(((at, position.category, position.id), line));
             Ok(())
         })
         .await?;
+        lines.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
+        csv.reserve(bytes - csv.len());
+        for (_, line) in lines {
+            csv.push_str(&line);
+        }
         Ok(csv.into_bytes())
     }
 }

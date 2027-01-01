@@ -551,6 +551,7 @@ mod tests {
             .read_usage_history(&UsageHistoryQuery {
                 filter: serde_json::from_value(filters.clone()).unwrap(),
                 after: None,
+                search_id: None,
             })
             .await
             .unwrap();

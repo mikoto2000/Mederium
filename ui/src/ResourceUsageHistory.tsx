@@ -130,6 +130,10 @@ export function ResourceUsageHistory({
   const kindLabel = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const serial = useRef(0);
+  const currentSearch = useRef<{
+    key: string;
+    controller: AbortController;
+  } | null>(null);
   const saving = useRef(false);
   const [dates] = useState(initialDates);
   const [requestedWorld, setWorld] = useState(initialWorldId);
@@ -160,26 +164,41 @@ export function ResourceUsageHistory({
     if (fromCompanion) heading.current?.focus();
     return () => {
       serial.current++;
+      currentSearch.current?.controller.abort();
+      currentSearch.current = null;
     };
   }, [fromCompanion, service]);
 
   function clearSearch() {
     serial.current++;
+    currentSearch.current?.controller.abort();
+    currentSearch.current = null;
     setResult(null);
     setExportMessage("");
     setLoading(false);
     setMessage("");
   }
 
-  async function read(filter: UsageHistoryFilter, cursors: Result["cursors"]) {
+  async function read(
+    filter: UsageHistoryFilter,
+    cursors: Result["cursors"],
+    fresh = false,
+  ) {
+    const query = { filter, after: cursors[cursors.length - 1] };
+    const key = JSON.stringify(query);
+    if (currentSearch.current?.key === key) return;
+    currentSearch.current?.controller.abort();
+    const controller = new AbortController();
+    currentSearch.current = { key, controller };
     const request = ++serial.current;
+    if (fresh) {
+      setResult(null);
+      setExportMessage("");
+    }
     setLoading(true);
     setMessage("");
     try {
-      const report = await service.queryUsageHistory({
-        filter,
-        after: cursors[cursors.length - 1],
-      });
+      const report = await service.queryUsageHistory(query, controller.signal);
       if (serial.current === request) {
         setResult({ report, filter, cursors, received: String(Date.now()) });
       }
@@ -192,13 +211,15 @@ export function ResourceUsageHistory({
         );
       }
     } finally {
-      if (serial.current === request) setLoading(false);
+      if (serial.current === request) {
+        currentSearch.current = null;
+        setLoading(false);
+      }
     }
   }
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    clearSearch();
     const data = new FormData(event.currentTarget);
     const from = Date.parse(String(data.get("from")) + "Z");
     const to = Date.parse(String(data.get("to")) + "Z");
@@ -208,6 +229,7 @@ export function ResourceUsageHistory({
       from < 0 ||
       from >= to
     ) {
+      clearSearch();
       setMessage("開始より後の終了日時をUTCで指定してください。");
       return;
     }
@@ -221,6 +243,7 @@ export function ResourceUsageHistory({
         kind: kind || null,
       },
       [null],
+      true,
     );
   }
 
