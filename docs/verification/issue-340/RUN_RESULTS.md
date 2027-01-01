@@ -190,3 +190,32 @@ Windows x64、Rust 1.99.1 Release。各版で同じ隔離ファイルDBの合成
 - PR 作成、独立レビュー、GitHub CI（無効化中）、実機・実ユーザーDB・実LLM・実制御の検証は未実施。
 - 旧DB（v72〜v78）の移行と利用量参照の回帰、旧予算休眠・未確定通信・遅延応答・複数世界・観察仲間・並行操作の隔離回帰は今回の範囲では再実行していない（旧調整・旧予算データを削除していないことのみ構造で確認）。
 - 妥当性の詳細は [BUDGET_RETIREMENT_PROGRESS.md](BUDGET_RETIREMENT_PROGRESS.md) と本節に記録した。
+
+## 受入条件5・6の回帰（予算廃止の後続検証）
+
+ブランチ `codex/issue-340-retire-budget` 上の追加検証。隔離した合成 SQLite・ローカルテストのみで、実 LLM 接続・実機操作は行っていない。
+
+### 追加した回帰テスト
+
+- [resource_execution_storage.rs](../../../../crates/mederium-desktop/tests/resource_execution_storage.rs)（受入条件5）:
+  - `budget_retirement_keeps_same_id_and_unknown_no_resend_contracts`: 同一実行 ID の予約・送信クレームは `AlreadySent`。Unknown 利用量は Unknown のまま保持、`settle_world` は `AccountingReviewRequired`、同じ事実の再記録はべき等、異なる事実は `Conflict`、Unknown 後も同一 ID の再予約は拒否。
+  - `budget_retirement_keeps_known_usage_settlement_guard`: 既知かつ未精算の利用量がある世界は新しい入場を `AccountingReviewRequired` で拒否し、精算後は一度だけ記録され上限枯渇でも入場できる。
+  - `budget_retirement_keeps_late_usage_attribution_after_period_renewal`: 手動期間更新後の遅延応答は元の実行期間に一度だけ帰属し、二重記録しない。
+  - `budget_retirement_keeps_concurrent_same_id_admission_atomic`: 同時の同一 ID 予約は1件だけ成功し、他方は `AlreadySent`、実行行は1件。
+  - `budget_retirement_keeps_worlds_independent_without_budget_configuration`: 予算設定のない複数世界・場が保持され、世界ごとに独立。
+- [g2_schema_contracts.rs](../../../../crates/mederium-desktop/tests/support/g2_schema_contracts.rs)（受入条件6）:
+  - `legacy_budget_and_unknown_usage_database_upgrades_without_auto_start_or_resend`: 合成 v72・v73・v75・v76・v77・v78 の旧DBで、旧世界予算設定・期間（consumed=capacity）・予算しきい値レシート・期間調整履歴・送信意図・クレーム済みの Unknown 実行・Dormant チェックポイントを保持したまま起動。起動は自動開始・自動再送をせず、チェックポイントは `Running` にならず `run_intent=0` の安全な状態へ正規化される。旧予算の上限枯渇・旧調整の残存は新規予約を拒否しない。未知の利用量は `total NULL` のまま。公開予算しきい値通知は空。
+  - 既存の `opening_old_bookmark_databases_retains_records_without_using_them_for_observation`（v72・v73・v75・v76・v78）も再実行し、全テーブルの論理スナップショット（`sqlite_schema`・全テーブル列値・外部キー検査・整合性）が移行後・利用量履歴の検索/CSV 後・再オープン後で一致することを確認した（既存の D5 相当: input/migrated/after_read_and_reopen のチェックサムが版ごとに一致）。
+
+### 実行結果（Windows x64、Rust 1.99.1、合成 SQLite）
+
+| 確認 | 実測 | 終了 |
+| --- | --- | ---: |
+| `cargo test -p mederium-desktop --lib schema_contracts` | 6件成功（旧DB移行・保持・起動） | 0 |
+| `cargo test -p mederium-desktop --test resource_execution_storage` | 49成功・1失敗（既存の `obsolete_approvals_are_archived_outside_active_storage`） | 101 |
+| 既存の安全テスト群（予約・クレーム・Unknown保持・再開・リトライ・観察仲間・停止・接続保留） | lib 535成功・統合テスト個別実行すべて成功（基点から既知の失敗4件を除く） | 0（既知失敗を除く） |
+
+### 残る未確認
+
+- 実機の WebView2 操作、実運用のユーザーDB、実 LLM・実接続先への送信、実制御での送信安全性は未実施（明示許可なしに接続しない）。隔離 Fake/合成SQLite での確認に限る。
+- 旧予算テーブルの物理削除・スキーマ廃止は行っていない（履歴保全）。
