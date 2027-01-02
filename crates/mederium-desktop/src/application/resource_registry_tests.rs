@@ -255,7 +255,7 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         assert_eq!(stopped["lifecycle"], "Stopped");
         let sample = |sample_id| {
             serde_json::json!({
-                "scope": null, "operationContext": stopped["operationContext"], "sampleId": sample_id
+                "operationContext": stopped["operationContext"], "sampleId": sample_id
             })
         };
         assert_eq!(
@@ -266,9 +266,40 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
             .unwrap()
             .deserialize::<serde_json::Value>()
             .unwrap();
-        assert_eq!(preview["name"], "雨窓の休憩室");
-        assert_eq!(preview["places"][0]["initial"], true);
-        assert_eq!(preview["places"][0]["residents"][0]["name"], "スズ");
+        assert_eq!(preview["version"], 3);
+        assert_eq!(preview["items"][0]["name"], "雨窓の休憩室");
+        assert_eq!(preview["items"][1]["parent"], preview["items"][0]["key"]);
+        assert_eq!(preview["items"][3]["name"], "スズ");
+        let selection = serde_json::json!({
+            "definitions": [preview["items"][3]["key"]], "memory": []
+        });
+        assert!(invoke(
+            "accept_world_set",
+            serde_json::json!({"previewId": preview["id"]}),
+            local
+        )
+        .is_err());
+        let reviewed = invoke(
+            "review_world_set_import",
+            serde_json::json!({
+                "previewId": preview["id"], "selection": selection, "additionalCopy": false
+            }),
+            local,
+        )
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+        assert_eq!(reviewed["items"].as_array().unwrap().len(), 1);
+        let accepted = invoke(
+            "accept_world_set",
+            serde_json::json!({"previewId": reviewed["id"]}),
+            local,
+        )
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+        assert_eq!(accepted["items"][0]["kind"], "resident");
+        assert_eq!(accepted["items"][0]["name"], "スズ");
         invoke(
             "cancel_world_set_preview",
             serde_json::json!({"previewId": preview["id"]}),

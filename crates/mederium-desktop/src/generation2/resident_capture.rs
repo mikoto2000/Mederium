@@ -278,7 +278,7 @@ pub(super) async fn check_resident_scope_quiescent(
     Ok(())
 }
 
-fn provenance(
+pub(super) fn provenance(
     resident: &ResidentOrigin,
     execution: Option<&str>,
     execution_world: Option<&str>,
@@ -316,7 +316,7 @@ fn provenance(
     Err(Error::Conflict)
 }
 
-async fn static_profile_in(
+pub(super) async fn static_profile_in(
     tx: &mut Transaction<'_, Sqlite>,
     owner: &ResidentOrigin,
     soul_sha256: &str,

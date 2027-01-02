@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(test)]
 use crate::{
     generation2::world_set_storage::{Acceptance, Capture, ExportRoster, Receipt, Scope},
     world_set::CheckedPackage,
@@ -18,6 +19,45 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         }
     }
 
+    pub(crate) async fn with_world_set<T>(
+        &self,
+        context: &OperationContext,
+        action: impl std::future::Future<Output = Result<T, Error>>,
+    ) -> Result<T, Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        require_stopped(&state)?;
+        self.check_context(context, &lease)?;
+        let result = action.await?;
+        self.check_context(context, &lease)?;
+        Ok(result)
+    }
+
+    pub(crate) async fn accept_world_set_v3(
+        &self,
+        context: &OperationContext,
+        id: Uuid,
+        checked: &crate::world_set::v3::Checked,
+        selection: crate::world_set::v3::Selection,
+        options: (bool, bool),
+        current: impl Fn() -> bool + Send + Sync,
+    ) -> Result<crate::generation2::world_set_v3::Receipt, Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        require_stopped(&state)?;
+        self.store
+            .accept_world_set_v3(id, checked, selection, options, Uuid::new_v4, || {
+                if !current() {
+                    return Err(Error::GateClosed);
+                }
+                self.check_context(context, &lease)
+            })
+            .await
+    }
+
+    #[cfg(test)]
     pub(crate) async fn world_set_export_roster(
         &self,
         scope: &Scope,
@@ -36,6 +76,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         Ok(roster)
     }
 
+    #[cfg(test)]
     pub(crate) async fn capture_world_definitions(
         &self,
         scope: &Scope,
@@ -48,6 +89,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .await
     }
 
+    #[cfg(test)]
     pub(crate) async fn capture_world_selection(
         &self,
         scope: &Scope,
@@ -73,6 +115,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         Ok(capture)
     }
 
+    #[cfg(test)]
     pub(crate) async fn inspect_world_memory(
         &self,
         package: &crate::world_set::initial_memory_archive::Decoded,
@@ -89,6 +132,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         Ok(inspected)
     }
 
+    #[cfg(test)]
     pub(crate) async fn accept_world_memory(
         &self,
         package: &crate::world_set::initial_memory_archive::Decoded,
@@ -111,6 +155,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .await
     }
 
+    #[cfg(test)]
     pub(crate) async fn inspect_world_set(
         &self,
         package: &CheckedPackage,
@@ -127,6 +172,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         Ok(inspected)
     }
 
+    #[cfg(test)]
     pub(crate) async fn accept_world_definitions(
         &self,
         package: &CheckedPackage,

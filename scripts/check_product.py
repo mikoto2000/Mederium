@@ -23,9 +23,9 @@ expected = {
     "snapshot", "restore-tray-confirmation", "observation-history",
     "observation-companion", "sample-definitions", "load-samples", "apply-change",
     "set-observation-window-mode",
-    "delete-profile", "save-default-resident-model", "delete-world", "correct-definition", "review-resident-registration", "register-resident",
+    "delete-profile", "save-default-resident-model", "delete-garden-target", "delete-resident", "correct-definition", "review-resident-registration", "register-resident",
     "export-resident-file", "preview-resident-file", "cancel-resident-file-preview", "accept-resident-file",
-    "preview-world-set-export", "export-world-set", "preview-world-set-import",
+    "preview-world-set-export", "preview-world-set-import", "review-world-set-import",
     "review-world-set-export", "export-reviewed-world-set",
     "cancel-world-set-preview", "accept-world-set",
     "create-observation-world", "create-observation-place", "select-observation-scope", "transfer-local-resident",
@@ -52,14 +52,14 @@ for config_name in ("tauri.conf.json", "tauri.diagnostic-dev.conf.json", "tauri.
     ]
     assert len(allowed) == int(config_name != "tauri.memory-dev.conf.json"), config_name
     assert all(capability["windows"] == ["main"] and not capability.get("webviews") for capability in allowed), config_name
-memory_export_permissions = {"allow-review-world-set-export", "allow-export-reviewed-world-set"}
+world_set_permissions = {f"allow-{name}" for name in expected if "world-set" in name}
 for capability in security["capabilities"]:
-    if memory_export_permissions.intersection(capability["permissions"]):
+    if world_set_permissions.intersection(capability["permissions"]):
         assert capability["windows"] == ["main"] and not capability.get("webviews"), capability["identifier"]
 for dev_config in ("tauri.diagnostic-dev.conf.json", "tauri.memory-dev.conf.json"):
     dev = json.loads((root / "crates/mederium-desktop" / dev_config).read_text(encoding="utf-8"))
     assert all(
-        not (memory_export_permissions | {"allow-set-observation-window-mode"}).intersection(capability["permissions"])
+        not (world_set_permissions | {"allow-set-observation-window-mode"}).intersection(capability["permissions"])
         for capability in dev["app"]["security"]["capabilities"]
     ), dev_config
 application = (root / "crates/mederium-desktop/src/application.rs").read_text(encoding="utf-8-sig")
@@ -67,7 +67,7 @@ registry = re.search(r"tauri::generate_handler!\[([^]]+)\]", application).group(
 assert {name.strip().rsplit("::", 1)[-1].replace("_", "-") for name in registry.split(",") if name.strip()} == expected
 assert "Generation2Store::open(&dir)" in application
 assert "SqliteStore::open" not in application and "DatastoreLock::acquire" not in application
-for scoped in ("control_scoped", "assess_stamina_scoped", "assess_memory_traits_scoped", "list_connection_models_scoped", "register_resident_scoped", "delete_world_scoped"):
+for scoped in ("control_scoped", "assess_stamina_scoped", "assess_memory_traits_scoped", "list_connection_models_scoped", "register_resident_scoped", "delete_garden_target"):
     assert scoped in application, scoped
 main = (root / "ui/src/main.tsx").read_text(encoding="utf-8")
 assert "ResourceApp" in main and "TauriResourceAdapter" in main

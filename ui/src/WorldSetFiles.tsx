@@ -1,13 +1,14 @@
-import { useCallback, useId, useState } from "react";
+import { useCallback, useState } from "react";
 import { ActionDialog } from "./ActionDialog.js";
 import samples from "./worldSetSamples.json" with { type: "json" };
 import type { ResourceCommand } from "./ResourceManagement.js";
 import { useFilePreview } from "./useFilePreview.js";
 import type {
+  WorldSetItem,
   WorldSetPreview,
-  WorldSetMemoryReview,
   WorldSetReceipt,
-  WorldSetScope,
+  WorldSetReview,
+  WorldSetSelection,
   WorldSets,
 } from "./resourceApplication.js";
 
@@ -16,20 +17,20 @@ function errorMessage(error: unknown) {
     case "WorldSetResidentFile":
       return "住人ファイルです。設定の住人ファイルの取り込みを使ってください。";
     case "UnsupportedWorldSet":
-      return "この種別・版のワールドセットは取り込めません。ワールドセット v1 または v2 を選んでください。";
+      return "この種別・版のワールドセットは取り込めません。ワールドセット v3 を選んでください。";
     case "WorldSetTooLarge":
       return "128 MiB を超えるファイルは取り込めません。";
     case "WorldSetPreviewExpired":
     case "GateClosed":
-      return "会話を停止して、ワールドセットの内容をもう一度確認してください。";
+      return "観察を停止して、ワールドセットの内容をもう一度確認してください。";
     case "Conflict":
-      return "対象の構成、パッケージ、保存先のいずれかが競合しました。内容を確認し、別の保存先で再試行してください。";
+      return "確認した構成やファイル、保存先が変わりました。内容を確認し直してください。";
     case "InvalidInput":
       return "ファイルの構成・参照・文字列・上限を確認してください。";
     case "MemoryCapacityExceeded":
-      return "選んだ長期記憶本文が受入先の初期長期記憶の容量を超えています。";
+      return "選んだ長期記憶が住人の記憶容量を超えています。";
     default:
-      return "ファイル操作を完了できませんでした。元のファイルや既存の世界を確認してから再試行してください。";
+      return "ファイル操作を完了できませんでした。内容を確認してから再試行してください。";
   }
 }
 
@@ -44,7 +45,6 @@ export function distinctName(
   let remaining = names
     .slice(0, index + 1)
     .filter((item) => item === name).length;
-  // A real name can already end in a number that looks like a display suffix.
   const reserved = new Set(names);
   for (let number = 1; ; number++) {
     const label = `${name}（${number}）`;
@@ -54,412 +54,220 @@ export function distinctName(
   }
 }
 
-type ExportResidentIdentity = {
-  number: number;
-  name: string;
-  place: string;
-};
+const kinds = { world: "世界", place: "場", resident: "住人" } as const;
+const empty: WorldSetSelection = { definitions: [], memory: [] };
 
-function ResidentIdentity({
-  id,
-  identity,
-}: {
-  id?: string;
-  identity: ExportResidentIdentity;
-}) {
-  return (
-    <dl id={id} className="world-set-resident-identity">
-      <div>
-        <dt>一覧番号</dt>
-        <dd>{identity.number}</dd>
-      </div>
-      <div>
-        <dt>名前</dt>
-        <dd dir="auto">{identity.name}</dd>
-      </div>
-      <div>
-        <dt>場</dt>
-        <dd dir="auto">{identity.place}</dd>
-      </div>
-    </dl>
+function labels(items: WorldSetItem[]) {
+  return new Map(
+    items.map((item, index) => [
+      item.key,
+      `一覧番号 ${index + 1}　${item.name}`,
+    ]),
   );
 }
 
-function Contents({
-  preview,
-  importing,
+function SelectionFields({
+  items,
   selection,
+  change,
+  locked,
 }: {
-  preview: WorldSetPreview;
-  importing?: boolean;
-  selection?: {
-    identities: ReadonlyMap<string, ExportResidentIdentity>;
-    keys: ReadonlySet<string>;
-    memoryKeys: ReadonlySet<string>;
-    disabled: boolean;
-    change: (key: string, included: boolean) => void;
-    changeMemory: (key: string, included: boolean) => void;
-  };
+  items: WorldSetItem[];
+  selection: WorldSetSelection;
+  change: (value: WorldSetSelection) => void;
+  locked: boolean;
 }) {
-  const id = useId();
+  const [hint, setHint] = useState("");
+  const names = labels(items);
+  const selected = new Set(selection.definitions);
+  function toggle(item: WorldSetItem, checked: boolean) {
+    setHint("");
+    if (checked) {
+      selected.add(item.key);
+      if (item.parent) selected.add(item.parent);
+    } else {
+      if (
+        items.some(
+          (candidate) =>
+            candidate.parent === item.key && selected.has(candidate.key),
+        )
+      ) {
+        setHint(
+          `「${item.name}」を外すには、先にこの世界の場の選択を解除してください。`,
+        );
+        return;
+      }
+      selected.delete(item.key);
+    }
+    change({
+      definitions: items
+        .filter((row) => selected.has(row.key))
+        .map((row) => row.key),
+      memory: selection.memory.filter((key) => selected.has(key)),
+    });
+  }
+
   return (
     <>
-      <p>
-        ワールドセット v{preview.version} · {preview.name}
+      <p>場を選ぶと親世界も選ばれます。</p>
+      <div className="inline-actions">
+        <button
+          type="button"
+          disabled={locked || !items.length}
+          onClick={() => {
+            setHint("");
+            change({ ...selection, definitions: items.map(({ key }) => key) });
+          }}
+        >
+          定義を全選択
+        </button>
+        <button
+          type="button"
+          disabled={locked || !selected.size}
+          onClick={() => {
+            setHint("");
+            change(empty);
+          }}
+        >
+          全選択を解除
+        </button>
+      </div>
+      <p aria-live="polite">
+        {selected.size} 件の定義、{selection.memory.length} 人の記憶を選択
       </p>
-      <ul>
-        {preview.places.map((place, index) => (
-          <li key={index}>
-            <strong>{distinctName(preview.places, index)}</strong>
-            {place.initial && "（初期表示場）"}
-            {place.residents.length > 0 && (
-              <ul>
-                {place.residents.map((resident, residentIndex) => {
-                  const key = resident.selectionKey;
-                  const identity = key && selection?.identities.get(key);
-                  if (selection && key && identity) {
-                    const detailsId = `${id}-${identity.number}`;
-                    return (
-                      <li key={key}>
-                        <ResidentIdentity id={detailsId} identity={identity} />
-                        <label className="checkbox-field">
-                          <input
-                            type="checkbox"
-                            checked={selection.keys.has(key)}
-                            disabled={selection.disabled}
-                            onChange={(event) =>
-                              selection.change(key, event.currentTarget.checked)
-                            }
-                            aria-label={`一覧番号 ${identity.number} の住人の定義を含める`}
-                            aria-describedby={detailsId}
-                          />
-                          <span className="world-set-resident-option">
-                            定義を含める
-                          </span>
-                        </label>
-                        {selection.keys.has(key) && (
-                          <label className="checkbox-field">
-                            <input
-                              type="checkbox"
-                              checked={selection.memoryKeys.has(key)}
-                              disabled={selection.disabled}
-                              onChange={(event) =>
-                                selection.changeMemory(
-                                  key,
-                                  event.currentTarget.checked,
-                                )
-                              }
-                              aria-label={`一覧番号 ${identity.number} の長期記憶本文を含める`}
-                              aria-describedby={detailsId}
-                            />
-                            <span className="world-set-resident-option">
-                              長期記憶本文を含める
-                            </span>
-                          </label>
-                        )}
-                      </li>
-                    );
-                  }
-                  return (
-                    <li key={residentIndex}>
-                      {distinctName(place.residents, residentIndex)}
-                      {importing && (
-                        <>
-                          {" · "}
-                          {resident.staminaAssessed
-                            ? "持続力評価済み"
-                            : "持続力未評価"}
-                          {" · "}
-                          {resident.memoryAssessed
-                            ? "容量評価済み"
-                            : "暫定容量"}
-                          {" · モデル未設定"}
-                          {resident.initialMemory &&
-                            " · 本人専用の初期長期記憶あり"}
-                        </>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </li>
-        ))}
-      </ul>
+      {hint && <p role="status">{hint}</p>}
+      {(Object.keys(kinds) as WorldSetItem["kind"][]).map((kind) => {
+        const rows = items.filter((item) => item.kind === kind);
+        return (
+          rows.length > 0 && (
+            <fieldset key={kind} disabled={locked}>
+              <legend>{kinds[kind]}</legend>
+              {rows.map((item) => {
+                const included = selected.has(item.key);
+                return (
+                  <div key={item.key}>
+                    <label className="checkbox-field">
+                      <input
+                        type="checkbox"
+                        checked={included}
+                        onChange={(event) =>
+                          toggle(item, event.currentTarget.checked)
+                        }
+                      />
+                      <span className="world-set-item-label">
+                        {names.get(item.key)}
+                        {item.parent && ` ／ 親世界 ${names.get(item.parent)}`}
+                      </span>
+                    </label>
+                    {included && item.hasMemory && (
+                      <label className="checkbox-field">
+                        <input
+                          type="checkbox"
+                          checked={selection.memory.includes(item.key)}
+                          aria-label={`${names.get(item.key)}の記憶を含める`}
+                          onChange={(event) =>
+                            change({
+                              ...selection,
+                              memory: event.currentTarget.checked
+                                ? [...selection.memory, item.key]
+                                : selection.memory.filter(
+                                    (key) => key !== item.key,
+                                  ),
+                            })
+                          }
+                        />
+                        <span className="world-set-item-label">
+                          記憶を含める
+                        </span>
+                      </label>
+                    )}
+                  </div>
+                );
+              })}
+            </fieldset>
+          )
+        );
+      })}
     </>
   );
 }
 
 type Controls = {
-  scope: WorldSetScope | null;
   service: WorldSets;
   busy: boolean;
   disabled: boolean;
   command: ResourceCommand;
 };
 
-type DisplayedMemoryReview = Omit<WorldSetMemoryReview, "residents"> & {
-  residents: {
-    selectionKey: string;
-    identity: ExportResidentIdentity;
-    included: boolean;
-  }[];
-};
-
-export function WorldSetExport({
-  scope,
-  service,
-  busy,
-  disabled,
-  command,
-  worldName,
-}: Controls & { worldName?: string }) {
-  const cancel = useCallback((id: string) => service.cancel(id), [service]);
-  const { preview, update } = useFilePreview<WorldSetPreview>(cancel);
-  const { preview: review, update: updateReview } =
-    useFilePreview<DisplayedMemoryReview>(cancel);
-  const locked = busy || disabled || !scope;
-  const [selected, setSelected] = useState<Set<string>>(() => new Set());
-  const [memory, setMemory] = useState<Set<string>>(() => new Set());
-  const identities = new Map<string, ExportResidentIdentity>();
-  preview?.places.forEach((place, index) => {
-    const placeName = distinctName(preview.places, index);
-    for (const { selectionKey, name } of place.residents) {
-      if (!selectionKey) continue;
-      identities.set(selectionKey, {
-        number: identities.size + 1,
-        name,
-        place: placeName,
-      });
-    }
-  });
-  const residentKeys = [...identities.keys()];
-  const savedNotice = "ワールドセットを保存しました。";
-  function beginSelection() {
-    if (!scope) return;
-    updateReview(null);
-    void command(
-      async () => {
-        const next = await service.previewExport(scope);
-        setSelected(new Set());
-        setMemory(new Set());
-        update(next);
-      },
-      "",
-      errorMessage,
-      false,
-    );
-  }
-  function publish(save: () => Promise<boolean>) {
-    let saved = false;
-    void command(
-      async () => {
-        try {
-          saved = await save();
-        } finally {
-          update(null);
-          updateReview(null);
-        }
-      },
-      () => (saved ? savedNotice : ""),
-      errorMessage,
-      false,
-    );
-  }
-  return (
-    <ActionDialog
-      title="ワールドセットを書き出す"
-      busy={busy}
-      disabled={disabled || !scope}
-      onClosed={() => {
-        update(null);
-        updateReview(null);
-      }}
-      closeOnSuccess={savedNotice}
-    >
-      {worldName && <p>書き出す世界　{worldName}</p>}
-      <p>
-        世界と全ての場、選んだ住人の定義・初期配置・利用できる静的な評価を一つの
-        ZIP に保存します。自由記述の WORLD・PLACE・SOUL
-        に機密を書いている場合はファイルにも含まれます。共有する本文を確認してください。
-      </p>
-      <p>
-        長期記憶本文は住人ごとに選べます。経験・観察履歴・消費・接続と認証の設定は含まれません。
-      </p>
-      {review ? (
-        <>
-          <p>{review.worldName} の長期記憶の共有範囲</p>
-          {review.includesPrivateMemory && (
-            <p>
-              保存先は平文 ZIP
-              です。選んだ現在の長期記憶本文には、過去の発話や内面が含まれることがあります。ファイルを渡した相手は本文を読めます。
-            </p>
-          )}
-          <ul>
-            {review.residents.map((resident) => (
-              <li key={resident.selectionKey}>
-                <ResidentIdentity identity={resident.identity} />
-                {resident.included
-                  ? "長期記憶本文を含む"
-                  : "確定済み長期記憶本文なし"}
-              </li>
-            ))}
-          </ul>
-          <button type="button" disabled={locked} onClick={beginSelection}>
-            構成を選び直す
-          </button>
-          <button
-            type="button"
-            disabled={locked}
-            onClick={() => publish(() => service.saveReviewed(review.id))}
-          >
-            {review.includesPrivateMemory
-              ? "平文 ZIP の共有を確認して保存先を選ぶ"
-              : "保存先を選ぶ"}
-          </button>
-        </>
-      ) : preview ? (
-        <>
-          {residentKeys.length > 0 && (
-            <div aria-label="書き出す住人の選択">
-              <p>書き出す住人を選んでください。現在 {selected.size} 人です。</p>
-              <button
-                type="button"
-                disabled={locked || selected.size === residentKeys.length}
-                onClick={() => setSelected(new Set(residentKeys))}
-              >
-                住人を全選択
-              </button>
-              <button
-                type="button"
-                disabled={locked || selected.size === 0}
-                onClick={() => {
-                  setSelected(new Set());
-                  setMemory(new Set());
-                }}
-              >
-                住人の選択を解除
-              </button>
-            </div>
-          )}
-          <Contents
-            preview={preview}
-            selection={{
-              identities,
-              keys: selected,
-              memoryKeys: memory,
-              disabled: locked,
-              change: (key, included) => {
-                setSelected((current) => {
-                  const next = new Set(current);
-                  if (included) next.add(key);
-                  else next.delete(key);
-                  return next;
-                });
-                if (!included) {
-                  setMemory((current) => {
-                    const next = new Set(current);
-                    next.delete(key);
-                    return next;
-                  });
-                }
-              },
-              changeMemory: (key, included) => {
-                setMemory((current) => {
-                  const next = new Set(current);
-                  if (included) next.add(key);
-                  else next.delete(key);
-                  return next;
-                });
-              },
-            }}
-          />
-          <button
-            type="button"
-            disabled={locked}
-            onClick={() => {
-              if (memory.size === 0) {
-                publish(() => service.save(preview.id, [...selected]));
-                return;
-              }
-              void command(
-                async () => {
-                  try {
-                    const next = await service.reviewExport(
-                      preview.id,
-                      [...selected],
-                      [...memory],
-                    );
-                    const residents = next.residents.flatMap((resident) => {
-                      const { selectionKey, included } = resident;
-                      const identity = identities.get(selectionKey);
-                      return identity && memory.has(selectionKey)
-                        ? [{ selectionKey, identity, included }]
-                        : [];
-                    });
-                    const keys = new Set(
-                      residents.map(({ selectionKey }) => selectionKey),
-                    );
-                    if (
-                      next.residents.length !== memory.size ||
-                      keys.size !== memory.size
-                    ) {
-                      await service.cancel(next.id);
-                      throw "Conflict";
-                    }
-                    residents.sort(
-                      (a, b) => a.identity.number - b.identity.number,
-                    );
-                    updateReview({ ...next, residents });
-                  } finally {
-                    update(null);
-                  }
-                },
-                "",
-                errorMessage,
-                false,
-              );
-            }}
-          >
-            {memory.size > 0 ? "共有する長期記憶を確認" : "保存先を選ぶ"}
-          </button>
-        </>
-      ) : (
-        <button type="button" disabled={locked} onClick={beginSelection}>
-          書き出す構成を確認
-        </button>
-      )}
-    </ActionDialog>
-  );
-}
-
-export function WorldSetImport({
-  scope,
-  service,
-  busy,
-  disabled,
-  command,
-  openWorld,
-  source = "file",
-  fromPreparation = false,
-  onResidentFile,
-}: Controls & {
-  openWorld: (receipt: WorldSetReceipt) => void;
+type ImportOptions = {
   source?: "file" | "samples";
   fromPreparation?: boolean;
+  openWorld: (worldId: string, placeId: string) => void;
   onResidentFile?: () => void;
-}) {
+};
+
+export function WorldSetExport(props: Controls) {
+  return <WorldSetWorkflow {...props} />;
+}
+
+export function WorldSetImport(props: Controls & ImportOptions) {
+  return <WorldSetWorkflow {...props} importing />;
+}
+
+function WorldSetWorkflow({
+  service,
+  busy,
+  disabled,
+  command,
+  importing = false,
+  source = "file",
+  fromPreparation = false,
+  openWorld,
+  onResidentFile,
+}: Controls & Partial<ImportOptions> & { importing?: boolean }) {
   const cancel = useCallback((id: string) => service.cancel(id), [service]);
   const { preview, update } = useFilePreview<WorldSetPreview>(cancel);
-  const [result, setResult] = useState<WorldSetReceipt | null>(null);
+  const [selection, setSelection] = useState(empty);
+  const [review, setReview] = useState<WorldSetReview | null>(null);
+  const [result, setResult] = useState<{
+    receipt: WorldSetReceipt;
+    numbers: ReadonlyMap<string, number>;
+  } | null>(null);
   const [residentFile, setResidentFile] = useState(false);
-  const addedNotice = "新しい世界を追加しました。";
-  const choosingSample = source === "samples";
-  const origin = choosingSample ? "このサンプル" : "このファイル";
-  function select(sampleId?: string) {
+  const sample = source === "samples";
+  const title = sample
+    ? "サンプルワールドを選ぶ"
+    : importing
+      ? "ワールドセットを取り込む"
+      : "ワールドセットを書き出す";
+  const done = importing
+    ? "ワールドセットの受入結果を確認しました。"
+    : "ワールドセットを保存しました。";
+  const locked = busy || disabled;
+
+  function clear() {
+    update(null);
+    setSelection(empty);
+    setReview(null);
     setResidentFile(false);
+  }
+
+  function start(sampleId?: string) {
+    clear();
+    setResult(null);
     void command(
-      async () => update(await service.previewImport(scope, sampleId)),
+      async () => {
+        const next = importing
+          ? await service.previewImport(sampleId)
+          : await service.previewExport();
+        update(next);
+        if (next?.sample) {
+          setSelection({
+            definitions: next.items.map(({ key }) => key),
+            memory: [],
+          });
+        }
+      },
       "",
       (error) => {
         setResidentFile(error === "WorldSetResidentFile");
@@ -468,171 +276,232 @@ export function WorldSetImport({
       false,
     );
   }
-  const openAddedWorld = result && !result.deleted && (
-    <button
-      type="button"
-      disabled={busy || disabled}
-      onClick={() => openWorld(result)}
-    >
-      「{result.worldName}」を開く
-    </button>
+
+  function reviewSelection(additionalCopy = false) {
+    if (!preview || !selection.definitions.length) return;
+    setReview(null);
+    void command(
+      async () => {
+        setReview(
+          importing
+            ? await service.reviewImport(preview.id, selection, additionalCopy)
+            : await service.reviewExport(preview.id, selection),
+        );
+      },
+      "",
+      errorMessage,
+      false,
+    );
+  }
+
+  function confirm() {
+    if (!review || !preview) return;
+    let notice = done;
+    void command(
+      async () => {
+        try {
+          if (importing) {
+            const numbers = new Map(
+              preview.items.map(({ key }, index) => [key, index + 1]),
+            );
+            const receipt = await service.accept(review.id);
+            setResult({ receipt, numbers });
+            clear();
+          } else if (await service.saveReviewed(review.id)) {
+            clear();
+          } else {
+            setReview(null);
+            notice = "";
+          }
+        } catch (error) {
+          if (error !== "Storage") clear();
+          throw error;
+        }
+      },
+      () => notice,
+      errorMessage,
+      false,
+    );
+  }
+
+  const itemLabels = labels(preview?.items ?? []);
+  const accepted = result && (
+    <section aria-label="受入結果">
+      <ul>
+        {result.receipt.items.map((item) => {
+          const worldId = item.worldId;
+          const parent = result.receipt.items.find(
+            (world) => world.kind === "world" && world.id === worldId,
+          );
+          const number = `一覧番号 ${result.numbers.get(item.key)}`;
+          const parentLabel = parent
+            ? `（親世界 一覧番号 ${result.numbers.get(parent.key)}　${parent.name ?? "削除済み"}）`
+            : "";
+          return (
+            <li key={item.key}>
+              {item.kind === "place" &&
+              !item.deleted &&
+              worldId &&
+              openWorld ? (
+                <button
+                  type="button"
+                  disabled={locked}
+                  onClick={() => openWorld(worldId, item.id)}
+                >
+                  {number}　「{item.name}」を開く{parentLabel}
+                </button>
+              ) : (
+                <>
+                  {number}　{kinds[item.kind]}
+                  {item.deleted ? "（削除済み）" : `「${item.name}」`}
+                  {parentLabel}
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {result.receipt.items.some(
+        (item) => item.kind === "resident" && !item.deleted,
+      ) && (
+        <p>
+          新しく取り込んだ住人は、住人画面で世界への所属と場への配置を行い、観察の準備画面で招待します。
+        </p>
+      )}
+    </section>
   );
+
   return (
     <>
       <ActionDialog
-        title={
-          choosingSample ? "サンプルワールドを選ぶ" : "ワールドセットを取り込む"
-        }
-        busy={busy}
+        title={title}
         disabled={disabled}
-        closeOnSuccess={!fromPreparation}
-        onClosed={() => {
-          update(null);
-          setResidentFile(false);
-        }}
+        busy={busy}
+        closeOnSuccess={fromPreparation ? false : done}
+        onOpened={!importing ? () => start() : undefined}
+        onClosed={clear}
       >
-        <p>
-          停止中の新しい世界として追加します。世界のトークン予算、接続先とモデルを設定し、必要な評価を確認して住人を招待してください。観察は手動で開始します。
-        </p>
         {residentFile && onResidentFile && (
-          <button type="button" disabled={busy} onClick={onResidentFile}>
+          <button type="button" disabled={locked} onClick={onResidentFile}>
             住人ファイルの取り込みへ
           </button>
         )}
         {fromPreparation && result ? (
-          openAddedWorld
-        ) : !preview ? (
-          choosingSample ? (
-            samples.map((sample) => (
-              <section key={sample.sampleId}>
-                <h3>{sample.name}</h3>
-                <p>{sample.summary}</p>
-                <ul>
-                  {sample.places.map((place) => (
-                    <li key={place.placeKey}>
-                      <strong>{place.name}</strong>
-                      {sample.initialPlaceKey === place.placeKey &&
-                        "（初期表示場）"}
-                      <p>{place.description}</p>
-                      <p>
-                        住人{" "}
-                        {place.residents
-                          .map((resident) => resident.name)
-                          .join("、")}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-                <button
-                  type="button"
-                  disabled={busy || disabled}
-                  onClick={() => select(sample.sampleId)}
-                >
-                  「{sample.name}」の内容を確認
-                </button>
-              </section>
-            ))
-          ) : (
-            <button
-              type="button"
-              disabled={busy || disabled}
-              onClick={() => select()}
-            >
-              ファイルを選ぶ
-            </button>
-          )
-        ) : (
+          accepted
+        ) : review ? (
           <>
-            <Contents preview={preview} importing />
-            {preview.includesPrivateMemory && (
+            <h3>選択内容の確認</h3>
+            <ul>
+              {review.items.map((item) => (
+                <li key={item.key}>
+                  {kinds[item.kind]}　{itemLabels.get(item.key)}
+                  {item.parent && ` ／ 親世界 ${itemLabels.get(item.parent)}`}
+                  {review.memoryKeys.includes(item.key) && "（本人記憶を含む）"}
+                </li>
+              ))}
+            </ul>
+            {review.memoryKeys.length > 0 && (
               <p>
                 平文 ZIP
-                に含まれる長期記憶本文を、表示した住人の本人専用の初期長期記憶として保存します。過去の発話や内面が本文に含まれることがあります。追加時は停止中で、観察・推論・課金は始まりません。
+                には、選んだ本人の長期記憶と未整理経験が含まれます。本文や経験には過去の発話や内面が含まれることがあります。
               </p>
             )}
-            {choosingSample && (
-              <button
-                type="button"
-                disabled={busy || disabled}
-                onClick={() => update(null)}
-              >
-                サンプル一覧へ戻る
-              </button>
-            )}
-            {preview.sameName && (
+            {importing && (
               <p>
-                同じ名前の世界があります。必要なら新しい世界に別の名前を付けてください。
+                世界は停止中で追加し、住人は世界未所属・場未配置・未参加で受け入れます。
               </p>
             )}
-            {preview.existing && (
+            {review.existing && (
               <p>
-                {preview.existing.deleted
-                  ? `${origin}から取り込んだ世界は削除済みです。`
-                  : `${origin}は「${preview.existing.worldName}」として取り込み済みです。`}
+                {review.additionalCopy
+                  ? "同じ選択を新しい ID で追加します。"
+                  : "同じ選択の取り込み済みの結果を表示します。"}
               </p>
             )}
-            {preview.existing && !preview.existing.deleted && (
-              <button
-                type="button"
-                disabled={busy || disabled}
-                onClick={() => {
-                  const existing = preview.existing;
-                  update(null);
-                  if (existing) openWorld(existing);
-                }}
-              >
-                取り込み済みの世界を開く
-              </button>
-            )}
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (busy || disabled) return;
-                const name = String(
-                  new FormData(event.currentTarget).get("worldName") ?? "",
-                ).trim();
+            <button
+              type="button"
+              disabled={locked}
+              onClick={() => {
                 void command(
                   async () => {
-                    try {
-                      setResult(
-                        await service.accept(
-                          preview.id,
-                          !!preview.existing,
-                          name || null,
-                        ),
-                      );
-                    } catch (error) {
-                      if (error !== "Storage") update(null);
-                      throw error;
-                    }
+                    await service.cancel(review.id);
+                    setReview(null);
                   },
-                  addedNotice,
+                  "",
                   errorMessage,
                   false,
                 );
               }}
             >
-              <label>
-                新しい世界の名前
-                <input
-                  name="worldName"
-                  maxLength={100}
-                  placeholder={preview.name}
-                  disabled={busy || disabled}
-                />
-              </label>
-              <button type="submit" disabled={busy || disabled}>
-                {preview.includesPrivateMemory
-                  ? "長期記憶を含めて新しい世界として追加する"
-                  : preview.existing
-                    ? "別の世界として追加する"
-                    : "新しい世界として追加する"}
+              選び直す
+            </button>
+            {review.existing && !review.additionalCopy && (
+              <button
+                type="button"
+                disabled={locked}
+                onClick={() => reviewSelection(true)}
+              >
+                追加コピーを確認
               </button>
-            </form>
+            )}
+            <button type="button" disabled={locked} onClick={confirm}>
+              {importing
+                ? review.additionalCopy
+                  ? "追加コピーを確定"
+                  : review.existing
+                    ? "受入結果を表示"
+                    : "取り込みを確定"
+                : "ZIP に保存"}
+            </button>
           </>
+        ) : preview ? (
+          <>
+            <p>ワールドセット v{preview.version}</p>
+            {preview.items.length === 0 && <p>選べる定義がありません。</p>}
+            <SelectionFields
+              items={preview.items}
+              selection={selection}
+              change={setSelection}
+              locked={locked}
+            />
+            {sample && (
+              <button type="button" disabled={locked} onClick={clear}>
+                サンプル一覧へ戻る
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={locked || !selection.definitions.length}
+              onClick={() => reviewSelection()}
+            >
+              選択内容を確認
+            </button>
+          </>
+        ) : sample ? (
+          samples.map((entry) => (
+            <section key={entry.sampleId}>
+              <h3>{entry.name}</h3>
+              <p>{entry.summary}</p>
+              <button
+                type="button"
+                disabled={locked}
+                onClick={() => start(entry.sampleId)}
+              >
+                「{entry.name}」の内容を確認
+              </button>
+            </section>
+          ))
+        ) : importing ? (
+          <button type="button" disabled={locked} onClick={() => start()}>
+            ファイルを選ぶ
+          </button>
+        ) : (
+          <button type="button" disabled={locked} onClick={() => start()}>
+            定義一覧を読み込む
+          </button>
         )}
       </ActionDialog>
-      {!fromPreparation && openAddedWorld}
+      {!fromPreparation && accepted}
     </>
   );
 }

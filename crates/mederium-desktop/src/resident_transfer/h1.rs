@@ -9,6 +9,7 @@ pub const H1_SELECTION: &str = h1::SELECTION;
 
 /// The location where the resident experienced the turn, retained on later transfers.
 #[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ExperienceOrigin {
     pub store_id: Uuid,
     pub world_id: Uuid,
@@ -36,6 +37,7 @@ impl ExperienceOrigin {
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EventOrigin {
     pub event_id: Uuid,
     pub sequence: i64,
@@ -49,6 +51,7 @@ pub enum Projection {
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ProjectedEvent {
     pub origin: EventOrigin,
     pub visibility: Projection,
@@ -56,6 +59,7 @@ pub struct ProjectedEvent {
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ExperienceTurn {
     pub position: i64,
     pub origin: ExperienceOrigin,
@@ -63,6 +67,7 @@ pub struct ExperienceTurn {
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RetainedBlock {
     pub position: i64,
     pub id: String,
@@ -73,6 +78,7 @@ pub struct RetainedBlock {
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct H1Snapshot {
     pub revision: String,
     pub selection: String,

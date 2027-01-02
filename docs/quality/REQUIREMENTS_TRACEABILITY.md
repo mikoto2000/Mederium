@@ -266,9 +266,11 @@ R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対�
 | AC144 | world-usage-chart Playwright、既存の resource-ui の利用量・復旧シナリオ、通常 WebView2 |
 | AC145 | 製品構成検査、通常 IPC レジストリ、標準回帰、独立レビュー |
 
-## R48 / AC146〜148 ワールドセット（Issue #258 第1段階）
+## R48 / AC146〜148 ワールドセット
 
-[R48](../product/REQUIREMENTS.md#r48) は [AC146〜148](ACCEPTANCE_CRITERIA.md#ac146148) と [合成検証・利用手順](../verification/issue-258/RUN_RESULTS.md) で追跡する。従来の R46 と住人定義 v1 の回帰を含み、観察状態バックアップは同 Issue の別工程に保留する。
+[R48](../product/REQUIREMENTS.md#r48) と [AC146〜148](ACCEPTANCE_CRITERIA.md#ac146148) は、選択入出力、本人記憶の継続、原子的な受入と再試行、サンプルおよび情報境界を追跡する。 [#351 の検証](../verification/issue-351/RUN_RESULTS.md) · [v3 の形式と利用手順](../design/WORLD_PACKAGE_TRANSFER.md)
+
+従来の定義 ZIP の検証は [#258 第1段階](../verification/issue-258/RUN_RESULTS.md) を参照する。観察状態のバックアップは #258 の別工程。
 
 ## 観察仲間 V1（R49 / AC149〜157 / IMP-097）
 

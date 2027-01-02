@@ -2,23 +2,31 @@
 use super::*;
 use crate::{
     memory_trait_contract::Basis,
-    resident_portability::Definition,
-    world_set::{
-        self, CheckedPackage, InitialProfile, MemoryCapacity, Package, ResidentBody, Stamina,
-        TraitAxis,
-    },
+    world_set::{self, InitialProfile, MemoryCapacity, Stamina, TraitAxis},
 };
+#[cfg(test)]
+use crate::{
+    resident_portability::Definition,
+    world_set::{CheckedPackage, Package, ResidentBody},
+};
+#[cfg(test)]
 use serde::{Deserialize, Serialize};
 use sqlx::{Row, Sqlite, Transaction};
-use std::collections::{HashMap, HashSet};
+#[cfg(test)]
+use std::collections::HashMap;
+use std::collections::HashSet;
 use uuid::Uuid;
 
+#[cfg(test)]
 pub(crate) mod initial_memory;
 #[cfg(test)]
 pub(crate) mod initial_memory_tests;
+#[cfg(test)]
 mod roster;
+#[cfg(test)]
 pub(crate) use roster::ExportRoster;
 
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Scope {
@@ -28,6 +36,7 @@ pub(crate) struct Scope {
     pub place_revision: i64,
 }
 
+#[cfg(test)]
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Receipt {
@@ -37,6 +46,7 @@ pub(crate) struct Receipt {
     pub deleted: bool,
 }
 
+#[cfg(test)]
 pub(crate) struct Acceptance<'a> {
     pub operation: Uuid,
     pub scope: Option<&'a Scope>,
@@ -44,18 +54,21 @@ pub(crate) struct Acceptance<'a> {
     pub name: Option<&'a str>,
 }
 
+#[cfg(test)]
 pub(crate) struct Capture {
     pub package: Package,
     pub revisions: Vec<(String, i64)>,
     pub memory: initial_memory::ExportedMemory,
 }
 
+#[cfg(test)]
 struct Intake<'a> {
     definitions: &'a Package,
     fingerprint: &'a str,
     initial_memory: Option<&'a world_set::initial_memory_archive::Decoded>,
 }
 
+#[cfg(test)]
 impl Generation2Store {
     pub(crate) async fn preview_world_set_roster(
         &self,
@@ -438,6 +451,7 @@ impl Generation2Store {
     }
 }
 
+#[cfg(test)]
 async fn check_boundary(
     tx: &mut Transaction<'_, Sqlite>,
     scope: Option<&Scope>,
@@ -472,13 +486,13 @@ async fn check_boundary(
     }
 }
 
-fn local_key(number: usize) -> String {
+pub(super) fn local_key(number: usize) -> String {
     // Package-local keys are deterministic for a single source ordering and
     // carry no identifiers from the source database.
     Uuid::from_u128((0x4000_u128 << 64) | (0x8000_u128 << 48) | number as u128).to_string()
 }
 
-async fn fresh_id(
+pub(super) async fn fresh_id(
     tx: &mut Transaction<'_, Sqlite>,
     random: &mut (impl FnMut() -> Uuid + Send),
     allocated: &mut HashSet<String>,
@@ -506,6 +520,7 @@ async fn fresh_id(
     Err(Error::Conflict)
 }
 
+#[cfg(test)]
 async fn first_receipt(
     tx: &mut Transaction<'_, Sqlite>,
     package_id: &str,
@@ -523,6 +538,7 @@ async fn first_receipt(
     receipt(tx, &operation).await
 }
 
+#[cfg(test)]
 async fn receipt(
     tx: &mut Transaction<'_, Sqlite>,
     operation: &str,
@@ -543,7 +559,10 @@ async fn receipt(
     }))
 }
 
-fn capture_profile(row: &sqlx::sqlite::SqliteRow, soul: &str) -> Result<InitialProfile, Error> {
+pub(super) fn capture_profile(
+    row: &sqlx::sqlite::SqliteRow,
+    soul: &str,
+) -> Result<InitialProfile, Error> {
     let hash = world_set::sha256(soul.as_bytes());
     let mut profile = InitialProfile {
         stamina: Stamina::Unassessed,
@@ -602,6 +621,7 @@ fn axis(level: i64, basis: &str, capacity: i64) -> Result<TraitAxis, Error> {
     })
 }
 
+#[cfg(test)]
 async fn install_profile(
     tx: &mut Transaction<'_, Sqlite>,
     operation: &str,
@@ -622,24 +642,32 @@ async fn install_profile(
             .await
             .map_err(storage)?;
     }
+    install_profile_values(tx, &agent.id, profile).await
+}
+
+pub(super) async fn install_profile_values(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+    profile: &InitialProfile,
+) -> Result<(), Error> {
     if let Stamina::Assessed { level, .. } = profile.stamina {
         let capacity = mederium_domain::resources::energy::StaminaLevel::new(level)?.capacity();
         sqlx::query("INSERT INTO resident_assessments VALUES(?,NULL,?,?,1,NULL)")
-            .bind(&agent.id)
+            .bind(agent)
             .bind(i64::from(level))
             .bind(capacity)
             .execute(&mut **tx)
             .await
             .map_err(storage)?;
         sqlx::query("INSERT INTO resident_energy VALUES(?,?,?,0,1)")
-            .bind(&agent.id)
+            .bind(agent)
             .bind(capacity)
             .bind(capacity)
             .execute(&mut **tx)
             .await
             .map_err(storage)?;
         sqlx::query("UPDATE resource_residents SET state='Assessed',revision=2 WHERE agent_id=?")
-            .bind(&agent.id)
+            .bind(agent)
             .execute(&mut **tx)
             .await
             .map_err(storage)?;
@@ -655,7 +683,7 @@ async fn install_profile(
         sqlx::query(
             "INSERT INTO resident_memory_traits VALUES(?,1,'Assessed',?,?,?,?,?,?,?,?,?,NULL)",
         )
-        .bind(&agent.id)
+        .bind(agent)
         .bind(
             short
                 .capacity
@@ -682,7 +710,7 @@ async fn install_profile(
             mederium_domain::memory::MemoryLevel::try_from(world_set::PROVISIONAL_MEMORY_LEVEL)?;
         sqlx::query("INSERT INTO resident_memory_traits(agent_id,revision,origin,short_capacity,long_capacity,table_version)
                      VALUES(?,1,'Provisional',?,?,?)")
-            .bind(&agent.id)
+            .bind(agent)
             .bind(default_level.short_capacity().get() as i64)
             .bind(default_level.long_capacity().get() as i64)
             .bind(mederium_domain::memory::MEMORY_CAPACITY_TABLE_VERSION)

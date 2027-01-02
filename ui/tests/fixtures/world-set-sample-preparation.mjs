@@ -1,8 +1,8 @@
-// Prepared app-wide model; every world and resident setting still comes from UI actions.
+// Only this fixture handles assessment and start commands. No provider is invoked.
 export function createSamplePreparation(
   snapshot,
   tokenDefaults,
-  withResidentDefault = false,
+  withResidentDefault,
 ) {
   const connection = {
     id: "sample-test-connection",
@@ -37,23 +37,35 @@ export function createSamplePreparation(
     snapshot.settings.defaultResidentModelRevision = 1;
   }
 
-  function selected() {
-    snapshot.operationContext.epoch = String(
-      Number(snapshot.operationContext.epoch) + 1,
-    );
-    snapshot.residents = snapshot.catalog.agents.map(({ id }) => ({
-      id,
+  function refresh() {
+    snapshot.residents = snapshot.catalog.agents.map((agent) => ({
       assessmentState: "Pending",
-      canAssess: true,
+      canAssess: !!agent.modelProfileId,
       memoryAssessmentState: "Provisional",
       gauge: { ratio: null, label: "準備待ち" },
+      ...snapshot.residents.find(({ id }) => id === agent.id),
+      id: agent.id,
+      placeId:
+        snapshot.managedResidents?.find(
+          ({ definition }) => definition.id === agent.id,
+        )?.placeId ?? null,
     }));
-    snapshot.setupResidents = snapshot.residents.map(({ id }) => ({
-      agentId: id,
-      status: "ResidentModelMissing",
-    }));
-    snapshot.startPreparation = ["BudgetMissing", "ParticipantMissing"];
-    snapshot.observationPreparation = "Incomplete";
+    snapshot.setupResidents = snapshot.residents.flatMap((resident) => {
+      const agent = snapshot.catalog.agents.find(
+        ({ id }) => id === resident.id,
+      );
+      const status = !agent.modelProfileId
+        ? "ResidentModelMissing"
+        : resident.assessmentState !== "Assessed"
+          ? "ResidentAssessmentMissing"
+          : resident.memoryAssessmentState !== "Assessed"
+            ? "ResidentMemoryAssessmentMissing"
+            : null;
+      return status ? [{ agentId: resident.id, status }] : [];
+    });
+    const ready = snapshot.memberships.some(({ present }) => present);
+    snapshot.startPreparation = ready ? [] : ["ParticipantMissing"];
+    snapshot.observationPreparation = ready ? "Ready" : "Incomplete";
   }
 
   function handle(command, args) {
@@ -72,26 +84,42 @@ export function createSamplePreparation(
     const member = snapshot.memberships.find(
       (item) => item.agentId === agentId,
     );
-    const budgetSet = world && tokens?.worldId === world.id;
+    const managed = snapshot.managedResidents?.find(
+      ({ definition }) => definition.id === agentId,
+    );
+    const stopped = snapshot.lifecycle === "Stopped" && !snapshot.runIntent;
+    const context = args.operationContext ?? args.worldScope?.operationContext;
+    const current =
+      context?.epoch === snapshot.operationContext.epoch &&
+      context?.sessionId === snapshot.operationContext.sessionId;
     switch (command) {
-      case "register_resident": {
-        need(withResidentDefault && world && args.value.worldId === world.id);
-        const value = args.value;
+      case "save_managed_resident": {
+        const { definition } = args;
         need(
-          snapshot.catalog.profiles.some(
-            ({ id }) => id === value.modelProfileId,
-          ),
+          withResidentDefault &&
+            stopped &&
+            current &&
+            definition.revision === 0,
         );
-        agents.push({ ...value, revision: 1 });
-        return {
-          agentId: value.id,
-          replayed: false,
-          stamina: "NotSelected",
-          memoryTraits: "NotSelected",
-        };
+        need(
+          !definition.modelProfileId ||
+            snapshot.catalog.profiles.some(
+              ({ id }) => id === definition.modelProfileId,
+            ),
+        );
+        snapshot.managedResidents ??= [];
+        snapshot.managedResidents.push({
+          definition: { ...definition, revision: 1 },
+          worldId: null,
+          placeId: null,
+          present: false,
+          membershipRevision: 1,
+          assessmentState: "Pending",
+        });
+        return;
       }
       case "apply_change": {
-        need(agent && world && agent.worldId === world.id);
+        need(stopped && agent && world && agent.worldId === world.id);
         const { kind, value } = args.value;
         if (kind === "Agent") {
           need(
@@ -101,65 +129,64 @@ export function createSamplePreparation(
               value.revision === agent.revision,
           );
           Object.assign(agent, value, { revision: agent.revision + 1 });
-          setup.status = "ResidentAssessmentMissing";
+          if (managed) Object.assign(managed.definition, agent);
+          resident.canAssess = true;
+          refresh();
           return;
         }
         need(
           kind === "Member" &&
             value.present &&
-            budgetSet &&
             member &&
             !member.present &&
+            managed?.placeId === place.id &&
             resident.memoryAssessmentState === "Assessed",
         );
         member.present = true;
         member.revision += 1;
-        snapshot.startPreparation = [];
-        snapshot.observationPreparation = "Ready";
+        managed.present = true;
+        managed.membershipRevision = member.revision;
+        refresh();
         return;
       }
-      case "save_world_tokens":
-        need(
-          world &&
-            !tokens &&
-            args.worldId === world.id &&
-            args.revision === 0 &&
-            args.value.mode === "Capped" &&
-            Number(args.value.limit) > 0,
-        );
-        snapshot.settings.worldTokens = {
-          ...tokenDefaults,
-          ...args.value,
-          worldId: world.id,
-          available: args.value.limit,
-          signedRemaining: args.value.limit,
-          consumed: "0",
-        };
-        snapshot.startPreparation = ["ParticipantMissing"];
-        return;
       case "world_usage_chart":
         need(
-          budgetSet &&
+          tokens &&
             args.worldId === world.id &&
             args.periodId === tokens.periodId,
         );
         return { ...tokens, pending: false, series: null };
       case "assess_stamina":
         need(
-          budgetSet &&
+          stopped &&
+            current &&
             agent?.modelProfileId === profile.id &&
             setup?.status === "ResidentAssessmentMissing" &&
             resident?.canAssess,
         );
+        snapshot.settings.worldTokens ??= {
+          ...tokenDefaults,
+          worldId: world.id,
+          mode: "Uncapped",
+          limit: null,
+          available: null,
+          signedRemaining: null,
+          overspent: null,
+          consumptionBasisPoints: null,
+          consumed: "0",
+          alertEnabled: false,
+        };
         resident.assessmentState = "Assessed";
         resident.canAssess = false;
         resident.memoryAssessmentState = "Pending";
         resident.memoryAssessmentRevision = "sample-test-memory-revision";
-        setup.status = "ResidentMemoryAssessmentMissing";
+        managed.assessmentState = "Assessed";
+        refresh();
         return;
       case "assess_memory_traits":
         need(
-          budgetSet &&
+          stopped &&
+            current &&
             agent?.modelProfileId === profile.id &&
             setup?.status === "ResidentMemoryAssessmentMissing" &&
             args.consent.assessmentRevision ===
@@ -173,9 +200,7 @@ export function createSamplePreparation(
           shortLevel: 4,
           longLevel: 2,
         };
-        snapshot.setupResidents = snapshot.setupResidents.filter(
-          (item) => item.agentId !== agentId,
-        );
+        refresh();
         return;
       case "simulation_control": {
         const participants = snapshot.memberships.filter(
@@ -183,12 +208,8 @@ export function createSamplePreparation(
         );
         need(
           args.action === "Start" &&
-            budgetSet &&
-            args.operationContext?.epoch === snapshot.operationContext.epoch &&
-            args.operationContext?.sessionId ===
-              snapshot.operationContext.sessionId &&
-            snapshot.lifecycle === "Stopped" &&
-            !snapshot.runIntent &&
+            current &&
+            stopped &&
             snapshot.observationPreparation === "Ready" &&
             participants.length > 0 &&
             participants.every(
@@ -198,8 +219,9 @@ export function createSamplePreparation(
                     id === agentId && modelProfileId === profile.id,
                 ) &&
                 snapshot.residents.some(
-                  ({ id, assessmentState, memoryAssessmentState }) =>
+                  ({ id, placeId, assessmentState, memoryAssessmentState }) =>
                     id === agentId &&
+                    placeId === place.id &&
                     assessmentState === "Assessed" &&
                     memoryAssessmentState === "Assessed",
                 ),
@@ -220,5 +242,5 @@ export function createSamplePreparation(
     }
   }
 
-  return { selected, handle };
+  return { refresh, handle };
 }

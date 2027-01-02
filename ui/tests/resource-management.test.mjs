@@ -81,9 +81,7 @@ test("settings advertises both bundled worlds without reading or importing one",
   assert.match(html, /インポート・エクスポート/);
   assert.match(html, /サンプルワールドを選ぶ/);
   assert.match(html, /雨窓の休憩室/);
-  assert.match(html, /窓辺の談話室.*初期表示場.*スズ、ナギ.*共同台所.*ツムギ/);
   assert.match(html, /灯籠坂の見回り/);
-  assert.match(html, /灯籠小屋.*初期表示場.*コハク、アリ.*霧の石段.*トワ/);
   assert.match(html, /ワールドセットを取り込む/);
   assert.deepEqual(calls, []);
 });

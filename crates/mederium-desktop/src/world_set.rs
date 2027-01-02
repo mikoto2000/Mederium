@@ -1,21 +1,24 @@
-//! Platform-neutral world-set archive validation and definition-only v1 format.
+//! Platform-neutral validation for portable world sets.
+#[cfg(test)]
 pub(crate) mod initial_memory_archive;
+#[cfg(test)]
+#[path = "world_set/legacy_native.rs"]
+pub(crate) mod legacy_native;
 pub(crate) mod native;
 mod samples;
-use crate::{
-    memory_trait_contract::{self, Axis, Basis},
-    resident_portability::{normalize_definition_icon, validate_definition},
-};
+pub(crate) mod v3;
+#[cfg(test)]
+#[path = "world_set/v3_tests.rs"]
+mod v3_tests;
+use crate::memory_trait_contract::{self, Axis, Basis};
+use crate::resident_portability::{normalize_definition_icon, validate_definition};
+#[cfg(test)]
+use mederium_domain::configuration::{Definition, World, WorldId};
 use mederium_domain::{
-    configuration::{Definition, World, WorldId},
     memory::{MemoryLevel, MEMORY_CAPACITY_TABLE_VERSION},
     resources::energy::StaminaLevel,
     Error,
 };
-#[cfg(all(test, windows, feature = "app-shell", feature = "custom-protocol"))]
-pub(crate) fn sample_fixture(id: &str) -> Result<CheckedPackage, Error> {
-    samples::package(id)
-}
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -29,16 +32,22 @@ pub(crate) const FILE_LIMIT: usize = 128 * 1024 * 1024;
 const JSON_LIMIT: usize = 512 * 1024;
 pub(crate) const BODY_LIMIT: usize = 1024 * 1024;
 const ICON_LIMIT: usize = 128 * 1024;
+#[cfg(test)]
 const ENTRY_LIMIT: usize = 640;
 pub(crate) const PLACE_LIMIT: usize = 64;
 pub(crate) const RESIDENT_LIMIT: usize = 256;
 pub(crate) const PROVISIONAL_MEMORY_LEVEL: u8 = 3;
 const FORMAT: &str = "mederium-world-set";
+#[cfg(test)]
 const VERSION: u32 = 1;
+#[cfg(test)]
 const SCOPE: &str = "definitions";
 const MANIFEST: &str = "manifest.json";
+#[cfg(test)]
 const WORLD_METADATA: &str = "world.json";
+#[cfg(test)]
 const WORLD: &str = "WORLD.txt";
+#[cfg(test)]
 const LONGEST_PATH: usize = "residents/00000000-0000-0000-0000-000000000000/SOUL.txt".len();
 
 struct ArchiveFormat {
@@ -49,6 +58,7 @@ struct ArchiveFormat {
     longest_path: usize,
 }
 
+#[cfg(test)]
 const DEFINITIONS: ArchiveFormat = ArchiveFormat {
     version: VERSION,
     scope: SCOPE,
@@ -57,6 +67,7 @@ const DEFINITIONS: ArchiveFormat = ArchiveFormat {
     longest_path: LONGEST_PATH,
 };
 
+#[cfg(test)]
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Package {
     pub id: String,
@@ -72,6 +83,7 @@ pub(crate) struct ResidentBody {
     pub icon: Option<Vec<u8>>,
 }
 
+#[cfg(test)]
 #[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Metadata {
@@ -82,6 +94,7 @@ pub(crate) struct Metadata {
     pub residents: Vec<Resident>,
 }
 
+#[cfg(test)]
 #[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Place {
@@ -89,6 +102,7 @@ pub(crate) struct Place {
     pub name: String,
 }
 
+#[cfg(test)]
 #[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Resident {
@@ -230,12 +244,14 @@ struct Entry {
 #[derive(Deserialize, Serialize)]
 struct NullCount(());
 
+#[cfg(test)]
 #[derive(Debug)]
 pub(crate) struct CheckedPackage {
     pub package: Package,
     pub fingerprint: String,
 }
 
+#[cfg(test)]
 impl Package {
     fn validate(&self) -> Result<(), Error> {
         if !canonical_key(&self.id)
@@ -276,6 +292,7 @@ impl Package {
     }
 }
 
+#[cfg(test)]
 impl Metadata {
     fn validate(&self) -> Result<(), Error> {
         if !(1..=PLACE_LIMIT).contains(&self.places.len()) || self.residents.len() > RESIDENT_LIMIT
@@ -317,6 +334,7 @@ fn invalid(_: impl std::fmt::Display) -> Error {
     Error::InvalidInput
 }
 
+#[cfg(test)]
 fn entry_limit(path: &str) -> Option<usize> {
     match path {
         MANIFEST | WORLD_METADATA => Some(JSON_LIMIT),
@@ -336,10 +354,12 @@ fn entry_limit(path: &str) -> Option<usize> {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn encode(package: &Package) -> Result<Vec<u8>, Error> {
     encode_archive(&package.id, definition_entries(package)?, &DEFINITIONS)
 }
 
+#[cfg(test)]
 fn definition_entries(package: &Package) -> Result<Files, Error> {
     package.validate()?;
     let metadata = serde_json::to_vec(&package.metadata).map_err(invalid)?;
@@ -414,6 +434,7 @@ fn write_zip(files: &Files, format: &ArchiveFormat) -> Result<Vec<u8>, Error> {
     Ok(bytes)
 }
 
+#[cfg(test)]
 pub(crate) fn decode(bytes: &[u8]) -> Result<CheckedPackage, Error> {
     let (id, fingerprint, mut files) = checked_entries(bytes, &DEFINITIONS)?;
     let package = take_definitions(id, &mut files)?;
@@ -452,6 +473,7 @@ fn checked_entries(bytes: &[u8], format: &ArchiveFormat) -> Result<(String, Stri
     Ok((manifest.package_id, fingerprint, files))
 }
 
+#[cfg(test)]
 fn take_definitions(id: String, files: &mut Files) -> Result<Package, Error> {
     let metadata: Metadata =
         serde_json::from_slice(&take(files, WORLD_METADATA)?).map_err(invalid)?;
@@ -593,8 +615,11 @@ pub(crate) fn format_hint(bytes: &[u8]) -> Option<&'static str> {
         header.scope.as_str(),
     ) {
         ("mederium-resident", _, _) => Some("WorldSetResidentFile"),
-        (FORMAT, VERSION, SCOPE) => None,
-        _ if header.is_initial_memory() => None,
+        (FORMAT, version, scope)
+            if version == v3::CURRENT.version && scope == v3::CURRENT.scope =>
+        {
+            None
+        }
         _ => Some("UnsupportedWorldSet"),
     }
 }
@@ -607,6 +632,7 @@ struct Header {
     scope: String,
 }
 
+#[cfg(test)]
 impl Header {
     fn is_initial_memory(&self) -> bool {
         let version = &initial_memory_archive::INITIAL_MEMORY;
@@ -625,8 +651,8 @@ fn read_header(bytes: &[u8]) -> Option<Header> {
     let central_offset = u32::from_le_bytes(end[16..20].try_into().ok()?) as usize;
     if bytes.len() > FILE_LIMIT
         || &end[..8] != b"PK\x05\x06\0\0\0\0"
-        || !(1..=initial_memory_archive::INITIAL_MEMORY.max_entries).contains(&count)
-        || central_size > count * (46 + initial_memory_archive::INITIAL_MEMORY.longest_path)
+        || !(1..=v3::CURRENT.max_entries).contains(&count)
+        || central_size > count * (46 + v3::CURRENT.longest_path)
         || central_offset.checked_add(central_size + 22) != Some(bytes.len())
     {
         return None;

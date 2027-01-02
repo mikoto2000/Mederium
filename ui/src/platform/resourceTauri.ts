@@ -6,7 +6,7 @@ import type {
   ObservationWindowMode,
   ResidentFiles,
   WorldSetPreview,
-  WorldSetMemoryReview,
+  WorldSetReview,
   WorldSetReceipt,
   WorldSets,
   ResidentFileKind,
@@ -207,38 +207,32 @@ export class TauriResourceAdapter implements ResourceApplicationService {
 
   worldSets?: WorldSets;
   private readonly worldSetAdapter: WorldSets = {
-    previewExport: (scope) =>
+    previewExport: () =>
       this.call<WorldSetPreview>("preview_world_set_export", {
-        scope,
         operationContext: this.context(),
       }),
-    save: (previewId, residentKeys) =>
-      this.call<boolean>("export_world_set", {
+    reviewExport: (previewId, selection) =>
+      this.call<WorldSetReview>("review_world_set_export", {
         previewId,
-        residentKeys,
-      }),
-    reviewExport: (previewId, residentKeys, memoryKeys) =>
-      this.call<WorldSetMemoryReview>("review_world_set_export", {
-        previewId,
-        residentKeys,
-        memoryKeys,
+        selection,
       }),
     saveReviewed: (previewId) =>
       this.call<boolean>("export_reviewed_world_set", { previewId }),
-    previewImport: (scope, sampleId) =>
+    previewImport: (sampleId) =>
       this.call<WorldSetPreview | null>("preview_world_set_import", {
-        scope,
         operationContext: this.context(),
         ...(sampleId !== undefined && { sampleId }),
       }),
+    reviewImport: (previewId, selection, additionalCopy) =>
+      this.call<WorldSetReview>("review_world_set_import", {
+        previewId,
+        selection,
+        additionalCopy,
+      }),
     cancel: (previewId) =>
       this.call<void>("cancel_world_set_preview", { previewId }),
-    accept: (previewId, additionalCopy, name) =>
-      this.call<WorldSetReceipt>("accept_world_set", {
-        previewId,
-        additionalCopy,
-        name,
-      }),
+    accept: (previewId) =>
+      this.call<WorldSetReceipt>("accept_world_set", { previewId }),
   };
 
   private chartRead = Promise.resolve();
