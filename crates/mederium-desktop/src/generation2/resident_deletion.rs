@@ -50,18 +50,8 @@ impl Generation2Store {
             &target.id,
         )
         .await?;
-        let related_worlds: Vec<String> = sqlx::query_scalar(
-            "SELECT world_id FROM agents WHERE id=?1 AND world_id IS NOT NULL
-             UNION SELECT world_id FROM resource_executions WHERE agent_id=?1
-             UNION SELECT world_id FROM observation_turn_origins o JOIN experienced_turns x
-               ON x.turn_id=o.turn_id WHERE x.agent_id=?1",
-        )
-        .bind(&target.id)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(storage)?;
-        for world in related_worlds {
-            world_deletion::check_removal_in(&mut tx, &world).await?;
+        if let Some(world) = &target.world_id {
+            world_deletion::check_removal_in(&mut tx, world).await?;
         }
         authorize()?;
         resident_membership::record(&mut tx, &operation, kind, &request, &target.id).await?;
@@ -113,7 +103,11 @@ async fn check_target_in(
           OR EXISTS(SELECT 1 FROM resource_memory_recovery_runs r
               JOIN resource_memory_recovery_reviews v ON v.id=r.review_id
               JOIN memory_jobs j ON j.id=v.job_id
-              WHERE j.agent_id=?1 AND r.state='Active')",
+              WHERE j.agent_id=?1 AND r.state='Active')
+          OR EXISTS(SELECT 1 FROM experienced_turns x
+              JOIN observation_turn_origins o ON o.turn_id=x.turn_id
+              JOIN memory_h1_reset_required h ON h.world_id=o.world_id
+              WHERE x.agent_id=?1)",
     )
     .bind(&target.id)
     .fetch_one(&mut **tx)
@@ -281,6 +275,7 @@ mod tests {
         let catalog = store.catalog().await.unwrap();
         let world = catalog.world.unwrap();
         let agent = &catalog.agents[0];
+        let other = &catalog.agents[1];
         let pool = &store.resources().pool;
         let mut tx = pool.begin().await.unwrap();
         sqlx::query("UPDATE checkpoint SET lifecycle='Stopped'")
@@ -315,13 +310,35 @@ mod tests {
              INSERT INTO resource_result_facts VALUES('past-execution','Missing');
              INSERT INTO resource_usage_facts VALUES('past-execution','Unknown',NULL,'{}');",
         ).execute(&mut *tx).await.unwrap();
-        // Seed an old membership state using the same location write as the product.
-        resident_membership::depart_in(&mut tx, &agent.id, None)
+        sqlx::query(
+            "INSERT INTO simulation_turns VALUES(
+                'old-turn',1,json_object('worldId',?,'placeId',?),'[]','silent',NULL)",
+        )
+        .bind(&world.id)
+        .bind(&catalog.place.unwrap().id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO experienced_turns VALUES(?,'old-turn')")
+            .bind(&other.id)
+            .execute(&mut *tx)
             .await
             .unwrap();
-        resident_membership::set_location_in(&mut tx, &agent.id, agent.revision, None, None)
+        // Seed the previous membership using the same location write as the product.
+        for resident in [agent, other] {
+            resident_membership::depart_in(&mut tx, &resident.id, None)
+                .await
+                .unwrap();
+            resident_membership::set_location_in(
+                &mut tx,
+                &resident.id,
+                resident.revision,
+                None,
+                None,
+            )
             .await
             .unwrap();
+        }
         tx.commit().await.unwrap();
         let context = serde_json::from_value(json!({"sessionId":"fixture","epoch":"0"})).unwrap();
         let target = ResidentDeletionTarget {
@@ -338,6 +355,15 @@ mod tests {
                 .await,
             Err(Error::GateClosed),
         );
+        let other_target = ResidentDeletionTarget {
+            id: other.id.clone(),
+            revision: other.revision + 1,
+            ..target
+        };
+        store
+            .delete_resident(Uuid::new_v4(), &other_target, &context, || Ok(()))
+            .await
+            .unwrap();
         let status: String = sqlx::query_scalar(
             "SELECT status FROM resource_usage_facts WHERE execution_id='past-execution'",
         )
