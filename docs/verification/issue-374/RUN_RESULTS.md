@@ -9,7 +9,7 @@
 - HTTPS: 既存の送信先承認のみ。平文送信の選択・追加確認は表示しない。
 - ローカルHTTP・認証なし: 本文（住人設定・記憶・会話など）の平文送信リスクを明示し、APIキーの承認を要求しない。「平文送信を承認」の明示操作で `BodyOnly` を送る。
 - ローカルHTTP・APIキー認証あり: HTTPSの推奨、本文とAPIキーの平文送信リスク、接続専用の制限付きAPIキーが必要であることを明示する。初期値OFFの追加確認チェックが入るまで承認を無効化し、チェック後に「平文送信を承認」で `DedicatedKeyAndBody` を送る。
-- 3択セレクトボックスは削除した。経路確認・チェック・表示変更だけでは承認せず、取消・閉じる・未チェックでは承認しない。再確認、確認期限切れ、URL・認証方式・接続版・経路の変更で確認とチェックを失効し、再確認時はチェックを初期値OFFに戻す。
+- 3択セレクトボックスは削除した。経路確認・チェック・確認結果の表示更新だけでは承認せず、取消・閉じる・未チェックでは承認しない。再確認、確認期限切れ、URL・認証方式・接続版・経路の変更で確認とチェックを失効し、再確認時はチェックを初期値OFFに戻す。
 - 警告、チェック欄、承認ボタンは `aria-describedby` で関連付け、狭幅・200%拡大でも読めるようにした。Native、IPC、`Denied` / `BodyOnly` / `DedicatedKeyAndBody`、実行・送信前照合、資格情報の非露出、既存のセキュリティ契約は変更しない。
 
 ## Issue #374 の受け入れ条件
@@ -39,9 +39,9 @@
 | Native `route_consents::product_contracts` | 5件成功（認証変更後の旧承認拒否と本文のみでのキー送信拒否の新規回帰を含む）。 |
 | Rust 整形 | 今回変更した `route_consents_contracts.rs` は `rustfmt --check` 成功。`cargo fmt --all -- --check` は今回未変更の既存ファイル（generation2 等）に整形差分があり失敗したため、既存変更には触れていない。 |
 | 文書検査・改善台帳契約 | `python scripts/check_docs.py` は490ファイル成功、改善台帳契約は12件成功。 |
-| 独立レビュー | 実行結果をPRで確認する。 |
+| 独立レビュー | 別エージェントが基点からHEADの差分を確認し GO（必須指摘0）。承認条件、失効・リセット、キーボード、Native非変更、文書・台帳の整合を確認した。任意提案のみ。 |
 
-試験はローカル Chrome と合成 Fake IPC、および合成 SQLite の Native 単体・契約テストを使用した。実 WebView2/Tauri の画面、実接続先・実LLM・実利用者DB、読み上げ実機、公開CIは未検証。実行原本は専用 worktree の `.workflow-state/playwright-full-2.log` と `.workflow-state/resources-ui.log` に保存した。
+試験はローカル Chrome と合成 Fake IPC、および合成 SQLite の Native 単体・契約テストを使用した。実 WebView2/Tauri の画面、実接続先・実LLM・実利用者DB、読み上げ実機は未検証。公開GitHub Actionsの Product Foundation / Documentation ワークフローは `disabled_manually` のため、PR上の公開CIは未実行。実行原本は専用 worktree の `.workflow-state/playwright-full-2.log`、`.workflow-state/resources-ui.log`、`.workflow-state/playwright-targeted.log` に保存した。
 
 ## 先行限定実装の記録（PR #392、履歴）
 
