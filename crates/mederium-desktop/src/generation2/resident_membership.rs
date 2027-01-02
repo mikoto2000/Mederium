@@ -221,7 +221,6 @@ impl Generation2Store {
             super::resident_capture::check_resident_quiescent(&mut tx, source, id).await?;
         }
         authorize()?;
-        let mut left_source = false;
         if let Some(source_place) = current.place.as_deref() {
             depart_in(
                 &mut tx,
@@ -229,14 +228,18 @@ impl Generation2Store {
                 Some((source_place, &current.name, &operation, &request)),
             )
             .await?;
-            left_source = true;
         }
         set_location_in(&mut tx, id, revision, world, place).await?;
-        if !left_source && place.is_some() {
+        if let Some(destination) = place {
             // Placement is the participation intent: a placed resident is
-            // present again without a separate invitation, unless the
-            // database still guards the retired or missing-placement states.
-            join_in(&mut tx, id, world, place).await?;
+            // present again without a separate invitation.
+            join_in(
+                &mut tx,
+                id,
+                destination,
+                Some((&current.name, &operation, &request)),
+            )
+            .await?;
         }
         record(&mut tx, &operation, kind, &request, id).await?;
         tx.commit().await.map_err(storage)
@@ -368,12 +371,9 @@ pub(super) async fn depart_in(
 pub(super) async fn join_in(
     tx: &mut Transaction<'_, Sqlite>,
     id: &str,
-    world: Option<&str>,
-    place: Option<&str>,
+    place: &str,
+    publication: Option<(&str, &str, &str)>,
 ) -> Result<(), Error> {
-    let (Some(world), Some(_)) = (world, place) else {
-        return Ok(());
-    };
     let row: Option<(i64, bool)> =
         sqlx::query_as("SELECT revision,present FROM memberships WHERE agent_id=?")
             .bind(id)
@@ -397,7 +397,37 @@ pub(super) async fn join_in(
     .fetch_one(&mut **tx)
     .await
     .map_err(storage)?;
-    let _ = world;
+    if let Some((name, command, request)) = publication {
+        let command = format!("{command}:joined");
+        let command = command.as_str();
+        crate::scene_storage::save_receipt(tx, command, request).await?;
+        let sequence: i64 = sqlx::query_scalar(
+            "INSERT INTO publication_pending(command_id,kind,text,subject_agent_id)
+             VALUES(?,'AgentJoined',?,?) RETURNING sequence",
+        )
+        .bind(command)
+        .bind(name)
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)?;
+        sqlx::query(
+            "INSERT INTO management_receipt_scopes(command_id,world_id)
+            SELECT ?,world_id FROM places WHERE id=?
+            ON CONFLICT(command_id) DO UPDATE SET world_id=excluded.world_id",
+        )
+        .bind(command)
+        .bind(place)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+        sqlx::query("UPDATE publication_places SET place_id=? WHERE sequence=?")
+            .bind(place)
+            .bind(sequence)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
+    }
     let change =
         json!({"kind":"Member","value":{"agentId":id,"present":true,"revision":revision}});
     sync_target_in(tx, &target, revision, change).await?;

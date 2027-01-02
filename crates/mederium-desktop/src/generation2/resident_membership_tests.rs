@@ -587,3 +587,98 @@ async fn shared_intake_creates_only_unaffiliated_residents_even_in_world_creatio
     ).fetch_one(pool).await.unwrap();
     assert_eq!(counts, (1, 1, 0));
 }
+
+#[tokio::test]
+async fn placed_residents_awaiting_invitation_become_participating_on_upgrade() {
+    use crate::resource_ledger::SCHEMAS;
+    use sqlx::{sqlite::SqliteConnectOptions, Connection, SqliteConnection};
+
+    let directory = std::env::temp_dir().join(format!("mederium-membership-upgrade-{}", Uuid::new_v4()));
+    let generation = directory.join("generation-2");
+    std::fs::create_dir_all(&generation).unwrap();
+    let path = generation.join("mederium.db");
+    let mut old = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&path)
+            .create_if_missing(true)
+            .foreign_keys(false),
+    )
+    .await
+    .unwrap();
+    sqlx::query("CREATE TABLE resource_schema(generation INTEGER NOT NULL CHECK(generation=2),version INTEGER PRIMARY KEY,source TEXT NOT NULL) STRICT")
+        .execute(&mut old).await.unwrap();
+    for (index, &source) in SCHEMAS[..82].iter().enumerate() {
+        sqlx::raw_sql(source).execute(&mut old).await.unwrap();
+        sqlx::query("INSERT INTO resource_schema VALUES(2,?,?)")
+            .bind(index as i64 + 1)
+            .bind(source)
+            .execute(&mut old)
+            .await
+            .unwrap();
+    }
+    let store_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO resource_store_identity VALUES(1,?)")
+        .bind(store_id.to_string())
+        .execute(&mut old)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE checkpoint SET lifecycle='Stopped'")
+        .execute(&mut old)
+        .await
+        .unwrap();
+    let world = Uuid::new_v4().to_string();
+    let place = Uuid::new_v4().to_string();
+    let waiting = Uuid::new_v4().to_string();
+    let joined = Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO worlds VALUES(?,1,1,?)")
+        .bind(&world)
+        .bind(json!({"id":world,"revision":1,"name":"世界","markdown":"世界","intervalSeconds":180}).to_string())
+        .execute(&mut old).await.unwrap();
+    sqlx::query("INSERT INTO places VALUES(?,1,?,?)")
+        .bind(&place)
+        .bind(&world)
+        .bind(json!({"id":place,"worldId":world,"revision":1,"name":"場","markdown":"場"}).to_string())
+        .execute(&mut old).await.unwrap();
+    for (id, name, present) in [(&waiting, "待ち", 0), (&joined, "参加", 1)] {
+        sqlx::query("INSERT INTO agents VALUES(?,1,?,NULL,?)")
+            .bind(id)
+            .bind(&world)
+            .bind(json!({"id":id,"worldId":world,"revision":1,"name":name,"markdown":name,"modelProfileId":null}).to_string())
+            .execute(&mut old).await.unwrap();
+        sqlx::query("INSERT INTO resident_placements VALUES(?,?)")
+            .bind(id)
+            .bind(&place)
+            .execute(&mut old).await.unwrap();
+        sqlx::query("INSERT INTO memberships VALUES(?,?,1)")
+            .bind(id)
+            .bind(present)
+            .execute(&mut old).await.unwrap();
+        sqlx::query("INSERT INTO management_targets VALUES(?,1,1,?,?)")
+            .bind(format!("membership:{id}"))
+            .bind(json!({"kind":"Member","value":{"agentId":id,"present":present==1,"revision":1}}).to_string())
+            .bind(json!({"kind":"Member","value":{"agentId":id,"present":present==1,"revision":1}}).to_string())
+            .execute(&mut old).await.unwrap();
+    }
+    old.close().await.unwrap();
+
+    let store = Generation2Store::open(&directory).await.unwrap();
+    let pool = &store.resources().pool;
+    let waiting_state: (bool, i64) = sqlx::query_as("SELECT present,revision FROM memberships WHERE agent_id=?")
+        .bind(&waiting).fetch_one(pool).await.unwrap();
+    assert_eq!(waiting_state, (true, 2));
+    let joined_state: (bool, i64) = sqlx::query_as("SELECT present,revision FROM memberships WHERE agent_id=?")
+        .bind(&joined).fetch_one(pool).await.unwrap();
+    assert_eq!(joined_state, (true, 1));
+    let kept: (String, String) = sqlx::query_as("SELECT l.place_id,a.data->>'name' FROM agents a JOIN resident_placements l ON l.agent_id=a.id WHERE a.id=?")
+        .bind(&waiting).fetch_one(pool).await.unwrap();
+    assert_eq!(kept, (place.clone(), "待ち".into()));
+    let preview: String = sqlx::query_scalar("SELECT preview FROM management_targets WHERE target=?")
+        .bind(format!("membership:{waiting}"))
+        .fetch_one(pool).await.unwrap();
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&preview).unwrap()["value"]["present"], json!(true));
+    let sent: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_executions")
+        .fetch_one(pool).await.unwrap();
+    assert_eq!(sent, 0);
+    store.close().await;
+    std::fs::remove_dir_all(directory).unwrap();
+}
