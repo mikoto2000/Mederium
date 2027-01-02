@@ -208,49 +208,35 @@ test("observation guidance and model preparation distinguish the same world-list
       { worlds, fail },
     );
 
-  for (const [worlds, fail, observationText, preparationText] of [
-    [
-      [],
-      false,
-      "世界を登録すると観察できます。",
-      "世界はまだ登録されていません。",
-    ],
-    [
-      null,
-      false,
-      "世界一覧をまだ取得できていません。",
-      "世界一覧をまだ取得できていません。",
-    ],
+  for (const [worlds, fail, observationText] of [
+    [[], false, "世界を登録すると観察できます。"],
+    [null, false, "世界一覧をまだ取得できていません。"],
     [
       [world],
       false,
       "登録済みの世界にはまだ場がありません。箱庭で場を登録してください。",
-      "登録済みの世界にはまだ場がありません。",
     ],
     [
       [{ ...world, places: [place] }],
       false,
       "箱庭で場を選び、「この場を観察する」を押してください。",
-      "観察する場が未選択です。",
     ],
-    [
-      [world],
-      true,
-      "最新の世界一覧を読み込めませんでした。",
-      "最新の世界一覧を読み込めませんでした。",
-    ],
+    [[world], true, "最新の世界一覧を読み込めませんでした。"],
     [
       [world],
       false,
       "登録済みの世界にはまだ場がありません。箱庭で場を登録してください。",
-      "登録済みの世界にはまだ場がありません。",
     ],
   ]) {
     await setWorlds(worlds, fail);
-    await expect(guide).toContainText(preparationText);
+    // Observation guidance still distinguishes the world-list states, while
+    // the model response check no longer depends on a registered or selected
+    // world.
     await expect(
       guide.getByRole("button", { name: "モデルの応答確認へ" }),
-    ).toHaveCount(0);
+    ).toBeVisible();
+    await expect(guide).not.toContainText("世界はまだ登録されていません。");
+    await expect(guide).not.toContainText("観察する場が未選択です。");
     await expect(notice).toBeVisible();
     await expect(observe).toBeDisabled();
     await expect(observe).toHaveAccessibleDescription(observationText);

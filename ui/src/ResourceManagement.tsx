@@ -25,7 +25,11 @@ import {
 } from "./GardenDetails.js";
 import { ResourceConnections } from "./ResourceConnections.js";
 import { CompanionSettings } from "./CompanionSettings.js";
-import { ResourceRecovery, UsageReviewDetails } from "./ResourceRecovery.js";
+import {
+  ResourceRecovery,
+  UsageReviewDetails,
+  WORLDLESS_REVIEW_WORLD,
+} from "./ResourceRecovery.js";
 import { ResourceUsage } from "./ResourceUsage.js";
 import { ResourceUsageHistory } from "./ResourceUsageHistory.js";
 import {
@@ -960,7 +964,13 @@ export function ResourceManagement({
           service={service}
           busy={busy}
           command={command}
-          worlds={usageWorlds.slice(0, gardenWorlds.length)}
+          worlds={[
+            ...usageWorlds.slice(0, gardenWorlds.length),
+            {
+              id: WORLDLESS_REVIEW_WORLD,
+              name: "世界に所属しない確認（接続確認）",
+            },
+          ]}
           initialWorldId={linkedUsageWorldId}
         />
       )}

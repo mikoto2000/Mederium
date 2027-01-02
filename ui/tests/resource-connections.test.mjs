@@ -86,31 +86,37 @@ test("default model settings preview inheriting residents and keep explicit assi
   assert.match(html, /個別指定の住人：1名（変更しません）/);
 });
 
-test("model preparation distinguishes an unselected observation scope from an empty world list", () => {
+test("model checks do not depend on a registered or selected observation world", () => {
   const catalog = {
     world: null,
     connections: [{ id: "c", name: "接続先", revision: 1 }],
     profiles: [{ id: "p", modelId: "model", connectionId: "c", revision: 1 }],
   };
-  for (const [observationWorlds, stale, reason] of [
-    [[], false, "世界はまだ登録されていません。"],
-    [undefined, false, "世界一覧をまだ取得できていません。"],
-    [[], true, "最新の世界一覧を読み込めませんでした。"],
-    [[{ places: [] }], false, "登録済みの世界にはまだ場がありません。"],
-    [[{ places: [{}] }], false, "観察する場が未選択です。"],
+  for (const [observationWorlds, stale] of [
+    [[], false],
+    [undefined, false],
+    [[], true],
+    [[{ places: [] }], false],
+    [[{ places: [{}] }], false],
   ]) {
     const snapshot = {
       catalog,
       editingCatalog: catalog,
       observationWorlds,
+      realInferenceEnabled: true,
+      lifecycle: "Stopped",
+      runIntent: false,
       modelPreparation: [{ profileId: "p", status: "CheckResponse" }],
     };
     const response = modelPreparation(snapshot, "p", stale);
-    assert.ok(response.detail.includes(reason), response.detail);
-    assert.equal(response.action, undefined);
+    assert.equal(response.detail, "この接続先はモデルの応答確認が必要です。");
+    assert.equal(response.action.target, "CheckResponse:p");
+    assert.equal(response.action.unavailable, false);
+    assert.equal(response.requiresWorld, undefined);
+    assert.equal(response.worldNotice, undefined);
     snapshot.modelPreparation[0].status = "ModelContract";
     const format = modelPreparation(snapshot, "p", stale);
-    assert.ok(format.detail.includes(reason), format.detail);
+    assert.equal(format.detail, "モデルの能力と上限を確認してください。");
     assert.equal(format.action.target, "ModelContract:p");
     assert.equal(format.action.unavailable, false);
   }

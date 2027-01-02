@@ -518,7 +518,7 @@ test("review regression completes preparation and explicit start and stop with a
   expect(requests).toEqual([]);
 });
 
-test("preparation requires a saved and applied world before offering an existing model probe", async ({
+test("preparation offers an existing model probe without any registered world", async ({
   page,
 }) => {
   await page.goto(
@@ -529,53 +529,28 @@ test("preparation requires a saved and applied world before offering an existing
     .click();
   const guide = page.getByRole("region", { name: "観察をはじめる準備" });
   const next = guide.locator("h3 + div").first();
-  const response = guide.getByRole("button", { name: "モデルの応答確認へ" });
+  const response = next.getByRole("button", { name: "モデルの応答確認へ" });
+  await expect(response).toBeVisible();
+  await expect(guide).toContainText("世界・場を登録してください。");
   await expect(
-    next.getByRole("button", { name: "サンプルワールドを選ぶ" }),
-  ).toBeVisible({ timeout: 2500 });
+    guide.getByRole("button", { name: "サンプルワールドを選ぶ" }),
+  ).toBeVisible();
   await expect(
     guide.getByRole("button", { name: "自分で世界を登録" }),
   ).toBeVisible();
-  await expect(guide).toContainText("世界はまだ登録されていません。");
-  await expect(response).toHaveCount(0);
+  await expect(guide).not.toContainText("世界はまだ登録されていません。");
+  await expect(guide).not.toContainText("観察する場が未選択です。");
 
   const tab = (name) =>
     page.getByRole("navigation").getByRole("button", { name, exact: true });
   await tab("設定").click();
   await expect(
     page.getByRole("button", { name: "モデルの応答を確認" }),
-  ).toHaveCount(0);
-  await tab("箱庭").click();
-  await page
-    .getByRole("button", { name: "観察をはじめる準備", exact: true })
-    .click();
-  await acceptPreparationSample(page, next);
-  await expect(guide).toContainText("観察する場が未選択です。");
-  await expect(guide).not.toContainText("世界・場を登録してください。");
-  await expect(
-    guide.getByRole("button", { name: "自分で世界を登録" }),
-  ).toHaveCount(0);
-  await expect(response).toHaveCount(0);
-
-  await page.evaluate(() => {
-    const snapshot = window.onboardingSnapshot;
-    snapshot.catalog = { ...snapshot.editingCatalog };
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
-  await expect(
-    next.getByRole("button", { name: "モデルの応答確認へ" }),
   ).toBeVisible();
-  expect(
-    await page.evaluate(() =>
-      window.onboardingCalls.map(({ command }) => command),
-    ),
-  ).toEqual([
-    "preview_world_set_import",
-    "review_world_set_import",
-    "accept_world_set",
-    "cancel_world_set_preview",
-    "select_observation_scope",
-  ]);
+  await tab("箱庭").click();
+  await expect(
+    page.getByRole("button", { name: "箱庭で世界を登録する" }),
+  ).toHaveCount(0);
   await response.click();
   const review = page.getByRole("dialog", {
     name: "モデルの応答を確認 — 既存の接続先 / 登録済みモデル",
@@ -585,16 +560,16 @@ test("preparation requires a saved and applied world before offering an existing
   await expect(
     review.getByRole("button", { name: "表示した上限で承認して実行" }),
   ).toBeVisible();
-  const calls = await page.evaluate(() => window.onboardingCalls);
-  expect(calls.map(({ command }) => command)).toEqual([
-    "preview_world_set_import",
-    "review_world_set_import",
-    "accept_world_set",
-    "cancel_world_set_preview",
-    "select_observation_scope",
-    "review_connection_probe",
-  ]);
-  expect(calls.at(-1).args.profileId).toBe("ready-profile");
+  const state = await page.evaluate(() => ({
+    commands: window.onboardingCalls.map(({ command }) => command),
+    profileId: window.onboardingCalls.at(-1)?.args.profileId,
+    world: window.onboardingSnapshot.catalog.world,
+    observationWorlds: window.onboardingSnapshot.observationWorlds,
+  }));
+  expect(state.commands).toEqual(["review_connection_probe"]);
+  expect(state.profileId).toBe("ready-profile");
+  expect(state.world).toBeNull();
+  expect(state.observationWorlds).toEqual([]);
 });
 
 test("usage recovery identifies both owning worlds before confirming either kind of record", async ({

@@ -47,8 +47,9 @@ export function createUsageHistoryFixture(worldId) {
       if (filter.modelId === "read-failed")
         throw new Error("synthetic read failure");
       if (filter.modelId === "history-changed") throw "Conflict";
-      const companionAvailable = !filter.worldId.endsWith("113");
-      const rowCount = filter.worldId === worldId ? "51" : "0";
+      const companionAvailable = !filter.worldId?.endsWith("113");
+      const rowCount =
+        filter.worldId === worldId || filter.worldId === null ? "51" : "0";
       const value =
         filter.modelId === "missing" || rowCount === "0"
           ? null

@@ -158,7 +158,7 @@ export class TauriResourceAdapter implements ResourceApplicationService {
   exportPeriodAdjustments(scope: PeriodUsageScope) {
     return this.call<boolean>("export_period_adjustments", { ...scope });
   }
-  queryUsageReview(worldId: string, page: number) {
+  queryUsageReview(worldId: string | null, page: number) {
     return this.call<UsageReviewPage>("query_usage_review", { worldId, page });
   }
 

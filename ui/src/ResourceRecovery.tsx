@@ -264,7 +264,6 @@ export function ModelResponseCheck({
     onClosed: () => void;
   };
 }) {
-  if (!snapshot.catalog.world && !companionTarget) return null;
   const connection =
     companionTarget?.connection ??
     snapshot.catalog.connections.find(
@@ -423,14 +422,13 @@ export function CompanionResponseCheck({
   const dialogTarget = opened ?? current;
   const stopped =
     ["Stopped", "Paused"].includes(snapshot.lifecycle) && !snapshot.runIntent;
-  const blocked =
-    !snapshot.realInferenceEnabled || !snapshot.catalog.world
-      ? "応答確認に必要な世界と外部送信の設定を確認してください。"
-      : !stopped
-        ? "観察を停止してから、モデルの応答確認を開いてください。"
-        : snapshotStale
-          ? "最新の状態を読み込んでから、モデルの応答確認を開いてください。"
-          : undefined;
+  const blocked = !snapshot.realInferenceEnabled
+    ? "応答確認に必要な外部送信の設定を確認してください。"
+    : !stopped
+      ? "観察を停止してから、モデルの応答確認を開いてください。"
+      : snapshotStale
+        ? "最新の状態を読み込んでから、モデルの応答確認を開いてください。"
+        : undefined;
 
   return (
     <>
@@ -971,6 +969,9 @@ function AccountingTable({
   );
 }
 
+/** Selector value for connection-check records that belong to no world. */
+export const WORLDLESS_REVIEW_WORLD = "world-independent-connection-test";
+
 export function UsageReviewDetails({
   snapshot,
   service,
@@ -1006,7 +1007,8 @@ export function UsageReviewDetails({
   useEffect(() => {
     if (!opened || !worldId) return;
     let active = true;
-    void service.queryUsageReview(worldId, selection.page).then(
+    const queryWorldId = worldId === WORLDLESS_REVIEW_WORLD ? null : worldId;
+    void service.queryUsageReview(queryWorldId, selection.page).then(
       (value) => {
         if (!active) return;
         setResult({ worldId, page: selection.page, response: value });
