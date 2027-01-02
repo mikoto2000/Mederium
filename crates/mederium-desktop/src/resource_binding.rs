@@ -1273,6 +1273,14 @@ async fn memory_trait_confirmation_in(
     ))
 }
 
+/// Snapshot revision for the displayed confirmation. Not a consent token on
+/// its own: every reservation recomputes the digest from native state.
+pub(crate) async fn memory_trait_display_revision_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+) -> Result<String, Error> {
+    Ok(memory_trait_revision_in(tx, agent).await?.to_string())
+}
 pub(crate) async fn memory_trait_confirmation_for_player_in(
     tx: &mut Transaction<'_, Sqlite>,
     owner: uuid::Uuid,
