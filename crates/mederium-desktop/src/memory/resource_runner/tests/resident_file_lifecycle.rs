@@ -682,6 +682,86 @@ async fn world_set_memory_h1_commits_reexports_and_fences_legacy_transfer() {
                 .unwrap();
         assert_eq!(cursor, memory.experience.high_water);
 
+        use crate::generation2::MembershipChange;
+        let context = driver.operation_context();
+        driver
+            .change_resident_membership(
+                Uuid::new_v4(),
+                imported_id,
+                1,
+                &MembershipChange::World {
+                    world_id: current.world_id.clone(),
+                    world_revision: current.world_revision,
+                },
+                &context,
+            )
+            .await
+            .unwrap();
+        driver
+            .change_resident_membership(
+                Uuid::new_v4(),
+                imported_id,
+                2,
+                &MembershipChange::Place {
+                    destination: current.clone(),
+                },
+                &context,
+            )
+            .await
+            .unwrap();
+        let mut new_owner = store
+            .catalog()
+            .await
+            .unwrap()
+            .agents
+            .into_iter()
+            .find(|agent| &agent.id == imported_id)
+            .unwrap();
+        let new_revision = new_owner.revision;
+        new_owner.model_profile_id = catalog
+            .agents
+            .iter()
+            .find(|agent| agent.id == resident)
+            .unwrap()
+            .model_profile_id
+            .clone();
+        driver
+            .accept_change(
+                &id(),
+                ResourceChange::Agent(new_owner),
+                new_revision,
+                new_revision,
+            )
+            .await
+            .unwrap();
+        invite(&driver, imported_id).await;
+        driver.start_fixture(signal.permit()).await.unwrap();
+        let next_event =
+            fixture_experience(&store, &current, imported_id, 1300, "v3 受入後の合成経験").await;
+        let position: i64 = sqlx::query_scalar(
+            "SELECT p.position FROM resident_memory_positions p JOIN simulation_events e ON e.turn_id=p.turn_id
+             WHERE p.agent_id=? AND e.id=?",
+        ).bind(imported_id).bind(next_event.to_string()).fetch_one(&store.resources().pool).await.unwrap();
+        assert_eq!(position, cursor + 1);
+        crate::resource_binding::tests::set_test_short_capacity(&store, imported_id, 1).await;
+        let mut inner = memory_network(&store, fresh_clock(&store).await);
+        let mut observed = ObservedH1 {
+            network: &mut inner,
+            inputs: Vec::new(),
+        };
+        let compacted = commit_h1(&store, &mut observed, &signal, imported_id, None).await;
+        assert_eq!(compacted, position);
+        assert_eq!(observed.inputs.len(), 1);
+        assert!(observed.inputs[0].contains("v3 受入後の合成経験"));
+        let continued = store
+            .native_catalog()
+            .memory_head(imported_id)
+            .await
+            .unwrap();
+        assert!(continued.summary.contains("v3 受入後の合成経験"));
+        assert_eq!(continued.summary.contains(&seed), retain_initial);
+        driver.control(ResourceControl::Stop, false).await.unwrap();
+
         let guard = SourceGuard {
             scope: current,
             resident_id: resident.into(),

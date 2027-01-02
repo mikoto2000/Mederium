@@ -282,7 +282,8 @@ async fn sources_in(tx: &mut Transaction<'_, Sqlite>) -> Result<Vec<Source>, Err
            OR EXISTS(SELECT 1 FROM resident_transfer_initial_memory s WHERE s.agent_id=a.id)
            OR EXISTS(SELECT 1 FROM memory_heads h WHERE h.agent_id=a.id AND h.compacted_through>0)
            OR EXISTS(SELECT 1 FROM resident_memory_turns t WHERE t.agent_id=a.id AND t.outcome IS NOT NULL)
-         FROM agents a WHERE NOT EXISTS(SELECT 1 FROM resident_retirements r WHERE r.agent_id=a.id)
+         FROM agents a WHERE a.data->>'name' IS NOT NULL
+           AND NOT EXISTS(SELECT 1 FROM resident_retirements r WHERE r.agent_id=a.id)
            AND NOT EXISTS(SELECT 1 FROM retired_worlds r WHERE r.id=a.world_id)
          ORDER BY 1,2",
     ).fetch_all(&mut **tx).await.map_err(storage)?;
@@ -550,7 +551,7 @@ async fn receipt_status(
         let sql = match item.kind {
             Kind::World => "SELECT w.data->>'name' FROM worlds w WHERE w.id=?1 AND NOT EXISTS(SELECT 1 FROM retired_worlds WHERE id=?1)",
             Kind::Place => "SELECT p.data->>'name' FROM places p WHERE p.id=?1 AND NOT EXISTS(SELECT 1 FROM retired_worlds WHERE id=p.world_id)",
-            Kind::Resident => "SELECT a.data->>'name' FROM agents a WHERE a.id=?1 AND NOT EXISTS(SELECT 1 FROM resident_retirements WHERE agent_id=?1)",
+            Kind::Resident => "SELECT a.data->>'name' FROM agents a WHERE a.id=?1 AND a.data->>'name' IS NOT NULL AND NOT EXISTS(SELECT 1 FROM resident_retirements WHERE agent_id=?1)",
         };
         let name: Option<String> = sqlx::query_scalar(sql)
             .bind(&item.id)

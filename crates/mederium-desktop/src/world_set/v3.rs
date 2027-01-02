@@ -176,6 +176,18 @@ impl Memory {
         }
         let capacity = profile.long_capacity()?;
         if let Some(initial) = &self.initial {
+            let static_receipts = [
+                profile.stamina_origin.as_ref(),
+                profile.trait_origin.as_ref(),
+            ]
+            .into_iter()
+            .flatten()
+            .filter_map(AssessmentOrigin::world_set_receipt);
+            for receipt in static_receipts {
+                if !initial.seed.origin().same_world_set_acceptance(receipt) {
+                    return Err(Error::Conflict);
+                }
+            }
             self.experience.validate_with_initial(capacity)?;
             crate::generation2::initial_memory_storage::InitialMemory::from_portable(
                 initial.seed.origin().clone(),
