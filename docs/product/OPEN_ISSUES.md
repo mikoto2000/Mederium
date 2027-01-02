@@ -498,3 +498,9 @@ Issue 本文は HTTP の3択廃止と専用チェックによる明示同意を�
 先行限定UI（PR #397）では [R46](REQUIREMENTS.md#r46) と [AC137〜140](../quality/ACCEPTANCE_CRITERIA.md#ac137-140) の旧契約（所属・配置・招待を個別に確定）を適用していた。後続で R46 と AC139 を改訂し、[#380](https://github.com/mikoto2000/Mederium/issues/380) の採用案に沿って、別世界の場への原子的な一括変更、配置を参加意思とする参加状態（membership の参加更新と AgentJoined／AgentLeft 記録）、既存の配置済み・未参加データの schema 83 移行、招待操作・文言の削除、退出の場未配置変更への統合を実装した。
 
 [#382](https://github.com/mikoto2000/Mederium/issues/382)（IMP-127）の明示観察開始時の未評価分の自動準備は PR #409（`db100a8`）が別途実装した。本項目は既存の評価不足ゲートを維持した状態で PR #411 として統合し、#382 の自動評価と配置＝参加を組み合わせた合同の実行契約（開始承認範囲、経路承認、開始後の対象・版の再照合）、進行中のターン集合を途中で書き換えないターン境界、#382・#378・#371 との準備・参加・表示の最終統合は未検証。実 WebView2・実 DB・実 LLM・製品起動は未検証。 [IMP-125](IMPROVEMENT_BACKLOG.md#imp-125) · [限定実装と一括変更の記録](../verification/issue-380/RUN_RESULTS.md#マージ後の回帰pr-411-c89d8a0)
+
+## #426 Native 全体回帰の保留
+
+互換 HTTP の報告12件は、対応候補の旧配置 fixture と R46・AC139 の現行配置契約が不整合。報告当時の個別失敗名と最新 main での結果は未確認。現行契約に沿った合成試験準備の見直しは、実行系の検証範囲を別途合意した段階で判断する。#329 の TCP 接続失敗は別の観測地点で原因未確定。[照合記録](../verification/issue-426/RUN_RESULTS.md#報告対象14件)
+
+2027-01-02 の利用者方針により v75・v67 等の旧 DB 互換は今回のリリース要件外。現行の利用実績の保存と再オープンは #426、現行ワールドセット v3 の合同保全は #427 の判定範囲。互換 HTTP 12件の確認と独立レビュー・統合後回帰が残り、V1 の Native 全体回帰は未判定。[利用者方針](https://github.com/mikoto2000/Mederium/issues/426) · [#427](https://github.com/mikoto2000/Mederium/issues/427)
