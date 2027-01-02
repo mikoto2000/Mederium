@@ -156,3 +156,105 @@ test("registered worlds without an observation target keep guidance in the garde
   await expect(page.locator(".layout > header")).toHaveCount(0);
   expect(await navigation(page).boundingBox()).toEqual(before);
 });
+
+test("observation guidance and model preparation distinguish the same world-list states", async ({
+  page,
+}) => {
+  await page.goto(
+    fixture +
+      "?scene=onboarding-discovery&approved&format-check&existing-model",
+  );
+  await page.waitForFunction(() => Boolean(window.onboardingSnapshot));
+  await page
+    .getByRole("button", { name: "観察をはじめる準備", exact: true })
+    .click();
+  const guide = page.getByRole("region", { name: "観察をはじめる準備" });
+  await expect(guide).toBeVisible();
+  const observe = tab(page, "観察");
+  const notice = page.locator("#observe-unavailable");
+  const navBox = await navigation(page).boundingBox();
+  const world = {
+    id: "world-fixture",
+    name: "合成の世界",
+    revision: 7,
+    places: [],
+  };
+  const place = {
+    id: "place-fixture",
+    name: "合成の場",
+    revision: 3,
+    participants: [],
+  };
+  const setWorlds = (worlds, fail = false) =>
+    page.evaluate(
+      ({ worlds, fail }) => {
+        const snapshot = window.onboardingSnapshot;
+        snapshot.catalog.world = null;
+        snapshot.catalog.place = null;
+        snapshot.lifecycle = "Stopped";
+        snapshot.modelPreparation = [
+          { profileId: "fixture-existing-model", status: "CheckResponse" },
+        ];
+        if (worlds === null) delete snapshot.observationWorlds;
+        else snapshot.observationWorlds = worlds;
+        window.discovery.failWorldList = fail;
+        document.dispatchEvent(new Event("visibilitychange"));
+      },
+      { worlds, fail },
+    );
+
+  for (const [worlds, fail, observationText, preparationText] of [
+    [
+      [],
+      false,
+      "世界を登録すると観察できます。",
+      "世界はまだ登録されていません。",
+    ],
+    [
+      null,
+      false,
+      "世界一覧をまだ取得できていません。",
+      "世界一覧をまだ取得できていません。",
+    ],
+    [
+      [world],
+      false,
+      "登録済みの世界にはまだ場がありません。箱庭で場を登録してください。",
+      "登録済みの世界にはまだ場がありません。",
+    ],
+    [
+      [{ ...world, places: [place] }],
+      false,
+      "箱庭で場を選び、「この場を観察する」を押してください。",
+      "観察する場が未選択です。",
+    ],
+    [
+      [world],
+      true,
+      "最新の世界一覧を読み込めませんでした。",
+      "最新の世界一覧を読み込めませんでした。",
+    ],
+    [
+      [world],
+      false,
+      "登録済みの世界にはまだ場がありません。箱庭で場を登録してください。",
+      "登録済みの世界にはまだ場がありません。",
+    ],
+  ]) {
+    await setWorlds(worlds, fail);
+    await expect(guide).toContainText(preparationText);
+    await expect(
+      guide.getByRole("button", { name: "モデルの応答確認へ" }),
+    ).toHaveCount(0);
+    await expect(notice).toBeVisible();
+    await expect(observe).toBeDisabled();
+    await expect(observe).toHaveAccessibleDescription(observationText);
+    expect(await navigation(page).boundingBox()).toEqual(navBox);
+  }
+  await tab(page, "設定").click();
+  await expect(notice).toBeHidden();
+  await expect(observe).toHaveAccessibleDescription(
+    "登録済みの世界にはまだ場がありません。箱庭で場を登録してください。",
+  );
+  expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
+});

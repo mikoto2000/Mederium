@@ -52,7 +52,11 @@ import {
   evaluationUsageGuide,
   ModelResponseCheck,
 } from "./ResourceRecovery.js";
-import { PlaceEvaluation, ResourcePreparation } from "./ResourcePreparation.js";
+import {
+  observationTargetNotice,
+  PlaceEvaluation,
+  ResourcePreparation,
+} from "./ResourcePreparation.js";
 import type { FileTransferDestination } from "./SettingsFileTransfer.js";
 import type { PreparationAction } from "./ResourcePreparation.js";
 import { ResourceCommandGate } from "./resourceCommandGate.js";
@@ -933,12 +937,13 @@ export function ResourceApp({
     currentWorld?.places.findIndex(
       (place) => place.id === snapshot?.catalog.place?.id,
     ) ?? -1;
+  const snapshotStale = snapshotPending || !!pollError;
   const observationUnavailable = !snapshot
-    ? "箱庭を読み込んでいます…"
+    ? pollError
+      ? "箱庭を読み込めませんでした。"
+      : "箱庭を読み込んでいます…"
     : !snapshot.catalog.world
-      ? worlds.length
-        ? "箱庭で場を選び、「この場を観察する」を押してください。"
-        : "世界を登録すると観察できます。"
+      ? observationTargetNotice(snapshot, snapshotStale)
       : undefined;
   const scopeLocked =
     !snapshot ||
@@ -991,7 +996,7 @@ export function ResourceApp({
   const preparation = snapshot && (
     <ResourcePreparation
       snapshot={snapshot}
-      snapshotStale={snapshotPending || !!pollError}
+      snapshotStale={snapshotStale}
       discoveryResults={discoveryResults}
       busy={busy || interrupting || snapshotPending || !!pollError}
       onAction={prepareAction}
@@ -1139,7 +1144,7 @@ export function ResourceApp({
                     savedModelId={savedModelId}
                     visible={visible}
                     snapshot={snapshot}
-                    snapshotStale={snapshotPending || !!pollError}
+                    snapshotStale={snapshotStale}
                     busy={busy || interrupting || snapshot.busy}
                     service={service}
                     command={command}
@@ -1168,7 +1173,7 @@ export function ResourceApp({
               <ModelDiscoveryContext.Provider
                 value={{
                   results: discoveryResults,
-                  stale: snapshotPending || !!pollError,
+                  stale: snapshotStale,
                   fetchModels,
                   isEditingCurrent,
                   isCurrent,
@@ -1222,7 +1227,7 @@ export function ResourceApp({
                   gardenWorldAdd={gardenWorldAdd}
                   gardenExpansion={gardenExpansion}
                   snapshotPending={snapshotPending}
-                  snapshotStale={snapshotPending || !!pollError}
+                  snapshotStale={snapshotStale}
                   service={service}
                   busy={busy || interrupting}
                   command={command}
