@@ -2412,6 +2412,16 @@
             catalog.profiles.push({ ...args.value.value, revision: 1 });
             return;
           }
+          if (command === "apply_change" && args.value.kind === "World") {
+            const saved = { ...args.value.value, revision: 1 };
+            catalog.world = saved;
+            catalog.place = null;
+            snapshot.editingCatalog.world = saved;
+            snapshot.observationWorlds = [
+              { ...saved, selectedPlaceId: null, places: [] },
+            ];
+            return;
+          }
           if (command === "review_model_format") {
             const profile = catalog.profiles.find(
               (p) => p.id === args.profileId,
