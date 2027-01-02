@@ -2,6 +2,170 @@ use super::*;
 use crate::catalog::sample_draft;
 
 #[tokio::test]
+async fn deleting_an_unselected_world_preserves_the_selected_checkpoint() {
+    use super::garden_management::GardenTarget;
+
+    let store = Generation2Store::memory().await.unwrap();
+    store.register_samples(sample_draft()).await.unwrap();
+    sqlx::query("UPDATE checkpoint SET lifecycle='Stopped',run_intent=0,opened_once=1")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    let before = store.catalog().await.unwrap();
+    let mut world = before.world.clone().unwrap();
+    let mut place = before.place.clone().unwrap();
+    world.id = uuid::Uuid::new_v4().to_string();
+    world.revision = 0;
+    place.id = uuid::Uuid::new_v4().to_string();
+    place.revision = 0;
+    place.world_id = world.id.clone();
+    store
+        .create_observation_world(world.clone(), place.clone(), || Ok(()))
+        .await
+        .unwrap();
+
+    let target = GardenTarget {
+        world_id: world.id.clone(),
+        place_id: None,
+    };
+    let original = store.garden_detail(&target).await.unwrap().unwrap();
+    let mut replacement = place.clone();
+    replacement.id = uuid::Uuid::new_v4().to_string();
+    sqlx::query("DELETE FROM places WHERE id=?")
+        .bind(&place.id)
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    store
+        .create_observation_place(&world.id, 1, replacement, || Ok(()))
+        .await
+        .unwrap();
+    let current = store.garden_detail(&target).await.unwrap().unwrap();
+    assert_eq!(original.place_count, current.place_count);
+    assert_eq!(
+        store
+            .delete_garden_target(&original.deletion, || Ok(()))
+            .await,
+        Err(Error::Conflict),
+    );
+    assert_eq!(
+        store
+            .delete_garden_target(&current.deletion, || Ok(()))
+            .await,
+        Ok(false),
+    );
+    assert!(store.garden_detail(&target).await.unwrap().is_none());
+    let after = store.catalog().await.unwrap();
+    assert_eq!(before.world.unwrap().id, after.world.unwrap().id);
+    assert_eq!(before.place.unwrap().id, after.place.unwrap().id);
+    assert!(
+        sqlx::query_scalar::<_, bool>("SELECT opened_once FROM checkpoint WHERE singleton=1")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap()
+    );
+}
+
+#[tokio::test]
+async fn managed_place_deletion_keeps_its_checkpoint_and_accounting_guards() {
+    use super::garden_management::GardenTarget;
+    use crate::resource_driver::{ResourceControl, ResourceDriver};
+    use crate::runtime::{SystemClock, SystemRandom};
+    use std::sync::Arc;
+
+    let store = Arc::new(Generation2Store::memory().await.unwrap());
+    store.register_samples(sample_draft()).await.unwrap();
+    let before = store.catalog().await.unwrap();
+    let mut place = before.place.clone().unwrap();
+    place.id = uuid::Uuid::new_v4().to_string();
+    place.revision = 0;
+    store
+        .create_observation_place(&place.world_id, 1, place.clone(), || Ok(()))
+        .await
+        .unwrap();
+    let target = GardenTarget {
+        world_id: place.world_id.clone(),
+        place_id: Some(place.id.clone()),
+    };
+    let detail = store.garden_detail(&target).await.unwrap().unwrap();
+    let driver = ResourceDriver::new(store.clone(), SystemClock::default(), SystemRandom)
+        .await
+        .unwrap();
+    driver.control(ResourceControl::Stop, false).await.unwrap();
+    let context = driver.operation_context();
+    let pool = &store.resources().pool;
+    sqlx::query("UPDATE place_checkpoints SET lifecycle='Running',run_intent=1 WHERE place_id=?")
+        .bind(&place.id)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        driver
+            .delete_garden_target(&detail.deletion, &context)
+            .await,
+        Err(Error::Conflict),
+    );
+    sqlx::query("UPDATE place_checkpoints SET lifecycle='Stopped',run_intent=0 WHERE place_id=?")
+        .bind(&place.id)
+        .execute(pool)
+        .await
+        .unwrap();
+    let connection = uuid::Uuid::new_v4().to_string();
+    store
+        .save_connection(catalog::ConnectionDto {
+            id: connection.clone(),
+            revision: 0,
+            name: "fixture".into(),
+            url: "https://fixture.invalid/v1".into(),
+            auth_mode: "none".into(),
+        })
+        .await
+        .unwrap();
+    let request = uuid::Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO resource_model_list_claims VALUES(?,?,1,'fixture',1,?,NULL)")
+        .bind(&request)
+        .bind(&connection)
+        .bind(&place.world_id)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        driver
+            .delete_garden_target(&detail.deletion, &context)
+            .await,
+        Err(Error::WorldDeletionMetadataUnknown),
+    );
+    let probe =
+        crate::test_support::pending_probe_for_world(&store, &connection, &place.world_id).await;
+    probe.claim(&store).await;
+    sqlx::query("INSERT INTO resource_model_list_outcomes VALUES(?,'Completed',200,1)")
+        .bind(&request)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        driver
+            .delete_garden_target(&detail.deletion, &context)
+            .await,
+        Err(Error::AccountingReviewRequired),
+    );
+    assert!(store.garden_detail(&target).await.unwrap().is_some());
+    assert_eq!(
+        store.catalog().await.unwrap().place.unwrap().id,
+        before.place.unwrap().id
+    );
+    let other_driver = ResourceDriver::new(store.clone(), SystemClock::default(), SystemRandom)
+        .await
+        .unwrap();
+    assert_eq!(
+        other_driver
+            .delete_garden_target(&detail.deletion, &context)
+            .await,
+        Err(Error::GateClosed),
+    );
+}
+
+#[tokio::test]
 async fn stopped_world_deletion_keeps_app_settings_and_gives_the_next_samples_fresh_ids() {
     let store = Generation2Store::memory().await.unwrap();
     store.register_samples(sample_draft()).await.unwrap();

@@ -1,3 +1,10 @@
+-- Restore the v52 purge trigger before replaying the v80 guard migration.
+DROP TRIGGER world_purge_requires_stopped_live_world;
+CREATE TRIGGER world_purge_requires_stopped_active_world BEFORE INSERT ON world_purge_guard
+WHEN NOT EXISTS(SELECT 1 FROM worlds WHERE id=NEW.world_id AND singleton=1)
+  OR NOT EXISTS(SELECT 1 FROM checkpoint WHERE singleton=1 AND lifecycle='Stopped' AND run_intent=0)
+BEGIN SELECT RAISE(ABORT,'WorldPurgeRequiresStop'); END;
+
 -- Remove the v77 trigger before its v68 target table.
 DROP TRIGGER clear_companion_model_after_retirement;
 
