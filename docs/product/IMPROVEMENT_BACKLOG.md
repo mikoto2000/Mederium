@@ -181,7 +181,7 @@
 | IMP-116 | 住人一覧の見出し・登録・削除ボタンとカードレイアウトの整理 | UX | 2027-01-02利用者体験評価・修正方針指定 / [#371](https://github.com/mikoto2000/Mederium/issues/371) | P2（案） | 採用 | 一部実装済み | V1 #371 | R46（関連） | [371-1〜7](../quality/ACCEPTANCE_CRITERIA.md#issue-371) |
 | IMP-117 | 初期設定ウィザードから接続先を編集できるようにする | BUG/UX | 2027-01-02利用者体験評価・修正方針指定 / [#372](https://github.com/mikoto2000/Mederium/issues/372) | P1（案） | 採用 | 検証中 | Windows通常版 #372 | R08（関連） | AC46（関連） |
 | IMP-118 | 全画面のエラー・警告・通知の表示設計を見直し統一する | BUG/UX | 2027-01-02利用者体験評価・改善方針採用 / [#373](https://github.com/mikoto2000/Mederium/issues/373) | P1（案） | 採用 | 一部実装済み | V1向けUX改善 #373 | R16/R43（関連） | AC46/AC109/AC124〜127（関連）、373-1〜8 |
-| IMP-119 | 送信先承認の平文送信セレクトボックスを廃止し認証方式に応じた確認にする | UX | 2027-01-02利用者体験評価・AI改善提案への採用指示 / [#374](https://github.com/mikoto2000/Mederium/issues/374) | P2（案） | 採用 | 一部実装済み | P4後改善 #374 | R08/R09（関連） | AC16/AC46（関連） |
+| IMP-119 | 送信先承認の平文送信セレクトボックスを廃止し認証方式に応じた確認にする | UX | 2027-01-02利用者体験評価・AI改善提案への採用指示 / [#374](https://github.com/mikoto2000/Mederium/issues/374) | P2（案） | 採用 | 検証中 | P4後改善 #374 | R08/R09（関連） | AC16/AC46（関連） |
 | IMP-120 | 初期設定ウィザードの処理待ち・画面切り替え時にローディングを表示する | UX | 2027-01-02利用者体験評価・改善要望 / [#375](https://github.com/mikoto2000/Mederium/issues/375) | P2（案） | 採用 | 一部実装済み | 初期設定UX #375 | R08/R16（関連） | AC46（関連） |
 | IMP-121 | 接続先・モデルの確認処理から世界依存を解消し、不要な世界依存を横断調査する | BUG/UX/仕様変更 | 2027-01-02利用者体験評価・AI改善提案への採用指示 / [#376](https://github.com/mikoto2000/Mederium/issues/376) | P1（案） | 採用 | 実装済み | P4後改善 #376 | R08/R09/R16/R29/R36/R33/R46（関連） | AC46/AC92/AC95/AC111/AC112/AC137/AC162（関連） |
 | IMP-122 | ワールドセット取り込み画面の用語統一と取り込み結果の表示・操作整理 | UX | 2027-01-02利用者体験評価・改善方針採用 / [#377](https://github.com/mikoto2000/Mederium/issues/377) | P2（案） | 採用 | 検証中 | V1 改善 #377 | R48（関連） | AC146〜148（関連） |
@@ -6841,14 +6841,14 @@ Windows実製品の画面、スクリーンリーダー、OS通知の実機確�
 - 登録日: 2027-01-02
 - 優先度: P2（案）
 - 採否: 採用
-- 対応状況: 一部実装済み
+- 対応状況: 検証中
 - 対応フェーズ: P4後改善 #374
 - 関連要求: R08/R09（関連）
 - 関連受け入れ条件: AC16/AC46（関連）、#374の受け入れ条件
 - 関連する改善項目: IMP-017・IMP-117・IMP-118
 - 関連ADR: なし
 - 関連Issue: [#374](https://github.com/mikoto2000/Mederium/issues/374)（関連 #209・#372・#373）
-- 関連PR: なし
+- 関連PR: [#425](https://github.com/mikoto2000/Mederium/pull/425)
 
 ### 背景・問題
 
@@ -6868,15 +6868,17 @@ Windows実製品の画面、スクリーンリーダー、OS通知の実機確�
 
 ### 現在の実装状況
 
-設定・初期設定ウィザード・モデル登録の共通確認へ通信方式・認証方式・未確認表示と、選択欄のそばの平文警告を追加した。#372・#373 が入った `27e0b4dc` での合同回帰に続き、#377 を含む `10b9c55c` を基点に `codex/issue-374-377-ux` で再検証した。HTTPの3択と既存の拒否初期値・明示確定を維持し、承認可否は従来どおり `route_policy` を含む Native の処理が判定する。
+設定の接続先カード、初期設定ウィザード、モデル登録の共通確認から3択セレクトボックスを廃止し、確認済みの通信方式・認証方式に応じた明示承認へ変更した。HTTPSは通常の送信先承認のみ、ローカルHTTPの認証なしは本文の平文リスクを表示して `BodyOnly`、APIキー認証ありはHTTPS推奨・本文とキーのリスク・接続専用の制限付きキーを表示し、初期値OFFの追加チェック後に `DedicatedKeyAndBody` を送る。未確認・不一致の経路は承認を無効化し、取消・閉じる・未チェックでは承認しない。再確認・期限切れ・接続や認証方式の変更で確認とチェックをリセットする。
+
+Native・IPC・実行契約・資格情報の非露出は変更せず、既存の `Denied` / `BodyOnly` / `DedicatedKeyAndBody` と送信前照合を維持した。
 
 ### 実装・検証の根拠
 
-利用者スクリーンショットと採用・限定着手指示、[SECURITY](../design/SECURITY.md)、[共通確認の表示](../../ui/src/ResourceConnections.tsx)、[経路ポリシー](../../crates/mederium-desktop/src/route_policy.rs)、[実装・検証記録](../verification/issue-374/RUN_RESULTS.md)、[#374](https://github.com/mikoto2000/Mederium/issues/374)。
+[PR #425](https://github.com/mikoto2000/Mederium/pull/425)（`codex/issue-374-approval-ui`、基点 main `2742f2a4f324f09c4088900ee6c12320bcb10505`）、[実装・検証記録](../verification/issue-374/RUN_RESULTS.md)、[UI仕様](../ui/UI_SPECIFICATION.md#m06-送信先確認の通信方式認証方式374)、[AC16/AC46](../quality/ACCEPTANCE_CRITERIA.md)、[SECURITY](../design/SECURITY.md)、[共通確認の表示](../../ui/src/ResourceConnections.tsx)、[経路ポリシー](../../crates/mederium-desktop/src/route_policy.rs)、[#374](https://github.com/mikoto2000/Mederium/issues/374)。
 
 ### 残作業・未検証事項
 
-3択の廃止、自動選択、キー送信専用チェックへの置換とその再確認時のリセット、承認手順の変更は元の Issue の残件。実装方法は別途判断する。独立レビュー、公開 CI、#374 の main 統合後の回帰と Windows/Tauri の実画面での確認が残る。[対象範囲の差](OPEN_ISSUES.md#374-送信先承認の限定実装と残件)
+実WebView2・実Tauriの画面、実接続先・実LLM・実利用者DB、読み上げ実機、公開CIは未検証。ローカルChromeと合成Fake IPC、およびNativeの独立試験で受入範囲を確認した。
 
 ### 更新履歴
 
@@ -6884,6 +6886,7 @@ Windows実製品の画面、スクリーンリーダー、OS通知の実機確�
 - 2027-01-02: 後続の限定着手指示により表示と説明を実装し、採用／一部実装済みに更新。判定と未達項目は[検証記録](../verification/issue-374/RUN_RESULTS.md)に記録。
 - 2027-01-02 — #372・#373 を含む `27e0b4dc` へ載せ替え、3入口で URL 訂正、承認失敗の通知、平文警告と明示承認を合同回帰。採用／一部実装済みを維持。
 - 2027-01-02 — #377 を含む `10b9c55c` へ載せ替え、3入口の送信先確認とワールドセット取り込みの操作元通知を再検証。採用／一部実装済みを維持。
+- 2027-01-02 — 元Issueの残件として3択を廃止し、認証方式別の明示承認、初期OFFのキー送信チェック、未確認経路の承認無効化、再確認時のリセットを実装。設定・初期設定・モデル登録の3入口を Fake IPC/Playwright と Native 回帰で確認し、採用／検証中に更新。 [PR #425](https://github.com/mikoto2000/Mederium/pull/425) · [検証記録](../verification/issue-374/RUN_RESULTS.md)
 
 <a id="imp-120"></a>
 

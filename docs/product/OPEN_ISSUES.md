@@ -489,10 +489,6 @@ R41の住人・記憶削除とR46の異世界移住で新IDを発行する旧契
 
 [85項目の台帳](../verification/issue-346/INVENTORY.md) · [#340](https://github.com/mikoto2000/Mederium/issues/340)
 
-## #374 送信先承認の限定実装と残件
-
-Issue 本文は HTTP の3択廃止と専用チェックによる明示同意を求めている。2027-01-02の限定着手指示は、通信方式・認証方式と平文リスクの表示を実装し、現行の3択・初期値・確定・承認契約を維持する。この候補は元の Issue の AC1〜3 の一部に対応する。未達項目は実装着手範囲の見直しが必要になった時点で再判断する。#372・#373 を含む `27e0b4dc` 上で、編集後の再確認、承認失敗通知、平文警告を3入口で合同回帰した。[Issue #374](https://github.com/mikoto2000/Mederium/issues/374) · [検証と未達項目](../verification/issue-374/RUN_RESULTS.md)
-
 ## #380 所属・配置・参加の操作統合
 
 先行限定UI（PR #397）では [R46](REQUIREMENTS.md#r46) と [AC137〜140](../quality/ACCEPTANCE_CRITERIA.md#ac137-140) の旧契約（所属・配置・招待を個別に確定）を適用していた。後続で R46 と AC139 を改訂し、[#380](https://github.com/mikoto2000/Mederium/issues/380) の採用案に沿って、別世界の場への原子的な一括変更、配置を参加意思とする参加状態（membership の参加更新と AgentJoined／AgentLeft 記録）、既存の配置済み・未参加データの schema 83 移行、招待操作・文言の削除、退出の場未配置変更への統合を実装した。
