@@ -1,5 +1,6 @@
 import { useContext, useId, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, PointerEvent } from "react";
+import { WORLDLESS_CONNECTION_TEST_WORLD as WORLDLESS_WORLD } from "./resourceApplication.js";
 import { usageUtc } from "./ResourceUsage.js";
 import type {
   ResourceApplicationService,
@@ -14,9 +15,6 @@ import type {
 } from "./resourceApplication.js";
 import { tokenQuantity } from "./worldUsageChart.js";
 import { CommandFeedbackContext, useInputFeedback } from "./CommandFeedback.js";
-
-/** Selector sentinel for connection-check usage that belongs to no world. */
-const WORLDLESS_WORLD = "world-independent-connection-test";
 
 const kindLabels: Record<UsageKind, string> = {
   Observation: "通常観察",

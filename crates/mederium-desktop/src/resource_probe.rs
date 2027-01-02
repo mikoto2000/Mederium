@@ -915,6 +915,65 @@ async fn pending_model_checks_stay_valid_across_world_switch_and_deletion() {
     store.close().await;
 }
 
+#[cfg(test)]
+#[tokio::test]
+async fn world_scope_execution_still_requires_a_world_after_0082() {
+    use mederium_domain::resources::world::{Cycle, Policy};
+    let (store, _signal) = crate::resource_binding::tests::fixture().await;
+    let world_id = store.catalog().await.unwrap().world.unwrap().id;
+    store
+        .resources()
+        .configure(
+            &uuid::Uuid::new_v4().to_string(),
+            &world_id,
+            0,
+            crate::resource_ledger::WorldConfiguration {
+                policy: Policy::capped(1000, Cycle::Manual).unwrap(),
+                cycle: Cycle::Manual,
+                timezone: "UTC".into(),
+                alert_enabled: false,
+                alert_threshold: 20,
+            },
+            1000,
+        )
+        .await
+        .unwrap();
+    let period: String =
+        sqlx::query_scalar("SELECT current_period FROM world_token_settings WHERE world_id=?")
+            .bind(&world_id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    let insert = |id: &str, world: Option<&str>| {
+        let id = id.to_owned();
+        let period = period.clone();
+        let world = world.map(str::to_owned);
+        let pool = store.resources().pool.clone();
+        async move {
+            sqlx::query(
+                "INSERT INTO resource_executions
+                 (id,cohort_id,world_id,period_id,turn_id,scope,purpose,configuration_revision,identity,created_ms)
+                 VALUES(?1,?1,?2,?3,NULL,'World','Decision',1,'{}',1)",
+            )
+            .bind(&id)
+            .bind(world)
+            .bind(&period)
+            .execute(&pool)
+            .await
+        }
+    };
+    // A World-scope execution with no world is still rejected by the schema.
+    assert!(insert(&uuid::Uuid::new_v4().to_string(), None)
+        .await
+        .is_err());
+    // The same row with its world is accepted, so the rejection is specific
+    // to the missing world.
+    insert(&uuid::Uuid::new_v4().to_string(), Some(&world_id))
+        .await
+        .unwrap();
+    store.close().await;
+}
+
 pub(crate) async fn validate_format_claim_in(
     tx: &mut Transaction<'_, Sqlite>,
     identity: &RequestIdentity,

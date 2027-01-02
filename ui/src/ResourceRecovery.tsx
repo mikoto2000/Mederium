@@ -10,6 +10,7 @@ import type {
   UsageReview,
   UsageReviewPage,
 } from "./resourceApplication.js";
+import { WORLDLESS_CONNECTION_TEST_WORLD as WORLDLESS_REVIEW_WORLD } from "./resourceApplication.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
 import type {
   CompanionConnectionHold,
@@ -968,9 +969,6 @@ function AccountingTable({
     </div>
   );
 }
-
-/** Selector value for connection-check records that belong to no world. */
-export const WORLDLESS_REVIEW_WORLD = "world-independent-connection-test";
 
 export function UsageReviewDetails({
   snapshot,

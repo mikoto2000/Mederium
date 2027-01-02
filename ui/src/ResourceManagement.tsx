@@ -13,6 +13,7 @@ import type {
   SampleDraft,
   Snapshot,
 } from "./resourceApplication.js";
+import { WORLDLESS_CONNECTION_TEST_WORLD as WORLDLESS_REVIEW_WORLD } from "./resourceApplication.js";
 import { ActionDialog } from "./ActionDialog.js";
 import { CommandTarget, InlineCommandFeedback } from "./CommandFeedback.js";
 import type { CommandCompletion } from "./CommandFeedback.js";
@@ -24,11 +25,7 @@ import {
 } from "./GardenDetails.js";
 import { ResourceConnections } from "./ResourceConnections.js";
 import { CompanionSettings } from "./CompanionSettings.js";
-import {
-  ResourceRecovery,
-  UsageReviewDetails,
-  WORLDLESS_REVIEW_WORLD,
-} from "./ResourceRecovery.js";
+import { ResourceRecovery, UsageReviewDetails } from "./ResourceRecovery.js";
 import { ResourceUsage } from "./ResourceUsage.js";
 import { ResourceUsageHistory } from "./ResourceUsageHistory.js";
 import {

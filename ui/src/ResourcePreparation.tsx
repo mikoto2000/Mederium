@@ -91,16 +91,6 @@ const observationTargetNotices = {
   unselected: "箱庭で場を選び、「この場を観察する」を押してください。",
 };
 
-const modelCheckNotices = {
-  ...unavailableWorldListNotices,
-  noWorld:
-    "世界はまだ登録されていません。モデル確認には箱庭で登録した場を観察先に設定してください。",
-  noPlace:
-    "登録済みの世界にはまだ場がありません。箱庭で場を登録し、「この場を観察する」を押してください。観察の開始は不要です。",
-  unselected:
-    "観察する場が未選択です。箱庭で場を選び、「この場を観察する」を押してください。観察の開始は不要です。",
-};
-
 export function observationTargetNotice(
   snapshot: Snapshot,
   snapshotStale: boolean,
@@ -110,19 +100,10 @@ export function observationTargetNotice(
   ];
 }
 
-export function modelCheckWorldNotice(
-  snapshot: Snapshot,
-  snapshotStale: boolean,
-) {
-  return modelCheckNotices[
-    observationWorldAvailability(snapshot.observationWorlds, snapshotStale)
-  ];
-}
-
 export function modelPreparation(
   snapshot: Snapshot,
   profileId: string,
-  snapshotStale = false,
+  _snapshotStale = false,
 ) {
   const edited = snapshot.editingCatalog.profiles.find(
     (profile) => profile.id === profileId,

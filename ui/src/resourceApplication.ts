@@ -14,6 +14,9 @@ export type WorldUsageChart = WorldUsageChartQuery & {
 };
 export type UsageKind =
   "Observation" | "Companion" | "Evaluation" | "Metadata" | "Other";
+/** Selector sentinel for connection-check usage that belongs to no world. */
+export const WORLDLESS_CONNECTION_TEST_WORLD =
+  "world-independent-connection-test";
 export type UsageHistoryFilter = {
   /** `null` selects world-independent connection-test records. */
   worldId: string | null;

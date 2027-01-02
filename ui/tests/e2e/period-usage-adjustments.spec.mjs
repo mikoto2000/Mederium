@@ -127,6 +127,7 @@ test("recorded usage distinguishes duplicate world names from a real numbered na
     "庭の世界（2）",
     "庭の世界（3）",
     "庭の世界（1）",
+    "世界に所属しない確認（接続確認）",
   ]);
   await setUsageDates(panel);
   const kinds = ["Observation", "Companion", "Observation"];

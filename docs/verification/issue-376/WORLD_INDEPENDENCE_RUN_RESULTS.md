@@ -69,4 +69,27 @@ Native の結果は Rust 差分が最終の載せ替え前と同一のため、�
 
 ### 未実施・環境依存
 
-実 WebView2、実利用者 DB、実 LLM、配布環境は未確認。CI は無効化中。独立レビューと main 統合は別工程。
+実 WebView2、実利用者 DB、実 LLM、配布環境は未確認。CI は無効化中。
+
+## PR #396 のマージとマージ後協回帰
+
+恒久対応は [PR #396](https://github.com/mikoto2000/Mederium/pull/396) を main に統合した（マージコミット `fb182ead5fb923879c306f678f32697b4e6d9297`、統合前の main は `a47c696`）。マージ後の main（`fb182ea`）で次を確認した。
+
+| 検証（マージ後 main） | 結果 |
+| --- | --- |
+| UI 単体 `npm test` | 83 件成功。 |
+| UI ビルド `npm run build` | 成功。 |
+| Prettier・`cargo fmt`・`check_docs.py`（485 ファイル）・`test_backlog_contract.py` | 成功。 |
+| Playwright 対象6スペック（Edge headless、Fake IPC） | 121 件成功。 |
+| Playwright 全体 | 321 件成功・2 件失敗。失敗は下記の残対応で修正した（世界選択肢の期待値、既存の不安定な1件は単体で成功）。 |
+| Native `resource_probe::` | 5 件成功。 |
+| Native `resource_ledger::usage_history::` | 10 件成功。 |
+| Native lib 全体（`--test-threads=1`、`RUST_MIN_STACK=134217728`） | 562 件成功・14 件失敗（37 ignored）。失敗は既知の基点失敗（compatible_http 12件、v75、world_set native）。 |
+
+## マージ後の残対応
+
+- `period-usage-adjustments.spec.mjs` の世界選択肢の期待値に「世界に所属しない確認（接続確認）」を追加（世界ゼロ件の選択肢の重複名・連番名の回帰を維持）。
+- 世界非所属の未確定・精算待ち明細（`scope=ConnectionTest`、`worldId=null`）を利用量の明細から選択して `接続確認（世界予算外）` として参照でき、所有世界A/Bの明細に混ざらないことを Fake IPC の追加試験で確認。
+- `resource_executions` の `scope='World'` 行が `world_id` NULL を拒否し、同じ行が世界 ID を伴えば受理されることを Native/合成 SQLite の追加試験で確認（0082 の CHECK の裏付け）。
+- 世界非所属の確認マーカー定数を `resourceApplication.ts` に集約し、未使用になった世界案内の定義を準備画面から削除した。
+- 独立レビュー（マージ後、`a47c696`→`ac84a76` の差分）は **GO-with-notes**（必須指摘0）。指摘は世界非所属の `resource_probe_reviews`・`resource_probe_scope_reviews` の NULL がスキーマ制約ではなく呼出経路で限定されている点（防御の厚みの情報）、重複定数、未使用の案内定義、台帳の旧記述だった。定数・未使用定義・台帳は本対応で整理し、スキーマ制約の限定は既存の呼出経路（ConnectionTest 専用スコープ）を変更しない既知の設計事項として記録する。
