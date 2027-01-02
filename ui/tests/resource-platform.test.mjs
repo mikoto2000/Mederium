@@ -26,23 +26,21 @@ test("restoring the tray confirmation sends only the fixed app setting command",
   assert.deepEqual(calls, [["restore_tray_confirmation"]]);
 });
 
-test("polling preserves the resident file adapter while its capability is unchanged", async () => {
-  let residentFileSupport = "memory";
+test("polling preserves the world set adapter while its capability is unchanged", async () => {
+  let worldSetAvailable = true;
   const adapter = new TauriResourceAdapter(async () => ({
-    residentFileSupport,
+    worldSetAvailable,
     targets: [],
     memberships: [],
   }));
   await adapter.snapshot();
-  const original = adapter.residentFiles;
+  const original = adapter.worldSets;
   await adapter.snapshot();
-  assert.equal(adapter.residentFiles, original);
-  residentFileSupport = "definition";
+  assert.equal(adapter.worldSets, original);
+  assert.ok(original);
+  worldSetAvailable = false;
   await adapter.snapshot();
-  assert.equal(adapter.residentFiles.memoryAvailable, false);
-  residentFileSupport = undefined;
-  await adapter.snapshot();
-  assert.equal(adapter.residentFiles, undefined);
+  assert.equal(adapter.worldSets, undefined);
 });
 
 const world = {

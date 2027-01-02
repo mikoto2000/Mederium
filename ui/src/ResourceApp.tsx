@@ -57,8 +57,6 @@ export function resourceErrorMessage(error: unknown): string {
     Conflict:
       "別の処理や設定の変更がありました。開いている確認画面を閉じ、現在の状態を確認してから、必要な操作を開き直してください。",
     InvalidInput: "入力内容を確認してください。",
-    UnsupportedResidentFile:
-      "この住人ファイルは以前の暗号化形式か、未対応の版です。この版では取り込めません。元のファイルは変更せずに残しています。",
     BudgetInsufficient:
       "利用の上限で処理を停止しました。接続先の利用制限と利用量を確認してください。",
     AccountingReviewRequired:

@@ -80,8 +80,7 @@ fn start(
         .manage(ApplicationService {
             driver: driver.clone(),
             world_sets: crate::world_set::native::WorldSetFiles::new(driver.clone()),
-            resident_files_enabled: false,
-            resident_import_previews: Default::default(),
+            world_set_available: false,
             native_inference_ready: enable_inference,
             credential_storage_ready: enable_inference,
             browser_storage_disabled: Arc::new(AtomicBool::new(enable_inference)),

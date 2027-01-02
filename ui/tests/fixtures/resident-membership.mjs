@@ -5,7 +5,7 @@ export function residentMembershipFixture(snapshot, world, place) {
   const withWorld = new URLSearchParams(location.search).has("withWorld");
   Object.assign(snapshot, {
     lifecycle: "Stopped",
-    residentFileSupport: "definition",
+    worldSetAvailable: !withWorld,
     managedResidents: managed,
     timeline: [],
     observationWorlds: withWorld
@@ -107,32 +107,55 @@ export function residentMembershipFixture(snapshot, world, place) {
         sync();
         break;
       }
-      case "preview_resident_file":
-        if (args.target.worldId || args.target.placeId) throw "Conflict";
+      case "preview_world_set_import":
         return {
           id: "fixture-preview",
-          kind: "definition",
-          name: "ファイルの住人",
-          soul: "合成の定義",
-          worldName: null,
-          placeName: null,
-          sameName: false,
+          version: 3,
+          sample: false,
+          items: [
+            {
+              key: "resident-1",
+              kind: "resident",
+              name: "ファイルの住人",
+              parent: null,
+              hasMemory: false,
+            },
+          ],
+        };
+      case "review_world_set_import":
+        if (
+          args.previewId !== "fixture-preview" ||
+          args.additionalCopy ||
+          args.selection.definitions.join() !== "resident-1" ||
+          args.selection.memory.length
+        )
+          throw "Conflict";
+        return {
+          id: "fixture-review",
+          items: [{ key: "resident-1", kind: "resident" }],
+          memoryKeys: [],
           existing: null,
         };
-      case "accept_resident_file":
-        if (args.previewId !== "fixture-preview") throw "Conflict";
+      case "accept_world_set":
+        if (args.previewId !== "fixture-review") throw "Conflict";
         append({
           id: "fixture-file-resident",
           name: "ファイルの住人",
           markdown: "合成の定義",
         });
         return {
-          residentId: "fixture-file-resident",
-          worldId: null,
-          placeId: null,
-          deleted: false,
+          items: [
+            {
+              key: "resident-1",
+              kind: "resident",
+              id: "fixture-file-resident",
+              name: "ファイルの住人",
+              worldId: null,
+              deleted: false,
+            },
+          ],
         };
-      case "cancel_resident_file_preview":
+      case "cancel_world_set_preview":
         break;
       default:
         throw new Error("Unexpected resident membership command: " + command);

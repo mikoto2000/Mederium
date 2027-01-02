@@ -938,7 +938,6 @@ export function ResourceManagement({
               command={command}
               destination={fileTransferDestination}
               fromPreparation={guideTarget === "world-set-samples"}
-              onPrepare={(target) => onNavigate("garden", target)}
             />
           }
         />

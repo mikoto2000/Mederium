@@ -88,7 +88,7 @@ test("register while empty, reload, then assign and place in two confirmed opera
   expect(external).toEqual([]);
 });
 
-test("existing resident-file entry imports without a selected world or place", async ({
+test("world set imports a definition into empty storage as an unaffiliated resident", async ({
   page,
 }) => {
   await page.goto(fixture);
@@ -97,13 +97,17 @@ test("existing resident-file entry imports without a selected world or place", a
     page.getByRole("navigation", { name: "設定の目次" }),
     "インポート・エクスポート",
   ).click();
-  await button(page, "住人をファイルから取り込む").click();
+  await button(page, "ワールドセットを取り込む").click();
   const dialog = page.getByRole("dialog", {
-    name: "住人をファイルから取り込む",
+    name: "ワールドセットを取り込む",
   });
   await button(dialog, "ファイルを選ぶ").click();
-  await expect(dialog.getByText(/世界未所属.*場未配置/)).toBeVisible();
-  await button(dialog, "未参加で登録する").click();
+  await dialog.getByRole("checkbox", { name: /ファイルの住人/ }).check();
+  await button(dialog, "選択内容を確認").click();
+  await expect(
+    dialog.getByRole("heading", { name: "選択内容の確認" }),
+  ).toBeVisible();
+  await button(dialog, "取り込みを確定").click();
   await page.keyboard.press("Escape");
   await residents(page);
   await expect(
@@ -112,12 +116,21 @@ test("existing resident-file entry imports without a selected world or place", a
   await expect(
     page.getByText("世界未所属 ／ 場未配置 ／ 未参加"),
   ).toBeVisible();
-  const [preview, accepted] = await calls(page);
-  expect(preview.command).toBe("preview_resident_file");
-  expect(Object.keys(preview.args.target)).toEqual(["operationContext"]);
+  const [preview, review, accepted] = await calls(page);
+  expect(preview).toMatchObject({
+    command: "preview_world_set_import",
+    args: { operationContext: expect.any(Object) },
+  });
+  expect(review).toMatchObject({
+    command: "review_world_set_import",
+    args: {
+      selection: { definitions: ["resident-1"], memory: [] },
+      additionalCopy: false,
+    },
+  });
   expect(accepted).toMatchObject({
-    command: "accept_resident_file",
-    args: { previewId: "fixture-preview", additionalCopy: false },
+    command: "accept_world_set",
+    args: { previewId: "fixture-review" },
   });
 });
 

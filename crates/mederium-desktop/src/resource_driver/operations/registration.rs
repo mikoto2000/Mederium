@@ -15,61 +15,6 @@ pub struct RegistrationReceipt {
     pub memory_traits: RegistrationEvaluation,
 }
 impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
-    #[cfg(any(test, all(windows, feature = "app-shell")))]
-    pub(crate) async fn preview_unaffiliated_resident(
-        &self,
-        name: &str,
-        context: &OperationContext,
-    ) -> Result<bool, Error> {
-        let lease = self.lease()?;
-        let mut state = self.state.lock().await;
-        self.observe_epoch(&mut state);
-        require_stopped(&state)?;
-        self.check_context(context, &lease)?;
-        let mut tx = self.store.resources().pool.begin().await.map_err(storage)?;
-        crate::generation2::resident_membership::require_quiet(&mut tx).await?;
-        sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM agents a WHERE a.data->>'name'=?
-                AND NOT EXISTS(SELECT 1 FROM resident_retirements r WHERE r.agent_id=a.id))",
-        )
-        .bind(name)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(storage)
-    }
-
-    #[cfg(any(test, all(windows, feature = "app-shell")))]
-    pub(crate) async fn accept_unaffiliated_resident(
-        &self,
-        operation: uuid::Uuid,
-        intake: crate::resident_transfer::ResidentIntake<'_>,
-        copy: crate::resident_transfer::PackageCopy,
-        context: &OperationContext,
-    ) -> Result<crate::resident_transfer::AcceptanceReceipt, Error> {
-        let lease = self.lease()?;
-        let mut state = self.state.lock().await;
-        self.observe_epoch(&mut state);
-        require_stopped(&state)?;
-        self.check_context(context, &lease)?;
-        let mut tx = self
-            .store
-            .resources()
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(storage)?;
-        let receipt = crate::generation2::resident_transfer::accept_unaffiliated_in(
-            &mut tx,
-            operation,
-            intake,
-            copy,
-            || self.check_context(context, &lease),
-        )
-        .await?;
-        tx.commit().await.map_err(storage)?;
-        Ok(receipt)
-    }
-
     pub async fn save_managed_resident(
         &self,
         operation: uuid::Uuid,
@@ -110,7 +55,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         Ok(())
     }
 
-    #[cfg(any(test, all(windows, feature = "app-shell")))]
+    #[cfg(test)]
     pub(crate) async fn capture_resident_with_initial(
         &self,
         guard: &crate::resident_transfer::SourceGuard,
@@ -125,7 +70,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .await
     }
 
-    #[cfg(any(test, all(windows, feature = "app-shell")))]
+    #[cfg(test)]
     pub(crate) async fn accept_resident_with_initial(
         &self,
         operation: uuid::Uuid,
@@ -166,6 +111,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .await
     }
 
+    #[cfg(test)]
     pub async fn capture_remembered(
         &self,
         guard: &crate::resident_transfer::SourceGuard,
@@ -182,6 +128,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     }
 
     /// A file import creates an independent resident using the existing stopped-write gate.
+    #[cfg(test)]
     pub async fn accept_remembered_package(
         &self,
         operation_id: uuid::Uuid,
@@ -202,6 +149,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     }
 
     /// Native file imports use local confirmation and never acquire a network session.
+    #[cfg(test)]
     pub async fn accept_definition_package(
         &self,
         operation_id: uuid::Uuid,

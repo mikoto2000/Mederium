@@ -1,7 +1,7 @@
 use super::*;
 use crate::{generation2::Generation2Store, resource_driver::ResourceDriver};
 
-fn assert_retired_history_command(command: &str, rejected: serde_json::Value) {
+fn assert_retired_command(command: &str, rejected: serde_json::Value) {
     let old_permission = format!("allow-{}", command.replace('_', "-"));
     // Tauri can still describe an ungranted permission left in generated build files.
     assert!(
@@ -10,7 +10,7 @@ fn assert_retired_history_command(command: &str, rejected: serde_json::Value) {
             || rejected == serde_json::json!(
                 format!("{command} not allowed. Permissions associated with this command: {old_permission}")
             ),
-        "retired history command {command}: {rejected}"
+        "retired command {command}: {rejected}"
     );
 }
 fn retired_history_requests(
@@ -89,8 +89,7 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         driver: driver.clone(),
         world_sets: world_set_files::WorldSets::new(driver.clone()),
         native_inference_ready: true,
-        resident_files_enabled: true,
-        resident_import_previews: Default::default(),
+        world_set_available: true,
         credential_storage_ready: true,
         browser_storage_disabled: Arc::new(std::sync::atomic::AtomicBool::new(true)),
         #[cfg(not(feature = "diagnostic-dev"))]
@@ -128,7 +127,8 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         .unwrap()
         .deserialize::<serde_json::Value>()
         .unwrap();
-    assert_eq!(value["residentFileSupport"], "memory");
+    assert!(value.get("residentFileSupport").is_none());
+    assert_eq!(value["worldSetAvailable"], true);
     assert!(value["operationContext"]["sessionId"].is_string());
     assert_eq!(value["operationContext"]["epoch"], "0");
     assert!(value["settings"]["worldTokens"].is_null());
@@ -420,10 +420,7 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         &history["beforeSequence"],
     ) {
         for origin in [local, "https://remote.invalid"] {
-            assert_retired_history_command(
-                command,
-                invoke(command, body.clone(), origin).unwrap_err(),
-            );
+            assert_retired_command(command, invoke(command, body.clone(), origin).unwrap_err());
         }
     }
     assert_eq!(
@@ -707,47 +704,16 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
             serde_json::json!("InvalidInput")
         );
     }
-    #[cfg(feature = "diagnostic-dev")]
-    for command in ["preview_resident_file", "export_resident_file"] {
-        let error = invoke(command, serde_json::json!({}), local).unwrap_err();
-        assert!(
-            error
-                .as_str()
-                .is_some_and(|value| value.starts_with(&format!("{command} not allowed."))),
-            "{command}: {error}"
-        );
-    }
-    #[cfg(not(feature = "diagnostic-dev"))]
-    for command in ["preview_resident_file", "export_resident_file"] {
-        let mut request = serde_json::json!({
-            "target": {
-                "worldId": "11111111-1111-4111-8111-111111111111",
-                "worldRevision": 1,
-                "placeId": "22222222-2222-4222-8222-222222222222",
-                "placeRevision": 1,
-                "operationContext": { "sessionId": "session", "epoch": "0" }
-            }
-        });
-        if command == "export_resident_file" {
-            request["residentId"] = serde_json::json!("33333333-3333-4333-8333-333333333333");
-            request["residentRevision"] = serde_json::json!(1);
-            request["kind"] = serde_json::json!("definition");
-        }
-        assert!(invoke(command, request.clone(), "https://remote.invalid").is_err());
-        if command == "export_resident_file" {
-            let mut retired_intent = request.clone();
-            retired_intent["kind"] = serde_json::json!("relocation");
-            assert_eq!(
-                invoke(command, retired_intent, local).unwrap_err(),
-                serde_json::json!("InvalidInput")
-            );
-        }
-        for unexpected in ["path", "passphrase", "memory"] {
-            let mut injected = request.clone();
-            injected[unexpected] = serde_json::json!("private sentinel");
-            assert_eq!(
-                invoke(command, injected, local).unwrap_err(),
-                serde_json::json!("InvalidInput")
+    for command in [
+        "export_resident_file",
+        "preview_resident_file",
+        "cancel_resident_file_preview",
+        "accept_resident_file",
+    ] {
+        for origin in [local, "https://remote.invalid"] {
+            assert_retired_command(
+                command,
+                invoke(command, serde_json::json!({}), origin).unwrap_err(),
             );
         }
     }
@@ -956,8 +922,7 @@ fn actual_registry_keeps_browser_gate_and_sanitizes_json_and_binary_input_errors
             driver: driver.clone(),
             world_sets: world_set_files::WorldSets::new(driver.clone()),
             native_inference_ready: true,
-            resident_files_enabled: false,
-            resident_import_previews: Default::default(),
+            world_set_available: false,
             credential_storage_ready: true,
             browser_storage_disabled: browser.clone(),
             #[cfg(not(feature = "diagnostic-dev"))]
@@ -1281,8 +1246,7 @@ fn world_place_and_local_transfer_commands_use_the_main_window_and_current_nativ
             driver: driver.clone(),
             world_sets: world_set_files::WorldSets::new(driver.clone()),
             native_inference_ready: false,
-            resident_files_enabled: false,
-            resident_import_previews: Default::default(),
+            world_set_available: false,
             credential_storage_ready: false,
             browser_storage_disabled: Arc::new(AtomicBool::new(true)),
             #[cfg(not(feature = "diagnostic-dev"))]
@@ -1532,10 +1496,7 @@ fn world_place_and_local_transfer_commands_use_the_main_window_and_current_nativ
         &serde_json::json!("9007199254740993"),
     ) {
         for window in [&main, &other] {
-            assert_retired_history_command(
-                command,
-                call(window, command, body.clone()).unwrap_err(),
-            );
+            assert_retired_command(command, call(window, command, body.clone()).unwrap_err());
         }
     }
     let history = serde_json::json!({

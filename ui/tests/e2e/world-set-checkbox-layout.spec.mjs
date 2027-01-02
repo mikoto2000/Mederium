@@ -161,9 +161,7 @@ async function inspectAndClose(page, name, count) {
 test("existing registration and definition correction checkboxes use the shared layout", async ({
   page,
 }) => {
-  await page.goto(
-    "/ui/tests/fixtures/resource-ui.html?scene=resident-files&cards",
-  );
+  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=resident-cards");
   const button = (name) => page.getByRole("button", { name, exact: true });
   const inspectCorrection = async (name) => {
     const dialog = page.getByRole("dialog", { name });

@@ -998,13 +998,6 @@
       let wrongWorldFile =
         fileTransferTest &&
         new URLSearchParams(location.search).has("wrongKind");
-      let wrongResidentFile = wrongWorldFile;
-      const residentFileCommands = new Set([
-        "preview_resident_file",
-        "cancel_resident_file_preview",
-        "accept_resident_file",
-        "export_resident_file",
-      ]);
       let worldSetActive = null;
       let worldSetReview = null;
       const worldSetReceipts = new Map();
@@ -1099,7 +1092,6 @@
           },
         ];
         if (fileTransferTest) {
-          snapshot.residentFileSupport = "memory";
           snapshot.lifecycle =
             new URLSearchParams(location.search).get("fileTransferState") ??
             "Stopped";
@@ -1147,74 +1139,58 @@
         window.readWorldSetSnapshot = () => structuredClone(snapshot);
       }
 
-      let residentCopies = 0;
-      let residentPreview = 0;
-      let activeResidentPreview = null;
-      const firstResidentRegistration = {
-        residentId: "new-resident-1",
-        worldId: "first-world",
-        placeId: "first-place",
-        worldName: "初回の世界",
-        placeName: "初回の窓辺",
-        deleted: false,
-      };
-      if (scene === "resident-files" || scene === "resident-definition") {
-        snapshot.residentFileSupport =
-          scene === "resident-definition" ? "definition" : "memory";
+      if (scene === "resident-cards") {
         snapshot.lifecycle = "Stopped";
         snapshot.runIntent = false;
         snapshot.busy = false;
-        window.residentFileCalls = calls;
-        if (new URLSearchParams(location.search).has("cards")) {
-          const peer = { ...agent, id: "second-alice", revision: 2 };
-          const connection = {
-            id: selectedProfile.connectionId,
-            name: "合成接続",
-            url: "https://example.invalid/v1",
-            authMode: "none",
-            revision: 1,
-          };
-          catalog.profiles.push(selectedProfile);
-          catalog.connections.push(connection);
-          catalog.agents.push(peer);
-          for (const item of catalog.agents) {
-            item.modelProfileId = selectedProfile.id;
-          }
-          const resident = snapshot.residents[0];
-          resident.placeId = catalog.place.id;
-          resident.memoryTraits.longBasis = "Default";
-          resident.memoryAssessmentRevision = "cards-memory-revision";
-          snapshot.residents.push({
-            ...structuredClone(resident),
-            id: peer.id,
-          });
-          snapshot.modelPreparation = [
-            { profileId: selectedProfile.id, status: "Ready" },
-          ];
-          const destination = {
-            ...world,
-            id: "destination-world",
-            name: "移住先の世界",
-            selectedPlaceId: "destination-place",
-            places: [
-              { ...catalog.place, id: "destination-place", name: "移住先の場" },
-            ],
-          };
-          snapshot.observationWorlds = [
-            {
-              ...world,
-              selectedPlaceId: catalog.place.id,
-              places: [catalog.place],
-            },
-            destination,
-          ];
-          window.residentCardFixture = {
-            snapshot,
-            peerId: peer.id,
-            calls,
-            destination,
-          };
+        const peer = { ...agent, id: "second-alice", revision: 2 };
+        const connection = {
+          id: selectedProfile.connectionId,
+          name: "合成接続",
+          url: "https://example.invalid/v1",
+          authMode: "none",
+          revision: 1,
+        };
+        catalog.profiles.push(selectedProfile);
+        catalog.connections.push(connection);
+        catalog.agents.push(peer);
+        for (const item of catalog.agents) {
+          item.modelProfileId = selectedProfile.id;
         }
+        const resident = snapshot.residents[0];
+        resident.placeId = catalog.place.id;
+        resident.memoryTraits.longBasis = "Default";
+        resident.memoryAssessmentRevision = "cards-memory-revision";
+        snapshot.residents.push({
+          ...structuredClone(resident),
+          id: peer.id,
+        });
+        snapshot.modelPreparation = [
+          { profileId: selectedProfile.id, status: "Ready" },
+        ];
+        const destination = {
+          ...world,
+          id: "destination-world",
+          name: "移住先の世界",
+          selectedPlaceId: "destination-place",
+          places: [
+            { ...catalog.place, id: "destination-place", name: "移住先の場" },
+          ],
+        };
+        snapshot.observationWorlds = [
+          {
+            ...world,
+            selectedPlaceId: catalog.place.id,
+            places: [catalog.place],
+          },
+          destination,
+        ];
+        window.residentCardFixture = {
+          snapshot,
+          peerId: peer.id,
+          calls,
+          destination,
+        };
       }
       const gardenActionGates = new Map();
       let chartHold = false;
@@ -2399,7 +2375,7 @@
           throw new Error("Unexpected multi-scope command");
         }
         if (
-          (scene === "world-sets" && !residentFileCommands.has(command)) ||
+          scene === "world-sets" ||
           (sampleWorkflow &&
             (sampleCommands.has(command) ||
               (command === "select_observation_scope" &&
@@ -2412,7 +2388,7 @@
               worldSetReview = null;
               if (importing && !args.sampleId && wrongWorldFile) {
                 wrongWorldFile = false;
-                throw "WorldSetResidentFile";
+                throw "LegacyResidentZip";
               }
               const sample =
                 args.sampleId &&
@@ -2771,80 +2747,6 @@
           }
         }
 
-        if (
-          scene === "resident-files" ||
-          scene === "resident-definition" ||
-          fileTransferTest
-        ) {
-          const receiving = fileTransferTest ? snapshot.catalog : catalog;
-          if (
-            fileTransferTest &&
-            ["preview_resident_file", "export_resident_file"].includes(command)
-          ) {
-            const { world, place, agents } = receiving;
-            if (
-              args.target.worldId !== world.id ||
-              args.target.worldRevision !== world.revision ||
-              args.target.placeId !== place.id ||
-              args.target.placeRevision !== place.revision ||
-              args.target.operationContext.epoch !==
-                snapshot.operationContext.epoch ||
-              (command === "export_resident_file" &&
-                !agents.some(
-                  (item) =>
-                    item.id === args.residentId &&
-                    item.revision === args.residentRevision,
-                ))
-            )
-              throw "Conflict";
-          }
-          switch (command) {
-            case "preview_resident_file":
-              if (wrongResidentFile) {
-                wrongResidentFile = false;
-                throw "UnsupportedResidentFile";
-              }
-              residentPreview += 1;
-              activeResidentPreview = "preview-" + residentPreview;
-              return {
-                id: activeResidentPreview,
-                kind: scene === "resident-definition" ? "definition" : "copy",
-                name: "取込試験の住人",
-                soul: "庭で過ごす。",
-                iconDataUrl: null,
-                worldName: fileTransferTest ? receiving.world.name : "先の世界",
-                placeName: fileTransferTest ? receiving.place.name : "窓辺",
-                sameName: true,
-                existing: residentCopies ? firstResidentRegistration : null,
-              };
-            case "cancel_resident_file_preview":
-              if (activeResidentPreview === args.previewId)
-                activeResidentPreview = null;
-              return;
-            case "accept_resident_file": {
-              if (activeResidentPreview !== args.previewId) throw "Conflict";
-              activeResidentPreview = null;
-              if (residentCopies > 0 && !args.additionalCopy)
-                return firstResidentRegistration;
-              if (args.additionalCopy && residentCopies === 0) throw "Conflict";
-              residentCopies += 1;
-              const residentId = "new-resident-" + residentCopies;
-              receiving.agents.push({
-                id: residentId,
-                worldId: receiving.world.id,
-                revision: 1,
-                name: "取込試験の住人",
-                markdown: "庭で過ごす。",
-                modelProfileId: null,
-              });
-              return { ...firstResidentRegistration, residentId };
-            }
-            case "export_resident_file":
-              return true;
-            default:
-              throw new Error("Unexpected resident file command");
-          }
-        }
         if (scene === "default-resident-model") {
           if (command === "save_default_resident_model") {
             if (
@@ -3723,8 +3625,7 @@
             "accounting-owners",
             "usage-chart",
             "period-adjustments",
-            "resident-files",
-            "resident-definition",
+            "resident-cards",
             "resident-membership",
             "world-sets",
             "garden-additions",

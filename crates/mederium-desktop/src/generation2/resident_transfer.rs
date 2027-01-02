@@ -14,10 +14,7 @@ const ACCEPT_REMEMBERED: &str = "AcceptRememberedResident";
 const ACCEPT_WITH_PROVENANCE: &str = "AcceptResidentWithProvenance";
 
 impl Generation2Store {
-    #[cfg(any(
-        feature = "app-shell",
-        all(windows, any(feature = "local-evaluation-cli", test))
-    ))]
+    #[cfg(any(test, all(windows, feature = "local-evaluation-cli")))]
     pub(crate) async fn definition_file_store_id(&self) -> Result<String, Error> {
         sqlx::query_scalar("SELECT id FROM resource_store_identity WHERE singleton=1")
             .fetch_one(&self.resources().pool)
@@ -25,7 +22,7 @@ impl Generation2Store {
             .map_err(storage)
     }
 
-    #[cfg(any(test, feature = "app-shell"))]
+    #[cfg(test)]
     pub(crate) async fn known_definition_file(
         &self,
         package: &DefinitionPackage,
@@ -33,7 +30,7 @@ impl Generation2Store {
         self.known_file(package, None, None).await
     }
 
-    #[cfg(any(test, feature = "app-shell"))]
+    #[cfg(test)]
     pub(crate) async fn known_remembered_file(
         &self,
         package: &RememberedPackage,
@@ -43,21 +40,7 @@ impl Generation2Store {
             .await
     }
 
-    #[cfg(all(windows, feature = "app-shell"))]
-    pub(crate) async fn known_resident_with_initial(
-        &self,
-        package: &crate::resident_transfer::initial_memory::Package,
-    ) -> Result<Option<AcceptanceReceipt>, Error> {
-        let base = package.base();
-        self.known_file(
-            &remembered_definition(base),
-            Some(&base.resident),
-            Some(package),
-        )
-        .await
-    }
-
-    #[cfg(any(test, feature = "app-shell"))]
+    #[cfg(test)]
     async fn known_file(
         &self,
         package: &DefinitionPackage,
@@ -82,7 +65,7 @@ impl Generation2Store {
         receipt_in(&mut tx, &id).await.map(Some)
     }
 
-    #[cfg(any(test, feature = "app-shell"))]
+    #[cfg(test)]
     pub(crate) async fn known_file_operation(
         &self,
         operation_id: Uuid,
@@ -112,6 +95,7 @@ impl Generation2Store {
         receipt_in(&mut tx, &receipt).await.map(Some)
     }
 
+    #[cfg(test)]
     pub(crate) async fn accept_definition_package(
         &self,
         operation_id: Uuid,
@@ -124,6 +108,7 @@ impl Generation2Store {
             .await
     }
 
+    #[cfg(test)]
     pub(crate) async fn accept_remembered_package(
         &self,
         operation_id: Uuid,
@@ -151,6 +136,7 @@ impl Generation2Store {
         Ok(receipt)
     }
 
+    #[cfg(test)]
     async fn accept_package(
         &self,
         operation_id: Uuid,
@@ -227,7 +213,7 @@ pub(super) async fn accept_with_initial_in(
 }
 
 impl Generation2Store {
-    #[cfg(any(test, all(windows, feature = "app-shell")))]
+    #[cfg(test)]
     pub(crate) async fn accept_resident_with_initial(
         &self,
         operation: Uuid,

@@ -14,8 +14,10 @@ import type {
 
 function errorMessage(error: unknown) {
   switch (String(error)) {
-    case "WorldSetResidentFile":
-      return "住人ファイルです。設定の住人ファイルの取り込みを使ってください。";
+    case "LegacyResidentZip":
+      return "旧形式の住人 ZIP はこの版で取り込めません。元ファイルは保持されます。元のストアに住人がいる場合は、住人を選んでワールドセット v3 を直接書き出してください。ZIP しかない場合は、隔離した通常 Debug 版（a9efbf8）で読み込み、別名でワールドセット v3 を書き出してください。詳しい手順は README の「旧住人 ZIP の移行」を参照してください。";
+    case "UnsupportedResidentFile":
+      return "この版・種別の旧住人ファイルは取り込めません。旧合言葉形式と平文の記憶 v1 は、案内している旧版でも移行できません。元のストアに住人がいれば、ワールドセット v3 を直接書き出せます。";
     case "UnsupportedWorldSet":
       return "この種別・版のワールドセットは取り込めません。ワールドセット v3 を選んでください。";
     case "WorldSetTooLarge":
@@ -203,7 +205,6 @@ type ImportOptions = {
   source?: "file" | "samples";
   fromPreparation?: boolean;
   openWorld: (worldId: string, placeId: string) => void;
-  onResidentFile?: () => void;
 };
 
 export function WorldSetExport(props: Controls) {
@@ -223,7 +224,6 @@ function WorldSetWorkflow({
   source = "file",
   fromPreparation = false,
   openWorld,
-  onResidentFile,
 }: Controls & Partial<ImportOptions> & { importing?: boolean }) {
   const cancel = useCallback((id: string) => service.cancel(id), [service]);
   const { preview, update } = useFilePreview<WorldSetPreview>(cancel);
@@ -233,7 +233,6 @@ function WorldSetWorkflow({
     receipt: WorldSetReceipt;
     numbers: ReadonlyMap<string, number>;
   } | null>(null);
-  const [residentFile, setResidentFile] = useState(false);
   const sample = source === "samples";
   const title = sample
     ? "サンプルワールドを選ぶ"
@@ -249,7 +248,6 @@ function WorldSetWorkflow({
     update(null);
     setSelection(empty);
     setReview(null);
-    setResidentFile(false);
   }
 
   function start(sampleId?: string) {
@@ -269,10 +267,7 @@ function WorldSetWorkflow({
         }
       },
       "",
-      (error) => {
-        setResidentFile(error === "WorldSetResidentFile");
-        return errorMessage(error);
-      },
+      errorMessage,
       false,
     );
   }
@@ -381,11 +376,6 @@ function WorldSetWorkflow({
         onOpened={!importing ? () => start() : undefined}
         onClosed={clear}
       >
-        {residentFile && onResidentFile && (
-          <button type="button" disabled={locked} onClick={onResidentFile}>
-            住人ファイルの取り込みへ
-          </button>
-        )}
         {fromPreparation && result ? (
           accepted
         ) : review ? (

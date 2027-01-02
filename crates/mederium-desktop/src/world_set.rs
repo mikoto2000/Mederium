@@ -608,13 +608,25 @@ fn read_zip(bytes: &[u8], format: &ArchiveFormat) -> Result<Files, Error> {
 mod tests;
 
 pub(crate) fn format_hint(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"age-encryption.org/v1\n-> scrypt ") {
+        return Some("UnsupportedResidentFile");
+    }
     let header = read_header(bytes)?;
     match (
         header.format.as_str(),
         header.format_version,
         header.scope.as_str(),
     ) {
-        ("mederium-resident", _, _) => Some("WorldSetResidentFile"),
+        ("mederium-resident", 1, "definition") if bytes.len() <= 2 * 1024 * 1024 => {
+            Some("LegacyResidentZip")
+        }
+        ("mederium-resident", 2, "memory")
+        | (
+            "mederium-resident",
+            3,
+            "memory-with-initial-memory" | "memory-with-world-set-assessment",
+        ) if bytes.len() <= 12 * 1024 * 1024 => Some("LegacyResidentZip"),
+        ("mederium-resident", _, _) => Some("UnsupportedResidentFile"),
         (FORMAT, version, scope)
             if version == v3::CURRENT.version && scope == v3::CURRENT.scope =>
         {

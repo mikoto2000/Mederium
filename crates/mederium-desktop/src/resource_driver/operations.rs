@@ -11,8 +11,6 @@ mod garden;
 mod memory_recovery;
 pub(super) mod model_list;
 mod registration;
-#[cfg(feature = "app-shell")]
-mod resident_files;
 mod routes;
 mod settings;
 #[cfg(any(test, all(windows, feature = "app-shell")))]

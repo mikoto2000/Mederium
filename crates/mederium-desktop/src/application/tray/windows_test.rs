@@ -211,8 +211,7 @@ fn verify_reopened_snapshot(root: &Path) {
         .manage(ApplicationService {
             driver: driver.clone(),
             world_sets: crate::world_set::native::WorldSetFiles::new(driver),
-            resident_files_enabled: false,
-            resident_import_previews: Default::default(),
+            world_set_available: false,
             native_inference_ready: false,
             credential_storage_ready: false,
             browser_storage_disabled: Arc::new(AtomicBool::new(true)),
