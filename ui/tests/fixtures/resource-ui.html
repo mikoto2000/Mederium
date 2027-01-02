@@ -985,12 +985,13 @@
         window.registrationCalls = [];
       let holdDefaultModelSave = false;
       let releaseDefaultModelSave;
+      let defaultModelReadUnavailable = false;
       if (scene === "default-resident-model") {
         window.residentDefaultFixture = {
           calls,
           snapshot,
-          failNextRead() {
-            failSnapshot = true;
+          setReadUnavailable(unavailable) {
+            defaultModelReadUnavailable = unavailable;
             document.dispatchEvent(new Event("visibilitychange"));
           },
           holdNextSave() {
@@ -1896,6 +1897,7 @@
         if (command === "snapshot") {
           if (scene === "observation-paging") observationSnapshotReads++;
           if (placeEvaluation?.failRead) throw "FIXTURE_PRIVATE_READ_ERROR";
+          if (defaultModelReadUnavailable) throw "Storage";
           if (scene === "onboarding-discovery" && discovery.failWorldList)
             throw "Storage";
           if (scene === "onboarding-discovery" && discovery.holdRead) {
