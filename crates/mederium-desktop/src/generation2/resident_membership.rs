@@ -188,10 +188,25 @@ impl Generation2Store {
                 (Some(world_id.as_str()), None)
             }
             MembershipChange::Place { destination } => {
-                if current.world.as_deref() != Some(&destination.world_id) {
+                // Placement carries the parent world, so a resident may move to a
+                // place in another world in one transaction. The current world's
+                // revisions still guard the source and can never equal the target.
+                let same_world = current.world.as_deref() == Some(destination.world_id.as_str());
+                super::resident_transfer::check_scope(&mut tx, destination, false).await?;
+                let place_world: Option<(String, i64)> = sqlx::query_as(
+                    "SELECT world_id,revision FROM places WHERE id=? AND revision=?",
+                )
+                .bind(&destination.place_id)
+                .bind(destination.place_revision)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(storage)?;
+                if place_world.as_ref().map(|(id, _)| id.as_str())
+                    != Some(destination.world_id.as_str())
+                    || (!same_world && place_world.is_none())
+                {
                     return Err(Error::Conflict);
                 }
-                super::resident_transfer::check_scope(&mut tx, destination, false).await?;
                 (
                     Some(destination.world_id.as_str()),
                     Some(destination.place_id.as_str()),
@@ -206,6 +221,7 @@ impl Generation2Store {
             super::resident_capture::check_resident_quiescent(&mut tx, source, id).await?;
         }
         authorize()?;
+        let mut left_source = false;
         if let Some(source_place) = current.place.as_deref() {
             depart_in(
                 &mut tx,
@@ -213,8 +229,15 @@ impl Generation2Store {
                 Some((source_place, &current.name, &operation, &request)),
             )
             .await?;
+            left_source = true;
         }
         set_location_in(&mut tx, id, revision, world, place).await?;
+        if !left_source && place.is_some() {
+            // Placement is the participation intent: a placed resident is
+            // present again without a separate invitation, unless the
+            // database still guards the retired or missing-placement states.
+            join_in(&mut tx, id, world, place).await?;
+        }
         record(&mut tx, &operation, kind, &request, id).await?;
         tx.commit().await.map_err(storage)
     }
@@ -337,6 +360,47 @@ pub(super) async fn depart_in(
         .execute(&mut **tx)
         .await
         .map_err(storage)?;
+    Ok(())
+}
+
+/// A placed resident participates without a separate invitation. The row is
+/// created for unaffiliated intake residents and only flipped to present.
+pub(super) async fn join_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    id: &str,
+    world: Option<&str>,
+    place: Option<&str>,
+) -> Result<(), Error> {
+    let (Some(world), Some(_)) = (world, place) else {
+        return Ok(());
+    };
+    let row: Option<(i64, bool)> =
+        sqlx::query_as("SELECT revision,present FROM memberships WHERE agent_id=?")
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(storage)?;
+    let Some((_, present)) = row else {
+        return Ok(());
+    };
+    if present {
+        return Ok(());
+    }
+    let target = format!("membership:{id}");
+    let revision: i64 = sqlx::query_scalar(
+        "UPDATE memberships SET present=1,
+         revision=1+max(revision,COALESCE((SELECT accepted_revision FROM management_targets WHERE target=?),0))
+         WHERE agent_id=? RETURNING revision",
+    )
+    .bind(&target)
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    let _ = world;
+    let change =
+        json!({"kind":"Member","value":{"agentId":id,"present":true,"revision":revision}});
+    sync_target_in(tx, &target, revision, change).await?;
     Ok(())
 }
 
