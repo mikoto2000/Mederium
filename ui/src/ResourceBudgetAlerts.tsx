@@ -1,4 +1,5 @@
 import type { BudgetAlertNotice } from "./resourceApplication.js";
+import { CommandTarget, InlineCommandFeedback } from "./CommandFeedback.js";
 export function ResourceBudgetAlerts({
   alerts,
   busy,
@@ -13,10 +14,16 @@ export function ResourceBudgetAlerts({
   return (
     <>
       {alerts.map((alert) => (
-        <section
+        <CommandTarget
+          as="section"
           role="status"
           className="notice"
           key={`${alert.worldId}:${alert.periodId}:${alert.alertRevision}`}
+          revision={JSON.stringify([
+            alert.worldId,
+            alert.periodId,
+            alert.alertRevision,
+          ])}
           aria-label="世界の予算の残量通知"
         >
           <p>世界のトークン予算の残量が{alert.threshold}%以下になりました。</p>
@@ -27,7 +34,8 @@ export function ResourceBudgetAlerts({
           <button disabled={busy} onClick={() => onDismiss(alert)}>
             確認しました
           </button>
-        </section>
+          <InlineCommandFeedback />
+        </CommandTarget>
       ))}
     </>
   );

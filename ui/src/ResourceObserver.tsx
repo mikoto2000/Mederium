@@ -14,6 +14,11 @@ import {
   observationTimeline,
 } from "./observationTimeline.js";
 import { ActionDialog, CommandFeedbackContext } from "./ActionDialog.js";
+import {
+  beginCommandDialog,
+  InlineCommandFeedback,
+  SnapshotRefreshFeedback,
+} from "./CommandFeedback.js";
 import { AgentAvatar } from "./AgentAvatar.js";
 
 export function ResourceGauge({ name, gauge }: { name: string; gauge: Gauge }) {
@@ -130,6 +135,14 @@ export function observationMemoryBlockers(snapshot: Snapshot) {
   );
 }
 
+export function observationStopReason(snapshot: Snapshot) {
+  return !snapshot.runIntent &&
+    !snapshot.busy &&
+    ["Paused", "Stopped", "Error"].includes(snapshot.lifecycle)
+    ? snapshot.lastError
+    : null;
+}
+
 export function ResourceObserver({
   snapshot,
   worldTree,
@@ -148,6 +161,8 @@ export function ResourceObserver({
   onRecovery = onManage,
   onConnectionSettings = onManage,
   stopMessage,
+  notice,
+  windowError,
   renderResponseCheck,
 }: {
   snapshot: Snapshot;
@@ -167,6 +182,8 @@ export function ResourceObserver({
   onRecovery?: () => void;
   onConnectionSettings?: () => void;
   stopMessage?: string;
+  notice?: ReactNode;
+  windowError?: string;
   renderResponseCheck: (profile: Profile) => ReactNode;
 }) {
   const log = useObservationReading(snapshot, loadHistory, readingSession);
@@ -174,7 +191,12 @@ export function ResourceObserver({
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const feedback = useContext(CommandFeedbackContext);
-  const [openedAt, setOpenedAt] = useState(0);
+  const mailResult = feedback.result;
+  const mailError =
+    mailResult?.origin.dialog === dialog.current &&
+    mailResult?.origin.opening === dialog.current?.dataset.commandOpening
+      ? mailResult?.error
+      : undefined;
   const [mailKind, setMailKind] = useState<"Theme" | "Scene">("Theme");
   const [mailText, setMailText] = useState("");
   const [sceneTarget, setSceneTarget] = useState<Omit<
@@ -226,12 +248,7 @@ export function ResourceObserver({
     )
     .map(({ name }) => name);
 
-  const stopReason =
-    !snapshot.runIntent &&
-    !snapshot.busy &&
-    ["Paused", "Stopped", "Error"].includes(snapshot.lifecycle)
-      ? snapshot.lastError
-      : null;
+  const stopReason = observationStopReason(snapshot);
   const offerModelCheck =
     !memoryBlocksObservation &&
     snapshot.realInferenceEnabled &&
@@ -287,6 +304,12 @@ export function ResourceObserver({
   const startUnavailable = !snapshot.runIntent && preparation.length > 0;
   return (
     <section className="simulation" aria-label="箱庭の観察">
+      <InlineCommandFeedback />
+      {windowError && (
+        <p className="error" role="alert">
+          {windowError}
+        </p>
+      )}
       {stopReason && (
         <div id="observation-stop-reason">
           <p role="alert" className="error">
@@ -610,7 +633,6 @@ export function ResourceObserver({
             title="話題の種や情景を届ける"
             disabled={busy || sending}
             onClick={() => {
-              setOpenedAt(feedback.version);
               const operationContext = snapshot.operationContext;
               setSceneTarget(
                 world && place && operationContext
@@ -622,7 +644,7 @@ export function ResourceObserver({
                   : null,
               );
               if (!world || !place || !operationContext) setMailKind("Theme");
-              dialog.current?.showModal();
+              beginCommandDialog(dialog.current);
             }}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -631,6 +653,7 @@ export function ResourceObserver({
             </svg>
           </button>
         </div>
+        {notice}
       </div>
       <dialog
         ref={dialog}
@@ -644,11 +667,12 @@ export function ResourceObserver({
         <h2 id="observer-mail-title">
           {sceneSelected ? "情景を届ける" : "話題の種を届ける"}
         </h2>
-        {feedback.error && feedback.version > openedAt && (
+        {mailError && (
           <p role="alert" className="error">
-            {feedback.error}
+            {mailError}
           </p>
         )}
+        <SnapshotRefreshFeedback />
         {sceneSelected ? (
           <>
             <p>次のターンで住人に届き、正常に終わると記録に表示されます。</p>

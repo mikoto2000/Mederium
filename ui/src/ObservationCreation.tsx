@@ -5,6 +5,11 @@ import type {
   Snapshot,
 } from "./resourceApplication.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
+import {
+  CommandTarget,
+  InlineCommandFeedback,
+  useInputFeedback,
+} from "./CommandFeedback.js";
 
 export type ObservationCreationTarget =
   | { kind: "world" }
@@ -69,14 +74,13 @@ export function ObservationCreation({
     creatingWorld ? crypto.randomUUID() : "",
   );
   const submitting = useRef(false);
+  const validation = useInputFeedback();
 
   return (
-    <form
+    <CommandTarget
+      as="form"
+      revision={id}
       className="garden-creation"
-      onInput={(event) => {
-        if (event.target instanceof HTMLInputElement)
-          event.target.setCustomValidity("");
-      }}
       onSubmit={(event) => {
         event.preventDefault();
         if (disabled || submitting.current) return;
@@ -85,8 +89,10 @@ export function ObservationCreation({
         for (const input of form.querySelectorAll("input")) {
           const name = input.value.trim();
           if (!name || [...name].length > 100) {
-            input.setCustomValidity("名前を1〜100文字で入力してください。");
-            input.reportValidity();
+            validation.setErrors({
+              [input.name]: "名前を1〜100文字で入力してください。",
+            });
+            input.focus();
             return;
           }
           names.push(name);
@@ -143,21 +149,46 @@ export function ObservationCreation({
         </legend>
         <label>
           {creatingWorld ? "新しい世界の名前" : "新しい場の名前"}
-          <input name="name" required autoFocus />
+          <input
+            name="name"
+            required
+            autoFocus
+            {...validation.props("name")}
+            onInvalid={(event) =>
+              validation.invalid(event, "名前を入力してください。")
+            }
+            onChange={() => validation.clear("name")}
+          />
         </label>
+        {validation.message("name")}
         {creatingWorld && (
-          <label>
-            最初の場の名前
-            <input name="placeName" required />
-          </label>
+          <>
+            <label>
+              最初の場の名前
+              <input
+                name="placeName"
+                required
+                {...validation.props("placeName")}
+                onInvalid={(event) =>
+                  validation.invalid(
+                    event,
+                    "最初の場の名前を入力してください。",
+                  )
+                }
+                onChange={() => validation.clear("placeName")}
+              />
+            </label>
+            {validation.message("placeName")}
+          </>
         )}
         <button type="submit">
           {creatingWorld ? "世界を追加" : "場を追加"}
         </button>
       </fieldset>
+      <InlineCommandFeedback />
       <button type="button" disabled={disabled} onClick={onClose}>
         取り消す
       </button>
-    </form>
+    </CommandTarget>
   );
 }

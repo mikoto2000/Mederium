@@ -1146,8 +1146,49 @@ footer {
   overflow-y: auto;
 }
 
-main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
+main:has(dialog:modal) > .snapshot-retry,
+.connection-card:has(dialog[open]) > .model-list-error,
+.layout:has(dialog:modal) .success-toast {
   display: none;
+}
+
+.success-toast {
+  position: fixed;
+  z-index: 5;
+  right: max(0.75rem, env(safe-area-inset-right));
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  max-width: min(25rem, calc(100vw - 1.5rem));
+  padding: 0.55rem 0.75rem;
+  border: 1px solid currentColor;
+  border-radius: 0.5rem;
+  background: #fbf7ef;
+  color: #51443e;
+  overflow-wrap: anywhere;
+}
+
+.observer-toolbar > .success-toast {
+  position: absolute;
+  bottom: calc(100% + 0.5rem);
+  right: 0;
+}
+
+.success-toast[data-visible="false"] {
+  padding: 0;
+  border: 0;
+  pointer-events: none;
+}
+
+.success-toast p {
+  margin: 0;
+}
+
+.input-error {
+  margin-block-start: 0;
+  overflow-wrap: anywhere;
 }
 
 .definition-diff {

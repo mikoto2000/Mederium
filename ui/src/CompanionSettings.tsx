@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
+import { CommandFeedbackContext } from "./CommandFeedback.js";
 import type {
   CompanionApproval,
   CompanionProfile,
@@ -28,6 +29,7 @@ export function CompanionSettings({
   const [approvalFailed, setApprovalFailed] = useState(false);
   const [approvalMessage, setApprovalMessage] = useState("");
   const [approvalRefresh, setApprovalRefresh] = useState(0);
+  const { beginSuccess } = useContext(CommandFeedbackContext);
   const modelId = draft?.modelProfileId ?? "";
   const validModel = catalog.profiles.some((profile) => profile.id === modelId);
   const savedModelId = saved?.modelProfileId;
@@ -123,6 +125,7 @@ export function CompanionSettings({
 
   function approve() {
     if (approvalBusy || !saved || !saved.modelProfileId) return;
+    const notifySuccess = beginSuccess?.();
     setApprovalBusy(true);
     setApprovalFailed(false);
     setApprovalMessage("");
@@ -133,7 +136,7 @@ export function CompanionSettings({
           setApproval(next);
           setApprovalLoaded(true);
           setApprovalLoadFailed(false);
-          setApprovalMessage("事前承認を記録しました。");
+          notifySuccess?.("事前承認を記録しました。");
         },
         () => {
           setApprovalFailed(true);
@@ -147,6 +150,7 @@ export function CompanionSettings({
 
   function revoke() {
     if (approvalBusy) return;
+    const notifySuccess = beginSuccess?.();
     setApprovalBusy(true);
     setApprovalFailed(false);
     setApprovalMessage("");
@@ -157,8 +161,9 @@ export function CompanionSettings({
           setApproval(null);
           setApprovalLoaded(true);
           setApprovalLoadFailed(false);
+          notifySuccess?.("事前承認を取り消しました。");
           setApprovalMessage(
-            "事前承認を取り消しました。実行中の処理は取り消されず、観察仲間画面で「観察仲間の処理を中止」から止められます。",
+            "実行中の処理は取り消されず、観察仲間画面で「観察仲間の処理を中止」から止められます。",
           );
         },
         () => {
@@ -187,6 +192,7 @@ export function CompanionSettings({
           onSubmit={(event) => {
             event.preventDefault();
             if (!canSave) return;
+            const notifySuccess = beginSuccess?.();
             setOperation("save");
             setMessage("");
             setSaveFailed(false);
@@ -196,7 +202,7 @@ export function CompanionSettings({
                 (profile) => {
                   setSaved(profile);
                   setDraft(profile);
-                  setMessage("プロフィールを保存しました。");
+                  notifySuccess?.("プロフィールを保存しました。");
                   // Saving can change the selected model even when the
                   // registration list is unchanged. Re-read through the same
                   // loading/failure path so the old "pre-approved" state does not
@@ -351,7 +357,11 @@ export function CompanionSettings({
             接続・モデル・プロフィールを変更すると予算やモデルの条件が変わるため、事前承認は失効し、もう一度確認が必要になります。
           </li>
         </ul>
-        {approvalFailed && <p className="error">{approvalMessage}</p>}
+        {approvalFailed && (
+          <p className="error" role="alert">
+            {approvalMessage}
+          </p>
+        )}
         {!approvalFailed && approvalMessage && <p>{approvalMessage}</p>}
         {!approvalLoaded ? (
           <p>事前承認を読み込んでいます…</p>

@@ -357,3 +357,23 @@ test("a read retry after a saved place never repeats the write", async ({
   await expect(placeButtons(page).first()).toBeFocused();
   expect(await calls(page)).toHaveLength(1);
 });
+
+test("canceling a rejected place form removes just that form's error", async ({
+  page,
+}) => {
+  await openGarden(page);
+  const add = placeButtons(page).first();
+  await add.click();
+  const form = page.locator(".garden-creation");
+  await form.getByRole("textbox", { name: "新しい場の名前" }).fill("合成の場");
+  await page.evaluate(() => {
+    window.gardenAdditions.error = "Conflict";
+  });
+  await button(form, "場を追加").click();
+  await expect(form.getByRole("alert")).toContainText("設定の変更がありました");
+  await button(form, "取り消す").click();
+  await expect(form).toHaveCount(0);
+  await expect(page.getByText(/設定の変更がありました/)).toHaveCount(0);
+  await expect(add).toBeFocused();
+  expect(await calls(page)).toHaveLength(1);
+});

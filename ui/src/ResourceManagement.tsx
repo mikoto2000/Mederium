@@ -12,6 +12,8 @@ import type {
   Snapshot,
 } from "./resourceApplication.js";
 import { ActionDialog } from "./ActionDialog.js";
+import { CommandTarget, InlineCommandFeedback } from "./CommandFeedback.js";
+import type { CommandCompletion } from "./CommandFeedback.js";
 import { AgentAvatar } from "./AgentAvatar.js";
 import {
   GardenDetails,
@@ -63,6 +65,7 @@ export type ResourceCommand = (
   notice: string | (() => string),
   failureContext?: string | ((error: unknown) => string),
   completesGuide?: boolean,
+  options?: { completion?: CommandCompletion; source?: Element },
 ) => Promise<boolean>;
 
 export function ResourceManagement({
@@ -214,6 +217,7 @@ export function ResourceManagement({
         (world && page === "residents")
       ) && <h2>{pageNames[page]}</h2>}
       {page === "settings" && <p className="scope-caption">アプリ共通設定</p>}
+      <InlineCommandFeedback />
       {page === "garden" && (
         <>
           {!gardenWorlds.length && preparation}
@@ -253,14 +257,15 @@ export function ResourceManagement({
                   guideTarget="samples"
                   closeOnSuccess={false}
                   busy={busy}
-                  onOpened={() =>
+                  onOpened={(dialog) =>
                     void command(
                       async () => {
                         setSamples(await service.sampleDefinitions());
                       },
-                      "サンプル案を読み込みました。",
+                      "",
                       undefined,
                       false,
+                      { source: dialog },
                     )
                   }
                 >
@@ -431,7 +436,16 @@ export function ResourceManagement({
                 </ul>
               </aside>
             )}
-            <section className="settings-card garden-detail">
+            <CommandTarget
+              as="section"
+              className="settings-card garden-detail"
+              revision={JSON.stringify([
+                selectedTarget?.worldId,
+                selectedTarget?.placeId,
+                treeWorld?.revision,
+                treeWorld?.places[treePlaceIndex]?.revision,
+              ])}
+            >
               {selectedExists && !placeRegistration && (
                 <small>
                   {selectedTarget?.placeId
@@ -446,6 +460,7 @@ export function ResourceManagement({
                     ? "対象を選択"
                     : (displayPlaceName ?? displayWorldName ?? "世界を登録")}
               </h3>
+              <InlineCommandFeedback />
               {creation && !guideTarget && (
                 <ObservationCreation
                   key={
@@ -541,7 +556,7 @@ export function ResourceManagement({
                 ) : (
                   <p role="status">箱庭の詳細を読み込んでいます…</p>
                 ))}
-            </section>
+            </CommandTarget>
           </div>
         </>
       )}
@@ -1031,6 +1046,7 @@ function SettingsContents({
   const sections: {
     id: SettingsSectionId;
     label: string;
+    commandRevision?: string;
     body: React.ReactNode;
   }[] = [];
 
@@ -1038,9 +1054,11 @@ function SettingsContents({
     sections.push({
       id: "settings-tray",
       label: "タスクトレイ",
+      commandRevision: `settings-tray:${snapshot.trayConfirmationSuppressed}`,
       body: (
         <>
           <h3 tabIndex={-1}>タスクトレイ</h3>
+          <InlineCommandFeedback />
           {snapshot.trayConfirmationSuppressed ? (
             <button
               type="button"
@@ -1147,10 +1165,16 @@ function SettingsContents({
         </ul>
       </nav>
       <div className="settings-detail" ref={content}>
-        {sections.map(({ id, body }) => (
-          <div key={id} id={id} className="settings-card">
+        {sections.map(({ id, body, commandRevision }) => (
+          <CommandTarget
+            as="div"
+            key={id}
+            id={id}
+            className="settings-card"
+            revision={commandRevision}
+          >
             {body}
-          </div>
+          </CommandTarget>
         ))}
       </div>
     </div>

@@ -479,7 +479,7 @@ function GardenDeletion({
       cancelLabel="取消"
       busy={busy}
       disabled={stale || !context || !guard}
-      closeOnSuccess={`${kind}を削除しました。`}
+      closeOnSuccess="delete-garden-target"
       onOpened={() => {
         if (!context || !guard) return;
         attempted.current = false;

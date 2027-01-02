@@ -73,6 +73,79 @@ async function visit(page, tab) {
   await expect(target).toHaveAttribute("aria-current", "page");
 }
 
+for (const [width, zoom] of [
+  [1182, 1],
+  [390, 1],
+  [640, 2],
+]) {
+  test(`care toast preserves observation controls and reading position at ${width}px and ${zoom * 100}%`, async ({
+    page,
+  }) => {
+    await openGarden(page, width);
+    await visit(page, "観察");
+    await page.evaluate((scale) => {
+      document.documentElement.style.zoom = scale;
+    }, zoom);
+    const care = button(page, "お手入れ");
+    await care.scrollIntoViewIfNeeded();
+    const toast = page.locator('.success-toast[data-visible="true"]');
+    const close = toast.getByRole("button", { name: "成功通知を閉じる" });
+    const log = page.getByRole("log", { name: "場の出来事" });
+    const primary = page.getByRole("navigation", { name: "画面の切り替え" });
+    const before = [await log.boundingBox(), await primary.boundingBox()];
+    const scroll = await log.evaluate((element) => element.scrollTop);
+    await page.clock.install();
+    await care.press("Enter");
+    await expect(toast.getByRole("status")).toContainText(
+      "お手入れを受け付けました",
+    );
+    await expect(toast).toHaveCount(1);
+    expect([await log.boundingBox(), await primary.boundingBox()]).toEqual(
+      before,
+    );
+    expect(await log.evaluate((element) => element.scrollTop)).toBe(scroll);
+    const toolbar = page.locator(".observer-toolbar");
+    const [toastBox, toolbarBox] = await Promise.all([
+      toast.boundingBox(),
+      toolbar.boundingBox(),
+    ]);
+    expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(toolbarBox.y + 1);
+    await page.clock.runFor(2500);
+    await care.press("Enter");
+    await expect
+      .poll(
+        async () =>
+          (await actionCalls(page)).filter(({ command }) => command === "care")
+            .length,
+      )
+      .toBe(2);
+    await expect(care).toBeEnabled();
+    await page.clock.runFor(1600);
+    await expect(toast).toBeVisible();
+    await close.press("Enter");
+    await expect(toast).toHaveCount(0);
+    await expect(care).toBeFocused();
+    await care.press("Enter");
+    await expect(toast).toBeVisible();
+    const envelope = page.getByRole("button", {
+      name: "話題の種や情景を届ける",
+    });
+    await envelope.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "話題の種を届ける" });
+    await expect(dialog).toBeVisible();
+    await expect(toast).toBeHidden();
+    await dialog.press("Escape");
+    await expect(envelope).toBeFocused();
+    await page.clock.runFor(4001);
+    await expect(toast).toHaveCount(0);
+    expect((await actionCalls(page)).map(({ command }) => command)).toEqual([
+      "care",
+      "care",
+      "care",
+    ]);
+  });
+}
+
 test("prepared garden has no action row while a turn is processing", async ({
   page,
 }) => {
