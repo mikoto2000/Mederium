@@ -256,6 +256,8 @@ R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対�
 
 ## 世界の累積確定トークン消費量（R47 / AC141〜145 / IMP-098）
 
+精算 UTC・予算比率に関する以下の検証は #340 前の図に対応する。現行図は [340-D2〜D4](ACCEPTANCE_CRITERIA.md#issue-340-利用量読取りの先行範囲) で追跡する。
+
 [R47](../product/REQUIREMENTS.md#r47) と [AC141〜145](ACCEPTANCE_CRITERIA.md#ac141-145) の根拠は [設計](../design/WORLD_TOKEN_USAGE_CHART.md) と [検証記録](../verification/issue-242/RUN_RESULTS.md) を参照。
 
 | 受け入れ条件 | 検証入口 |
@@ -274,6 +276,8 @@ R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対�
 
 ## 観察仲間 V1（R49 / AC149〜157 / IMP-097）
 
+専用予算の設定・残量・期間に関する検証は #340 前の契約に対応する。現行の観察仲間の記録照会は [340-D1〜D4](ACCEPTANCE_CRITERIA.md#issue-340-利用量読取りの先行範囲) で追跡する。
+
 | 受入条件 | 主な検証層 |
 | --- | --- |
 | AC149〜150 | Fake IPC の通常画面、永続設定、アクセシビリティ、表示副作用 |
@@ -285,7 +289,21 @@ R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対�
 
 ## R50 / AC158〜164 予算期間の利用量調整（IMP-105）
 
+以下は #340 前の期間差額調整の記録。旧調整と集計の分離、既存記録の保全は 340-D2・D5、現行の未確定明細は R36 の導線で追跡する。
+
 [合意](https://github.com/mikoto2000/Mederium/issues/327#issuecomment-8246299383) · [正本](../simulation/BUDGET_ACCOUNTING.md#period-usage-adjustments) · [UI](../ui/UI_SPECIFICATION.md#r50-予算期間の利用量issue-327) · [検証記録](../verification/issue-327/RUN_RESULTS.md)。関連する既存保証は R33/AC95〜100、R36/AC114、R41、R46、R47/AC141〜145、R49/AC155〜156。確定計上、元期間の精算、送信・停止条件は既存の検証に接続する。
+
+## Issue #340 統合後の利用量と #424
+
+| 要件 | 統合後の追跡 | 旧契約の参照 |
+| --- | --- | --- |
+| [R29](../product/REQUIREMENTS.md#r29)・[R33](../product/REQUIREMENTS.md#r33) | 340-D2・D5・D6。利用量の記録、既存記録の保全、請求・接続先制限の区別。 | AC77〜82、AC95〜100 の世界予算部分。 |
+| [R36](../product/REQUIREMENTS.md#r36) | 340-D1〜D4。受付条件、出所、未確定と精算の区別、集計・明細・全件 CSV。 | AC114 の従来の利用量画面。復旧と利用量の分離は継続。 |
+| [R47](../product/REQUIREMENTS.md#r47) | 340-D2〜D4。判明分と報告・明細確認分の受付 UTC 累積図。 | AC141〜145 の精算 UTC・上限比率の図。 |
+| [R49](../product/REQUIREMENTS.md#r49) | 340-D1〜D4。観察仲間の用途別記録。 | AC154〜156 の専用予算部分。承認と接続安全の要件は個別に追跡。 |
+| [R50](../product/REQUIREMENTS.md#r50) | 340-D2・D5。旧調整・取消の保全と実績集計からの分離。個別明細は R36。 | AC158〜164 の差額操作と専用期間表示。 |
+
+[現行要件](../product/REQUIREMENTS.md#issue-340-現行の利用量記録) · [340-D1〜D6](ACCEPTANCE_CRITERIA.md#issue-340-利用量読取りの先行範囲) · [#424 の検証](../verification/issue-424/RUN_RESULTS.md)
 
 #352 は [R41](../product/REQUIREMENTS.md#r41)・[R46](../product/REQUIREMENTS.md#r46) と AC119〜122・AC137〜140 に対する所属分離の実装・移行・回帰を追跡する。R48 の独立選択ワールドセットは後続 #351 が扱う。[検証記録](../verification/issue-352/RUN_RESULTS.md)
 

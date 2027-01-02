@@ -1,5 +1,7 @@
 # 観察仲間 V1 の設計
 
+> 専用予算の設定・期間更新・残量運用と専用パネルは #340 前の設計。現在の読取導線は「利用量を振り返る」で世界と「観察仲間」を選ぶ。操作承認、共有接続の隔離、用途別実績・精算、停止と復旧の安全条件は各契約を参照する。[現行の利用量](../product/REQUIREMENTS.md#issue-340-現行の利用量記録) · [PR #348](https://github.com/mikoto2000/Mederium/pull/348)
+
 2026-12-25 の利用者決定により、観察仲間を V1 の対象に採用した。実装着手と実 LLM 試験の承認は別に扱う。ここでは R49 と AC149〜157、通常版の実装方針、合成検証を定義する。優先度は P3（案）のまま。以下で「初期案」とした数値・方式は実装前レビューの対象とする。[Issue #227](https://github.com/mikoto2000/Mederium/issues/227) · [IMP-097](../product/IMPROVEMENT_BACKLOG.md#imp-097) · [受入条件](../quality/ACCEPTANCE_CRITERIA.md#ac149-157)
 
 ## 基点と既存経路
