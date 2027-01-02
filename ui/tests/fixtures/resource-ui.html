@@ -1916,6 +1916,10 @@
             });
             discovery.releaseRead = null;
           }
+          if (window.residentMembershipFixture?.failRead) {
+            window.residentMembershipFixture.failRead = false;
+            throw "Storage";
+          }
           if (failSnapshot) {
             failSnapshot = false;
             throw "Storage";

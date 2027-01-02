@@ -35,13 +35,13 @@
   padding-inline: 4px;
 }
 
-.observation-world-tree ul {
+.world-place-tree ul {
   list-style: none;
   padding: 0;
   margin: 0;
 }
 
-.observation-world-tree .observation-tree-places {
+.world-place-tree .observation-tree-places {
   margin-inline-start: 6px;
   padding-inline-start: 5px;
   border-inline-start: 1px solid #d9c6a3;
@@ -54,7 +54,7 @@
   margin: 2px 0;
 }
 
-.observation-tree-places > li:has(.observation-roster) {
+.observation-world-tree .observation-tree-places > li:has(.observation-roster) {
   grid-template-columns: minmax(0, 1fr) min(52%, 8.25rem);
 }
 
@@ -75,7 +75,7 @@
   padding: 4px 6px;
 }
 
-.observation-tree-place[aria-current="location"] {
+.world-place-tree button[aria-current="location"] {
   border-color: #9f7645;
   background: #f5e6ca;
   color: #503b28;
@@ -100,7 +100,7 @@
   font-size: 12px;
 }
 
-.observation-roster-more > button {
+.world-place-tree .observation-roster-more > button {
   padding: 2px 0;
   min-height: 26px;
   font-size: 12px;
@@ -143,4 +143,66 @@
   .observing .simulation-workspace:has(.observation-world-tree) .timeline {
     min-height: min(12rem, 30dvh);
   }
+}
+
+.world-place-tree-heading {
+  display: flex;
+}
+
+.world-place-tree .tree-world-name {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.world-place-tree .observation-roster-popover ul {
+  margin: 0;
+}
+
+.world-place-tree .observation-roster-popover small {
+  display: block;
+}
+
+.membership-world-tree {
+  min-width: 0;
+  margin-block: 0.5rem;
+  border: 1px solid #d9c6a3;
+  border-radius: 8px;
+}
+
+.membership-world-tree .observation-tree-scroll {
+  max-height: min(16rem, 36dvh);
+}
+
+.membership-world-tree .tree-row button,
+.world-place-tree .tree-toggle {
+  padding-inline: 4px;
+}
+
+.garden-tree .observation-tree-scroll {
+  padding-inline: 0;
+}
+
+.membership-world-tree .observation-tree-places > li:has(.observation-roster) {
+  grid-template-columns: minmax(0, 1fr) min(45%, 8.25rem);
+}
+
+.garden-tree .observation-tree-places > li {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.garden-tree .observation-roster {
+  justify-content: flex-start;
+  padding-inline-start: 4px;
+}
+
+.tree-roster-empty {
+  color: #654f38;
+  overflow-wrap: anywhere;
+}
+
+.garden-tree .tree-roster-empty {
+  padding-inline: 4px;
 }

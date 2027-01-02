@@ -335,11 +335,11 @@ test("v3 sample residents reach explicit observation after separate membership a
 
   await button(guide, "所属を設定する").first().click();
   const membership = modal("スズの所属・配置");
-  await membership.getByLabel("変更内容").selectOption(`world:${worldId}`);
+  await button(membership, opened.catalog.world.name).click();
   await button(membership, "変更を確定").click();
   await expect(guide.getByText(/スズ · 場未配置/)).toBeVisible();
   await button(guide, "場に配置する").click();
-  await membership.getByLabel("変更内容").selectOption(`place:${placeId}`);
+  await button(membership, opened.catalog.place.name).click();
   await button(membership, "変更を確定").click();
   await expect(guide.getByText(/スズ · 招待待ち/)).toBeVisible();
   expect(await types()).toEqual([

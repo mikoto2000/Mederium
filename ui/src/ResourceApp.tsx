@@ -938,6 +938,12 @@ export function ResourceApp({
     currentWorldId: selectedGardenTarget?.worldId,
     visible: gardenVisible,
   });
+  const [membershipWorldId, setMembershipWorldId] = useState<string | null>();
+  const membershipExpansion = useWorldTreeExpansion({
+    worlds: snapshot?.observationWorlds,
+    currentWorldId: membershipWorldId ?? worlds[0]?.id,
+    visible: activePage === "residents" && membershipWorldId !== undefined,
+  });
   const currentWorldIndex = worlds.findIndex(
     (world) => world.id === snapshot?.catalog.world?.id,
   );
@@ -1235,6 +1241,8 @@ export function ResourceApp({
                   snapshot={snapshot}
                   gardenWorldAdd={gardenWorldAdd}
                   gardenExpansion={gardenExpansion}
+                  membershipExpansion={membershipExpansion}
+                  onMembershipOpened={setMembershipWorldId}
                   snapshotPending={snapshotPending}
                   snapshotStale={snapshotStale}
                   service={service}

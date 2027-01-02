@@ -1,7 +1,9 @@
 import { distinctName } from "./WorldSetFiles.js";
 import { SettingsFileTransfer } from "./SettingsFileTransfer.js";
 import type { FileTransferDestination } from "./SettingsFileTransfer.js";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { WorldPlaceTree } from "./WorldPlaceTree.js";
+import { managedPlaceRoster } from "./managedPlaceRoster.js";
 import type { WorldTreeExpansion } from "./useWorldTreeExpansion.js";
 import type {
   GardenDeletionGuard,
@@ -87,6 +89,8 @@ export function ResourceManagement({
   preparation,
   gardenWorldAdd,
   gardenExpansion,
+  membershipExpansion,
+  onMembershipOpened,
   snapshotPending,
   snapshotStale,
   gardenTarget,
@@ -116,6 +120,8 @@ export function ResourceManagement({
   preparation?: React.ReactNode;
   gardenWorldAdd: React.RefObject<HTMLButtonElement | null>;
   gardenExpansion: WorldTreeExpansion;
+  membershipExpansion: WorldTreeExpansion;
+  onMembershipOpened: (worldId: string | null) => void;
   snapshotPending: boolean;
   snapshotStale: boolean;
   page: ManagementPage;
@@ -127,7 +133,6 @@ export function ResourceManagement({
   command: ResourceCommand;
 }) {
   const residentListHeading = useRef<HTMLHeadingElement>(null);
-  const gardenListId = useId();
   const [creation, setCreation] = useState<{
     target: ObservationCreationTarget;
     opener: HTMLButtonElement;
@@ -204,8 +209,7 @@ export function ResourceManagement({
     treeWorld && treePlaceIndex >= 0
       ? distinctName(treeWorld.places, treePlaceIndex)
       : undefined;
-  const gardenExpanded = page === "garden" && gardenExpansion.expanded;
-  const visibleGardenWorlds = gardenExpanded ? gardenWorlds : [];
+  const getRoster = managedPlaceRoster(snapshot, snapshotStale);
   const creationDisabled =
     busy ||
     snapshot.busy ||
@@ -356,125 +360,59 @@ export function ResourceManagement({
             }
           >
             {(gardenWorlds.length > 0 || !guideTarget) && (
-              <aside aria-label="世界と場" className="garden-tree">
-                <div className="garden-tree-heading">
-                  <button
-                    className="garden-tree-toggle"
-                    type="button"
-                    aria-label={
-                      gardenExpanded ? "箱庭一覧を閉じる" : "箱庭一覧を開く"
-                    }
-                    aria-expanded={gardenExpanded}
-                    aria-controls={gardenListId}
-                    onClick={gardenExpansion.toggleExpanded}
-                  >
-                    <span aria-hidden="true">{gardenExpanded ? "«" : "»"}</span>
-                  </button>
-                  <h2>箱庭一覧</h2>
-                  {!guideTarget && (
-                    <ObservationAddButton
-                      kind="world"
-                      buttonRef={gardenWorldAdd}
-                      disabled={creationDisabled}
-                      onClick={(event) =>
-                        setCreation({
-                          target: { kind: "world" },
-                          opener: event.currentTarget,
-                        })
-                      }
-                    />
-                  )}
-                </div>
-                <ul id={gardenListId} hidden={!gardenExpanded}>
-                  {visibleGardenWorlds.map((item, index) => {
-                    const expanded = gardenExpansion.isWorldOpen(item.id);
-                    const displayName = distinctName(gardenWorlds, index);
-                    return (
-                      <li key={item.id}>
-                        <div className="tree-row">
-                          <button
-                            className="tree-toggle"
-                            type="button"
-                            aria-label={
-                              expanded ? "場の一覧を閉じる" : "場の一覧を開く"
-                            }
-                            aria-expanded={expanded}
-                            onClick={() => gardenExpansion.toggleWorld(item.id)}
-                          >
-                            {expanded ? "▾" : "▸"}
-                          </button>
-                          <button
-                            className="tree-world-name"
-                            type="button"
-                            title={displayName}
-                            aria-current={
-                              selectedTarget?.worldId === item.id &&
-                              !selectedTarget.placeId
-                                ? "true"
-                                : undefined
-                            }
-                            onClick={() => onGardenTarget({ worldId: item.id })}
-                          >
-                            <span
-                              className="tree-mark world-mark"
-                              aria-hidden="true"
-                            />
-                            {displayName}
-                          </button>
-                          {!guideTarget && (
-                            <ObservationAddButton
-                              kind="place"
-                              worldName={displayName}
-                              disabled={creationDisabled}
-                              onClick={(event) =>
-                                setCreation({
-                                  target: {
-                                    kind: "place",
-                                    worldId: item.id,
-                                    worldRevision: item.revision,
-                                    name: displayName,
-                                    operationContext: snapshot.operationContext,
-                                  },
-                                  opener: event.currentTarget,
-                                })
-                              }
-                            />
-                          )}
-                        </div>
-                        {expanded && item.places.length > 0 && (
-                          <ul>
-                            {item.places.map((place, placeIndex) => (
-                              <li key={place.id}>
-                                <button
-                                  type="button"
-                                  aria-current={
-                                    selectedTarget?.worldId === item.id &&
-                                    selectedTarget.placeId === place.id
-                                      ? "true"
-                                      : undefined
-                                  }
-                                  onClick={() =>
-                                    onGardenTarget({
-                                      worldId: item.id,
-                                      placeId: place.id,
-                                    })
-                                  }
-                                >
-                                  <span
-                                    className="tree-mark place-mark"
-                                    aria-hidden="true"
-                                  />
-                                  {distinctName(item.places, placeIndex)}
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </aside>
+              <WorldPlaceTree
+                mode="garden"
+                worlds={
+                  snapshot.observationWorlds || world ? gardenWorlds : undefined
+                }
+                selected={selectedTarget}
+                expansion={gardenExpansion}
+                getRoster={getRoster}
+                onSelectWorld={(item) => onGardenTarget({ worldId: item.id })}
+                onSelectPlace={(item, place) =>
+                  onGardenTarget({ worldId: item.id, placeId: place.id })
+                }
+                renderHeaderAction={
+                  guideTarget
+                    ? undefined
+                    : () => (
+                        <ObservationAddButton
+                          kind="world"
+                          buttonRef={gardenWorldAdd}
+                          disabled={creationDisabled}
+                          onClick={(event) =>
+                            setCreation({
+                              target: { kind: "world" },
+                              opener: event.currentTarget,
+                            })
+                          }
+                        />
+                      )
+                }
+                renderWorldAction={
+                  guideTarget
+                    ? undefined
+                    : (item, displayName) => (
+                        <ObservationAddButton
+                          kind="place"
+                          worldName={displayName}
+                          disabled={creationDisabled}
+                          onClick={(event) =>
+                            setCreation({
+                              target: {
+                                kind: "place",
+                                worldId: item.id,
+                                worldRevision: item.revision,
+                                name: displayName,
+                                operationContext: snapshot.operationContext,
+                              },
+                              opener: event.currentTarget,
+                            })
+                          }
+                        />
+                      )
+                }
+              />
             )}
             <CommandTarget
               as="section"
@@ -849,6 +787,10 @@ export function ResourceManagement({
                       resident={entry}
                       displayName={displayName}
                       snapshot={snapshot}
+                      snapshotStale={snapshotStale}
+                      expansion={membershipExpansion}
+                      onOpened={onMembershipOpened}
+                      getRoster={getRoster}
                       service={service}
                       busy={busy}
                       command={command}

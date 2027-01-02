@@ -40,28 +40,20 @@ test("register while empty, reload, then assign and place in two confirmed opera
   await expect(page.getByRole("heading", { name: "登録試験" })).toBeVisible();
   await button(page, "所属・配置を変更").click();
   const location = page.getByRole("dialog", { name: "登録試験の所属・配置" });
-  await location
-    .getByLabel("変更内容")
-    .selectOption({ label: "所属する世界を「庭の世界」にする" });
+  await button(location, "庭の世界").click();
   await page.keyboard.press("Escape");
   expect(await calls(page)).toEqual([]);
   await button(page, "所属・配置を変更").click();
-  await location
-    .getByLabel("変更内容")
-    .selectOption({ label: "所属する世界を「庭の世界」にする" });
+  await button(location, "庭の世界").click();
   await button(location, "変更を確定").click();
   await expect(page.getByText("庭の世界 ／ 場未配置 ／ 未参加")).toBeVisible();
   await expect(button(page, "場に招く")).toBeDisabled();
   await button(page, "所属・配置を変更").click();
-  await location
-    .getByLabel("変更内容")
-    .selectOption({ label: "「庭」に配置する" });
+  await button(location, "庭").click();
   await button(location, "変更を確定").click();
   await expect(page.getByText("庭の世界 ／ 庭 ／ 招待待ち")).toBeVisible();
   await button(page, "所属・配置を変更").click();
-  await location
-    .getByLabel("変更内容")
-    .selectOption({ label: "世界との所属を解除する" });
+  await button(location, "世界との所属を解除する").click();
   await button(location, "変更を確定").click();
   await expect(
     page.getByText("世界未所属 ／ 場未配置 ／ 未参加"),
@@ -198,9 +190,7 @@ test("preparation guides an unplaced resident to explicit placement", async ({
     name: `${residentName}の所属・配置`,
   });
   await expect(dialog).toBeVisible();
-  await dialog
-    .getByLabel("変更内容")
-    .selectOption({ label: `「${placeName}」に配置する` });
+  await button(dialog, placeName).click();
   await expect(button(dialog, "変更を確定")).toBeEnabled();
   await page.keyboard.press("Escape");
   expect(
@@ -290,4 +280,298 @@ test("preparation and the resident card explain a prior-world stamina interrupti
   await expect(button(page, "準備を進める")).toHaveCount(0);
   await expect(button(page, "持続力評価の復旧へ")).toHaveCount(0);
   expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
+});
+
+const treeFixture = fixture + "&withWorld&withTree";
+const worldId = "11111111-1111-4111-8111-111111111111";
+const placeId = "22222222-2222-4222-8222-222222222222";
+const treeWorld = "庭の世界";
+const treePlace = "庭";
+
+function fakeResident(
+  id,
+  name,
+  {
+    world = worldId,
+    place = placeId,
+    present = false,
+    assessmentState = "Pending",
+  } = {},
+) {
+  return {
+    definition: {
+      id,
+      name,
+      worldId: world,
+      revision: 1,
+      markdown: null,
+      modelProfileId: null,
+    },
+    worldId: world,
+    placeId: place,
+    present,
+    assessmentState,
+  };
+}
+
+async function seedTree(page, entries) {
+  await page.addInitScript((residents) => {
+    if (localStorage.getItem("fixture-resident-membership") === null)
+      localStorage.setItem(
+        "fixture-resident-membership",
+        JSON.stringify(residents),
+      );
+  }, entries);
+  await page.goto(treeFixture);
+}
+
+const treeFixtureState = (page) =>
+  page.evaluate(() => window.residentMembershipFixture.snapshot);
+const membershipFor = (page, name) => {
+  const card = page.locator(".resident-cards > .settings-card").filter({
+    has: page.getByRole("heading", { name, exact: true }),
+  });
+  return {
+    opener: button(card, "所属・配置を変更"),
+    dialog: page.getByRole("dialog", {
+      name: name + "の所属・配置",
+      exact: true,
+    }),
+  };
+};
+
+test("the three trees show scoped rosters, independent browsing and keyboard disclosure", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 640, height: 900 });
+  await seedTree(page, [
+    fakeResident("moving", "移動する住人", { present: true }),
+    fakeResident("waiting", "同名の住人", { assessmentState: "Assessed" }),
+    fakeResident("waiting-2", "同名の住人"),
+    fakeResident("foreign-a", "別世界の住人", {
+      world: "other-world",
+      place: "other-place",
+    }),
+    fakeResident("mismatch", "親世界が異なる住人", {
+      world: "other-world",
+      place: placeId,
+    }),
+    ...Array.from({ length: 9 }, (_, index) =>
+      fakeResident("extra-" + index, "待機住人" + index),
+    ),
+  ]);
+  await page.evaluate(() => {
+    document.documentElement.style.zoom = "2";
+  });
+  const observation = page.getByRole("region", {
+    name: "世界と場",
+    exact: true,
+  });
+  await button(observation, "世界と場を開く").click();
+  await expect(
+    observation.getByRole("img", { name: "移動する住人" }),
+  ).toBeVisible();
+  await expect(
+    observation.getByRole("img", { name: /同名の住人/ }),
+  ).toHaveCount(0);
+  await button(page, "箱庭").click();
+  const garden = page.getByRole("complementary", { name: "世界と場" });
+  const gardenOverflow = garden.getByRole("button", {
+    name: /庭（1）の配置済み住人を全員表示/,
+  });
+  await gardenOverflow.press("Enter");
+  const gardenRoster = garden.getByRole("region", {
+    name: "庭（1）の配置済み住人一覧",
+  });
+  await expect(gardenRoster).toContainText("同名の住人（1）");
+  await expect(gardenRoster).toContainText("同名の住人（2）");
+  await expect(gardenRoster).toContainText("持続力評価済み");
+  await expect(gardenRoster).toContainText("配置済み・未参加");
+  await expect(gardenRoster).toContainText("在席");
+  await expect(gardenRoster).not.toContainText("親世界が異なる住人");
+  await expect(gardenRoster).not.toContainText("別世界の住人");
+  await page.keyboard.press("Escape");
+  await expect(gardenRoster).toBeHidden();
+  await expect(garden.getByText("配置済み0人")).toBeVisible();
+  await button(garden, treeWorld + "（2）").click();
+  await expect(page.locator(".garden-detail h3")).toContainText("（2）");
+  await residents(page);
+  const { opener, dialog } = membershipFor(page, "移動する住人");
+  await opener.click();
+  const branch = button(dialog, "場の一覧を開く — " + treeWorld + "（2）");
+  await branch.press("Space");
+  await button(dialog, treePlace).click();
+  await expect(dialog.getByText(/先にこの場の世界を選び/)).toBeVisible();
+  await expect(button(dialog, "変更を確定")).toBeDisabled();
+  const overflow = dialog.getByRole("button", {
+    name: /庭（1）の配置済み住人を全員表示/,
+  });
+  await overflow.press("Enter");
+  await expect(
+    dialog.getByRole("region", { name: "庭（1）の配置済み住人一覧" }),
+  ).toContainText("準備状況不明");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await expect(overflow).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(opener).toBeFocused();
+  await residents(page);
+  await opener.click();
+  await expect(
+    button(dialog, "場の一覧を閉じる — " + treeWorld + "（2）"),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await button(page, "観察").click();
+  await expect(observation.locator('[aria-current="location"]')).toHaveText(
+    "庭（1）",
+  );
+  expect((await treeFixtureState(page)).catalog.place.id).toBe(placeId);
+  expect(await calls(page)).toEqual([]);
+});
+
+test("placement previews same-world moves, departure and removal using the exact IDs", async ({
+  page,
+}) => {
+  await seedTree(page, [
+    fakeResident("moving", "移動する住人", { present: true }),
+  ]);
+  await residents(page);
+  const { opener, dialog } = membershipFor(page, "移動する住人");
+  await opener.click();
+  const confirm = button(dialog, "変更を確定");
+  await button(dialog, "庭（1）").click();
+  await expect(confirm).toBeDisabled();
+  await button(dialog, "庭（2）").click();
+  await expect(dialog.getByText(/変更候補.*庭（2）/)).toBeVisible();
+  await expect(dialog.getByText(/現在の場から退出/)).toBeVisible();
+  expect(await calls(page)).toEqual([]);
+  await confirm.click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(/庭（2） ／ 招待待ち/)).toBeVisible();
+  await opener.click();
+  await button(dialog, treeWorld + "（1）").click();
+  await expect(dialog.getByText(/変更候補.*場未配置/)).toBeVisible();
+  await confirm.click();
+  await expect(dialog).toBeHidden();
+  expect(await calls(page)).toMatchObject([
+    {
+      command: "change_resident_membership",
+      args: {
+        id: "moving",
+        revision: 1,
+        operationContext: expect.any(Object),
+        change: {
+          kind: "Place",
+          destination: {
+            worldId,
+            worldRevision: 1,
+            placeId: "second-place",
+            placeRevision: 3,
+          },
+        },
+      },
+    },
+    {
+      command: "change_resident_membership",
+      args: { id: "moving", revision: 2, change: { kind: "Unplace" } },
+    },
+  ]);
+  expect(await treeFixtureState(page)).toMatchObject({
+    catalog: { place: { id: placeId } },
+    managedResidents: [{ worldId, placeId: null, present: false }],
+  });
+});
+
+test("placement blocks a removed or changed destination and an active lifecycle", async ({
+  page,
+}) => {
+  await seedTree(page, [fakeResident("moving", "移動する住人")]);
+  await residents(page);
+  const { opener, dialog } = membershipFor(page, "移動する住人");
+  const choose = () => button(dialog, "庭（2）").click();
+  const confirm = button(dialog, "変更を確定");
+  await opener.click();
+  await choose();
+  await page.evaluate(
+    () =>
+      window.residentMembershipFixture.snapshot.observationWorlds[0].places[1]
+        .revision++,
+  );
+  await expect(confirm).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await opener.click();
+  await choose();
+  await page.evaluate(() =>
+    window.residentMembershipFixture.snapshot.observationWorlds[0].places.pop(),
+  );
+  await expect(confirm).toBeDisabled();
+  await page.evaluate(() => {
+    window.residentMembershipFixture.snapshot.lifecycle = "Running";
+  });
+  await expect(
+    dialog.getByText(/観察を停止すると所属・配置を変更/),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(opener).toBeDisabled();
+  expect(await calls(page)).toEqual([]);
+});
+
+test("a delayed membership save is sent once and readback recovery only retries the snapshot", async ({
+  page,
+}) => {
+  await seedTree(page, [fakeResident("moving", "移動する住人")]);
+  await residents(page);
+  const { opener, dialog } = membershipFor(page, "移動する住人");
+  await opener.click();
+  await button(dialog, "庭（2）").click();
+  await page.evaluate(() => {
+    const fixture = window.residentMembershipFixture;
+    fixture.holdChange();
+    fixture.failReadAfterChange = true;
+  });
+  const confirm = button(dialog, "変更を確定");
+  await confirm.click();
+  await expect.poll(() => calls(page)).toHaveLength(1);
+  await expect(confirm).toBeDisabled();
+  await page.evaluate(() => window.residentMembershipFixture.release());
+  await expect(dialog.getByText(/操作は受け付けました/)).toBeVisible();
+  await button(dialog, "状態を読み込み直す").click();
+  await expect(dialog).toBeHidden();
+  expect(await calls(page)).toHaveLength(1);
+  expect(await treeFixtureState(page)).toMatchObject({
+    managedResidents: [{ placeId: "second-place", present: false }],
+  });
+});
+
+test("garden roster distinguishes missing or unreadable data from zero and updates without writes", async ({
+  page,
+}) => {
+  await seedTree(page, [fakeResident("waiting", "待機中の住人")]);
+  await button(page, "箱庭").click();
+  const garden = page.getByRole("complementary", { name: "世界と場" });
+  const more = garden.getByRole("button", {
+    name: /庭（1）の配置済み住人を全員表示/,
+  });
+  const roster = garden.getByRole("region", {
+    name: "庭（1）の配置済み住人一覧",
+  });
+  await more.press("Enter");
+  await expect(roster).toContainText("持続力未評価");
+  await page.evaluate(() => {
+    window.residentMembershipFixture.snapshot.managedResidents[0].assessmentState =
+      "Assessed";
+  });
+  await expect(roster).toContainText("持続力評価済み");
+  await page.evaluate(() => {
+    window.residentMembershipFixture.failRead = true;
+  });
+  await expect(garden.getByText("配置済み住人を確認できません")).toHaveCount(2);
+  await expect(button(garden, "庭（1）")).toBeFocused();
+  await expect(garden.getByText("配置済み0人")).toBeVisible();
+  await page.evaluate(() => {
+    delete window.residentMembershipFixture.snapshot.managedResidents;
+  });
+  await expect(garden.getByText("配置済み住人を確認できません")).toHaveCount(2);
+  await expect(garden.getByText("配置済み0人")).toHaveCount(0);
+  expect(await calls(page)).toEqual([]);
 });

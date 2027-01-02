@@ -2,7 +2,29 @@ export function residentMembershipFixture(snapshot, world, place) {
   const key = "fixture-resident-membership";
   const managed = JSON.parse(localStorage.getItem(key) ?? "[]");
   const calls = [];
-  const withWorld = new URLSearchParams(location.search).has("withWorld");
+  const params = new URLSearchParams(location.search);
+  const withWorld = params.has("withWorld");
+  const withTree = params.has("withTree");
+  const second = {
+    ...place,
+    id: "second-place",
+    revision: 3,
+    participants: [],
+  };
+  const otherWorld = {
+    ...world,
+    id: "other-world",
+    revision: 4,
+    places: [
+      {
+        ...place,
+        id: "other-place",
+        worldId: "other-world",
+        revision: 5,
+        participants: [],
+      },
+    ],
+  };
   Object.assign(snapshot, {
     lifecycle: "Stopped",
     worldSetAvailable: !withWorld,
@@ -18,6 +40,11 @@ export function residentMembershipFixture(snapshot, world, place) {
         ]
       : [],
   });
+  if (withTree) {
+    snapshot.observationWorlds[0].places.push(second);
+    snapshot.observationWorlds.push(otherWorld);
+    snapshot.observationPreparation = "Ready";
+  }
   const sync = () => {
     const scoped = managed.filter((entry) => entry.worldId === world.id);
     Object.assign(snapshot.catalog, {
@@ -39,6 +66,23 @@ export function residentMembershipFixture(snapshot, world, place) {
       }),
     );
     snapshot.editingMemberships = snapshot.memberships;
+    if (withTree) {
+      for (const branch of snapshot.observationWorlds ?? []) {
+        for (const listedPlace of branch.places) {
+          listedPlace.participants = managed
+            .filter(
+              (entry) =>
+                entry.worldId === branch.id &&
+                entry.placeId === listedPlace.id &&
+                entry.present,
+            )
+            .map(({ definition }) => ({
+              id: definition.id,
+              name: definition.name,
+            }));
+        }
+      }
+    }
     localStorage.setItem(key, JSON.stringify(managed));
   };
   sync();
@@ -52,7 +96,16 @@ export function residentMembershipFixture(snapshot, world, place) {
     });
     sync();
   };
-  window.residentMembershipFixture = { calls, snapshot };
+  const state = {
+    calls,
+    snapshot,
+    holdChange() {
+      this.pending = new Promise((resolve) => {
+        this.release = resolve;
+      });
+    },
+  };
+  window.residentMembershipFixture = state;
   return async (command, args) => {
     calls.push({ command, args });
     switch (command) {
@@ -60,11 +113,46 @@ export function residentMembershipFixture(snapshot, world, place) {
         append(args.definition);
         break;
       case "change_resident_membership": {
+        if (state.pending) {
+          await state.pending;
+          state.pending = undefined;
+        }
+        if (snapshot.lifecycle !== "Stopped" || snapshot.runIntent)
+          throw "GateClosed";
+        if (
+          args.operationContext.sessionId !==
+            snapshot.operationContext.sessionId ||
+          args.operationContext.epoch !== snapshot.operationContext.epoch
+        )
+          throw "Conflict";
         const target = managed.find(
           ({ definition }) => definition.id === args.id,
         );
         if (target?.definition.revision !== args.revision) throw "Conflict";
         const change = args.change;
+        if (change.kind === "Place") {
+          const destination = change.destination;
+          const world = snapshot.observationWorlds.find(
+            ({ id }) => id === destination.worldId,
+          );
+          const place = world?.places.find(
+            ({ id }) => id === destination.placeId,
+          );
+          if (
+            target.worldId !== destination.worldId ||
+            world?.revision !== destination.worldRevision ||
+            place?.revision !== destination.placeRevision
+          )
+            throw "Conflict";
+        } else if (
+          change.kind === "World" &&
+          !snapshot.observationWorlds.some(
+            ({ id, revision }) =>
+              id === change.worldId && revision === change.worldRevision,
+          )
+        ) {
+          throw "Conflict";
+        }
         if (change.kind === "World" || change.kind === "Unassign") {
           target.worldId = change.worldId ?? null;
           target.definition.worldId = target.worldId;
@@ -72,6 +160,10 @@ export function residentMembershipFixture(snapshot, world, place) {
         target.placeId = change.destination?.placeId ?? null;
         target.present = false;
         target.definition.revision++;
+        if (state.failReadAfterChange) {
+          state.failReadAfterChange = false;
+          state.failRead = true;
+        }
         sync();
         break;
       }
