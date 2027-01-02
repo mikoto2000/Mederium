@@ -460,7 +460,7 @@ async fn usage_review_pages_old_unknown_after_one_hundred_newer_entries() {
     let older = usage_review_page(
         &ledger,
         &UsageReviewQuery {
-            world_id: WORLD.into(),
+            world_id: Some(WORLD.into()),
             page: 5,
         },
     )
@@ -475,7 +475,7 @@ async fn usage_review_pages_old_unknown_after_one_hundred_newer_entries() {
     let other = usage_review_page(
         &ledger,
         &UsageReviewQuery {
-            world_id: OTHER.into(),
+            world_id: Some(OTHER.into()),
             page: 0,
         },
     )

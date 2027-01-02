@@ -51,7 +51,7 @@ WITH facts AS (
      SELECT max(v.revision) FROM resource_usage_revisions v WHERE v.execution_id=e.id
  )
  LEFT JOIN resource_usage_reviews v ON v.id=ur.review_id
- WHERE ?2='Generation' AND e.world_id=?3
+ WHERE ?2='Generation' AND (e.world_id=?3 OR (?3 IS NULL AND e.world_id IS NULL))
  UNION ALL
  SELECT e.id, e.used_ms, 'Companion', 'Companion', e.purpose,
         e.place_id, json_extract(p.data,'$.name'),
@@ -70,7 +70,7 @@ WITH facts AS (
                 ELSE CASE WHEN e.known IS NULL THEN 'Unresolved' ELSE 'Pending' END END
  FROM json_each(?1) keys CROSS JOIN companion_executions e ON e.rowid=keys.value
  LEFT JOIN places p ON p.id=e.place_id AND p.world_id=e.world_id
- WHERE ?2='Companion' AND ?4 AND e.world_id=?3
+ WHERE ?2='Companion' AND ?4 AND ?3 IS NOT NULL AND e.world_id=?3
  UNION ALL
  SELECT m.id, m.created_utc_ms, 'InputCount', 'Metadata', 'InputCount',
         NULL, NULL, 'Unknown',
@@ -86,7 +86,7 @@ WITH facts AS (
  LEFT JOIN resource_metadata_claims d ON d.count_id=m.id
  LEFT JOIN resource_metadata_headers h ON h.count_id=m.id
  LEFT JOIN resource_metadata_completions c ON c.count_id=m.id
- WHERE ?2='InputCount' AND x.world_id=?3
+ WHERE ?2='InputCount' AND (x.world_id=?3 OR (?3 IS NULL AND x.world_id IS NULL))
  UNION ALL
  SELECT m.id, m.created_ms, 'ModelList', 'Metadata', 'ModelList',
         NULL, NULL, 'Unknown', m.connection_id, m.connection_name, NULL, NULL, NULL,
@@ -96,7 +96,8 @@ WITH facts AS (
         NULL, NULL, NULL, 0, 'NotApplicable'
  FROM json_each(?1) keys CROSS JOIN resource_model_list_claims m ON m.rowid=keys.value
  LEFT JOIN resource_model_list_outcomes o ON o.request_id=m.id
- WHERE ?2='ModelList' AND m.world_id=?3 AND m.created_ms>=?8 AND m.created_ms<?9
+ WHERE ?2='ModelList' AND (m.world_id=?3 OR (?3 IS NULL AND m.world_id IS NULL))
+   AND m.created_ms>=?8 AND m.created_ms<?9
 )
 SELECT * FROM facts
  WHERE (?5 IS NULL OR kind=?5)

@@ -201,7 +201,9 @@ fn accounting_execution(row: sqlx::sqlite::SqliteRow) -> Result<PlayerAccounting
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct UsageReviewQuery {
-    pub world_id: String,
+    /// `None` lists world-independent ConnectionTest records that need
+    /// recovery (unknown usage or pending settlement).
+    pub world_id: Option<String>,
     pub page: u32,
 }
 
@@ -218,17 +220,20 @@ pub(crate) async fn usage_review_page(
     ledger: &crate::resource_ledger::ResourceLedger,
     input: &UsageReviewQuery,
 ) -> Result<UsageReviewPage, Error> {
-    mederium_domain::configuration::WorldId::parse(&input.world_id)?;
+    if let Some(world) = &input.world_id {
+        mederium_domain::configuration::WorldId::parse(world)?;
+    }
     const PAGE: i64 = 20;
     let query = accounting_query!(
         "         SELECT * FROM facts
-         WHERE request_world=? AND NOT unsent
+         WHERE (request_world=? OR (? IS NULL AND request_world IS NULL)) AND NOT unsent
             AND ((claimed AND total IS NULL) OR (total IS NOT NULL AND unsettled))
             AND NOT EXISTS(SELECT 1 FROM retired_worlds WHERE id=request_world)
          ORDER BY created_ms DESC,sequence DESC LIMIT ? OFFSET ?"
     );
     let rows = sqlx::query(query)
-        .bind(&input.world_id)
+        .bind(input.world_id.as_deref())
+        .bind(input.world_id.as_deref())
         .bind(PAGE + 1)
         .bind(i64::from(input.page) * PAGE)
         .fetch_all(&ledger.pool)

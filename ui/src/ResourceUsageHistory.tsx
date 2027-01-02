@@ -15,6 +15,9 @@ import type {
 import { tokenQuantity } from "./worldUsageChart.js";
 import { CommandFeedbackContext, useInputFeedback } from "./CommandFeedback.js";
 
+/** Selector sentinel for connection-check usage that belongs to no world. */
+const WORLDLESS_WORLD = "world-independent-connection-test";
+
 const kindLabels: Record<UsageKind, string> = {
   Observation: "通常観察",
   Companion: "観察仲間",
@@ -150,24 +153,31 @@ export function ResourceUsageHistory({
   }>();
   const { beginSuccess } = useContext(CommandFeedbackContext);
   const validation = useInputFeedback();
+  const selectorWorlds = [
+    ...worlds,
+    { id: WORLDLESS_WORLD, name: "世界に所属しない確認（接続確認）" },
+  ];
   const worldId =
     requestedWorld === undefined
-      ? (worlds[0]?.id ?? "")
-      : (worlds.find(({ id }) => id === requestedWorld)?.id ?? "");
+      ? (selectorWorlds[0]?.id ?? "")
+      : (selectorWorlds.find(({ id }) => id === requestedWorld)?.id ?? "");
   const retired = retiredWorldIds.includes(worldId);
-  const effectiveKind = retired && kind === "Companion" ? "" : kind;
+  const worldless = worldId === WORLDLESS_WORLD;
+  const filterWorldId = worldless ? null : worldId;
+  const effectiveKind =
+    (retired || worldless) && kind === "Companion" ? "" : kind;
   const result =
-    searchResult?.filter.worldId === worldId &&
+    searchResult?.filter.worldId === filterWorldId &&
     (searchResult.filter.kind ?? "") === effectiveKind
       ? searchResult
       : null;
 
   useLayoutEffect(() => {
     clearSearch();
-    if (retired) {
+    if (retired || worldless) {
       setKind((previous) => (previous === "Companion" ? "" : previous));
     }
-  }, [worldId, retired]);
+  }, [worldId, retired, worldless]);
   useLayoutEffect(() => {
     if (fromCompanion) heading.current?.focus();
     return () => {
@@ -251,7 +261,7 @@ export function ResourceUsageHistory({
     setWorld(worldId);
     void read(
       {
-        worldId,
+        worldId: filterWorldId,
         fromMs: String(from),
         toMs: String(to),
         connectionId: String(data.get("connection") ?? "").trim() || null,
@@ -303,7 +313,7 @@ export function ResourceUsageHistory({
       <p>
         通知や利用を止める上限の有無・適用範囲・反映までの時間は接続先によって異なります。通知だけの設定では利用は停止しません。
       </p>
-      {worlds.length === 0 ? (
+      {selectorWorlds.length === 0 ? (
         <p>検索できる世界がありません。</p>
       ) : (
         <>
@@ -323,7 +333,7 @@ export function ResourceUsageHistory({
                     世界を選び直す
                   </option>
                 )}
-                {worlds.map((world) => (
+                {selectorWorlds.map((world) => (
                   <option key={world.id} value={world.id}>
                     {world.name}
                   </option>
@@ -380,7 +390,7 @@ export function ResourceUsageHistory({
                   <option
                     key={id}
                     value={id}
-                    disabled={retired && id === "Companion"}
+                    disabled={(retired || worldless) && id === "Companion"}
                   >
                     {text}
                   </option>
@@ -424,7 +434,11 @@ export function ResourceUsageHistory({
       {result && (
         <div aria-busy={loading}>
           <p>
-            {worlds.find((world) => world.id === result.filter.worldId)?.name}
+            {selectorWorlds.find(
+              (world) =>
+                (world.id === WORLDLESS_WORLD ? null : world.id) ===
+                result.filter.worldId,
+            )?.name ?? "世界に所属しない確認"}
             {" · "}
             {result.filter.kind
               ? kindLabels[result.filter.kind]

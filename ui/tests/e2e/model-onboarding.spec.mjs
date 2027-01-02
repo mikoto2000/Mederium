@@ -1621,7 +1621,7 @@ for (const change of ["approval", "delete", "stop"]) {
 const formatDialog = (page) =>
   page.getByRole("dialog", { name: "API形式とモデル情報を確認" });
 
-test("format settings distinguish the world list from the observation scope", async ({
+test("format check runs without any registered world and keeps the observation scope unselected", async ({
   page,
   context,
   baseURL,
@@ -1642,65 +1642,44 @@ test("format settings distinguish the world list from the observation scope", as
     name: "API形式を確認",
     exact: true,
   });
-  const notice = async (detail) => {
-    await expect(dialog).toContainText(detail);
-    await expect(check).toBeDisabled();
-    await expect(dialog).toContainText("API形式は手動で設定できます。");
-  };
-  await notice("世界はまだ登録されていません。");
-  await editSnapshot(page, () => {
-    delete window.onboardingSnapshot.observationWorlds;
+  await expect(check).toBeEnabled();
+  await expect(dialog).not.toContainText("箱庭の世界を作成");
+  await expect(dialog).not.toContainText("この場を観察する");
+  await check.click();
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "review_model_format",
+  ]);
+  const approval = dialog.getByRole("region", { name: "API形式の送信承認" });
+  await expect(approval).toContainText("最大 1 回");
+  await approval.getByRole("button", { name: "送信を承認して確認" }).click();
+  await expect(
+    dialog.getByRole("status", { name: "API形式の確認結果" }),
+  ).toContainText("応答を受理");
+  await expect(
+    dialog.getByRole("combobox", { name: "API形式", exact: true }),
+  ).toHaveValue("OpenAIResponses");
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "review_model_format",
+    "execute_model_format",
+  ]);
+  const state = await page.evaluate(() => ({
+    world: window.onboardingSnapshot.catalog.world,
+    place: window.onboardingSnapshot.catalog.place,
+    worlds: window.onboardingSnapshot.observationWorlds,
+    worldLists: window.onboardingCalls.filter(({ command }) =>
+      [
+        "create_world",
+        "select_observation_scope",
+        "simulation_control",
+      ].includes(command),
+    ).length,
+  }));
+  expect(state).toEqual({
+    world: null,
+    place: null,
+    worlds: [],
+    worldLists: 0,
   });
-  await notice("世界一覧をまだ取得できていません。");
-  await editSnapshot(page, () => {
-    const snapshot = window.onboardingSnapshot;
-    snapshot.observationWorlds = [
-      { id: "created-world", name: "同名の世界", places: [] },
-    ];
-  });
-  await notice("登録済みの世界にはまだ場がありません。");
-  await editSnapshot(page, () => {
-    window.onboardingSnapshot.observationWorlds.push({
-      id: "imported-world",
-      name: "同名の世界",
-      places: [{ id: "imported-place", name: "窓辺" }],
-    });
-  });
-  await notice("観察する場が未選択です。");
-  await expect(dialog).toContainText("「この場を観察する」");
-  await expect(dialog).toContainText("観察の開始は不要です。");
-
-  await editSnapshot(page, () => {
-    window.onboardingSnapshot.observationWorlds = [];
-  });
-  await notice("世界はまだ登録されていません。");
-  await editSnapshot(page, () => {
-    window.discovery.failWorldList = true;
-  });
-  await notice("最新の世界一覧を読み込めませんでした。");
-  await expect(dialog).not.toContainText("世界はまだ登録されていません。");
-  await editSnapshot(page, () => {
-    window.discovery.failWorldList = false;
-  });
-  await notice("世界はまだ登録されていません。");
-  await dialog
-    .getByRole("combobox", { name: "API形式", exact: true })
-    .selectOption("OpenAIResponses");
-  await dialog.getByLabel("モデルの表示名").fill("手動設定したモデル");
-  await dialog
-    .getByRole("button", { name: "API形式とモデル情報を保存" })
-    .click();
-  await expect(dialog).not.toBeVisible();
-  const entries = await calls(page);
-  expect(entries.map(({ command }) => command)).toEqual(["save_token_model"]);
-  expect(entries[0].args.formatCandidateId).toBeUndefined();
-  expect(entries[0].args.value).toMatchObject({
-    adapter: "OpenAIResponses",
-    modelName: "手動設定したモデル",
-  });
-  expect(
-    await page.evaluate(() => window.onboardingSnapshot.catalog.world),
-  ).toBeNull();
 });
 
 for (const [width, useList] of [

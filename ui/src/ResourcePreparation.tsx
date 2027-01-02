@@ -152,11 +152,6 @@ export function modelPreparation(
   if (!status)
     return { subject, detail: "登録済み。準備状況を確認しています。" };
   const step = modelSteps[status];
-  const worldNotice =
-    !snapshot.catalog.world &&
-    (status === "ModelContract" || status === "CheckResponse")
-      ? modelCheckWorldNotice(snapshot, snapshotStale)
-      : undefined;
   if (status === "Ready")
     return {
       subject,
@@ -165,22 +160,13 @@ export function modelPreparation(
         : "設定を確認済み。この環境では現在、外部送信を利用できません。",
       ready: true,
     };
-  if (status === "CheckResponse" && worldNotice)
-    return {
-      subject,
-      detail: `${step.detail}${worldNotice}`,
-      worldNotice,
-      requiresWorld: true,
-    };
   const targetId =
     status === "ModelContract" || status === "CheckResponse"
       ? profileId
       : edited.connectionId;
   const action: PreparationAction = {
     ...step,
-    detail: worldNotice
-      ? `${worldNotice}API形式は手動で設定できます。`
-      : step.detail,
+    detail: step.detail,
     subject,
     page: "settings",
     editConnectionId:
@@ -195,7 +181,7 @@ export function modelPreparation(
         (snapshot.runIntent ||
           !["Stopped", "Paused"].includes(snapshot.lifecycle))),
   };
-  return { subject, detail: action.detail, action, worldNotice };
+  return { subject, detail: action.detail, action };
 }
 
 const assessmentUnknown = "確認できません";
@@ -480,12 +466,7 @@ export function ResourcePreparation({
       {(readState === "failed" ||
         (readState === "ready" && props.snapshotStale)) && (
         <>
-          <p role="alert">
-            保存済みの準備状況を確認できませんでした。
-            {props.snapshotStale &&
-              !props.snapshot.catalog.world &&
-              modelCheckWorldNotice(props.snapshot, true)}
-          </p>
+          <p role="alert">保存済みの準備状況を確認できませんでした。</p>
           <button
             type="button"
             onClick={() => {
@@ -541,7 +522,6 @@ function PreparationSteps({
   const residents = new Map(
     snapshot.residents.map((resident) => [resident.id, resident]),
   );
-  const modelRequiresWorld = models.some((model) => model.requiresWorld);
   const worldListUnavailable = !world && !snapshot.observationWorlds;
   const registeredWithoutObservation =
     !world && !!snapshot.observationWorlds?.length;
@@ -612,8 +592,6 @@ function PreparationSteps({
           ? discovery.result.error
           : undefined),
     };
-  } else if (modelRequiresWorld) {
-    next = worldActions[0];
   } else if (!configured) {
     next = firstModelAction;
   }

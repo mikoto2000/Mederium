@@ -172,7 +172,7 @@
 | IMP-118 | 全画面のエラー・警告・通知の表示設計を見直し統一する | BUG/UX | 2027-01-02利用者体験評価・改善方針採用 / [#373](https://github.com/mikoto2000/Mederium/issues/373) | P1（案） | 採用 | 一部実装済み | V1向けUX改善 #373 | R16/R43（関連） | AC46/AC109/AC124〜127（関連）、373-1〜8 |
 | IMP-119 | 送信先承認の平文送信セレクトボックスを廃止し認証方式に応じた確認にする | UX | 2027-01-02利用者体験評価・AI改善提案への採用指示 / [#374](https://github.com/mikoto2000/Mederium/issues/374) | P2（案） | 採用 | 一部実装済み | P4後改善 #374 | R08/R09（関連） | AC16/AC46（関連） |
 | IMP-120 | 初期設定ウィザードの処理待ち・画面切り替え時にローディングを表示する | UX | 2027-01-02利用者体験評価・改善要望 / [#375](https://github.com/mikoto2000/Mederium/issues/375) | P2（案） | 採用 | 一部実装済み | 初期設定UX #375 | R08/R16（関連） | AC46（関連） |
-| IMP-121 | 接続先・モデルの確認処理から世界依存を解消し、不要な世界依存を横断調査する | BUG/UX/仕様変更 | 2027-01-02利用者体験評価・AI改善提案への採用指示 / [#376](https://github.com/mikoto2000/Mederium/issues/376) | P1（案） | 採用 | 一部実装済み | P4後改善 #376 | R08/R09/R16/R33/R46（関連） | AC46/AC95/AC111/AC112/AC137（関連） |
+| IMP-121 | 接続先・モデルの確認処理から世界依存を解消し、不要な世界依存を横断調査する | BUG/UX/仕様変更 | 2027-01-02利用者体験評価・AI改善提案への採用指示 / [#376](https://github.com/mikoto2000/Mederium/issues/376) | P1（案） | 採用 | 実装済み | P4後改善 #376 | R08/R09/R16/R29/R36/R33/R46（関連） | AC46/AC92/AC95/AC111/AC112/AC137/AC162（関連） |
 | IMP-122 | ワールドセット取り込み画面の用語統一と取り込み結果の表示・操作整理 | UX | 2027-01-02利用者体験評価・改善方針採用 / [#377](https://github.com/mikoto2000/Mederium/issues/377) | P2（案） | 採用 | 検証中 | V1 改善 #377 | R48（関連） | AC146〜148（関連） |
 | IMP-123 | 初期設定ウィザードへの再進入・途中再開導線を常設する | BUG/UX | 2027-01-02利用者体験評価・改善方針採用 / [#378](https://github.com/mikoto2000/Mederium/issues/378) | P1（案） | 採用 | 一部実装済み | P4後改善 #378 | R08/R16/R46（関連） | AC46（関連） |
 | IMP-124 | 共通ヘッダーの簡素化と各画面の表示対象・観察対象の分離 | UX/仕様変更 | 2027-01-02利用者体験評価・改善方針採用 / [#379](https://github.com/mikoto2000/Mederium/issues/379) | P2（案） | 採用 | 検証中 | 共通ナビ・閲覧対象 #379 | R01/R16/R34/R46（関連） | AC75/AC101〜104/AC137〜138（関連） |
@@ -6891,10 +6891,10 @@ Windows実製品の画面、スクリーンリーダー、OS通知の実機確�
 - 登録日: 2027-01-02
 - 優先度: P1（案）
 - 採否: 採用
-- 対応状況: 一部実装済み
+- 対応状況: 実装済み
 - 対応フェーズ: P4後改善 #376
-- 関連要求: R08/R09/R16/R33/R46（関連）
-- 関連受け入れ条件: AC46/AC95/AC111/AC112/AC137（関連）、#376の受け入れ条件
+- 関連要求: R08/R09/R16/R29/R36/R33/R46（関連）
+- 関連受け入れ条件: AC46/AC92/AC95/AC111/AC112/AC137/AC162（関連）、#376の受け入れ条件
 - 関連する改善項目: IMP-017・IMP-106・IMP-110・IMP-111・IMP-117・IMP-120・IMP-123・IMP-124
 - 関連ADR: なし
 - 関連Issue: [#376](https://github.com/mikoto2000/Mederium/issues/376)（関連 #209・#210・#340・#352・#353・#372・#375・#378・#379）
@@ -6918,15 +6918,15 @@ AIの改善案と、不要な世界依存の横断調査を利用者が採用し
 
 ### 現在の実装状況
 
-公開 main 7700819 に入った部分対応は、設定の API 形式確認と準備のモデル案内で、世界ゼロ、場なし、観察先未選択、一覧の未取得・再取得失敗を区別する。世界や場が登録済みなら箱庭で既存の明示操作を案内する。世界ゼロ件でも従来どおり API 形式を手動保存できる。確認実行の前提は現在の観察先を示す `catalog.world` で、形式確認候補と Native の確認実行・利用量処理には世界 ID が必要。横断調査の分類と関連実装を記録した。 [部分対応の検証](../verification/issue-376/RUN_RESULTS.md)
+部分対応（PR #383）では、設定の API 形式確認と準備のモデル案内で、世界ゼロ、場なし、観察先未選択、一覧の未取得・再取得失敗を区別した。恒久対応では、API 形式確認とモデル応答確認を世界・観察先から独立させ、世界や観察先を作成・選択せずに、既存の承認・認証・停止条件のまま実行できるようにした。接続確認の実行行と確認記録は `ConnectionTest` に限って `world_id` NULL を許す移行（`resources_0082.sql`）で保存し、確認候補のバインディングから世界を除いた。世界に所属しない接続確認の利用量は、利用量の検索・CSV・未確定・精算待ちの明細で「世界に所属しない確認（接続確認）」として参照できる。 [恒久対応の検証](../verification/issue-376/WORLD_INDEPENDENCE_RUN_RESULTS.md) · [部分対応の検証](../verification/issue-376/RUN_RESULTS.md)
 
 ### 実装・検証の根拠
 
-利用者の再現報告と #376 本文を、公開 main `e955870` と候補の UI 単体・Edge/Fake IPC で照合した。変更した入口は [設定](../../ui/src/ResourceConnections.tsx) と [準備](../../ui/src/ResourcePreparation.tsx)。確認実行の既存契約は [#210 の検証記録](../verification/model-format-check/RUN_RESULTS.md)、既存の Native/合成 SQLite 追加証跡は [#340 の検証記録](../verification/issue-340/RUN_RESULTS.md) を参照。候補の実測と既存失敗は [#376 の検証記録](../verification/issue-376/RUN_RESULTS.md) に記録した。公開 main 7700819 を基点にした #379 専用ブランチで、準備・設定・観察タブの案内を合同回帰した。 [#379 の検証記録](../verification/issue-379/RUN_RESULTS.md)
+利用者の再現報告と #376 本文を、公開 main と UI 単体・Edge/Fake IPC・Native 合成 SQLite で照合した。部分対応の変更入口は [設定](../../ui/src/ResourceConnections.tsx) と [準備](../../ui/src/ResourcePreparation.tsx)、恒久対応は [形式確認](../../crates/mederium-desktop/src/resource_probe/format_check.rs)、[応答確認](../../crates/mederium-desktop/src/resource_probe.rs)、[移行](../../crates/mederium-desktop/schema/resources_0082.sql)、[利用量履歴](../../crates/mederium-desktop/src/resource_ledger/usage_history.rs)、[復旧明細](../../crates/mederium-desktop/src/resource_player/administration.rs)、[利用量画面](../../ui/src/ResourceUsageHistory.tsx)、[復旧画面](../../ui/src/ResourceRecovery.tsx)。確認実行の既存契約は [#210 の検証記録](../verification/model-format-check/RUN_RESULTS.md)、既存の Native/合成 SQLite 追加証跡は [#340 の検証記録](../verification/issue-340/RUN_RESULTS.md) を参照。実測と既存失敗は [#376 の世界非依存対応の検証記録](../verification/issue-376/WORLD_INDEPENDENCE_RUN_RESULTS.md) に記録した。部分対応は #379 の専用ブランチで準備・設定・観察タブの案内を合同回帰している。 [#379 の検証記録](../verification/issue-379/RUN_RESULTS.md)
 
 ### 残作業・未検証事項
 
-世界ゼロ件・観察先未選択での確認実行と結果反映、世界の追加・切替・最後の世界の削除後の候補有効性、世界非所属の利用量・復旧の照会が残る。R46 が定める通信評価の所属条件は後続の仕様判断を要する。恒久対応時に、従来の世界別履歴・安全条件・情報境界・移行を Native/DB でも検証する。WebView2 実機と、#379 以外の関連変更との合同回帰は未確認。
+実 WebView2、実利用者 DB、実 LLM、配布環境での確認と、独立レビュー・CI・main 統合は未確認。R46 が定める住人評価の所属条件は後続の仕様判断を要する。世界非所属の利用量は ConnectionTest 記録に限り、モデル一覧取得など他の世界非所属記録の参照は対象外とした。
 
 ### 更新履歴
 
@@ -6934,6 +6934,7 @@ AIの改善案と、不要な世界依存の横断調査を利用者が採用し
 - 2027-01-02: 後続の部分対応指示により、案内改善を専用ブランチで実装し、世界依存の横断調査と合成検証を記録。採用は維持し、対応状況を一部実装済みに更新。 [検証記録](../verification/issue-376/RUN_RESULTS.md)
 - 2027-01-02: 利用者追加報告により、世界登録済み・観察対象未選択でもAPI形式確認が無効になる再現条件、静的確認の判定条件、回帰項目を #376 と本項目に追記。#378・#379と関連付け、採用／未着手・P1案を維持。
 - 2027-01-02: 部分対応の PR #383 が公開 main に入ったことを確認し、#379 と案内を合同回帰した。世界なしの確認実行・会計・復旧は残件で、採用／一部実装済みを維持。
+- 2027-01-02: 恒久対応の専用ブランチで、API 形式確認・モデル応答確認を世界・観察先から独立させ、接続確認の実行行・確認記録を世界非所属で保存し、世界に所属しない利用量・復旧対象を参照できるようにした。対応状況を実装済みへ更新。実機・CI・独立レビュー・main 統合は未確認。 [検証記録](../verification/issue-376/WORLD_INDEPENDENCE_RUN_RESULTS.md)
 
 <a id="imp-122"></a>
 

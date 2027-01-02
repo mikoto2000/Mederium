@@ -15,7 +15,8 @@ export type WorldUsageChart = WorldUsageChartQuery & {
 export type UsageKind =
   "Observation" | "Companion" | "Evaluation" | "Metadata" | "Other";
 export type UsageHistoryFilter = {
-  worldId: string;
+  /** `null` selects world-independent connection-test records. */
+  worldId: string | null;
   fromMs: string;
   toMs: string;
   connectionId: string | null;
@@ -866,7 +867,10 @@ export interface ResourceApplicationService {
     operationId: string,
   ): Promise<UsageAdjustmentHistory>;
   exportPeriodAdjustments(scope: PeriodUsageScope): Promise<boolean>;
-  queryUsageReview(worldId: string, page: number): Promise<UsageReviewPage>;
+  queryUsageReview(
+    worldId: string | null,
+    page: number,
+  ): Promise<UsageReviewPage>;
   repairKnownUsage(executionId: string, usageRevision: number): Promise<void>;
   snapshot(): Promise<Snapshot>;
   restoreTrayConfirmation(): Promise<void>;

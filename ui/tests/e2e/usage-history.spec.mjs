@@ -364,7 +364,16 @@ test("the first world read after a worldless launch is not replaced after deleti
   );
   await page.evaluate(() => window.releaseInitialSnapshot());
   await page.getByRole("button", { name: "利用量", exact: true }).click();
-  await expect(page.getByText("検索できる世界がありません。")).toBeVisible();
+  // With no registered world the selector still offers the world-independent
+  // connection-check records.
+  const emptyHistory = page.getByRole("region", { name: "利用量を振り返る" });
+  await expect(
+    emptyHistory.getByLabel("利用記録を探す世界").locator("option"),
+  ).toHaveText(["世界に所属しない確認（接続確認）"]);
+  await expect(
+    emptyHistory.getByRole("button", { name: "記録を検索" }),
+  ).toBeEnabled();
+  await expect(page.getByText("検索できる世界がありません。")).toHaveCount(0);
 
   await page.evaluate((worlds) => {
     window.usageHistoryFixture.snapshot.observationWorlds = worlds;

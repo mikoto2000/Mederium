@@ -3333,7 +3333,6 @@
           return;
         }
         if (probeNeedsWorld && command === "review_connection_probe") {
-          if (!snapshot.catalog.world) throw "GateClosed";
           check(
             args.profileId === "ready-profile",
             "probe selects the existing model",

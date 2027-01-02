@@ -21,10 +21,7 @@ import {
 } from "./CommandFeedback.js";
 import { residentModelLabel } from "./resourceResidentModel.js";
 import { ModelFormatCheck } from "./ModelFormatCheck.js";
-import {
-  modelCheckWorldNotice,
-  modelPreparation,
-} from "./ResourcePreparation.js";
+import { modelPreparation } from "./ResourcePreparation.js";
 import { ModelResponseCheck } from "./ResourceRecovery.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
 import {
@@ -1270,14 +1267,12 @@ function ModelTransportEditor({
     connection.url,
     setting?.revision,
     route.key,
-    snapshot.catalog.world?.id,
     snapshot.settings.modeRevision,
   ]);
   const candidateStale =
     appliedCandidate !== undefined && appliedCandidate.binding !== binding;
-  const unavailable = !snapshot.catalog.world
-    ? `${modelCheckWorldNotice(snapshot, snapshotStale)}API形式は手動で設定できます。`
-    : !available || conflict
+  const unavailable =
+    !available || conflict
       ? "最新の接続先とモデルを確認してください。"
       : !snapshot.realInferenceEnabled || !snapshot.settings.nativeMode
         ? "送信を有効にするとAPI形式を確認できます。"

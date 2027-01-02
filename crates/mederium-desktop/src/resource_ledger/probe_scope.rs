@@ -57,6 +57,22 @@ async fn fresh_in(
 }
 impl ResourceLedger {
     #[allow(clippy::too_many_arguments)]
+    /// Explicit metadata scope for a connection check that is not owned by a
+    /// world. The recorded `world_id` is NULL and no world is created.
+    pub(crate) async fn review_probe_count_scope_unowned(
+        &self,
+        generation: &str,
+        payload: &FrozenResourcePayload,
+        current: &RequestIdentity,
+        max_tokens: i64,
+        session: &ResourceClockSession,
+        reading: ClockReading,
+    ) -> Result<ProbeCountScopeReview, Error> {
+        self.review_probe_count_scope_in(
+            None, generation, payload, current, max_tokens, session, reading,
+        )
+        .await
+    }
     pub async fn review_probe_count_scope(
         &self,
         world: &str,
@@ -68,6 +84,28 @@ impl ResourceLedger {
         reading: ClockReading,
     ) -> Result<ProbeCountScopeReview, Error> {
         WorldId::parse(world)?;
+        self.review_probe_count_scope_in(
+            Some(world),
+            generation,
+            payload,
+            current,
+            max_tokens,
+            session,
+            reading,
+        )
+        .await
+    }
+    #[allow(clippy::too_many_arguments)]
+    async fn review_probe_count_scope_in(
+        &self,
+        world: Option<&str>,
+        generation: &str,
+        payload: &FrozenResourcePayload,
+        current: &RequestIdentity,
+        max_tokens: i64,
+        session: &ResourceClockSession,
+        reading: ClockReading,
+    ) -> Result<ProbeCountScopeReview, Error> {
         uuid(generation)?;
         session.check_owner(self)?;
         let facts = current.facts();

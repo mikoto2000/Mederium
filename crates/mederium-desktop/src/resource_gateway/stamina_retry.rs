@@ -2,7 +2,7 @@
 use super::*;
 use crate::{resource_probe::ApprovedResourceProbe, resource_stamina_retry::ApprovedStaminaRetry};
 impl NativeFixedCountSource for ApprovedResourceProbe {
-    fn world_id(&self) -> &str {
+    fn world_id(&self) -> Option<&str> {
         ApprovedResourceProbe::world_id(self)
     }
     fn payload(&self) -> &crate::resource_payload::FrozenResourcePayload {

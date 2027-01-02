@@ -162,7 +162,9 @@ impl UsageKind {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UsageHistoryFilter {
-    world_id: String,
+    /// `None` selects world-independent ConnectionTest records: usage that
+    /// belongs to no world (zeros worlds included).
+    world_id: Option<String>,
     from_ms: String,
     to_ms: String,
     connection_id: Option<String>,
@@ -171,8 +173,11 @@ pub struct UsageHistoryFilter {
 }
 impl UsageHistoryFilter {
     fn validate(&self) -> Result<(i64, i64), Error> {
+        if let Some(world) = &self.world_id {
+            uuid(world)?;
+        }
         UsageQuery {
-            world_id: self.world_id.clone(),
+            world_id: self.world_id.clone().unwrap_or_default(),
             from_ms: self.from_ms.clone(),
             to_ms: self.to_ms.clone(),
             connection_id: self.connection_id.clone(),
@@ -180,7 +185,7 @@ impl UsageHistoryFilter {
             page: 0,
             page_size: PAGE_SIZE as u16,
         }
-        .validate()
+        .validate_bounds()
     }
 }
 
@@ -527,9 +532,11 @@ impl HistorySource {
         }
     }
 
-    fn selected(self, live: bool, kind: Option<&UsageKind>) -> bool {
+    fn selected(self, live: bool, kind: Option<&UsageKind>, worldless: bool) -> bool {
         match self {
-            Self::Companion => live && matches!(kind, None | Some(UsageKind::Companion)),
+            Self::Companion => {
+                live && !worldless && matches!(kind, None | Some(UsageKind::Companion))
+            }
             Self::Generation => matches!(
                 kind,
                 None | Some(UsageKind::Observation | UsageKind::Evaluation | UsageKind::Other)
@@ -541,7 +548,7 @@ impl HistorySource {
     async fn keys(
         self,
         conn: &mut SqliteConnection,
-        world: &str,
+        world: Option<&str>,
         (from, to): (i64, i64),
         cursor: Option<&ScanKey>,
     ) -> Result<Vec<ScanKey>, Error> {
@@ -554,7 +561,8 @@ impl HistorySource {
         let rows = match self {
             Self::Generation => sqlx::query_as(
                 "SELECT rowid, created_ms, id FROM resource_executions
-                 WHERE world_id=?1 AND (created_ms,id)>=(?2,?3) AND created_ms<?4
+                 WHERE (world_id=?1 OR (?1 IS NULL AND world_id IS NULL))
+                   AND (created_ms,id)>=(?2,?3) AND created_ms<?4
                    AND rowid IS NOT ?5
                  ORDER BY created_ms,id LIMIT ?6",
             )
@@ -678,7 +686,7 @@ impl ResourceLedger {
             HistorySource::ModelList,
         ]
         .into_iter()
-        .filter(|source| source.selected(live, filter.kind.as_ref()))
+        .filter(|source| source.selected(live, filter.kind.as_ref(), filter.world_id.is_none()))
         {
             let mut cursor = None;
             loop {
@@ -689,7 +697,7 @@ impl ResourceLedger {
                     return Err(Error::Conflict);
                 }
                 let mut keys = source
-                    .keys(&mut tx, &filter.world_id, bounds, cursor.as_ref())
+                    .keys(&mut tx, filter.world_id.as_deref(), bounds, cursor.as_ref())
                     .await?;
                 if keys.is_empty() {
                     tx.commit().await.map_err(storage)?;
@@ -701,7 +709,7 @@ impl ResourceLedger {
                 let batch = sqlx::query(SQL)
                     .bind(keys_json)
                     .bind(source.name())
-                    .bind(&filter.world_id)
+                    .bind(filter.world_id.as_deref())
                     .bind(live)
                     .bind(filter.kind.as_ref().map(UsageKind::name))
                     .bind(&filter.connection_id)
@@ -911,7 +919,7 @@ impl ResourceLedger {
         let mut lines = Vec::new();
         let mut bytes = csv.len();
         self.scan_usage_history(filter, filter.validate()?, None, |position, row, at| {
-            let line = row.csv(&filter.world_id);
+            let line = row.csv(filter.world_id.as_deref().unwrap_or(""));
             bytes += line.len();
             if bytes > CSV_LIMIT {
                 return Err(Error::InvalidInput);
@@ -933,6 +941,14 @@ async fn usage_history_world(
     conn: &mut SqliteConnection,
     filter: &UsageHistoryFilter,
 ) -> Result<bool, Error> {
+    // World-independent connection-test records have no world to retire;
+    // they remain readable even when no world is registered.
+    let Some(world) = filter.world_id.as_deref() else {
+        if filter.kind == Some(UsageKind::Companion) {
+            return Err(Error::InvalidInput);
+        }
+        return Ok(true);
+    };
     let live = sqlx::query_scalar::<_, bool>(
         "SELECT r.id IS NULL FROM worlds w LEFT JOIN retired_worlds r ON r.id=w.id
          WHERE w.id=?1 AND (r.id IS NULL OR
@@ -940,7 +956,7 @@ async fn usage_history_world(
            EXISTS(SELECT 1 FROM resource_metadata_context c WHERE c.world_id=w.id) OR
            EXISTS(SELECT 1 FROM resource_model_list_claims m WHERE m.world_id=w.id))",
     )
-    .bind(&filter.world_id)
+    .bind(world)
     .fetch_optional(conn)
     .await
     .map_err(storage)?
