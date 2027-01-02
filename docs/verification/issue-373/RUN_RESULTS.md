@@ -1,6 +1,6 @@
 # #373 通知・操作結果の検証
 
-対象は IMP-118、R16・R43、AC46・AC109・AC124〜127、373-1〜8。実装は `codex/issue-373-ux`。`d4c59ef` から取得時の `e955870`、広域回帰の基点 `984a697` までの差は改善バックログ。合成 UI の基点比較には `e955870` の UI とテストを使用した。最終基点は #376 の部分対応が入った `7700819`。同じモデルカードに #376 の世界・場の不足理由と #373 の対象別通知を反映した。
+対象は IMP-118、R16・R43、AC46・AC109・AC124〜127、373-1〜8。実装は `codex/issue-373-ux`。`d4c59ef` から取得時の `e955870`、広域回帰の基点 `984a697` までの差は改善バックログ。合成 UI の基点比較には `e955870` の UI とテストを使用した。独立レビュー済みの `7770997` は #376 の部分対応が入った `7700819` が基点。同じモデルカードに #376 の世界・場の不足理由と #373 の対象別通知を反映した。#381 取り込み後の基点と再検証は末尾を参照。
 
 ## 実装と確認結果
 
@@ -48,3 +48,19 @@
 - Edge の全 Playwright は245件を実行し、232件成功、13件失敗、除外0件。独立レビューが基点 `984a697` で再実行した既存失敗13件と、テスト名と失敗したアサーションがすべて一致した。`resource-app`、`model-onboarding`、`tray-confirmation`、`garden-actions` は85件すべて成功した。
 - UI 単体81件、`npm run build`、`npm run format:check`、`git diff --check` は成功。実行の詳細は専用 worktree の `.workflow-state/issue-373-review-broad.json` と `.workflow-state/issue-373-review-comparison.json` に保全した。
 - 旧利用量導線の13件に関する現在の導線での合同回帰、独立再レビュー、Windows 実製品での確認と公開 CI は未完了。
+
+## #381 の表示限定の変更を取り込んだ候補
+
+独立レビュー済みの #373 `7770997` を、#381 の PR #384 が入った `3001a53e97e65bf30dde5f65fe74d959a0d4ecbe` に載せた。競合は `ResourceConnections.tsx` の import 1か所で、#381 の `residentModelLabel` と #373 の通知部品を併用した。`ResourcePreparation.tsx`、`ResourceEditors.tsx`、`resourceResidentModel.ts` と #381 の専用表示テストは同じ `main` と一致する。IPC、Native、依存関係の差分は0件。rebase の差は `git range-diff 7700819..7770997 3001a53..add5efc` で照合した。合同ケースを含むテスト対象は `2484b10`。
+
+| 照合対象 | 確認内容 |
+| --- | --- |
+| 設定の合同ケース | 保存済みフォーム初期値「東の接続先 · saved-model」を表示した状態で、同じ接続先の経路確認を保留して Stop を要求。受付は操作元のダイアログに1件、遅延した経路の承認ボタンは0件。確認を閉じると初期値の表示、保存モデルID、更新版7が一致した。Fake IPC 履歴は経路確認と Stop の各1件。 |
+| 保存済みモデルと準備 | #381 のテストで、同一接続・同一モデルIDの別登録、初期値と本人の保存割当、設定の反映待ち・参照先なし・取得失敗、世界未所属住人と準備の表示を照合した。 |
+| 対象別通知 | 経路確認の停止前プレビュー、接続版変更、トレイ設定内の失敗、既存の明示停止を関連テストで確認した。 |
+
+UI 単体82件、ビルド、整形、差分チェックは成功。Edge の全 Playwright は249件を実行し、236件成功、13件失敗、除外0件。`3001a53` から展開した比較用 UI でも失敗13件を実行し、テスト名と失敗したアサーションがすべて一致した。旧利用量の導線7件、予算期間の旧調整表示2件、世界の旧利用量グラフ4件。
+
+`model-onboarding`、`resident-model-display`、`resource-app`、`resident-cards`、`world-set-samples`、`tray-confirmation`、`garden-actions` の7 spec は100件全て成功した。全体、基点、照合の原本は専用 worktree の `.workflow-state/issue-373-381-broad.json`、`.workflow-state/issue-373-381-baseline.json`、`.workflow-state/issue-373-381-comparison.json`。
+
+合成 IPC と通常のUI入口を使用した。実データ・実LLM・外部送信、Windows 実製品の起動、公開 CI は未実施。`7770997` の独立レビュー結果と、この取り込み候補の独立再レビューは別に記録する。
