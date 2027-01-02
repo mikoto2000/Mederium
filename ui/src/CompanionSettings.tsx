@@ -163,7 +163,7 @@ export function CompanionSettings({
           setApprovalLoadFailed(false);
           notifySuccess?.("事前承認を取り消しました。");
           setApprovalMessage(
-            "実行中の処理は、観察仲間画面の「観察仲間の処理を中止」から止められます。",
+            "実行中の処理は取り消されず、観察仲間画面で「観察仲間の処理を中止」から止められます。",
           );
         },
         () => {

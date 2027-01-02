@@ -5,7 +5,11 @@ import type {
   Snapshot,
 } from "./resourceApplication.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
-import { useInputFeedback } from "./CommandFeedback.js";
+import {
+  CommandTarget,
+  InlineCommandFeedback,
+  useInputFeedback,
+} from "./CommandFeedback.js";
 
 export type ObservationCreationTarget =
   | { kind: "world" }
@@ -73,7 +77,9 @@ export function ObservationCreation({
   const validation = useInputFeedback();
 
   return (
-    <form
+    <CommandTarget
+      as="form"
+      revision={id}
       className="garden-creation"
       onSubmit={(event) => {
         event.preventDefault();
@@ -179,9 +185,10 @@ export function ObservationCreation({
           {creatingWorld ? "世界を追加" : "場を追加"}
         </button>
       </fieldset>
+      <InlineCommandFeedback />
       <button type="button" disabled={disabled} onClick={onClose}>
         取り消す
       </button>
-    </form>
+    </CommandTarget>
   );
 }

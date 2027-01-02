@@ -702,7 +702,9 @@ test("changing the saved model only re-reads the pre-approval with a loading sta
   await settings
     .getByRole("button", { name: "プロフィールを保存" })
     .press("Enter");
-  await expect(settings).toContainText("プロフィールを保存しました。");
+  await expect(
+    page.locator(".success-toast").getByRole("status"),
+  ).toContainText("プロフィールを保存しました。");
   await expect(settings).toContainText("事前承認を読み込んでいます…");
   await expect(settings).not.toContainText("事前承認済みです");
   await page.evaluate(() => window.companionFixture.releaseApprovalRead());

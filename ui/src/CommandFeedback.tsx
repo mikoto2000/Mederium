@@ -123,7 +123,7 @@ export function CommandTarget({
   children,
   ...props
 }: HTMLAttributes<HTMLElement> & {
-  as: "article" | "section";
+  as: "article" | "form" | "section";
   revision: string;
 }) {
   return (
@@ -200,7 +200,12 @@ export function SuccessToast({
   return (
     <div className="success-toast" data-visible={Boolean(notice)}>
       <p role="status" aria-atomic="true">
-        {notice && <>✓ {notice.message}</>}
+        {notice && (
+          <>
+            <span aria-hidden="true">✓ </span>
+            {notice.message}
+          </>
+        )}
       </p>
       {notice && (
         <button

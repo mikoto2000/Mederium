@@ -147,8 +147,8 @@ for (const replacement of ["east", "unset"]) {
       await model.selectOption(west);
       await save.click();
       await expect(
-        form.getByText("プロフィールを保存しました。"),
-      ).toBeVisible();
+        page.locator(".success-toast").getByRole("status"),
+      ).toContainText("プロフィールを保存しました。");
       await name.fill("編集中の名前");
       if (replacement === "east") await soul.fill("編集中の SOUL");
       await memory.fill("4096");
@@ -200,8 +200,8 @@ for (const replacement of ["east", "unset"]) {
       expect(await saved()).toEqual(retired);
       await save.click();
       await expect(
-        form.getByText("プロフィールを保存しました。"),
-      ).toBeVisible();
+        page.locator(".success-toast").getByRole("status"),
+      ).toContainText("プロフィールを保存しました。");
       expect(await saved()).toMatchObject({
         modelProfileId: replacement === "east" ? east : null,
         revision: retired.revision + 1,
@@ -613,9 +613,9 @@ for (const width of [410, 1182]) {
       await settings
         .getByRole("button", { name: "プロフィールを保存" })
         .click();
-      await expect(settings.getByRole("status")).toHaveText(
-        "プロフィールを保存しました。",
-      );
+      await expect(
+        page.locator(".success-toast").getByRole("status"),
+      ).toContainText("プロフィールを保存しました。");
       await nav.getByRole("button", { name: "観察仲間", exact: true }).click();
       await expect(
         companion.getByRole("heading", { name: "見張り猫" }),
