@@ -140,7 +140,7 @@ function companionError(
     case "GateClosed":
       return {
         message:
-          "処理を進められませんでした。処理の状況と確認内容を見直してください。",
+          "処理を進められませんでした。処理の状況と確認内容を見直してください。詳しい原因は確認できませんでした。",
       };
     case "AlreadySent":
       return {
