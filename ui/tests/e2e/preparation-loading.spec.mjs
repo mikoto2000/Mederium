@@ -148,6 +148,48 @@ test("a read failure while opening a step leaves the guide in place", async ({
   expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
 });
 
+test("the fresh entry read keeps the garden behind the only loading display until preparation is ready", async ({
+  page,
+}) => {
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=onboarding-models&loading",
+  );
+  await button(page, "箱庭").click();
+  const garden = page.locator('section[aria-label="箱庭"]');
+  await expect(garden).toBeVisible();
+  const time = new Date("2027-01-02T00:00:00Z");
+  await page.clock.install({ time });
+  await page.clock.pauseAt(new Date(time.getTime() + 500));
+  await hold(page, "read", "snapshot");
+  const rect = await button(page, title).boundingBox();
+  await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
+  await expect.poll(() => page.evaluate(() => window.read.started)).toBe(true);
+  await page.clock.runFor(149);
+  const backgroundDuringGrace = await garden.count();
+  await expect(loading(page)).toHaveCount(0);
+  await page.clock.runFor(2);
+  await page.clock.resume();
+  await expect(loading(page)).toBeVisible();
+  const backgroundBehindOverlay = await garden.count();
+  const preparationBehindOverlay = await page
+    .locator(".resource-preparation")
+    .count();
+  await release(page, "read");
+  await expect(guide(page).getByRole("heading", { name: title })).toBeFocused();
+  await expect(loading(page)).toHaveCount(0);
+  await expect(garden).toHaveCount(0);
+  expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
+  expect({
+    backgroundDuringGrace,
+    backgroundBehindOverlay,
+    preparationBehindOverlay,
+  }).toEqual({
+    backgroundDuringGrace: 1,
+    backgroundBehindOverlay: 1,
+    preparationBehindOverlay: 0,
+  });
+});
+
 test("the garden entry opens preparation when the first saved world is applied during the read", async ({
   page,
 }) => {

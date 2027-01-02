@@ -233,6 +233,7 @@ export function ResourceApp({
     finish: finishPreparationWait,
   } = usePreparationLoading();
   const entryWait = useRef<symbol>(undefined);
+  const [preparationEntry, setPreparationEntry] = useState<symbol>();
   const main = useRef<HTMLElement>(null);
   const loadingFrom = useRef<typeof page>(undefined);
   useLayoutEffect(() => {
@@ -253,7 +254,12 @@ export function ResourceApp({
     )
       main.current?.focus();
   }, [page, preparationLoading]);
-  const navigate = useCallback(
+  const cancelPreparationWait = useCallback(() => {
+    entryWait.current = undefined;
+    setPreparationEntry(undefined);
+    finishPreparationWait();
+  }, [finishPreparationWait]);
+  const commitNavigation = useCallback(
     (
       destination: NonNullable<typeof page>,
       target?: string,
@@ -262,14 +268,8 @@ export function ResourceApp({
     ) => {
       navigation.current++;
       setNavigationRevision(navigation.current);
-      setMissingEditedConnection(false);
-      entryWait.current = undefined;
-      if (destination === "preparation") {
-        setPreparationRead("loading");
-        if (!awaitingRefresh.current)
-          entryWait.current = preparationWait.current?.id;
-      }
-      if (!entryWait.current) finishPreparationWait();
+      if (destination !== "preparation") setMissingEditedConnection(false);
+      cancelPreparationWait();
       const nextGuide =
         target || returnPage ? { target, returnPage } : undefined;
       guidance.current = nextGuide;
@@ -292,10 +292,31 @@ export function ResourceApp({
       setGardenUsageWorldId(undefined);
       setPage(destination);
     },
-    [finishPreparationWait, preparationWait],
+    [cancelPreparationWait],
+  );
+  const navigate = useCallback(
+    (...destination: Parameters<typeof commitNavigation>) => {
+      if (destination[0] !== "preparation") {
+        commitNavigation(...destination);
+        return;
+      }
+      const currentWait = preparationWait.current?.id;
+      if (currentWait && entryWait.current === currentWait) return;
+      setMissingEditedConnection(false);
+      if (awaitingRefresh.current) {
+        // A previously accepted write still needs the explicit retry control.
+        setPreparationRead("loading");
+        commitNavigation("preparation");
+        return;
+      }
+      const wait = currentWait ?? beginPreparationWait(readingPreparation);
+      entryWait.current = wait;
+      setPreparationEntry(wait);
+    },
+    [beginPreparationWait, commitNavigation, preparationWait],
   );
   const continuePreparation = useCallback(
-    (destination: () => void, originScope?: string) => {
+    (destination: () => void, originScope: string) => {
       if (preparationWait.current) return;
       const pending = fetching.current;
       if (!pending) {
@@ -308,29 +329,19 @@ export function ResourceApp({
           () => {
             if (
               preparationWait.current?.id === wait &&
-              (originScope === undefined ||
-                originScope === preparationScope(latestSnapshot.current))
+              originScope === preparationScope(latestSnapshot.current)
             )
               destination();
           },
-          () => {
-            // Entry still performs the fresh read required by the preparation screen.
-            if (
-              originScope === undefined &&
-              preparationWait.current?.id === wait
-            )
-              destination();
-          },
+          () => {},
         )
-        .finally(() => {
-          if (entryWait.current !== wait) finishPreparationWait(wait);
-        });
+        .finally(() => finishPreparationWait(wait));
     },
     [beginPreparationWait, finishPreparationWait, preparationWait],
   );
   const returnToPreparation = useCallback(
-    () => continuePreparation(() => navigate("preparation")),
-    [continuePreparation, navigate],
+    () => navigate("preparation"),
+    [navigate],
   );
   const returnFromGuide = useCallback(() => {
     if (guidance.current !== guide) return;
@@ -569,36 +580,33 @@ export function ResourceApp({
   }, [service, navigate]);
   useEffect(() => {
     if (
-      page !== "preparation" ||
-      preparationRead !== "loading" ||
+      (!preparationEntry &&
+        (page !== "preparation" || preparationRead !== "loading")) ||
       busy ||
       interrupting ||
       snapshotPending
     )
       return;
     let cancelled = false;
-    const wait = entryWait.current ?? beginPreparationWait(readingPreparation);
-    entryWait.current = wait;
     const current = () =>
-      !cancelled && alive.current && navigation.current === navigationRevision;
+      !cancelled &&
+      alive.current &&
+      navigation.current === navigationRevision &&
+      (!preparationEntry || preparationWait.current?.id === preparationEntry);
     async function read() {
       // A read started before entry may have captured older saved state.
       await fetching.current?.catch(() => {});
       if (!current()) return;
+      let status: "ready" | "failed" = "ready";
       try {
         await refresh();
-        if (current()) {
-          setPollError("");
-          setPreparationRead("ready");
-        }
       } catch {
-        if (current()) setPreparationRead("failed");
-      } finally {
-        if (current() && entryWait.current === wait) {
-          entryWait.current = undefined;
-          finishPreparationWait(wait);
-        }
+        status = "failed";
       }
+      if (!current()) return;
+      if (status === "ready") setPollError("");
+      setPreparationRead(status);
+      if (preparationEntry) commitNavigation("preparation");
     }
     void read();
     return () => {
@@ -606,14 +614,15 @@ export function ResourceApp({
     };
   }, [
     page,
+    preparationEntry,
     preparationRead,
     navigationRevision,
     busy,
     interrupting,
     snapshotPending,
     refresh,
-    beginPreparationWait,
-    finishPreparationWait,
+    commitNavigation,
+    preparationWait,
   ]);
   async function switchObservationWindow(mode: ObservationWindowMode) {
     if (!service.setObservationWindowMode || windowModeFlight.current) return;
@@ -728,6 +737,7 @@ export function ResourceApp({
   const retrySnapshot = useCallback(async () => {
     const complete = awaitingRefresh.current;
     if (!complete || gate.current.busy || stopFlight.current) return;
+    if (entryWait.current) cancelPreparationWait();
     const wait =
       guidance.current?.returnPage === "preparation"
         ? beginPreparationWait(
@@ -758,11 +768,17 @@ export function ResourceApp({
       if (wait && entryWait.current !== wait) finishPreparationWait(wait);
       if (alive.current) setBusy(false);
     }
-  }, [beginPreparationWait, finishPreparationWait, refresh]);
+  }, [
+    beginPreparationWait,
+    cancelPreparationWait,
+    finishPreparationWait,
+    refresh,
+  ]);
   const command: ResourceCommand = useCallback(
     async (work, notice, failureContext, completesGuide = true, options) => {
       if (gate.current.busy || stopFlight.current || awaitingRefresh.current)
         return false;
+      if (entryWait.current) cancelPreparationWait();
       const target = guidance.current;
       const navigationAtStart = navigation.current;
       const stoppedAtStart = discoveryInterruption.current;
@@ -881,6 +897,7 @@ export function ResourceApp({
     [
       beginPreparationWait,
       beginSuccess,
+      cancelPreparationWait,
       captureOrigin,
       changePreparationWait,
       finishPreparationWait,
@@ -1056,12 +1073,14 @@ export function ResourceApp({
           publish({ origin, error: resourceErrorMessage(error) });
         return false;
       } finally {
-        if (wait) finishPreparationWait(wait);
+        if (wait && entryWait.current === wait) cancelPreparationWait();
+        else if (wait) finishPreparationWait(wait);
         stopFlight.current = false;
         if (alive.current) setInterrupting(false);
       }
     },
     [
+      cancelPreparationWait,
       captureOrigin,
       finishPreparationWait,
       preparationWait,
@@ -1104,7 +1123,7 @@ export function ResourceApp({
     ) {
       navigation.current++;
       setNavigationRevision(navigation.current);
-      finishPreparationWait();
+      cancelPreparationWait();
     }
     setGardenTarget(target);
   }
@@ -1162,7 +1181,7 @@ export function ResourceApp({
     after: NonNullable<typeof page>,
   ) {
     if (scopeLocked || snapshotPending || pollError) return;
-    finishPreparationWait();
+    cancelPreparationWait();
     const origin = navigation.current;
     void command(
       () => service.selectObservationScope(destination),
