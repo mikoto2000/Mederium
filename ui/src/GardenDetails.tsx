@@ -354,7 +354,7 @@ export function GardenDetails({
       )}
       <div className="detail-links">
         <button onClick={() => onResidents(target)}>
-          {place && currentPlace ? "住人を招く・退出する" : "住人を見る"}
+          {place && currentPlace ? "住人の所属・配置を変更する" : "住人を見る"}
         </button>
         <button onClick={() => onUsage(target)}>利用量を見る</button>
         {place && (

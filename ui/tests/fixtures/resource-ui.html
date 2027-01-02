@@ -885,9 +885,27 @@
         snapshot.residents = [
           {
             id: agent.id,
+            placeId: null,
             assessmentState: "Pending",
             canAssess: true,
             gauge: { ratio: null, label: "準備待ち" },
+          },
+        ];
+        snapshot.observationWorlds = [
+          {
+            ...world,
+            selectedPlaceId: catalog.place.id,
+            places: [{ ...catalog.place, participants: [] }],
+          },
+        ];
+        snapshot.managedResidents = [
+          {
+            definition: { ...agent },
+            worldId: world.id,
+            placeId: null,
+            present: false,
+            membershipRevision: 1,
+            assessmentState: "Pending",
           },
         ];
         snapshot.setupResidents = [
@@ -2994,8 +3012,22 @@
               if (change.kind === "World") {
                 resident.worldId = change.worldId;
                 resident.definition.worldId = change.worldId;
+                resident.placeId = null;
+                resident.present = false;
               } else if (change.kind === "Place") {
+                resident.worldId = change.destination.worldId;
+                resident.definition.worldId = change.destination.worldId;
                 resident.placeId = change.destination.placeId;
+                // Placement is the participation intent.
+                resident.present = true;
+              } else if (change.kind === "Unplace") {
+                resident.placeId = null;
+                resident.present = false;
+              } else if (change.kind === "Unassign") {
+                resident.worldId = null;
+                resident.definition.worldId = null;
+                resident.placeId = null;
+                resident.present = false;
               } else {
                 throw "InvalidInput";
               }
@@ -3007,10 +3039,19 @@
                   snapshot.catalog.agents.push(resident.definition);
                   snapshot.memberships.push({
                     agentId: resident.definition.id,
-                    present: false,
+                    present: resident.present,
                     revision: 1,
                   });
                   snapshot.editingMemberships = snapshot.memberships;
+                } else {
+                  const member = snapshot.memberships.find(
+                    ({ agentId }) => agentId === resident.definition.id,
+                  );
+                  if (member) {
+                    member.present = resident.present;
+                    member.revision += 1;
+                    snapshot.editingMemberships = snapshot.memberships;
+                  }
                 }
                 samplePreparation?.refresh();
               }
@@ -3204,24 +3245,59 @@
             return;
           }
           if (
-            command === "apply_change" &&
-            args.value.kind === "Member" &&
-            args.value.value.agentId === agent.id &&
+            command === "change_resident_membership" &&
+            args.id === agent.id &&
             resident.memoryAssessmentState === "Assessed"
           ) {
-            const { present } = args.value.value;
-            snapshot.editingMemberships = [
+            const entry = snapshot.managedResidents[0];
+            if (entry.definition.revision !== args.revision) throw "Conflict";
+            const change = args.change;
+            if (change.kind === "Place") {
+              const destination = change.destination;
+              const targetWorld = snapshot.observationWorlds.find(
+                ({ id }) => id === destination.worldId,
+              );
+              const targetPlace = targetWorld?.places.find(
+                ({ id }) => id === destination.placeId,
+              );
+              if (
+                targetWorld?.revision !== destination.worldRevision ||
+                targetPlace?.revision !== destination.placeRevision
+              )
+                throw "Conflict";
+              entry.worldId = destination.worldId;
+              entry.placeId = destination.placeId;
+              entry.present = true;
+            } else if (
+              change.kind === "Unplace" ||
+              change.kind === "Unassign" ||
+              change.kind === "World"
+            ) {
+              entry.placeId = null;
+              entry.present = false;
+            } else {
+              throw "InvalidInput";
+            }
+            entry.definition.revision++;
+            entry.membershipRevision = (entry.membershipRevision ?? 1) + 1;
+            entry.definition.worldId = entry.worldId;
+            entry.assessmentState = resident.assessmentState;
+            resident.placeId = entry.placeId;
+            snapshot.memberships = [
               {
                 agentId: agent.id,
-                present,
-                revision: snapshot.editingMemberships[0].revision + 1,
+                present: entry.present,
+                revision: entry.membershipRevision,
               },
             ];
-            if (!present) {
-              snapshot.memberships = snapshot.editingMemberships;
-              snapshot.startPreparation = ["ParticipantMissing"];
-              snapshot.observationPreparation = "Incomplete";
-            }
+            snapshot.editingMemberships = snapshot.memberships;
+            snapshot.setupResidents = [];
+            snapshot.startPreparation = entry.present
+              ? []
+              : ["ParticipantMissing"];
+            snapshot.observationPreparation = entry.present
+              ? "Ready"
+              : "Incomplete";
             return;
           }
           if (

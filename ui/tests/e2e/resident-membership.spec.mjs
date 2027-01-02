@@ -51,11 +51,11 @@ test("register while empty, reload, then assign and place in two confirmed opera
   for (const text of ["庭の世界", "場未配置", "未参加"]) {
     await expect(card.getByText(text, { exact: true })).toBeVisible();
   }
-  await expect(button(page, "場に招く")).toBeDisabled();
+  await expect(button(page, "場に招く")).toHaveCount(0);
   await button(page, "所属・配置を変更").click();
   await button(location, "庭").click();
   await button(location, "変更を確定").click();
-  for (const text of ["庭の世界", "庭", "招待待ち"]) {
+  for (const text of ["庭の世界", "庭", "在席中"]) {
     await expect(card.getByText(text, { exact: true })).toBeVisible();
   }
   await button(page, "所属・配置を変更").click();
@@ -484,8 +484,8 @@ test("the three trees show scoped rosters, independent browsing and keyboard dis
   const branch = button(dialog, "場の一覧を開く — " + treeWorld + "（2）");
   await branch.press("Space");
   await button(dialog, treePlace).click();
-  await expect(dialog.getByText(/先にこの場の世界を選び/)).toBeVisible();
-  await expect(button(dialog, "変更を確定")).toBeDisabled();
+  await expect(dialog.getByText(/変更候補.*庭の世界（2） ／ 庭/)).toBeVisible();
+  await expect(button(dialog, "変更を確定")).toBeEnabled();
   const overflow = dialog.getByRole("button", {
     name: /庭（1）の配置済み住人を全員表示/,
   });
@@ -534,7 +534,7 @@ test("placement previews same-world moves, departure and removal using the exact
     has: page.getByRole("heading", { name: "移動する住人", exact: true }),
   });
   await expect(movedCard.getByText("庭（2）", { exact: true })).toBeVisible();
-  await expect(movedCard.getByText("招待待ち", { exact: true })).toBeVisible();
+  await expect(movedCard.getByText("在席中", { exact: true })).toBeVisible();
   await opener.click();
   await button(dialog, treeWorld + "（1）").click();
   await expect(dialog.getByText(/変更候補.*場未配置/)).toBeVisible();
@@ -626,7 +626,7 @@ test("a delayed membership save is sent once and readback recovery only retries 
   await expect(dialog).toBeHidden();
   expect(await calls(page)).toHaveLength(1);
   expect(await treeFixtureState(page)).toMatchObject({
-    managedResidents: [{ placeId: "second-place", present: false }],
+    managedResidents: [{ placeId: "second-place", present: true }],
   });
 });
 

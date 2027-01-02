@@ -756,17 +756,6 @@ function PreparationSteps({
           !!tokens?.admissionBlocked ||
           !resident?.memoryAssessmentRevision,
       };
-    } else if (
-      !placementStatus &&
-      !members.has(agent.id) &&
-      !editingMembers.get(agent.id) &&
-      place
-    ) {
-      action = {
-        page: "residents",
-        target: `invite:${agent.id}`,
-        label: "場に招く",
-      };
     }
     action ??= placementAction;
     return {
@@ -986,8 +975,8 @@ function PreparationSteps({
                             ? "退出の反映待ち"
                             : "参加中"
                           : editingMembers.get(agent.id)
-                            ? "招待済み・参加の反映待ち"
-                            : "招待待ち")}
+                            ? "参加の反映待ち"
+                            : "配置済み・未参加")}
                       {` · ${modelStatus.text}`}
                       {modelDetail && ` · ${modelDetail}`}
                       {resident?.assessmentState === "Assessed" &&
@@ -1029,7 +1018,7 @@ function PreparationSteps({
         </li>
       </ol>
       <p>
-        任意の設定はモデル一覧の取得、住人アイコン、出典メモです。保存や招待だけでは、外部送信や観察を始めません。
+        任意の設定はモデル一覧の取得、住人アイコン、出典メモです。保存や配置だけでは、外部送信や観察を始めません。
       </p>
     </>
   );

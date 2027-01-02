@@ -219,6 +219,10 @@ Native の管理操作で現役の住人・世界・場と各版を照合する�
 
 schema 82 は、明示的な API 形式確認・モデル応答確認の記録を世界に所属させないよう、`resource_executions`・`resource_probe_reviews`・`resource_probe_scope_reviews`・`resource_metadata_context` の `world_id` を `ConnectionTest` に限って NULL 許容にする。`scope='World'` の実行行は引き続き `world_id` と `period_id` が必須で、`ConnectionTest` の実行行は `period_id` を持たない。既存行、不変トリガー、`resource_usage_world_time`・`resource_executions_world_period` 索引は再構築後も保持する。世界別の利用量照会には含めず、世界を指定しない履歴・CSV・未確定明細の照会は `world_id IS NULL` の記録だけを返す。[#376 の世界非依存対応](../verification/issue-376/WORLD_INDEPENDENCE_RUN_RESULTS.md)
 
+## #380 所属・配置の一括変更と配置による参加
+
+schema 83 は、既存の配置済み・未参加（旧招待待ち）の住人を配置済み＝参加へ整合するデータ移行である。配置（`resident_placements`）があり、退職・削除・保留中の管理操作がない `memberships.present=0` の行を `present=1` にし、membership の版と管理対象の表示を更新する。配置・住人ID・記憶・履歴は保持し、観察の開始・再開・評価・外部送信は行わない。Native は別世界の場への配置を、世界中の所属と場への配置を1トランザクションで確定し、配置時に参加状態と AgentJoined、退出時に AgentLeft を記録する。[所属・配置の検証記録](../verification/issue-380/RUN_RESULTS.md)
+
 ## #356 住人単体の削除
 
 schema 81 は、明示削除した本人を `resident_deletions` の不変記録と、ID・版だけを保存した `agents` に残す。住人管理と単体ファイルの受入照会は削除記録を参照する。発話と自然回復の元気監査は住人IDを、評価試行・お手入れの旧記録は `resident_resource_identities` の参照キーを保持し、現在の元気と評価行を除去できるようにする。対象住人の本文を取り除く際は、記憶整理の実行・復旧台帳に必要なジョブとステップのIDを保持する。作成済みの外部キー、監査行と既存の削除制約は追加移行中に照合する。schema 80 の #353 の世界・場削除制約は維持する。[削除契約](RESIDENT_DELETION.md)

@@ -78,3 +78,27 @@ Windows、Node.js 24.22.1、既存ロックの Playwright 1.66.1 / Edge で実�
 #391 の内訳は観察仲間の旧導線7件、旧予算期間2件、旧利用量グラフ4件。共通の失敗は旧導線の待機箇所で発生した。通常版の 500 kB 超チャンク警告と、観察仲間の React リスト key 警告は両版に出た。 [#391](https://github.com/mikoto2000/Mederium/issues/391)
 
 Native、IPC アダプター、承認・評価・送信・停止・参加資格の処理、依存定義に公開基点との差分はない。基点の #391 旧導線試験に候補独自の変更や除外を加えていない。#391 合同、実機、別世界の場への一括変更、自動参加、開始連動と自動評価は後続範囲。実 DB・実 LLM・外部送信・製品起動なし。push・PR・mergeなし。
+
+## 所属・配置の一括変更と配置参加の統合
+
+Issue #380 と IMP-125 のうち、PR #397 で統合した共通ツリーと状態表示に続く、所属・配置の一括変更、配置と参加の統合、招待操作の廃止、既存データの整合を実装した。基点は公開 main `658d352`（PR #407 統合後）。候補ブランチは `codex/issue-380-integrated`。
+
+### 実装
+
+- Native の `change_resident_membership` は `Place` で親世界への所属と場への配置を1トランザクションで確定する。別世界の場も直接選べ、移動元では退席（AgentLeft）を記録し、配置先では参加状態（`memberships.present`）と AgentJoined を同じトランザクションで更新する。所属と配置の中間状態は公開・永続化しない。場未配置・所属解除では参加を解除し、既存の停止・排他・対象照合・版・操作コンテキスト・冪等性・住人データ保全の契約を維持する。
+- 旧版の配置済み・未参加（招待待ち）データを整合する data migration を schema 83 として追加した（main の schema 82 の後）。退職・削除・保留中の管理操作がある住人は対象外とし、配置・住人ID・記憶・履歴を保持する。観察の開始・再開・評価・外部送信は行わない。
+- UI の所属・配置ダイアログは別世界の場を1回の確定で選べる。住人カードの「場に招く」「場から退出」、準備画面の「場に招く」と招待待ち・招待済みの文言、箱庭・転送・登録・削除案内の招待文言を削除し、退出は場未配置への変更に統合した。アプリケーションサービスの `setMember` 入口も削除した。
+- テスト fixture と E2E の期待値を、配置による参加・別世界の場への一括変更・招待操作なしに更新した。Rust の lifecycle テストも配置後の自動参加を検証するよう更新した。
+
+### 検証
+
+- Native: `cargo test -p mederium-desktop --lib generation2::resident_membership_tests` 4件成功（別世界配置の原子性、配置による参加、退出記録、schema 83 移行）。`resident_file_lifecycle` 2件成功。フル `cargo test -p mederium-desktop --lib` は563成功・14失敗・37 ignored。失敗14件（compatible_http 系12件、`v75_migration_rolls_back_then_retries_without_changing_existing_facts`、`world_set::native_tests::native_definition_round_trip_omits_local_state_and_stays_stopped`）は基点 main でも同様に失敗することを確認した。
+- UI: `npx tsc --noEmit`、`npm test` 83件、`npm run build`、`npm run build:memory-dev`、`npm run format:check` 成功。
+- Fake IPC E2E（Windows Edge、Playwright 1.66.1）: 対象7 spec 88件成功（resident-membership、resident-cards、garden-management、resource-app、world-set-samples、resident-deletion、preparation-entry）。全体322件中321件成功。失敗1件は `period-usage-adjustments.spec.mjs:116` の「世界に所属しない確認（接続確認）」オプション追加（#396 由来）に対する既存期待値で、変更していない利用量画面の差分。
+- 文書・台帳: `python scripts/check_docs.py`（484 Markdown）、`test_backlog_contract.py` 12件、`test_resource_retirement.py` 36件成功。
+
+### 残件・未検証
+
+- #382（IMP-127）が担当する明示観察開始時の未評価分の自動準備、評価不足だけで開始意思を受け付けない循環の解消、開始承認範囲での自動評価、準備完了と既存実行条件成立前にターンを開始しない実行契約、#382・#378・#371 との最終統合は未実施。既存の評価不足ゲートを維持している。
+- 進行中のターン集合を途中で書き換えないターン境界、移行・再起動で観察の開始・再開・送信が起きないことの実機確認、実 WebView2・実 DB・実 LLM・外部送信・製品起動、ワールドセット取り込みと旧版 DB 移行の全パターンは未検証。
+- CI は無効。push・PR・マージ後の回帰は下記に追記する。
