@@ -86,3 +86,24 @@ React と CSS の変更を静的レビューした。表示経路は既存スナ
 | UI 単体、ビルド、整形、文書 | 比較は全 Playwright を対象とした。 | UI83/83、通常版と memory-dev の型検査・ビルド、Prettier、Markdown 480件、台帳検査12件、旧UI分離36件、`git diff --check` が通過。 |
 
 ログは専用 worktree の `.workflow-state` にある `issue-371-base-5152beb-e2e.log`、`issue-371-base-5152beb-model-recheck.log`、`issue-371-5152beb-all-e2e.log`、`issue-371-5152beb-focus.log`。#391 の内訳は観察仲間の旧導線7件、旧予算期間2件、旧利用量グラフ4件。これらは対象試験を変更・除外せず比較した。
+
+
+## #378 統合後の公開 main f84abe5 への載せ替え
+
+独立 GO（AC 7/7、必須指摘0件）の `1d1928bf815f991a9deae9d377c40899f0fb72de` を、[#378 / PR #398](https://github.com/mikoto2000/Mederium/pull/398) が統合済みの公開 main `f84abe52ce33b9d3bac7a881f0fea9d0b22f8120` に載せ替えた。`git range-diff` で #371 の3コミットがすべて同一差分であることを照合した。実装・試験の候補 SHA は `7e9b4f9e16a63efaecd2132dd5f7a9729ca24339`。
+
+- #371 は通常・世界別・場別の共通カード、既定利用・個別指定、明示登録・削除、同名 ID と版、取消・確定後のフォーカス、320px・200%の長名、誤記訂正を回帰する。
+- #378 の準備再進入、古い読み取り・遅延した保存完了による画面遷移の隔離、準備経由の設定からの戻りと通常ナビの区別を基点と照合する。閲覧・取消・読み直しで書き込みを行わない合成試験を含む。
+- `ResourceApp`、`ActionDialog`、`ResourcePreparation`、`SettingsFileTransfer`、`WorldSetFiles`、実効モデルの表示関数・実行時解決、Native、IPC アダプター、依存定義は基点と同一。承認・外部送信・停止の契約は既存経路を使う。PR #394 の実行時検証、実 DB、実 LLM、外部送信、製品起動、公開 CI、合同候補の独立再レビュー、push・PR・マージは未実施。
+
+
+| 検査 | 公開 main `f84abe5` | 合同候補 |
+| --- | --- | --- |
+| 関連 Fake IPC 14ファイル、Windows Edge、各1ワーカーで直列実行 | 151/151 通過 | 155/155 通過。基点の全試験を含む。追加4件は箱庭から開く住人一覧の読取失敗・再試行・消失、長名住人の削除確認2方式、同名の未所属住人を保存した後のフォーカス。 |
+| 準備の合同回帰 | `preparation-entry` の6件を含め全件通過 | 再進入時の新しい読取り、古い完了の隔離、設定・ZIP 結果からの復帰、通常設定に復帰ボタンがないことを確認。対象の試験で閲覧・取消による書込み0件。 |
+| 標準合成 UI・UI 単体・ビルド | 関連 Fake IPC の比較に使用 | 標準 Chrome 20/20、UI単体83/83、通常版と memory-dev のビルドに成功。 |
+| 静的検査・文書 | 公開基点 | Prettier、Markdown 481件、台帳12件、旧 UI 分離36件、`git diff --check` が通過。 |
+
+最初は両版の全 Playwright を並行実行したが、同じ端末の他のブラウザー検証と重なり、双方で画面待ちの時間切れが発生した。今回起動した2本を途中で停止し、同じ関連14ファイルを1ワーカーずつ直列で再実行した。全体の完走は未確認。#391 の既知13件はこの関連再実行の対象外で、該当3ファイルと実行契約に差分はない。以前の基点比較と [#378 の全回帰記録](../issue-378/RUN_RESULTS.md) を参照。
+
+再現ログは専用 worktree の `.workflow-state/issue-371-f84abe5-related-e2e.log`、`issue-371-base-f84abe5-related-e2e.log`、`issue-371-f84abe5-standard-ui.log`。途中で停止した全回帰は `issue-371-f84abe5-all-e2e.log` と `issue-371-base-f84abe5-e2e.log` に残した。
