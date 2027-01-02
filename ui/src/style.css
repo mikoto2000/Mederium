@@ -756,6 +756,16 @@ nav {
   background: #f5eddf;
 }
 
+@media (max-height: 26rem) {
+  .observing .simulation-workspace {
+    min-height: 8rem;
+  }
+  .observing .observer-toolbar {
+    position: relative;
+    bottom: auto;
+  }
+}
+
 /* Player surfaces: operations are dialogs; the conversation owns the viewport. */
 .action-dialog {
   width: min(900px, calc(100vw - 32px));
