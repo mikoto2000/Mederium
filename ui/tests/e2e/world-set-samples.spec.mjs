@@ -22,7 +22,7 @@ async function confirmSample(dialog, name) {
   await button(dialog, "取り込みを確定").click();
 }
 
-test("first preparation confirms a sample, then opens a chosen place and guides affiliation", async ({
+test("first preparation returns from read-only sample results without selecting a place", async ({
   page,
   context,
   baseURL,
@@ -50,25 +50,37 @@ test("first preparation confirms a sample, then opens a chosen place and guides 
     "review_world_set_import",
   ]);
   await button(dialog, "取り込みを確定").click();
-  await expect(dialog.getByText(/世界への所属と場への配置/)).toBeVisible();
-  expect(
-    (await calls(page)).some(
-      ({ command }) => command === "select_observation_scope",
-    ),
-  ).toBe(false);
-  await dialog.getByRole("button", { name: /「窓辺の談話室」を開く/ }).click();
+  const result = dialog.getByRole("region", { name: "取り込み結果" });
+  await expect(result.getByRole("button")).toHaveCount(0);
+  await expect(result.getByText("窓辺の談話室（雨窓の休憩室）")).toBeVisible();
   await expect(
-    preparation.getByText("雨窓の休憩室 / 窓辺の談話室を登録済み"),
+    result.getByRole("heading", { name: "世界 1 件" }),
   ).toBeVisible();
-  await expect(preparation.getByText(/スズ · 世界未所属/)).toBeVisible();
-  await button(preparation, "所属を設定する").first().click();
+  await expect(result.getByRole("heading", { name: "場 2 件" })).toBeVisible();
   await expect(
-    page.getByRole("dialog", { name: /スズの所属・配置/ }),
+    result.getByRole("heading", { name: "住人 3 件" }),
   ).toBeVisible();
+  await button(dialog, "取り込み結果を閉じる").press("Enter");
+  await expect(
+    preparation.getByRole("heading", { name: "観察をはじめる準備" }),
+  ).toBeFocused();
+  await expect(
+    page.getByText(/箱庭で場を選び、「この場を観察する」/),
+  ).toBeVisible();
+  expect((await inspect(page)).catalog).toMatchObject({
+    world: null,
+    place: null,
+  });
   expect(external).toEqual([]);
-  expect((await calls(page)).map(({ command }) => command)).not.toContain(
-    "simulation_control",
-  );
+  expect(
+    (await calls(page))
+      .map(({ command }) => command)
+      .filter((name) => name !== "cancel_world_set_preview"),
+  ).toEqual([
+    "preview_world_set_import",
+    "review_world_set_import",
+    "accept_world_set",
+  ]);
 });
 
 test("returning to a sample after cancellation and replay keeps the current observation", async ({
