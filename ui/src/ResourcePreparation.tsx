@@ -53,6 +53,17 @@ const modelSteps: Record<
   Ready: { label: "", detail: "会話用の接続とモデル設定を確認済み" },
 };
 
+function modelPreparationStatus(snapshot: Snapshot, profileId: string) {
+  return snapshot.modelPreparation?.find((item) => item.profileId === profileId)
+    ?.status;
+}
+
+function unaffiliatedModelCheckNotice(snapshot: Snapshot, profileId: string) {
+  const status = modelPreparationStatus(snapshot, profileId);
+  if (!status) return "モデルの確認状況は不明です。";
+  if (status !== "Ready") return modelSteps[status].detail;
+}
+
 export function modelCheckWorldNotice(
   snapshot: Snapshot,
   snapshotStale: boolean,
@@ -92,9 +103,7 @@ export function modelPreparation(
   ) {
     return { subject, detail: "登録済み。設定の反映を待っています。" };
   }
-  const status = snapshot.modelPreparation?.find(
-    (item) => item.profileId === profileId,
-  )?.status;
+  const status = modelPreparationStatus(snapshot, profileId);
   if (!status)
     return { subject, detail: "登録済み。準備状況を確認しています。" };
   const step = modelSteps[status];
@@ -554,9 +563,14 @@ export function ResourcePreparation({
                   resident.definition,
                   snapshotStale,
                 );
+                const modelNotice =
+                  status.kind === "assigned"
+                    ? unaffiliatedModelCheckNotice(snapshot, status.profileId)
+                    : undefined;
                 return (
                   <li key={resident.definition.id}>
                     {resident.definition.name} · 世界未所属 · {status.text}
+                    {modelNotice && ` · ${modelNotice}`}
                     {action && action.target !== next?.target && button(action)}
                   </li>
                 );

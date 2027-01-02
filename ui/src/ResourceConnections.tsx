@@ -1442,12 +1442,12 @@ function DefaultResidentModel({
   const currentLabel = snapshotStale
     ? "最新の状態を取得できません"
     : current
-      ? residentModelLabel(current, connections)
+      ? residentModelLabel(current, profiles, connections)
       : defaultResidentModelProfileId
         ? "参照先なし"
         : "未設定";
   const selectedLabel = selected
-    ? residentModelLabel(selected, connections)
+    ? residentModelLabel(selected, profiles, connections)
     : unavailable
       ? "参照先なし"
       : "未設定";
@@ -1520,7 +1520,7 @@ function DefaultResidentModel({
               )}
               {profiles.map((profile) => (
                 <option key={profile.id} value={profile.id}>
-                  {residentModelLabel(profile, connections)}
+                  {residentModelLabel(profile, profiles, connections)}
                 </option>
               ))}
             </select>

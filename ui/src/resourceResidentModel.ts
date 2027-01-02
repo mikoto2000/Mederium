@@ -7,19 +7,35 @@ import type {
 
 export function residentModelLabel(
   profile: Profile,
+  profiles: Profile[],
   connections: Connection[],
 ) {
   const connection = connections.find(
     (item) => item.id === profile.connectionId,
   );
-  if (!connection) return profile.modelId;
-  const sameName = connections.some(
-    (item) => item.id !== connection.id && item.name === connection.name,
-  );
+  const sameName =
+    connection &&
+    connections.some(
+      (item) => item.id !== connection.id && item.name === connection.name,
+    );
   const destination = sameName
     ? `${connection.name}（${connection.url}）`
-    : connection.name;
-  return `${destination} · ${profile.modelId}`;
+    : connection?.name;
+  const label = destination
+    ? `${destination} · ${profile.modelId}`
+    : profile.modelId;
+  const duplicates = profiles.filter(
+    (item) =>
+      item.id !== profile.id &&
+      item.connectionId === profile.connectionId &&
+      item.modelId === profile.modelId,
+  );
+  if (!duplicates.length) return label;
+  const prefix = profile.id.slice(0, 8);
+  const registrationId = duplicates.some(({ id }) => id.startsWith(prefix))
+    ? profile.id
+    : prefix;
+  return `${label}（登録ID ${registrationId}）`;
 }
 
 // Read-only presentation of the resident's assignment and its registered target.
@@ -78,6 +94,7 @@ export function residentModelStatus(
 
   return {
     kind: "assigned",
-    text: `個別設定済み：${residentModelLabel(profile, editingCatalog.connections)}`,
+    profileId,
+    text: `個別設定済み：${residentModelLabel(appliedProfile, catalog.profiles, catalog.connections)}`,
   } as const;
 }

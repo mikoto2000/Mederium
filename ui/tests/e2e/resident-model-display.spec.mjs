@@ -129,6 +129,183 @@ test("form initial value shows saved and selected models and writes only on conf
   expect((await read()).calls).toHaveLength(2);
 });
 
+test("duplicate model registrations on the same connection keep distinct labels and saved IDs", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 500, height: 650 });
+  await page.goto(`${fixture}?scene=default-resident-model`);
+  const duplicate = "66666666-8888-4888-8888-888888888888";
+  const before = await page.evaluate(
+    ({ east, duplicate }) => {
+      const { snapshot } = window.residentDefaultFixture;
+      const [first, second] = snapshot.catalog.profiles;
+      Object.assign(first, { maxOutput: 256, contextLimit: 8192 });
+      Object.assign(second, {
+        id: duplicate,
+        connectionId: first.connectionId,
+        maxOutput: 512,
+        contextLimit: 8192,
+      });
+      const [alice] = snapshot.catalog.agents;
+      alice.modelProfileId = east;
+      snapshot.settings.defaultResidentModelProfileId = east;
+      snapshot.lifecycle = "Stopped";
+      document.dispatchEvent(new Event("visibilitychange"));
+      return {
+        alice: structuredClone(alice),
+        revision: snapshot.settings.defaultResidentModelRevision,
+      };
+    },
+    { east, duplicate },
+  );
+  const writes = () =>
+    page.evaluate(() =>
+      window.residentDefaultFixture.calls.filter(
+        ({ command }) => command !== "snapshot",
+      ),
+    );
+  const label = (id) => `東 · selected-fixture-model（登録ID ${id}）`;
+  const options = async (select) => {
+    await expect(select.locator(`option[value="${east}"]`)).toHaveText(
+      label(east),
+    );
+    await expect(select.locator(`option[value="${duplicate}"]`)).toHaveText(
+      label(duplicate),
+    );
+  };
+  await button(page, "設定").click();
+  const opener = button(page, "登録時の既定モデルを変更");
+  await opener.click();
+  const settings = page.getByRole("dialog", {
+    name: "新規登録フォームの初期値を変更",
+  });
+  const initial = settings.getByRole("combobox");
+  await options(initial);
+  await initial.selectOption(duplicate);
+  await expect(
+    settings.getByText(`現在の初期値：${label(east)}`, { exact: true }),
+  ).toBeVisible();
+  await expect(
+    settings.getByText(`選択中：${label(duplicate)}`, { exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  expect(await writes()).toEqual([]);
+
+  await opener.click();
+  await initial.selectOption(duplicate);
+  await button(settings, "既定モデルを保存").click();
+  await expect(settings).toBeHidden();
+  await button(page, "住人").click();
+  const card = (name) =>
+    page.getByRole("article").filter({
+      has: page.getByRole("heading", { name, exact: true }),
+    });
+  const assigned = (scope, id) =>
+    scope
+      .getByText(`個別設定済み：${label(id)}`, { exact: true })
+      .filter({ visible: true });
+  await expect(assigned(card("アリス"), east)).toBeVisible();
+  await button(card("アリス"), "設定を見る").click();
+  const details = page.getByRole("dialog", { name: "アリスの設定" });
+  await expect(assigned(details, east)).toBeVisible();
+  await expect(details.getByLabel("会話に使うモデル")).toHaveValue(east);
+  await page.keyboard.press("Escape");
+
+  await button(page, "新しい住人を登録").click();
+  const registration = page.getByRole("dialog", { name: "新しい住人を登録" });
+  const registrationModel = registration.getByLabel("会話に使うモデル");
+  await expect(registrationModel).toHaveValue(duplicate);
+  await expect(registrationModel.locator("option:checked")).toHaveText(
+    `${label(duplicate)}（このフォームの初期値）`,
+  );
+  await expect(registrationModel.locator(`option[value="${east}"]`)).toHaveText(
+    label(east),
+  );
+  await registration.getByLabel("住人の名前").fill("別登録を使う住人");
+  await button(registration, "住人を登録確定").click();
+  await expect(registration).toBeHidden();
+  await expect(assigned(card("別登録を使う住人"), duplicate)).toBeVisible();
+  expect(await writes()).toMatchObject([
+    {
+      command: "save_default_resident_model",
+      args: { profileId: duplicate, revision: before.revision },
+    },
+    {
+      command: "register_resident",
+      args: {
+        value: { modelProfileId: duplicate },
+        assessWhenReady: false,
+        assessMemoryTraits: false,
+      },
+    },
+  ]);
+  expect(
+    await page.evaluate(
+      () => window.residentDefaultFixture.snapshot.catalog.agents[0],
+    ),
+  ).toEqual(before.alice);
+});
+
+test("preparation describes only known model checks for each unaffiliated resident without a world", async ({
+  page,
+}) => {
+  await page.goto(`${fixture}?scene=default-resident-model`);
+  await page.evaluate(
+    ({ east, west }) => {
+      const { snapshot } = window.residentDefaultFixture;
+      const [alice] = snapshot.catalog.agents;
+      snapshot.lifecycle = "Stopped";
+      snapshot.observationPreparation = "Incomplete";
+      snapshot.modelPreparation = [
+        { profileId: east, status: "ModelContract" },
+      ];
+      snapshot.observationWorlds = [];
+      Object.assign(snapshot.catalog, { world: null, place: null, agents: [] });
+      snapshot.managedResidents = [
+        { name: "未確認の住人", id: "known-check", modelProfileId: east },
+        {
+          name: "確認状況が不明な住人",
+          id: "unknown-check",
+          modelProfileId: west,
+        },
+      ].map((person) => ({
+        definition: { ...alice, ...person, worldId: null },
+        worldId: null,
+        placeId: null,
+        present: false,
+        membershipRevision: null,
+      }));
+      document.dispatchEvent(new Event("visibilitychange"));
+    },
+    { east, west },
+  );
+  await button(page, "箱庭").click();
+  const preparation = page.getByRole("region", { name: "観察をはじめる準備" });
+  const known = preparation
+    .getByRole("listitem")
+    .filter({ hasText: /^未確認の住人 ·/ });
+  const unknown = preparation
+    .getByRole("listitem")
+    .filter({ hasText: /^確認状況が不明な住人 ·/ });
+  await expect(known).toContainText(
+    "個別設定済み：東 · selected-fixture-model",
+  );
+  await expect(known).toContainText("モデルの能力と上限を確認してください。");
+  await expect(unknown).toContainText(
+    "個別設定済み：西 · selected-fixture-model",
+  );
+  await expect(unknown).toContainText("モデルの確認状況は不明です。");
+  await expect(known.getByRole("button")).toHaveCount(0);
+  await expect(unknown.getByRole("button")).toHaveCount(0);
+  expect(
+    await page.evaluate(() =>
+      window.residentDefaultFixture.calls.filter(
+        ({ command }) => command !== "snapshot",
+      ),
+    ),
+  ).toEqual([]);
+});
+
 test("resident list, details and preparation distinguish saved model facts across scopes", async ({
   page,
 }) => {

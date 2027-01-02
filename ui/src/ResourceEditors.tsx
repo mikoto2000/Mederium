@@ -364,7 +364,7 @@ export function ResourceResidentEditor({
             )}
             {profiles.map((profile) => (
               <option key={profile.id} value={profile.id}>
-                {residentModelLabel(profile, connections)}
+                {residentModelLabel(profile, profiles, connections)}
                 {!registered &&
                   profile.id === defaultModelProfileId &&
                   "（このフォームの初期値）"}
