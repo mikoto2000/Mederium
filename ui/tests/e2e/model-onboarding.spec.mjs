@@ -58,12 +58,18 @@ test("connection correction from preparation recovers from a route resolution fa
   await expect(approval).toContainText("準備画面に戻り");
   await approval.press("Escape");
   await expect(guideHeading(guide)).toBeFocused();
+  await expect(page.getByText(/アドレスを解決できませんでした/)).toHaveCount(0);
   await editConnection(guide).press("Enter");
   const editor = connectionEditor(page);
   await expect(editor.getByLabel("接続名")).toBeFocused();
   await editor.getByLabel("送信先のAPI URL").fill(fixedUrl);
   await saveConnection(editor).click();
   await expect(guideHeading(guide)).toBeFocused();
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: "接続先の変更を受け付けました。" }),
+  ).toHaveCount(1);
   await approve.click();
   await expect(confirm).toHaveCount(0);
   expect((await calls(page)).map(({ command }) => command)).toEqual([
@@ -272,11 +278,15 @@ for (const remove of [false, true]) {
     }, remove);
     if (remove) {
       await expect(guideHeading(guide)).toBeFocused();
-      await expect(page.getByRole("alert")).toContainText(
+      await expect(guide.getByRole("alert")).toContainText(
         "対象の接続先が見つかりません",
       );
       await expect(guide).toContainText("西の接続先");
       await expect(page.getByRole("dialog")).toHaveCount(0);
+      await page.getByRole("button", { name: "設定", exact: true }).click();
+      await expect(page.getByText(/対象の接続先が見つかりません/)).toHaveCount(
+        0,
+      );
     } else {
       await expect(editor.getByRole("alert")).toContainText(
         "操作を開き直してください",
@@ -363,6 +373,40 @@ test("a world-only next step does not select an arbitrary connection for editing
   ).toBeEnabled();
   await expect(editConnection(guide)).toHaveCount(0);
   expect(await calls(page)).toEqual([]);
+});
+
+test("Stop keeps its receipt in the guided editor and cancels a save waiting for a read", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const guide = await open(page, context, baseURL);
+  await editConnection(guide).click();
+  const editor = connectionEditor(page);
+  const url = editor.getByLabel("送信先のAPI URL");
+  await url.fill(fixedUrl);
+  await editSnapshot(page, () => {
+    window.discovery.holdRead = true;
+  });
+  await page.waitForFunction(() => Boolean(window.discovery.releaseRead));
+  await saveConnection(editor).click();
+  await editor.getByRole("button", { name: "処理の停止を要求" }).click();
+  await expect
+    .poll(() => calls(page))
+    .toMatchObject([
+      { command: "simulation_control", args: { action: "Stop" } },
+    ]);
+  await page.evaluate(() => window.discovery.releaseRead());
+  const receipt = "停止を要求しました。確定済みの結果と保留は維持しています。";
+  await expect(editor.getByRole("status")).toHaveText(receipt);
+  await expect(url).toHaveValue(fixedUrl);
+  await expect(saveConnection(editor)).toBeEnabled();
+  await editor.press("Escape");
+  await expect(guideHeading(guide)).toBeFocused();
+  await expect(page.getByText(receipt, { exact: true })).toHaveCount(0);
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "simulation_control",
+  ]);
 });
 
 test("a late snapshot retry does not return to a guide the user has left", async ({
