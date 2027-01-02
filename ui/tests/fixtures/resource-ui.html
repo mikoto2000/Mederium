@@ -700,6 +700,7 @@
         hold: false,
         release: null,
       };
+      const onboardingRouteReviews = new Map();
       if (scene === "onboarding-discovery") {
         catalog.connections = ["東", "西"].map((direction, index) => ({
           id: index ? "fixture-west" : "fixture-east",
@@ -2215,8 +2216,14 @@
             const connection = catalog.connections.find(
               (item) => item.id === args.connectionId,
             );
+            if (connection?.revision !== args.connectionRevision)
+              throw "Conflict";
+            if (connection.url === discovery.unresolvedUrl)
+              throw "ConnectionAddressUnresolved";
+            const reviewId = `${connection.id}:${connection.revision}:${connection.url}`;
+            onboardingRouteReviews.set(reviewId, { ...connection });
             return {
-              reviewId: connection.id,
+              reviewId,
               url: connection.url,
               addresses: ["192.0.2.1"],
               network: "fixture",
@@ -2226,10 +2233,64 @@
           }
           if (command === "approve_connection_route") {
             if (discovery.error === "RouteReviewExpired") throw discovery.error;
+            const review = onboardingRouteReviews.get(args.reviewId);
+            const current = catalog.connections.find(
+              (item) => item.id === review?.id,
+            );
+            if (
+              !review ||
+              current?.revision !== review.revision ||
+              current.url !== review.url
+            )
+              throw "ConnectionRouteChanged";
             const entry = snapshot.connectionDiscovery.find(
-              (item) => item.connectionId === args.reviewId,
+              (item) =>
+                item.connectionId === review.id &&
+                item.connectionRevision === review.revision,
             );
             entry.approvalRevision = (entry.approvalRevision ?? 0) + 1;
+            return;
+          }
+          if (command === "apply_change" && args.value.kind === "Connection") {
+            const draft = args.value.value;
+            const accepted = snapshot.editingCatalog.connections.find(
+              (item) => item.id === draft.id,
+            );
+            const applied = catalog.connections.find(
+              (item) => item.id === draft.id,
+            );
+            if (
+              !accepted ||
+              !applied ||
+              accepted.revision !== args.expectedAccepted ||
+              applied.revision !== args.expectedApplied
+            )
+              throw "Conflict";
+            if (discovery.holdConnectionEdit)
+              await new Promise((resolve) => {
+                discovery.releaseConnectionEdit = resolve;
+              });
+            if (discovery.rejectConnectionEdit) throw "Conflict";
+            const value = { ...draft, revision: accepted.revision + 1 };
+            const updatedConnections = (connections) =>
+              connections.map((item) => (item.id === value.id ? value : item));
+            snapshot.editingCatalog = {
+              ...catalog,
+              connections: updatedConnections(
+                snapshot.editingCatalog.connections,
+              ),
+            };
+            discovery.applyConnectionEdit = () => {
+              catalog.connections = updatedConnections(catalog.connections);
+              snapshot.editingCatalog = catalog;
+              const projection = snapshot.connectionDiscovery.find(
+                (entry) => entry.connectionId === value.id,
+              );
+              projection.connectionRevision = value.revision;
+              projection.approvalRevision = null;
+            };
+            if (!discovery.deferConnectionEdit) discovery.applyConnectionEdit();
+            failSnapshot = discovery.failRead;
             return;
           }
           if (command === "list_connection_models") {

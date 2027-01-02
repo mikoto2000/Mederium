@@ -18,6 +18,150 @@ const registration = (page) =>
   page.getByRole("dialog", { name: "モデルを登録" });
 const getList = (dialog) =>
   dialog.getByRole("button", { name: "モデル一覧を取得", exact: true });
+const editConnection = (surface) =>
+  surface.getByRole("button", { name: "接続先を編集", exact: true });
+const connectionEditor = (page, name = "東の接続先") =>
+  page.getByRole("dialog", { name: `${name}の設定`, exact: true });
+const guideHeading = (guide) =>
+  guide.getByRole("heading", { name: "観察をはじめる準備" });
+const saveConnection = (dialog) =>
+  dialog.getByRole("button", { name: "接続先を保存" });
+const fixedUrl = "https://corrected.invalid/v1";
+
+test("connection correction from preparation recovers from a route resolution failure", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 360, height: 600 });
+  const guide = await open(page, context, baseURL);
+  expect(
+    await page.evaluate(() => window.onboardingSnapshot.catalog.world),
+  ).toBeNull();
+  const approve = guide.getByRole("button", { name: "送信先を承認" });
+  await expect(approve).toBeEnabled();
+  await expect(editConnection(guide)).toBeEnabled();
+  expect(await calls(page)).toEqual([]);
+  await page.evaluate(() => {
+    window.discovery.unresolvedUrl = "https://fixture-0.invalid/v1";
+  });
+  await approve.press("Enter");
+  const approval = page.getByRole("dialog", { name: "送信先を承認" });
+  const review = approval.getByRole("button", { name: "現在の経路を確認" });
+  const confirm = approval.getByRole("button", {
+    name: "表示した送信先を承認",
+  });
+  await review.click();
+  await expect(approval.getByRole("alert")).toContainText(
+    "アドレスを解決できませんでした",
+  );
+  await expect(approval).toContainText("準備画面に戻り");
+  await approval.press("Escape");
+  await expect(guideHeading(guide)).toBeFocused();
+  await editConnection(guide).press("Enter");
+  const editor = connectionEditor(page);
+  await expect(editor.getByLabel("接続名")).toBeFocused();
+  await editor.getByLabel("送信先のAPI URL").fill(fixedUrl);
+  await saveConnection(editor).click();
+  await expect(guideHeading(guide)).toBeFocused();
+  await approve.click();
+  await expect(confirm).toHaveCount(0);
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "review_connection_route",
+    "apply_change",
+  ]);
+  await review.click();
+  await expect(approval).toContainText(fixedUrl);
+  await confirm.click();
+  await guide.getByRole("button", { name: "モデル一覧の取得へ" }).click();
+  await getList(registration(page)).click();
+  await listing(registration(page)).selectOption("listed-model");
+  await registration(page)
+    .getByRole("button", { name: "モデル情報を保存" })
+    .click();
+  await expect(guide).toContainText("listed-model");
+  const sent = await calls(page);
+  expect(sent.map(({ command }) => command)).toEqual([
+    "review_connection_route",
+    "apply_change",
+    "review_connection_route",
+    "approve_connection_route",
+    "list_connection_models",
+    "apply_change",
+  ]);
+  expect(sent[1].args).toMatchObject({
+    expectedAccepted: 1,
+    expectedApplied: 1,
+    value: { kind: "Connection", value: { id: "fixture-east", url: fixedUrl } },
+  });
+  expect(sent[2].args).toMatchObject({
+    connectionId: "fixture-east",
+    connectionRevision: 2,
+  });
+  expect(sent[3].args.reviewId).toContain(fixedUrl);
+  expect(sent[4].args).toMatchObject({
+    connectionId: "fixture-east",
+    connectionRevision: 2,
+  });
+  expect(sent[5].args.value.value.connectionId).toBe("fixture-east");
+});
+
+test("an approved connection edit discards old candidates and rechecks approval after application", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const guide = await open(page, context, baseURL, "&approved");
+  await guide.getByRole("button", { name: "モデル一覧の取得へ" }).click();
+  const dialog = registration(page);
+  await getList(dialog).click();
+  await expect(listing(dialog)).toBeVisible();
+  await dialog.press("Escape");
+  await editConnection(guide).click();
+  const editor = connectionEditor(page);
+  await editor.getByLabel("送信先のAPI URL").fill(fixedUrl);
+  await page.evaluate(() => {
+    window.discovery.deferConnectionEdit = true;
+    window.discovery.failRead = true;
+  });
+  await saveConnection(editor).click();
+  await expect(editor.getByRole("alert")).toContainText("操作は受け付けました");
+  await expect(saveConnection(editor)).toBeDisabled();
+  await editor.getByRole("button", { name: "状態を読み込み直す" }).click();
+  await expect(guideHeading(guide)).toBeFocused();
+  await expect(guide).toContainText(
+    "接続先の変更が反映されるまでお待ちください",
+  );
+  const approve = guide.getByRole("button", { name: "送信先を承認" });
+  await expect(approve).toHaveCount(0);
+  await expect(guide.getByRole("button", { name: /モデル.*登録/ })).toHaveCount(
+    0,
+  );
+  await editSnapshot(page, () => window.discovery.applyConnectionEdit());
+  await expect(approve).toBeEnabled();
+  await approve.click();
+  const approval = page.getByRole("dialog", { name: "送信先を承認" });
+  const confirm = approval.getByRole("button", {
+    name: "表示した送信先を承認",
+  });
+  await expect(confirm).toHaveCount(0);
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "list_connection_models",
+    "apply_change",
+  ]);
+  await approval.getByRole("button", { name: "現在の経路を確認" }).click();
+  await expect(approval).toContainText(fixedUrl);
+  await confirm.click();
+  await guide.getByRole("button", { name: "モデル一覧の取得へ" }).click();
+  await expect(listing(dialog)).toHaveCount(0);
+  await expect(getList(dialog)).toBeEnabled();
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "list_connection_models",
+    "apply_change",
+    "review_connection_route",
+    "approve_connection_route",
+  ]);
+});
 
 for (const width of [500, 1182]) {
   test(`first model uses explicit approval, discovery and selection at ${width}px`, async ({
