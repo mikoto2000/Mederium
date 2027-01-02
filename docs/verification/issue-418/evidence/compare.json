@@ -1,0 +1,4919 @@
+{
+  "baseline": "4d8069f82ef19de4bbbca33379b3229004bb6292",
+  "browser": "159.0.4402.78",
+  "viewports": [
+    {
+      "name": "desktop",
+      "width": 1182,
+      "height": 832,
+      "zoom": 100
+    },
+    {
+      "name": "narrow",
+      "width": 320,
+      "height": 832,
+      "zoom": 100
+    },
+    {
+      "name": "text-200",
+      "width": 1182,
+      "height": 832,
+      "zoom": 200
+    }
+  ],
+  "failures": {
+    "before": [
+      "forced-colors:選択印",
+      "nav-current/normal:下線",
+      "nav-current/hover:文字・アイコン/面",
+      "nav-current/hover:塗り面/外側",
+      "nav-current/hover:下線",
+      "nav-current/focus:濃色面の明色の縁",
+      "nav-current/focus:下線",
+      "nav-current/focus-hover:文字・アイコン/面",
+      "nav-current/focus-hover:塗り面/外側",
+      "nav-current/focus-hover:濃色面の明色の縁",
+      "nav-current/focus-hover:下線",
+      "primary/hover:文字・アイコン/面",
+      "primary/hover:塗り面/外側",
+      "primary/focus:濃色面の明色の縁",
+      "primary/focus-hover:文字・アイコン/面",
+      "primary/focus-hover:塗り面/外側",
+      "primary/focus-hover:濃色面の明色の縁",
+      "quiet/normal:枠/内側",
+      "quiet/normal:枠/外側",
+      "quiet/hover:枠/内側",
+      "quiet/hover:枠/外側",
+      "quiet/focus:枠/内側",
+      "quiet/focus:枠/外側",
+      "quiet/focus-hover:枠/内側",
+      "quiet/focus-hover:枠/外側",
+      "dialog:textarea/枠・内側",
+      "dialog:textarea/枠・外側",
+      "garden-current/normal:枠/内側",
+      "garden-current/normal:枠/外側",
+      "garden-current/normal:下線",
+      "garden-current/hover:枠/内側",
+      "garden-current/hover:枠/外側",
+      "garden-current/hover:下線",
+      "garden-current/focus:枠/内側",
+      "garden-current/focus:枠/外側",
+      "garden-current/focus:下線",
+      "garden-current/focus-hover:枠/内側",
+      "garden-current/focus-hover:枠/外側",
+      "garden-current/focus-hover:下線",
+      "利用不可ナビ:フォーカスの不透明度",
+      "settings-current/normal:枠/内側",
+      "settings-current/normal:枠/外側",
+      "settings-current/normal:下線",
+      "settings-current/hover:枠/内側",
+      "settings-current/hover:枠/外側",
+      "settings-current/hover:下線",
+      "settings-current/focus:枠/内側",
+      "settings-current/focus:枠/外側",
+      "settings-current/focus:下線",
+      "settings-current/focus-hover:枠/内側",
+      "settings-current/focus-hover:枠/外側",
+      "settings-current/focus-hover:下線",
+      "text-input/normal:枠/内側",
+      "text-input/normal:枠/外側",
+      "text-input/hover:枠/内側",
+      "text-input/hover:枠/外側",
+      "text-input/focus:枠/内側",
+      "text-input/focus:枠/外側",
+      "text-input/focus-hover:枠/内側",
+      "text-input/focus-hover:枠/外側",
+      "select/normal:枠/内側",
+      "select/normal:枠/外側",
+      "select/hover:枠/内側",
+      "select/hover:枠/外側",
+      "select/focus:枠/内側",
+      "select/focus:枠/外側",
+      "select/focus-hover:枠/内側",
+      "select/focus-hover:枠/外側",
+      "companion-place/normal:下線",
+      "companion-place/hover:下線",
+      "companion-place/focus:下線",
+      "companion-place/focus-hover:下線",
+      "companion-tab/normal:下線",
+      "companion-tab/hover:下線",
+      "companion-tab/focus:下線",
+      "companion-tab/focus-hover:下線"
+    ],
+    "after": []
+  },
+  "before": {
+    "measurements": [
+      {
+        "id": "forced-colors/invalid-input:フォーカス",
+        "first": "rgb(55, 0, 110)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 15.134013837043632,
+        "minimum": 3
+      },
+      {
+        "id": "forced-colors/input-error:文言/面",
+        "first": "rgb(0, 0, 0)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 21,
+        "minimum": 4.5
+      },
+      {
+        "id": "forced-colors/warning:文言/面",
+        "first": "rgb(0, 0, 0)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 21,
+        "minimum": 4.5
+      },
+      {
+        "id": "nav-current/normal:文字・アイコン/面",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(102, 82, 61)",
+        "ratio": 7.222635966849104,
+        "minimum": 4.5
+      },
+      {
+        "id": "nav-current/normal:塗り面/外側",
+        "first": "rgb(102, 82, 61)",
+        "second": "rgb(250, 246, 237)",
+        "ratio": 6.857422525752094,
+        "minimum": 3
+      },
+      {
+        "id": "nav-current/hover:文字・アイコン/面",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(237, 225, 203)",
+        "ratio": 1.2632590221444822,
+        "minimum": 4.5
+      },
+      {
+        "id": "nav-current/hover:塗り面/外側",
+        "first": "rgb(237, 225, 203)",
+        "second": "rgb(250, 246, 237)",
+        "ratio": 1.1993821804219027,
+        "minimum": 3
+      },
+      {
+        "id": "nav-current/focus:文字・アイコン/面",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(102, 82, 61)",
+        "ratio": 7.222635966849104,
+        "minimum": 4.5
+      },
+      {
+        "id": "nav-current/focus:塗り面/外側",
+        "first": "rgb(102, 82, 61)",
+        "second": "rgb(250, 246, 237)",
+        "ratio": 6.857422525752094,
+        "minimum": 3
+      },
+      {
+        "id": "nav-current/focus:輪郭/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(250, 246, 237)",
+        "ratio": 4.655597886298175,
+        "minimum": 3
+      },
+      {
+        "id": "nav-current/focus-hover:文字・アイコン/面",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(237, 225, 203)",
+        "ratio": 1.2632590221444822,
+        "minimum": 4.5
+      },
+      {
+        "id": "nav-current/focus-hover:塗り面/外側",
+        "first": "rgb(237, 225, 203)",
+        "second": "rgb(250, 246, 237)",
+        "ratio": 1.1993821804219027,
+        "minimum": 3
+      },
+      {
+        "id": "nav-current/focus-hover:輪郭/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(250, 246, 237)",
+        "ratio": 4.655597886298175,
+        "minimum": 3
+      },
+      {
+        "id": "primary/normal:文字・アイコン/面",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(102, 82, 61)",
+        "ratio": 7.222635966849104,
+        "minimum": 4.5
+      },
+      {
+        "id": "primary/normal:塗り面/外側",
+        "first": "rgb(102, 82, 61)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 6.361420469705927,
+        "minimum": 3
+      },
+      {
+        "id": "primary/hover:文字・アイコン/面",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(237, 225, 203)",
+        "ratio": 1.2632590221444822,
+        "minimum": 4.5
+      },
+      {
+        "id": "primary/hover:塗り面/外側",
+        "first": "rgb(237, 225, 203)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 1.1126300479347548,
+        "minimum": 3
+      },
+      {
+        "id": "primary/focus:文字・アイコン/面",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(102, 82, 61)",
+        "ratio": 7.222635966849104,
+        "minimum": 4.5
+      },
+      {
+        "id": "primary/focus:塗り面/外側",
+        "first": "rgb(102, 82, 61)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 6.361420469705927,
+        "minimum": 3
+      },
+      {
+        "id": "primary/focus:輪郭/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 4.318855310635634,
+        "minimum": 3
+      },
+      {
+        "id": "primary/focus-hover:文字・アイコン/面",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(237, 225, 203)",
+        "ratio": 1.2632590221444822,
+        "minimum": 4.5
+      },
+      {
+        "id": "primary/focus-hover:塗り面/外側",
+        "first": "rgb(237, 225, 203)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 1.1126300479347548,
+        "minimum": 3
+      },
+      {
+        "id": "primary/focus-hover:輪郭/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 4.318855310635634,
+        "minimum": 3
+      },
+      {
+        "id": "quiet/normal:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 9.129303002350335,
+        "minimum": 4.5
+      },
+      {
+        "id": "quiet/normal:枠/内側",
+        "first": "rgb(185, 154, 94)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 2.6134363902913407,
+        "minimum": 3
+      },
+      {
+        "id": "quiet/normal:枠/外側",
+        "first": "rgb(185, 154, 94)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 2.6134363902913407,
+        "minimum": 3
+      },
+      {
+        "id": "quiet/hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(237, 225, 203)",
+        "ratio": 7.226786306146954,
+        "minimum": 4.5
+      },
+      {
+        "id": "quiet/hover:枠/内側",
+        "first": "rgb(185, 154, 94)",
+        "second": "rgb(237, 225, 203)",
+        "ratio": 2.068804848790888,
+        "minimum": 3
+      },
+      {
+        "id": "quiet/hover:枠/外側",
+        "first": "rgb(185, 154, 94)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 2.6134363902913407,
+        "minimum": 3
+      },
+      {
+        "id": "quiet/focus:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 9.129303002350335,
+        "minimum": 4.5
+      },
+      {
+        "id": "quiet/focus:枠/内側",
+        "first": "rgb(185, 154, 94)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 2.6134363902913407,
+        "minimum": 3
+      },
+      {
+        "id": "quiet/focus:枠/外側",
+        "first": "rgb(185, 154, 94)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 2.6134363902913407,
+        "minimum": 3
+      },
+      {
+        "id": "quiet/focus:輪郭/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 4.903546283532519,
+        "minimum": 3
+      },
+      {
+        "id": "quiet/focus-hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(237, 225, 203)",
+        "ratio": 7.226786306146954,
+        "minimum": 4.5
+      },
+      {
+        "id": "quiet/focus-hover:枠/内側",
+        "first": "rgb(185, 154, 94)",
+        "second": "rgb(237, 225, 203)",
+        "ratio": 2.068804848790888,
+        "minimum": 3
+      },
+      {
+        "id": "quiet/focus-hover:枠/外側",
+        "first": "rgb(185, 154, 94)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 2.6134363902913407,
+        "minimum": 3
+      },
+      {
+        "id": "quiet/focus-hover:輪郭/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 4.903546283532519,
+        "minimum": 3
+      },
+      {
+        "id": "envelope/normal:文字・アイコン/面",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(237, 228, 242)",
+        "ratio": 5.469971817084925,
+        "minimum": 4.5
+      },
+      {
+        "id": "envelope/normal:枠/内側",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(237, 228, 242)",
+        "ratio": 5.469971817084925,
+        "minimum": 3
+      },
+      {
+        "id": "envelope/normal:枠/外側",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 5.818290679356229,
+        "minimum": 3
+      },
+      {
+        "id": "envelope/hover:文字・アイコン/面",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(237, 225, 203)",
+        "ratio": 5.229312915066461,
+        "minimum": 4.5
+      },
+      {
+        "id": "envelope/hover:枠/内側",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(237, 225, 203)",
+        "ratio": 5.229312915066461,
+        "minimum": 3
+      },
+      {
+        "id": "envelope/hover:枠/外側",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 5.818290679356229,
+        "minimum": 3
+      },
+      {
+        "id": "envelope/focus:文字・アイコン/面",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(237, 228, 242)",
+        "ratio": 5.469971817084925,
+        "minimum": 4.5
+      },
+      {
+        "id": "envelope/focus:枠/内側",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(237, 228, 242)",
+        "ratio": 5.469971817084925,
+        "minimum": 3
+      },
+      {
+        "id": "envelope/focus:枠/外側",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 5.818290679356229,
+        "minimum": 3
+      },
+      {
+        "id": "envelope/focus:輪郭/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 4.318855310635634,
+        "minimum": 3
+      },
+      {
+        "id": "envelope/focus-hover:文字・アイコン/面",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(237, 225, 203)",
+        "ratio": 5.229312915066461,
+        "minimum": 4.5
+      },
+      {
+        "id": "envelope/focus-hover:枠/内側",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(237, 225, 203)",
+        "ratio": 5.229312915066461,
+        "minimum": 3
+      },
+      {
+        "id": "envelope/focus-hover:枠/外側",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 5.818290679356229,
+        "minimum": 3
+      },
+      {
+        "id": "envelope/focus-hover:輪郭/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 4.318855310635634,
+        "minimum": 3
+      },
+      {
+        "id": "evaluation-warning:文言/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 8.040739594222515,
+        "minimum": 4.5
+      },
+      {
+        "id": "observation:フォーカス/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 4.318855310635634,
+        "minimum": 3
+      },
+      {
+        "id": "dialog:textarea/文字",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "dialog:textarea/枠・内側",
+        "first": "rgb(203, 209, 200)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 1.5563032906117822,
+        "minimum": 3
+      },
+      {
+        "id": "dialog:textarea/枠・外側",
+        "first": "rgb(203, 209, 200)",
+        "second": "rgb(251, 247, 239)",
+        "ratio": 1.456444250562628,
+        "minimum": 3
+      },
+      {
+        "id": "dialog:textarea/フォーカス",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(251, 247, 239)",
+        "ratio": 4.699251046769437,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/normal:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 6.530591048225911,
+        "minimum": 4.5
+      },
+      {
+        "id": "garden-current/normal:枠/内側",
+        "first": "rgb(172, 161, 144)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 1.7770872619721039,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/normal:枠/外側",
+        "first": "rgb(172, 161, 144)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 2.120311671086519,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 6.530591048225911,
+        "minimum": 4.5
+      },
+      {
+        "id": "garden-current/hover:枠/内側",
+        "first": "rgb(172, 161, 144)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 1.7770872619721039,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/hover:枠/外側",
+        "first": "rgb(172, 161, 144)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 2.120311671086519,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/focus:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 6.530591048225911,
+        "minimum": 4.5
+      },
+      {
+        "id": "garden-current/focus:枠/内側",
+        "first": "rgb(172, 161, 144)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 1.7770872619721039,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/focus:枠/外側",
+        "first": "rgb(172, 161, 144)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 2.120311671086519,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/focus:輪郭/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 4.1851988369634245,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/focus-hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 6.530591048225911,
+        "minimum": 4.5
+      },
+      {
+        "id": "garden-current/focus-hover:枠/内側",
+        "first": "rgb(172, 161, 144)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 1.7770872619721039,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/focus-hover:枠/外側",
+        "first": "rgb(172, 161, 144)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 2.120311671086519,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/focus-hover:輪郭/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 4.1851988369634245,
+        "minimum": 3
+      },
+      {
+        "id": "unavailable-reason:文言/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 9.129303002350335,
+        "minimum": 4.5
+      },
+      {
+        "id": "利用不可ナビ:フォーカス/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(250, 246, 237)",
+        "ratio": 4.655597886298175,
+        "minimum": 3
+      },
+      {
+        "id": "garden:フォーカス/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 4.1851988369634245,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/normal:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 6.530591048225911,
+        "minimum": 4.5
+      },
+      {
+        "id": "settings-current/normal:枠/内側",
+        "first": "rgb(172, 161, 144)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 1.7770872619721039,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/normal:枠/外側",
+        "first": "rgb(172, 161, 144)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 2.120311671086519,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 6.530591048225911,
+        "minimum": 4.5
+      },
+      {
+        "id": "settings-current/hover:枠/内側",
+        "first": "rgb(172, 161, 144)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 1.7770872619721039,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/hover:枠/外側",
+        "first": "rgb(172, 161, 144)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 2.120311671086519,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/focus:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 6.530591048225911,
+        "minimum": 4.5
+      },
+      {
+        "id": "settings-current/focus:枠/内側",
+        "first": "rgb(172, 161, 144)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 1.7770872619721039,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/focus:枠/外側",
+        "first": "rgb(172, 161, 144)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 2.120311671086519,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/focus:輪郭/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 4.1851988369634245,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/focus-hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 6.530591048225911,
+        "minimum": 4.5
+      },
+      {
+        "id": "settings-current/focus-hover:枠/内側",
+        "first": "rgb(172, 161, 144)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 1.7770872619721039,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/focus-hover:枠/外側",
+        "first": "rgb(172, 161, 144)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 2.120311671086519,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/focus-hover:輪郭/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 4.1851988369634245,
+        "minimum": 3
+      },
+      {
+        "id": "text-input/normal:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "text-input/normal:枠/内側",
+        "first": "rgb(203, 209, 200)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 1.5563032906117822,
+        "minimum": 3
+      },
+      {
+        "id": "text-input/normal:枠/外側",
+        "first": "rgb(203, 209, 200)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 1.5563032906117822,
+        "minimum": 3
+      },
+      {
+        "id": "text-input/hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "text-input/hover:枠/内側",
+        "first": "rgb(203, 209, 200)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 1.5563032906117822,
+        "minimum": 3
+      },
+      {
+        "id": "text-input/hover:枠/外側",
+        "first": "rgb(203, 209, 200)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 1.5563032906117822,
+        "minimum": 3
+      },
+      {
+        "id": "text-input/focus:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "text-input/focus:枠/内側",
+        "first": "rgb(203, 209, 200)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 1.5563032906117822,
+        "minimum": 3
+      },
+      {
+        "id": "text-input/focus:枠/外側",
+        "first": "rgb(203, 209, 200)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 1.5563032906117822,
+        "minimum": 3
+      },
+      {
+        "id": "text-input/focus:輪郭/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.021448548183653,
+        "minimum": 3
+      },
+      {
+        "id": "text-input/focus-hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "text-input/focus-hover:枠/内側",
+        "first": "rgb(203, 209, 200)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 1.5563032906117822,
+        "minimum": 3
+      },
+      {
+        "id": "text-input/focus-hover:枠/外側",
+        "first": "rgb(203, 209, 200)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 1.5563032906117822,
+        "minimum": 3
+      },
+      {
+        "id": "text-input/focus-hover:輪郭/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.021448548183653,
+        "minimum": 3
+      },
+      {
+        "id": "invalid-input/normal:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "invalid-input/normal:枠/内側",
+        "first": "rgb(165, 69, 53)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.995676951916386,
+        "minimum": 3
+      },
+      {
+        "id": "invalid-input/normal:枠/外側",
+        "first": "rgb(165, 69, 53)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.995676951916386,
+        "minimum": 3
+      },
+      {
+        "id": "invalid-input/hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "invalid-input/hover:枠/内側",
+        "first": "rgb(165, 69, 53)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.995676951916386,
+        "minimum": 3
+      },
+      {
+        "id": "invalid-input/hover:枠/外側",
+        "first": "rgb(165, 69, 53)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.995676951916386,
+        "minimum": 3
+      },
+      {
+        "id": "invalid-input/focus:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "invalid-input/focus:枠/内側",
+        "first": "rgb(165, 69, 53)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.995676951916386,
+        "minimum": 3
+      },
+      {
+        "id": "invalid-input/focus:枠/外側",
+        "first": "rgb(165, 69, 53)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.995676951916386,
+        "minimum": 3
+      },
+      {
+        "id": "invalid-input/focus:輪郭/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.021448548183653,
+        "minimum": 3
+      },
+      {
+        "id": "invalid-input/focus-hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "invalid-input/focus-hover:枠/内側",
+        "first": "rgb(165, 69, 53)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.995676951916386,
+        "minimum": 3
+      },
+      {
+        "id": "invalid-input/focus-hover:枠/外側",
+        "first": "rgb(165, 69, 53)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.995676951916386,
+        "minimum": 3
+      },
+      {
+        "id": "invalid-input/focus-hover:輪郭/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.021448548183653,
+        "minimum": 3
+      },
+      {
+        "id": "select/normal:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "select/normal:枠/内側",
+        "first": "rgb(203, 209, 200)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 1.5563032906117822,
+        "minimum": 3
+      },
+      {
+        "id": "select/normal:枠/外側",
+        "first": "rgb(203, 209, 200)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 1.5563032906117822,
+        "minimum": 3
+      },
+      {
+        "id": "select/hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "select/hover:枠/内側",
+        "first": "rgb(203, 209, 200)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 1.5563032906117822,
+        "minimum": 3
+      },
+      {
+        "id": "select/hover:枠/外側",
+        "first": "rgb(203, 209, 200)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 1.5563032906117822,
+        "minimum": 3
+      },
+      {
+        "id": "select/focus:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "select/focus:枠/内側",
+        "first": "rgb(203, 209, 200)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 1.5563032906117822,
+        "minimum": 3
+      },
+      {
+        "id": "select/focus:枠/外側",
+        "first": "rgb(203, 209, 200)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 1.5563032906117822,
+        "minimum": 3
+      },
+      {
+        "id": "select/focus:輪郭/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.021448548183653,
+        "minimum": 3
+      },
+      {
+        "id": "select/focus-hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "select/focus-hover:枠/内側",
+        "first": "rgb(203, 209, 200)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 1.5563032906117822,
+        "minimum": 3
+      },
+      {
+        "id": "select/focus-hover:枠/外側",
+        "first": "rgb(203, 209, 200)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 1.5563032906117822,
+        "minimum": 3
+      },
+      {
+        "id": "select/focus-hover:輪郭/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.021448548183653,
+        "minimum": 3
+      },
+      {
+        "id": "input-error:文言/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(249, 232, 225)",
+        "ratio": 7.86094337968793,
+        "minimum": 4.5
+      },
+      {
+        "id": "warning:文言/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(249, 232, 225)",
+        "ratio": 7.86094337968793,
+        "minimum": 4.5
+      },
+      {
+        "id": "settings:フォーカス/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.021448548183653,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/normal:文字・アイコン/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 9.633490557466486,
+        "minimum": 4.5
+      },
+      {
+        "id": "companion-place/normal:枠/内側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 3.675649943280036,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/normal:枠/外側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(240, 237, 227)",
+        "ratio": 3.8494882430130675,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/hover:文字・アイコン/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 9.633490557466486,
+        "minimum": 4.5
+      },
+      {
+        "id": "companion-place/hover:枠/内側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 3.675649943280036,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/hover:枠/外側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(240, 237, 227)",
+        "ratio": 3.8494882430130675,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/focus:文字・アイコン/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 9.633490557466486,
+        "minimum": 4.5
+      },
+      {
+        "id": "companion-place/focus:枠/内側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 3.675649943280036,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/focus:枠/外側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(240, 237, 227)",
+        "ratio": 3.8494882430130675,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/focus:輪郭/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(240, 237, 227)",
+        "ratio": 4.286867523612072,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/focus-hover:文字・アイコン/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 9.633490557466486,
+        "minimum": 4.5
+      },
+      {
+        "id": "companion-place/focus-hover:枠/内側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 3.675649943280036,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/focus-hover:枠/外側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(240, 237, 227)",
+        "ratio": 3.8494882430130675,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/focus-hover:輪郭/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(240, 237, 227)",
+        "ratio": 4.286867523612072,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/normal:文字・アイコン/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 9.633490557466486,
+        "minimum": 4.5
+      },
+      {
+        "id": "companion-tab/normal:枠/内側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 3.675649943280036,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/normal:枠/外側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 3.878212389348118,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/hover:文字・アイコン/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 9.633490557466486,
+        "minimum": 4.5
+      },
+      {
+        "id": "companion-tab/hover:枠/内側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 3.675649943280036,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/hover:枠/外側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 3.878212389348118,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/focus:文字・アイコン/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 9.633490557466486,
+        "minimum": 4.5
+      },
+      {
+        "id": "companion-tab/focus:枠/内側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 3.675649943280036,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/focus:枠/外側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 3.878212389348118,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/focus:輪郭/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 4.318855310635634,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/focus-hover:文字・アイコン/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 9.633490557466486,
+        "minimum": 4.5
+      },
+      {
+        "id": "companion-tab/focus-hover:枠/内側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 3.675649943280036,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/focus-hover:枠/外側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 3.878212389348118,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/focus-hover:輪郭/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 4.318855310635634,
+        "minimum": 3
+      },
+      {
+        "id": "companion:フォーカス/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(240, 237, 227)",
+        "ratio": 4.286867523612072,
+        "minimum": 3
+      },
+      {
+        "id": "import:フォーカス/周囲",
+        "first": "rgb(143, 103, 64)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 4.318855310635634,
+        "minimum": 3
+      }
+    ],
+    "checks": [
+      {
+        "id": "forced-colors:選択印",
+        "passed": false
+      },
+      {
+        "id": "forced-colors:フォーカス",
+        "passed": true
+      },
+      {
+        "id": "forced-colors/invalid-input:フォーカス",
+        "passed": true,
+        "detail": 15.134013837043632
+      },
+      {
+        "id": "forced-colors/input-error:文言/面",
+        "passed": true,
+        "detail": 21
+      },
+      {
+        "id": "forced-colors/warning:文言/面",
+        "passed": true,
+        "detail": 21
+      },
+      {
+        "id": "observation/desktop:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "nav-current/normal:文字・アイコン/面",
+        "passed": true,
+        "detail": 7.222635966849104
+      },
+      {
+        "id": "nav-current/normal:塗り面/外側",
+        "passed": true,
+        "detail": 6.857422525752094
+      },
+      {
+        "id": "nav-current/normal:下線",
+        "passed": false
+      },
+      {
+        "id": "nav-current/hover:文字・アイコン/面",
+        "passed": false,
+        "detail": 1.2632590221444822
+      },
+      {
+        "id": "nav-current/hover:塗り面/外側",
+        "passed": false,
+        "detail": 1.1993821804219027
+      },
+      {
+        "id": "nav-current/hover:下線",
+        "passed": false
+      },
+      {
+        "id": "nav-current/focus:文字・アイコン/面",
+        "passed": true,
+        "detail": 7.222635966849104
+      },
+      {
+        "id": "nav-current/focus:塗り面/外側",
+        "passed": true,
+        "detail": 6.857422525752094
+      },
+      {
+        "id": "nav-current/focus:輪郭/周囲",
+        "passed": true,
+        "detail": 4.655597886298175
+      },
+      {
+        "id": "nav-current/focus:濃色面の明色の縁",
+        "passed": false
+      },
+      {
+        "id": "nav-current/focus:下線",
+        "passed": false
+      },
+      {
+        "id": "nav-current/focus-hover:文字・アイコン/面",
+        "passed": false,
+        "detail": 1.2632590221444822
+      },
+      {
+        "id": "nav-current/focus-hover:塗り面/外側",
+        "passed": false,
+        "detail": 1.1993821804219027
+      },
+      {
+        "id": "nav-current/focus-hover:輪郭/周囲",
+        "passed": true,
+        "detail": 4.655597886298175
+      },
+      {
+        "id": "nav-current/focus-hover:濃色面の明色の縁",
+        "passed": false
+      },
+      {
+        "id": "nav-current/focus-hover:下線",
+        "passed": false
+      },
+      {
+        "id": "primary/normal:文字・アイコン/面",
+        "passed": true,
+        "detail": 7.222635966849104
+      },
+      {
+        "id": "primary/normal:塗り面/外側",
+        "passed": true,
+        "detail": 6.361420469705927
+      },
+      {
+        "id": "primary/hover:文字・アイコン/面",
+        "passed": false,
+        "detail": 1.2632590221444822
+      },
+      {
+        "id": "primary/hover:塗り面/外側",
+        "passed": false,
+        "detail": 1.1126300479347548
+      },
+      {
+        "id": "primary/focus:文字・アイコン/面",
+        "passed": true,
+        "detail": 7.222635966849104
+      },
+      {
+        "id": "primary/focus:塗り面/外側",
+        "passed": true,
+        "detail": 6.361420469705927
+      },
+      {
+        "id": "primary/focus:輪郭/周囲",
+        "passed": true,
+        "detail": 4.318855310635634
+      },
+      {
+        "id": "primary/focus:濃色面の明色の縁",
+        "passed": false
+      },
+      {
+        "id": "primary/focus-hover:文字・アイコン/面",
+        "passed": false,
+        "detail": 1.2632590221444822
+      },
+      {
+        "id": "primary/focus-hover:塗り面/外側",
+        "passed": false,
+        "detail": 1.1126300479347548
+      },
+      {
+        "id": "primary/focus-hover:輪郭/周囲",
+        "passed": true,
+        "detail": 4.318855310635634
+      },
+      {
+        "id": "primary/focus-hover:濃色面の明色の縁",
+        "passed": false
+      },
+      {
+        "id": "quiet/normal:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.129303002350335
+      },
+      {
+        "id": "quiet/normal:枠/内側",
+        "passed": false,
+        "detail": 2.6134363902913407
+      },
+      {
+        "id": "quiet/normal:枠/外側",
+        "passed": false,
+        "detail": 2.6134363902913407
+      },
+      {
+        "id": "quiet/hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 7.226786306146954
+      },
+      {
+        "id": "quiet/hover:枠/内側",
+        "passed": false,
+        "detail": 2.068804848790888
+      },
+      {
+        "id": "quiet/hover:枠/外側",
+        "passed": false,
+        "detail": 2.6134363902913407
+      },
+      {
+        "id": "quiet/focus:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.129303002350335
+      },
+      {
+        "id": "quiet/focus:枠/内側",
+        "passed": false,
+        "detail": 2.6134363902913407
+      },
+      {
+        "id": "quiet/focus:枠/外側",
+        "passed": false,
+        "detail": 2.6134363902913407
+      },
+      {
+        "id": "quiet/focus:輪郭/周囲",
+        "passed": true,
+        "detail": 4.903546283532519
+      },
+      {
+        "id": "quiet/focus-hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 7.226786306146954
+      },
+      {
+        "id": "quiet/focus-hover:枠/内側",
+        "passed": false,
+        "detail": 2.068804848790888
+      },
+      {
+        "id": "quiet/focus-hover:枠/外側",
+        "passed": false,
+        "detail": 2.6134363902913407
+      },
+      {
+        "id": "quiet/focus-hover:輪郭/周囲",
+        "passed": true,
+        "detail": 4.903546283532519
+      },
+      {
+        "id": "envelope/normal:文字・アイコン/面",
+        "passed": true,
+        "detail": 5.469971817084925
+      },
+      {
+        "id": "envelope/normal:枠/内側",
+        "passed": true,
+        "detail": 5.469971817084925
+      },
+      {
+        "id": "envelope/normal:枠/外側",
+        "passed": true,
+        "detail": 5.818290679356229
+      },
+      {
+        "id": "envelope/hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 5.229312915066461
+      },
+      {
+        "id": "envelope/hover:枠/内側",
+        "passed": true,
+        "detail": 5.229312915066461
+      },
+      {
+        "id": "envelope/hover:枠/外側",
+        "passed": true,
+        "detail": 5.818290679356229
+      },
+      {
+        "id": "envelope/focus:文字・アイコン/面",
+        "passed": true,
+        "detail": 5.469971817084925
+      },
+      {
+        "id": "envelope/focus:枠/内側",
+        "passed": true,
+        "detail": 5.469971817084925
+      },
+      {
+        "id": "envelope/focus:枠/外側",
+        "passed": true,
+        "detail": 5.818290679356229
+      },
+      {
+        "id": "envelope/focus:輪郭/周囲",
+        "passed": true,
+        "detail": 4.318855310635634
+      },
+      {
+        "id": "envelope/focus-hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 5.229312915066461
+      },
+      {
+        "id": "envelope/focus-hover:枠/内側",
+        "passed": true,
+        "detail": 5.229312915066461
+      },
+      {
+        "id": "envelope/focus-hover:枠/外側",
+        "passed": true,
+        "detail": 5.818290679356229
+      },
+      {
+        "id": "envelope/focus-hover:輪郭/周囲",
+        "passed": true,
+        "detail": 4.318855310635634
+      },
+      {
+        "id": "evaluation-warning:文言/面",
+        "passed": true,
+        "detail": 8.040739594222515
+      },
+      {
+        "id": "observation/desktop:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "observation:フォーカス/周囲",
+        "passed": true,
+        "detail": 4.318855310635634
+      },
+      {
+        "id": "dialog:初期フォーカス",
+        "passed": true
+      },
+      {
+        "id": "dialog:textarea/文字",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "dialog:textarea/枠・内側",
+        "passed": false,
+        "detail": 1.5563032906117822
+      },
+      {
+        "id": "dialog:textarea/枠・外側",
+        "passed": false,
+        "detail": 1.456444250562628
+      },
+      {
+        "id": "dialog:textarea/フォーカス",
+        "passed": true,
+        "detail": 4.699251046769437
+      },
+      {
+        "id": "dialog:Tab",
+        "passed": true
+      },
+      {
+        "id": "dialog:Shift+Tab",
+        "passed": true
+      },
+      {
+        "id": "dialog:Esc・起点への復帰",
+        "passed": true
+      },
+      {
+        "id": "observation/narrow:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "observation/narrow:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "observation/text-200:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "observation/text-200:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "garden/desktop:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "garden-current/normal:文字・アイコン/面",
+        "passed": true,
+        "detail": 6.530591048225911
+      },
+      {
+        "id": "garden-current/normal:枠/内側",
+        "passed": false,
+        "detail": 1.7770872619721039
+      },
+      {
+        "id": "garden-current/normal:枠/外側",
+        "passed": false,
+        "detail": 2.120311671086519
+      },
+      {
+        "id": "garden-current/normal:下線",
+        "passed": false
+      },
+      {
+        "id": "garden-current/hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 6.530591048225911
+      },
+      {
+        "id": "garden-current/hover:枠/内側",
+        "passed": false,
+        "detail": 1.7770872619721039
+      },
+      {
+        "id": "garden-current/hover:枠/外側",
+        "passed": false,
+        "detail": 2.120311671086519
+      },
+      {
+        "id": "garden-current/hover:下線",
+        "passed": false
+      },
+      {
+        "id": "garden-current/focus:文字・アイコン/面",
+        "passed": true,
+        "detail": 6.530591048225911
+      },
+      {
+        "id": "garden-current/focus:枠/内側",
+        "passed": false,
+        "detail": 1.7770872619721039
+      },
+      {
+        "id": "garden-current/focus:枠/外側",
+        "passed": false,
+        "detail": 2.120311671086519
+      },
+      {
+        "id": "garden-current/focus:輪郭/周囲",
+        "passed": true,
+        "detail": 4.1851988369634245
+      },
+      {
+        "id": "garden-current/focus:下線",
+        "passed": false
+      },
+      {
+        "id": "garden-current/focus-hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 6.530591048225911
+      },
+      {
+        "id": "garden-current/focus-hover:枠/内側",
+        "passed": false,
+        "detail": 1.7770872619721039
+      },
+      {
+        "id": "garden-current/focus-hover:枠/外側",
+        "passed": false,
+        "detail": 2.120311671086519
+      },
+      {
+        "id": "garden-current/focus-hover:輪郭/周囲",
+        "passed": true,
+        "detail": 4.1851988369634245
+      },
+      {
+        "id": "garden-current/focus-hover:下線",
+        "passed": false
+      },
+      {
+        "id": "unavailable-reason:文言/面",
+        "passed": true,
+        "detail": 9.129303002350335
+      },
+      {
+        "id": "garden/desktop:利用不可ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "利用不可ナビ:フォーカス/周囲",
+        "passed": true,
+        "detail": 4.655597886298175
+      },
+      {
+        "id": "利用不可ナビ:フォーカスの不透明度",
+        "passed": false,
+        "detail": 0.55
+      },
+      {
+        "id": "garden/desktop:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "garden:フォーカス/周囲",
+        "passed": true,
+        "detail": 4.1851988369634245
+      },
+      {
+        "id": "garden/narrow:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "garden/narrow:利用不可ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "garden/narrow:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "garden/text-200:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "garden/text-200:利用不可ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "garden/text-200:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "settings/desktop:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "settings-current/normal:文字・アイコン/面",
+        "passed": true,
+        "detail": 6.530591048225911
+      },
+      {
+        "id": "settings-current/normal:枠/内側",
+        "passed": false,
+        "detail": 1.7770872619721039
+      },
+      {
+        "id": "settings-current/normal:枠/外側",
+        "passed": false,
+        "detail": 2.120311671086519
+      },
+      {
+        "id": "settings-current/normal:下線",
+        "passed": false
+      },
+      {
+        "id": "settings-current/hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 6.530591048225911
+      },
+      {
+        "id": "settings-current/hover:枠/内側",
+        "passed": false,
+        "detail": 1.7770872619721039
+      },
+      {
+        "id": "settings-current/hover:枠/外側",
+        "passed": false,
+        "detail": 2.120311671086519
+      },
+      {
+        "id": "settings-current/hover:下線",
+        "passed": false
+      },
+      {
+        "id": "settings-current/focus:文字・アイコン/面",
+        "passed": true,
+        "detail": 6.530591048225911
+      },
+      {
+        "id": "settings-current/focus:枠/内側",
+        "passed": false,
+        "detail": 1.7770872619721039
+      },
+      {
+        "id": "settings-current/focus:枠/外側",
+        "passed": false,
+        "detail": 2.120311671086519
+      },
+      {
+        "id": "settings-current/focus:輪郭/周囲",
+        "passed": true,
+        "detail": 4.1851988369634245
+      },
+      {
+        "id": "settings-current/focus:下線",
+        "passed": false
+      },
+      {
+        "id": "settings-current/focus-hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 6.530591048225911
+      },
+      {
+        "id": "settings-current/focus-hover:枠/内側",
+        "passed": false,
+        "detail": 1.7770872619721039
+      },
+      {
+        "id": "settings-current/focus-hover:枠/外側",
+        "passed": false,
+        "detail": 2.120311671086519
+      },
+      {
+        "id": "settings-current/focus-hover:輪郭/周囲",
+        "passed": true,
+        "detail": 4.1851988369634245
+      },
+      {
+        "id": "settings-current/focus-hover:下線",
+        "passed": false
+      },
+      {
+        "id": "text-input/normal:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "text-input/normal:枠/内側",
+        "passed": false,
+        "detail": 1.5563032906117822
+      },
+      {
+        "id": "text-input/normal:枠/外側",
+        "passed": false,
+        "detail": 1.5563032906117822
+      },
+      {
+        "id": "text-input/hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "text-input/hover:枠/内側",
+        "passed": false,
+        "detail": 1.5563032906117822
+      },
+      {
+        "id": "text-input/hover:枠/外側",
+        "passed": false,
+        "detail": 1.5563032906117822
+      },
+      {
+        "id": "text-input/focus:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "text-input/focus:枠/内側",
+        "passed": false,
+        "detail": 1.5563032906117822
+      },
+      {
+        "id": "text-input/focus:枠/外側",
+        "passed": false,
+        "detail": 1.5563032906117822
+      },
+      {
+        "id": "text-input/focus:輪郭/周囲",
+        "passed": true,
+        "detail": 5.021448548183653
+      },
+      {
+        "id": "text-input/focus-hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "text-input/focus-hover:枠/内側",
+        "passed": false,
+        "detail": 1.5563032906117822
+      },
+      {
+        "id": "text-input/focus-hover:枠/外側",
+        "passed": false,
+        "detail": 1.5563032906117822
+      },
+      {
+        "id": "text-input/focus-hover:輪郭/周囲",
+        "passed": true,
+        "detail": 5.021448548183653
+      },
+      {
+        "id": "invalid-input/normal:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "invalid-input/normal:枠/内側",
+        "passed": true,
+        "detail": 5.995676951916386
+      },
+      {
+        "id": "invalid-input/normal:枠/外側",
+        "passed": true,
+        "detail": 5.995676951916386
+      },
+      {
+        "id": "invalid-input/hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "invalid-input/hover:枠/内側",
+        "passed": true,
+        "detail": 5.995676951916386
+      },
+      {
+        "id": "invalid-input/hover:枠/外側",
+        "passed": true,
+        "detail": 5.995676951916386
+      },
+      {
+        "id": "invalid-input/focus:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "invalid-input/focus:枠/内側",
+        "passed": true,
+        "detail": 5.995676951916386
+      },
+      {
+        "id": "invalid-input/focus:枠/外側",
+        "passed": true,
+        "detail": 5.995676951916386
+      },
+      {
+        "id": "invalid-input/focus:輪郭/周囲",
+        "passed": true,
+        "detail": 5.021448548183653
+      },
+      {
+        "id": "invalid-input/focus-hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "invalid-input/focus-hover:枠/内側",
+        "passed": true,
+        "detail": 5.995676951916386
+      },
+      {
+        "id": "invalid-input/focus-hover:枠/外側",
+        "passed": true,
+        "detail": 5.995676951916386
+      },
+      {
+        "id": "invalid-input/focus-hover:輪郭/周囲",
+        "passed": true,
+        "detail": 5.021448548183653
+      },
+      {
+        "id": "select/normal:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "select/normal:枠/内側",
+        "passed": false,
+        "detail": 1.5563032906117822
+      },
+      {
+        "id": "select/normal:枠/外側",
+        "passed": false,
+        "detail": 1.5563032906117822
+      },
+      {
+        "id": "select/hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "select/hover:枠/内側",
+        "passed": false,
+        "detail": 1.5563032906117822
+      },
+      {
+        "id": "select/hover:枠/外側",
+        "passed": false,
+        "detail": 1.5563032906117822
+      },
+      {
+        "id": "select/focus:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "select/focus:枠/内側",
+        "passed": false,
+        "detail": 1.5563032906117822
+      },
+      {
+        "id": "select/focus:枠/外側",
+        "passed": false,
+        "detail": 1.5563032906117822
+      },
+      {
+        "id": "select/focus:輪郭/周囲",
+        "passed": true,
+        "detail": 5.021448548183653
+      },
+      {
+        "id": "select/focus-hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "select/focus-hover:枠/内側",
+        "passed": false,
+        "detail": 1.5563032906117822
+      },
+      {
+        "id": "select/focus-hover:枠/外側",
+        "passed": false,
+        "detail": 1.5563032906117822
+      },
+      {
+        "id": "select/focus-hover:輪郭/周囲",
+        "passed": true,
+        "detail": 5.021448548183653
+      },
+      {
+        "id": "input-error:文言/面",
+        "passed": true,
+        "detail": 7.86094337968793
+      },
+      {
+        "id": "warning:文言/面",
+        "passed": true,
+        "detail": 7.86094337968793
+      },
+      {
+        "id": "settings/desktop:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "settings:フォーカス/周囲",
+        "passed": true,
+        "detail": 5.021448548183653
+      },
+      {
+        "id": "settings/narrow:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "settings/narrow:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "settings/text-200:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "settings/text-200:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "companion/desktop:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "companion-place/normal:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.633490557466486
+      },
+      {
+        "id": "companion-place/normal:枠/内側",
+        "passed": true,
+        "detail": 3.675649943280036
+      },
+      {
+        "id": "companion-place/normal:枠/外側",
+        "passed": true,
+        "detail": 3.8494882430130675
+      },
+      {
+        "id": "companion-place/normal:下線",
+        "passed": false
+      },
+      {
+        "id": "companion-place/hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.633490557466486
+      },
+      {
+        "id": "companion-place/hover:枠/内側",
+        "passed": true,
+        "detail": 3.675649943280036
+      },
+      {
+        "id": "companion-place/hover:枠/外側",
+        "passed": true,
+        "detail": 3.8494882430130675
+      },
+      {
+        "id": "companion-place/hover:下線",
+        "passed": false
+      },
+      {
+        "id": "companion-place/focus:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.633490557466486
+      },
+      {
+        "id": "companion-place/focus:枠/内側",
+        "passed": true,
+        "detail": 3.675649943280036
+      },
+      {
+        "id": "companion-place/focus:枠/外側",
+        "passed": true,
+        "detail": 3.8494882430130675
+      },
+      {
+        "id": "companion-place/focus:輪郭/周囲",
+        "passed": true,
+        "detail": 4.286867523612072
+      },
+      {
+        "id": "companion-place/focus:下線",
+        "passed": false
+      },
+      {
+        "id": "companion-place/focus-hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.633490557466486
+      },
+      {
+        "id": "companion-place/focus-hover:枠/内側",
+        "passed": true,
+        "detail": 3.675649943280036
+      },
+      {
+        "id": "companion-place/focus-hover:枠/外側",
+        "passed": true,
+        "detail": 3.8494882430130675
+      },
+      {
+        "id": "companion-place/focus-hover:輪郭/周囲",
+        "passed": true,
+        "detail": 4.286867523612072
+      },
+      {
+        "id": "companion-place/focus-hover:下線",
+        "passed": false
+      },
+      {
+        "id": "companion-tab/normal:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.633490557466486
+      },
+      {
+        "id": "companion-tab/normal:枠/内側",
+        "passed": true,
+        "detail": 3.675649943280036
+      },
+      {
+        "id": "companion-tab/normal:枠/外側",
+        "passed": true,
+        "detail": 3.878212389348118
+      },
+      {
+        "id": "companion-tab/normal:下線",
+        "passed": false
+      },
+      {
+        "id": "companion-tab/hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.633490557466486
+      },
+      {
+        "id": "companion-tab/hover:枠/内側",
+        "passed": true,
+        "detail": 3.675649943280036
+      },
+      {
+        "id": "companion-tab/hover:枠/外側",
+        "passed": true,
+        "detail": 3.878212389348118
+      },
+      {
+        "id": "companion-tab/hover:下線",
+        "passed": false
+      },
+      {
+        "id": "companion-tab/focus:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.633490557466486
+      },
+      {
+        "id": "companion-tab/focus:枠/内側",
+        "passed": true,
+        "detail": 3.675649943280036
+      },
+      {
+        "id": "companion-tab/focus:枠/外側",
+        "passed": true,
+        "detail": 3.878212389348118
+      },
+      {
+        "id": "companion-tab/focus:輪郭/周囲",
+        "passed": true,
+        "detail": 4.318855310635634
+      },
+      {
+        "id": "companion-tab/focus:下線",
+        "passed": false
+      },
+      {
+        "id": "companion-tab/focus-hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.633490557466486
+      },
+      {
+        "id": "companion-tab/focus-hover:枠/内側",
+        "passed": true,
+        "detail": 3.675649943280036
+      },
+      {
+        "id": "companion-tab/focus-hover:枠/外側",
+        "passed": true,
+        "detail": 3.878212389348118
+      },
+      {
+        "id": "companion-tab/focus-hover:輪郭/周囲",
+        "passed": true,
+        "detail": 4.318855310635634
+      },
+      {
+        "id": "companion-tab/focus-hover:下線",
+        "passed": false
+      },
+      {
+        "id": "companion/desktop:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "companion:フォーカス/周囲",
+        "passed": true,
+        "detail": 4.286867523612072
+      },
+      {
+        "id": "companion/narrow:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "companion/narrow:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "companion/text-200:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "companion/text-200:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "import/desktop:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "import/desktop:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "import:フォーカス/周囲",
+        "passed": true,
+        "detail": 4.318855310635634
+      },
+      {
+        "id": "import/narrow:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "import/narrow:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "import/text-200:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "import/text-200:輪郭の収まり",
+        "passed": true
+      }
+    ],
+    "checkbox": {
+      "checked": "auto",
+      "unchecked": "auto"
+    }
+  },
+  "after": {
+    "measurements": [
+      {
+        "id": "forced-colors/invalid-input:フォーカス",
+        "first": "rgb(0, 0, 0)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 21,
+        "minimum": 3
+      },
+      {
+        "id": "forced-colors/input-error:文言/面",
+        "first": "rgb(0, 0, 0)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 21,
+        "minimum": 4.5
+      },
+      {
+        "id": "forced-colors/warning:文言/面",
+        "first": "rgb(0, 0, 0)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 21,
+        "minimum": 4.5
+      },
+      {
+        "id": "nav-current/normal:文字・アイコン/面",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(102, 82, 61)",
+        "ratio": 7.222635966849104,
+        "minimum": 4.5
+      },
+      {
+        "id": "nav-current/normal:塗り面/外側",
+        "first": "rgb(102, 82, 61)",
+        "second": "rgb(250, 246, 237)",
+        "ratio": 6.857422525752094,
+        "minimum": 3
+      },
+      {
+        "id": "nav-current/normal:下線/面",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(102, 82, 61)",
+        "ratio": 7.222635966849104,
+        "minimum": 3
+      },
+      {
+        "id": "nav-current/hover:文字・アイコン/面",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(89, 68, 47)",
+        "ratio": 8.944578234137245,
+        "minimum": 4.5
+      },
+      {
+        "id": "nav-current/hover:塗り面/外側",
+        "first": "rgb(89, 68, 47)",
+        "second": "rgb(250, 246, 237)",
+        "ratio": 8.492294578828533,
+        "minimum": 3
+      },
+      {
+        "id": "nav-current/hover:下線/面",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(89, 68, 47)",
+        "ratio": 8.944578234137245,
+        "minimum": 3
+      },
+      {
+        "id": "nav-current/focus:文字・アイコン/面",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(102, 82, 61)",
+        "ratio": 7.222635966849104,
+        "minimum": 4.5
+      },
+      {
+        "id": "nav-current/focus:塗り面/外側",
+        "first": "rgb(102, 82, 61)",
+        "second": "rgb(250, 246, 237)",
+        "ratio": 6.857422525752094,
+        "minimum": 3
+      },
+      {
+        "id": "nav-current/focus:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(250, 246, 237)",
+        "ratio": 7.421104632002836,
+        "minimum": 3
+      },
+      {
+        "id": "nav-current/focus:明色の縁/枠",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(102, 82, 61)",
+        "ratio": 7.222635966849104,
+        "minimum": 3
+      },
+      {
+        "id": "nav-current/focus:輪郭/明色の縁",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 7.816338723123313,
+        "minimum": 3
+      },
+      {
+        "id": "nav-current/focus:下線/面",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(102, 82, 61)",
+        "ratio": 7.222635966849104,
+        "minimum": 3
+      },
+      {
+        "id": "nav-current/focus-hover:文字・アイコン/面",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(89, 68, 47)",
+        "ratio": 8.944578234137245,
+        "minimum": 4.5
+      },
+      {
+        "id": "nav-current/focus-hover:塗り面/外側",
+        "first": "rgb(89, 68, 47)",
+        "second": "rgb(250, 246, 237)",
+        "ratio": 8.492294578828533,
+        "minimum": 3
+      },
+      {
+        "id": "nav-current/focus-hover:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(250, 246, 237)",
+        "ratio": 7.421104632002836,
+        "minimum": 3
+      },
+      {
+        "id": "nav-current/focus-hover:明色の縁/枠",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(89, 68, 47)",
+        "ratio": 8.944578234137245,
+        "minimum": 3
+      },
+      {
+        "id": "nav-current/focus-hover:輪郭/明色の縁",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 7.816338723123313,
+        "minimum": 3
+      },
+      {
+        "id": "nav-current/focus-hover:下線/面",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(89, 68, 47)",
+        "ratio": 8.944578234137245,
+        "minimum": 3
+      },
+      {
+        "id": "primary/normal:文字・アイコン/面",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(102, 82, 61)",
+        "ratio": 7.222635966849104,
+        "minimum": 4.5
+      },
+      {
+        "id": "primary/normal:塗り面/外側",
+        "first": "rgb(102, 82, 61)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 6.361420469705927,
+        "minimum": 3
+      },
+      {
+        "id": "primary/hover:文字・アイコン/面",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(89, 68, 47)",
+        "ratio": 8.944578234137245,
+        "minimum": 4.5
+      },
+      {
+        "id": "primary/hover:塗り面/外側",
+        "first": "rgb(89, 68, 47)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 7.878041110294203,
+        "minimum": 3
+      },
+      {
+        "id": "primary/focus:文字・アイコン/面",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(102, 82, 61)",
+        "ratio": 7.222635966849104,
+        "minimum": 4.5
+      },
+      {
+        "id": "primary/focus:塗り面/外側",
+        "first": "rgb(102, 82, 61)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 6.361420469705927,
+        "minimum": 3
+      },
+      {
+        "id": "primary/focus:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 6.884331064123054,
+        "minimum": 3
+      },
+      {
+        "id": "primary/focus:明色の縁/枠",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(102, 82, 61)",
+        "ratio": 7.222635966849104,
+        "minimum": 3
+      },
+      {
+        "id": "primary/focus:輪郭/明色の縁",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 7.816338723123313,
+        "minimum": 3
+      },
+      {
+        "id": "primary/focus-hover:文字・アイコン/面",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(89, 68, 47)",
+        "ratio": 8.944578234137245,
+        "minimum": 4.5
+      },
+      {
+        "id": "primary/focus-hover:塗り面/外側",
+        "first": "rgb(89, 68, 47)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 7.878041110294203,
+        "minimum": 3
+      },
+      {
+        "id": "primary/focus-hover:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 6.884331064123054,
+        "minimum": 3
+      },
+      {
+        "id": "primary/focus-hover:明色の縁/枠",
+        "first": "rgb(255, 252, 246)",
+        "second": "rgb(89, 68, 47)",
+        "ratio": 8.944578234137245,
+        "minimum": 3
+      },
+      {
+        "id": "primary/focus-hover:輪郭/明色の縁",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 7.816338723123313,
+        "minimum": 3
+      },
+      {
+        "id": "quiet/normal:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 9.129303002350335,
+        "minimum": 4.5
+      },
+      {
+        "id": "quiet/normal:枠/内側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 4.545754915584618,
+        "minimum": 3
+      },
+      {
+        "id": "quiet/normal:枠/外側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 4.545754915584618,
+        "minimum": 3
+      },
+      {
+        "id": "quiet/hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(237, 225, 203)",
+        "ratio": 7.226786306146954,
+        "minimum": 4.5
+      },
+      {
+        "id": "quiet/hover:枠/内側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(237, 225, 203)",
+        "ratio": 3.5984345537210882,
+        "minimum": 3
+      },
+      {
+        "id": "quiet/hover:枠/外側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 4.545754915584618,
+        "minimum": 3
+      },
+      {
+        "id": "quiet/focus:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 9.129303002350335,
+        "minimum": 4.5
+      },
+      {
+        "id": "quiet/focus:枠/内側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 4.545754915584618,
+        "minimum": 3
+      },
+      {
+        "id": "quiet/focus:枠/外側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 4.545754915584618,
+        "minimum": 3
+      },
+      {
+        "id": "quiet/focus:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 7.816338723123313,
+        "minimum": 3
+      },
+      {
+        "id": "quiet/focus-hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(237, 225, 203)",
+        "ratio": 7.226786306146954,
+        "minimum": 4.5
+      },
+      {
+        "id": "quiet/focus-hover:枠/内側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(237, 225, 203)",
+        "ratio": 3.5984345537210882,
+        "minimum": 3
+      },
+      {
+        "id": "quiet/focus-hover:枠/外側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 4.545754915584618,
+        "minimum": 3
+      },
+      {
+        "id": "quiet/focus-hover:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 7.816338723123313,
+        "minimum": 3
+      },
+      {
+        "id": "envelope/normal:文字・アイコン/面",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(237, 228, 242)",
+        "ratio": 5.469971817084925,
+        "minimum": 4.5
+      },
+      {
+        "id": "envelope/normal:枠/内側",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(237, 228, 242)",
+        "ratio": 5.469971817084925,
+        "minimum": 3
+      },
+      {
+        "id": "envelope/normal:枠/外側",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 5.818290679356229,
+        "minimum": 3
+      },
+      {
+        "id": "envelope/hover:文字・アイコン/面",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(237, 225, 203)",
+        "ratio": 5.229312915066461,
+        "minimum": 4.5
+      },
+      {
+        "id": "envelope/hover:枠/内側",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(237, 225, 203)",
+        "ratio": 5.229312915066461,
+        "minimum": 3
+      },
+      {
+        "id": "envelope/hover:枠/外側",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 5.818290679356229,
+        "minimum": 3
+      },
+      {
+        "id": "envelope/focus:文字・アイコン/面",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(237, 228, 242)",
+        "ratio": 5.469971817084925,
+        "minimum": 4.5
+      },
+      {
+        "id": "envelope/focus:枠/内側",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(237, 228, 242)",
+        "ratio": 5.469971817084925,
+        "minimum": 3
+      },
+      {
+        "id": "envelope/focus:枠/外側",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 5.818290679356229,
+        "minimum": 3
+      },
+      {
+        "id": "envelope/focus:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 6.884331064123054,
+        "minimum": 3
+      },
+      {
+        "id": "envelope/focus-hover:文字・アイコン/面",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(237, 225, 203)",
+        "ratio": 5.229312915066461,
+        "minimum": 4.5
+      },
+      {
+        "id": "envelope/focus-hover:枠/内側",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(237, 225, 203)",
+        "ratio": 5.229312915066461,
+        "minimum": 3
+      },
+      {
+        "id": "envelope/focus-hover:枠/外側",
+        "first": "rgb(102, 84, 120)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 5.818290679356229,
+        "minimum": 3
+      },
+      {
+        "id": "envelope/focus-hover:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 6.884331064123054,
+        "minimum": 3
+      },
+      {
+        "id": "evaluation-warning:文言/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 8.040739594222515,
+        "minimum": 4.5
+      },
+      {
+        "id": "observation:フォーカス/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 6.884331064123054,
+        "minimum": 3
+      },
+      {
+        "id": "dialog:textarea/文字",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "dialog:textarea/枠・内側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 4.655054342592442,
+        "minimum": 3
+      },
+      {
+        "id": "dialog:textarea/枠・外側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(251, 247, 239)",
+        "ratio": 4.35636625214627,
+        "minimum": 3
+      },
+      {
+        "id": "dialog:textarea/フォーカス",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(251, 247, 239)",
+        "ratio": 7.490688534927157,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/normal:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 6.530591048225911,
+        "minimum": 4.5
+      },
+      {
+        "id": "garden-current/normal:枠/内側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 3.251777967223026,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/normal:枠/外側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 3.8798222930446107,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/normal:下線/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 6.530591048225911,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(232, 224, 211)",
+        "ratio": 7.138062853740024,
+        "minimum": 4.5
+      },
+      {
+        "id": "garden-current/hover:枠/内側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(232, 224, 211)",
+        "ratio": 3.5542564746494874,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/hover:枠/外側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 3.8798222930446107,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/hover:下線/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(232, 224, 211)",
+        "ratio": 7.138062853740024,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/focus:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 6.530591048225911,
+        "minimum": 4.5
+      },
+      {
+        "id": "garden-current/focus:枠/内側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 3.251777967223026,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/focus:枠/外側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 3.8798222930446107,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/focus:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 6.671280302418488,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/focus:下線/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 6.530591048225911,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/focus-hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(232, 224, 211)",
+        "ratio": 7.138062853740024,
+        "minimum": 4.5
+      },
+      {
+        "id": "garden-current/focus-hover:枠/内側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(232, 224, 211)",
+        "ratio": 3.5542564746494874,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/focus-hover:枠/外側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 3.8798222930446107,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/focus-hover:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 6.671280302418488,
+        "minimum": 3
+      },
+      {
+        "id": "garden-current/focus-hover:下線/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(232, 224, 211)",
+        "ratio": 7.138062853740024,
+        "minimum": 3
+      },
+      {
+        "id": "unavailable-reason:文言/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 252, 246)",
+        "ratio": 9.129303002350335,
+        "minimum": 4.5
+      },
+      {
+        "id": "利用不可ナビ:フォーカス/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(250, 246, 237)",
+        "ratio": 7.421104632002836,
+        "minimum": 3
+      },
+      {
+        "id": "利用不可ナビ:文字/面",
+        "first": "rgb(107, 91, 78)",
+        "second": "rgb(240, 232, 220)",
+        "ratio": 5.347545610705434,
+        "minimum": 4.5
+      },
+      {
+        "id": "garden:フォーカス/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 6.671280302418488,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/normal:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 6.530591048225911,
+        "minimum": 4.5
+      },
+      {
+        "id": "settings-current/normal:枠/内側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 3.251777967223026,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/normal:枠/外側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 3.8798222930446107,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/normal:下線/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 6.530591048225911,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(232, 224, 211)",
+        "ratio": 7.138062853740024,
+        "minimum": 4.5
+      },
+      {
+        "id": "settings-current/hover:枠/内側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(232, 224, 211)",
+        "ratio": 3.5542564746494874,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/hover:枠/外側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 3.8798222930446107,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/hover:下線/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(232, 224, 211)",
+        "ratio": 7.138062853740024,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/focus:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 6.530591048225911,
+        "minimum": 4.5
+      },
+      {
+        "id": "settings-current/focus:枠/内側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 3.251777967223026,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/focus:枠/外側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 3.8798222930446107,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/focus:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 6.671280302418488,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/focus:下線/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(222, 215, 201)",
+        "ratio": 6.530591048225911,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/focus-hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(232, 224, 211)",
+        "ratio": 7.138062853740024,
+        "minimum": 4.5
+      },
+      {
+        "id": "settings-current/focus-hover:枠/内側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(232, 224, 211)",
+        "ratio": 3.5542564746494874,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/focus-hover:枠/外側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 3.8798222930446107,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/focus-hover:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(238, 234, 226)",
+        "ratio": 6.671280302418488,
+        "minimum": 3
+      },
+      {
+        "id": "settings-current/focus-hover:下線/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(232, 224, 211)",
+        "ratio": 7.138062853740024,
+        "minimum": 3
+      },
+      {
+        "id": "text-input/normal:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "text-input/normal:枠/内側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 4.655054342592442,
+        "minimum": 3
+      },
+      {
+        "id": "text-input/normal:枠/外側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 4.655054342592442,
+        "minimum": 3
+      },
+      {
+        "id": "text-input/hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "text-input/hover:枠/内側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 4.655054342592442,
+        "minimum": 3
+      },
+      {
+        "id": "text-input/hover:枠/外側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 4.655054342592442,
+        "minimum": 3
+      },
+      {
+        "id": "text-input/focus:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "text-input/focus:枠/内側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 4.655054342592442,
+        "minimum": 3
+      },
+      {
+        "id": "text-input/focus:枠/外側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 4.655054342592442,
+        "minimum": 3
+      },
+      {
+        "id": "text-input/focus:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 8.004276999515536,
+        "minimum": 3
+      },
+      {
+        "id": "text-input/focus-hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "text-input/focus-hover:枠/内側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 4.655054342592442,
+        "minimum": 3
+      },
+      {
+        "id": "text-input/focus-hover:枠/外側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 4.655054342592442,
+        "minimum": 3
+      },
+      {
+        "id": "text-input/focus-hover:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 8.004276999515536,
+        "minimum": 3
+      },
+      {
+        "id": "invalid-input/normal:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "invalid-input/normal:枠/内側",
+        "first": "rgb(165, 69, 53)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.995676951916386,
+        "minimum": 3
+      },
+      {
+        "id": "invalid-input/normal:枠/外側",
+        "first": "rgb(165, 69, 53)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.995676951916386,
+        "minimum": 3
+      },
+      {
+        "id": "invalid-input/hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "invalid-input/hover:枠/内側",
+        "first": "rgb(165, 69, 53)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.995676951916386,
+        "minimum": 3
+      },
+      {
+        "id": "invalid-input/hover:枠/外側",
+        "first": "rgb(165, 69, 53)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.995676951916386,
+        "minimum": 3
+      },
+      {
+        "id": "invalid-input/focus:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "invalid-input/focus:枠/内側",
+        "first": "rgb(165, 69, 53)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.995676951916386,
+        "minimum": 3
+      },
+      {
+        "id": "invalid-input/focus:枠/外側",
+        "first": "rgb(165, 69, 53)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.995676951916386,
+        "minimum": 3
+      },
+      {
+        "id": "invalid-input/focus:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 8.004276999515536,
+        "minimum": 3
+      },
+      {
+        "id": "invalid-input/focus-hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "invalid-input/focus-hover:枠/内側",
+        "first": "rgb(165, 69, 53)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.995676951916386,
+        "minimum": 3
+      },
+      {
+        "id": "invalid-input/focus-hover:枠/外側",
+        "first": "rgb(165, 69, 53)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 5.995676951916386,
+        "minimum": 3
+      },
+      {
+        "id": "invalid-input/focus-hover:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 8.004276999515536,
+        "minimum": 3
+      },
+      {
+        "id": "select/normal:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "select/normal:枠/内側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 4.655054342592442,
+        "minimum": 3
+      },
+      {
+        "id": "select/normal:枠/外側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 4.655054342592442,
+        "minimum": 3
+      },
+      {
+        "id": "select/hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "select/hover:枠/内側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 4.655054342592442,
+        "minimum": 3
+      },
+      {
+        "id": "select/hover:枠/外側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 4.655054342592442,
+        "minimum": 3
+      },
+      {
+        "id": "select/focus:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "select/focus:枠/内側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 4.655054342592442,
+        "minimum": 3
+      },
+      {
+        "id": "select/focus:枠/外側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 4.655054342592442,
+        "minimum": 3
+      },
+      {
+        "id": "select/focus:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 8.004276999515536,
+        "minimum": 3
+      },
+      {
+        "id": "select/focus-hover:文字・アイコン/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 9.348810566147222,
+        "minimum": 4.5
+      },
+      {
+        "id": "select/focus-hover:枠/内側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 4.655054342592442,
+        "minimum": 3
+      },
+      {
+        "id": "select/focus-hover:枠/外側",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 4.655054342592442,
+        "minimum": 3
+      },
+      {
+        "id": "select/focus-hover:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 8.004276999515536,
+        "minimum": 3
+      },
+      {
+        "id": "input-error:文言/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(249, 232, 225)",
+        "ratio": 7.86094337968793,
+        "minimum": 4.5
+      },
+      {
+        "id": "warning:文言/面",
+        "first": "rgb(81, 68, 62)",
+        "second": "rgb(249, 232, 225)",
+        "ratio": 7.86094337968793,
+        "minimum": 4.5
+      },
+      {
+        "id": "settings:フォーカス/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 8.004276999515536,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/normal:文字・アイコン/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 9.633490557466486,
+        "minimum": 4.5
+      },
+      {
+        "id": "companion-place/normal:枠/内側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 3.675649943280036,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/normal:枠/外側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(240, 237, 227)",
+        "ratio": 3.8494882430130675,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/normal:下線/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 9.633490557466486,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/hover:文字・アイコン/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(217, 231, 216)",
+        "ratio": 9.213643465342066,
+        "minimum": 4.5
+      },
+      {
+        "id": "companion-place/hover:枠/内側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(217, 231, 216)",
+        "ratio": 3.5154576504503785,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/hover:枠/外側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(240, 237, 227)",
+        "ratio": 3.8494882430130675,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/hover:下線/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(217, 231, 216)",
+        "ratio": 9.213643465342066,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/focus:文字・アイコン/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 9.633490557466486,
+        "minimum": 4.5
+      },
+      {
+        "id": "companion-place/focus:枠/内側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 3.675649943280036,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/focus:枠/外側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(240, 237, 227)",
+        "ratio": 3.8494882430130675,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/focus:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(240, 237, 227)",
+        "ratio": 6.83334197093983,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/focus:下線/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 9.633490557466486,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/focus-hover:文字・アイコン/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(217, 231, 216)",
+        "ratio": 9.213643465342066,
+        "minimum": 4.5
+      },
+      {
+        "id": "companion-place/focus-hover:枠/内側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(217, 231, 216)",
+        "ratio": 3.5154576504503785,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/focus-hover:枠/外側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(240, 237, 227)",
+        "ratio": 3.8494882430130675,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/focus-hover:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(240, 237, 227)",
+        "ratio": 6.83334197093983,
+        "minimum": 3
+      },
+      {
+        "id": "companion-place/focus-hover:下線/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(217, 231, 216)",
+        "ratio": 9.213643465342066,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/normal:文字・アイコン/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 9.633490557466486,
+        "minimum": 4.5
+      },
+      {
+        "id": "companion-tab/normal:枠/内側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 3.675649943280036,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/normal:枠/外側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 3.878212389348118,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/normal:下線/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 9.633490557466486,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/hover:文字・アイコン/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(217, 231, 216)",
+        "ratio": 9.213643465342066,
+        "minimum": 4.5
+      },
+      {
+        "id": "companion-tab/hover:枠/内側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(217, 231, 216)",
+        "ratio": 3.5154576504503785,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/hover:枠/外側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 3.878212389348118,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/hover:下線/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(217, 231, 216)",
+        "ratio": 9.213643465342066,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/focus:文字・アイコン/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 9.633490557466486,
+        "minimum": 4.5
+      },
+      {
+        "id": "companion-tab/focus:枠/内側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 3.675649943280036,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/focus:枠/外側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 3.878212389348118,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/focus:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 6.884331064123054,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/focus:下線/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(224, 235, 223)",
+        "ratio": 9.633490557466486,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/focus-hover:文字・アイコン/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(217, 231, 216)",
+        "ratio": 9.213643465342066,
+        "minimum": 4.5
+      },
+      {
+        "id": "companion-tab/focus-hover:枠/内側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(217, 231, 216)",
+        "ratio": 3.5154576504503785,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/focus-hover:枠/外側",
+        "first": "rgb(101, 124, 109)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 3.878212389348118,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/focus-hover:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 6.884331064123054,
+        "minimum": 3
+      },
+      {
+        "id": "companion-tab/focus-hover:下線/面",
+        "first": "rgb(39, 60, 49)",
+        "second": "rgb(217, 231, 216)",
+        "ratio": 9.213643465342066,
+        "minimum": 3
+      },
+      {
+        "id": "companion:フォーカス/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(240, 237, 227)",
+        "ratio": 6.83334197093983,
+        "minimum": 3
+      },
+      {
+        "id": "import:フォーカス/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 6.884331064123054,
+        "minimum": 3
+      }
+    ],
+    "checks": [
+      {
+        "id": "forced-colors:選択印",
+        "passed": true
+      },
+      {
+        "id": "forced-colors:フォーカス",
+        "passed": true
+      },
+      {
+        "id": "forced-colors/invalid-input:フォーカス",
+        "passed": true,
+        "detail": 21
+      },
+      {
+        "id": "forced-colors/input-error:文言/面",
+        "passed": true,
+        "detail": 21
+      },
+      {
+        "id": "forced-colors/warning:文言/面",
+        "passed": true,
+        "detail": 21
+      },
+      {
+        "id": "observation/desktop:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "observation:アクセシビリティツリー一致",
+        "passed": true
+      },
+      {
+        "id": "nav-current/normal:文字・アイコン/面",
+        "passed": true,
+        "detail": 7.222635966849104
+      },
+      {
+        "id": "nav-current/normal:塗り面/外側",
+        "passed": true,
+        "detail": 6.857422525752094
+      },
+      {
+        "id": "nav-current/normal:下線",
+        "passed": true
+      },
+      {
+        "id": "nav-current/normal:下線/面",
+        "passed": true,
+        "detail": 7.222635966849104
+      },
+      {
+        "id": "nav-current/hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 8.944578234137245
+      },
+      {
+        "id": "nav-current/hover:塗り面/外側",
+        "passed": true,
+        "detail": 8.492294578828533
+      },
+      {
+        "id": "nav-current/hover:下線",
+        "passed": true
+      },
+      {
+        "id": "nav-current/hover:下線/面",
+        "passed": true,
+        "detail": 8.944578234137245
+      },
+      {
+        "id": "nav-current/focus:文字・アイコン/面",
+        "passed": true,
+        "detail": 7.222635966849104
+      },
+      {
+        "id": "nav-current/focus:塗り面/外側",
+        "passed": true,
+        "detail": 6.857422525752094
+      },
+      {
+        "id": "nav-current/focus:輪郭/周囲",
+        "passed": true,
+        "detail": 7.421104632002836
+      },
+      {
+        "id": "nav-current/focus:濃色面の明色の縁",
+        "passed": true
+      },
+      {
+        "id": "nav-current/focus:明色の縁/枠",
+        "passed": true,
+        "detail": 7.222635966849104
+      },
+      {
+        "id": "nav-current/focus:輪郭/明色の縁",
+        "passed": true,
+        "detail": 7.816338723123313
+      },
+      {
+        "id": "nav-current/focus:下線",
+        "passed": true
+      },
+      {
+        "id": "nav-current/focus:下線/面",
+        "passed": true,
+        "detail": 7.222635966849104
+      },
+      {
+        "id": "nav-current/focus-hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 8.944578234137245
+      },
+      {
+        "id": "nav-current/focus-hover:塗り面/外側",
+        "passed": true,
+        "detail": 8.492294578828533
+      },
+      {
+        "id": "nav-current/focus-hover:輪郭/周囲",
+        "passed": true,
+        "detail": 7.421104632002836
+      },
+      {
+        "id": "nav-current/focus-hover:濃色面の明色の縁",
+        "passed": true
+      },
+      {
+        "id": "nav-current/focus-hover:明色の縁/枠",
+        "passed": true,
+        "detail": 8.944578234137245
+      },
+      {
+        "id": "nav-current/focus-hover:輪郭/明色の縁",
+        "passed": true,
+        "detail": 7.816338723123313
+      },
+      {
+        "id": "nav-current/focus-hover:下線",
+        "passed": true
+      },
+      {
+        "id": "nav-current/focus-hover:下線/面",
+        "passed": true,
+        "detail": 8.944578234137245
+      },
+      {
+        "id": "primary/normal:文字・アイコン/面",
+        "passed": true,
+        "detail": 7.222635966849104
+      },
+      {
+        "id": "primary/normal:塗り面/外側",
+        "passed": true,
+        "detail": 6.361420469705927
+      },
+      {
+        "id": "primary/hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 8.944578234137245
+      },
+      {
+        "id": "primary/hover:塗り面/外側",
+        "passed": true,
+        "detail": 7.878041110294203
+      },
+      {
+        "id": "primary/focus:文字・アイコン/面",
+        "passed": true,
+        "detail": 7.222635966849104
+      },
+      {
+        "id": "primary/focus:塗り面/外側",
+        "passed": true,
+        "detail": 6.361420469705927
+      },
+      {
+        "id": "primary/focus:輪郭/周囲",
+        "passed": true,
+        "detail": 6.884331064123054
+      },
+      {
+        "id": "primary/focus:濃色面の明色の縁",
+        "passed": true
+      },
+      {
+        "id": "primary/focus:明色の縁/枠",
+        "passed": true,
+        "detail": 7.222635966849104
+      },
+      {
+        "id": "primary/focus:輪郭/明色の縁",
+        "passed": true,
+        "detail": 7.816338723123313
+      },
+      {
+        "id": "primary/focus-hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 8.944578234137245
+      },
+      {
+        "id": "primary/focus-hover:塗り面/外側",
+        "passed": true,
+        "detail": 7.878041110294203
+      },
+      {
+        "id": "primary/focus-hover:輪郭/周囲",
+        "passed": true,
+        "detail": 6.884331064123054
+      },
+      {
+        "id": "primary/focus-hover:濃色面の明色の縁",
+        "passed": true
+      },
+      {
+        "id": "primary/focus-hover:明色の縁/枠",
+        "passed": true,
+        "detail": 8.944578234137245
+      },
+      {
+        "id": "primary/focus-hover:輪郭/明色の縁",
+        "passed": true,
+        "detail": 7.816338723123313
+      },
+      {
+        "id": "quiet/normal:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.129303002350335
+      },
+      {
+        "id": "quiet/normal:枠/内側",
+        "passed": true,
+        "detail": 4.545754915584618
+      },
+      {
+        "id": "quiet/normal:枠/外側",
+        "passed": true,
+        "detail": 4.545754915584618
+      },
+      {
+        "id": "quiet/hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 7.226786306146954
+      },
+      {
+        "id": "quiet/hover:枠/内側",
+        "passed": true,
+        "detail": 3.5984345537210882
+      },
+      {
+        "id": "quiet/hover:枠/外側",
+        "passed": true,
+        "detail": 4.545754915584618
+      },
+      {
+        "id": "quiet/focus:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.129303002350335
+      },
+      {
+        "id": "quiet/focus:枠/内側",
+        "passed": true,
+        "detail": 4.545754915584618
+      },
+      {
+        "id": "quiet/focus:枠/外側",
+        "passed": true,
+        "detail": 4.545754915584618
+      },
+      {
+        "id": "quiet/focus:輪郭/周囲",
+        "passed": true,
+        "detail": 7.816338723123313
+      },
+      {
+        "id": "quiet/focus-hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 7.226786306146954
+      },
+      {
+        "id": "quiet/focus-hover:枠/内側",
+        "passed": true,
+        "detail": 3.5984345537210882
+      },
+      {
+        "id": "quiet/focus-hover:枠/外側",
+        "passed": true,
+        "detail": 4.545754915584618
+      },
+      {
+        "id": "quiet/focus-hover:輪郭/周囲",
+        "passed": true,
+        "detail": 7.816338723123313
+      },
+      {
+        "id": "envelope/normal:文字・アイコン/面",
+        "passed": true,
+        "detail": 5.469971817084925
+      },
+      {
+        "id": "envelope/normal:枠/内側",
+        "passed": true,
+        "detail": 5.469971817084925
+      },
+      {
+        "id": "envelope/normal:枠/外側",
+        "passed": true,
+        "detail": 5.818290679356229
+      },
+      {
+        "id": "envelope/hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 5.229312915066461
+      },
+      {
+        "id": "envelope/hover:枠/内側",
+        "passed": true,
+        "detail": 5.229312915066461
+      },
+      {
+        "id": "envelope/hover:枠/外側",
+        "passed": true,
+        "detail": 5.818290679356229
+      },
+      {
+        "id": "envelope/focus:文字・アイコン/面",
+        "passed": true,
+        "detail": 5.469971817084925
+      },
+      {
+        "id": "envelope/focus:枠/内側",
+        "passed": true,
+        "detail": 5.469971817084925
+      },
+      {
+        "id": "envelope/focus:枠/外側",
+        "passed": true,
+        "detail": 5.818290679356229
+      },
+      {
+        "id": "envelope/focus:輪郭/周囲",
+        "passed": true,
+        "detail": 6.884331064123054
+      },
+      {
+        "id": "envelope/focus-hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 5.229312915066461
+      },
+      {
+        "id": "envelope/focus-hover:枠/内側",
+        "passed": true,
+        "detail": 5.229312915066461
+      },
+      {
+        "id": "envelope/focus-hover:枠/外側",
+        "passed": true,
+        "detail": 5.818290679356229
+      },
+      {
+        "id": "envelope/focus-hover:輪郭/周囲",
+        "passed": true,
+        "detail": 6.884331064123054
+      },
+      {
+        "id": "evaluation-warning:文言/面",
+        "passed": true,
+        "detail": 8.040739594222515
+      },
+      {
+        "id": "observation/desktop:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "observation:フォーカス/周囲",
+        "passed": true,
+        "detail": 6.884331064123054
+      },
+      {
+        "id": "dialog:初期フォーカス",
+        "passed": true
+      },
+      {
+        "id": "dialog:textarea/文字",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "dialog:textarea/枠・内側",
+        "passed": true,
+        "detail": 4.655054342592442
+      },
+      {
+        "id": "dialog:textarea/枠・外側",
+        "passed": true,
+        "detail": 4.35636625214627
+      },
+      {
+        "id": "dialog:textarea/フォーカス",
+        "passed": true,
+        "detail": 7.490688534927157
+      },
+      {
+        "id": "dialog:Tab",
+        "passed": true
+      },
+      {
+        "id": "dialog:Shift+Tab",
+        "passed": true
+      },
+      {
+        "id": "dialog:Esc・起点への復帰",
+        "passed": true
+      },
+      {
+        "id": "observation/narrow:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "observation/narrow:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "observation/text-200:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "observation/text-200:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "garden/desktop:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "garden:アクセシビリティツリー一致",
+        "passed": true
+      },
+      {
+        "id": "garden-current/normal:文字・アイコン/面",
+        "passed": true,
+        "detail": 6.530591048225911
+      },
+      {
+        "id": "garden-current/normal:枠/内側",
+        "passed": true,
+        "detail": 3.251777967223026
+      },
+      {
+        "id": "garden-current/normal:枠/外側",
+        "passed": true,
+        "detail": 3.8798222930446107
+      },
+      {
+        "id": "garden-current/normal:下線",
+        "passed": true
+      },
+      {
+        "id": "garden-current/normal:下線/面",
+        "passed": true,
+        "detail": 6.530591048225911
+      },
+      {
+        "id": "garden-current/hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 7.138062853740024
+      },
+      {
+        "id": "garden-current/hover:枠/内側",
+        "passed": true,
+        "detail": 3.5542564746494874
+      },
+      {
+        "id": "garden-current/hover:枠/外側",
+        "passed": true,
+        "detail": 3.8798222930446107
+      },
+      {
+        "id": "garden-current/hover:下線",
+        "passed": true
+      },
+      {
+        "id": "garden-current/hover:下線/面",
+        "passed": true,
+        "detail": 7.138062853740024
+      },
+      {
+        "id": "garden-current/focus:文字・アイコン/面",
+        "passed": true,
+        "detail": 6.530591048225911
+      },
+      {
+        "id": "garden-current/focus:枠/内側",
+        "passed": true,
+        "detail": 3.251777967223026
+      },
+      {
+        "id": "garden-current/focus:枠/外側",
+        "passed": true,
+        "detail": 3.8798222930446107
+      },
+      {
+        "id": "garden-current/focus:輪郭/周囲",
+        "passed": true,
+        "detail": 6.671280302418488
+      },
+      {
+        "id": "garden-current/focus:下線",
+        "passed": true
+      },
+      {
+        "id": "garden-current/focus:下線/面",
+        "passed": true,
+        "detail": 6.530591048225911
+      },
+      {
+        "id": "garden-current/focus-hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 7.138062853740024
+      },
+      {
+        "id": "garden-current/focus-hover:枠/内側",
+        "passed": true,
+        "detail": 3.5542564746494874
+      },
+      {
+        "id": "garden-current/focus-hover:枠/外側",
+        "passed": true,
+        "detail": 3.8798222930446107
+      },
+      {
+        "id": "garden-current/focus-hover:輪郭/周囲",
+        "passed": true,
+        "detail": 6.671280302418488
+      },
+      {
+        "id": "garden-current/focus-hover:下線",
+        "passed": true
+      },
+      {
+        "id": "garden-current/focus-hover:下線/面",
+        "passed": true,
+        "detail": 7.138062853740024
+      },
+      {
+        "id": "unavailable-reason:文言/面",
+        "passed": true,
+        "detail": 9.129303002350335
+      },
+      {
+        "id": "garden/desktop:利用不可ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "利用不可ナビ:フォーカス/周囲",
+        "passed": true,
+        "detail": 7.421104632002836
+      },
+      {
+        "id": "利用不可ナビ:フォーカスの不透明度",
+        "passed": true,
+        "detail": 1
+      },
+      {
+        "id": "利用不可ナビ:文字/面",
+        "passed": true,
+        "detail": 5.347545610705434
+      },
+      {
+        "id": "garden/desktop:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "garden:フォーカス/周囲",
+        "passed": true,
+        "detail": 6.671280302418488
+      },
+      {
+        "id": "garden/narrow:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "garden/narrow:利用不可ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "garden/narrow:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "garden/text-200:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "garden/text-200:利用不可ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "garden/text-200:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "settings/desktop:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "settings:アクセシビリティツリー一致",
+        "passed": true
+      },
+      {
+        "id": "settings-current/normal:文字・アイコン/面",
+        "passed": true,
+        "detail": 6.530591048225911
+      },
+      {
+        "id": "settings-current/normal:枠/内側",
+        "passed": true,
+        "detail": 3.251777967223026
+      },
+      {
+        "id": "settings-current/normal:枠/外側",
+        "passed": true,
+        "detail": 3.8798222930446107
+      },
+      {
+        "id": "settings-current/normal:下線",
+        "passed": true
+      },
+      {
+        "id": "settings-current/normal:下線/面",
+        "passed": true,
+        "detail": 6.530591048225911
+      },
+      {
+        "id": "settings-current/hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 7.138062853740024
+      },
+      {
+        "id": "settings-current/hover:枠/内側",
+        "passed": true,
+        "detail": 3.5542564746494874
+      },
+      {
+        "id": "settings-current/hover:枠/外側",
+        "passed": true,
+        "detail": 3.8798222930446107
+      },
+      {
+        "id": "settings-current/hover:下線",
+        "passed": true
+      },
+      {
+        "id": "settings-current/hover:下線/面",
+        "passed": true,
+        "detail": 7.138062853740024
+      },
+      {
+        "id": "settings-current/focus:文字・アイコン/面",
+        "passed": true,
+        "detail": 6.530591048225911
+      },
+      {
+        "id": "settings-current/focus:枠/内側",
+        "passed": true,
+        "detail": 3.251777967223026
+      },
+      {
+        "id": "settings-current/focus:枠/外側",
+        "passed": true,
+        "detail": 3.8798222930446107
+      },
+      {
+        "id": "settings-current/focus:輪郭/周囲",
+        "passed": true,
+        "detail": 6.671280302418488
+      },
+      {
+        "id": "settings-current/focus:下線",
+        "passed": true
+      },
+      {
+        "id": "settings-current/focus:下線/面",
+        "passed": true,
+        "detail": 6.530591048225911
+      },
+      {
+        "id": "settings-current/focus-hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 7.138062853740024
+      },
+      {
+        "id": "settings-current/focus-hover:枠/内側",
+        "passed": true,
+        "detail": 3.5542564746494874
+      },
+      {
+        "id": "settings-current/focus-hover:枠/外側",
+        "passed": true,
+        "detail": 3.8798222930446107
+      },
+      {
+        "id": "settings-current/focus-hover:輪郭/周囲",
+        "passed": true,
+        "detail": 6.671280302418488
+      },
+      {
+        "id": "settings-current/focus-hover:下線",
+        "passed": true
+      },
+      {
+        "id": "settings-current/focus-hover:下線/面",
+        "passed": true,
+        "detail": 7.138062853740024
+      },
+      {
+        "id": "text-input/normal:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "text-input/normal:枠/内側",
+        "passed": true,
+        "detail": 4.655054342592442
+      },
+      {
+        "id": "text-input/normal:枠/外側",
+        "passed": true,
+        "detail": 4.655054342592442
+      },
+      {
+        "id": "text-input/hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "text-input/hover:枠/内側",
+        "passed": true,
+        "detail": 4.655054342592442
+      },
+      {
+        "id": "text-input/hover:枠/外側",
+        "passed": true,
+        "detail": 4.655054342592442
+      },
+      {
+        "id": "text-input/focus:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "text-input/focus:枠/内側",
+        "passed": true,
+        "detail": 4.655054342592442
+      },
+      {
+        "id": "text-input/focus:枠/外側",
+        "passed": true,
+        "detail": 4.655054342592442
+      },
+      {
+        "id": "text-input/focus:輪郭/周囲",
+        "passed": true,
+        "detail": 8.004276999515536
+      },
+      {
+        "id": "text-input/focus-hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "text-input/focus-hover:枠/内側",
+        "passed": true,
+        "detail": 4.655054342592442
+      },
+      {
+        "id": "text-input/focus-hover:枠/外側",
+        "passed": true,
+        "detail": 4.655054342592442
+      },
+      {
+        "id": "text-input/focus-hover:輪郭/周囲",
+        "passed": true,
+        "detail": 8.004276999515536
+      },
+      {
+        "id": "invalid-input/normal:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "invalid-input/normal:枠/内側",
+        "passed": true,
+        "detail": 5.995676951916386
+      },
+      {
+        "id": "invalid-input/normal:枠/外側",
+        "passed": true,
+        "detail": 5.995676951916386
+      },
+      {
+        "id": "invalid-input/hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "invalid-input/hover:枠/内側",
+        "passed": true,
+        "detail": 5.995676951916386
+      },
+      {
+        "id": "invalid-input/hover:枠/外側",
+        "passed": true,
+        "detail": 5.995676951916386
+      },
+      {
+        "id": "invalid-input/focus:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "invalid-input/focus:枠/内側",
+        "passed": true,
+        "detail": 5.995676951916386
+      },
+      {
+        "id": "invalid-input/focus:枠/外側",
+        "passed": true,
+        "detail": 5.995676951916386
+      },
+      {
+        "id": "invalid-input/focus:輪郭/周囲",
+        "passed": true,
+        "detail": 8.004276999515536
+      },
+      {
+        "id": "invalid-input/focus-hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "invalid-input/focus-hover:枠/内側",
+        "passed": true,
+        "detail": 5.995676951916386
+      },
+      {
+        "id": "invalid-input/focus-hover:枠/外側",
+        "passed": true,
+        "detail": 5.995676951916386
+      },
+      {
+        "id": "invalid-input/focus-hover:輪郭/周囲",
+        "passed": true,
+        "detail": 8.004276999515536
+      },
+      {
+        "id": "select/normal:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "select/normal:枠/内側",
+        "passed": true,
+        "detail": 4.655054342592442
+      },
+      {
+        "id": "select/normal:枠/外側",
+        "passed": true,
+        "detail": 4.655054342592442
+      },
+      {
+        "id": "select/hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "select/hover:枠/内側",
+        "passed": true,
+        "detail": 4.655054342592442
+      },
+      {
+        "id": "select/hover:枠/外側",
+        "passed": true,
+        "detail": 4.655054342592442
+      },
+      {
+        "id": "select/focus:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "select/focus:枠/内側",
+        "passed": true,
+        "detail": 4.655054342592442
+      },
+      {
+        "id": "select/focus:枠/外側",
+        "passed": true,
+        "detail": 4.655054342592442
+      },
+      {
+        "id": "select/focus:輪郭/周囲",
+        "passed": true,
+        "detail": 8.004276999515536
+      },
+      {
+        "id": "select/focus-hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.348810566147222
+      },
+      {
+        "id": "select/focus-hover:枠/内側",
+        "passed": true,
+        "detail": 4.655054342592442
+      },
+      {
+        "id": "select/focus-hover:枠/外側",
+        "passed": true,
+        "detail": 4.655054342592442
+      },
+      {
+        "id": "select/focus-hover:輪郭/周囲",
+        "passed": true,
+        "detail": 8.004276999515536
+      },
+      {
+        "id": "input-error:文言/面",
+        "passed": true,
+        "detail": 7.86094337968793
+      },
+      {
+        "id": "warning:文言/面",
+        "passed": true,
+        "detail": 7.86094337968793
+      },
+      {
+        "id": "settings/desktop:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "settings:フォーカス/周囲",
+        "passed": true,
+        "detail": 8.004276999515536
+      },
+      {
+        "id": "settings/narrow:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "settings/narrow:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "settings/text-200:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "settings/text-200:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "companion/desktop:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "companion:アクセシビリティツリー一致",
+        "passed": true
+      },
+      {
+        "id": "companion-place/normal:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.633490557466486
+      },
+      {
+        "id": "companion-place/normal:枠/内側",
+        "passed": true,
+        "detail": 3.675649943280036
+      },
+      {
+        "id": "companion-place/normal:枠/外側",
+        "passed": true,
+        "detail": 3.8494882430130675
+      },
+      {
+        "id": "companion-place/normal:下線",
+        "passed": true
+      },
+      {
+        "id": "companion-place/normal:下線/面",
+        "passed": true,
+        "detail": 9.633490557466486
+      },
+      {
+        "id": "companion-place/hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.213643465342066
+      },
+      {
+        "id": "companion-place/hover:枠/内側",
+        "passed": true,
+        "detail": 3.5154576504503785
+      },
+      {
+        "id": "companion-place/hover:枠/外側",
+        "passed": true,
+        "detail": 3.8494882430130675
+      },
+      {
+        "id": "companion-place/hover:下線",
+        "passed": true
+      },
+      {
+        "id": "companion-place/hover:下線/面",
+        "passed": true,
+        "detail": 9.213643465342066
+      },
+      {
+        "id": "companion-place/focus:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.633490557466486
+      },
+      {
+        "id": "companion-place/focus:枠/内側",
+        "passed": true,
+        "detail": 3.675649943280036
+      },
+      {
+        "id": "companion-place/focus:枠/外側",
+        "passed": true,
+        "detail": 3.8494882430130675
+      },
+      {
+        "id": "companion-place/focus:輪郭/周囲",
+        "passed": true,
+        "detail": 6.83334197093983
+      },
+      {
+        "id": "companion-place/focus:下線",
+        "passed": true
+      },
+      {
+        "id": "companion-place/focus:下線/面",
+        "passed": true,
+        "detail": 9.633490557466486
+      },
+      {
+        "id": "companion-place/focus-hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.213643465342066
+      },
+      {
+        "id": "companion-place/focus-hover:枠/内側",
+        "passed": true,
+        "detail": 3.5154576504503785
+      },
+      {
+        "id": "companion-place/focus-hover:枠/外側",
+        "passed": true,
+        "detail": 3.8494882430130675
+      },
+      {
+        "id": "companion-place/focus-hover:輪郭/周囲",
+        "passed": true,
+        "detail": 6.83334197093983
+      },
+      {
+        "id": "companion-place/focus-hover:下線",
+        "passed": true
+      },
+      {
+        "id": "companion-place/focus-hover:下線/面",
+        "passed": true,
+        "detail": 9.213643465342066
+      },
+      {
+        "id": "companion-tab/normal:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.633490557466486
+      },
+      {
+        "id": "companion-tab/normal:枠/内側",
+        "passed": true,
+        "detail": 3.675649943280036
+      },
+      {
+        "id": "companion-tab/normal:枠/外側",
+        "passed": true,
+        "detail": 3.878212389348118
+      },
+      {
+        "id": "companion-tab/normal:下線",
+        "passed": true
+      },
+      {
+        "id": "companion-tab/normal:下線/面",
+        "passed": true,
+        "detail": 9.633490557466486
+      },
+      {
+        "id": "companion-tab/hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.213643465342066
+      },
+      {
+        "id": "companion-tab/hover:枠/内側",
+        "passed": true,
+        "detail": 3.5154576504503785
+      },
+      {
+        "id": "companion-tab/hover:枠/外側",
+        "passed": true,
+        "detail": 3.878212389348118
+      },
+      {
+        "id": "companion-tab/hover:下線",
+        "passed": true
+      },
+      {
+        "id": "companion-tab/hover:下線/面",
+        "passed": true,
+        "detail": 9.213643465342066
+      },
+      {
+        "id": "companion-tab/focus:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.633490557466486
+      },
+      {
+        "id": "companion-tab/focus:枠/内側",
+        "passed": true,
+        "detail": 3.675649943280036
+      },
+      {
+        "id": "companion-tab/focus:枠/外側",
+        "passed": true,
+        "detail": 3.878212389348118
+      },
+      {
+        "id": "companion-tab/focus:輪郭/周囲",
+        "passed": true,
+        "detail": 6.884331064123054
+      },
+      {
+        "id": "companion-tab/focus:下線",
+        "passed": true
+      },
+      {
+        "id": "companion-tab/focus:下線/面",
+        "passed": true,
+        "detail": 9.633490557466486
+      },
+      {
+        "id": "companion-tab/focus-hover:文字・アイコン/面",
+        "passed": true,
+        "detail": 9.213643465342066
+      },
+      {
+        "id": "companion-tab/focus-hover:枠/内側",
+        "passed": true,
+        "detail": 3.5154576504503785
+      },
+      {
+        "id": "companion-tab/focus-hover:枠/外側",
+        "passed": true,
+        "detail": 3.878212389348118
+      },
+      {
+        "id": "companion-tab/focus-hover:輪郭/周囲",
+        "passed": true,
+        "detail": 6.884331064123054
+      },
+      {
+        "id": "companion-tab/focus-hover:下線",
+        "passed": true
+      },
+      {
+        "id": "companion-tab/focus-hover:下線/面",
+        "passed": true,
+        "detail": 9.213643465342066
+      },
+      {
+        "id": "companion/desktop:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "companion:フォーカス/周囲",
+        "passed": true,
+        "detail": 6.83334197093983
+      },
+      {
+        "id": "companion/narrow:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "companion/narrow:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "companion/text-200:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "companion/text-200:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "import/desktop:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "import:アクセシビリティツリー一致",
+        "passed": true
+      },
+      {
+        "id": "import/desktop:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "import:フォーカス/周囲",
+        "passed": true,
+        "detail": 6.884331064123054
+      },
+      {
+        "id": "import/narrow:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "import/narrow:輪郭の収まり",
+        "passed": true
+      },
+      {
+        "id": "import/text-200:選択中ナビの輪郭",
+        "passed": true
+      },
+      {
+        "id": "import/text-200:輪郭の収まり",
+        "passed": true
+      }
+    ],
+    "checkbox": {
+      "checked": "rgb(102, 82, 61)",
+      "unchecked": "rgb(102, 82, 61)"
+    }
+  }
+}
