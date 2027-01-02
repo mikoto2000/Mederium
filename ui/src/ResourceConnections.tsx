@@ -1696,12 +1696,12 @@ function DefaultResidentModel({
                   draft.profileId || null,
                   draft.revision,
                 ),
-              "登録時の既定モデルを保存しました。",
+              "既定のモデルを保存しました。",
             );
           }}
         >
           <label>
-            初期選択するモデル
+            既定のモデル
             <select
               value={draft.profileId}
               disabled={busy || stale}
