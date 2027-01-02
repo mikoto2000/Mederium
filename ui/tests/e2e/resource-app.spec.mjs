@@ -756,7 +756,10 @@ test("usage recovery shows world-independent connection-check rows separately fr
   ).toBeVisible();
   await selector.selectOption("world-independent-connection-test");
   const connection = table.getByRole("row").filter({
-    has: page.getByRole("cell", { name: "接続確認", exact: true }),
+    has: page.getByRole("cell", {
+      name: "接続確認（世界予算外）",
+      exact: true,
+    }),
   });
   await expect(connection).toHaveCount(1);
   await expect(connection).toContainText("接続確認の接続");

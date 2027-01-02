@@ -486,7 +486,7 @@ export function CompanionResponseCheck({
 }
 
 function AccountingOwner({ execution }: { execution: AccountingExecution }) {
-  if (execution.scope === "ConnectionTest") return <>接続確認</>;
+  if (execution.scope === "ConnectionTest") return <>接続確認（世界予算外）</>;
   if (!execution.worldId) return <>所有世界不明</>;
   return (
     <>
@@ -1041,7 +1041,7 @@ export function UsageReviewDetails({
       {opened && (
         <>
           <p>
-            接続確認の利用は「世界に所属しない確認（接続確認）」を選ぶと確認できます。
+            個別の利用実績を確認できます。接続確認の利用は「世界に所属しない確認（接続確認）」を選ぶと確認できます。
           </p>
           <label>
             明細を表示する世界

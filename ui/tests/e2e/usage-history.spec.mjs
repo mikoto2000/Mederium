@@ -28,9 +28,9 @@ test("usage history distinguishes recorded usage from provider billing and limit
   await expect(review.getByText(/集計とCSVは実測の記録を対象/)).toHaveCount(0);
   await review.getByRole("button", { name: "記録を検索" }).click();
   await expect(review.getByText("出所の記録なし").first()).toBeVisible();
-  await expect(
-    review.getByText("欠測", { exact: false }).first(),
-  ).toBeVisible();
+  await expect(review.locator('dt:text-is("欠測"):visible + dd')).toHaveText(
+    "1 件",
+  );
   await expect(
     review.getByRole("region", { name: "記録トークンの累積" }),
   ).toBeVisible();

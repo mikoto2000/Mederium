@@ -48,6 +48,59 @@ test("known pending settlement offers free receipt repair without a quantity inp
   assert.match(html, /外部には送信しません/);
   assert.doesNotMatch(html, /<input|プロバイダーの明細|value="0"/);
 });
+
+test("connection-check review and settlement dialogs identify the world-independent owner", () => {
+  function renderDialog(status, total) {
+    const snapshot = {
+      catalog: { agents: [], profiles: [], connections: [] },
+      residents: [],
+      memoryNotices: [],
+      settings: { clockReview: null },
+      realInferenceEnabled: false,
+      runIntent: false,
+      lifecycle: "Paused",
+      accountingExecutions: [
+        {
+          executionId: "connection-check",
+          connectionName: "架空の接続先",
+          modelId: "model",
+          modelName: "確認用モデル",
+          scope: "ConnectionTest",
+          worldId: null,
+          worldName: null,
+          status,
+          input: total === null ? null : "10",
+          output: total === null ? null : "2",
+          total,
+          usageRevision: 1,
+        },
+      ],
+    };
+    return renderToStaticMarkup(
+      React.createElement(
+        GuidedDialogContext.Provider,
+        { value: { target: "usageRecovery:connection-check" } },
+        React.createElement(ResourceRecovery, {
+          snapshot,
+          service: {},
+          busy: false,
+          command: () => {
+            throw Error("render must not execute");
+          },
+        }),
+      ),
+    );
+  }
+
+  const review = renderDialog("Unknown", null);
+  assert.match(review, /確認先の利用 接続確認（世界予算外）/);
+  assert.match(review, /不明な値は空欄のままにします/);
+
+  const settlement = renderDialog("PendingSettlement", "12");
+  assert.match(settlement, /精算先 接続確認（世界予算外）/);
+  assert.match(settlement, /この操作で外部には送信しません/);
+});
+
 test("finite recovery confirmation displays native limits", () => {
   const calls = [];
   const html = renderToStaticMarkup(
