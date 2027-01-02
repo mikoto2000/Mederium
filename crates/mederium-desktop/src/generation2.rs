@@ -415,7 +415,8 @@ impl Generation2Store {
             return Ok(None);
         }
         let mut tx = self.resources.pool.begin().await.map_err(storage)?;
-        let profile = crate::resource_model::effective_profile_id_for_agent_in(&mut tx, agent).await?;
+        let profile =
+            crate::resource_model::effective_profile_id_for_agent_in(&mut tx, agent).await?;
         let model = crate::resource_model::load_in(&mut tx, &profile).await?;
         let options = crate::memory::MemoryJobOptions {
             token_pressure,
