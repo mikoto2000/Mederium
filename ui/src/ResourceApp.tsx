@@ -49,9 +49,10 @@ import type {
 } from "./ResourceManagement.js";
 import {
   CompanionResponseCheck,
+  evaluationUsageGuide,
   ModelResponseCheck,
 } from "./ResourceRecovery.js";
-import { ResourcePreparation } from "./ResourcePreparation.js";
+import { PlaceEvaluation, ResourcePreparation } from "./ResourcePreparation.js";
 import type { FileTransferDestination } from "./SettingsFileTransfer.js";
 import type { PreparationAction } from "./ResourcePreparation.js";
 import { ResourceCommandGate } from "./resourceCommandGate.js";
@@ -179,7 +180,11 @@ export function ResourceApp({
   const [page, setPage] = useState<
     "observe" | ManagementPage | "recovery" | "preparation" | "companion"
   >();
-  const [guideTarget, setGuideTarget] = useState<string>();
+  const [guide, setGuide] = useState<{
+    target?: string;
+    returnPage: "observe" | "preparation";
+  }>();
+  const guideTarget = guide?.target;
   const [missingEditedConnection, setMissingEditedConnection] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>();
   const [fileTransferDestination, setFileTransferDestination] =
@@ -195,7 +200,7 @@ export function ResourceApp({
   const [gardenUsageWorldId, setGardenUsageWorldId] = useState<string>();
   const [companionUsageWorldId, setCompanionUsageWorldId] = useState<string>();
   const [companionRevision, setCompanionRevision] = useState(0);
-  const guidance = useRef<string | undefined>(undefined);
+  const guidance = useRef<typeof guide>(undefined);
   const navigation = useRef(0);
   const [navigationRevision, setNavigationRevision] = useState(0);
   const navigate = useCallback(
@@ -203,12 +208,17 @@ export function ResourceApp({
       destination: NonNullable<typeof page>,
       target?: string,
       section?: SettingsSection | FileTransferDestination,
+      returnPage?: NonNullable<typeof guide>["returnPage"],
     ) => {
       navigation.current++;
       setNavigationRevision(navigation.current);
-      guidance.current = target;
-      setGuideTarget(target);
       setMissingEditedConnection(false);
+      const nextGuide =
+        target || returnPage
+          ? { target, returnPage: returnPage ?? "preparation" }
+          : undefined;
+      guidance.current = nextGuide;
+      setGuide(nextGuide);
       setFileTransferDestination(
         typeof section === "object" ? section : undefined,
       );
@@ -231,7 +241,14 @@ export function ResourceApp({
     () => navigate("preparation"),
     [navigate],
   );
-  function prepareAction(action: PreparationAction) {
+  const returnFromGuide = useCallback(
+    () => navigate(guidance.current?.returnPage ?? "preparation"),
+    [navigate],
+  );
+  function prepareAction(
+    action: PreparationAction,
+    returnPage: "observe" | "preparation" = "preparation",
+  ) {
     if (action.target === "world-set-samples") {
       navigate("settings", action.target, {
         operation: "samples",
@@ -249,7 +266,12 @@ export function ResourceApp({
         placeId: action.target === "place" ? catalog.place?.id : undefined,
       });
     }
-    navigate(action.page, action.target);
+    navigate(
+      action.page,
+      action.target,
+      undefined,
+      action.target ? returnPage : undefined,
+    );
   }
   const [busy, setBusy] = useState(false);
   const [pollError, setPollError] = useState("");
@@ -541,7 +563,7 @@ export function ResourceApp({
       !busy &&
       snapshot &&
       guideTarget?.startsWith("EditConnection:") &&
-      guidance.current === guideTarget &&
+      guidance.current?.target === guideTarget &&
       !snapshot.editingCatalog.connections.some(
         ({ id }) => `EditConnection:${id}` === guideTarget,
       )
@@ -612,12 +634,13 @@ export function ResourceApp({
         );
         if (!noticeInDialog) notifySuccess(message);
         if (
-          target &&
+          target?.target &&
+          target.target !== evaluationUsageGuide &&
           target === guidance.current &&
           navigationAtStart === navigation.current &&
           completesGuide
         )
-          returnToPreparation();
+          returnFromGuide();
       };
       setFeedback((previous) => ({ ...previous, result: undefined }));
       setBusy(true);
@@ -676,7 +699,7 @@ export function ResourceApp({
         if (alive.current) setBusy(false);
       }
     },
-    [beginSuccess, captureOrigin, publish, refresh, returnToPreparation],
+    [beginSuccess, captureOrigin, publish, refresh, returnFromGuide],
   );
   function introduceScene(draft: SceneDraft) {
     return command(async () => {
@@ -1169,13 +1192,13 @@ export function ResourceApp({
             />
           )}
           <SnapshotRefreshFeedback className="snapshot-retry" />
-          {guideTarget && (
+          {guide && (
             <button
               type="button"
               disabled={busy || interrupting}
-              onClick={returnToPreparation}
+              onClick={returnFromGuide}
             >
-              準備に戻る
+              {guide.returnPage === "observe" ? "観察に戻る" : "準備に戻る"}
             </button>
           )}
           {snapshot && service.companion && companionMounted && (
@@ -1228,7 +1251,7 @@ export function ResourceApp({
             <GuidedDialogContext.Provider
               value={
                 guideTarget
-                  ? { target: guideTarget, onReturn: returnToPreparation }
+                  ? { target: guideTarget, onReturn: returnFromGuide }
                   : null
               }
             >
@@ -1248,6 +1271,14 @@ export function ResourceApp({
                   companionUsageWorldId={companionUsageWorldId}
                   page={activePage === "preparation" ? "garden" : activePage}
                   onNavigate={navigate}
+                  onRecoveryUsage={() =>
+                    navigate(
+                      "usage",
+                      undefined,
+                      undefined,
+                      page === "recovery" ? guide?.returnPage : undefined,
+                    )
+                  }
                   gardenTarget={selectedGardenTarget}
                   onGardenTarget={setGardenTarget}
                   residentTarget={gardenResidentTarget}
@@ -1292,6 +1323,14 @@ export function ResourceApp({
             <ResourceObserver
               key={observationScopeRevision.current}
               snapshot={snapshot}
+              evaluationStatus={
+                <PlaceEvaluation
+                  snapshot={snapshot}
+                  snapshotStale={snapshotPending || !!pollError}
+                  busy={busy || interrupting}
+                  onAction={(action) => prepareAction(action, "observe")}
+                />
+              }
               worldTree={
                 worlds.length > 0 && (
                   <ObservationWorldTree

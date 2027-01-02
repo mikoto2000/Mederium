@@ -145,6 +145,7 @@ export function observationStopReason(snapshot: Snapshot) {
 
 export function ResourceObserver({
   snapshot,
+  evaluationStatus,
   worldTree,
   readingSession,
   loadHistory,
@@ -166,6 +167,7 @@ export function ResourceObserver({
   renderResponseCheck,
 }: {
   snapshot: Snapshot;
+  evaluationStatus?: ReactNode;
   worldTree?: ReactNode;
   readingSession?: RefObject<ObservationReadingSession>;
   loadHistory?: ResourceApplicationService["observationHistory"];
@@ -560,39 +562,44 @@ export function ResourceObserver({
             </button>
           </ActionDialog>
         </div>
-        {startUnavailable && (
+        {(startUnavailable || evaluationStatus) && (
           <ActionDialog
             title="観察の準備を確認"
-            buttonLabel="準備を確認"
+            buttonLabel={startUnavailable ? "準備を確認" : "この場の評価状況"}
             busy={busy}
             closeOnSuccess={false}
           >
-            <ul>
-              {preparation.map((message) => (
-                <li key={message}>{message}</li>
-              ))}
-              {snapshot.residentPreparation?.map(
-                ({ name, reason }, index) =>
-                  Object.hasOwn(preparationLabels, reason) && (
-                    <li key={index}>
-                      {name} — {preparationLabels[reason]}
-                    </li>
-                  ),
-              )}
-            </ul>
-            {responseProfiles.length > 0 &&
-              responseCheckList(responseProfiles, "応答確認が必要なモデル")}
-            {snapshot.residents.some(
-              (resident) =>
-                resident.assessmentExecutionId && present.has(resident.id),
-            ) && (
-              <button type="button" onClick={onRecovery}>
-                持続力評価の復旧へ
-              </button>
+            {evaluationStatus}
+            {startUnavailable && (
+              <>
+                <ul>
+                  {preparation.map((message) => (
+                    <li key={message}>{message}</li>
+                  ))}
+                  {snapshot.residentPreparation?.map(
+                    ({ name, reason }, index) =>
+                      Object.hasOwn(preparationLabels, reason) && (
+                        <li key={index}>
+                          {name} — {preparationLabels[reason]}
+                        </li>
+                      ),
+                  )}
+                </ul>
+                {responseProfiles.length > 0 &&
+                  responseCheckList(responseProfiles, "応答確認が必要なモデル")}
+                {snapshot.residents.some(
+                  (resident) =>
+                    resident.assessmentExecutionId && present.has(resident.id),
+                ) && (
+                  <button type="button" onClick={onRecovery}>
+                    持続力評価の復旧へ
+                  </button>
+                )}
+                <button type="button" onClick={onManage}>
+                  箱庭の準備へ
+                </button>
+              </>
             )}
-            <button type="button" onClick={onManage}>
-              箱庭の準備へ
-            </button>
           </ActionDialog>
         )}
         {onPreparation && (

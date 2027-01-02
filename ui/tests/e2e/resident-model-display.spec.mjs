@@ -399,7 +399,8 @@ test("resident list, details and preparation distinguish saved model facts acros
   await expect(unassignedSettings.getByText(/モデル未設定/)).toBeVisible();
   await unassignedSettings.getByLabel("会話に使うモデル").selectOption(west);
   await expect(unassignedSettings.getByText(/モデル未設定/)).toBeVisible();
-  await page.keyboard.press("Escape");
+  await button(unassignedSettings, "未所属の住人の設定を閉じる").click();
+  await expect(unassignedSettings).toBeHidden();
 
   await button(card, "設定を見る").press("Enter");
   const detail = page.getByRole("dialog", { name: "アリスの設定" });

@@ -1,9 +1,11 @@
 import { useLayoutEffect, useRef } from "react";
 import { observationMemoryBlockers } from "./ResourceObserver.js";
 import type { ManagementPage } from "./ResourceManagement.js";
+import { evaluationUsageGuide } from "./ResourceRecovery.js";
 import { discoveryState } from "./resourceModelDiscovery.js";
 import type { DiscoveryResults } from "./resourceModelDiscovery.js";
 import { residentModelStatus } from "./resourceResidentModel.js";
+import { distinctName } from "./WorldSetFiles.js";
 import type {
   ModelPreparationStatus,
   Resident,
@@ -152,6 +154,252 @@ export function modelPreparation(
           !["Stopped", "Paused"].includes(snapshot.lifecycle))),
   };
   return { subject, detail: action.detail, action, worldNotice };
+}
+
+const assessmentUnknown = "確認できません";
+const staminaEvaluationLabels: Record<string, string> = {
+  Pending: "未評価",
+  Evaluating: "評価中",
+  Assessed: "評価済み",
+};
+const memoryEvaluationLabels = {
+  Pending: "未評価",
+  Provisional: "未評価",
+  Assessed: "評価済み",
+  Failed: "前回の評価は失敗で確定",
+  ReviewRequired: "利用実績が未確定・復旧が必要",
+  SettlementRequired: "精算待ち",
+  SettledUnapplied: "精算済み・今回の容量は未確定",
+};
+
+function placeEvaluationDetails(snapshot: Snapshot, resident?: Resident) {
+  const execution = (id?: string | null) =>
+    snapshot.accountingExecutions.find(({ executionId }) => executionId === id);
+  const staminaState = resident?.assessmentState;
+  const staminaAttempt = resident?.assessmentExecutionId;
+  const staminaUsage = execution(staminaAttempt)?.status;
+  const staminaNotice = staminaAssessmentNotice(
+    resident?.assessmentBlockReason,
+  );
+  let stamina = assessmentUnknown;
+  if (staminaState && Object.hasOwn(staminaEvaluationLabels, staminaState)) {
+    stamina = staminaEvaluationLabels[staminaState];
+  }
+  if (staminaState === "Pending" && staminaAttempt) {
+    stamina =
+      staminaUsage === "PendingSettlement"
+        ? "精算待ち"
+        : staminaUsage === "Unknown"
+          ? "利用実績が未確定・復旧が必要"
+          : "前回の評価結果は未確定・復旧を確認";
+  }
+  const memoryState = resident?.memoryAssessmentState;
+  const memory =
+    memoryState && Object.hasOwn(memoryEvaluationLabels, memoryState)
+      ? memoryEvaluationLabels[memoryState]
+      : assessmentUnknown;
+  const origin = resident?.memoryTraits?.origin;
+  const capacity =
+    origin === "Provisional" || memoryState === "Provisional"
+      ? "暫定容量を使用中"
+      : origin === "Assessed" && memoryState !== "Assessed"
+        ? "評価済みの記憶容量を保持"
+        : undefined;
+  const olderUnknown =
+    resident?.memoryUnknownExecutionId && memoryState !== "ReviewRequired";
+  const memoryNeedsRecovery =
+    olderUnknown ||
+    memoryState === "ReviewRequired" ||
+    memoryState === "SettlementRequired";
+  const memoryAttempt = resident?.memoryAssessmentExecutionId;
+  const memoryRecovery = [
+    execution(
+      memoryState === "SettlementRequired"
+        ? memoryAttempt
+        : resident?.memoryUnknownExecutionId,
+    ),
+    execution(memoryAttempt),
+  ].find(
+    (row) => row?.status === "Unknown" || row?.status === "PendingSettlement",
+  );
+
+  return {
+    stamina,
+    staminaNotice,
+    memory,
+    capacity,
+    olderUnknown,
+    staminaRecovery:
+      staminaState === "Pending" && staminaAttempt
+        ? ({
+            page: "recovery",
+            target:
+              staminaUsage === "PendingSettlement"
+                ? `usageRecovery:${staminaAttempt}`
+                : `staminaRecovery:${resident.id}`,
+            label: "持続力評価の復旧へ",
+          } satisfies PreparationAction)
+        : undefined,
+    memoryRecovery: memoryNeedsRecovery
+      ? ({
+          page: "recovery",
+          target: memoryRecovery
+            ? `usageRecovery:${memoryRecovery.executionId}`
+            : evaluationUsageGuide,
+          label:
+            memoryState === "SettlementRequired"
+              ? "記憶特性評価の精算へ"
+              : "記憶特性評価の復旧へ",
+        } satisfies PreparationAction)
+      : undefined,
+  };
+}
+
+export function PlaceEvaluation({
+  snapshot,
+  snapshotStale,
+  busy,
+  onAction,
+}: {
+  snapshot: Snapshot;
+  snapshotStale: boolean;
+  busy: boolean;
+  onAction: (action: PreparationAction) => void;
+}) {
+  const { world, place, agents } = snapshot.catalog;
+  const target = world && place?.worldId === world.id ? { world, place } : null;
+  const managed = snapshot.managedResidents;
+  const placed =
+    target &&
+    managed?.filter(
+      ({ definition, worldId, placeId }) =>
+        worldId === target.world.id &&
+        definition.worldId === worldId &&
+        placeId === target.place.id,
+    );
+  const definitions = managed?.map(({ definition }) => definition) ?? [];
+  const button = (action: PreparationAction) => (
+    <button
+      type="button"
+      disabled={busy || snapshot.busy || action.unavailable}
+      onClick={() => onAction(action)}
+    >
+      {action.label}
+    </button>
+  );
+  return (
+    <section className="place-evaluation" aria-label="この場の評価状況">
+      <h3>この場の評価状況</h3>
+      {snapshotStale ? (
+        <p>最新の評価状況を取得できません。</p>
+      ) : !target ? (
+        <p>箱庭で観察する場を選んでください。</p>
+      ) : (
+        <>
+          <p>
+            {target.world.name} · {target.place.name}
+          </p>
+          {!placed ? (
+            <p>この場に配置された住人を確認できません。</p>
+          ) : !placed.length ? (
+            <p>この場に配置された住人はいません。</p>
+          ) : (
+            placed.map(({ definition, present }) => {
+              const id = definition.id;
+              const name = distinctName(
+                definitions,
+                definitions.indexOf(definition),
+              );
+              const agent = agents.find(
+                (item) => item.id === id && item.worldId === target.world.id,
+              );
+              const resident = snapshot.residents.find(
+                (item) => item.id === id && item.placeId === target.place.id,
+              );
+              const modelStatus = residentModelStatus(
+                snapshot,
+                definition,
+                false,
+              );
+              const model =
+                modelStatus.kind === "assigned"
+                  ? modelPreparation(snapshot, modelStatus.profileId)
+                  : undefined;
+              const details = placeEvaluationDetails(snapshot, resident);
+              const reviewRequired = snapshot.setupResidents?.some(
+                (item) =>
+                  item.agentId === id &&
+                  item.status === "ResidentRecoveryRequired",
+              );
+              const canEvaluate =
+                agent &&
+                model?.ready &&
+                snapshot.realInferenceEnabled &&
+                !snapshot.runIntent &&
+                !snapshot.settings.worldTokens?.admissionBlocked;
+              const canAssessStamina =
+                canEvaluate &&
+                resident?.canAssess &&
+                ["Stopped", "Paused"].includes(snapshot.lifecycle);
+              const canAssessMemory =
+                canEvaluate &&
+                resident?.memoryAssessmentRevision &&
+                resident.memoryAssessmentState !== "SettlementRequired" &&
+                (resident.memoryAssessmentState !== "ReviewRequired" ||
+                  resident.memoryUnknownExecutionId) &&
+                snapshot.lifecycle === "Stopped";
+              return (
+                <article key={id} aria-label={name}>
+                  <h4>{name}</h4>
+                  <p>{present ? "参加中" : "配置済み・未参加"}</p>
+                  <p>{modelStatus.text}</p>
+                  {model && !model.ready && <p>{model.detail}</p>}
+                  <p>持続力：{details.stamina}</p>
+                  {details.staminaNotice && <p>{details.staminaNotice}</p>}
+                  <p>記憶特性：{details.memory}</p>
+                  {details.capacity && <p>{details.capacity}</p>}
+                  {details.olderUnknown && (
+                    <p>以前の評価の利用実績が未確定です。</p>
+                  )}
+                  <div className="place-evaluation-actions">
+                    {agent &&
+                      button({
+                        page: "residents",
+                        target: `resident:${id}`,
+                        label: "住人の設定を確認",
+                      })}
+                    {model?.action && button(model.action)}
+                    {canAssessStamina &&
+                      button({
+                        page: "residents",
+                        target: `stamina:${id}`,
+                        label: "持続力の評価を確認",
+                      })}
+                    {canAssessMemory &&
+                      button({
+                        page: "residents",
+                        target: `memory:${id}`,
+                        label: "記憶特性の評価を確認",
+                      })}
+                    {details.staminaRecovery && button(details.staminaRecovery)}
+                    {details.memoryRecovery && button(details.memoryRecovery)}
+                    {reviewRequired &&
+                      !details.staminaRecovery &&
+                      !details.memoryRecovery &&
+                      button({
+                        page: "recovery",
+                        target: evaluationUsageGuide,
+                        label: "利用実績の復旧を確認",
+                      })}
+                  </div>
+                </article>
+              );
+            })
+          )}
+        </>
+      )}
+    </section>
+  );
 }
 
 export function ResourcePreparation({
@@ -522,6 +770,12 @@ export function ResourcePreparation({
             : "設定は処理の区切りで反映されます。"}
         </p>
       )}
+      <PlaceEvaluation
+        snapshot={snapshot}
+        snapshotStale={snapshotStale}
+        busy={busy}
+        onAction={onAction}
+      />
       <h3>必須の準備</h3>
       <ol>
         <li>

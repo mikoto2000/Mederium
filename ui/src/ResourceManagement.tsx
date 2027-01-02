@@ -82,6 +82,7 @@ export function ResourceManagement({
   companionUsageWorldId,
   page,
   onNavigate,
+  onRecoveryUsage = () => onNavigate("usage"),
   guideTarget,
   preparation,
   gardenWorldAdd,
@@ -119,6 +120,7 @@ export function ResourceManagement({
   snapshotStale: boolean;
   page: ManagementPage;
   onNavigate: ResourceNavigation;
+  onRecoveryUsage?: () => void;
   snapshot: Snapshot;
   service: ResourceApplicationService;
   busy: boolean;
@@ -962,7 +964,7 @@ export function ResourceManagement({
           busy={busy}
           command={command}
           destination={settingsSection}
-          openUsage={() => onNavigate("usage")}
+          openUsage={onRecoveryUsage}
           fileTransfer={
             <SettingsFileTransfer
               snapshot={snapshot}
