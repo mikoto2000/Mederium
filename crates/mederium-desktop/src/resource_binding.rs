@@ -3556,4 +3556,107 @@ pub(crate) mod tests {
         ));
         store.close().await;
     }
+    #[tokio::test]
+    async fn explicit_assignment_to_a_retired_profile_does_not_fall_back_to_the_default() {
+        let (store, signal) = fixture_on(Generation2Store::memory().await.unwrap()).await;
+        sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let route = RouteSnapshot::new(
+            "https://api.openai.com/v1",
+            &["8.8.8.8:443".parse().unwrap()],
+            "offline-network",
+            None,
+        )
+        .unwrap();
+        let service = RouteConsentService::new();
+        let review = service
+            .review(store.native_catalog(), CONNECTION, 1, &route, 0)
+            .await
+            .unwrap();
+        service
+            .approve_generation2(
+                &store,
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaae",
+                &review.review_id,
+                PlaintextConsent::Denied,
+                &route,
+                1,
+            )
+            .await
+            .unwrap();
+        let mut other = store.catalog().await.unwrap().profiles.remove(0);
+        other.id = "88888888-8888-4888-8888-888888888888".into();
+        other.model_id = "fixture-other-2026-01-01".into();
+        other.revision = 0;
+        store.save_profile(other.clone()).await.unwrap();
+        store
+            .save_token_model(
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaae",
+                TokenModelSetting {
+                    profile_id: other.id.clone(),
+                    profile_revision: 1,
+                    connection_revision: 1,
+                    revision: 0,
+                    model_name: "Frozen model".into(),
+                    adapter: "OpenAIResponses".into(),
+                    input_method: "OpenAIExactInputTokens".into(),
+                    total_output_confirmed: true,
+                    evidence_source: "offline fixture".into(),
+                    reasoning: Default::default(),
+                },
+            )
+            .await
+            .unwrap();
+        store
+            .save_default_resident_model(Some(&other.id), 0)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO retired_model_profiles(profile_id) VALUES(?)")
+            .bind(PROFILE)
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let agent = store.catalog().await.unwrap().agents.remove(0);
+        assert_eq!(agent.model_profile_id.as_deref(), Some(PROFILE));
+        assert_eq!(
+            store
+                .player_settings()
+                .await
+                .unwrap()
+                .default_resident_model_profile_id
+                .as_deref(),
+            Some(other.id.as_str())
+        );
+        let result = store
+            .prepare_stamina_draft(AGENT, signal.permit())
+            .await
+            .map_err(|error| format!("{error:?}"));
+        assert_eq!(result.err().as_deref(), Some("ModelContractChanged"));
+        store.close().await;
+    }
+    #[tokio::test]
+    async fn preparation_reports_the_inherited_default_for_an_unassigned_resident() {
+        let (store, _signal, _clock) = assessed_fixture().await;
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        agent.model_profile_id = None;
+        store.save_agent(agent).await.unwrap();
+        let model_missing = |snapshot: serde_json::Value| {
+            snapshot["setupResidents"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["agentId"] == AGENT && row["status"] == "ResidentModelMissing")
+        };
+        let before = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+        assert!(model_missing(before));
+        store
+            .save_default_resident_model(Some(PROFILE), 0)
+            .await
+            .unwrap();
+        let after = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+        assert!(!model_missing(after));
+        store.close().await;
+    }
 }
