@@ -105,15 +105,49 @@ function PlaceRoster({
     const button = trigger.current;
     if (!open || !showDisclosure || !popover || !button) return;
     popover.showPopover();
+    const viewport = window.visualViewport;
     const align = () => {
+      // Rectangles are measured in viewport pixels; inset and size styles
+      // are applied in the popover's CSS coordinates, including inherited zoom.
+      const zoom =
+        popover.currentCSSZoom ??
+        (popover.offsetWidth
+          ? popover.getBoundingClientRect().width / popover.offsetWidth
+          : 1);
+      const viewportWidth = viewport?.width ?? window.innerWidth;
+      const viewportHeight = viewport?.height ?? window.innerHeight;
+      const gutter = Math.min(8, viewportWidth / 4, viewportHeight / 4);
+      const leftEdge = (viewport?.offsetLeft ?? 0) + gutter;
+      const topEdge = (viewport?.offsetTop ?? 0) + gutter;
+      const availableWidth = viewportWidth - 2 * gutter;
+      const availableHeight = viewportHeight - 2 * gutter;
+      const rightEdge = leftEdge + availableWidth;
+      const bottomEdge = topEdge + availableHeight;
+      popover.style.setProperty(
+        "--roster-available-width",
+        `${availableWidth / zoom}px`,
+      );
+      popover.style.setProperty(
+        "--roster-available-height",
+        `${Math.min(availableHeight, viewportHeight * 0.4) / zoom}px`,
+      );
+
       const anchor = button.getBoundingClientRect();
       const { width, height } = popover.getBoundingClientRect();
-      const top =
-        anchor.bottom + height <= window.innerHeight - 8
+      const preferredTop =
+        anchor.bottom + height <= bottomEdge
           ? anchor.bottom - 1
-          : Math.max(8, anchor.top - height + 1);
-      popover.style.top = `${top}px`;
-      popover.style.left = `${Math.max(8, Math.min(anchor.right - width, window.innerWidth - width - 8))}px`;
+          : anchor.top - height + 1;
+      const top = Math.max(
+        topEdge,
+        Math.min(preferredTop, bottomEdge - height),
+      );
+      const left = Math.max(
+        leftEdge,
+        Math.min(anchor.right - width, rightEdge - width),
+      );
+      popover.style.top = `${top / zoom}px`;
+      popover.style.left = `${left / zoom}px`;
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -129,12 +163,16 @@ function PlaceRoster({
     resize.observe(popover);
     window.addEventListener("scroll", align, true);
     window.addEventListener("resize", align);
+    viewport?.addEventListener("resize", align);
+    viewport?.addEventListener("scroll", align);
     window.addEventListener("keydown", escape);
     return () => {
       popover.hidePopover();
       resize.disconnect();
       window.removeEventListener("scroll", align, true);
       window.removeEventListener("resize", align);
+      viewport?.removeEventListener("resize", align);
+      viewport?.removeEventListener("scroll", align);
       window.removeEventListener("keydown", escape);
     };
   }, [open, showDisclosure]);

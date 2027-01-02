@@ -575,3 +575,93 @@ test("garden roster distinguishes missing or unreadable data from zero and updat
   await expect(garden.getByText("配置済み0人")).toHaveCount(0);
   expect(await calls(page)).toEqual([]);
 });
+
+for (const width of [390, 500]) {
+  for (const surface of ["garden", "membership"]) {
+    test(`the ${surface} roster stays inside ${width}×900 at 200% and scrolls to its last resident`, async ({
+      page,
+      baseURL,
+    }) => {
+      await page.route("**/*", (route) =>
+        new URL(route.request().url()).origin === baseURL
+          ? route.continue()
+          : route.abort(),
+      );
+      await page.setViewportSize({ width, height: 900 });
+      const lastName = "一覧の最後の住人";
+      await seedTree(page, [
+        fakeResident("moving", "移動する住人"),
+        ...Array.from({ length: 24 }, (_, index) =>
+          fakeResident("extra-" + index, "配置済み住人" + index),
+        ),
+        fakeResident("last", lastName),
+      ]);
+      await page.evaluate(() => {
+        document.documentElement.style.zoom = "2";
+      });
+
+      const { opener, dialog } = membershipFor(page, "移動する住人");
+      let view;
+      if (surface === "garden") {
+        await button(page, "箱庭").click();
+        view = page.getByRole("complementary", { name: "世界と場" });
+      } else {
+        await residents(page);
+        await opener.click();
+        view = dialog;
+      }
+
+      const badge = view.getByRole("button", {
+        name: /庭（1）の配置済み住人を全員表示/,
+      });
+      await badge.press("Enter");
+      const panel = view.getByRole("region", {
+        name: "庭（1）の配置済み住人一覧",
+      });
+      await expect(panel).toBeVisible();
+      const outsideViewport = () =>
+        panel.evaluate((element) => {
+          const { left, right, top, bottom } = element.getBoundingClientRect();
+          const viewport = window.visualViewport;
+          return {
+            left: Math.max(0, Math.round((viewport?.offsetLeft ?? 0) - left)),
+            right: Math.max(
+              0,
+              Math.round(
+                right -
+                  ((viewport?.offsetLeft ?? 0) +
+                    (viewport?.width ?? innerWidth)),
+              ),
+            ),
+            top: Math.max(0, Math.round((viewport?.offsetTop ?? 0) - top)),
+            bottom: Math.max(
+              0,
+              Math.round(
+                bottom -
+                  ((viewport?.offsetTop ?? 0) +
+                    (viewport?.height ?? innerHeight)),
+              ),
+            ),
+          };
+        });
+      const inside = { left: 0, right: 0, top: 0, bottom: 0 };
+      await expect.poll(outsideViewport).toEqual(inside);
+      expect(
+        await panel.evaluate(
+          (element) => element.scrollHeight - element.clientHeight,
+        ),
+      ).toBeGreaterThan(0);
+      await page.keyboard.press("Tab");
+      await expect(panel).toBeFocused();
+      await page.keyboard.press("End");
+      const last = panel.getByRole("listitem").last();
+      await expect(last).toContainText(lastName);
+      await expect(last).toBeInViewport({ ratio: 0.95 });
+      await expect.poll(outsideViewport).toEqual(inside);
+      await page.keyboard.press("Escape");
+      await expect(badge).toBeFocused();
+      await expect(panel).toBeHidden();
+      expect(await calls(page)).toEqual([]);
+    });
+  }
+}

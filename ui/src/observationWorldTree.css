@@ -111,8 +111,9 @@
   inset: auto;
   margin: 0;
   padding: 6px;
-  width: min(15rem, calc(100vw - 16px));
-  max-height: min(14rem, 40dvh);
+  box-sizing: border-box;
+  width: min(15rem, var(--roster-available-width, calc(100vw - 16px)));
+  max-height: min(14rem, var(--roster-available-height, 40dvh));
   overflow: auto;
   border: 1px solid #9f7645;
   border-radius: 8px;
