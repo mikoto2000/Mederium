@@ -48,9 +48,9 @@ python scripts/analyze_diagnostic.py <app-data>/diagnostics/diagnostic-0.jsonl <
 python scripts/analyze_diagnostic.py --executions --purpose Utterance $syntheticTrace
 ```
 
-`executionDetails` は run 内の実行 ID ごとの明細。`--run-id`、`--turn-id`、`--purpose` は明細にだけ適用する。関連表示は明示ターン ID と同一 run 内の一意な開始・終了を照合し、`confirmed`（確認済み）、`notRecorded`（記録なし）、`unknown`（不明）、`notApplicable`（対象外）を返す。`complete` は選択した記録の保持状態で、各用途の収録範囲とは別の判定になる。
+`executionDetails` は run 内の実行 ID ごとの明細。`--run-id`、`--turn-id`、`--purpose` は明細にだけ適用する。関連表示は明示ターン ID と同一 run 内の一意な開始・終了を照合し、双方に一致する正の整数のターン番号があれば `confirmed`（確認済み）を返す。ほかの状態は `notRecorded`（記録なし）、`unknown`（不明）、`notApplicable`（対象外）。関連が確認済みの場合、`turnOutcome` は `turnEnd` に記録されたターンの確定結果を示す。ターン番号の欠落・不正・不一致は `unknown` となり、run の `complete` も `false` になる。`complete` は選択した記録の保持状態で、各用途の収録範囲とは別の判定になる。
 
-利用量は最新の明示 `usageRevision` を使う。未受領、`Unknown`、`Invalid`、矛盾・不正値は明細の `total` が `null` になる。競合する最新のスナップショットまたは不正な実行スナップショットは用途・住人別の利用量集計から除外する。実測ゼロは `Known` の `0` として保持する。[合成ファイルの照合と範囲](../verification/issue-421/INVENTORY.md)
+利用量は最新の明示 `usageRevision` を使う。未受領、`Unknown`、`Invalid`、矛盾・不正値は明細の `total` が `null` になる。最新スナップショットの利用量・用途・住人 ID に矛盾がある場合や、利用量の判定に必要な項目が不正な場合は、明細で `Unclear` と表示して用途・住人別の利用量集計から除外する。実測ゼロは `Known` の `0` として保持する。複数 run の利用量を通算する際は、実行 ID ごとに最新利用量版を選んで重複を除く。[合成ファイルの照合と範囲](../verification/issue-421/INVENTORY.md)
 
 ---
 
