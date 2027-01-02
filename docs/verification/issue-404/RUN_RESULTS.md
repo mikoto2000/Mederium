@@ -4,6 +4,8 @@
 
 独立レビューの修正は [PR #408](https://github.com/mikoto2000/Mederium/pull/408) 統合後の公開 `main` [`7c88620871fee5e4ccda024cc345bfdf425c9f27`](https://github.com/mikoto2000/Mederium/commit/7c88620871fee5e4ccda024cc345bfdf425c9f27) を作業基点とした。#116 の研究ノートは設計の証拠基点から同一で、以下の版・終端はその公開記録を再照合した。
 
+候補は PR #409 を含む公開 `main` の `c89d8a05199c431327405017ba114959f0ad2bf6` に整合させた。以下の実装・表示・試験の証拠は設計の証拠基点の版を指す。PR #409 以降の実装・観察は再検証していない。 [PR #409](https://github.com/mikoto2000/Mederium/pull/409) · [PR #411](https://github.com/mikoto2000/Mederium/pull/411)
+
 ## 受入条件との対応
 
 | #404 の条件 | 記録と判定 |
