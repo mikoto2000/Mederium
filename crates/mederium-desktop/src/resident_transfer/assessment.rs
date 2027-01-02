@@ -88,7 +88,11 @@ impl AssessmentOrigin {
         }
     }
 
-    fn validate_soul(&self, expected: &[u8; 32], _kind: AssessmentKind) -> Result<(), Error> {
+    pub(crate) fn validate_soul(
+        &self,
+        expected: &[u8; 32],
+        _kind: AssessmentKind,
+    ) -> Result<(), Error> {
         match self {
             Self::Execution(origin) => {
                 origin.resident.validate()?;

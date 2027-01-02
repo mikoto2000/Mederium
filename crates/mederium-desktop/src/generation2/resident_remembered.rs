@@ -72,20 +72,29 @@ pub(super) async fn install_remembered_in(
         .execute(&mut **tx)
         .await
         .map_err(storage)?;
+    install_memory_head_in(tx, agent, &resident.memory).await?;
+    sqlx::query("UPDATE resource_residents SET state='Assessed',revision=revision+1 WHERE agent_id=? AND state='Pending'")
+        .bind(agent).execute(&mut **tx).await.map_err(storage)?;
+    Ok(())
+}
+
+pub(super) async fn install_memory_head_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+    memory: &crate::resident_transfer::H1Snapshot,
+) -> Result<(), Error> {
     sqlx::query("INSERT INTO resident_memory_cursors VALUES(?,?)")
         .bind(agent)
-        .bind(resident.memory.high_water)
+        .bind(memory.high_water)
         .execute(&mut **tx)
         .await
         .map_err(storage)?;
     sqlx::query("INSERT INTO memory_heads(agent_id,revision,compacted_through) VALUES(?,1,?)")
         .bind(agent)
-        .bind(resident.memory.compacted_through)
+        .bind(memory.compacted_through)
         .execute(&mut **tx)
         .await
         .map_err(storage)?;
-    sqlx::query("UPDATE resource_residents SET state='Assessed',revision=revision+1 WHERE agent_id=? AND state='Pending'")
-        .bind(agent).execute(&mut **tx).await.map_err(storage)?;
     Ok(())
 }
 

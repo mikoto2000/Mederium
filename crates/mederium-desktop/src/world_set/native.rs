@@ -1,7 +1,10 @@
-//! Native world-set workflow. File selection is supplied by the desktop adapter.
-use super::{self as world_set, CheckedPackage, MemoryCapacity, Package, Stamina};
+//! Two-step confirmation for local world-set files. Paths and private bodies stay in Native.
+use super::{
+    self as world_set,
+    v3::{self, Checked, Item, Selection},
+};
 use crate::{
-    generation2::world_set_storage::{Acceptance, ExportRoster, Receipt, Scope},
+    generation2::world_set_v3::{Receipt, Source},
     resident_portability::files,
     resource_driver::{OperationContext, ResourceDriver},
 };
@@ -10,7 +13,7 @@ use mederium_engine::{Clock, RandomSource};
 use serde::Serialize;
 use std::{
     future::Future,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -20,27 +23,7 @@ use std::{
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
-mod initial_memory;
-#[cfg(all(windows, feature = "app-shell"))]
-pub(crate) use initial_memory::MemoryReview;
-
 pub(crate) const PREVIEW_TTL_MS: u64 = 300_000;
-type Previews = Arc<Mutex<PreviewState>>;
-
-#[derive(Default)]
-struct PreviewState {
-    pending: Option<Pending>,
-    active: Option<(Uuid, Arc<AtomicBool>)>,
-}
-
-impl PreviewState {
-    fn cancel_active(&mut self) {
-        if let Some((_, current)) = self.active.take() {
-            current.store(false, Ordering::Release);
-        }
-        self.pending = None;
-    }
-}
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum FileError {
@@ -56,154 +39,75 @@ impl From<Error> for FileError {
     }
 }
 
-pub(crate) struct WorldSetFiles<C, D> {
-    driver: Arc<ResourceDriver<C, D>>,
-    previews: Previews,
-}
-
-struct Pending {
-    id: Uuid,
-    context: OperationContext,
-    expires: u64,
-    action: Action,
-    current: Arc<AtomicBool>,
-}
-
-enum Action {
-    Export {
-        scope: Scope,
-        roster: ExportRoster,
-    },
-    Import {
-        scope: Option<Scope>,
-        package: Box<CheckedPackage>,
-        existing: bool,
-    },
-    Memory(initial_memory::MemoryAction),
-}
-
-enum ImportFile {
-    Definitions(Box<CheckedPackage>),
-    Memory(Box<world_set::initial_memory_archive::Decoded>),
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Preview {
     pub(crate) id: Uuid,
     version: u32,
-    name: String,
-    places: Vec<PlacePreview>,
-    includes_private_memory: bool,
-    same_name: bool,
+    sample: bool,
+    items: Vec<Item>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Review {
+    pub(crate) id: Uuid,
+    items: Vec<Item>,
+    memory_keys: Vec<String>,
     existing: Option<Receipt>,
+    additional_copy: bool,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct PlacePreview {
-    name: String,
-    initial: bool,
-    residents: Vec<ResidentPreview>,
+type Slot = Arc<Mutex<Option<Session>>>;
+
+pub(crate) struct WorldSetFiles<C, D> {
+    driver: Arc<ResourceDriver<C, D>>,
+    slot: Slot,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ResidentPreview {
-    name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    selection_key: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    stamina_assessed: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    memory_assessed: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    initial_memory: Option<bool>,
+struct Session {
+    id: Uuid,
+    context: OperationContext,
+    expires: u64,
+    current: Arc<AtomicBool>,
+    source: Input,
+    confirmation: Option<Confirmation>,
+    last_review: Option<(Uuid, Arc<AtomicBool>)>,
 }
 
-impl Preview {
-    fn for_export(id: Uuid, scope: &Scope, roster: &ExportRoster) -> Self {
-        Self {
-            id,
-            version: 1,
-            name: roster.world_name.clone(),
-            places: roster
-                .places
-                .iter()
-                .map(|place| PlacePreview {
-                    name: place.name.clone(),
-                    initial: scope.place_id == place.id,
-                    residents: roster
-                        .residents
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, resident)| resident.place_id == place.id)
-                        .map(|(number, resident)| ResidentPreview {
-                            name: resident.name.clone(),
-                            selection_key: Some(ExportRoster::resident_key(number)),
-                            stamina_assessed: None,
-                            memory_assessed: None,
-                            initial_memory: None,
-                        })
-                        .collect(),
-                })
-                .collect(),
-            same_name: false,
-            existing: None,
-            includes_private_memory: false,
+#[derive(Clone)]
+enum Input {
+    Export(Arc<Vec<Source>>),
+    Import(Arc<Import>),
+}
+
+struct Import {
+    checked: Checked,
+    file: Option<(PathBuf, String)>,
+}
+
+#[derive(Clone)]
+struct Guard {
+    context: OperationContext,
+    expires: u64,
+    current: Arc<AtomicBool>,
+}
+
+struct Confirmation {
+    id: Uuid,
+    selection: Selection,
+    additional_copy: bool,
+    digest: Option<String>,
+    current: Arc<AtomicBool>,
+}
+
+impl Session {
+    fn guard(&self) -> Guard {
+        Guard {
+            context: self.context.clone(),
+            expires: self.expires,
+            current: self.current.clone(),
         }
-    }
-
-    fn new(
-        id: Uuid,
-        package: &Package,
-        memory: Option<&world_set::initial_memory_archive::Decoded>,
-    ) -> Self {
-        let metadata = &package.metadata;
-        Self {
-            id,
-            version: if memory.is_some() { 2 } else { 1 },
-            name: metadata.name.clone(),
-            places: metadata
-                .places
-                .iter()
-                .map(|place| PlacePreview {
-                    name: place.name.clone(),
-                    initial: metadata.initial_place_key == place.place_key,
-                    residents: metadata
-                        .residents
-                        .iter()
-                        .filter(|resident| resident.place_key == place.place_key)
-                        .map(|resident| ResidentPreview {
-                            name: resident.name.clone(),
-                            selection_key: None,
-                            stamina_assessed: Some(matches!(
-                                resident.initial_profile.stamina,
-                                Stamina::Assessed { .. }
-                            )),
-                            memory_assessed: Some(matches!(
-                                resident.initial_profile.memory,
-                                MemoryCapacity::Assessed { .. }
-                            )),
-                            initial_memory: memory
-                                .map(|file| file.body(&resident.resident_key).is_some()),
-                        })
-                        .collect(),
-                })
-                .collect(),
-            same_name: false,
-            existing: None,
-            includes_private_memory: memory.is_some(),
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn selection_keys(&self) -> Vec<String> {
-        self.places
-            .iter()
-            .flat_map(|place| &place.residents)
-            .filter_map(|resident| resident.selection_key.clone())
-            .collect()
     }
 }
 
@@ -211,301 +115,368 @@ impl<C: Clock + Send + Sync + 'static, D: RandomSource + Send + 'static> WorldSe
     pub(crate) fn new(driver: Arc<ResourceDriver<C, D>>) -> Self {
         Self {
             driver,
-            previews: Previews::default(),
+            slot: Arc::default(),
         }
     }
 
-    async fn remember(
-        &self,
-        id: Uuid,
-        context: OperationContext,
-        action: Action,
-    ) -> Result<(), FileError> {
-        self.remember_after(id, context, action, None).await
-    }
-
-    async fn remember_after(
-        &self,
-        id: Uuid,
-        context: OperationContext,
-        action: Action,
-        replacing: Option<&AtomicBool>,
-    ) -> Result<(), FileError> {
-        let mut slot = self.previews.lock().await;
-        if replacing.is_some_and(|current| !current.load(Ordering::Acquire)) {
+    fn check(&self, guard: &Guard) -> Result<(), FileError> {
+        if self.driver.world_set_now() >= guard.expires {
+            return Err(FileError::Expired);
+        }
+        if !guard.current.load(Ordering::Acquire) {
             return Err(Error::GateClosed.into());
         }
+        self.driver.check_world_set_context(&guard.context)?;
+        Ok(())
+    }
+
+    async fn begin(&self, context: OperationContext) -> Result<(Uuid, Guard), FileError> {
         self.driver.check_world_set_context(&context)?;
+        let mut slot = self.slot.lock().await;
+        invalidate(&mut slot);
+        let id = Uuid::new_v4();
         let expires = self
             .driver
             .world_set_now()
             .checked_add(PREVIEW_TTL_MS)
             .ok_or(Error::Overflow)?;
-        slot.cancel_active();
         let current = Arc::new(AtomicBool::new(true));
-        slot.active = Some((id, current.clone()));
-        slot.pending = Some(Pending {
+        // Reserve this operation while Native is reading or opening the file picker.
+        *slot = Some(Session {
             id,
-            context,
+            context: context.clone(),
             expires,
-            action,
-            current,
+            current: current.clone(),
+            source: Input::Export(Arc::default()),
+            confirmation: None,
+            last_review: None,
         });
-        let previews = self.previews.clone();
+        let slot = self.slot.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(PREVIEW_TTL_MS)).await;
-            clear(&previews, id).await;
+            let mut slot = slot.lock().await;
+            if slot.as_ref().is_some_and(|s| s.id == id) {
+                invalidate(&mut slot);
+            }
         });
-        Ok(())
+        Ok((
+            id,
+            Guard {
+                context,
+                expires,
+                current,
+            },
+        ))
     }
 
-    async fn pending(&self, id: Uuid) -> Result<Option<Pending>, FileError> {
-        let mut slot = self.previews.lock().await;
-        if slot.pending.as_ref().is_none_or(|current| current.id != id) {
-            return Ok(None);
-        }
-        let current = slot.pending.take().ok_or(Error::InvariantViolation)?;
-        if self.driver.world_set_now() >= current.expires {
-            slot.cancel_active();
-            return Err(FileError::Expired);
-        }
-        self.driver.check_world_set_context(&current.context)?;
-        Ok(Some(current))
+    async fn show(&self, id: Uuid, guard: &Guard, source: Input) -> Result<Preview, FileError> {
+        let mut slot = self.slot.lock().await;
+        self.check(guard)?;
+        let session = slot
+            .as_mut()
+            .filter(|s| s.id == id)
+            .ok_or(FileError::Expired)?;
+        let (sample, items) = match &source {
+            Input::Export(sources) => (false, sources.iter().map(|s| s.item.clone()).collect()),
+            Input::Import(p) => (p.file.is_none(), p.checked.package.items()),
+        };
+        session.source = source;
+        Ok(Preview {
+            id,
+            version: v3::CURRENT.version,
+            sample,
+            items,
+        })
     }
 
     pub(crate) async fn cancel(&self, id: Uuid) {
-        clear(&self.previews, id).await;
+        let mut slot = self.slot.lock().await;
+        if slot.as_ref().is_some_and(|s| s.id == id) {
+            invalidate(&mut slot);
+        } else if let Some(session) = slot.as_mut().filter(|session| {
+            session
+                .last_review
+                .as_ref()
+                .is_some_and(|(last, _)| *last == id)
+        }) {
+            invalidate_review(session);
+        }
     }
 
     pub(crate) async fn preview_export(
         &self,
-        scope: Scope,
         context: OperationContext,
     ) -> Result<Preview, FileError> {
-        let id = Uuid::new_v4();
-        let roster = self
+        let (id, guard) = self.begin(context).await?;
+        let items = self
             .driver
-            .world_set_export_roster(&scope, &context)
+            .with_world_set(&guard.context, self.driver.store().world_set_sources())
             .await?;
-        let preview = Preview::for_export(id, &scope, &roster);
-        self.remember(id, context, Action::Export { scope, roster })
+        self.show(id, &guard, Input::Export(Arc::new(items))).await
+    }
+
+    pub(crate) async fn preview_import(
+        &self,
+        context: OperationContext,
+        select: impl Future<Output = Result<Option<PathBuf>, Error>>,
+    ) -> Result<Option<Preview>, FileError> {
+        let (id, guard) = self.begin(context).await?;
+        self.driver
+            .with_world_set(&guard.context, std::future::ready(Ok(())))
             .await?;
-        Ok(preview)
+        let Some(path) = select.await? else {
+            self.cancel(id).await;
+            return Ok(None);
+        };
+        let package = tokio::task::spawn_blocking(move || {
+            let bytes = read(&path)?;
+            let checked = v3::decode(&bytes).map_err(|error| {
+                world_set::format_hint(&bytes).map_or(FileError::Domain(error), FileError::Format)
+            })?;
+            Ok::<_, FileError>(Import {
+                checked,
+                file: Some((path, world_set::sha256(&bytes))),
+            })
+        })
+        .await
+        .map_err(|_| Error::Storage)??;
+        self.show(id, &guard, Input::Import(Arc::new(package)))
+            .await
+            .map(Some)
+    }
+
+    pub(crate) async fn preview_sample(
+        &self,
+        context: OperationContext,
+        sample: &str,
+    ) -> Result<Preview, FileError> {
+        let (id, guard) = self.begin(context).await?;
+        self.driver
+            .with_world_set(&guard.context, std::future::ready(Ok(())))
+            .await?;
+        let checked = world_set::samples::current(sample)?;
+        self.show(
+            id,
+            &guard,
+            Input::Import(Arc::new(Import {
+                checked,
+                file: None,
+            })),
+        )
+        .await
+    }
+
+    pub(crate) async fn review(
+        &self,
+        id: Uuid,
+        selection: Selection,
+        additional_copy: bool,
+        exporting: bool,
+    ) -> Result<Review, FileError> {
+        let mut slot = self.slot.lock().await;
+        let session = slot
+            .as_mut()
+            .filter(|s| s.id == id)
+            .ok_or(FileError::Expired)?;
+        let guard = session.guard();
+        self.check(&guard)?;
+        invalidate_review(session);
+        let (mut items, digest, existing) = match (&session.source, exporting) {
+            (Input::Export(sources), true) if !additional_copy => {
+                let package = self
+                    .driver
+                    .with_world_set(
+                        &guard.context,
+                        self.driver
+                            .store()
+                            .capture_world_set_v3(id, sources, &selection),
+                    )
+                    .await?;
+                let items = package.items();
+                let digest = tokio::task::spawn_blocking(move || digest_package(&package))
+                    .await
+                    .map_err(|_| Error::Storage)??;
+                (items, Some(digest), None)
+            }
+            (Input::Import(package), false) => {
+                let existing = self
+                    .driver
+                    .with_world_set(
+                        &guard.context,
+                        self.driver.store().inspect_world_set_v3(
+                            &package.checked,
+                            &selection,
+                            package.file.is_none(),
+                        ),
+                    )
+                    .await?;
+                if additional_copy && existing.is_none() {
+                    return Err(Error::Conflict.into());
+                }
+                (package.checked.package.items(), None, existing)
+            }
+            _ => return Err(Error::InvalidInput.into()),
+        };
+        self.check(&guard)?;
+        items.retain(|item| selection.definitions.contains(&item.key));
+        let memory_keys = selection.memory.iter().cloned().collect();
+        let id = Uuid::new_v4();
+        let current = Arc::new(AtomicBool::new(true));
+        session.last_review = Some((id, current.clone()));
+        session.confirmation = Some(Confirmation {
+            id,
+            selection,
+            additional_copy,
+            digest,
+            current,
+        });
+        Ok(Review {
+            id,
+            items,
+            memory_keys,
+            existing,
+            additional_copy,
+        })
+    }
+
+    async fn take_confirmation(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<(Input, Guard, Confirmation)>, FileError> {
+        let mut slot = self.slot.lock().await;
+        let Some(session) = slot.as_mut() else {
+            return Ok(None);
+        };
+        if session.confirmation.as_ref().is_none_or(|c| c.id != id) {
+            return Ok(None);
+        }
+        let guard = session.guard();
+        self.check(&guard)?;
+        let selection = session
+            .confirmation
+            .take()
+            .ok_or(Error::InvariantViolation)?;
+        Ok(Some((session.source.clone(), guard, selection)))
     }
 
     pub(crate) async fn export(
         &self,
         id: Uuid,
-        selected: Vec<String>,
         select: impl Future<Output = Result<Option<PathBuf>, Error>>,
     ) -> Result<bool, FileError> {
-        let preview = self.pending(id).await?.ok_or(FileError::Expired)?;
-        let Action::Export { scope, roster } = preview.action else {
+        let (source, guard, confirmed) = self
+            .take_confirmation(id)
+            .await?
+            .ok_or(FileError::Expired)?;
+        let Input::Export(sources) = source else {
             return Err(Error::InvalidInput.into());
         };
-        let planned = self
-            .driver
-            .capture_world_definitions(&scope, id, &roster, &selected, &preview.context)
-            .await?;
-        let revisions = planned.revisions;
-        let digest = tokio::task::spawn_blocking(move || {
-            world_set::encode(&planned.package).map(|bytes| world_set::sha256(&bytes))
-        })
-        .await
-        .map_err(|_| Error::Storage)??;
-        if self.driver.world_set_now() >= preview.expires {
-            return Err(FileError::Expired);
-        }
-        self.driver.check_world_set_context(&preview.context)?;
         let Some(path) = select.await? else {
             return Ok(false);
         };
-        let capture = self
+        self.check(&guard)?;
+        // The operation's package ID comes from the preview, not the review token.
+        let package_id = {
+            let slot = self.slot.lock().await;
+            self.check(&guard)?;
+            slot.as_ref().ok_or(FileError::Expired)?.id
+        };
+        let package = self
             .driver
-            .capture_world_definitions(&scope, id, &roster, &selected, &preview.context)
+            .with_world_set(
+                &guard.context,
+                self.driver.store().capture_world_set_v3(
+                    package_id,
+                    &sources,
+                    &confirmed.selection,
+                ),
+            )
             .await?;
-        if capture.revisions != revisions {
-            return Err(Error::Conflict.into());
-        }
         let driver = self.driver.clone();
-        tokio::task::spawn_blocking(move || -> Result<bool, FileError> {
-            let bytes = world_set::encode(&capture.package)?;
-            if world_set::sha256(&bytes) != digest {
+        tokio::task::spawn_blocking(move || {
+            let bytes = v3::encode(&package)?;
+            if confirmed.digest.as_deref() != Some(&world_set::sha256(&bytes)) {
                 return Err(Error::Conflict.into());
             }
-            world_set::decode(&bytes)?;
+            v3::decode(&bytes)?;
             Ok(files::publish_checked(Some(&path), &bytes, || {
-                if driver.world_set_now() >= preview.expires
-                    || !preview.current.load(Ordering::Acquire)
+                if driver.world_set_now() >= guard.expires
+                    || !guard.current.load(Ordering::Acquire)
+                    || !confirmed.current.load(Ordering::Acquire)
                 {
                     return Err(Error::GateClosed);
                 }
-                driver.check_world_set_context(&preview.context)
+                driver.check_world_set_context(&guard.context)
             })?)
         })
         .await
         .map_err(|_| Error::Storage)?
     }
 
-    pub(crate) async fn preview_import(
-        &self,
-        scope: Option<Scope>,
-        context: OperationContext,
-        select: impl Future<Output = Result<Option<PathBuf>, Error>>,
-    ) -> Result<Option<Preview>, FileError> {
-        self.clear_import_slot(&context).await?;
-        let Some(path) = select.await? else {
-            return Ok(None);
-        };
-        let package = tokio::task::spawn_blocking(move || {
-            let bytes =
-                files::read_selected_with_limit(&path, world_set::FILE_LIMIT).map_err(|error| {
-                    if error == Error::InvalidInput {
-                        FileError::TooLarge
-                    } else {
-                        error.into()
-                    }
-                })?;
-            if world_set::read_header(&bytes).is_some_and(|header| header.is_initial_memory()) {
-                world_set::initial_memory_archive::decode(&bytes)
-                    .map(|package| ImportFile::Memory(Box::new(package)))
-                    .map_err(FileError::Domain)
-            } else {
-                world_set::decode(&bytes)
-                    .map(|package| ImportFile::Definitions(Box::new(package)))
-                    .map_err(|error| {
-                        world_set::format_hint(&bytes)
-                            .map_or(FileError::Domain(error), FileError::Format)
-                    })
-            }
-        })
-        .await
-        .map_err(|_| Error::Storage)??;
-        Ok(Some(match package {
-            ImportFile::Definitions(package) => {
-                self.preview_checked_import(scope, context, *package)
-                    .await?
-            }
-            ImportFile::Memory(package) => {
-                self.preview_checked_memory(scope, context, package).await?
-            }
-        }))
-    }
-
-    pub(crate) async fn preview_sample(
-        &self,
-        scope: Option<Scope>,
-        context: OperationContext,
-        sample_id: &str,
-    ) -> Result<Preview, FileError> {
-        self.clear_import_slot(&context).await?;
-        let package = world_set::samples::package(sample_id)?;
-        self.preview_checked_import(scope, context, package).await
-    }
-
-    async fn clear_import_slot(&self, context: &OperationContext) -> Result<(), FileError> {
-        self.driver.check_world_set_context(context)?;
-        self.previews.lock().await.cancel_active();
-        Ok(())
-    }
-
-    async fn preview_checked_import(
-        &self,
-        scope: Option<Scope>,
-        context: OperationContext,
-        package: CheckedPackage,
-    ) -> Result<Preview, FileError> {
-        let (same_name, existing) = self
-            .driver
-            .inspect_world_set(&package, scope.as_ref(), &context)
-            .await?;
-        let id = Uuid::new_v4();
-        let mut preview = Preview::new(id, &package.package, None);
-        preview.same_name = same_name;
-        preview.existing = existing;
-        self.remember(
-            id,
-            context,
-            Action::Import {
-                scope,
-                package: Box::new(package),
-                existing: preview.existing.is_some(),
-            },
-        )
-        .await?;
-        Ok(preview)
-    }
-
-    pub(crate) async fn accept(
-        &self,
-        id: Uuid,
-        additional_copy: bool,
-        name: Option<&str>,
-    ) -> Result<Receipt, FileError> {
-        let Some(preview) = self.pending(id).await? else {
+    pub(crate) async fn accept(&self, id: Uuid) -> Result<Receipt, FileError> {
+        let Some((source, guard, confirmed)) = self.take_confirmation(id).await? else {
             return self
                 .driver
                 .store()
-                .world_set_operation_receipt(id)
+                .world_set_v3_operation(id)
                 .await?
                 .ok_or(FileError::Expired);
         };
-        let (scope, existing, package) = match preview.action {
-            Action::Import {
-                scope,
-                package,
-                existing,
-            } => (scope, existing, ImportFile::Definitions(package)),
-            Action::Memory(initial_memory::MemoryAction::Import {
-                scope,
-                package,
-                existing,
-            }) => (scope, existing, ImportFile::Memory(package)),
-            _ => return Err(Error::InvalidInput.into()),
+        let Input::Import(package) = source else {
+            return Err(Error::InvalidInput.into());
         };
-        if additional_copy != existing {
-            return Err(Error::Conflict.into());
+        if let Some((path, expected)) = package.file.clone() {
+            tokio::task::spawn_blocking(move || {
+                if world_set::sha256(&read(&path)?) != expected {
+                    return Err(Error::Conflict.into());
+                }
+                Ok::<_, FileError>(())
+            })
+            .await
+            .map_err(|_| Error::Storage)??;
         }
-        let acceptance = Acceptance {
-            operation: preview.id,
-            scope: scope.as_ref(),
-            additional_copy,
-            name,
-        };
-        Ok(match package {
-            ImportFile::Definitions(package) => {
-                self.driver
-                    .accept_world_definitions(
-                        &package,
-                        acceptance,
-                        &preview.context,
-                        preview.expires,
-                        || preview.current.load(Ordering::Acquire),
-                    )
-                    .await?
-            }
-            ImportFile::Memory(package) => {
-                self.driver
-                    .accept_world_memory(
-                        &package,
-                        acceptance,
-                        &preview.context,
-                        preview.expires,
-                        || preview.current.load(Ordering::Acquire),
-                    )
-                    .await?
-            }
-        })
+        self.check(&guard)?;
+        Ok(self
+            .driver
+            .accept_world_set_v3(
+                &guard.context,
+                id,
+                &package.checked,
+                confirmed.selection,
+                (package.file.is_none(), confirmed.additional_copy),
+                || {
+                    guard.current.load(Ordering::Acquire)
+                        && confirmed.current.load(Ordering::Acquire)
+                        && self.driver.world_set_now() < guard.expires
+                },
+            )
+            .await?)
     }
 }
 
-async fn clear(slot: &Previews, id: Uuid) {
-    let mut slot = slot.lock().await;
-    if slot
-        .active
-        .as_ref()
-        .is_some_and(|(active, _)| *active == id)
-    {
-        slot.cancel_active();
+fn invalidate(slot: &mut Option<Session>) {
+    if let Some(session) = slot.take() {
+        session.current.store(false, Ordering::Release);
     }
+}
+
+fn invalidate_review(session: &mut Session) {
+    if let Some((_, current)) = session.last_review.take() {
+        current.store(false, Ordering::Release);
+    }
+    session.confirmation = None;
+}
+
+fn read(path: &Path) -> Result<Vec<u8>, FileError> {
+    files::read_selected_with_limit(path, world_set::FILE_LIMIT).map_err(|error| {
+        if error == Error::InvalidInput {
+            FileError::TooLarge
+        } else {
+            error.into()
+        }
+    })
+}
+
+fn digest_package(package: &v3::Package) -> Result<String, Error> {
+    Ok(world_set::sha256(&v3::encode(package)?))
 }

@@ -1,5 +1,5 @@
 use super::{
-    native::{FileError, WorldSetFiles, PREVIEW_TTL_MS},
+    legacy_native::{FileError, WorldSetFiles, PREVIEW_TTL_MS},
     tests::{fixture, fixture_id},
     *,
 };

@@ -810,63 +810,53 @@ export interface ResidentFiles {
   ): Promise<ResidentFileRegistration>;
 }
 
-export type WorldSetScope = Omit<ResidentFileTarget, "operationContext">;
+export type WorldSetItem = {
+  key: string;
+  name: string;
+  kind: "world" | "place" | "resident";
+  parent: string | null;
+  hasMemory: boolean;
+};
+export type WorldSetSelection = { definitions: string[]; memory: string[] };
 export type WorldSetReceipt = {
-  worldId: string;
-  placeId: string;
-  worldName: string | null;
-  deleted: boolean;
+  operationId: string;
+  items: {
+    key: string;
+    id: string;
+    name: string | null;
+    kind: WorldSetItem["kind"];
+    worldId: string | null;
+    deleted: boolean;
+  }[];
 };
 export type WorldSetPreview = {
   id: string;
   version: number;
-  name: string;
-  includesPrivateMemory?: boolean;
-  places: {
-    name: string;
-    initial: boolean;
-    residents: {
-      name: string;
-      selectionKey?: string;
-      staminaAssessed?: boolean;
-      memoryAssessed?: boolean;
-      initialMemory?: boolean;
-    }[];
-  }[];
-  sameName: boolean;
-  existing: WorldSetReceipt | null;
+  sample: boolean;
+  items: WorldSetItem[];
 };
-export type WorldSetMemoryReview = {
+export type WorldSetReview = {
   id: string;
-  worldName: string;
-  plainZip: boolean;
-  includesPrivateMemory: boolean;
-  residents: {
-    selectionKey: string;
-    name: string;
-    place: string;
-    included: boolean;
-  }[];
+  items: WorldSetItem[];
+  memoryKeys: string[];
+  existing: WorldSetReceipt | null;
+  additionalCopy: boolean;
 };
 export interface WorldSets {
-  previewExport(scope: WorldSetScope): Promise<WorldSetPreview>;
-  save(previewId: string, residentKeys: string[]): Promise<boolean>;
+  previewExport(): Promise<WorldSetPreview>;
   reviewExport(
     previewId: string,
-    residentKeys: string[],
-    memoryKeys: string[],
-  ): Promise<WorldSetMemoryReview>;
+    selection: WorldSetSelection,
+  ): Promise<WorldSetReview>;
   saveReviewed(previewId: string): Promise<boolean>;
-  previewImport(
-    scope: WorldSetScope | null,
-    sampleId?: string,
-  ): Promise<WorldSetPreview | null>;
-  cancel(previewId: string): Promise<void>;
-  accept(
+  previewImport(sampleId?: string): Promise<WorldSetPreview | null>;
+  reviewImport(
     previewId: string,
+    selection: WorldSetSelection,
     additionalCopy: boolean,
-    name: string | null,
-  ): Promise<WorldSetReceipt>;
+  ): Promise<WorldSetReview>;
+  cancel(previewId: string): Promise<void>;
+  accept(previewId: string): Promise<WorldSetReceipt>;
 }
 
 export interface ResourceApplicationService {

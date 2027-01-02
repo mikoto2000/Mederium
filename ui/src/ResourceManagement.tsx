@@ -221,7 +221,21 @@ export function ResourceManagement({
               <p>
                 サンプルを確認して箱庭を登録できます。登録時に外部送信はありません。
               </p>
-              {guideTarget === "samples" ? (
+              {snapshot.worldSetAvailable ? (
+                <button
+                  type="button"
+                  disabled={
+                    busy ||
+                    snapshot.lifecycle !== "Stopped" ||
+                    snapshot.runIntent
+                  }
+                  onClick={() =>
+                    onNavigate("settings", undefined, { operation: "samples" })
+                  }
+                >
+                  サンプルワールドを選ぶ
+                </button>
+              ) : guideTarget === "samples" ? (
                 <ActionDialog
                   title="サンプルを確認"
                   guideTarget="samples"
@@ -263,18 +277,20 @@ export function ResourceManagement({
                   サンプルを確認
                 </button>
               )}
-              {samples && guideTarget !== "samples" && (
-                <ResourceSampleEditor
-                  value={samples}
-                  busy={busy}
-                  save={(value) =>
-                    command(
-                      () => service.loadSamples(value),
-                      "サンプルを登録しました。「観察をはじめる準備」で次の操作を確認してください。",
-                    )
-                  }
-                />
-              )}
+              {!snapshot.worldSetAvailable &&
+                samples &&
+                guideTarget !== "samples" && (
+                  <ResourceSampleEditor
+                    value={samples}
+                    busy={busy}
+                    save={(value) =>
+                      command(
+                        () => service.loadSamples(value),
+                        "サンプルを登録しました。「観察をはじめる準備」で次の操作を確認してください。",
+                      )
+                    }
+                  />
+                )}
             </section>
           )}
           <div

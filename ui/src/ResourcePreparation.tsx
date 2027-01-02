@@ -272,6 +272,21 @@ export function ResourcePreparation({
       resident,
     ]),
   );
+  const unaffiliated =
+    world && place
+      ? [...managedResidents.values()].filter(
+          (resident) => resident.worldId === null,
+        )
+      : [];
+  const membershipAction = (
+    resident: (typeof unaffiliated)[number],
+  ): PreparationAction => ({
+    page: "residents",
+    target: `placement:${resident.definition.id}`,
+    label: "所属を設定する",
+    subject: resident.definition.name,
+    unavailable: snapshot.lifecycle !== "Stopped" || snapshot.runIntent,
+  });
   const residentSteps = agents.map((agent) => {
     const issue = issues.find((item) => item.agentId === agent.id);
     const resident = residents.get(agent.id);
@@ -384,7 +399,7 @@ export function ResourcePreparation({
   const observationReady =
     snapshot.observationPreparation === "Ready" && !recoveryNeeded;
   const addResident: PreparationAction | undefined =
-    world && place && !editing.agents.length
+    world && place && !editing.agents.length && !unaffiliated.length
       ? { page: "residents", target: "new-resident", label: "新しい住人を登録" }
       : undefined;
   const assignment = candidateSteps.find(({ action }) =>
@@ -393,6 +408,7 @@ export function ResourcePreparation({
   if (!next) {
     next =
       worldActions[0] ??
+      (unaffiliated[0] && membershipAction(unaffiliated[0])) ??
       addResident ??
       (recoveryNeeded ? recovery : undefined) ??
       (observationReady
@@ -487,8 +503,21 @@ export function ResourcePreparation({
         </li>
         <li>
           <strong>住人・モデル割り当て</strong>
-          {!agents.length && (
+          {!agents.length && !unaffiliated.length && (
             <p>住人を登録すると、使用するモデルを割り当てられます。</p>
+          )}
+          {unaffiliated.length > 0 && (
+            <ul>
+              {unaffiliated.map((resident) => {
+                const action = membershipAction(resident);
+                return (
+                  <li key={resident.definition.id}>
+                    {resident.definition.name} · 世界未所属
+                    {action.target !== next?.target && button(action)}
+                  </li>
+                );
+              })}
+            </ul>
           )}
           {addResident && addResident !== next && button(addResident)}
           {residents.size > 0 && (

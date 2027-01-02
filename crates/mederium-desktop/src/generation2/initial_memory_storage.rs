@@ -1,9 +1,9 @@
 //! Owner-bound initial memory and its immutable acceptance provenance.
-#[cfg(any(test, all(windows, feature = "app-shell")))]
+#[cfg(test)]
 use super::AgentDto;
 use super::{storage, Error};
 use crate::resident_transfer::initial_memory::Placement;
-#[cfg(any(test, all(windows, feature = "app-shell")))]
+#[cfg(test)]
 use mederium_domain::memory::MemoryUnits;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -115,7 +115,7 @@ pub(crate) async fn install_transferred_in(
     Ok(())
 }
 
-#[cfg(any(test, all(windows, feature = "app-shell")))]
+#[cfg(test)]
 pub(super) async fn insert_world_seed_in(
     tx: &mut Transaction<'_, Sqlite>,
     operation: &str,

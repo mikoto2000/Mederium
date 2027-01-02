@@ -2,6 +2,22 @@ use super::*;
 use mederium_domain::Error;
 
 #[test]
+fn world_set_v3_identifies_v1_and_v2_as_unsupported() {
+    let package = fixture();
+    let old = encode(&package).unwrap();
+    assert_eq!(format_hint(&old), Some("UnsupportedWorldSet"));
+    let old = initial_memory_archive::encode(
+        &package,
+        &BTreeMap::from([(
+            package.metadata.residents[0].resident_key.clone(),
+            "合成".into(),
+        )]),
+    )
+    .unwrap();
+    assert_eq!(format_hint(&old), Some("UnsupportedWorldSet"));
+}
+
+#[test]
 fn initial_memory_archive_keeps_the_exact_body_with_the_selected_resident() {
     use super::initial_memory_archive::{decode as decode_initial, encode as encode_initial};
 

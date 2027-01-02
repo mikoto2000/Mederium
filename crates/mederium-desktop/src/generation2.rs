@@ -38,6 +38,8 @@ mod world_deletion;
 mod world_deletion_tests;
 #[cfg(any(test, all(windows, feature = "app-shell")))]
 pub(crate) mod world_set_storage;
+#[cfg(any(test, all(windows, feature = "app-shell")))]
+pub(crate) mod world_set_v3;
 
 pub(crate) async fn require_memory_pressure_target_in(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,

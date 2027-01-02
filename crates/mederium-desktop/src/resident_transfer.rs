@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 /// Transfer metadata describes provenance. It does not grant write access.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ResidentOrigin {
     pub store_id: Uuid,
     pub world_id: Uuid,

@@ -455,14 +455,12 @@ test("scene retry keeps the submitted identity and the scope confirmed in the en
   assert.deepEqual(calls, [expected, expected]);
 });
 
-test("world-set IPC carries only the selected scope and a Native confirmation token", async () => {
+test("world-set IPC passes selection only at review and accepts a Native confirmation token", async () => {
   const calls = [];
   const operationContext = { sessionId: "synthetic", epoch: "4" };
-  const scope = {
-    worldId: "current-world",
-    worldRevision: 3,
-    placeId: "current-place",
-    placeRevision: 2,
+  const selection = {
+    definitions: ["world-a", "place-a", "resident-a"],
+    memory: ["resident-a"],
   };
   const adapter = new TauriResourceAdapter(async (command, args) => {
     calls.push({ command, args });
@@ -476,51 +474,35 @@ test("world-set IPC carries only the selected scope and a Native confirmation to
     }
   });
   await adapter.snapshot();
-  await adapter.worldSets.previewImport(scope);
-  await adapter.worldSets.previewImport(null, "rain-window");
+  await adapter.worldSets.previewImport();
+  await adapter.worldSets.previewImport("rain-window");
   await adapter.worldSets.cancel("preview-a");
-  await adapter.worldSets.previewExport(scope);
-  await adapter.worldSets.save("preview-selection", ["resident-key"]);
-  await adapter.worldSets.save("preview-empty", []);
-  await adapter.worldSets.reviewExport(
-    "preview-with-memory",
-    ["resident-key", "definition-only"],
-    ["resident-key"],
-  );
+  await adapter.worldSets.previewExport();
+  await adapter.worldSets.reviewExport("preview-with-memory", selection);
   await adapter.worldSets.saveReviewed("memory-confirmation");
-  await adapter.worldSets.accept("preview-c", false, "合成世界");
+  await adapter.worldSets.reviewImport("preview-c", selection, true);
+  await adapter.worldSets.accept("import-confirmation");
   assert.deepEqual(calls.slice(1), [
-    { command: "preview_world_set_import", args: { scope, operationContext } },
+    { command: "preview_world_set_import", args: { operationContext } },
     {
       command: "preview_world_set_import",
-      args: { scope: null, operationContext, sampleId: "rain-window" },
+      args: { operationContext, sampleId: "rain-window" },
     },
     { command: "cancel_world_set_preview", args: { previewId: "preview-a" } },
-    { command: "preview_world_set_export", args: { scope, operationContext } },
-    {
-      command: "export_world_set",
-      args: { previewId: "preview-selection", residentKeys: ["resident-key"] },
-    },
-    {
-      command: "export_world_set",
-      args: { previewId: "preview-empty", residentKeys: [] },
-    },
+    { command: "preview_world_set_export", args: { operationContext } },
     {
       command: "review_world_set_export",
-      args: {
-        previewId: "preview-with-memory",
-        residentKeys: ["resident-key", "definition-only"],
-        memoryKeys: ["resident-key"],
-      },
+      args: { previewId: "preview-with-memory", selection },
     },
     {
       command: "export_reviewed_world_set",
       args: { previewId: "memory-confirmation" },
     },
     {
-      command: "accept_world_set",
-      args: { previewId: "preview-c", additionalCopy: false, name: "合成世界" },
+      command: "review_world_set_import",
+      args: { previewId: "preview-c", selection, additionalCopy: true },
     },
+    { command: "accept_world_set", args: { previewId: "import-confirmation" } },
   ]);
 });
 

@@ -2,13 +2,6 @@ import { expect, test as base } from "@playwright/test";
 
 const fixture = "/ui/tests/fixtures/resource-ui.html?scene=world-sets&memory";
 const title = "ワールドセットを書き出す";
-const roster = [
-  ["架空の住人", "合成の庭"],
-  ["架空の住人", "合成の庭"],
-  ["架空の住人（2）", "合成の庭"],
-  ["架空の住人", "合成の窓辺"],
-];
-
 const test = base.extend({
   guardNetwork: [
     async ({ context, baseURL }, use) => {
@@ -36,118 +29,70 @@ async function openExport(page, query = "") {
   const opener = page.getByRole("button", { name: title, exact: true });
   await opener.click();
   const dialog = page.getByRole("dialog", { name: title });
-  await dialog.getByRole("button", { name: "書き出す構成を確認" }).click();
   await expect(definitions(dialog)).toHaveCount(4);
   return { dialog, opener };
 }
 
 const definitions = (dialog) =>
-  dialog.getByRole("checkbox", { name: /の住人の定義を含める$/ });
+  dialog
+    .getByRole("group", { name: "住人", exact: true })
+    .getByRole("checkbox", { name: /一覧番号 .*架空の住人(?:（2）)?$/ });
 const memories = (dialog) =>
-  dialog.getByRole("checkbox", { name: /の長期記憶本文を含める$/ });
+  dialog.getByRole("checkbox", { name: /の記憶を含める$/ });
 
-test("world-set selections and a pending memory review keep the save boundary", async ({
+test("world-set selection and a pending memory review keep the save boundary", async ({
   page,
 }) => {
-  const { dialog, opener } = await openExport(page, "&holdMemoryReview");
-  const all = dialog.getByRole("button", { name: "住人を全選択" });
-  const clear = dialog.getByRole("button", { name: "住人の選択を解除" });
-  const preview = dialog.getByRole("button", { name: "書き出す構成を確認" });
-  const save = dialog.getByRole("button", { name: "保存先を選ぶ" });
-  const review = dialog.getByRole("button", { name: "共有する長期記憶を確認" });
+  const { dialog } = await openExport(page, "&holdMemoryReview");
+  const all = dialog.getByRole("button", { name: "定義を全選択" });
+  const clear = dialog.getByRole("button", { name: "全選択を解除" });
+  const review = dialog.getByRole("button", { name: "選択内容を確認" });
   const close = dialog.getByRole("button", { name: `${title}を閉じる` });
-  const checks = dialog.getByRole("checkbox");
-  const calls = (command) =>
+  const calls = (name) =>
     page.evaluate(
-      (command) =>
-        window.worldSetCalls.filter((call) => call.command === command),
-      command,
+      (name) => window.worldSetCalls.filter(({ command }) => command === name),
+      name,
     );
-  const definition = definitions(dialog).nth(1);
-  const memory = memories(dialog).nth(1);
-  const hold = async () => {
-    await review.click();
-    await expect
-      .poll(() => page.evaluate(() => typeof window.finishWorldSetReview))
-      .toBe("function");
-    for (const check of await checks.all()) await expect(check).toBeDisabled();
-    await expect(close).toBeDisabled();
-    expect(await calls("export_reviewed_world_set")).toHaveLength(0);
-    await page.evaluate(() => {
-      window.finishWorldSetReview();
-      delete window.finishWorldSetReview;
-    });
-    await expect(dialog.getByText(/保存先は平文 ZIP/)).toBeVisible();
-  };
 
-  for (const check of await definitions(dialog).all())
-    await expect(check).not.toBeChecked();
+  await expect(review).toBeDisabled();
   await expect(memories(dialog)).toHaveCount(0);
-  await save.click();
-  await expect(dialog).not.toBeVisible();
-  await opener.click();
-  await preview.click();
-  await definition.check();
-  await save.click();
-  await expect(dialog).not.toBeVisible();
-  expect(
-    (await calls("export_world_set")).map(({ args }) => args.residentKeys),
-  ).toEqual([[], ["world-set-resident-b"]]);
-
-  await opener.click();
-  await preview.click();
   await all.click();
   await expect(memories(dialog)).toHaveCount(4);
-  for (const check of await memories(dialog).all())
-    await expect(check).not.toBeChecked();
-  await memory.check();
-  await memories(dialog).first().check();
-  await definition.uncheck();
-  await expect(memories(dialog)).toHaveCount(3);
-  await definition.check();
-  await expect(memory).not.toBeChecked();
-  await expect(memories(dialog).first()).toBeChecked();
+  await memories(dialog).nth(1).check();
+  await definitions(dialog).nth(1).uncheck();
+  await definitions(dialog).nth(1).check();
+  await expect(memories(dialog).nth(1)).not.toBeChecked();
   await clear.click();
-  await expect(memories(dialog)).toHaveCount(0);
-  await all.click();
-  for (const check of await memories(dialog).all())
-    await expect(check).not.toBeChecked();
-  await memory.check();
-  await hold();
-  await close.click();
-  await expect(opener).toBeFocused();
-  expect(await calls("export_reviewed_world_set")).toHaveLength(0);
-
-  await opener.click();
-  await preview.click();
-  await definition.check();
+  await expect(review).toBeDisabled();
+  await definitions(dialog).nth(1).check();
   await memories(dialog).check();
-  await hold();
-  expect(
-    (await calls("review_world_set_export")).map(({ args }) => [
-      args.residentKeys,
-      args.memoryKeys,
-    ]),
-  ).toEqual([
-    [
-      [
-        "world-set-resident-a",
-        "world-set-resident-b",
-        "world-set-resident-c",
-        "world-set-resident-d",
-      ],
-      ["world-set-resident-b"],
-    ],
-    [["world-set-resident-b"], ["world-set-resident-b"]],
-  ]);
-  await dialog
-    .getByRole("button", { name: "平文 ZIP の共有を確認して保存先を選ぶ" })
-    .click();
-  await expect(dialog).not.toBeVisible();
-  const saves = await calls("export_reviewed_world_set");
-  expect(saves).toHaveLength(1);
-  expect(saves[0].args).toEqual({
-    previewId: expect.stringMatching(/^memory-review-\d+$/),
+  await review.click();
+  await expect
+    .poll(() => page.evaluate(() => typeof window.finishWorldSetReview))
+    .toBe("function");
+  for (const check of await dialog.getByRole("checkbox").all())
+    await expect(check).toBeDisabled();
+  await expect(close).toBeDisabled();
+  expect(await calls("export_reviewed_world_set")).toHaveLength(0);
+  await page.evaluate(() => window.finishWorldSetReview());
+  await expect(dialog.getByText(/平文 ZIP には/)).toBeVisible();
+  await expect(dialog.getByText(/一覧番号 7.*本人記憶を含む/)).toBeVisible();
+  expect((await calls("review_world_set_export"))[0].args.selection).toEqual({
+    definitions: ["world-set-resident-b"],
+    memory: ["world-set-resident-b"],
+  });
+  await dialog.getByRole("button", { name: "選び直す" }).click();
+  await expect(definitions(dialog).nth(1)).toBeChecked();
+  expect(await calls("export_reviewed_world_set")).toHaveLength(0);
+  await review.click();
+  await expect
+    .poll(() => page.evaluate(() => typeof window.finishWorldSetReview))
+    .toBe("function");
+  await page.evaluate(() => window.finishWorldSetReview());
+  await dialog.getByRole("button", { name: "ZIP に保存" }).click();
+  await expect(dialog).toBeHidden();
+  expect((await calls("export_reviewed_world_set"))[0].args).toEqual({
+    previewId: expect.stringMatching(/^world-review-\d+$/),
   });
 });
 
@@ -300,9 +245,9 @@ for (const [width, height, largeText] of [
   }) => {
     await page.setViewportSize({ width, height });
     const { dialog, opener } = await openExport(page);
-    await dialog.getByRole("button", { name: "住人を全選択" }).click();
+    await dialog.getByRole("button", { name: "定義を全選択" }).click();
     const checks = dialog.getByRole("checkbox");
-    await expect(checks).toHaveCount(8);
+    await expect(checks).toHaveCount(13);
 
     // Measure the browser's native width under the existing shared style.
     const nativeWidth = await dialog.evaluate((element) => {
@@ -321,18 +266,8 @@ for (const [width, height, largeText] of [
         element.style.fontSize = "200%";
       });
     }
-    for (const [index, [name, place]] of roster.entries()) {
-      const number = index + 1;
-      for (const item of ["住人の定義", "長期記憶本文"]) {
-        const check = dialog.getByRole("checkbox", {
-          name: `一覧番号 ${number} の${item}を含める`,
-          exact: true,
-        });
-        await expect(check).toHaveAccessibleDescription(
-          `一覧番号 ${number} 名前 ${name} 場 ${place}`,
-        );
-      }
-    }
+    await expect(definitions(dialog)).toHaveCount(4);
+    await expect(memories(dialog)).toHaveCount(4);
     if (width < 1182) {
       // Exercise wrapping on translated/custom text without touching the fixture DTO.
       await memories(dialog)
@@ -388,7 +323,7 @@ for (const [width, height, largeText] of [
         expect.soft(row.top).toBeGreaterThanOrEqual(rows[index - 1].bottom);
     }
     expect.soft(horizontalOverflow).toBeLessThanOrEqual(1);
-    if (width < 1182) expect.soft(rows[1].lineCount).toBeGreaterThan(1);
+    if (width < 1182) expect.soft(rows[6].lineCount).toBeGreaterThan(1);
     if (test.info().errors.length) return;
 
     const firstDefinition = definitions(dialog).first();

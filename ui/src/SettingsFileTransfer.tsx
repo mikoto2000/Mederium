@@ -12,7 +12,6 @@ import type {
   ObservationWorld,
   ResourceApplicationService,
   Snapshot,
-  WorldSetReceipt,
 } from "./resourceApplication.js";
 
 export type FileTransferDestination =
@@ -130,10 +129,6 @@ export function SettingsFileTransfer({
     (item) => item.id === (placeId ?? savedPlace?.id),
   );
   const scope = scopeOf(world, place);
-  const worldExportDestination = scopeOf(chosenWorld, savedPlace);
-  const worldExportScope = matchesScope(scope, worldExportDestination)
-    ? scope
-    : null;
   const residentDestination = scopeOf(chosenWorld, residentPlace);
   const target =
     scope && matchesScope(scope, residentDestination)
@@ -143,10 +138,6 @@ export function SettingsFileTransfer({
   const targetKey = JSON.stringify([target, residentFiles?.memoryAvailable]);
   const worldName =
     chosenWorld && distinctName(worlds, worlds.indexOf(chosenWorld));
-  const savedPlaceName =
-    chosenWorld &&
-    savedPlace &&
-    distinctName(chosenWorld.places, chosenWorld.places.indexOf(savedPlace));
   const residentPlaceName =
     chosenWorld &&
     residentPlace &&
@@ -194,9 +185,9 @@ export function SettingsFileTransfer({
       opening && fromPreparation,
     );
   }
-  function openWorld(receipt: WorldSetReceipt) {
-    const next = worlds.find((item) => item.id === receipt.worldId);
-    const first = next?.places.find((item) => item.id === next.selectedPlaceId);
+  function openWorld(worldId: string, placeId: string) {
+    const next = worlds.find((item) => item.id === worldId);
+    const first = next?.places.find((item) => item.id === placeId);
     const destination = scopeOf(next, first);
     if (destination) {
       setWorldId(undefined);
@@ -225,7 +216,6 @@ export function SettingsFileTransfer({
             key={scopeKey}
             source="samples"
             fromPreparation={fromPreparation}
-            scope={scope}
             service={worldSets}
             busy={busy}
             disabled={disabled}
@@ -237,7 +227,6 @@ export function SettingsFileTransfer({
           </h4>
           <WorldSetImport
             key={`${scopeKey}:${redirect?.version ?? 0}`}
-            scope={scope}
             service={worldSets}
             busy={busy}
             disabled={disabled}
@@ -249,7 +238,7 @@ export function SettingsFileTransfer({
           />
         </>
       )}
-      {(worldSets || residentFiles) && worlds.length > 0 && (
+      {residentFiles && worlds.length > 0 && (
         <fieldset disabled={busy}>
           <legend>
             {snapshot.managedResidents
@@ -327,35 +316,12 @@ export function SettingsFileTransfer({
       {worldSets && (
         <>
           <h4>ワールドセットの書き出し</h4>
-          {savedPlaceName && (
-            <p>
-              {worldName}の全ての場を含め、保存されている選択場「
-              {savedPlaceName}」を取り込み後の初期表示場にします。
-            </p>
-          )}
-          {worldExportDestination && !worldExportScope && (
-            <>
-              <p>
-                選択場「{savedPlaceName}
-                」で書き出すには、観察対象を切り替えてください。ファイル操作を取り消しても切り替え先に留まります。
-              </p>
-              <button
-                type="button"
-                disabled={busy || disabled}
-                onClick={() => selectScope(worldExportDestination)}
-              >
-                書き出す世界に切り替える
-              </button>
-            </>
-          )}
           <WorldSetExport
             key={scopeKey}
-            scope={worldExportScope}
             service={worldSets}
             busy={busy}
             disabled={disabled}
             command={command}
-            worldName={worldName}
           />
         </>
       )}

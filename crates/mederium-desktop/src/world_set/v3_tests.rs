@@ -1,0 +1,625 @@
+use super::{
+    native::{FileError, WorldSetFiles, PREVIEW_TTL_MS},
+    v3::{self, Checked, Memory, PlaceEntry, Profile, ResidentEntry, Selection, WorldEntry},
+    *,
+};
+use crate::{
+    generation2::Generation2Store,
+    resident_transfer::{
+        AssessmentProvenance, EventOrigin, ExperienceOrigin, ExperienceTurn, H1Snapshot,
+        ProjectedEvent, Projection, ResidentOrigin, H1_REVISION, H1_SELECTION,
+    },
+    resource_driver::{ResourceControl, ResourceDriver},
+};
+use mederium_engine::{Clock, RandomSource};
+use serde_json::json;
+use std::{
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+};
+
+fn key(n: u128) -> String {
+    id(n).to_string()
+}
+
+fn id(n: u128) -> Uuid {
+    Uuid::from_u128(0x00000000_0000_4000_8000_000000000000 + n)
+}
+
+fn profile() -> Profile {
+    Profile {
+        values: InitialProfile {
+            stamina: Stamina::Unassessed,
+            memory: MemoryCapacity::Provisional,
+        },
+        stamina_origin: None,
+        trait_origin: None,
+    }
+}
+
+fn memory(owner: u128) -> Memory {
+    Memory {
+        owner: key(owner),
+        initial: None,
+        experience: H1Snapshot {
+            revision: H1_REVISION.into(),
+            selection: H1_SELECTION.into(),
+            canonical: String::new(),
+            blocks: vec![],
+            compacted_through: 0,
+            high_water: 3,
+            recent: vec![ExperienceTurn {
+                position: 3,
+                origin: ExperienceOrigin {
+                    store_id: id(71),
+                    world_id: id(72),
+                    place_id: id(73),
+                    resident_id: id(74),
+                    turn_id: id(75),
+                },
+                events: vec![ProjectedEvent {
+                    origin: EventOrigin {
+                        event_id: id(76),
+                        sequence: 4,
+                        speaker: None,
+                    },
+                    visibility: Projection::SelfOnly,
+                    text: format!("PRIVATE-{owner}"),
+                }],
+            }],
+        },
+    }
+}
+
+fn fixture() -> v3::Package {
+    v3::Package {
+        id: key(1),
+        worlds: [2, 3]
+            .into_iter()
+            .map(|n| {
+                (
+                    WorldEntry {
+                        key: key(n),
+                        name: "同名の世界".into(),
+                        interval_seconds: 30,
+                    },
+                    format!("WORLD-{n}"),
+                )
+            })
+            .collect(),
+        places: [(4, 2), (5, 3), (6, 3)]
+            .into_iter()
+            .map(|(n, world)| {
+                (
+                    PlaceEntry {
+                        key: key(n),
+                        name: "同名の場".into(),
+                        world: key(world),
+                    },
+                    format!("PLACE-{n}"),
+                )
+            })
+            .collect(),
+        residents: [7, 8]
+            .into_iter()
+            .map(|n| {
+                (
+                    ResidentEntry {
+                        key: key(n),
+                        name: "同名の住人".into(),
+                        has_icon: false,
+                        has_memory: true,
+                        profile: profile(),
+                    },
+                    ResidentBody {
+                        soul: format!("SOUL-{n}"),
+                        icon: None,
+                    },
+                    Some(memory(n)),
+                )
+            })
+            .collect(),
+    }
+}
+
+fn selection(definitions: &[u128], memory: &[u128]) -> Selection {
+    Selection {
+        definitions: definitions.iter().copied().map(key).collect(),
+        memory: memory.iter().copied().map(key).collect(),
+    }
+}
+
+fn checked(package: &v3::Package) -> Checked {
+    v3::decode(&v3::encode(package).unwrap()).unwrap()
+}
+
+async fn stopped(store: &Generation2Store) {
+    sqlx::query("UPDATE checkpoint SET lifecycle='Stopped'")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+}
+
+#[test]
+fn world_set_v3_validates_parent_keys_memory_owner_and_minimal_packages() {
+    let mut package = fixture();
+    let by_key = package.items();
+    assert_eq!(
+        selection(&[], &[]).validate(&by_key),
+        Err(Error::InvalidInput)
+    );
+    assert_eq!(selection(&[4], &[]).validate(&by_key), Err(Error::Conflict));
+    assert_eq!(
+        selection(&[7], &[8]).validate(&by_key),
+        Err(Error::InvalidInput)
+    );
+    for (keys, memory) in [
+        (&[2][..], &[][..]),
+        (&[2, 4][..], &[][..]),
+        (&[7][..], &[7][..]),
+        (&[2, 3, 5, 8][..], &[8][..]),
+        (&[2, 3, 4, 5, 6, 7, 8][..], &[7, 8][..]),
+    ] {
+        selection(keys, memory).validate(&by_key).unwrap();
+    }
+    package.places[0].0.world = key(100);
+    assert!(v3::encode(&package).is_err());
+    package.places[0].0.world = key(2);
+    package.residents[0].0.key = key(2);
+    assert!(v3::encode(&package).is_err());
+    package.residents[0].0.key = key(7);
+    package.residents[0].2.as_mut().unwrap().owner = key(8);
+    assert!(v3::encode(&package).is_err());
+    package.residents.clear();
+    package.places.clear();
+    let world_only = checked(&package);
+    assert_eq!(world_only.package.items().len(), 2);
+    let mut package = fixture();
+    package.worlds.clear();
+    package.places.clear();
+    let resident_only = checked(&package);
+    assert_eq!(resident_only.package.items().len(), 2);
+    assert!(resident_only.package.residents[0]
+        .2
+        .as_ref()
+        .unwrap()
+        .experience
+        .canonical
+        .is_empty());
+}
+
+#[tokio::test]
+async fn world_set_v3_imports_two_worlds_and_selected_memory_then_reexports_unaffiliated() {
+    let store = Generation2Store::memory().await.unwrap();
+    stopped(&store).await;
+    let source = checked(&fixture());
+    let chosen = selection(&[2, 3, 4, 6, 7, 8], &[7]);
+    let received = store
+        .accept_world_set_v3(
+            id(90),
+            &source,
+            chosen.clone(),
+            (false, false),
+            Uuid::new_v4,
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(received.items.len(), 6);
+    let find = |n| received.items.iter().find(|r| r.key == key(n)).unwrap();
+    assert_eq!(find(4).world_id.as_deref(), Some(find(2).id.as_str()));
+    assert_eq!(find(6).world_id.as_deref(), Some(find(3).id.as_str()));
+    let state: (i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM agents WHERE world_id IS NULL),
+                (SELECT count(*) FROM resident_placements),
+                (SELECT count(*) FROM memberships WHERE present=1),
+                (SELECT count(*) FROM world_selected_places),
+                (SELECT count(*) FROM resource_executions),
+                (SELECT count(*) FROM resource_account_versions),
+                (SELECT count(*) FROM resource_dispatch_claims)",
+    )
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(state, (2, 0, 0, 0, 0, 0, 0));
+    let roster = store.world_set_sources().await.unwrap();
+    let new = roster.iter().find(|s| s.item.has_memory).unwrap();
+    assert_eq!(roster.iter().filter(|s| s.item.has_memory).count(), 1);
+    let selected = Selection {
+        definitions: [new.item.key.clone()].into(),
+        memory: [new.item.key.clone()].into(),
+    };
+    let captured = store
+        .capture_world_set_v3(id(91), &roster, &selected)
+        .await
+        .unwrap();
+    let exported = v3::encode(&captured).unwrap();
+    assert!(!exported
+        .windows(b"PRIVATE-8".len())
+        .any(|bytes| bytes == b"PRIVATE-8"));
+    assert!(exported
+        .windows(b"PRIVATE-7".len())
+        .any(|bytes| bytes == b"PRIVATE-7"));
+    let reimport = v3::decode(&exported).unwrap();
+    let before = &source.package.residents[0].2.as_ref().unwrap().experience;
+    let after = &reimport.package.residents[0].2.as_ref().unwrap().experience;
+    assert_eq!(
+        serde_json::to_value(after).unwrap(),
+        serde_json::to_value(before).unwrap()
+    );
+    let cursor: i64 =
+        sqlx::query_scalar("SELECT high_water FROM resident_memory_cursors WHERE agent_id=?")
+            .bind(&find(7).id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(cursor, 3);
+    assert_eq!(
+        store.world_set_v3_operation(id(90)).await.unwrap(),
+        Some(received)
+    );
+}
+
+#[tokio::test]
+async fn world_set_v3_static_stamina_restarts_full_and_preserves_provenance() {
+    let store = Generation2Store::memory().await.unwrap();
+    stopped(&store).await;
+    let mut package = fixture();
+    let (entry, body, _) = &mut package.residents[0];
+    let origin = AssessmentProvenance {
+        resident: ResidentOrigin {
+            store_id: id(20),
+            resident_id: id(21),
+            world_id: id(22),
+            place_id: None,
+        },
+        execution_id: id(23),
+        version: crate::stamina_contract::VERSION.into(),
+        soul_sha256: Sha256::digest(body.soul.as_bytes()).into(),
+    };
+    entry.profile.values.stamina = Stamina::Assessed {
+        level: 3,
+        capacity: "100000".into(),
+        policy_version: 1,
+        evaluation_version: origin.version.clone(),
+        soul_sha256: sha256(body.soul.as_bytes()),
+    };
+    entry.profile.stamina_origin = Some(origin.into());
+    let received = store
+        .accept_world_set_v3(
+            id(92),
+            &checked(&package),
+            selection(&[7], &[]),
+            (false, false),
+            Uuid::new_v4,
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    let energy: (i64, i64, i64) =
+        sqlx::query_as("SELECT capacity,raw,held FROM resident_energy WHERE agent_id=?")
+            .bind(&received.items[0].id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(energy, (100_000, 100_000, 0));
+    let roster = store.world_set_sources().await.unwrap();
+    let captured = store
+        .capture_world_set_v3(
+            id(93),
+            &roster,
+            &Selection {
+                definitions: [roster[0].item.key.clone()].into(),
+                memory: Default::default(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(&package.residents[0].0.profile).unwrap(),
+        serde_json::to_value(&captured.residents[0].0.profile).unwrap(),
+    );
+    assert!(!captured.residents[0].0.has_memory);
+}
+
+#[tokio::test]
+async fn world_set_v3_rolls_back_then_deduplicates_and_creates_explicit_copies() {
+    let root = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
+    let store = Generation2Store::open(root.path()).await.unwrap();
+    stopped(&store).await;
+    let package = checked(&fixture());
+    let chosen = selection(&[2, 3, 4, 5, 7, 8], &[7]);
+    let mut ids = [id(101), id(102), id(103), id(104), id(105), id(105)].into_iter();
+    let failed = store
+        .accept_world_set_v3(
+            id(94),
+            &package,
+            chosen.clone(),
+            (false, false),
+            || ids.next().unwrap(),
+            || Ok(()),
+        )
+        .await;
+    assert!(matches!(failed, Err(Error::Conflict)));
+    assert!(store.world_set_sources().await.unwrap().is_empty());
+    assert!(store
+        .world_set_v3_operation(id(94))
+        .await
+        .unwrap()
+        .is_none());
+    let (left, right) = tokio::join!(
+        store.accept_world_set_v3(
+            id(95),
+            &package,
+            chosen.clone(),
+            (false, false),
+            Uuid::new_v4,
+            || Ok(())
+        ),
+        store.accept_world_set_v3(
+            id(96),
+            &package,
+            chosen.clone(),
+            (false, false),
+            Uuid::new_v4,
+            || Ok(())
+        ),
+    );
+    let result = left.unwrap();
+    assert_eq!(result, right.unwrap());
+    store.close().await;
+    let store = Generation2Store::open(root.path()).await.unwrap();
+    assert_eq!(
+        store
+            .inspect_world_set_v3(&package, &chosen, false)
+            .await
+            .unwrap(),
+        Some(result.clone())
+    );
+    let mut changed = fixture();
+    changed.worlds[0].1.push_str(" changed");
+    assert!(matches!(
+        store
+            .inspect_world_set_v3(&checked(&changed), &chosen, false)
+            .await,
+        Err(Error::Conflict)
+    ));
+    let other = store
+        .accept_world_set_v3(
+            id(97),
+            &package,
+            selection(&[2], &[]),
+            (false, false),
+            Uuid::new_v4,
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(other.items.len(), 1);
+    let copy = store
+        .accept_world_set_v3(
+            id(98),
+            &package,
+            chosen,
+            (false, true),
+            Uuid::new_v4,
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    assert!(copy
+        .items
+        .iter()
+        .zip(&result.items)
+        .all(|(a, b)| a.key == b.key && a.id != b.id));
+}
+
+#[derive(Clone, Default)]
+struct FakeClock(Arc<AtomicU64>);
+impl Clock for FakeClock {
+    fn monotonic_millis(&self) -> u64 {
+        self.0.load(Ordering::Relaxed)
+    }
+    fn accounting_utc_seconds(&self) -> Result<i64, Error> {
+        Ok(1)
+    }
+}
+struct NoDraw;
+impl RandomSource for NoDraw {
+    fn next_u64(&mut self) -> Result<u64, Error> {
+        panic!("file I/O must not draw for inference")
+    }
+}
+fn choose(path: PathBuf) -> impl std::future::Future<Output = Result<Option<PathBuf>, Error>> {
+    std::future::ready(Ok(Some(path)))
+}
+
+#[tokio::test]
+async fn world_set_v3_native_binds_selection_and_file_and_keeps_memory_out_of_ipc() {
+    let root = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
+    let store = Arc::new(Generation2Store::memory().await.unwrap());
+    let clock = FakeClock::default();
+    let driver = ResourceDriver::new(store.clone(), clock.clone(), NoDraw)
+        .await
+        .unwrap();
+    driver.control(ResourceControl::Stop, false).await.unwrap();
+    let files = WorldSetFiles::new(driver.clone());
+    let path = root.path().join("synthetic.zip");
+    let package = fixture();
+    std::fs::write(&path, v3::encode(&package).unwrap()).unwrap();
+    let preview = files
+        .preview_import(driver.operation_context(), choose(path.clone()))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!serde_json::to_string(&preview).unwrap().contains("PRIVATE"));
+    assert!(matches!(
+        files.accept(preview.id).await,
+        Err(FileError::Expired)
+    ));
+    let first = files
+        .review(preview.id, selection(&[7], &[7]), false, false)
+        .await
+        .unwrap();
+    assert!(!serde_json::to_string(&first).unwrap().contains("PRIVATE"));
+    files.cancel(first.id).await;
+    assert!(matches!(
+        files.accept(first.id).await,
+        Err(FileError::Expired)
+    ));
+    let review = files
+        .review(preview.id, selection(&[8], &[]), false, false)
+        .await
+        .unwrap();
+    let mut replacement = fixture();
+    replacement.worlds[0].1.push('!');
+    std::fs::write(&path, v3::encode(&replacement).unwrap()).unwrap();
+    assert!(matches!(
+        files.accept(review.id).await,
+        Err(FileError::Domain(Error::Conflict))
+    ));
+    assert!(store.world_set_sources().await.unwrap().is_empty());
+    let sample = files
+        .preview_sample(driver.operation_context(), "rain-window")
+        .await
+        .unwrap();
+    let row = serde_json::to_value(&sample).unwrap();
+    assert_eq!(row["version"], json!(3));
+    let pick = Selection {
+        definitions: [row["items"][0]["key"].as_str().unwrap().to_owned()].into(),
+        memory: Default::default(),
+    };
+    let review = files.review(sample.id, pick, false, false).await.unwrap();
+    clock.0.store(PREVIEW_TTL_MS, Ordering::Relaxed);
+    assert!(matches!(
+        files.accept(review.id).await,
+        Err(FileError::Expired)
+    ));
+    assert!(store.world_set_sources().await.unwrap().is_empty());
+
+    for old in [
+        super::encode(&super::tests::fixture()).unwrap(),
+        initial_memory_archive::encode(
+            &super::tests::fixture(),
+            &BTreeMap::from([(key(3), "合成記憶".into())]),
+        )
+        .unwrap(),
+    ] {
+        std::fs::write(&path, old).unwrap();
+        assert!(matches!(
+            files
+                .preview_import(driver.operation_context(), choose(path.clone()))
+                .await,
+            Err(FileError::Format("UnsupportedWorldSet")),
+        ));
+    }
+}
+#[tokio::test]
+async fn world_set_v3_continues_legacy_initial_body_in_a_fresh_resident() {
+    let original = "初期記憶の合成本文\r\n🪴";
+    let (source, origin) =
+        crate::generation2::world_set_storage::initial_memory_tests::store_with_initial_body(
+            original,
+        )
+        .await;
+    let source_items = source.world_set_sources().await.unwrap();
+    let owner = source_items
+        .iter()
+        .find(|source| source.item.has_memory)
+        .unwrap()
+        .item
+        .key
+        .clone();
+    let chosen = Selection {
+        definitions: [owner.clone()].into(),
+        memory: [owner.clone()].into(),
+    };
+    let archive = checked(
+        &source
+            .capture_world_set_v3(id(111), &source_items, &chosen)
+            .await
+            .unwrap(),
+    );
+    let saved = archive.package.residents[0].2.as_ref().unwrap();
+    assert_eq!(saved.initial.as_ref().unwrap().seed.body(), original);
+    assert!(saved.experience.recent.is_empty());
+    let destination = Generation2Store::memory().await.unwrap();
+    stopped(&destination).await;
+    let accepted = destination
+        .accept_world_set_v3(
+            id(112),
+            &archive,
+            chosen,
+            (false, false),
+            Uuid::new_v4,
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    let mut tx = destination.resources().pool.begin().await.unwrap();
+    let imported =
+        crate::generation2::initial_memory_storage::owned_in(&mut tx, &accepted.items[0].id)
+            .await
+            .unwrap()
+            .unwrap();
+    assert_eq!(origin.origin(), imported.origin());
+    assert_eq!(imported.body(), original);
+    let record: String = sqlx::query_scalar(
+        "SELECT receipt FROM resource_commands WHERE operation='AcceptWorldSetSelection'",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert!(!record.contains("name"));
+    assert!(!record.contains(original));
+}
+
+#[tokio::test]
+async fn world_set_v3_replays_legacy_bundled_sample_without_registering_anything() {
+    use crate::generation2::world_set_storage::Acceptance;
+    let store = Generation2Store::memory().await.unwrap();
+    stopped(&store).await;
+    let old = super::samples::package("rain-window").unwrap();
+    let original = store
+        .accept_world_set(
+            &old,
+            Acceptance {
+                operation: id(113),
+                scope: None,
+                additional_copy: false,
+                name: None,
+            },
+            Uuid::new_v4,
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    let catalog = store.world_set_sources().await.unwrap();
+    let sample = super::samples::current("rain-window").unwrap();
+    let all = Selection {
+        definitions: sample
+            .package
+            .items()
+            .into_iter()
+            .map(|item| item.key)
+            .collect(),
+        memory: Default::default(),
+    };
+    let received = store
+        .accept_world_set_v3(
+            id(114),
+            &sample,
+            all,
+            (true, false),
+            Uuid::new_v4,
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(received.items[0].id, original.world_id);
+    assert_eq!(received.items[1].id, original.place_id);
+    assert_eq!(store.world_set_sources().await.unwrap(), catalog);
+}

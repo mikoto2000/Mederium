@@ -1003,11 +1003,11 @@
         "accept_resident_file",
         "export_resident_file",
       ]);
-      let worldSetMemoryReview = null;
-      let worldSetReceipt = null;
-      const sampleReceipts = new Map();
-      const sampleWorlds = new Map();
-      let selectedSample = null;
+      let worldSetActive = null;
+      let worldSetReview = null;
+      const worldSetReceipts = new Map();
+      const worldSetOperations = new Map();
+      const addedWorlds = new Set();
       const sampleWithDefault =
         scene === "world-sets" &&
         new URLSearchParams(location.search).has("sampleDefault");
@@ -1046,19 +1046,6 @@
               },
             ]
           : []),
-      ];
-      const gardenCount = worldSetWithMemory ? 3 : 1;
-      const worldSetPlaces = [
-        {
-          name: "合成の庭",
-          initial: true,
-          residents: worldSetResidents.slice(0, gardenCount),
-        },
-        {
-          name: "合成の窓辺",
-          initial: false,
-          residents: worldSetResidents.slice(gardenCount),
-        },
       ];
       if (scene === "world-sets") {
         snapshot.worldSetAvailable = true;
@@ -2373,197 +2360,223 @@
         if (scene === "world-sets" && !residentFileCommands.has(command)) {
           switch (command) {
             case "preview_world_set_export":
-            case "preview_world_set_import":
-              if (
-                command === "preview_world_set_import" &&
-                !args.sampleId &&
-                wrongWorldFile
-              ) {
+            case "preview_world_set_import": {
+              const importing = command === "preview_world_set_import";
+              worldSetReview = null;
+              if (importing && !args.sampleId && wrongWorldFile) {
                 wrongWorldFile = false;
                 throw "WorldSetResidentFile";
               }
-              if (fileTransferTest && command === "preview_world_set_export") {
-                const { world, place } = snapshot.catalog;
-                if (
-                  args.scope.worldId !== world.id ||
-                  args.scope.worldRevision !== world.revision ||
-                  args.scope.placeId !== place.id ||
-                  args.scope.placeRevision !== place.revision
-                )
-                  throw "Conflict";
-              }
-              selectedSample =
-                command === "preview_world_set_import"
-                  ? worldSetSamples.find(
-                      (item) => item.sampleId === args.sampleId,
-                    )
-                  : null;
-              if (selectedSample) {
-                return {
-                  id: "world-preview-" + ++worldSetPreview,
-                  version: 1,
-                  name: selectedSample.name,
-                  places: selectedSample.places.map((place) => ({
-                    name: place.name,
-                    initial: place.placeKey === selectedSample.initialPlaceKey,
-                    residents: place.residents.map(({ name }) => ({
-                      name,
-                      staminaAssessed: false,
-                      memoryAssessed: false,
-                    })),
-                  })),
-                  sameName: snapshot.observationWorlds.some(
-                    (item) => item.name === selectedSample.name,
-                  ),
-                  existing: sampleReceipts.get(selectedSample.sampleId) ?? null,
-                };
-              }
-              if (args.sampleId !== undefined) throw "InvalidInput";
-              const importingMemory =
-                command === "preview_world_set_import" && worldSetWithMemory;
-              return {
+              const sample =
+                args.sampleId &&
+                worldSetSamples.find((item) => item.sampleId === args.sampleId);
+              if (args.sampleId && !sample) throw "InvalidInput";
+              const item = (
+                key,
+                name,
+                kind,
+                parent = null,
+                hasMemory = false,
+              ) => ({
+                key,
+                name,
+                kind,
+                parent,
+                hasMemory,
+              });
+              const packageKey = sample?.sampleId ?? "synthetic-file";
+              const worldKey = sample ? sample.packageId : "world-set-a";
+              const items = sample
+                ? [
+                    item(worldKey, sample.name, "world"),
+                    ...sample.places.map((place) =>
+                      item(place.key, place.name, "place", worldKey),
+                    ),
+                    ...sample.residents.map((resident) =>
+                      item(resident.key, resident.name, "resident"),
+                    ),
+                  ]
+                : [
+                    item("world-set-a", world.name, "world"),
+                    item("world-set-b", world.name, "world"),
+                    item(
+                      "world-set-place-a",
+                      "合成の庭",
+                      "place",
+                      "world-set-a",
+                    ),
+                    item(
+                      "world-set-place-b",
+                      "合成の窓辺",
+                      "place",
+                      "world-set-b",
+                    ),
+                    item(
+                      "world-set-place-c",
+                      "合成の庭",
+                      "place",
+                      "world-set-b",
+                    ),
+                    ...worldSetResidents.map(({ name, selectionKey }) =>
+                      item(
+                        selectionKey,
+                        name,
+                        "resident",
+                        null,
+                        worldSetWithMemory,
+                      ),
+                    ),
+                  ];
+              const preview = {
                 id: "world-preview-" + ++worldSetPreview,
-                version: importingMemory ? 2 : 1,
-                name: world.name,
-                includesPrivateMemory: importingMemory,
-                places:
-                  command === "preview_world_set_export"
-                    ? fileTransferTest &&
-                      args.scope.worldId === "transfer-world"
-                      ? snapshot.observationWorlds
-                          .find(({ id }) => id === args.scope.worldId)
-                          .places.map(({ id, name }) => ({
-                            name,
-                            initial: id === args.scope.placeId,
-                            residents: [],
-                          }))
-                      : worldSetPlaces
-                    : worldSetPlaces.map((place) => ({
-                        ...place,
-                        residents: place.residents.map(
-                          ({ selectionKey, ...resident }) => ({
-                            ...resident,
-                            initialMemory:
-                              importingMemory &&
-                              selectionKey === "world-set-resident-b",
-                          }),
-                        ),
-                      })),
-                sameName: command === "preview_world_set_import",
-                existing:
-                  command === "preview_world_set_import"
-                    ? worldSetReceipt
-                    : null,
+                version: 3,
+                sample: !!sample,
+                items,
               };
+              worldSetActive = { preview, importing, packageKey };
+              return preview;
+            }
             case "cancel_world_set_preview":
-              selectedSample = null;
-              if (worldSetMemoryReview === args.previewId)
-                worldSetMemoryReview = null;
+              if (worldSetActive?.preview.id === args.previewId) {
+                worldSetActive = null;
+                worldSetReview = null;
+              }
+              if (worldSetReview?.review.id === args.previewId)
+                worldSetReview = null;
               return;
-            case "export_world_set":
-              return true;
-            case "review_world_set_export": {
-              if (logParams.has("holdMemoryReview")) {
+            case "review_world_set_export":
+            case "review_world_set_import": {
+              const importing = command === "review_world_set_import";
+              if (
+                worldSetActive?.preview.id !== args.previewId ||
+                importing !== worldSetActive.importing
+              ) {
+                throw "WorldSetPreviewExpired";
+              }
+              if (!importing && logParams.has("holdMemoryReview")) {
                 await new Promise((resolve) => {
                   window.finishWorldSetReview = resolve;
                 });
               }
+              const { definitions, memory } = args.selection;
+              const items = worldSetActive.preview.items.filter(({ key }) =>
+                definitions.includes(key),
+              );
               if (
-                !args.memoryKeys.every((key) => args.residentKeys.includes(key))
-              )
-                throw "InvalidInput";
-              worldSetMemoryReview = "memory-review-" + ++worldSetPreview;
-              const residents = worldSetPlaces
-                .flatMap((place) =>
-                  place.residents
-                    .filter(({ selectionKey }) =>
-                      args.memoryKeys.includes(selectionKey),
-                    )
-                    .map(({ name, selectionKey }) => ({
-                      name,
-                      selectionKey,
-                      place: place.name,
-                      included: true,
-                    })),
+                !items.length ||
+                items.length !== definitions.length ||
+                items.some(
+                  ({ parent }) => parent && !definitions.includes(parent),
+                ) ||
+                !memory.every((key) =>
+                  items.some((item) => item.key === key && item.hasMemory),
                 )
-                .reverse();
-              return {
-                id: worldSetMemoryReview,
-                worldName: world.name,
-                plainZip: true,
-                includesPrivateMemory: residents.length > 0,
-                residents,
+              ) {
+                throw "InvalidInput";
+              }
+              const key = JSON.stringify([
+                worldSetActive.packageKey,
+                [...definitions].sort(),
+                [...memory].sort(),
+              ]);
+              const review = {
+                id: "world-review-" + ++worldSetPreview,
+                items,
+                memoryKeys: memory,
+                existing: importing
+                  ? (worldSetReceipts.get(key) ?? null)
+                  : null,
+                additionalCopy: args.additionalCopy ?? false,
               };
+              if (review.additionalCopy && !review.existing) throw "Conflict";
+              worldSetReview = { review, importing, key };
+              return review;
             }
             case "export_reviewed_world_set":
-              if (args.previewId !== worldSetMemoryReview)
+              if (
+                args.previewId !== worldSetReview?.review.id ||
+                worldSetReview.importing
+              )
                 throw "WorldSetPreviewExpired";
-              worldSetMemoryReview = null;
+              worldSetReview = null;
               return true;
             case "accept_world_set": {
-              const id = "new-world-" + snapshot.observationWorlds.length;
-              if (selectedSample) {
-                const sample = selectedSample;
-                if (args.additionalCopy !== sampleReceipts.has(sample.sampleId))
-                  throw "Conflict";
-                const places = sample.places.map((place, index) => ({
-                  id: id + "-place-" + index,
-                  name: place.name,
-                  revision: 1,
-                }));
-                const placeId =
-                  places[
-                    sample.places.findIndex(
-                      (place) => place.placeKey === sample.initialPlaceKey,
-                    )
-                  ].id;
-                const added = {
-                  id,
-                  name: args.name ?? sample.name,
-                  revision: 1,
-                  selectedPlaceId: placeId,
-                  places,
-                };
-                snapshot.observationWorlds.push(added);
-                sampleWorlds.set(id, sample);
-                const receipt = {
-                  worldId: id,
-                  placeId,
-                  worldName: added.name,
-                  deleted: false,
-                };
-                if (!args.additionalCopy)
-                  sampleReceipts.set(sample.sampleId, receipt);
-                return receipt;
+              const replay = worldSetOperations.get(args.previewId);
+              if (replay) return replay;
+              if (
+                args.previewId !== worldSetReview?.review.id ||
+                !worldSetReview.importing
+              )
+                throw "WorldSetPreviewExpired";
+              const { review, key } = worldSetReview;
+              worldSetReview = null;
+              if (review.existing && !review.additionalCopy) {
+                worldSetOperations.set(args.previewId, review.existing);
+                return review.existing;
               }
-              const place = {
-                id: id + "-place",
-                name: worldSetPlaces[0].name,
-                revision: 1,
-              };
-              const added = {
-                id,
-                name: args.name ?? world.name,
-                revision: 1,
-                selectedPlaceId: place.id,
-                places: [place],
-              };
-              snapshot.observationWorlds.push(added);
-              const receipt = {
-                worldId: id,
-                placeId: place.id,
-                worldName: added.name,
-                deleted: false,
-              };
-              worldSetReceipt ??= receipt;
+              const worlds = new Map();
+              const received = [];
+              for (const item of review.items) {
+                const id = "accepted-" + ++worldSetPreview;
+                let worldId = null;
+                if (item.kind === "world") {
+                  const world = {
+                    id,
+                    name: item.name,
+                    revision: 1,
+                    selectedPlaceId: null,
+                    places: [],
+                  };
+                  snapshot.observationWorlds.push(world);
+                  worlds.set(item.key, world);
+                  addedWorlds.add(id);
+                } else if (item.kind === "place") {
+                  const world = worlds.get(item.parent);
+                  worldId = world.id;
+                  world.places.push({
+                    id,
+                    worldId,
+                    name: item.name,
+                    revision: 1,
+                  });
+                } else {
+                  snapshot.managedResidents ??= [];
+                  snapshot.managedResidents.push({
+                    definition: {
+                      ...agent,
+                      id,
+                      name: item.name,
+                      worldId: null,
+                      modelProfileId: null,
+                      revision: 1,
+                    },
+                    worldId: null,
+                    placeId: null,
+                    present: false,
+                    membershipRevision: 1,
+                  });
+                }
+                received.push({
+                  key: item.key,
+                  id,
+                  worldId,
+                  kind: item.kind,
+                  name: item.name,
+                  deleted: false,
+                });
+              }
+              const receipt = { operationId: args.previewId, items: received };
+              if (!review.additionalCopy) worldSetReceipts.set(key, receipt);
+              worldSetOperations.set(args.previewId, receipt);
               return receipt;
             }
+
             case "select_observation_scope": {
               const picked = snapshot.observationWorlds.find(
                 (item) => item.id === args.destination.worldId,
               );
 
-              const sample = sampleWorlds.get(picked.id);
+              const added = addedWorlds.has(picked.id);
               const placeIndex = picked.places.findIndex(
                 (item) => item.id === args.destination.placeId,
               );
@@ -2576,25 +2589,11 @@
                       name: "同名の住人",
                       revision: index + 7,
                     }))
-                  : sample
-                    ? sample.places[placeIndex].residents.map(
-                        ({ name }, index) => ({
-                          ...agent,
-                          id:
-                            picked.id + "-resident-" + placeIndex + "-" + index,
-                          worldId: picked.id,
-                          name,
-                          modelProfileId: null,
-                        }),
-                      )
-                    : picked.id.startsWith("new-world-")
-                      ? ["a", "b"].map((suffix) => ({
-                          ...agent,
-                          id: picked.id + "-resident-" + suffix,
-                          worldId: picked.id,
-                          name: "架空の住人",
-                        }))
-                      : catalog.agents;
+                  : added
+                    ? (snapshot.managedResidents ?? [])
+                        .filter(({ worldId }) => worldId === picked.id)
+                        .map(({ definition }) => definition)
+                    : catalog.agents;
               snapshot.memberships = residents.map((resident) => ({
                 agentId: resident.id,
                 present: false,
@@ -2608,14 +2607,14 @@
                 place: { ...picked.places[placeIndex], worldId: picked.id },
                 agents: residents,
               };
-              if (sample) {
+              if (added) {
                 snapshot.settings.worldTokens = null;
                 snapshot.setupResidents = [];
                 snapshot.timeline = [];
                 samplePreparation?.selected();
               }
               snapshot.editingCatalog = snapshot.catalog;
-              if (fileTransferTest) {
+              if (fileTransferTest || added) {
                 picked.selectedPlaceId = args.destination.placeId;
                 snapshot.operationContext.epoch = String(
                   Number(snapshot.operationContext.epoch) + 1,
@@ -2629,6 +2628,42 @@
               return;
             }
 
+            case "change_resident_membership": {
+              const resident = snapshot.managedResidents.find(
+                ({ definition }) => definition.id === args.id,
+              );
+              const change = args.change;
+              if (!resident || !change) throw "Conflict";
+              resident.definition.revision++;
+              if (change.kind === "World") {
+                resident.worldId = change.worldId;
+                resident.definition.worldId = change.worldId;
+              } else if (change.kind === "Place") {
+                resident.placeId = change.destination.placeId;
+              } else {
+                throw "InvalidInput";
+              }
+              if (resident.worldId === snapshot.catalog.world?.id) {
+                const prior = snapshot.catalog.agents.findIndex(
+                  ({ id }) => id === resident.definition.id,
+                );
+                if (prior === -1) {
+                  snapshot.catalog.agents.push(resident.definition);
+                  snapshot.memberships.push({
+                    agentId: resident.definition.id,
+                    present: false,
+                    revision: 1,
+                  });
+                  snapshot.editingMemberships = snapshot.memberships;
+                }
+                samplePreparation?.selected();
+                const projected = snapshot.residents.find(
+                  ({ id }) => id === resident.definition.id,
+                );
+                if (projected) projected.placeId = resident.placeId;
+              }
+              return {};
+            }
             case "apply_change": {
               if (samplePreparation)
                 return samplePreparation.handle(command, args);

@@ -377,12 +377,10 @@ async fn balance(store: &Generation2Store, world: &str) -> i64 {
 #[tokio::test]
 async fn world_set_memory_h1_commits_reexports_and_fences_legacy_transfer() {
     use crate::{
-        generation2::world_set_storage::{
-            initial_memory_tests::accept_fixture, ExportRoster, Scope,
-        },
+        generation2::world_set_storage::{initial_memory_tests::accept_fixture, Scope},
         resident_portability::initial_memory as portable_memory,
         resident_transfer::LocalTransferKind,
-        world_set::{initial_memory_archive, native::WorldSetFiles},
+        world_set::{native::WorldSetFiles, v3},
     };
 
     for retain_initial in [true, false] {
@@ -601,34 +599,88 @@ async fn world_set_memory_h1_commits_reexports_and_fences_legacy_transfer() {
             catalog.world.as_ref().unwrap(),
             catalog.place.as_ref().unwrap(),
         );
-        let mut ids: Vec<_> = catalog
-            .agents
-            .iter()
-            .filter(|agent| agent.world_id == current.world_id)
-            .map(|agent| agent.id.as_str())
-            .collect();
-        ids.sort_unstable();
-        let key = ExportRoster::resident_key(ids.iter().position(|id| *id == resident).unwrap());
         let native = WorldSetFiles::new(driver.clone());
         let roster = native
-            .preview_export(to_scope(&current), driver.operation_context())
+            .preview_export(driver.operation_context())
             .await
             .unwrap();
+        let roster_json = serde_json::to_value(&roster).unwrap();
+        let target = roster_json["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["kind"] == "resident" && item["hasMemory"] == true)
+            .unwrap()["key"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let selection = v3::Selection {
+            definitions: [target.clone()].into(),
+            memory: [target].into(),
+        };
         let review = native
-            .review_memory_export(roster.id, vec![key.clone()], vec![key.clone()])
+            .review(roster.id, selection.clone(), false, true)
             .await
             .unwrap();
+        assert!(!serde_json::to_value(&review)
+            .unwrap()
+            .to_string()
+            .contains(NEW_REFLECTION));
         let path = root.path().join("confirmed-current.zip");
         assert!(native
-            .export_reviewed_memory(review.id, async { Ok(Some(path.clone())) })
+            .export(review.id, async { Ok(Some(path.clone())) })
             .await
             .unwrap());
-        let roundtrip = initial_memory_archive::decode(&std::fs::read(&path).unwrap()).unwrap();
-        assert_eq!(roundtrip.body(&key), Some(committed.summary.as_str()));
+        let roundtrip = v3::decode(&std::fs::read(&path).unwrap()).unwrap();
+        let memory = roundtrip.package.residents[0].2.as_ref().unwrap();
+        let body = if let Some(initial) = &memory.initial {
+            initial
+                .compose(
+                    &memory.experience,
+                    roundtrip.package.residents[0]
+                        .0
+                        .profile
+                        .long_capacity()
+                        .unwrap(),
+                )
+                .unwrap()
+                .0
+        } else {
+            memory.experience.canonical.clone()
+        };
+        assert_eq!(body, committed.summary);
+        assert_eq!(body.contains(&seed), retain_initial);
         assert_eq!(
-            roundtrip.body(&key).unwrap().contains(&seed),
-            retain_initial
+            memory.experience.compacted_through,
+            committed.compacted_through
         );
+        assert!(!memory.experience.blocks.is_empty() || retain_initial);
+
+        let preview = native
+            .preview_import(driver.operation_context(), async { Ok(Some(path)) })
+            .await
+            .unwrap()
+            .unwrap();
+        let review = native
+            .review(preview.id, selection, false, false)
+            .await
+            .unwrap();
+        let receipt = native.accept(review.id).await.unwrap();
+        let imported_id = &receipt.items[0].id;
+        let head = store
+            .native_catalog()
+            .memory_head(imported_id)
+            .await
+            .unwrap();
+        assert_eq!(head.summary, committed.summary);
+        assert_eq!(head.compacted_through, committed.compacted_through);
+        let cursor: i64 =
+            sqlx::query_scalar("SELECT high_water FROM resident_memory_cursors WHERE agent_id=?")
+                .bind(imported_id)
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap();
+        assert_eq!(cursor, memory.experience.high_water);
 
         let guard = SourceGuard {
             scope: current,
