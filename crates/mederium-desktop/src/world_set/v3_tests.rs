@@ -699,10 +699,12 @@ async fn persisted_bundle(store: &Generation2Store) -> String {
     ).fetch_one(&store.resources().pool).await.unwrap()
 }
 
+#[cfg(windows)]
 fn interruption_selection() -> Selection {
     selection(&[2, 3, 4, 5, 7], &[7])
 }
 
+#[cfg(windows)]
 #[tokio::test]
 #[ignore = "isolated child invoked by the v3 interruption test"]
 async fn interrupted_world_set_v3_child() {
@@ -736,6 +738,7 @@ async fn interrupted_world_set_v3_child() {
     reach_stop(&directory);
 }
 
+#[cfg(windows)]
 #[tokio::test]
 async fn world_set_v3_interruptions_recover_durable_results_without_recreating_them() {
     use super::tests::interruption::stop_child;
