@@ -1,6 +1,6 @@
 # #376 世界非依存のモデル確認と接続確認の利用量
 
-[Issue #376](https://github.com/mikoto2000/Mederium/issues/376)・[IMP-121](../../product/IMPROVEMENT_BACKLOG.md#imp-121) の恒久対応。部分対応は [案内と世界依存の調査](RUN_RESULTS.md) を参照。関連要件は R08・R09・R16・R29・R36・R46、関連受け入れ条件は AC46・AC92・AC95・AC111〜112・AC137・AC162。基点は `7700819324a69333640aa35a0376eb8cec7519dd`（PR #383 のマージ後 main）。
+[Issue #376](https://github.com/mikoto2000/Mederium/issues/376)・[IMP-121](../../product/IMPROVEMENT_BACKLOG.md#imp-121) の恒久対応。部分対応は [案内と世界依存の調査](RUN_RESULTS.md) を参照。関連要件は R08・R09・R16・R29・R36・R46、関連受け入れ条件は AC46・AC92・AC95・AC111〜112・AC137・AC162。部分対応の基点は `7700819324a69333640aa35a0376eb8cec7519dd`（PR #383 のマージ後 main）。恒久対応は作業中に main が #379・#381・#391・#375 系（PR #395・#394・#399・#400）へ進んだため、`a37ba9a2b8014fbb2caf1b035d274427c2004504` へ載せ替えて競合（準備・管理・利用量履歴・台帳）を解消し、#379 の案内・共通ナビ・利用量の閲覧対象、#375 の準備中の読み込み表示、#391 の世界一覧の再取得状態と合わせ直した。
 
 ## 変更の要約
 
@@ -38,21 +38,25 @@ Windows、Node.js 24.22.1、Rust 1.99.1、Playwright 1.66.1 (Edge headless)。�
 
 | 検証 | 結果 |
 | --- | --- |
-| UI 単体 `npm test` | 81 件成功。世界非依存の案内判定の期待値を更新し、世界ゼロ・観察先未選択でモデル確認が利用可能となることを追加確認。 |
+| UI 単体 `npm test` | 83 件成功（#379・#381 系で追加されたテストを含む）。世界非依存の案内判定の期待値を更新し、世界ゼロ・観察先未選択でモデル確認が利用可能となることを確認。 |
 | UI ビルド `npm run build` | 成功。 |
-| Playwright `model-onboarding.spec.mjs` (Edge headless、Fake IPC) | 24 件成功。世界ゼロ件で「API形式を確認」が有効になり、`review_model_format`・`execute_model_format` が呼ばれ、世界・観察先が変化しないことを確認。 |
-| Playwright `resource-app.spec.mjs` | 34 件成功・2 件失敗。世界ゼロ件で準備の「モデルの応答確認へ」から `review_connection_probe` が呼ばれる更新テストは成功。失敗2件（同名モデルの応答確認ダイアログ文言、複数世界の復旧での `world_usage_chart` 呼び出し順）は基点 `7700819` でも再現する既知の失敗。 |
-| Playwright `usage-history.spec.mjs`・`preparation-entry.spec.mjs`・`companion-hold-guidance.spec.mjs`・`garden-management.spec.mjs` | 7・3・14・8 件成功（世界選択に「世界に所属しない確認（接続確認）」を追加した状態で既存期待値を維持）。 |
-| Playwright `observation-companion.spec.mjs` | 5 件成功・7 件失敗。基点 `7700819` でも同じ7件が失敗する既知の失敗。 |
+| Playwright `model-onboarding.spec.mjs` (Edge headless、Fake IPC) | 47 件成功。世界ゼロ件で「API形式を確認」が有効になり、`review_model_format`・`execute_model_format` が呼ばれ、世界・観察先が変化しないことを確認。世界だけで次の1手が進む場面で任意の接続先編集を選ばない既存回帰も維持。 |
+| Playwright `resource-app.spec.mjs` | 39 件成功。世界ゼロ件で準備の「モデルの応答確認へ」から `review_connection_probe` が呼ばれる更新テストを含む。 |
+| Playwright `observation-navigation.spec.mjs` | 7 件成功。観察の案内は世界一覧の状態を区別し続け、モデル確認は世界の登録・選択に依存しないことを確認。 |
+| Playwright `preparation-entry.spec.mjs`・`usage-history.spec.mjs` | 6・10 件成功。世界ゼロ件で利用量の選択肢に「世界に所属しない確認（接続確認）」が現れ、検索を実行できることを確認。 |
+| Playwright `companion-hold-guidance.spec.mjs`・`garden-management.spec.mjs` | 14・10 件成功。 |
+| Playwright `observation-companion.spec.mjs` | 12 件成功。世界ゼロ件でも利用量に「世界に所属しない確認（接続確認）」の選択肢が現れること（空状態の案内が消えること）を確認。 |
 | Native 単体 `resource_probe::` | 5 件成功。世界ゼロ件での形式確認・応答確認の準備と承認、確認記録・スコープの `world_id` が NULL、世界の作成0件、世界切替後も承認済み確認が有効であることを確認。 |
 | Native 単体 `resource_ledger::usage_history::` | 10 件成功（3件は既存の opt-in 測定で ignored）。`worldId: null` の履歴・CSV・未確定明細が ConnectionTest 記録だけを返し、世界別の照会と混ざらないことを確認。 |
 | Native 単体 `resource_binding::` | 成功。 |
 | Native `cargo test -p mederium-desktop --locked --offline --lib -- --test-threads=1`（既知の基点失敗を除く） | 516 件成功・失敗0件（35 ignored）。既知失敗を除いた実行。 |
 | Native `cargo test -p mederium-desktop --locked --offline --tests`（すべて、`--test-threads=1`） | 556 件成功・14 件失敗（37 ignored）。失敗14件はいずれも下記の基点既知失敗で、新規の失敗なし。 |
 | `cargo check --workspace --locked --offline --all-targets`・`--features experiment-dev --tests` | 成功。 |
-| 文書・台帳検査 `python scripts/check_docs.py` | 成功（471 Markdown ファイル）。 |
+| 文書・台帳検査 `python scripts/check_docs.py` | 成功（483 Markdown ファイル）。 |
 | 台帳検査 `test_backlog_contract.py` | 12 件成功。 |
 | 整形 `npm run format:check`・`cargo fmt --all -- --check` | 成功。 |
+
+Native の結果は Rust 差分が最終の載せ替え前と同一のため、載せ替え前（基点 `7700819`〜`fee96ff` 相当の作業ツリー）の実測を記録する。載せ替え後も `resource_probe::` 5件・`cargo fmt`・`cargo check --workspace` は再実行した。
 
 ### 基点 `7700819` でも失敗する既知の失敗
 
@@ -61,8 +65,7 @@ Windows、Node.js 24.22.1、Rust 1.99.1、Playwright 1.66.1 (Edge headless)。�
 - Native `resource_driver::tests::registration_contracts::compatible_http::` の一部12件（`accept_resource_change` の Member 受入れが Conflict）。
 - Native `world_set::native_tests::native_definition_round_trip_omits_local_state_and_stays_stopped`。
 - Native `resource_ledger::period_adjustment::tests::v75_migration_rolls_back_then_retries_without_changing_existing_facts`（期待スキーマ版 75 が実際の最新版と一致しない既存テスト）。
-- Playwright `observation-companion.spec.mjs` の7件（世界未選択の利用量表示など）。
-- Playwright `resource-app.spec.mjs` の2件。
+- Playwright の既知失敗（`observation-companion.spec.mjs` の7件、`resource-app.spec.mjs` の2件）は基点 `7700819` で再現したが、後続 main（`a37ba9a`）で解消している。
 
 ### 未実施・環境依存
 

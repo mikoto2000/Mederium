@@ -231,12 +231,25 @@ test("observation guidance and model preparation distinguish the same world-list
     await setWorlds(worlds, fail);
     // Observation guidance still distinguishes the world-list states, while
     // the model response check no longer depends on a registered or selected
-    // world.
-    await expect(
-      guide.getByRole("button", { name: "モデルの応答確認へ" }),
-    ).toBeVisible();
-    await expect(guide).not.toContainText("世界はまだ登録されていません。");
-    await expect(guide).not.toContainText("観察する場が未選択です。");
+    // world. A failed read keeps the preparation steps behind the retry
+    // alert.
+    if (fail) {
+      await expect(guide).toContainText(
+        "保存済みの準備状況を確認できませんでした。",
+      );
+      await expect(
+        guide.getByRole("button", { name: "状態を読み込み直す" }),
+      ).toBeVisible();
+      await expect(
+        guide.getByRole("button", { name: "モデルの応答確認へ" }),
+      ).toHaveCount(0);
+    } else {
+      await expect(
+        guide.getByRole("button", { name: "モデルの応答確認へ" }),
+      ).toBeVisible();
+      await expect(guide).not.toContainText("世界はまだ登録されていません。");
+      await expect(guide).not.toContainText("観察する場が未選択です。");
+    }
     await expect(notice).toBeVisible();
     await expect(observe).toBeDisabled();
     await expect(observe).toHaveAccessibleDescription(observationText);

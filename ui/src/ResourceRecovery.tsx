@@ -983,9 +983,13 @@ export function UsageReviewDetails({
   worlds: { id: string; name: string }[];
   initialWorldId?: string;
 }) {
+  const firstWorld = () =>
+    worlds.find(({ id }) => id !== WORLDLESS_REVIEW_WORLD)?.id ??
+    worlds[0]?.id ??
+    "";
   const [opened, setOpened] = useState(false);
   const [selection, setSelection] = useState({
-    id: initialWorldId ?? snapshot.catalog.world?.id ?? worlds[0]?.id ?? "",
+    id: initialWorldId ?? snapshot.catalog.world?.id ?? "",
     page: 0,
   });
   const [result, setResult] = useState<{
@@ -998,7 +1002,7 @@ export function UsageReviewDetails({
   const feedback = useContext(CommandFeedbackContext);
   const worldId = selection.id
     ? worlds.find(({ id }) => id === selection.id)?.id
-    : worlds[0]?.id;
+    : firstWorld();
   const currentResult =
     result?.worldId === worldId && result?.page === selection.page
       ? result

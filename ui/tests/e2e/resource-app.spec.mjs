@@ -551,7 +551,13 @@ test("preparation offers an existing model probe without any registered world", 
   await expect(
     page.getByRole("button", { name: "箱庭で世界を登録する" }),
   ).toHaveCount(0);
-  await response.click();
+  await page
+    .getByRole("button", { name: "観察をはじめる準備", exact: true })
+    .click();
+  await expect(
+    guide.getByRole("button", { name: "モデルの応答確認へ" }),
+  ).toBeVisible();
+  await guide.getByRole("button", { name: "モデルの応答確認へ" }).click();
   const review = page.getByRole("dialog", {
     name: "モデルの応答を確認 — 既存の接続先 / 登録済みモデル",
   });

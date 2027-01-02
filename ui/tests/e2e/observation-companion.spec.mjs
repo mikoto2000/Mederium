@@ -558,9 +558,13 @@ test("companion and usage keep an explicit empty-world state", async ({
   await expect(companion.getByText(empty)).toBeVisible();
   await nav.getByRole("button", { name: "利用量", exact: true }).click();
   const usage = usagePanel(page);
-  await expect(usage.getByText("検索できる世界がありません。")).toBeVisible();
-  await expect(usage.getByLabel("利用記録を探す世界")).toHaveCount(0);
-  await expect(usageSearch(usage)).toHaveCount(0);
+  // With no registered world the usage panel still offers the
+  // world-independent connection-check records.
+  await expect(
+    usage.getByLabel("利用記録を探す世界").locator("option"),
+  ).toHaveText(["世界に所属しない確認（接続確認）"]);
+  await expect(usageSearch(usage)).toBeEnabled();
+  await expect(usage.getByText("検索できる世界がありません。")).toHaveCount(0);
   expect(await usageCommands(page)).toEqual([]);
   const actions = await page.evaluate(() =>
     window.companionFixture.calls.map(({ action }) => action),

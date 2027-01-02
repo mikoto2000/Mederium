@@ -159,7 +159,7 @@ export function ResourceUsageHistory({
   ];
   const worldId =
     requestedWorld === undefined
-      ? (worlds[0]?.id ?? "")
+      ? (selectorWorlds[0]?.id ?? "")
       : (selectorWorlds.find(({ id }) => id === requestedWorld)?.id ?? "");
   const retired = retiredWorldIds.includes(worldId);
   const worldless = worldId === WORLDLESS_WORLD;
