@@ -301,7 +301,9 @@ test("namesakes in the selected place show participation without invitation cont
   const cards = await openResidents(page);
   const first = cards.first();
   const second = cards.nth(1);
-  await expect(second.locator(".resident-participation")).toHaveText("配置済み");
+  await expect(second.locator(".resident-participation")).toHaveText(
+    "配置済み",
+  );
   await expect(first.locator(".resident-participation")).toHaveText("在席中");
   for (const card of [first, second]) {
     await expect(
