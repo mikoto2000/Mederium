@@ -388,12 +388,12 @@ test("resident list, details and preparation distinguish saved model facts acros
   const card = page.getByRole("article").filter({
     has: page.getByRole("heading", { name: "アリス", exact: true }),
   });
-  const other = page
-    .getByRole("heading", { name: "別世界の住人", exact: true })
-    .locator("..");
-  const unassigned = page
-    .getByRole("heading", { name: "未所属の住人", exact: true })
-    .locator("..");
+  const other = page.getByRole("article").filter({
+    has: page.getByRole("heading", { name: "別世界の住人", exact: true }),
+  });
+  const unassigned = page.getByRole("article").filter({
+    has: page.getByRole("heading", { name: "未所属の住人", exact: true }),
+  });
   await expect(
     card
       .getByText(/個別設定済み：東 · selected-fixture-model/)
@@ -404,8 +404,19 @@ test("resident list, details and preparation distinguish saved model facts acros
       .getByText("モデルの能力と上限を確認してください。")
       .filter({ visible: true }),
   ).toBeVisible();
-  await expect(other.getByText(/参照先なし/)).toBeVisible();
-  await expect(button(other, "設定を見る")).toHaveCount(0);
+  await expect(
+    other.getByText(/参照先なし/).filter({ visible: true }),
+  ).toBeVisible();
+  const otherSettingsOpener = button(other, "設定を見る");
+  await otherSettingsOpener.click();
+  const otherSettings = page.getByRole("dialog", {
+    name: "別世界の住人の設定",
+  });
+  await expect(
+    otherSettings.getByRole("button", { name: "住人の設定を保存" }),
+  ).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(otherSettingsOpener).toBeFocused();
   const inheritedText = "既定のモデルを使う：東 · selected-fixture-model";
   await expect(
     unassigned.getByText(inheritedText).filter({ visible: true }),

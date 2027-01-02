@@ -1012,7 +1012,7 @@ test("world set replays a deleted resident receipt and recreates only an explici
     page.getByRole("navigation", { name: "画面の切り替え" }),
     "住人",
   ).click();
-  await button(page, "削除を確認").click();
+  await button(page, "削除").click();
   const deletion = page.getByRole("dialog", { name: "架空の住人の削除" });
   await expect(deletion.getByText(`住人ID ${originalId}`)).toBeVisible();
   await button(deletion, "この住人を削除").click();

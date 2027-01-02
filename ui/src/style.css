@@ -801,6 +801,13 @@ nav {
 .dialog-heading h2 {
   font-size: 1.2rem;
 }
+.action-dialog:has(.resident-deletion-actions) {
+  max-height: 90%;
+  overflow-wrap: anywhere;
+}
+.action-dialog:has(.resident-deletion-actions) > .dialog-heading {
+  position: static;
+}
 .action-dialog .card {
   margin: 0 0 16px;
 }
@@ -1323,7 +1330,15 @@ html:has(.layout > .primary-navigation) {
 .resident-cards {
   display: grid;
   gap: 1rem;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  align-items: start;
+}
+.resident-list-heading h2 {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.resident-list-heading > button {
+  margin-inline-start: auto;
 }
 .primary-navigation .nav-group {
   display: flex;
@@ -1632,15 +1647,15 @@ html:has(.layout > .primary-navigation) {
 .resident-card-heading {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
+  align-items: center;
   gap: 0.4rem;
 }
-.resident-card-heading > h4 {
+.management-hub .resident-card-heading > h3 {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 0.5rem;
-  margin: 0 0 0.4rem;
+  margin: 0;
 }
 .resident-card-menu,
 .resident-card-menu-actions[data-expanded="false"] {
@@ -1649,11 +1664,11 @@ html:has(.layout > .primary-navigation) {
 .resident-card-menu-toggle {
   min-inline-size: 2.25rem;
 }
-@container resident-card (max-width: 10rem) {
+@container resident-card (max-width: 14rem) {
   .resident-card-heading {
     grid-template-columns: minmax(0, 1fr);
   }
-  .resident-card-heading > h4 {
+  .management-hub .resident-card-heading > h3 {
     display: flex;
     flex-wrap: wrap;
   }
@@ -1661,32 +1676,69 @@ html:has(.layout > .primary-navigation) {
     flex: 1 1 5em;
     min-inline-size: 0;
   }
-  .resident-card-menu-toggle {
+  .resident-card-heading > button {
     justify-self: end;
   }
 }
 .resident-card-menu-actions[data-expanded="true"] {
-  grid-column: 1 / -1;
+  flex-basis: 100%;
   display: grid;
   gap: 0.4rem;
-  border: 1px solid var(--panel-line);
-  border-radius: 8px;
-  padding: 0.5rem;
-  background: #f8f4ea;
+  padding: 0.5rem 0;
 }
 .resident-card-menu-actions > p,
-.resident-card-readiness > p,
-.resident-participation {
+.resident-card-readiness > p {
   margin: 0.4rem 0;
 }
+.resident-card-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: 0.5rem 1rem;
+  margin: 0.7rem 0;
+}
+.resident-card-facts dd {
+  margin: 0;
+}
+.resident-card-facts .resource-gauge {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.resident-card-facts dt,
+.resident-card-status {
+  color: #62503b;
+  font-size: 0.9rem;
+}
+.resident-card-status,
+.resident-card-optional,
 .resident-card-actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: end;
+  align-items: start;
   gap: 0.4rem;
 }
+.resident-card-status {
+  margin-block-start: 0.4rem;
+  gap: 0.4rem 0.8rem;
+}
+.resident-card-optional,
+.resident-card-actions {
+  margin-block-start: 0.6rem;
+}
+.resident-card-actions > * {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.resident-card-delete {
+  margin-inline-start: auto;
+}
+.resident-card-delete > button {
+  margin-inline-end: 0;
+}
 .resident-card button {
+  max-inline-size: 100%;
   font-size: 0.9rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .budget-summary {
   display: grid;

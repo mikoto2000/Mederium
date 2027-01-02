@@ -109,9 +109,25 @@ export function residentMembershipFixture(snapshot, world, place) {
   return async (command, args) => {
     calls.push({ command, args });
     switch (command) {
-      case "save_managed_resident":
-        append(args.definition);
+      case "save_managed_resident": {
+        const { definition } = args;
+        if (definition.revision === 0) {
+          append(definition);
+          break;
+        }
+        const target = managed.find(
+          (entry) => entry.definition.id === definition.id,
+        );
+        if (target?.definition.revision !== definition.revision)
+          throw "Conflict";
+        target.definition = {
+          ...target.definition,
+          ...definition,
+          revision: definition.revision + 1,
+        };
+        sync();
         break;
+      }
       case "change_resident_membership": {
         if (state.pending) {
           await state.pending;

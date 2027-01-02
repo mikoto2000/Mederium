@@ -70,7 +70,7 @@ export function ResidentDeletion({
   return (
     <ActionDialog
       title={`${confirmation?.name ?? displayName}の削除`}
-      buttonLabel="削除を確認"
+      buttonLabel="削除"
       busy={busy}
       onOpened={() => {
         operation.current = undefined;
@@ -105,7 +105,7 @@ export function ResidentDeletion({
           ) : !stopped ? (
             <p>観察を停止してから削除してください。</p>
           ) : null}
-          <form method="dialog">
+          <form method="dialog" className="resident-deletion-actions">
             <button type="submit" disabled={busy}>
               取り消す
             </button>

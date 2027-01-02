@@ -46,12 +46,11 @@ test("ready residents show their profile at a glance and their saved values in s
   await expect(
     card.getByRole("img", { name: /元気.*普段どおり/ }),
   ).toBeVisible();
-  await expect(card.getByText("庭に参加中")).toBeVisible();
+  await expect(card.getByText("在席中", { exact: true })).toBeVisible();
   await expect(card.getByRole("button", { name: "場から退出" })).toBeVisible();
   for (const content of [
     "選択済み",
     "評価済み",
-    "selected-fixture-model",
     "短期記憶容量",
     "長期記憶容量",
   ]) {
@@ -59,6 +58,11 @@ test("ready residents show their profile at a glance and their saved values in s
       card.getByText(content, { exact: true }).filter({ visible: true }),
     ).toHaveCount(0);
   }
+  await expect(card.locator(".resident-card-readiness")).toHaveCount(0);
+  await expect(card.locator(".resident-card-facts")).toContainText(
+    "selected-fixture-model",
+  );
+  await expect(card.getByText("準備済み", { exact: true })).toBeVisible();
   const settings = card.getByRole("button", { name: "設定を見る" });
   await settings.click();
   const dialog = page.getByRole("dialog", { name: /アリス.*の設定/ });
@@ -128,25 +132,24 @@ test("card disclosures dismiss and existing confirmations return focus to the or
     window.residentCardFixture.snapshot.busy = false;
   });
 
-  await menu.click();
-  await source.getByRole("button", { name: "誤記を訂正する" }).click();
+  const correct = source.getByRole("button", { name: "誤記を訂正する" });
+  await correct.click();
   const correction = page.getByRole("dialog", { name: "住人設定の誤記訂正" });
   await expect(correction).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(correction).toHaveCount(0);
-  await expect(menu).toBeFocused();
+  await expect(correct).toBeFocused();
   expect(await page.evaluate(() => window.residentCardFixture.calls)).toEqual(
     [],
   );
-  await menu.press("Enter");
-  await source.getByRole("button", { name: "誤記を訂正する" }).press("Space");
+  await correct.press("Space");
   await correction.getByLabel("訂正後の本文").fill("合成の訂正後SOUL");
   await correction.getByRole("button", { name: "差分を確認する" }).click();
   const save = correction.getByRole("button", { name: "訂正を確定する" });
   await expect(save).toBeDisabled();
   await correction.getByRole("checkbox").check();
   await save.click();
-  await expect(menu).toBeFocused();
+  await expect(correct).toBeFocused();
 
   const transfer = page.getByRole("dialog", { name: /移動・複製/ });
   await menu.click();
@@ -298,10 +301,10 @@ test("only the selected namesake joins or leaves the currently selected place", 
   const second = cards.nth(1);
   await expect(second.getByText("招待待ち")).toBeVisible();
   await second.getByRole("button", { name: "場に招く" }).click();
-  await expect(second.getByText("庭に参加中")).toBeVisible();
+  await expect(second.getByText("在席中", { exact: true })).toBeVisible();
   await second.getByRole("button", { name: "場から退出" }).click();
   await expect(second.getByText("招待待ち")).toBeVisible();
-  await expect(first.getByText("庭に参加中")).toBeVisible();
+  await expect(first.getByText("在席中", { exact: true })).toBeVisible();
   const calls = await page.evaluate(() => window.residentCardFixture.calls);
   expect(
     calls.map(({ command, args }) => [
@@ -345,11 +348,17 @@ test("namesakes in another place show only their own confirmed attendance", asyn
       { agentId: second.id, present: true, revision: 1 },
     ];
   });
+  await expect(cards.first().locator(".resident-card-facts")).toContainText(
+    "温室",
+  );
+  await expect(cards.nth(1).locator(".resident-card-facts")).toContainText(
+    "温室",
+  );
   await expect(cards.first().locator(".resident-participation")).toHaveText(
-    "配置先：温室（参加中）",
+    "在席中",
   );
   await expect(cards.nth(1).locator(".resident-participation")).toHaveText(
-    "配置先：温室（未参加）",
+    "不在",
   );
   await expect(
     cards.first().getByRole("button", { name: "場に招く" }),
@@ -365,10 +374,10 @@ test("namesakes in another place show only their own confirmed attendance", asyn
     ).participants = [{ id, name }];
   });
   await expect(cards.first().locator(".resident-participation")).toHaveText(
-    "配置先：温室（未参加）",
+    "不在",
   );
   await expect(cards.nth(1).locator(".resident-participation")).toHaveText(
-    "配置先：温室（参加中）",
+    "在席中",
   );
   expect(await page.evaluate(() => window.residentCardFixture.calls)).toEqual(
     [],
@@ -383,11 +392,20 @@ test("long names and expanded card actions stay readable as width and zoom chang
   await updateSnapshot(page, () => {
     const { snapshot } = window.residentCardFixture;
     const agent = snapshot.catalog.agents[0];
+    snapshot.observationWorlds[0].name = "LongWorld".repeat(12);
+    snapshot.observationWorlds[0].places[0].name = "LongPlace".repeat(12);
+    snapshot.catalog.profiles.find(
+      ({ id }) => id === agent.modelProfileId,
+    ).modelId = "very-long-fixture-model".repeat(12);
     for (let index = 2; index < 24; index++) {
       snapshot.catalog.agents.push({
         ...agent,
         id: "card-" + index,
         name: "試".repeat(98) + index,
+      });
+      snapshot.residents.push({
+        ...snapshot.residents[0],
+        id: "card-" + index,
       });
     }
   });
@@ -395,6 +413,7 @@ test("long names and expanded card actions stay readable as width and zoom chang
   await expect(cards).toHaveCount(24);
   const card = cards.last();
   const heading = card.getByRole("heading");
+  const cardSettings = card.getByRole("button", { name: "設定を見る" });
   const menu = card.getByRole("button", { name: /その他の操作/ });
   const name = heading.locator(":scope > span").last();
   for (const [width, zoom] of [
@@ -424,19 +443,46 @@ test("long names and expanded card actions stay readable as width and zoom chang
     expect.soft(metrics.rows, description).toBeLessThan(100);
     await menu.focus();
     await page.keyboard.press("Space");
-    const actionButton = card.getByRole("button", { name: "誤記を訂正する" });
+    const actionButton = card.getByRole("button", { name: "移動・複製" });
     await expect(actionButton).toBeVisible();
     await page.keyboard.press("Tab");
     await expect(
       card
-        .getByRole("button", { name: /移住|複製|誤記を訂正する/ })
+        .getByRole("button", { name: /移住|複製/ })
         .filter({ visible: true })
         .first(),
     ).toBeFocused();
     const action = await actionButton.boundingBox();
     const frame = await card.boundingBox();
     const title = await heading.boundingBox();
-    const toggle = await menu.boundingBox();
+    const toggle = await cardSettings.boundingBox();
+    const grid = await cards.first().evaluate((node) => {
+      const second = node.nextElementSibling.getBoundingClientRect();
+      const first = node.getBoundingClientRect();
+      return {
+        sameRow: Math.abs(first.y - second.y) < 1,
+        width: first.width,
+        pageWidth: document.documentElement.scrollWidth,
+        overflow: Array.from(document.querySelectorAll("body *"))
+          .filter(
+            (item) =>
+              item.getBoundingClientRect().right > window.innerWidth + 1,
+          )
+          .slice(0, 12)
+          .map((item) => item.tagName + "." + item.className),
+        cardContentWidth: node.scrollWidth,
+        cardWidth: node.clientWidth,
+      };
+    });
+    expect(grid.sameRow, description).toBe(width === 1182);
+    if (grid.sameRow) expect(grid.width).toBeGreaterThanOrEqual(320);
+    expect(
+      grid.pageWidth,
+      description + " " + grid.overflow.join(", "),
+    ).toBeLessThanOrEqual(width);
+    expect(grid.cardContentWidth, description).toBeLessThanOrEqual(
+      grid.cardWidth,
+    );
     expect(
       title.x + title.width <= toggle.x + 1 ||
         title.y + title.height <= toggle.y + 1,
