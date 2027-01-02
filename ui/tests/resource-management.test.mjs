@@ -31,7 +31,13 @@ const empty = () => ({
   credentialStates: [],
   memoryNotices: [],
   accountingExecutions: [],
-  settings: { worldTokens: null, nativeMode: false, modeRevision: 0 },
+  settings: {
+    worldTokens: null,
+    nativeMode: false,
+    modeRevision: 0,
+    defaultResidentModelProfileId: null,
+    defaultResidentModelRevision: 0,
+  },
   legacyDataPresent: true,
 });
 test("resource setup starts with local samples and has no legacy migration action", () => {
@@ -204,6 +210,9 @@ test("a settled memory assessment offers explicit reevaluation and explains extr
   };
   snapshot.catalog.agents = [agent];
   snapshot.catalog.profiles = [{ id: "p", connectionId: "c", modelId: "m" }];
+  snapshot.catalog.connections = [
+    { id: "c", name: "接続", url: "http://127.0.0.1:8000/v1" },
+  ];
   snapshot.editingCatalog = snapshot.catalog;
   const resident = {
     id: "a",

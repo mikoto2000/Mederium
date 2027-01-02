@@ -627,10 +627,11 @@ export function ResourcePreparation({
         : place && placement !== undefined && placement !== place.id
           ? "別の場に配置済み"
           : undefined;
-    const model = agent.modelProfileId
-      ? modelPreparation(snapshot, agent.modelProfileId, snapshotStale)
-      : undefined;
     const modelStatus = residentModelStatus(snapshot, agent, snapshotStale);
+    const model =
+      modelStatus.kind === "assigned"
+        ? modelPreparation(snapshot, modelStatus.profileId, snapshotStale)
+        : undefined;
     const modelDetail =
       modelStatus.kind === "assigned" ? model?.detail : undefined;
     if (
