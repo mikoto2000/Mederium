@@ -8,7 +8,7 @@ const calls = (page) =>
     ),
   );
 const progress = (page) =>
-  page.getByRole("status", { name: "観察前の自動評価" });
+  page.getByRole("region", { name: "観察前の自動評価" });
 
 async function openAutoScene(page, width = 520) {
   await page.setViewportSize({ width, height: 800 });

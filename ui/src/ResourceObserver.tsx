@@ -21,6 +21,10 @@ import {
   SnapshotRefreshFeedback,
 } from "./CommandFeedback.js";
 import { AgentAvatar } from "./AgentAvatar.js";
+import {
+  AutoEvaluationProgressView,
+  autoEvaluationKindLabel,
+} from "./AutoEvaluationProgressView.js";
 
 export function ResourceGauge({ name, gauge }: { name: string; gauge: Gauge }) {
   return (
@@ -147,9 +151,6 @@ export function observationPreparationMessages(snapshot: Snapshot) {
   }
   return messages;
 }
-export function autoEvaluationKindLabel(kind: string) {
-  return kind === "memoryTraits" ? "記憶特性" : "持続力";
-}
 export function AutoEvaluationConsent({
   items,
   profiles,
@@ -188,83 +189,6 @@ export function AutoEvaluationConsent({
         ))}
       </ul>
       <p>本人の設定（SOUL）など、評価に必要な情報を送信します。</p>
-    </div>
-  );
-}
-export function AutoEvaluationProgressView({
-  progress,
-}: {
-  progress: {
-    state: string;
-    items: { agentId: string; name: string; kind: string }[];
-    completed: number;
-    current: number | null;
-    reason: string | null;
-  };
-}) {
-  if (!Array.isArray(progress?.items)) return null;
-  return <AutoEvaluationProgressBody progress={progress} />;
-}
-function AutoEvaluationProgressBody({
-  progress,
-}: {
-  progress: {
-    state: string;
-    items: { agentId: string; name: string; kind: string }[];
-    completed: number;
-    current: number | null;
-    reason: string | null;
-  };
-}) {
-  const total = progress.items.length;
-  const stopped = progress.reason;
-  return (
-    <div
-      className="observer-auto-evaluation"
-      role="status"
-      aria-live="polite"
-      aria-label="観察前の自動評価"
-    >
-      <small>
-        観察前の自動評価 · 完了 {progress.completed} / {total}
-      </small>
-      <ul>
-        {progress.items.map((item, index) => {
-          const done = index < progress.completed;
-          const current = !stopped && progress.current === index;
-          const failed = Boolean(stopped) && progress.current === index;
-          return (
-            <li
-              key={`${item.agentId}-${item.kind}`}
-              data-state={
-                done
-                  ? "done"
-                  : failed
-                    ? "failed"
-                    : current
-                      ? "current"
-                      : "waiting"
-              }
-            >
-              {item.name} — {autoEvaluationKindLabel(item.kind)} ·{" "}
-              {done
-                ? "完了"
-                : failed
-                  ? "失敗・要再開"
-                  : current
-                    ? "実行中"
-                    : "未実施"}
-            </li>
-          );
-        })}
-      </ul>
-      {stopped && (
-        <p role="alert">
-          評価を中断しました。残りは送信していません。接続と利用実績を確認して、もう一度「
-          {progress.state === "completed" ? "再開する" : "観察を始める"}
-          」から見直してください。
-        </p>
-      )}
     </div>
   );
 }

@@ -660,6 +660,23 @@ nav {
   flex: 0 0 100%;
   margin: 0;
 }
+.observer-auto-evaluation {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.observer-auto-evaluation p {
+  margin: 0.25rem 0;
+}
+.observer-auto-evaluation ul {
+  max-block-size: min(9rem, 25dvh);
+  margin: 0.25rem 0;
+  padding-inline-start: 1.5rem;
+  overflow-y: auto;
+}
+.observer-auto-evaluation ul:focus-visible {
+  outline-offset: 2px;
+}
 .observer-toolbar .observer-mail {
   margin: 0 0 0 auto;
 }
