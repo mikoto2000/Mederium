@@ -200,20 +200,19 @@ export function ResidentMembership({
                     return;
                   }
                   const target = { worldId: destination.id, placeId: place.id };
+                  // A place in another world is chosen in one change: the
+                  // parent world membership is committed with the placement.
                   choose({
                     target,
                     label: `${worldName} ／ ${placeName}`,
-                    change:
-                      destination.id === resident.worldId
-                        ? {
-                            kind: "Place",
-                            destination: {
-                              ...target,
-                              worldRevision: destination.revision,
-                              placeRevision: place.revision,
-                            },
-                          }
-                        : undefined,
+                    change: {
+                      kind: "Place",
+                      destination: {
+                        ...target,
+                        worldRevision: destination.revision,
+                        placeRevision: place.revision,
+                      },
+                    },
                   });
                 }}
               />
@@ -238,11 +237,6 @@ export function ResidentMembership({
                   ? `変更候補　${choice.label}`
                   : "変更先を選んでください。"}
               </p>
-              {choice && !choice.change && (
-                <p>
-                  先にこの場の世界を選び、所属を確定してから場を選び直してください。
-                </p>
-              )}
               {choice?.change && resident.present && (
                 <p>変更を確定すると、現在の場から退出します。</p>
               )}
@@ -250,7 +244,9 @@ export function ResidentMembership({
                 <p>所属変更後に、場を選んで配置できます。</p>
               )}
               {choice?.change?.kind === "Place" && (
-                <p>在席にするには、配置後に場へ招いてください。</p>
+                <p>
+                  変更を確定すると、その場に配置されます。配置は活動への参加意思となり、準備が整っていれば追加の操作なしに活動できます。
+                </p>
               )}
               {!stopped && (
                 <p role="status">観察を停止すると所属・配置を変更できます。</p>

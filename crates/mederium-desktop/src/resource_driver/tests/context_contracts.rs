@@ -313,3 +313,154 @@ async fn scene_switch_fences_old_registration_but_leaves_the_new_scene_writable(
             .unwrap();
     assert_eq!(placement, destination.place_id);
 }
+
+#[tokio::test]
+async fn explicit_start_with_unassessed_residents_requires_preparing_them_first() {
+    let (store, _, _) = crate::resource_binding::tests::assessed_fixture().await;
+    let pool = &store.resources().pool;
+    let mut agent = store.catalog().await.unwrap().agents.remove(0);
+    agent.id = uuid::Uuid::new_v4().to_string();
+    agent.revision = 0;
+    store.save_agent(agent.clone()).await.unwrap();
+    store
+        .resources()
+        .register_resource_resident(
+            "11111111-1111-4111-8111-111111111111",
+            &agent.id,
+            &agent.markdown,
+        )
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO memberships(agent_id,present,revision) VALUES(?,1,1) ON CONFLICT(agent_id) DO UPDATE SET present=1")
+        .bind(&agent.id)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO resident_placements(agent_id,place_id) VALUES(?,?) ON CONFLICT(agent_id) DO UPDATE SET place_id=excluded.place_id")
+        .bind(&agent.id)
+        .bind("22222222-2222-4222-8222-222222222222")
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM resident_memory_traits WHERE agent_id=?")
+        .bind(&agent.id)
+        .execute(pool)
+        .await
+        .unwrap();
+    let driver = ResourceDriver::new(Arc::new(store), Time(AtomicU64::new(0)), Random)
+        .await
+        .unwrap();
+    driver.control(ResourceControl::Stop, false).await.unwrap();
+    let context = driver.operation_context();
+    driver
+        .control_scoped(ResourceControl::Start, true, &context)
+        .await
+        .unwrap();
+    let status = driver.status().await;
+    assert!(status.run_intent && status.lifecycle == "Running");
+    let progress = status
+        .auto_evaluation
+        .expect("pending evaluations are frozen on start");
+    assert_eq!(
+        progress.items.len(),
+        2,
+        "only the unassessed resident's two kinds are targeted"
+    );
+    assert!(progress.items.iter().all(|item| item.agent_id == agent.id));
+    assert_eq!(
+        progress.items[0].kind,
+        auto_eval::AutoEvaluationKind::Stamina
+    );
+    assert_eq!(
+        progress.items[1].kind,
+        auto_eval::AutoEvaluationKind::MemoryTraits
+    );
+    assert_eq!(progress.completed, 0);
+    assert_eq!(progress.current, Some(0));
+    let before: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_dispatch_claims")
+        .fetch_one(&driver.store.resources().pool)
+        .await
+        .unwrap();
+    let gate = Arc::new(PermitSignal::new());
+    gate.activate();
+    assert!(
+        driver.start_fixture(gate.permit()).await.is_err(),
+        "a second start is rejected while active"
+    );
+    let started = driver.status().await;
+    assert_eq!(
+        started.auto_evaluation.expect("progress kept").items.len(),
+        2
+    );
+    assert_eq!(before, 1, "no dispatch was issued by the start itself");
+}
+#[tokio::test]
+async fn an_exhausted_world_budget_keeps_start_in_dormant_without_preparing() {
+    let (store, _, _) = crate::resource_binding::tests::assessed_fixture().await;
+    let pool = &store.resources().pool;
+    sqlx::query("INSERT INTO world_token_periods(id,world_id,starts_ms,ends_ms,cycle,timezone,capacity,consumed,held,revision) VALUES('dddddddd-dddd-4ddd-8ddd-dddddddddddd','11111111-1111-4111-8111-111111111111',0,NULL,'Manual','UTC',5000,5000,0,1)")
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE world_token_settings SET current_period='dddddddd-dddd-4ddd-8ddd-dddddddddddd'",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let mut agent = store.catalog().await.unwrap().agents.remove(0);
+    agent.id = uuid::Uuid::new_v4().to_string();
+    agent.revision = 0;
+    store.save_agent(agent.clone()).await.unwrap();
+    store
+        .resources()
+        .register_resource_resident(
+            "11111111-1111-4111-8111-111111111111",
+            &agent.id,
+            &agent.markdown,
+        )
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO memberships(agent_id,present,revision) VALUES(?,1,1) ON CONFLICT(agent_id) DO UPDATE SET present=1")
+        .bind(&agent.id)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO resident_placements(agent_id,place_id) VALUES(?,?) ON CONFLICT(agent_id) DO UPDATE SET place_id=excluded.place_id")
+        .bind(&agent.id)
+        .bind("22222222-2222-4222-8222-222222222222")
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM resident_memory_traits WHERE agent_id=?")
+        .bind(&agent.id)
+        .execute(pool)
+        .await
+        .unwrap();
+    let driver = ResourceDriver::new(Arc::new(store), Time(AtomicU64::new(0)), Random)
+        .await
+        .unwrap();
+    driver.control(ResourceControl::Stop, false).await.unwrap();
+    let context = driver.operation_context();
+    driver
+        .control_scoped(ResourceControl::Start, true, &context)
+        .await
+        .unwrap();
+    let status = driver.status().await;
+    assert_eq!(
+        status.lifecycle, "Dormant",
+        "an exhausted world budget stays dormant"
+    );
+    let progress = status
+        .auto_evaluation
+        .expect("frozen items are still recorded");
+    assert_eq!(progress.items.len(), 2);
+    let claims: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_dispatch_claims")
+        .fetch_one(&driver.store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        claims, 1,
+        "no evaluation or turn was dispatched while dormant"
+    );
+}

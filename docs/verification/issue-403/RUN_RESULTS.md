@@ -4,13 +4,15 @@
 
 2027-01-02、[Issue #403](https://github.com/mikoto2000/Mederium/issues/403) の本文4条件とコメント0件を確認した。設計の証拠基点は公開 main [`658d35246a0af69ed045d92592d14fa920d154aa`](https://github.com/mikoto2000/Mederium/commit/658d35246a0af69ed045d92592d14fa920d154aa)。着手時の `git ls-remote origin refs/heads/main` とローカル `origin/main` はこの基点と一致した。第1親 `fb182ea` との差分は [PR #407](https://github.com/mikoto2000/Mederium/pull/407) の改善バックログ1件。
 
-候補作成前に公開 main が [`7c88620871fee5e4ccda024cc345bfdf425c9f27`](https://github.com/mikoto2000/Mederium/commit/7c88620871fee5e4ccda024cc345bfdf425c9f27) に進んだため、このコミットを候補の親にした。[PR #408](https://github.com/mikoto2000/Mederium/pull/408) の差分は #378 の検証文書と台帳、合成試験とフィクスチャの4ファイル。製品、画面仕様、R16・AC39/AC46、IMP-013 の差分はない。追加された #378 AC3 の合成回帰は、世界未登録のモデル確認入口から、世界作成後に準備へ戻ってモデル設定を継続する導線を扱う。 [#378 の追補](../issue-378/RUN_RESULTS.md)
+初回候補の作成前に公開 main が [`7c88620871fee5e4ccda024cc345bfdf425c9f27`](https://github.com/mikoto2000/Mederium/commit/7c88620871fee5e4ccda024cc345bfdf425c9f27) に進んだため、このコミットを PR #410 初回候補の親にした。[PR #408](https://github.com/mikoto2000/Mederium/pull/408) の差分は #378 の検証文書と台帳、合成試験とフィクスチャの4ファイル。製品、画面仕様、R16・AC39/AC46、IMP-013 の差分はない。追加された #378 AC3 の合成回帰は、世界未登録のモデル確認入口から、世界作成後に準備へ戻ってモデル設定を継続する導線を扱う。 [#378 の追補](../issue-378/RUN_RESULTS.md)
+
+PR #410 作成後、[PR #409（#382）](https://github.com/mikoto2000/Mederium/pull/409) が公開 main [`db100a8475e35b01f03d2a0744775c56ca6bdc00`](https://github.com/mikoto2000/Mederium/commit/db100a8475e35b01f03d2a0744775c56ca6bdc00) に統合された。[PR #411](https://github.com/mikoto2000/Mederium/pull/411) も含む公開 main [`c89d8a05199c431327405017ba114959f0ad2bf6`](https://github.com/mikoto2000/Mederium/commit/c89d8a05199c431327405017ba114959f0ad2bf6) を文書候補の専用 worktree に取り込んだ。ここで確認したのは統合の事実と文書候補の差分。画面・CSS の調査基点と下記の測定時点は従来のまま。PR #409 統合以降の観察画面の調査・描画再測定は未実施。
 
 #391 の公開統合 `9b04edd` から固定基点までにも #375・#371・#376 などの統合がある。CSS・画面入口・架空フィクスチャを照合し、#391 の既存実測値に測定時の版を付けた。固定基点の画面については React・CSS・既存試験コードの静的照合を実施した。新規の描画実測は実施していない。 [#391 / PR #399](https://github.com/mikoto2000/Mederium/pull/399) · [#375](../issue-375/RUN_RESULTS.md) · [#371 / PR #401](https://github.com/mikoto2000/Mederium/pull/401) · [#376](../issue-376/WORLD_INDEPENDENCE_RUN_RESULTS.md)
 
 ## 固定CSSのコントラスト
 
-固定版の [style.css](../../../ui/src/style.css) から不透明の sRGB 色対を抽出し、Pythonで再計算した。8ビット成分を255で割った値を `s` とし、`s <= 0.04045` なら `s / 12.92`、それ以外は `((s + 0.055) / 1.055) ** 2.4`。線形化した R・G・B に 0.2126・0.7152・0.0722 を掛けて足した値が相対輝度。明るい側を `L1`、暗い側を `L2` とし、`(L1 + 0.05) / (L2 + 0.05)` で比較した。本文・操作文字4.5:1、識別に必要な境界・フォーカス3:1は [意匠ガイド](../../ui/VISUAL_DESIGN_GUIDELINES.md) の目標。
+固定版の [style.css](https://github.com/mikoto2000/Mederium/blob/658d35246a0af69ed045d92592d14fa920d154aa/ui/src/style.css) から不透明の sRGB 色対を抽出し、Pythonで再計算した。8ビット成分を255で割った値を `s` とし、`s <= 0.04045` なら `s / 12.92`、それ以外は `((s + 0.055) / 1.055) ** 2.4`。線形化した R・G・B に 0.2126・0.7152・0.0722 を掛けて足した値が相対輝度。明るい側を `L1`、暗い側を `L2` とし、`(L1 + 0.05) / (L2 + 0.05)` で比較した。本文・操作文字4.5:1、識別に必要な境界・フォーカス3:1は [意匠ガイド](../../ui/VISUAL_DESIGN_GUIDELINES.md) の目標。
 
 | 対象と適用範囲 | 前景／隣接背景 | 比 | 静的判定 |
 | --- | --- | ---: | --- |
@@ -46,6 +48,6 @@
 | 3. 提案と既存課題の重複 | [最小トークンと候補](INVENTORY.md#3-最小トークンと修正候補) で優先度・受入方法と #389、#218、#280 等との分担を照合。 |
 | 4. 台帳反映・別課題候補 | [IMP-013](../../product/IMPROVEMENT_BACKLOG.md#imp-013) の一覧・詳細・履歴を照合。実装済み範囲・実測版・未確認を追記し、既存採否・対応状況と PR #407 履歴を保持。別課題候補3件は [棚卸し](INVENTORY.md) に記録。 |
 
-文書検査 `python -B scripts/check_docs.py` は486ファイル、台帳検査 `python -B -m unittest discover -s scripts -p test_backlog_contract.py -v` は12件が通過。差分は Markdown 3件に限定し、`git diff --check` で空白エラーがないことを確認した。
+初回候補と公開 main 取り込み後の候補で、文書検査 `python -B scripts/check_docs.py` は486ファイル、台帳検査 `python -B -m unittest discover -s scripts -p test_backlog_contract.py -v` は12件が通過。各候補の基点に対する差分は Markdown 3件に限定し、`git diff --check` で空白エラーがないことを確認した。
 
 固定版の同寸法での再描画、現行製品の WebView2、OSの明暗・強制配色・表示倍率、スクリーンリーダー、別OSは未確認。明示操作と警告の表示根拠は既存仕様と試験から参照した。今回の安全性確認は文書差分の点検に限り、実製品起動、外部送信、実LLM、利用者DB・資格情報へのアクセスは0件。製品・スクリプト・CI・依存関係の差分は0件で、追加ライセンスなし。R16・AC39/AC46 は照合対象で、要件・受入基準・ADRの本文変更は0件。

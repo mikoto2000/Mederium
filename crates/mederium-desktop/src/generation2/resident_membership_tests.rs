@@ -40,7 +40,7 @@ fn fixture_world(name: &str) -> (WorldDto, PlaceDto) {
 }
 
 #[tokio::test]
-async fn independent_registration_reopens_then_requires_world_placement_and_separate_invite() {
+async fn independent_registration_reopens_then_world_placement_grants_participation_atomically() {
     let root = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
     let id = Uuid::new_v4().to_string();
     let operation = Uuid::new_v4();
@@ -126,65 +126,13 @@ async fn independent_registration_reopens_then_requires_world_placement_and_sepa
         .execute(pool)
         .await
         .is_err());
-    assert_eq!(
-        driver
-            .change_resident_membership(
-                Uuid::new_v4(),
-                &id,
-                2,
-                &MembershipChange::Place {
-                    destination: fixture_destination(&other, &other_place)
-                },
-                &context
-            )
-            .await,
-        Err(Error::Conflict)
-    );
-    let place_change = MembershipChange::Place {
-        destination: fixture_destination(&world, &place),
+    // A place in another world is chosen as one atomic change: membership
+    // and placement move together, and placement is the participation intent.
+    let cross_world_place = MembershipChange::Place {
+        destination: fixture_destination(&other, &other_place),
     };
     driver
-        .change_resident_membership(Uuid::new_v4(), &id, 2, &place_change, &context)
-        .await
-        .unwrap();
-    let present: bool = sqlx::query_scalar("SELECT present FROM memberships WHERE agent_id=?")
-        .bind(&id)
-        .fetch_one(pool)
-        .await
-        .unwrap();
-    assert!(!present);
-    store
-        .accept_resource_change(
-            &Uuid::new_v4().to_string(),
-            ResourceChange::Member {
-                agent_id: id.clone(),
-                present: true,
-                revision: 1,
-            },
-            1,
-            1,
-        )
-        .await
-        .unwrap();
-    assert_eq!(
-        driver
-            .change_resident_membership(
-                Uuid::new_v4(),
-                &id,
-                3,
-                &MembershipChange::Unassign,
-                &context
-            )
-            .await,
-        Err(Error::GateClosed)
-    );
-    store.apply_resource_management_boundary().await.unwrap();
-    let move_world = MembershipChange::World {
-        world_id: other.id.clone(),
-        world_revision: 1,
-    };
-    driver
-        .change_resident_membership(Uuid::new_v4(), &id, 3, &move_world, &context)
+        .change_resident_membership(Uuid::new_v4(), &id, 2, &cross_world_place, &context)
         .await
         .unwrap();
     let destination: (String, bool, Option<String>, i64) = sqlx::query_as(
@@ -196,7 +144,48 @@ async fn independent_registration_reopens_then_requires_world_placement_and_sepa
     .fetch_one(pool)
     .await
     .unwrap();
-    assert_eq!(destination, (other.id, false, None, 4));
+    assert_eq!(destination, (other.id.clone(), true, Some(other_place.id.clone()), 3));
+    // Repeating the same destination is refused instead of writing a change.
+    assert_eq!(
+        driver
+            .change_resident_membership(
+                Uuid::new_v4(),
+                &id,
+                3,
+                &cross_world_place,
+                &context
+            )
+            .await,
+        Err(Error::Conflict)
+    );
+    // Direct database writes still cannot break the world/place pairing.
+    assert!(sqlx::query("INSERT INTO resident_placements VALUES(?,?)")
+        .bind(&id)
+        .bind(&place.id)
+        .execute(pool)
+        .await
+        .is_err());
+    // Leaving the world records the departure from the placed place.
+    driver
+        .change_resident_membership(
+            Uuid::new_v4(),
+            &id,
+            3,
+            &MembershipChange::Unassign,
+            &context
+        )
+        .await
+        .unwrap();
+    let destination: (Option<String>, bool, Option<String>, i64) = sqlx::query_as(
+        "SELECT a.world_id,m.present,p.place_id,a.revision FROM agents a
+         JOIN memberships m ON m.agent_id=a.id LEFT JOIN resident_placements p ON p.agent_id=a.id
+         WHERE a.id=?",
+    )
+    .bind(&id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(destination, (None, false, None, 4));
     let departure: String = sqlx::query_scalar(
         "SELECT p.place_id FROM publication_pending q JOIN publication_places p USING(sequence)
          WHERE q.subject_agent_id=? AND q.kind='AgentLeft'",
@@ -205,7 +194,7 @@ async fn independent_registration_reopens_then_requires_world_placement_and_sepa
     .fetch_one(pool)
     .await
     .unwrap();
-    assert_eq!(departure, place.id);
+    assert_eq!(departure, other_place.id);
     let sent: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_executions")
         .fetch_one(pool)
         .await
@@ -597,4 +586,99 @@ async fn shared_intake_creates_only_unaffiliated_residents_even_in_world_creatio
         "SELECT (SELECT count(*) FROM worlds),(SELECT count(*) FROM places),(SELECT count(*) FROM resource_executions)",
     ).fetch_one(pool).await.unwrap();
     assert_eq!(counts, (1, 1, 0));
+}
+
+#[tokio::test]
+async fn placed_residents_awaiting_invitation_become_participating_on_upgrade() {
+    use crate::resource_ledger::SCHEMAS;
+    use sqlx::{sqlite::SqliteConnectOptions, Connection, SqliteConnection};
+
+    let directory = std::env::temp_dir().join(format!("mederium-membership-upgrade-{}", Uuid::new_v4()));
+    let generation = directory.join("generation-2");
+    std::fs::create_dir_all(&generation).unwrap();
+    let path = generation.join("mederium.db");
+    let mut old = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&path)
+            .create_if_missing(true)
+            .foreign_keys(false),
+    )
+    .await
+    .unwrap();
+    sqlx::query("CREATE TABLE resource_schema(generation INTEGER NOT NULL CHECK(generation=2),version INTEGER PRIMARY KEY,source TEXT NOT NULL) STRICT")
+        .execute(&mut old).await.unwrap();
+    for (index, &source) in SCHEMAS[..82].iter().enumerate() {
+        sqlx::raw_sql(source).execute(&mut old).await.unwrap();
+        sqlx::query("INSERT INTO resource_schema VALUES(2,?,?)")
+            .bind(index as i64 + 1)
+            .bind(source)
+            .execute(&mut old)
+            .await
+            .unwrap();
+    }
+    let store_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO resource_store_identity VALUES(1,?)")
+        .bind(store_id.to_string())
+        .execute(&mut old)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE checkpoint SET lifecycle='Stopped'")
+        .execute(&mut old)
+        .await
+        .unwrap();
+    let world = Uuid::new_v4().to_string();
+    let place = Uuid::new_v4().to_string();
+    let waiting = Uuid::new_v4().to_string();
+    let joined = Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO worlds VALUES(?,1,1,?)")
+        .bind(&world)
+        .bind(json!({"id":world,"revision":1,"name":"世界","markdown":"世界","intervalSeconds":180}).to_string())
+        .execute(&mut old).await.unwrap();
+    sqlx::query("INSERT INTO places VALUES(?,1,?,?)")
+        .bind(&place)
+        .bind(&world)
+        .bind(json!({"id":place,"worldId":world,"revision":1,"name":"場","markdown":"場"}).to_string())
+        .execute(&mut old).await.unwrap();
+    for (id, name, present) in [(&waiting, "待ち", 0), (&joined, "参加", 1)] {
+        sqlx::query("INSERT INTO agents VALUES(?,1,?,NULL,?)")
+            .bind(id)
+            .bind(&world)
+            .bind(json!({"id":id,"worldId":world,"revision":1,"name":name,"markdown":name,"modelProfileId":null}).to_string())
+            .execute(&mut old).await.unwrap();
+        sqlx::query("INSERT INTO resident_placements VALUES(?,?)")
+            .bind(id)
+            .bind(&place)
+            .execute(&mut old).await.unwrap();
+        sqlx::query("INSERT INTO memberships VALUES(?,?,1)")
+            .bind(id)
+            .bind(present)
+            .execute(&mut old).await.unwrap();
+        sqlx::query("INSERT INTO management_targets VALUES(?,1,1,?,?)")
+            .bind(format!("membership:{id}"))
+            .bind(json!({"kind":"Member","value":{"agentId":id,"present":present==1,"revision":1}}).to_string())
+            .bind(json!({"kind":"Member","value":{"agentId":id,"present":present==1,"revision":1}}).to_string())
+            .execute(&mut old).await.unwrap();
+    }
+    old.close().await.unwrap();
+
+    let store = Generation2Store::open(&directory).await.unwrap();
+    let pool = &store.resources().pool;
+    let waiting_state: (bool, i64) = sqlx::query_as("SELECT present,revision FROM memberships WHERE agent_id=?")
+        .bind(&waiting).fetch_one(pool).await.unwrap();
+    assert_eq!(waiting_state, (true, 2));
+    let joined_state: (bool, i64) = sqlx::query_as("SELECT present,revision FROM memberships WHERE agent_id=?")
+        .bind(&joined).fetch_one(pool).await.unwrap();
+    assert_eq!(joined_state, (true, 1));
+    let kept: (String, String) = sqlx::query_as("SELECT l.place_id,a.data->>'name' FROM agents a JOIN resident_placements l ON l.agent_id=a.id WHERE a.id=?")
+        .bind(&waiting).fetch_one(pool).await.unwrap();
+    assert_eq!(kept, (place.clone(), "待ち".into()));
+    let preview: String = sqlx::query_scalar("SELECT preview FROM management_targets WHERE target=?")
+        .bind(format!("membership:{waiting}"))
+        .fetch_one(pool).await.unwrap();
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&preview).unwrap()["value"]["present"], json!(true));
+    let sent: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_executions")
+        .fetch_one(pool).await.unwrap();
+    assert_eq!(sent, 0);
+    store.close().await;
+    std::fs::remove_dir_all(directory).unwrap();
 }

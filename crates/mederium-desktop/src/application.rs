@@ -90,6 +90,10 @@ struct Snapshot {
     busy: bool,
     last_error: Option<String>,
     observation_generation: String,
+    /// Frozen initial evaluations for the current explicit start (IMP-127).
+    auto_evaluation: Option<crate::resource_driver::AutoEvaluationProgress>,
+    /// Residents that an explicit start would still have to prepare.
+    auto_evaluation_pending: Vec<crate::resource_driver::AutoEvaluationItem>,
     operation_context: OperationContext,
     settings: PlayerSettingsSnapshot,
     #[serde(flatten)]
@@ -477,6 +481,8 @@ async fn snapshot<R: tauri::Runtime>(
                 busy: status.busy,
                 last_error: status.last_error.map(safe),
                 observation_generation: status.observation_generation.to_string(),
+                auto_evaluation: status.auto_evaluation,
+                auto_evaluation_pending: state.driver.pending_auto_evaluation().await?,
                 operation_context,
                 settings,
                 simulation,

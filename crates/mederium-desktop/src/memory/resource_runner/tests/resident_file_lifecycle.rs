@@ -734,7 +734,16 @@ async fn world_set_memory_h1_commits_reexports_and_fences_legacy_transfer() {
             )
             .await
             .unwrap();
-        invite(&driver, imported_id).await;
+        // Placement is the participation intent: the placed resident is
+        // present without a separate invitation.
+        let placed: (bool, i64) = sqlx::query_as(
+            "SELECT present,revision FROM memberships WHERE agent_id=?",
+        )
+        .bind(imported_id)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+        assert!(placed.0);
         driver.start_fixture(signal.permit()).await.unwrap();
         let next_event =
             fixture_experience(&store, &current, imported_id, 1300, "v3 受入後の合成経験").await;

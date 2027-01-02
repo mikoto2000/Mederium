@@ -159,7 +159,7 @@ test("resource management presents native balances and current pending state wit
     }),
   );
   assert.match(residents, /準備待ち/);
-  assert.match(residents, /場に招く/);
+  assert.doesNotMatch(residents, /場に招く|招待待ち/);
   assert.match(residents, /お手入れ/);
   assert.doesNotMatch(residents, /<dialog[^>]*>(?:(?!<\/dialog>).)*お手入れ/s);
 

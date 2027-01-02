@@ -148,7 +148,6 @@ export function ResourceResidentCard({
   const stopped =
     snapshot.lifecycle === "Stopped" && !snapshot.runIntent && !snapshot.busy;
   const otherPlace = placeId != null && placeId !== catalog.place?.id;
-  const unplaced = managed !== undefined && placeId == null;
   const worlds = snapshot.observationWorlds ?? [];
   const worldIndex = worlds.findIndex((item) => item.id === worldId);
   const places = worlds[worldIndex]?.places ?? [];
@@ -188,7 +187,7 @@ export function ResourceResidentCard({
           ? "未参加"
           : otherPlace && !managed
             ? "不在"
-            : "招待待ち";
+            : "配置済み";
   const assessmentState = resident?.assessmentState ?? managed?.assessmentState;
   const staminaState =
     staminaStatuses[assessmentState ?? ""] ?? "確認できません";
@@ -665,38 +664,6 @@ export function ResourceResidentCard({
       )}
       {scopedActions && agent && (
         <div className="resident-card-optional">
-          {guideTarget === `invite:${id}` && !present && !unplaced ? (
-            <ActionDialog
-              title={`${displayName}を場に招く`}
-              guideTarget={guideTarget}
-              busy={busy}
-            >
-              <p>招く場　{catalog.place?.name}</p>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  void command(
-                    () => service.setMember(id, true),
-                    "招待を受け付けました。",
-                  )
-                }
-              >
-                招待する
-              </button>
-            </ActionDialog>
-          ) : (
-            <button
-              disabled={busy || otherPlace || unplaced}
-              onClick={() =>
-                void command(
-                  () => service.setMember(id, !present),
-                  present ? "退出を受け付けました。" : "招待を受け付けました。",
-                )
-              }
-            >
-              {present ? "場から退出" : "場に招く"}
-            </button>
-          )}
           <div
             className="resident-card-menu"
             ref={menu}

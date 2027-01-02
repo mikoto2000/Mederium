@@ -375,7 +375,7 @@ test("v3 sample residents reach explicit observation after separate membership a
   await button(guide, "場に配置する").click();
   await button(membership, opened.catalog.place.name).click();
   await button(membership, "変更を確定").click();
-  await expect(guide.getByText(/スズ · 招待待ち/)).toBeVisible();
+  await expect(guide.getByText(/スズ · 参加中/)).toBeVisible();
   expect(await types()).toEqual([
     ...openedCommands,
     "change_resident_membership",
@@ -383,7 +383,7 @@ test("v3 sample residents reach explicit observation after separate membership a
   ]);
 
   await button(
-    guide.getByRole("listitem").filter({ hasText: /スズ · 招待待ち/ }),
+    guide.getByRole("listitem").filter({ hasText: /スズ · 参加中/ }),
     "使うモデルを選ぶ",
   ).click();
   const residentSettings = modal("スズの設定");
@@ -402,7 +402,7 @@ test("v3 sample residents reach explicit observation after separate membership a
   ];
   expect(await types()).toEqual(configured);
   await expect(
-    guide.getByRole("listitem").filter({ hasText: /^スズ · 招待待ち/ }),
+    guide.getByRole("listitem").filter({ hasText: /^スズ · 参加中/ }),
   ).toContainText("個別設定済み");
   expect(
     (await calls(page)).filter(({ command }) => command === "apply_change"),
@@ -419,7 +419,7 @@ test("v3 sample residents reach explicit observation after separate membership a
   expect((await inspect(page)).settings.worldTokens).toBeNull();
 
   await button(
-    guide.getByRole("listitem").filter({ hasText: /スズ · 招待待ち/ }),
+    guide.getByRole("listitem").filter({ hasText: /スズ · 参加中/ }),
     "持続力を評価",
   ).click();
   const stamina = modal("スズの持続力を評価");
@@ -427,7 +427,7 @@ test("v3 sample residents reach explicit observation after separate membership a
   expect(await types()).toEqual(configured);
   await button(stamina, "1回だけ評価する").click();
   await button(
-    guide.getByRole("listitem").filter({ hasText: /スズ · 招待待ち/ }),
+    guide.getByRole("listitem").filter({ hasText: /スズ · 参加中/ }),
     "記憶特性を評価",
   ).click();
   const memory = modal("スズの記憶特性を評価");
@@ -435,19 +435,10 @@ test("v3 sample residents reach explicit observation after separate membership a
   expect(await types()).toEqual([...configured, "assess_stamina"]);
   await button(memory, "送信先を確認して評価する").click();
 
-  await button(
-    guide.getByRole("listitem").filter({ hasText: /スズ · 招待待ち/ }),
-    "場に招く",
-  ).click();
-  const invitation = modal("スズを場に招く");
-  const assessed = [...configured, "assess_stamina", "assess_memory_traits"];
-  expect(await types()).toEqual(assessed);
-  await expect(invitation.getByText(/招く場.*窓辺の談話室/)).toBeVisible();
-  await button(invitation, "招待する").click();
   await expect(
     guide.getByText(/スズ · 参加中.*持続力評価済み.*記憶特性評価済み/),
   ).toBeVisible();
-  const invited = [...assessed, "apply_change"];
+  const invited = [...configured, "assess_stamina", "assess_memory_traits"];
   expect(await types()).toEqual(invited);
   expect((await inspect(page)).lifecycle).toBe("Stopped");
   await button(guide, "観察画面へ").click();
@@ -468,9 +459,13 @@ test("v3 sample residents reach explicit observation after separate membership a
     consent: { assessmentRevision: "sample-test-memory-revision" },
   });
   expect(
-    history.filter(({ command }) => command === "apply_change").at(-1).args
-      .value,
-  ).toMatchObject({ kind: "Member", value: { agentId, present: true } });
+    history
+      .filter(({ command }) => command === "change_resident_membership")
+      .at(-1).args.change,
+  ).toMatchObject({
+    kind: "Place",
+    destination: { placeId, worldId },
+  });
   expect(external).toEqual([]);
 });
 

@@ -1,6 +1,7 @@
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import type {
+  AutoEvaluationItem,
   Gauge,
   Profile,
   ResourceApplicationService,
@@ -110,6 +111,163 @@ function TurnCountdown({
   );
 }
 
+export const observationPreparationLabels: Record<string, string> = {
+  ...preparationLabels,
+  ParticipantsUnready:
+    "参加中の住人に準備が必要です。観察を始めると、未評価の住人は自動で準備します。",
+  ResidentAssessmentMissing:
+    "持続力を評価します。観察を始める操作で、未評価の住人をまとめて準備します。",
+  ResidentMemoryAssessmentMissing:
+    "記憶特性を評価します。観察を始める操作で、未評価の住人をまとめて準備します。",
+};
+/** Reasons above that the explicit start prepares itself. */
+const startPreparedReasons = new Set([
+  "ResidentAssessmentMissing",
+  "ResidentMemoryAssessmentMissing",
+]);
+export function observationPreparationMessages(snapshot: Snapshot) {
+  const messages: string[] = [];
+  for (const reason of snapshot.startPreparation ?? []) {
+    if (startPreparedReasons.has(reason)) continue;
+    const message = Object.hasOwn(observationPreparationLabels, reason)
+      ? observationPreparationLabels[reason]
+      : null;
+    if (message) messages.push(message);
+  }
+  if (!snapshot.realInferenceEnabled && messages.length === 0)
+    messages.push(preparationLabels.InferenceUnavailable);
+  // When the explicit start has pending evaluations, the aggregate
+  // "participants need preparation" reason is explained by the consent dialog
+  // and the progress list instead of blocking the start.
+  if ((snapshot.autoEvaluationPending ?? []).length > 0) {
+    const index = messages.indexOf(
+      observationPreparationLabels.ParticipantsUnready,
+    );
+    if (index >= 0) messages.splice(index, 1);
+  }
+  return messages;
+}
+export function autoEvaluationKindLabel(kind: string) {
+  return kind === "memoryTraits" ? "記憶特性" : "持続力";
+}
+export function AutoEvaluationConsent({
+  items,
+  profiles,
+  connections,
+}: {
+  items: AutoEvaluationItem[];
+  profiles: Profile[];
+  connections: { id: string; name: string }[];
+}) {
+  const recipients = new Map<string, { connection: string; model: string }>();
+  for (const profile of profiles ?? []) {
+    const connection = connections?.find((c) => c.id === profile.connectionId);
+    if (connection)
+      recipients.set(profile.id, {
+        connection: connection.name,
+        model: profile.modelId,
+      });
+  }
+  return (
+    <div aria-label="観察開始時の自動評価">
+      <p>
+        観察を始めると、この場の未評価の住人を順番に評価してから通常会話を始めます。評価ごとに送信先を確認し、各住人・各種類につき最大1回だけ送信します。接続先でAPI利用料金が発生する場合があります。
+      </p>
+      <ul>
+        {items.map((item) => (
+          <li key={`${item.agentId}-${item.kind}`}>
+            {item.name} — {autoEvaluationKindLabel(item.kind)}の評価
+          </li>
+        ))}
+      </ul>
+      <ul aria-label="送信先">
+        {[...recipients.values()].map((recipient, index) => (
+          <li key={index}>
+            {recipient.connection} / {recipient.model}
+          </li>
+        ))}
+      </ul>
+      <p>本人の設定（SOUL）など、評価に必要な情報を送信します。</p>
+    </div>
+  );
+}
+export function AutoEvaluationProgressView({
+  progress,
+}: {
+  progress: {
+    state: string;
+    items: { agentId: string; name: string; kind: string }[];
+    completed: number;
+    current: number | null;
+    reason: string | null;
+  };
+}) {
+  if (!Array.isArray(progress?.items)) return null;
+  return <AutoEvaluationProgressBody progress={progress} />;
+}
+function AutoEvaluationProgressBody({
+  progress,
+}: {
+  progress: {
+    state: string;
+    items: { agentId: string; name: string; kind: string }[];
+    completed: number;
+    current: number | null;
+    reason: string | null;
+  };
+}) {
+  const total = progress.items.length;
+  const stopped = progress.reason;
+  return (
+    <div
+      className="observer-auto-evaluation"
+      role="status"
+      aria-live="polite"
+      aria-label="観察前の自動評価"
+    >
+      <small>
+        観察前の自動評価 · 完了 {progress.completed} / {total}
+      </small>
+      <ul>
+        {progress.items.map((item, index) => {
+          const done = index < progress.completed;
+          const current = !stopped && progress.current === index;
+          const failed = Boolean(stopped) && progress.current === index;
+          return (
+            <li
+              key={`${item.agentId}-${item.kind}`}
+              data-state={
+                done
+                  ? "done"
+                  : failed
+                    ? "failed"
+                    : current
+                      ? "current"
+                      : "waiting"
+              }
+            >
+              {item.name} — {autoEvaluationKindLabel(item.kind)} ·{" "}
+              {done
+                ? "完了"
+                : failed
+                  ? "失敗・要再開"
+                  : current
+                    ? "実行中"
+                    : "未実施"}
+            </li>
+          );
+        })}
+      </ul>
+      {stopped && (
+        <p role="alert">
+          評価を中断しました。残りは送信していません。接続と利用実績を確認して、もう一度「
+          {progress.state === "completed" ? "再開する" : "観察を始める"}
+          」から見直してください。
+        </p>
+      )}
+    </div>
+  );
+}
 export function observationMemoryBlockers(snapshot: Snapshot) {
   if (
     snapshot.runIntent ||
@@ -213,6 +371,7 @@ export function ResourceObserver({
   > | null>(null);
   const [sending, setSending] = useState(false);
   const submission = useRef(false);
+  const consentDialog = useRef<HTMLDialogElement>(null);
   const { world, place } = snapshot.catalog;
   const sceneSelected = mailKind === "Scene";
   const targetChanged =
@@ -300,16 +459,14 @@ export function ResourceObserver({
     );
   }
   const tokens = snapshot.settings.worldTokens;
-  const preparation =
-    snapshot.startPreparation?.flatMap((reason) => {
-      const message = Object.hasOwn(preparationLabels, reason)
-        ? preparationLabels[reason]
-        : null;
-      return message ? [message] : [];
-    }) ?? [];
-  if (!snapshot.realInferenceEnabled && preparation.length === 0)
-    preparation.push(preparationLabels.InferenceUnavailable);
+  const preparation = observationPreparationMessages(snapshot);
+  // Unassessed residents are prepared by the explicit start itself, so the
+  // missing-assessment reasons no longer block the start button.
   const startUnavailable = !snapshot.runIntent && preparation.length > 0;
+  const autoProgress = snapshot.autoEvaluation ?? null;
+  const autoPending = snapshot.autoEvaluationPending ?? [];
+  const autoPreparing = !snapshot.runIntent && autoPending.length > 0;
+  const startNeedsConsent = !snapshot.runIntent && autoPending.length > 0;
   return (
     <section className="simulation" aria-label="箱庭の観察">
       <InlineCommandFeedback />
@@ -529,6 +686,7 @@ export function ResourceObserver({
             {log.unread ? "最新に戻る（新着あり）" : "最新に戻る"}
           </button>
         )}
+        {autoProgress && <AutoEvaluationProgressView progress={autoProgress} />}
         <div className="simulation-controls" aria-label="会話の操作">
           <button
             className="primary play-button"
@@ -540,9 +698,11 @@ export function ResourceObserver({
                   ? "observation-preparation"
                   : undefined
             }
-            onClick={() =>
-              void onControl(snapshot.runIntent ? "Pause" : "Start")
-            }
+            onClick={() => {
+              if (!snapshot.runIntent && startNeedsConsent)
+                consentDialog.current?.showModal();
+              else void onControl(snapshot.runIntent ? "Pause" : "Start");
+            }}
           >
             {snapshot.runIntent
               ? "一時停止"
@@ -613,6 +773,37 @@ export function ResourceObserver({
             )}
           </ActionDialog>
         )}
+        <dialog
+          ref={consentDialog}
+          className="action-dialog"
+          aria-labelledby="observation-start-consent-title"
+        >
+          <div className="dialog-heading">
+            <h2 id="observation-start-consent-title">観察を始める</h2>
+            <button
+              type="button"
+              aria-label="観察を始めるを閉じる"
+              onClick={() => consentDialog.current?.close()}
+            >
+              閉じる
+            </button>
+          </div>
+          <AutoEvaluationConsent
+            items={autoPending}
+            profiles={snapshot.catalog.profiles}
+            connections={snapshot.catalog.connections}
+          />
+          <button
+            type="button"
+            disabled={busy}
+            onClick={(event) => {
+              const dialog = event.currentTarget.closest("dialog");
+              void onControl("Start").then(() => dialog?.close());
+            }}
+          >
+            送信先を確認して開始する
+          </button>
+        </dialog>
         {onPreparation && (
           <button type="button" onClick={onPreparation}>
             観察をはじめる準備

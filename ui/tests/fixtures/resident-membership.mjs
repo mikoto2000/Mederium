@@ -155,7 +155,6 @@ export function residentMembershipFixture(snapshot, world, place) {
             ({ id }) => id === destination.placeId,
           );
           if (
-            target.worldId !== destination.worldId ||
             world?.revision !== destination.worldRevision ||
             place?.revision !== destination.placeRevision
           )
@@ -169,12 +168,16 @@ export function residentMembershipFixture(snapshot, world, place) {
         ) {
           throw "Conflict";
         }
-        if (change.kind === "World" || change.kind === "Unassign") {
+        if (change.kind === "Place") {
+          target.worldId = change.destination.worldId;
+          target.definition.worldId = target.worldId;
+        } else if (change.kind === "World" || change.kind === "Unassign") {
           target.worldId = change.worldId ?? null;
           target.definition.worldId = target.worldId;
         }
         target.placeId = change.destination?.placeId ?? null;
-        target.present = false;
+        // Placement is the participation intent: a placed resident is present.
+        target.present = change.kind === "Place";
         target.definition.revision++;
         if (state.failReadAfterChange) {
           state.failReadAfterChange = false;

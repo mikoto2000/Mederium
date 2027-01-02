@@ -477,7 +477,7 @@ test("review regression model edit survives concurrent revisions and requires re
   });
 });
 
-test("review regression shows an accepted invitation waiting for application", async ({
+test("review regression shows a pending participation change waiting for application", async ({
   page,
 }) => {
   const guide = await openReviewFixture(page);
@@ -489,16 +489,18 @@ test("review regression shows an accepted invitation waiting for application", a
     state.observationPreparation = "Incomplete";
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  await expect(guide).toContainText("招待済み・参加の反映待ち", {
+  await expect(guide).toContainText("参加の反映待ち", {
     timeout: 2500,
   });
-  await expect(guide.getByRole("button", { name: "場に招く" })).toHaveCount(0);
+  await expect(
+    guide.getByRole("button", { name: /場に招く|場から退出/ }),
+  ).toHaveCount(0);
   await page.evaluate(() => {
     const state = window.onboardingSnapshot;
     state.memberships = structuredClone(state.editingMemberships);
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  await expect(guide).not.toContainText("招待済み・参加の反映待ち");
+  await expect(guide).not.toContainText("参加の反映待ち");
   expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
 });
 

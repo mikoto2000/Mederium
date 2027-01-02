@@ -194,7 +194,6 @@ export class TauriResourceAdapter implements ResourceApplicationService {
 
   private chartRead = Promise.resolve();
   private targets = new Map<string, TargetVersion>();
-  private members = new Map<string, number>();
   private operationContext: Snapshot["operationContext"] | null = null;
   private contextVersion = 0;
   private currentWorldId: string | null = null;
@@ -216,9 +215,6 @@ export class TauriResourceAdapter implements ResourceApplicationService {
         : undefined;
       this.currentWorldId = value.catalog?.world?.id ?? null;
       this.targets = new Map(value.targets.map((t) => [t.target, t]));
-      this.members = new Map(
-        value.memberships.map((m) => [m.agentId, m.revision]),
-      );
     }
     return value;
   }
@@ -520,19 +516,6 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       confirmation: review?.confirmation ?? null,
       operationContext: review?.operationContext ?? this.context(),
     });
-  }
-  setMember(agentId: string, present: boolean) {
-    const target = `membership:${agentId}`;
-    const preview = this.targets.get(target)?.preview;
-    const revision =
-      preview?.kind === "Member"
-        ? preview.value.revision
-        : (this.members.get(agentId) ?? 0);
-    return this.change(
-      { kind: "Member", value: { agentId, present, revision } },
-      target,
-      revision,
-    );
   }
   async introduceTheme(text: string) {
     return this.call<void>("apply_change", {

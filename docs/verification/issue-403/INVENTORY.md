@@ -1,12 +1,14 @@
 # #403 通常版の意匠とアクセシビリティの棚卸し
 
-設計証拠の基点は公開 main [`658d35246a0af69ed045d92592d14fa920d154aa`](https://github.com/mikoto2000/Mederium/commit/658d35246a0af69ed045d92592d14fa920d154aa)。候補の基点は PR #408 後の [`7c88620871fee5e4ccda024cc345bfdf425c9f27`](https://github.com/mikoto2000/Mederium/commit/7c88620871fee5e4ccda024cc345bfdf425c9f27) で、対象画面とCSSの差分は0件。[Issue #403](https://github.com/mikoto2000/Mederium/issues/403) の文書調査として、[IMP-013](../../product/IMPROVEMENT_BACKLOG.md#imp-013) の **採用／一部実装済み** を維持する。測定の版と条件は [検証記録](RUN_RESULTS.md) を参照。
+設計証拠の基点は公開 main [`658d35246a0af69ed045d92592d14fa920d154aa`](https://github.com/mikoto2000/Mederium/commit/658d35246a0af69ed045d92592d14fa920d154aa)。PR #410 の初回候補の基点は PR #408 後の [`7c88620871fee5e4ccda024cc345bfdf425c9f27`](https://github.com/mikoto2000/Mederium/commit/7c88620871fee5e4ccda024cc345bfdf425c9f27) で、設計証拠の基点と対象画面・CSSの差分は0件だった。[Issue #403](https://github.com/mikoto2000/Mederium/issues/403) の文書調査として、[IMP-013](../../product/IMPROVEMENT_BACKLOG.md#imp-013) の **採用／一部実装済み** を維持する。測定の版と条件は [検証記録](RUN_RESULTS.md) を参照。
+
+その後 [PR #409（#382）](https://github.com/mikoto2000/Mederium/pull/409) が公開 main [`db100a8475e35b01f03d2a0744775c56ca6bdc00`](https://github.com/mikoto2000/Mederium/commit/db100a8475e35b01f03d2a0744775c56ca6bdc00) に統合された。棚卸し表とコントラスト計算の適用範囲は上記の固定版。PR #409 統合後の観察画面の調査・描画再測定は未実施。表の相対リンクはファイルパスの参照に使い、調査時点の内容は固定版のソースを参照する。 [固定版のソース一覧](https://github.com/mikoto2000/Mederium/tree/658d35246a0af69ed045d92592d14fa920d154aa/ui/src)
 
 ## 1. 通常版の主要画面
 
 [R16](../../product/REQUIREMENTS.md) で採用済みなのは、世界設定のジャンルを限定しないファンシー・ファンタジー調、会話主体の観察、小円形封筒、常設チャット入力を置かない構成。[AC39・AC46](../../quality/ACCEPTANCE_CRITERIA.md)、[ADR0013](../../adr/0013-observer-and-developer-builds.md)、[画面仕様](../../ui/UI_SPECIFICATION.md) と、各画面の後続改訂を照合した。D01 は [Q54](../../product/OPEN_ISSUES.md) の暗幕付き中央モーダルが現行仕様。PR #13 の47画面レビューは仕様との対応を示す。実画面の証拠は同 PR で列挙された経路に限る。 [PR #13 の検証](../playable-ui/RUN_RESULTS.md)
 
-| 画面と現行の導線 | 固定版で確認した意匠・配置と残る差 | 代表状態と既存の証拠 |
+| 画面と固定版の導線 | 固定版で確認した意匠・配置と残る差 | 代表状態と既存の証拠 |
 | --- | --- | --- |
 | 共通ナビ | 大見出し帯を省き、観察・箱庭・住人・観察仲間・利用量・設定を同じ上端帯に配置。背景は淡い紙色、ボタンは太字と可変横余白。選択中は茶色の面、下端の線と `aria-current="page"`。管理画面へ移動しても観察先は独立。 | 選択中／通常／ホバー、狭幅折り返し、閲覧対象を切り替えた後のキー操作。 [ResourceApp](../../../ui/src/ResourceApp.tsx) · [#379](../issue-379/RUN_RESULTS.md) |
 | 観察・コンパクト | 通常観察は参加者、紙色の会話欄、操作欄。参加者カードは角丸6px・内側8px、会話は本文と小さい種別・ターン表示を分ける。話題・情景は44pxの紫系円形封筒から開き、暗幕のある紙色の中央モーダルを使う。コンパクトでは直近の公開発話・行動と参加者、通常表示への復帰を小さな窓に収める。 | 長い住人名、発話・行動・沈黙・話題・情景、過去閲覧と「最新に戻る」、停止理由・評価・復旧入口、コンパクト往復。 [ResourceObserver](../../../ui/src/ResourceObserver.tsx) · [CompactObservation](../../../ui/src/CompactObservation.tsx) · [封筒](../scene-introduction/RUN_RESULTS.md) · [履歴](../observation-paging/RUN_RESULTS.md) · [コンパクト観察](../compact-observation/RUN_RESULTS.md) |
@@ -20,11 +22,11 @@
 
 ## 2. アクセシビリティの達成範囲と残作業
 
-| 観点 | 現行の手がかり・限定証拠 | 未達・未確認 |
+| 観点 | 固定版の手がかり・限定証拠 | 未達・未確認 |
 | --- | --- | --- |
 | 明暗・強制配色 | 通常画面の色は明色固定値が中心。利用量グラフは `forced-colors` で `CanvasText` を使い再描画する。準備待機には `Canvas`・`CanvasText` と動きの低減がある。 | システム明暗に連動する全体配色は固定版のCSSで確認できず、ダーク詳細は Q04・Q49 で未決。OSの明暗・強制配色時のナビ、入力、警告、封筒、ダイアログは実表示未確認。 [未決事項](../../product/OPEN_ISSUES.md) · [待機CSS](../../../ui/src/preparationLoading.css) |
 | 色以外の手がかり | ログの種別・元気・警告を文字で表示。ナビは下端の線、箱庭ツリーと設定目次は太字も使う。利用量は線種と文字値を併用する。送信先の平文警告には説明と選択肢がある。 | 観察仲間のタブの視覚的な選択差を付ける候補を残す。グレースケールと強制配色での選択、警告、欠測の見分けやすさは未確認。 [#374](../issue-374/RUN_RESULTS.md) |
-| 狭幅・拡大 | 共通ナビ、住人の削除、送信先確認には、幅320px・文字拡大200%を含む限定の合成証拠がある。 | Chrome の既存対照では実効500×499pxで会話欄が35%未達、500×555pxで合格。現行基点での同寸法再測定と、通常版WebView2での拡大・Windows表示倍率は未確認。 [数値と条件](RUN_RESULTS.md) · [狭幅観察の未決事項](../../product/OPEN_ISSUES.md#382-統合後の狭幅観察レイアウト) |
+| 狭幅・拡大 | 共通ナビ、住人の削除、送信先確認には、幅320px・文字拡大200%を含む限定の合成証拠がある。 | Chrome の既存対照では実効500×499pxで会話欄が35%未達、500×555pxで合格。設計証拠の基点と PR #409 統合後の同寸法再測定は未実施。通常版WebView2での拡大・Windows表示倍率は未確認。 [数値と条件](RUN_RESULTS.md) · [狭幅観察の未決事項](../../product/OPEN_ISSUES.md#382-統合後の狭幅観察レイアウト) |
 | キーボード・フォーカス | 封筒の初期フォーカス・Tab／逆Tab・Esc・起点復帰には過去の Wry 実画面証拠がある。共通ダイアログ、待機、ツリー、住人の削除・復帰に個別の合成証拠がある。 | 現行 WebView2 のキー順序と逆Tab、固定ナビ・見出し・通知が重なる際のフォーカスの可視性、ログ・警告・待機の読み上げは未確認。 [封筒実画面](../phase-3/LATEST_UI_CHECK.md) · [#371](../issue-371/RUN_RESULTS.md) · [#375](../issue-375/RUN_RESULTS.md) |
 | コントラスト | 固定CSSの代表値は本文8.04:1、会話欄の補助文字5.02:1、紙色上のフォーカス線4.32:1、選択中ナビの通常文字7.22:1。 | 共通主ボタン・選択中ナビのホバー文字は静的に1.26:1。通常ボタン枠の2.61:1、入力枠の1.56:1は、境界が識別に必要な箇所で実効色を確認する。 [色対と計算](RUN_RESULTS.md#固定cssのコントラスト) |
 

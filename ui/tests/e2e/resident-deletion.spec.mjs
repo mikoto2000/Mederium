@@ -178,7 +178,7 @@ test("affiliated and placed residents use the same confirmation while a present 
     ),
   ).toBeLessThanOrEqual(1);
   await open.last().click();
-  await expect(dialog.getByText(/先に住人を場から退出/)).toBeVisible();
+  await expect(dialog.getByText(/先に所属・配置から場未配置/)).toBeVisible();
   await expect(confirm).toBeDisabled();
   await dialog.getByRole("button", { name: "取り消す" }).click();
   expect(await commandLog(page)).toEqual([]);

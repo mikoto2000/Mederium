@@ -55,7 +55,7 @@ export function ResourceSampleEditor({
       }}
     >
       <p>
-        登録後は会話を停止して世界の背景と住人設定の誤記を訂正できます。持続力評価と場への招待は登録後に行えます。
+        登録後は会話を停止して世界の背景と住人設定の誤記を訂正できます。持続力評価は登録後に行え、場への配置は所属・配置から行えます。
       </p>
       {definitions.map(([prefix, label, definition]) => (
         <fieldset key={prefix} disabled={busy}>
@@ -424,7 +424,7 @@ export function ResourceResidentEditor({
             <p>
               評価では本人の設定を外部送信します。送信先と料金は登録前の確認欄に表示します。設定が足りない場合は準備待ちで登録します。設定をあとで揃えても自動評価しません。
             </p>
-            <p>登録後、場への招待は別の操作で行えます。</p>
+            <p>登録後、所属・配置から場を選んで配置できます。</p>
           </>
         )}
       </fieldset>
