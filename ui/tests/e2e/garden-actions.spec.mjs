@@ -230,11 +230,25 @@ test("companion and companion usage have no shared action row during a turn", as
   await expectNoInterrupt(page);
   await visit(page, "利用量");
   await expectNoInterrupt(page);
-  await page.getByRole("link", { name: "観察仲間の利用量" }).click();
-  await expect(
-    page.getByRole("heading", { name: "観察仲間の利用実績" }),
-  ).toBeVisible();
+  const review = page.getByRole("region", { name: "利用量を振り返る" });
+  await expect(review).toBeVisible();
+  const purpose = review.getByLabel("用途", { exact: true });
+  await purpose.selectOption({ label: "観察仲間" });
+  await expect(purpose).toHaveValue("Companion");
   await expectNoInterrupt(page);
+  const observed = await page.evaluate(() => ({
+    resource: window.companionFixture.resourceCalls,
+    companion: window.companionFixture.calls.map(({ action }) => action),
+  }));
+  expect(observed.resource).toEqual([]);
+  expect(
+    observed.companion.filter(
+      (action) =>
+        !["tree", "profile", "history", "approval", "diaryCandidate"].includes(
+          action,
+        ),
+    ),
+  ).toEqual([]);
 });
 
 test("garden tree and detail keep their selection and scroll independently", async ({
