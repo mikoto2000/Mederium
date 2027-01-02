@@ -9,23 +9,13 @@ use windows_sys::Win32::UI::Controls::Dialogs::*;
 
 #[derive(Clone, Copy)]
 pub enum Selection {
-    OpenPackage,
     OpenWorldSet,
     SaveWorldSet,
-    Save,
 }
 
-/// Both resident scopes are saved as `.mederium-resident.zip`. The open dialog
-/// also shows the legacy `.mederium-resident.age` name to reach its notice.
 pub fn choose_file(owner: isize, selection: Selection) -> Result<Option<PathBuf>, Error> {
-    let save = matches!(selection, Selection::Save | Selection::SaveWorldSet);
+    let save = matches!(selection, Selection::SaveWorldSet);
     let (title, filename, filter, suffix) = match selection {
-        Selection::OpenPackage => (
-            "住人ファイルを選ぶ",
-            "",
-            "Mederiumの住人ファイル\0*.mederium-resident.zip;*.mederium-resident.age\0\0",
-            "",
-        ),
         Selection::OpenWorldSet => (
             "ワールドセットを選ぶ",
             "",
@@ -37,12 +27,6 @@ pub fn choose_file(owner: isize, selection: Selection) -> Result<Option<PathBuf>
             "world.mederium-world-set.zip",
             "Mederiumのワールドセット\0*.mederium-world-set.zip\0\0",
             ".mederium-world-set.zip",
-        ),
-        Selection::Save => (
-            "住人ファイルを保存",
-            "resident.mederium-resident.zip",
-            "Mederiumの住人ファイル\0*.mederium-resident.zip\0\0",
-            ".mederium-resident.zip",
         ),
     };
     let mut path = vec![0_u16; 32768];
@@ -111,7 +95,7 @@ mod tests {
 
     #[test]
     fn prompt_text_is_nul_terminated_utf16() {
-        let input = "住人の合言葉";
+        let input = "ワールドセットを選ぶ";
         let units = wide(input);
         assert_eq!(units.last(), Some(&0));
         assert_eq!(

@@ -14,7 +14,7 @@
 
 ## ZIP の許可項目
 
-拡張子は `.mederium-world-set.zip`。形式の識別は manifest の `format=mederium-world-set`、`formatVersion=3`、`scope=selected-definitions` で行う。旧ワールドセット v1/v2 を開いた場合は非対応と表示する。旧 DB の初期記憶・評価来歴・受入票は読取り可能なまま保持する。単体住人 ZIP の既存入口はそのファイル種別を扱う。
+拡張子は `.mederium-world-set.zip`。形式の識別は manifest の `format=mederium-world-set`、`formatVersion=3`、`scope=selected-definitions` で行う。旧ワールドセット v1/v2 を開いた場合は非対応と表示する。旧 DB の初期記憶・評価来歴・受入票は読取り可能なまま保持する。旧単体住人 ZIP を選ぶと、取り込みを中止して該当形式の案内を表示する。
 
 | パス | 内容 |
 | --- | --- |
@@ -39,3 +39,36 @@ ZIP 全体は最大128 MiB、世界64件、場64件、住人256件。manifest �
 - ファイル操作は送信・推論・課金・観察を開始しない。受入の読取りと権限・停止の検査はローカルで完結する。
 
 旧版までの経緯は、[#258](../verification/issue-258/RUN_RESULTS.md)、[#277](../verification/issue-277/RUN_RESULTS.md)、[#301](../verification/issue-301/RUN_RESULTS.md) の検証記録に残す。現行の受け入れ条件は [AC146〜148](../quality/ACCEPTANCE_CRITERIA.md#ac146148) と [#351 の条件](https://github.com/mikoto2000/Mederium/issues/351) を参照する。
+
+## 旧住人 ZIP の移行
+
+元の住人が現在使うストアにいる場合は、停止して「ワールドセットを書き出す」を開き、その住人の定義と必要な本人記憶を選びます。同じ住人を移行用に登録し直す必要はありません。
+
+ZIP だけが残っている場合の対象は次の4形式です。いずれも manifest の `format` は `mederium-resident` です。拡張子を変えても形式は変わりません。
+
+現行版の Windows で旧 ZIP を選ぶときは、「ワールドセットを取り込む」→「ファイルを選ぶ」を開き、ファイルの種類を「ZIPファイル」に切り替えます。初期表示の「Mederiumのワールドセット」は `.mederium-world-set.zip` 用です。旧 ZIP を選ぶと移行案内が表示されます。
+
+| formatVersion | scope |
+| --- | --- |
+| 1 | definition |
+| 2 | memory |
+| 3 | memory-with-initial-memory |
+| 3 | memory-with-world-set-assessment |
+
+旧合言葉形式と平文の記憶 v1 は、以下の固定旧版でも対象外です。元 ZIP は読み取り、現行ストアとは別のストアで作業します。
+
+1. Windows の[開発環境](../../DEVELOPMENT.md#開発環境)を用意します。リポジトリのルートから、未使用のディレクトリに固定 SHA の worktree を作り、通常 Debug 版を起動します。別の worktree は別の保存先と資格情報名前空間を使います。接続やモデルを登録せず、観察を停止したまま進めます。
+
+   ```powershell
+   git worktree add --detach ../mederium-legacy-357 a9efbf8e5aa59a6bbfe81e633b90a3686c25b7cf
+   Set-Location ../mederium-legacy-357
+   npm ci --ignore-scripts
+   npm run build
+   cargo run -p mederium-desktop --features app-shell,custom-protocol --locked
+   ```
+
+2. 旧版で「設定 → インポート・エクスポート → 住人をファイルから取り込む」を開きます。空のストアで元の ZIP を選び、名前・SOUL・共有範囲を確認して「未参加で登録する」を押します。エラーの場合はそこで中止し、元のファイルを保管してください。
+3. 同じ旧版で「ワールドセットを書き出す」を開き、移行対象の住人だけを選びます。記憶を移す場合はその住人の記憶を個別に選択し、平文共有の範囲を確認します。「ZIP に保存」で元ファイルとは別名の `.mederium-world-set.zip` に保存します。
+4. 旧版を閉じ、現行版の「ワールドセットを取り込む」で新しい ZIP を選びます。必要な定義・本人記憶を再度選んで確認・確定します。評価済みの現在元気は最大値に初期化されます。再書き出しした ZIP は新しいパッケージなので、移行先に同じ住人がいないか確認してください。同じ v3 ZIP と選択で再試行すれば、その v3 の受入票を表示できます。
+
+[#357 の利用者合意](https://github.com/mikoto2000/Mederium/issues/357#issuecomment-8296782303) · [Debug ストアの場所](../../DEVELOPMENT.md#開発データと資格情報) · [移行と回帰の検証](../verification/issue-357/RUN_RESULTS.md)

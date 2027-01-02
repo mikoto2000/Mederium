@@ -51,7 +51,7 @@ struct ReviewImport {
 }
 
 fn available(state: &ApplicationService) -> Result<(), String> {
-    if state.resident_files_enabled {
+    if state.world_set_available {
         Ok(())
     } else {
         Err(safe(Error::GateClosed))
@@ -65,6 +65,23 @@ fn public_error(error: FileError) -> String {
         FileError::TooLarge => "WorldSetTooLarge".into(),
         FileError::Format(code) => code.into(),
     }
+}
+
+pub(super) async fn native_dialog<R: tauri::Runtime, T: Send + 'static>(
+    window: &tauri::WebviewWindow<R>,
+    dialog: impl FnOnce(isize) -> Result<T, Error> + Send + 'static,
+) -> Result<T, String> {
+    let owner = window.hwnd().map_err(|_| safe(Error::Storage))?.0 as isize;
+    let (send, receive) = tokio::sync::oneshot::channel();
+    window
+        .run_on_main_thread(move || {
+            let _ = send.send(dialog(owner));
+        })
+        .map_err(|_| safe(Error::Storage))?;
+    receive
+        .await
+        .map_err(|_| safe(Error::Storage))?
+        .map_err(safe)
 }
 
 #[tauri::command]
@@ -109,11 +126,9 @@ pub(super) async fn export_reviewed_world_set<R: tauri::Runtime>(
     state
         .world_sets
         .export(preview_id, async {
-            super::resident_files::native_dialog(&window, |owner| {
-                choose_file(owner, Selection::SaveWorldSet)
-            })
-            .await
-            .map_err(|_| Error::Storage)
+            native_dialog(&window, |owner| choose_file(owner, Selection::SaveWorldSet))
+                .await
+                .map_err(|_| Error::Storage)
         })
         .await
         .map_err(public_error)
@@ -139,11 +154,9 @@ pub(super) async fn preview_world_set_import<R: tauri::Runtime>(
     state
         .world_sets
         .preview_import(target.operation_context, async {
-            super::resident_files::native_dialog(&window, |owner| {
-                choose_file(owner, Selection::OpenWorldSet)
-            })
-            .await
-            .map_err(|_| Error::Storage)
+            native_dialog(&window, |owner| choose_file(owner, Selection::OpenWorldSet))
+                .await
+                .map_err(|_| Error::Storage)
         })
         .await
         .map_err(public_error)

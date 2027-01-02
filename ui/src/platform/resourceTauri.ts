@@ -4,15 +4,10 @@ import { TauriCompanionAdapter } from "./companionTauri.js";
 import type {
   ResourceApplicationService,
   ObservationWindowMode,
-  ResidentFiles,
   WorldSetPreview,
   WorldSetReview,
   WorldSetReceipt,
   WorldSets,
-  ResidentFileKind,
-  ResidentFileTarget,
-  ResidentFileRegistration,
-  ResidentImportPreview,
   Snapshot,
   ObservationPage,
   ObservationDestination,
@@ -72,43 +67,6 @@ type Call = <T>(
   command: string,
   args?: Record<string, unknown> | Uint8Array,
 ) => Promise<T>;
-class TauriResidentFiles implements ResidentFiles {
-  constructor(
-    private readonly call: Call,
-    readonly memoryAvailable: boolean,
-  ) {}
-
-  exportResident(
-    target: ResidentFileTarget,
-    residentId: string,
-    residentRevision: number,
-    kind: ResidentFileKind,
-  ) {
-    return this.call<boolean>("export_resident_file", {
-      target,
-      residentId,
-      residentRevision,
-      kind,
-    });
-  }
-  previewImport(
-    target: ResidentFileTarget | Pick<ResidentFileTarget, "operationContext">,
-  ) {
-    return this.call<ResidentImportPreview | null>("preview_resident_file", {
-      target,
-    });
-  }
-  async cancelImport(previewId: string) {
-    await this.call<void>("cancel_resident_file_preview", { previewId });
-  }
-  acceptImport(previewId: string, additionalCopy: boolean) {
-    return this.call<ResidentFileRegistration>("accept_resident_file", {
-      previewId,
-      additionalCopy,
-    });
-  }
-}
-
 /** One explicit RPC per service operation. No local rules, inference or retry. */
 export class TauriResourceAdapter implements ResourceApplicationService {
   onObservationOpened(open: () => void) {
@@ -203,7 +161,6 @@ export class TauriResourceAdapter implements ResourceApplicationService {
   queryUsageReview(worldId: string, page: number) {
     return this.call<UsageReviewPage>("query_usage_review", { worldId, page });
   }
-  residentFiles?: ResidentFiles;
 
   worldSets?: WorldSets;
   private readonly worldSetAdapter: WorldSets = {
@@ -257,18 +214,6 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       this.worldSets = value.worldSetAvailable
         ? this.worldSetAdapter
         : undefined;
-      const support = value.residentFileSupport;
-      if (support === "definition" || support === "memory") {
-        const memoryAvailable = support === "memory";
-        if (this.residentFiles?.memoryAvailable !== memoryAvailable) {
-          this.residentFiles = new TauriResidentFiles(
-            this.call,
-            memoryAvailable,
-          );
-        }
-      } else {
-        this.residentFiles = undefined;
-      }
       this.currentWorldId = value.catalog?.world?.id ?? null;
       this.targets = new Map(value.targets.map((t) => [t.target, t]));
       this.members = new Map(

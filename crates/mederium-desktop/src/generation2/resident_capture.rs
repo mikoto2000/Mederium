@@ -18,6 +18,7 @@ use sqlx::{Row, Sqlite, Transaction};
 use uuid::Uuid;
 
 impl Generation2Store {
+    #[cfg(test)]
     pub(crate) async fn capture_remembered(
         &self,
         guard: &SourceGuard,
@@ -29,7 +30,7 @@ impl Generation2Store {
         Ok(captured)
     }
 
-    #[cfg(any(test, all(windows, feature = "app-shell")))]
+    #[cfg(test)]
     pub(crate) async fn capture_remembered_with_initial(
         &self,
         guard: &SourceGuard,
@@ -45,6 +46,7 @@ impl Generation2Store {
     }
 }
 
+#[cfg(test)]
 pub(super) async fn capture_remembered_in(
     tx: &mut Transaction<'_, Sqlite>,
     guard: &SourceGuard,

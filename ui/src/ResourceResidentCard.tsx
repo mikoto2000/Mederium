@@ -291,31 +291,12 @@ export function ResourceResidentCard({
             data-expanded={expanded}
             id={menuId}
           >
-            {expanded && (
-              <>
-                {busy || snapshot.busy ? (
-                  <p role="status">処理が終わるまでお待ちください。</p>
-                ) : !stopped ? (
-                  <p>
-                    書き出し・移動・複製・誤記訂正には観察の停止が必要です。
-                  </p>
-                ) : null}
-                {service.residentFiles && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onNavigate("settings", undefined, {
-                        operation: "resident-export",
-                        worldId: agent.worldId,
-                        residentId: agent.id,
-                      })
-                    }
-                  >
-                    ファイルに書き出す
-                  </button>
-                )}
-              </>
-            )}
+            {expanded &&
+              (busy || snapshot.busy ? (
+                <p role="status">処理が終わるまでお待ちください。</p>
+              ) : !stopped ? (
+                <p>移動・複製・誤記訂正には観察の停止が必要です。</p>
+              ) : null)}
             <ResidentTransferControl
               agent={agent}
               resident={resident}

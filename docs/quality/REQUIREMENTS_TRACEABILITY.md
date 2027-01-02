@@ -268,7 +268,7 @@ R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対�
 
 ## R48 / AC146〜148 ワールドセット
 
-[R48](../product/REQUIREMENTS.md#r48) と [AC146〜148](ACCEPTANCE_CRITERIA.md#ac146148) は、選択入出力、本人記憶の継続、原子的な受入と再試行、サンプルおよび情報境界を追跡する。 [#351 の検証](../verification/issue-351/RUN_RESULTS.md) · [v3 の形式と利用手順](../design/WORLD_PACKAGE_TRANSFER.md)
+[R48](../product/REQUIREMENTS.md#r48) と [AC146〜148](ACCEPTANCE_CRITERIA.md#ac146148) は、選択入出力、本人記憶の継続、原子的な受入と再試行、サンプルおよび情報境界を追跡する。 [#351 の検証](../verification/issue-351/RUN_RESULTS.md) · [#357 の統一入口・旧 ZIP 移行](../verification/issue-357/RUN_RESULTS.md) · [v3 の形式と利用手順](../design/WORLD_PACKAGE_TRANSFER.md)
 
 従来の定義 ZIP の検証は [#258 第1段階](../verification/issue-258/RUN_RESULTS.md) を参照する。観察状態のバックアップは #258 の別工程。
 

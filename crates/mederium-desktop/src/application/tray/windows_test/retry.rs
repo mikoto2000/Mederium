@@ -90,9 +90,9 @@ pub(super) fn run_child(root: &Path) {
     let browser_storage_disabled = Arc::new(AtomicBool::new(false));
     let app = with_commands(tauri::Builder::default().any_thread())
         .manage(ApplicationService {
-            driver: driver.clone(), resident_files_enabled: false,
+            driver: driver.clone(), world_set_available: false,
             world_sets: crate::world_set::native::WorldSetFiles::new(driver.clone()),
-            resident_import_previews: Default::default(), native_inference_ready: false,
+            native_inference_ready: false,
             credential_storage_ready: false, browser_storage_disabled: browser_storage_disabled.clone(),
             observation_open: ObservationOpen::default(),
         })

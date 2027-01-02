@@ -481,7 +481,7 @@ async fn native_preview_guards_expiry_scope_replacement_and_response_loss() {
                 select(&resident_path)
             )
             .await,
-        Err(FileError::Format("WorldSetResidentFile"))
+        Err(FileError::Format("LegacyResidentZip"))
     ));
     assert_eq!(count_receipts(&store).await, 1);
 

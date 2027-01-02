@@ -974,3 +974,262 @@ async fn world_set_v3_joint_place_world_and_resident_deletions_keep_receipts_and
         .unwrap();
     assert_eq!(balance_changes, 0);
 }
+
+#[tokio::test]
+async fn world_set_v3_legacy_resident_zip_rejects_without_acceptance() {
+    let store = Arc::new(Generation2Store::memory().await.unwrap());
+    let driver = ResourceDriver::new(store.clone(), FakeClock::default(), NoDraw)
+        .await
+        .unwrap();
+    driver.control(ResourceControl::Stop, false).await.unwrap();
+    let native = WorldSetFiles::new(driver.clone());
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("renamed.mederium-world-set.zip");
+    let before = persisted_bundle(&store).await;
+
+    for (version, scope, code) in [
+        (1, "definition", "LegacyResidentZip"),
+        (2, "memory", "LegacyResidentZip"),
+        (3, "memory-with-initial-memory", "LegacyResidentZip"),
+        (3, "memory-with-world-set-assessment", "LegacyResidentZip"),
+        (1, "memory", "UnsupportedResidentFile"),
+        (99, "definition", "UnsupportedResidentFile"),
+        (3, "unexpected", "UnsupportedResidentFile"),
+    ] {
+        let header = serde_json::to_vec(&json!({
+            "format": "mederium-resident",
+            "formatVersion": version,
+            "scope": scope,
+        }))
+        .unwrap();
+        // Only the manifest is relevant to an advisory. No payload may be accepted.
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file(
+            MANIFEST,
+            SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+        )
+        .unwrap();
+        zip.write_all(&header).unwrap();
+        let bytes = zip.finish().unwrap().into_inner();
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(
+            matches!(
+                native
+                    .preview_import(driver.operation_context(), choose(path.clone()))
+                    .await,
+                Err(FileError::Format(actual)) if actual == code
+            ),
+            "version {version}, scope {scope}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+
+    std::fs::write(&path, b"corrupted ZIP").unwrap();
+    assert!(matches!(
+        native
+            .preview_import(driver.operation_context(), choose(path.clone()))
+            .await,
+        Err(FileError::Domain(Error::InvalidInput))
+    ));
+    assert_eq!(std::fs::read(&path).unwrap(), b"corrupted ZIP");
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_len(FILE_LIMIT as u64 + 1)
+        .unwrap();
+    assert!(matches!(
+        native
+            .preview_import(driver.operation_context(), choose(path.clone()))
+            .await,
+        Err(FileError::TooLarge)
+    ));
+    assert_eq!(
+        std::fs::metadata(&path).unwrap().len(),
+        FILE_LIMIT as u64 + 1
+    );
+    assert!(native
+        .preview_import(driver.operation_context(), async { Ok(None) })
+        .await
+        .unwrap()
+        .is_none());
+    assert_eq!(persisted_bundle(&store).await, before);
+}
+
+#[tokio::test]
+async fn world_set_v3_resident_only_definition_round_trip() {
+    world_set_v3_resident_only_round_trip(false).await;
+}
+
+#[tokio::test]
+async fn world_set_v3_resident_only_selected_memory_round_trip() {
+    world_set_v3_resident_only_round_trip(true).await;
+}
+
+async fn world_set_v3_resident_only_round_trip(include_memory: bool) {
+    let mut seeded = fixture();
+    seeded.residents[0].0.name = "合成の移送対象".into();
+    seeded.residents[1].0.name = "合成の対象外".into();
+    let original_memory =
+        serde_json::to_value(&seeded.residents[0].2.as_ref().unwrap().experience).unwrap();
+
+    let source = Arc::new(Generation2Store::memory().await.unwrap());
+    stopped(&source).await;
+    let seeded_receipt = source
+        .accept_world_set_v3(
+            id(973),
+            &checked(&seeded),
+            selection(&[2, 3, 4, 5, 6, 7, 8], &[7, 8]),
+            (false, false),
+            Uuid::new_v4,
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    let source_resident = seeded_receipt
+        .items
+        .iter()
+        .find(|item| item.key == key(7))
+        .unwrap();
+    let source_driver = ResourceDriver::new(source.clone(), FakeClock::default(), NoDraw)
+        .await
+        .unwrap();
+    source_driver
+        .control(ResourceControl::Stop, false)
+        .await
+        .unwrap();
+    let source_files = WorldSetFiles::new(source_driver.clone());
+    let roster = source_files
+        .preview_export(source_driver.operation_context())
+        .await
+        .unwrap();
+    let public_roster = serde_json::to_value(&roster).unwrap();
+    let entries = public_roster["items"].as_array().unwrap();
+    assert_eq!(entries.len(), 7);
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|entry| entry["hasMemory"] == true)
+            .count(),
+        2
+    );
+    let selected = entries
+        .iter()
+        .find(|entry| entry["name"] == "合成の移送対象")
+        .unwrap()["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let change = |key: String| Selection {
+        definitions: [key.clone()].into(),
+        memory: if include_memory {
+            [key].into()
+        } else {
+            Default::default()
+        },
+    };
+    let review = source_files
+        .review(roster.id, change(selected), false, true)
+        .await
+        .unwrap();
+    assert!(!serde_json::to_string(&review).unwrap().contains("PRIVATE-"));
+    let file = if include_memory {
+        "selected-memory.zip"
+    } else {
+        "definition-only.zip"
+    };
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join(file);
+    assert!(!path.exists());
+    assert!(source_files
+        .export(review.id, choose(path.clone()))
+        .await
+        .unwrap());
+
+    let bytes = std::fs::read(&path).unwrap();
+    let archive = v3::decode(&bytes).unwrap();
+    assert!(archive.package.worlds.is_empty() && archive.package.places.is_empty());
+    assert_eq!(archive.package.residents.len(), 1);
+    let (entry, body, carried) = &archive.package.residents[0];
+    assert_eq!(entry.name, "合成の移送対象");
+    assert_eq!(body.soul, "SOUL-7");
+    assert_eq!(
+        carried
+            .as_ref()
+            .map(|memory| serde_json::to_value(&memory.experience).unwrap()),
+        include_memory.then_some(original_memory),
+    );
+    assert!(!bytes.windows(b"SOUL-8".len()).any(|part| part == b"SOUL-8"));
+    assert!(!bytes
+        .windows(b"PRIVATE-8".len())
+        .any(|part| part == b"PRIVATE-8"));
+
+    let destination = Arc::new(Generation2Store::memory().await.unwrap());
+    let dest_driver = ResourceDriver::new(destination.clone(), FakeClock::default(), NoDraw)
+        .await
+        .unwrap();
+    dest_driver
+        .control(ResourceControl::Stop, false)
+        .await
+        .unwrap();
+    let dest_files = WorldSetFiles::new(dest_driver.clone());
+    let preview = dest_files
+        .preview_import(dest_driver.operation_context(), choose(path.clone()))
+        .await
+        .unwrap()
+        .unwrap();
+    let public_preview = serde_json::to_value(&preview).unwrap();
+    assert_eq!(public_preview["version"], 3);
+    assert_eq!(public_preview["items"].as_array().unwrap().len(), 1);
+    assert_eq!(public_preview["items"][0]["hasMemory"], include_memory);
+    assert!(!public_preview.to_string().contains("PRIVATE-"));
+    assert!(!public_preview.to_string().contains(file));
+    assert!(destination.world_set_sources().await.unwrap().is_empty());
+    let review = dest_files
+        .review(preview.id, change(entry.key.clone()), false, false)
+        .await
+        .unwrap();
+    assert!(!serde_json::to_string(&review).unwrap().contains("PRIVATE-"));
+    let received = dest_files.accept(review.id).await.unwrap();
+    assert_eq!(received.items.len(), 1);
+    let resident = &received.items[0];
+    assert_ne!(resident.id, source_resident.id);
+    assert_eq!(resident.kind, v3::Kind::Resident);
+    assert!(resident.world_id.is_none());
+    let state: (i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM worlds),
+                (SELECT count(*) FROM places),
+                (SELECT count(*) FROM agents WHERE world_id IS NULL),
+                (SELECT count(*) FROM resident_placements),
+                (SELECT count(*) FROM memberships WHERE present=1),
+                (SELECT count(*) FROM resource_executions),
+                (SELECT count(*) FROM resource_account_versions),
+                (SELECT count(*) FROM resource_dispatch_claims)",
+    )
+    .fetch_one(&destination.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(state, (0, 0, 1, 0, 0, 0, 0, 0));
+    let roster = destination.world_set_sources().await.unwrap();
+    assert_eq!(roster.len(), 1);
+    assert_eq!(roster[0].item.has_memory, include_memory);
+    let recaptured = destination
+        .capture_world_set_v3(id(974), &roster, &change(roster[0].item.key.clone()))
+        .await
+        .unwrap();
+    let reexported = checked(&recaptured);
+    assert!(reexported.package.worlds.is_empty() && reexported.package.places.is_empty());
+    assert_eq!(reexported.package.residents.len(), 1);
+    let (imported_entry, imported_body, imported_memory) = &reexported.package.residents[0];
+    assert_eq!(imported_entry.name, entry.name);
+    assert_eq!(imported_body.soul, body.soul);
+    assert_eq!(
+        imported_memory
+            .as_ref()
+            .map(|memory| serde_json::to_value(&memory.experience).unwrap()),
+        carried
+            .as_ref()
+            .map(|memory| serde_json::to_value(&memory.experience).unwrap()),
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+}

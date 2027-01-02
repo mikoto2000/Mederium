@@ -1,9 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 async function openResidents(page) {
-  await page.goto(
-    "/ui/tests/fixtures/resource-ui.html?scene=resident-files&cards",
-  );
+  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=resident-cards");
   await page
     .getByRole("navigation")
     .getByRole("button", { name: "住人", exact: true })
@@ -20,82 +18,24 @@ async function updateSnapshot(page, update, value) {
   );
 }
 
-test("resident card keyboard and pointer shortcuts preselect the exact export candidate", async ({
+test("resident card keyboard menu keeps local transfer without the legacy export shortcut", async ({
   page,
-  baseURL,
 }) => {
-  const external = [];
-  await page.route("**/*", (route) => {
-    const origin = new URL(route.request().url()).origin;
-    if (origin === baseURL) return route.continue();
-    external.push(origin);
-    return route.abort();
-  });
-  const fileChoosers = [];
-  page.on("filechooser", (chooser) => fileChoosers.push(chooser));
   const cards = await openResidents(page);
-  const menu = cards.nth(1).getByRole("button", { name: /その他の操作/ });
+  const card = cards.nth(1);
+  const menu = card.getByRole("button", { name: /その他の操作/ });
   await menu.focus();
   await page.keyboard.press("Enter");
   await expect(menu).toHaveAttribute("aria-expanded", "true");
-  await page.keyboard.press("Tab");
-  const shortcut = cards
-    .nth(1)
-    .getByRole("button", { name: "ファイルに書き出す" });
-  await expect(shortcut).toBeFocused();
-  await page.keyboard.press("Space");
   await expect(
-    page.getByRole("heading", { name: "住人ファイルの書き出し" }),
-  ).toBeFocused();
-  const candidate = page.getByRole("combobox", { name: "書き出す住人" });
-  await expect(candidate).toHaveValue("second-alice");
-  await expect(candidate.locator("option:checked")).toContainText(
-    /一覧番号 2.*アリス/,
-  );
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-
-  await page.evaluate(() => {
-    const fixture = window.residentCardFixture;
-    const { snapshot, peerId } = fixture;
-    fixture.removed = snapshot.catalog.agents.find(({ id }) => id === peerId);
-    snapshot.catalog.agents = snapshot.catalog.agents.filter(
-      ({ id }) => id !== peerId,
-    );
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
-  await expect(candidate).toHaveValue("");
-  await expect(
-    page.getByText(/書き出す住人を選び直してください/),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "ファイルに書き出す" }),
+    card.getByRole("button", { name: "ファイルに書き出す" }),
   ).toHaveCount(0);
-  await updateSnapshot(page, () => {
-    const { snapshot, removed } = window.residentCardFixture;
-    snapshot.catalog.agents.push(removed);
-  });
   await expect(
-    candidate.getByRole("option", { name: /一覧番号 2/ }),
-  ).toHaveCount(1);
-  await expect(candidate).toHaveValue("");
-  await page
-    .getByRole("navigation")
-    .getByRole("button", { name: "住人", exact: true })
-    .click();
-  await cards
-    .first()
-    .getByRole("button", { name: /その他の操作/ })
-    .click();
-  await page.getByRole("button", { name: "ファイルに書き出す" }).click();
-  await expect(candidate).not.toHaveValue("");
-  await expect(candidate.locator("option:checked")).toContainText(
-    /一覧番号 1.*アリス/,
-  );
+    card.getByRole("button", { name: /移住|複製/ }).first(),
+  ).toBeVisible();
   expect(await page.evaluate(() => window.residentCardFixture.calls)).toEqual(
     [],
   );
-  expect(fileChoosers).toEqual([]);
-  expect(external).toEqual([]);
 });
 
 test("ready residents show their profile at a glance and their saved values in settings", async ({
@@ -484,13 +424,16 @@ test("long names and expanded card actions stay readable as width and zoom chang
     expect.soft(metrics.rows, description).toBeLessThan(100);
     await menu.focus();
     await page.keyboard.press("Space");
-    const exportButton = card.getByRole("button", {
-      name: "ファイルに書き出す",
-    });
-    await expect(exportButton).toBeVisible();
+    const actionButton = card.getByRole("button", { name: "誤記を訂正する" });
+    await expect(actionButton).toBeVisible();
     await page.keyboard.press("Tab");
-    await expect(exportButton).toBeFocused();
-    const action = await exportButton.boundingBox();
+    await expect(
+      card
+        .getByRole("button", { name: /移住|複製|誤記を訂正する/ })
+        .filter({ visible: true })
+        .first(),
+    ).toBeFocused();
+    const action = await actionButton.boundingBox();
     const frame = await card.boundingBox();
     const title = await heading.boundingBox();
     const toggle = await menu.boundingBox();

@@ -44,15 +44,13 @@ pub(crate) use observation_window::ObservationOpen;
 pub(crate) use stop_notification::native_sink;
 mod companion;
 mod period_adjustment;
-mod resident_files;
 mod world_set_files;
 type NativeDriver = ResourceDriver<SystemClock, SystemRandom>;
 struct ApplicationService {
     driver: Arc<NativeDriver>,
     native_inference_ready: bool,
     credential_storage_ready: bool,
-    resident_files_enabled: bool,
-    resident_import_previews: resident_files::ImportPreviews,
+    world_set_available: bool,
     world_sets: world_set_files::WorldSets,
     browser_storage_disabled: Arc<AtomicBool>,
     #[cfg(not(feature = "diagnostic-dev"))]
@@ -78,8 +76,6 @@ struct Snapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     tray_confirmation_suppressed: Option<bool>,
     app_version: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    resident_file_support: Option<&'static str>,
     world_set_available: bool,
     browser_storage_disabled: bool,
     real_inference_enabled: bool,
@@ -461,8 +457,7 @@ async fn snapshot<R: tauri::Runtime>(
                 tray_confirmation_suppressed: tray_confirmation_suppressed(&window),
                 turn_timing: status.turn_timing,
                 app_version: env!("CARGO_PKG_VERSION"),
-                resident_file_support: state.resident_files_enabled.then_some("memory"),
-                world_set_available: state.resident_files_enabled,
+                world_set_available: state.world_set_available,
                 browser_storage_disabled: state.browser_storage_disabled.load(Ordering::Acquire),
                 real_inference_enabled: state.inference_enabled(),
                 start_preparation,
@@ -1491,8 +1486,7 @@ pub fn secret_verification_builder(
         .manage(ApplicationService {
             driver: driver.clone(),
             native_inference_ready: false,
-            resident_files_enabled: false,
-            resident_import_previews: Default::default(),
+            world_set_available: false,
             world_sets: world_set_files::WorldSets::new(driver.clone()),
             credential_storage_ready: true,
             browser_storage_disabled,
@@ -1514,8 +1508,7 @@ pub fn recording_verification_builder(
         .manage(ApplicationService {
             driver: driver.clone(),
             native_inference_ready: false,
-            resident_files_enabled: false,
-            resident_import_previews: Default::default(),
+            world_set_available: false,
             world_sets: world_set_files::WorldSets::new(driver.clone()),
             credential_storage_ready: false,
             browser_storage_disabled,
@@ -1625,8 +1618,7 @@ pub fn run() {
             app.manage(ApplicationService {
                 driver: driver.clone(),
                 native_inference_ready: verified,
-                resident_files_enabled: verified && !cfg!(feature = "diagnostic-dev"),
-                resident_import_previews: Default::default(),
+                world_set_available: verified && !cfg!(feature = "diagnostic-dev"),
                 world_sets: world_set_files::WorldSets::new(driver.clone()),
                 credential_storage_ready: verified,
                 browser_storage_disabled: browser.clone(),
@@ -1705,10 +1697,6 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         register_resident,
         save_managed_resident,
         change_resident_membership,
-        resident_files::export_resident_file,
-        resident_files::preview_resident_file,
-        resident_files::cancel_resident_file_preview,
-        resident_files::accept_resident_file,
         world_set_files::preview_world_set_export,
         world_set_files::review_world_set_export,
         world_set_files::export_reviewed_world_set,

@@ -19,9 +19,9 @@
 - [remembered.rs](../../../crates/mederium-desktop/src/resident_portability/remembered.rs): 合言葉なしで記憶 ZIP v2 を直接書出し・検証する。
 - [dialogs.rs](../../../crates/mederium-desktop/src/resident_portability/dialogs.rs): 合言葉プロンプトを削除し、保存拡張子を統一。
 - [files.rs](../../../crates/mederium-desktop/src/resident_portability/files.rs): 記憶側の読取上限を 12 MiB の平文 ZIP 上限へ変更。
-- [application/resident_files.rs](../../../crates/mederium-desktop/src/application/resident_files.rs): 書出しから合言葉を外し、取込を manifest 判定へ変更し、未対応を `UnsupportedResidentFile` として返す。
+- [application/resident_files.rs](https://github.com/mikoto2000/Mederium/blob/a9efbf8e5aa59a6bbfe81e633b90a3686c25b7cf/crates/mederium-desktop/src/application/resident_files.rs): 書出しから合言葉を外し、取込を manifest 判定へ変更し、未対応を `UnsupportedResidentFile` として返す。
 - [Cargo.toml](../../../crates/mederium-desktop/Cargo.toml) / `Cargo.lock`: `age` と不要 feature を削除（`zip 9.10.1`・`tempfile 3.27.0`・`windows-sys 0.61.2` は維持）。
-- [ResidentFiles.tsx](../../../ui/src/ResidentFiles.tsx) / [ResourceApp.tsx](../../../ui/src/ResourceApp.tsx): 平文・共有範囲の警告、旧形式エラーの表示語彙を追加。
+- [ResidentFiles.tsx](https://github.com/mikoto2000/Mederium/blob/a9efbf8e5aa59a6bbfe81e633b90a3686c25b7cf/ui/src/ResidentFiles.tsx) / [ResourceApp.tsx](../../../ui/src/ResourceApp.tsx): 平文・共有範囲の警告、旧形式エラーの表示語彙を追加。
 - テスト: `resident_portability/tests.rs`、`resident_portability/archive.rs`、`memory/resource_runner/tests/resident_file_lifecycle.rs`、`ui/tests/resident-files.test.mjs`、`ui/tests/resource-app.test.mjs`、`ui/tests/e2e/resource-app.spec.mjs` を更新。`protection.rs` を削除。
 
 ## 合成データによる検証結果

@@ -6,12 +6,14 @@ use std::{
     path::Path,
 };
 
+#[cfg(test)]
 #[derive(Clone, Copy)]
 pub enum FileKind {
     Definition,
     Memory,
 }
 
+#[cfg(test)]
 impl FileKind {
     fn limit(self) -> usize {
         match self {
@@ -21,6 +23,7 @@ impl FileKind {
     }
 }
 
+#[cfg(test)]
 pub fn read_selected(path: &Path, kind: FileKind) -> Result<Vec<u8>, Error> {
     read_selected_with_limit(path, kind.limit())
 }
@@ -41,6 +44,7 @@ pub(crate) fn read_selected_with_limit(path: &Path, limit: usize) -> Result<Vec<
     Ok(bytes)
 }
 
+#[cfg(test)]
 pub fn publish(path: Option<&Path>, bytes: &[u8]) -> Result<bool, Error> {
     publish_checked(path, bytes, || Ok(()))
 }
