@@ -210,18 +210,33 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
                         .await?,
                 )
             };
-        let review = self
-            .store
-            .resources()
-            .review_probe_budget(
-                draft.world_id(),
-                draft.generation_id(),
-                budget,
-                draft.identity(),
-                clock,
-                reading(clock)?,
-            )
-            .await?;
+        let review = match draft.world_id() {
+            Some(world) => {
+                self.store
+                    .resources()
+                    .review_probe_budget(
+                        world,
+                        draft.generation_id(),
+                        budget,
+                        draft.identity(),
+                        clock,
+                        reading(clock)?,
+                    )
+                    .await?
+            }
+            None => {
+                self.store
+                    .resources()
+                    .review_probe_budget_unowned(
+                        draft.generation_id(),
+                        budget,
+                        draft.identity(),
+                        clock,
+                        reading(clock)?,
+                    )
+                    .await?
+            }
+        };
         let approved = self
             .store
             .resources()

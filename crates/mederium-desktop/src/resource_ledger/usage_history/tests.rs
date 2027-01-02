@@ -14,7 +14,7 @@ const PROFILE: &str = "44444444-4444-4444-8444-444444444444";
 fn query(world: &str, kind: Option<UsageKind>) -> UsageHistoryQuery {
     UsageHistoryQuery {
         filter: UsageHistoryFilter {
-            world_id: world.into(),
+            world_id: Some(world.into()),
             kind,
             from_ms: "1000".into(),
             to_ms: "2000".into(),
@@ -1168,6 +1168,132 @@ async fn cancelled_display_waiter_exits_before_gate_is_released_and_csv_still_wo
     assert!(ledger.usage_history_csv(&q.filter).await.is_ok());
     q.search_id = Some(uuid::Uuid::new_v4());
     assert!(ledger.read_usage_history(&q).await.is_ok());
+}
+
+#[tokio::test]
+async fn world_independent_connection_checks_are_referenced_separately_from_worlds() {
+    let store = fixture().await;
+    let ledger = store.resources();
+    let id = uuid::Uuid::new_v4().to_string();
+    let identity = json!({"profileId": PROFILE, "connectionId": CONNECTION,
+        "connectionName": "=1, original", "modelId": "old-model", "modelName": "Archived"});
+    sqlx::query(
+        "INSERT INTO resource_executions
+        (id,cohort_id,world_id,period_id,turn_id,scope,purpose,configuration_revision,identity,
+         input_upper,output_upper,reservation_total,bound_evidence,created_ms)
+        VALUES(?1,?1,NULL,NULL,NULL,'ConnectionTest','ConnectionTest',NULL,?2,300,100,400,'VerifiedEnvelope',1500)",
+    )
+    .bind(&id)
+    .bind(identity.to_string())
+    .execute(&ledger.pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO resource_send_intents VALUES(?,1500)")
+        .bind(&id)
+        .execute(&ledger.pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO resource_dispatch_claims(execution_id,claimed_ms) VALUES(?,1500)")
+        .bind(&id)
+        .execute(&ledger.pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO resource_communication_facts VALUES(?,'Interrupted')")
+        .bind(&id)
+        .execute(&ledger.pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO resource_usage_facts VALUES(?,'Unknown',NULL,'{}')")
+        .bind(&id)
+        .execute(&ledger.pool)
+        .await
+        .unwrap();
+
+    let report = ledger
+        .read_usage_history(&UsageHistoryQuery {
+            filter: UsageHistoryFilter {
+                world_id: None,
+                from_ms: "1000".into(),
+                to_ms: "2000".into(),
+                connection_id: None,
+                model_id: None,
+                kind: None,
+            },
+            after: None,
+            search_id: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(report.row_count.0, 1);
+    assert_eq!(report.rows[0].attribution.purpose, "ConnectionTest");
+    assert_eq!(report.rows[0].usage_state, "Unresolved");
+    let in_world = ledger.read_usage_history(&query(A, None)).await.unwrap();
+    assert_eq!(in_world.row_count.0, 0);
+    // The world-independent record is listed for recovery separately from
+    // every world, and no world's page includes it.
+    use crate::resource_player::administration::{usage_review_page, UsageReviewQuery};
+    let worldless_review = usage_review_page(
+        ledger,
+        &UsageReviewQuery {
+            world_id: None,
+            page: 0,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(worldless_review.executions.len(), 1);
+    assert_eq!(worldless_review.executions[0].execution_id, id);
+    assert_eq!(worldless_review.executions[0].world_id, None);
+    assert_eq!(worldless_review.executions[0].scope, "ConnectionTest");
+    let world_review = usage_review_page(
+        ledger,
+        &UsageReviewQuery {
+            world_id: Some(A.into()),
+            page: 0,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(world_review.executions.is_empty());
+    let csv = ledger
+        .usage_history_csv(&UsageHistoryFilter {
+            world_id: None,
+            from_ms: "1000".into(),
+            to_ms: "2000".into(),
+            connection_id: None,
+            model_id: None,
+            kind: None,
+        })
+        .await
+        .unwrap();
+    let csv = String::from_utf8(csv).unwrap();
+    assert_eq!(csv.lines().count(), 2);
+    assert!(csv.lines().nth(1).unwrap().contains("ConnectionTest"));
+    // World-independent records remain readable even with no worlds at all.
+    sqlx::query("UPDATE worlds SET singleton=NULL")
+        .execute(&ledger.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        ledger
+            .read_usage_history(&UsageHistoryQuery {
+                filter: UsageHistoryFilter {
+                    world_id: None,
+                    from_ms: "1000".into(),
+                    to_ms: "2000".into(),
+                    connection_id: None,
+                    model_id: None,
+                    kind: None,
+                },
+                after: None,
+                search_id: None,
+            })
+            .await
+            .unwrap()
+            .row_count
+            .0,
+        1
+    );
 }
 
 #[tokio::test]

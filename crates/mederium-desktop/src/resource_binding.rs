@@ -2170,6 +2170,85 @@ pub(crate) mod tests {
         signal.activate();
         (store, signal)
     }
+
+    /// Connection and model only: no world, place or resident exists yet.
+    /// The native route is approved so probes are the only missing step.
+    pub(crate) async fn worldless_probe_fixture() -> (Generation2Store, Arc<PermitSignal>) {
+        let store = Generation2Store::memory().await.unwrap();
+        store
+            .save_connection(ConnectionDto {
+                id: CONNECTION.into(),
+                name: "bound connection".into(),
+                url: "https://api.openai.com/v1".into(),
+                auth_mode: "none".into(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+        store
+            .save_profile(ProfileDto {
+                id: PROFILE.into(),
+                connection_id: CONNECTION.into(),
+                model_id: "fixture-2026-01-01".into(),
+                context_limit: 4096,
+                max_output: 512,
+                count_towards_world_budget: true,
+                verification: "Manual".into(),
+                source: "offline fixture".into(),
+                confirmed_at: "".into(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+        store
+            .save_token_model(
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                TokenModelSetting {
+                    profile_id: PROFILE.into(),
+                    profile_revision: 1,
+                    connection_revision: 1,
+                    revision: 0,
+                    model_name: "Frozen model".into(),
+                    adapter: "OpenAIResponses".into(),
+                    input_method: "OpenAIExactInputTokens".into(),
+                    total_output_confirmed: true,
+                    evidence_source: "offline fixture".into(),
+                    reasoning: Default::default(),
+                },
+            )
+            .await
+            .unwrap();
+        sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let route = RouteSnapshot::new(
+            "https://api.openai.com/v1",
+            &["8.8.8.8:443".parse().unwrap()],
+            "offline-network",
+            None,
+        )
+        .unwrap();
+        let service = RouteConsentService::new();
+        let review = service
+            .review(store.native_catalog(), CONNECTION, 1, &route, 0)
+            .await
+            .unwrap();
+        service
+            .approve_generation2(
+                &store,
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaad",
+                &review.review_id,
+                PlaintextConsent::Denied,
+                &route,
+                1,
+            )
+            .await
+            .unwrap();
+        let signal = Arc::new(PermitSignal::new());
+        signal.activate();
+        (store, signal)
+    }
     #[tokio::test]
     async fn local_responses_cannot_borrow_the_official_input_count_contract() {
         let url = "http://gx10-707e.local:8888";

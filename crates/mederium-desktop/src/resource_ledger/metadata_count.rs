@@ -269,7 +269,7 @@ impl ResourceLedger {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn prepare_bound_metadata_count(
         &self,
-        world: &str,
+        world: Option<&str>,
         count: &str,
         generation: &str,
         payload: &FrozenResourcePayload,
@@ -277,17 +277,11 @@ impl ResourceLedger {
         session: &ResourceClockSession,
         utc: i64,
     ) -> Result<ReservedMetadataCount, Error> {
-        WorldId::parse(world)?;
-        self.prepare_metadata_count_in(
-            Some(world),
-            count,
-            generation,
-            payload,
-            identity,
-            session,
-            utc,
-        )
-        .await
+        if let Some(world) = world {
+            WorldId::parse(world)?;
+        }
+        self.prepare_metadata_count_in(world, count, generation, payload, identity, session, utc)
+            .await
     }
     #[allow(clippy::too_many_arguments)]
     async fn prepare_metadata_count_in(
@@ -357,7 +351,16 @@ impl ResourceLedger {
             .execute(&mut *tx)
             .await
             .map_err(storage)?;
-        if let Some(world) = world {
+        if payload.purpose() == super::TokenPurpose::ConnectionTest && world.is_none() {
+            // A connection check count without a world is still attributed.
+            sqlx::query(
+                "INSERT INTO resource_metadata_context VALUES(?,NULL,NULL,'ConnectionTest')",
+            )
+            .bind(count)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        } else if let Some(world) = world {
             let scope = if payload.purpose() == super::TokenPurpose::ConnectionTest {
                 "ConnectionTest"
             } else {
@@ -657,7 +660,7 @@ mod usage_context_tests {
         let ledger = store.resources();
         ledger
             .prepare_bound_metadata_count(
-                draft.world_id(),
+                Some(draft.world_id()),
                 &count,
                 draft.generation_id(),
                 draft.payload(),
@@ -687,7 +690,7 @@ mod usage_context_tests {
         let reserved = store
             .resources()
             .prepare_bound_metadata_count(
-                draft.world_id(),
+                Some(draft.world_id()),
                 &count,
                 draft.generation_id(),
                 draft.payload(),
@@ -748,7 +751,7 @@ mod usage_context_tests {
             store
                 .resources()
                 .prepare_bound_metadata_count(
-                    draft.world_id(),
+                    Some(draft.world_id()),
                     &uuid::Uuid::new_v4().to_string(),
                     draft.generation_id(),
                     draft.payload(),

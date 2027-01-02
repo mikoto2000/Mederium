@@ -85,6 +85,20 @@ impl ResourceLedger {
         )
         .await
     }
+    /// A response probe approved without an observation world records
+    /// `world_id` as NULL: the check is not owned by any world and never
+    /// creates or selects one.
+    pub(crate) async fn review_probe_budget_unowned(
+        &self,
+        id: &str,
+        budget: ProbeBudget,
+        identity: &RequestIdentity,
+        session: &ResourceClockSession,
+        reading: ClockReading,
+    ) -> Result<TokenProbeReview, Error> {
+        self.review_probe_budget_in(None, id, budget, identity, session, reading)
+            .await
+    }
     pub(crate) async fn review_probe_budget(
         &self,
         world: &str,
@@ -95,6 +109,19 @@ impl ResourceLedger {
         reading: ClockReading,
     ) -> Result<TokenProbeReview, Error> {
         WorldId::parse(world)?;
+        self.review_probe_budget_in(Some(world), id, budget, identity, session, reading)
+            .await
+    }
+    #[allow(clippy::too_many_arguments)]
+    async fn review_probe_budget_in(
+        &self,
+        world: Option<&str>,
+        id: &str,
+        budget: ProbeBudget,
+        identity: &RequestIdentity,
+        session: &ResourceClockSession,
+        reading: ClockReading,
+    ) -> Result<TokenProbeReview, Error> {
         uuid(id)?;
         session.check_owner(self)?;
         let facts = identity.facts();
@@ -138,6 +165,7 @@ impl ResourceLedger {
         retained.checked_add(total).ok_or(Error::Overflow)?;
         let review = uuid::Uuid::new_v4().to_string();
         sqlx::query("INSERT INTO resource_probe_reviews(id,execution_id,world_id,session_id,created_mono,expires_mono,identity,input_upper,output_upper,reservation_total,bound_evidence,retained_holds) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").bind(&review).bind(id).bind(world).bind(session.review_session()).bind(created).bind(expires).bind(identity.encode()?).bind(input).bind(output).bind(total).bind(evidence).bind(retained).execute(&mut *tx).await.map_err(storage)?;
+        // world is Option<&str>; the column is nullable since resources_0082.
         tx.commit().await.map_err(storage)?;
         Ok(TokenProbeReview {
             review_id: review,
@@ -203,7 +231,7 @@ impl ResourceLedger {
         }
         #[cfg(all(test, feature = "experiment-dev", windows))]
         crate::experiment::ir06::hit("g2-execution");
-        sqlx::query("INSERT INTO resource_executions(id,cohort_id,world_id,period_id,scope,agent_id,turn_id,purpose,configuration_revision,identity,input_upper,output_upper,reservation_total,bound_evidence,created_ms) VALUES(?,?,?,NULL,'ConnectionTest',NULL,NULL,'ConnectionTest',NULL,?,?,?,?,?,?)").bind(&id).bind(review).bind(q.get::<String,_>("world_id")).bind(current.encode()?).bind(q.get::<Option<i64>,_>("input_upper")).bind(q.get::<i64,_>("output_upper")).bind(q.get::<i64,_>("reservation_total")).bind(q.get::<Option<String>,_>("bound_evidence")).bind(reading.utc_ms).execute(&mut *tx).await.map_err(storage)?;
+        sqlx::query("INSERT INTO resource_executions(id,cohort_id,world_id,period_id,scope,agent_id,turn_id,purpose,configuration_revision,identity,input_upper,output_upper,reservation_total,bound_evidence,created_ms) VALUES(?,?,?,NULL,'ConnectionTest',NULL,NULL,'ConnectionTest',NULL,?,?,?,?,?,?)").bind(&id).bind(review).bind(q.get::<Option<String>,_>("world_id")).bind(current.encode()?).bind(q.get::<Option<i64>,_>("input_upper")).bind(q.get::<i64,_>("output_upper")).bind(q.get::<i64,_>("reservation_total")).bind(q.get::<Option<String>,_>("bound_evidence")).bind(reading.utc_ms).execute(&mut *tx).await.map_err(storage)?;
         sqlx::query(
             "INSERT INTO resource_probe_approvals(review_id,execution_id,command_id) VALUES(?,?,?)",
         )

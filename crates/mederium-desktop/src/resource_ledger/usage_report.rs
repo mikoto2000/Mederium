@@ -16,6 +16,9 @@ pub struct UsageQuery {
 impl UsageQuery {
     pub(super) fn validate(&self) -> Result<(i64, i64), Error> {
         uuid(&self.world_id)?;
+        self.validate_bounds()
+    }
+    pub(super) fn validate_bounds(&self) -> Result<(i64, i64), Error> {
         if let Some(id) = &self.connection_id {
             uuid(id)?;
         }

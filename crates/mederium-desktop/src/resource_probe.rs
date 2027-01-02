@@ -149,13 +149,13 @@ async fn source_in(
                   "interface":route.interface(),"revision":route_revision},
         "credential": credential, "policy": format.then_some(FORMAT_CHECK_VERSION),
     }));
-    let world: Option<String> = sqlx::query_scalar("SELECT id FROM worlds WHERE singleton=1")
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(storage)?;
+    // The world is deliberately not part of the safety fingerprint: an
+    // explicit connection check is bound to its connection, model, route and
+    // credential, so adding, switching or deleting an unrelated world neither
+    // changes nor invalidates a pending review or approved probe.
     let fingerprint = digest(serde_json::json!({
         "binding": binding, "guardRevision": guard_revision, "mode": mode,
-        "retainedProbe": retained_probe, "generation": generation, "world": world,
+        "retainedProbe": retained_probe, "generation": generation,
     }));
     Ok(Source {
         generation: generation.into(),
@@ -213,7 +213,9 @@ pub struct ResourceProbeReview {
 }
 pub struct PreparedResourceProbe {
     owner: uuid::Uuid,
-    world: String,
+    /// Explicit connection checks are recorded without a world; the
+    /// world-bound ledger API remains available for its existing callers.
+    world: Option<String>,
     source: Source,
     pub(crate) payload: FrozenResourcePayload,
     identity: RequestIdentity,
@@ -222,7 +224,7 @@ pub struct PreparedResourceProbe {
 }
 pub struct ApprovedResourceProbe {
     owner: uuid::Uuid,
-    world: String,
+    world: Option<String>,
     source: Source,
     payload: FrozenResourcePayload,
     identity: RequestIdentity,
@@ -322,8 +324,10 @@ impl ApprovedResourceProbe {
     pub fn generation_id(&self) -> &str {
         &self.receipt.execution_id
     }
-    pub fn world_id(&self) -> &str {
-        &self.world
+    /// The world that owns this probe, or `None` when the explicit
+    /// connection check was approved without a world.
+    pub fn world_id(&self) -> Option<&str> {
+        self.world.as_deref()
     }
     pub fn route(&self) -> &RouteSnapshot {
         &self.source.route
@@ -384,11 +388,10 @@ impl Generation2Store {
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
         let generation = uuid::Uuid::new_v4().to_string();
         let source = source_in(&mut tx, profile, &generation, false, true).await?;
-        let world: String = sqlx::query_scalar("SELECT id FROM worlds WHERE singleton=1")
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(storage)?
-            .ok_or(Error::GateClosed)?;
+        // A response check is connection/model scoped and recorded as a
+        // world-independent ConnectionTest: never by creating or selecting a
+        // world, and never invalidated by an unrelated world change.
+        let world = None;
         let model = source.model.as_ref().ok_or(Error::InvariantViolation)?;
         let profile = &source.profile;
         // Keep the historic counted probe small. Local reasoning models may need
@@ -423,7 +426,7 @@ impl Generation2Store {
     #[allow(clippy::too_many_arguments)]
     async fn prepare_probe_source(
         &self,
-        world: String,
+        world: Option<String>,
         source: Source,
         payload: FrozenResourcePayload,
         identity: RequestIdentity,
@@ -433,12 +436,22 @@ impl Generation2Store {
         reading: ClockReading,
     ) -> Result<PreparedResourceProbe, Error> {
         let generation = &source.generation;
-        let budget = self
-            .resources()
-            .review_probe_count_scope(
-                &world, generation, &payload, &identity, max_tokens, clock, reading,
-            )
-            .await?;
+        let budget = match &world {
+            Some(world) => {
+                self.resources()
+                    .review_probe_count_scope(
+                        world, generation, &payload, &identity, max_tokens, clock, reading,
+                    )
+                    .await?
+            }
+            None => {
+                self.resources()
+                    .review_probe_count_scope_unowned(
+                        generation, &payload, &identity, max_tokens, clock, reading,
+                    )
+                    .await?
+            }
+        };
         if !signal.is_current() {
             return Err(Error::GateClosed);
         }
@@ -550,10 +563,9 @@ mod tests {
         .unwrap();
         let reservation = store
             .resources()
-            .review_token_probe(
-                approved.world_id(),
+            .review_probe_budget_unowned(
                 approved.generation_id(),
-                bound,
+                crate::resource_ledger::ProbeBudget::Counted(bound),
                 approved.identity(),
                 &clock,
                 now,
@@ -671,6 +683,235 @@ async fn format_check_reviews_two_bounded_attempts_without_a_saved_contract() {
             .unwrap(),
         0
     );
+    store.close().await;
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn format_check_runs_without_any_world_and_never_creates_or_selects_one() {
+    let (store, signal) = crate::resource_binding::tests::worldless_probe_fixture().await;
+    let catalog = store.catalog().await.unwrap();
+    assert!(catalog.world.is_none());
+    let connection = &catalog.connections[0];
+    let profile = &catalog.profiles[0];
+    let mut clock = store.resources().clock_session().await.unwrap();
+    let now = mederium_domain::budget::ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    store
+        .resources()
+        .observe_clock(&mut clock, now)
+        .await
+        .unwrap();
+    let prepared = store
+        .prepare_model_format_check(
+            &profile.id,
+            profile.revision,
+            connection.revision,
+            false,
+            true,
+            signal.permit(),
+            &clock,
+            now,
+        )
+        .await
+        .expect("format check must not require an observation world");
+    assert_eq!(prepared.review().max_generations, 2);
+    let (_, approved) = prepared
+        .first
+        .approve(&store, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", &clock, now)
+        .await
+        .unwrap();
+    let approved = approved.expect("approved format check");
+    assert_eq!(approved.world_id(), None);
+    let worldless_scopes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM resource_probe_scope_reviews WHERE world_id IS NULL",
+    )
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(worldless_scopes, 2);
+    // No token reservation exists until execution starts.
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_probe_reviews")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM worlds")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_send_intents")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+        0
+    );
+    store.close().await;
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn approved_response_probe_records_connection_test_without_a_world() {
+    let (store, signal) = crate::resource_binding::tests::worldless_probe_fixture().await;
+    let catalog = store.catalog().await.unwrap();
+    assert!(catalog.world.is_none());
+    let profile = &catalog.profiles[0];
+    let mut clock = store.resources().clock_session().await.unwrap();
+    let now = mederium_domain::budget::ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    store
+        .resources()
+        .observe_clock(&mut clock, now)
+        .await
+        .unwrap();
+    let prepared = store
+        .prepare_resource_probe(&profile.id, 4096, signal.permit(), &clock, now)
+        .await
+        .expect("response check must not require an observation world");
+    assert_eq!(prepared.review().budget.max_generations, 1);
+    let (_, approved) = prepared
+        .approve(&store, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc", &clock, now)
+        .await
+        .unwrap();
+    let approved = approved.expect("approved response probe");
+    assert_eq!(approved.world_id(), None);
+    approved.validate_source(&store).await.unwrap();
+    // The counted execution is reserved when the approved probe runs, and a
+    // probe without a world records a world-independent ConnectionTest row.
+    let bound = mederium_domain::resources::usage::ReservationBound::new(
+        37,
+        16,
+        53,
+        Some(mederium_domain::resources::usage::BoundEvidence::VerifiedRemoteCount),
+    )
+    .unwrap();
+    let budget = crate::resource_ledger::ProbeBudget::Counted(bound);
+    let reservation = store
+        .resources()
+        .review_probe_budget_unowned(
+            approved.generation_id(),
+            budget,
+            approved.identity(),
+            &clock,
+            now,
+        )
+        .await
+        .unwrap();
+    store
+        .resources()
+        .approve_token_probe(
+            "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbd",
+            &reservation.review_id,
+            approved.identity(),
+            &clock,
+            now,
+        )
+        .await
+        .unwrap();
+    let (world_id, scope, purpose): (Option<String>, String, String) =
+        sqlx::query_as("SELECT world_id,scope,purpose FROM resource_executions WHERE id=?")
+            .bind(approved.generation_id())
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(world_id, None);
+    assert_eq!(scope, "ConnectionTest");
+    assert_eq!(purpose, "ConnectionTest");
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM worlds")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+        0
+    );
+    store.close().await;
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn pending_model_checks_stay_valid_across_world_switch_and_deletion() {
+    use crate::catalog::WorldDto;
+    let (store, signal, clock) = crate::resource_binding::tests::assessed_fixture().await;
+    let catalog = store.catalog().await.unwrap();
+    let connection = &catalog.connections[0];
+    let profile = &catalog.profiles[0];
+    sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    let now = clock.observed_reading().unwrap();
+    // Both checks are pending while a world is currently selected.
+    let format = store
+        .prepare_model_format_check(
+            &profile.id,
+            profile.revision,
+            connection.revision,
+            false,
+            false,
+            signal.permit(),
+            &clock,
+            now,
+        )
+        .await
+        .unwrap();
+    // Switch the selected world to a second world: the pending review is not
+    // invalidated because it is bound to connection/model/route/credential.
+    let other = uuid::Uuid::new_v4().to_string();
+    store
+        .save_world(WorldDto {
+            id: other.clone(),
+            name: "other".into(),
+            markdown: "other".into(),
+            revision: 0,
+            interval_seconds: 180,
+        })
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE worlds SET singleton=NULL WHERE id=(SELECT id FROM worlds WHERE singleton=1)",
+    )
+    .execute(&store.resources().pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE worlds SET singleton=1 WHERE id=?")
+        .bind(&other)
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(store.catalog().await.unwrap().world.unwrap().id, other);
+    let (_, approved) = format
+        .first
+        .approve(&store, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbe", &clock, now)
+        .await
+        .expect("a world switch must not invalidate a pending format check");
+    let approved = approved.expect("approved format check");
+    assert_eq!(approved.world_id(), None);
+    // The approved probe still validates. Its scope review and approval remain
+    // world-independent even though a different world is now selected.
+    approved.validate_source(&store).await.unwrap();
+    let worldless_scopes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM resource_probe_scope_reviews WHERE generation_id=? AND world_id IS NULL",
+    )
+    .bind(approved.generation_id())
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(worldless_scopes, 1);
+    let approvals: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_probe_scope_approvals")
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(approvals, 1);
     store.close().await;
 }
 

@@ -191,11 +191,9 @@ impl Generation2Store {
         }
         self.resources().recover_connection_issues().await?;
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
-        let world: String = sqlx::query_scalar("SELECT id FROM worlds WHERE singleton=1")
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(storage)?
-            .ok_or(Error::GateClosed)?;
+        // API format checks are connection/model scoped. They are recorded as
+        // world-independent ConnectionTest usage and never require, create or
+        // select a world.
         let first_id = uuid::Uuid::new_v4().to_string();
         // The owned plan can approve at most one alternative after consuming
         // its initial single-use review. Unchosen scopes have no approval.
@@ -258,7 +256,7 @@ impl Generation2Store {
                 FrozenResourcePayload::for_format_check(&source.profile.model_id, output, trial)?;
             let identity = source.identity(&payload)?;
             self.prepare_probe_source(
-                world.clone(),
+                None,
                 source,
                 payload,
                 identity,
