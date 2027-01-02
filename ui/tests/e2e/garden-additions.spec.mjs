@@ -166,9 +166,9 @@ test("keyboard and mouse add to the explicit same-name world without opening or 
     observationPreparation: "Ready",
     startPreparation: [],
   });
-  await expect(preparation).toHaveCount(0);
+  await expect(preparation).toBeVisible();
   const actions = page.locator(".management-actions");
-  await expect(actions).toHaveCount(0);
+  await expect(actions).toHaveCount(1);
   const observedScope = () =>
     page.evaluate(() => {
       const catalog = window.gardenAdditions.snapshot.catalog;
@@ -217,8 +217,8 @@ test("keyboard and mouse add to the explicit same-name world without opening or 
   await expect(detail).toHaveText(original);
   await expect(selectedWorld).toHaveAttribute("aria-current", "true");
   expect(await observedScope()).toEqual(originalScope);
-  await expect(preparation).toHaveCount(0);
-  await expect(actions).toHaveCount(0);
+  await expect(preparation).toBeVisible();
+  await expect(actions).toHaveCount(1);
   expect(await calls(page)).toEqual([
     {
       command: "create_observation_place",

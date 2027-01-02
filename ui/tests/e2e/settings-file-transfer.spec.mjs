@@ -57,6 +57,39 @@ test("settings navigation retains the companion draft and leaves file operations
   expect(await calls(page)).toEqual([]);
 });
 
+test("a guided ZIP receipt closes back to preparation with the same observation scope", async ({
+  page,
+}) => {
+  await page.goto(fixture);
+  const title = "観察をはじめる準備";
+  await button(page, "箱庭").click();
+  await button(page, title).click();
+  const guide = page.getByRole("region", { name: title });
+  await button(guide, "ワールドセットの取り込みへ").click();
+  const name = "ワールドセットを取り込む";
+  await button(section(page), name).click();
+  const input = dialog(page, name);
+  await button(input, "取り込む ZIP ファイルを選ぶ").click();
+  await input
+    .getByRole("group", { name: "住人", exact: true })
+    .getByRole("checkbox")
+    .first()
+    .check();
+  await button(input, "取り込み内容を確認").click();
+  await button(input, "取り込みを確定").click();
+  await expect(
+    input.getByRole("region", { name: "取り込み結果" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(guide.getByRole("heading", { level: 2 })).toBeFocused();
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "preview_world_set_import",
+    "review_world_set_import",
+    "accept_world_set",
+    "cancel_world_set_preview",
+  ]);
+});
+
 test("stale world-set preview is cancelled after an operation context change", async ({
   page,
 }) => {
@@ -206,6 +239,7 @@ test("preparation can import a world-only ZIP after cancelling the picker and re
     fixture + "&sampleStart=empty&cancelWorldSetPicker&failWorldSetResultRead",
   );
   const guide = page.getByRole("region", { name: "観察をはじめる準備" });
+  await button(page, "観察をはじめる準備").click();
   await button(guide, "サンプルワールドを選ぶ").click();
   await button(section(page), "ワールドセットを取り込む").click();
   const input = dialog(page, "ワールドセットを取り込む");

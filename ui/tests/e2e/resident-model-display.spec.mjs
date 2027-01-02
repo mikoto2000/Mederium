@@ -296,6 +296,7 @@ test("preparation describes only known model checks for each unaffiliated reside
     { east, west },
   );
   await button(page, "箱庭").click();
+  await button(page, "観察をはじめる準備").click();
   const preparation = page.getByRole("region", { name: "観察をはじめる準備" });
   const known = preparation
     .getByRole("listitem")
@@ -463,6 +464,8 @@ test("resident list, details and preparation distinguish saved model facts acros
   );
   await expect(row("アリス")).toContainText("最新の状態を取得できません");
   await expect(row("未所属の住人")).toContainText("最新の状態を取得できません");
+  await expect(button(preparation, "状態を読み込み直す")).toBeEnabled();
+  await expect(button(preparation, "観察画面へ")).toHaveCount(0);
   await page.evaluate(() =>
     window.residentDefaultFixture.setReadUnavailable(false),
   );

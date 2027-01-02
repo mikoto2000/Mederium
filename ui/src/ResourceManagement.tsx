@@ -86,7 +86,7 @@ export function ResourceManagement({
   onNavigate,
   onRecoveryUsage = () => onNavigate("usage"),
   guideTarget,
-  preparation,
+  onReturnFromPreparation,
   gardenWorldAdd,
   gardenExpansion,
   membershipExpansion,
@@ -117,7 +117,7 @@ export function ResourceManagement({
   fileTransferDestination?: FileTransferDestination;
   companionUsageWorldId?: string;
   guideTarget?: string;
-  preparation?: React.ReactNode;
+  onReturnFromPreparation?: () => void;
   gardenWorldAdd: React.RefObject<HTMLButtonElement | null>;
   gardenExpansion: WorldTreeExpansion;
   membershipExpansion: WorldTreeExpansion;
@@ -264,7 +264,6 @@ export function ResourceManagement({
       <InlineCommandFeedback />
       {page === "garden" && (
         <>
-          {!gardenWorlds.length && preparation}
           {snapshot.legacyDataPresent && (
             <p className="notice">
               以前の保存データはそのまま残しています。この画面では新しい保存領域の箱庭を使います。
@@ -1000,7 +999,7 @@ export function ResourceManagement({
               stale={snapshotStale}
               command={command}
               destination={fileTransferDestination}
-              fromPreparation={guideTarget === "world-set-samples"}
+              onReturnFromPreparation={onReturnFromPreparation}
             />
           }
         />

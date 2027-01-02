@@ -117,6 +117,9 @@ test("preparation opens the exact editor and returns after a successful save", a
 }) => {
   await page.setViewportSize({ width: 500, height: 832 });
   await page.goto("/ui/tests/fixtures/resource-ui.html?scene=onboarding");
+  await page
+    .getByRole("button", { name: "観察をはじめる準備", exact: true })
+    .click();
   const guide = page.getByRole("region", { name: "観察をはじめる準備" });
   await expect(guide).toBeVisible();
   await guide.getByRole("button", { name: "接続先を追加" }).press("Enter");
@@ -148,6 +151,9 @@ test("preparation retries only the snapshot when a save succeeded", async ({
   await page.goto(
     "/ui/tests/fixtures/resource-ui.html?scene=onboarding-read-error",
   );
+  await page
+    .getByRole("button", { name: "観察をはじめる準備", exact: true })
+    .click();
   const guide = page.getByRole("region", { name: "観察をはじめる準備" });
   await guide.getByRole("button", { name: "接続先を追加" }).click();
   const editor = page.getByRole("dialog", { name: "接続先を追加" });
@@ -211,6 +217,9 @@ test("preparation reuses an existing model and offers either world creation path
   page,
 }) => {
   await page.goto("/ui/tests/fixtures/resource-ui.html?scene=onboarding-ready");
+  await page
+    .getByRole("button", { name: "観察をはじめる準備", exact: true })
+    .click();
   const guide = page.getByRole("region", { name: "観察をはじめる準備" });
   await expect(guide).toContainText("既存の接続先 / 登録済みモデル");
   await expect(
@@ -245,6 +254,28 @@ test("preparation reuses an existing model and offers either world creation path
       ),
     ),
   ).toEqual(Array.from({ length: 3 }, () => [null, null, false, null]));
+});
+
+test("guided manual registration returns to the saved world with no place selected", async ({
+  page,
+}) => {
+  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=onboarding-ready");
+  const title = "観察をはじめる準備";
+  await page.getByRole("button", { name: title, exact: true }).click();
+  const guide = page.getByRole("region", { name: title });
+  const create = "自分で世界を登録";
+  await guide.getByRole("button", { name: create }).click();
+  const editor = page.getByRole("dialog", { name: create });
+  await editor.getByRole("textbox", { name: "世界の名前" }).fill("準備の世界");
+  await editor.getByRole("button", { name: "世界を登録確定" }).press("Enter");
+  await expect(guide.getByRole("heading", { level: 2 })).toBeFocused();
+  await expect(guide).toContainText("世界を登録済み。場を登録してください。");
+  expect(
+    await page.evaluate(() => ({
+      place: window.onboardingSnapshot.catalog.place,
+      writes: window.onboardingCalls.map(({ command }) => command),
+    })),
+  ).toEqual({ place: null, writes: ["apply_change"] });
 });
 
 test("preparation keeps identically named models and resident assessment distinct", async ({
@@ -291,10 +322,13 @@ test("preparation keeps identically named models and resident assessment distinc
     "西の接続先 / 同名モデル — 会話用の接続とモデル設定を確認済み",
   );
   await page.evaluate(() => {
-    window.onboardingSnapshot.observationPreparation = "BudgetWaiting";
+    const snapshot = window.onboardingSnapshot;
+    snapshot.observationPreparation = "Incomplete";
+    snapshot.startPreparation = ["AccountingReviewRequired"];
     document.dispatchEvent(new Event("visibilitychange"));
   });
   await expect(guide).toContainText("世界の予算設定は不要です");
+  await expect(guide.getByRole("button", { name: "復旧を確認" })).toBeVisible();
   await expect(guide.getByRole("button", { name: "観察画面へ" })).toHaveCount(
     0,
   );
@@ -490,6 +524,9 @@ test("preparation requires a saved and applied world before offering an existing
   await page.goto(
     "/ui/tests/fixtures/resource-ui.html?scene=onboarding-ready&probe-needs-world",
   );
+  await page
+    .getByRole("button", { name: "観察をはじめる準備", exact: true })
+    .click();
   const guide = page.getByRole("region", { name: "観察をはじめる準備" });
   const next = guide.locator("h3 + div").first();
   const response = guide.getByRole("button", { name: "モデルの応答確認へ" });
@@ -509,6 +546,9 @@ test("preparation requires a saved and applied world before offering an existing
     page.getByRole("button", { name: "モデルの応答を確認" }),
   ).toHaveCount(0);
   await tab("箱庭").click();
+  await page
+    .getByRole("button", { name: "観察をはじめる準備", exact: true })
+    .click();
   await acceptPreparationSample(page, next);
   await expect(guide).toContainText("観察する場が未選択です。");
   await expect(guide).not.toContainText("世界・場を登録してください。");

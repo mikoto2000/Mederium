@@ -1,5 +1,4 @@
-import { useContext, useLayoutEffect, useRef } from "react";
-import { GuidedDialogContext } from "./ActionDialog.js";
+import { useLayoutEffect, useRef } from "react";
 import { WorldSetExport, WorldSetImport } from "./WorldSetFiles.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
 import type {
@@ -8,7 +7,7 @@ import type {
   Snapshot,
 } from "./resourceApplication.js";
 
-export type FileTransferDestination = { operation: "samples" };
+export type FileTransferDestination = { operation: "samples" | "import" };
 
 export function SettingsFileTransfer({
   snapshot,
@@ -17,7 +16,7 @@ export function SettingsFileTransfer({
   stale,
   command,
   destination,
-  fromPreparation,
+  onReturnFromPreparation,
 }: {
   snapshot: Snapshot;
   service: ResourceApplicationService;
@@ -25,16 +24,20 @@ export function SettingsFileTransfer({
   stale: boolean;
   command: ResourceCommand;
   destination?: FileTransferDestination;
-  fromPreparation: boolean;
+  onReturnFromPreparation?: () => void;
 }) {
   const { world, place } = snapshot.catalog;
   const { worldSets } = service;
-  const guide = useContext(GuidedDialogContext);
-  const onResultClosed = fromPreparation ? guide?.onReturn : undefined;
   const samplesHeading = useRef<HTMLHeadingElement>(null);
+  const importHeading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
-    const heading = samplesHeading.current;
-    if (destination?.operation === "samples" && heading) {
+    const heading =
+      destination?.operation === "samples"
+        ? samplesHeading.current
+        : destination?.operation === "import"
+          ? importHeading.current
+          : null;
+    if (heading) {
       const frame = requestAnimationFrame(() => heading.focus());
       return () => cancelAnimationFrame(frame);
     }
@@ -66,20 +69,22 @@ export function SettingsFileTransfer({
           <WorldSetImport
             key={"samples:" + scopeKey}
             source="samples"
-            onResultClosed={onResultClosed}
+            onImportClosed={onReturnFromPreparation}
             service={worldSets}
             busy={busy}
             disabled={disabled}
             command={command}
           />
-          <h4>ワールドセットの取り込み</h4>
+          <h4 ref={importHeading} tabIndex={-1}>
+            ワールドセットの取り込み
+          </h4>
           <WorldSetImport
             key={"import:" + scopeKey}
             service={worldSets}
             busy={busy}
             disabled={disabled}
             command={command}
-            onResultClosed={onResultClosed}
+            onImportClosed={onReturnFromPreparation}
           />
           <h4>ワールドセットの書き出し</h4>
           <WorldSetExport

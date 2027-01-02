@@ -10,6 +10,9 @@ async function open(page, context, baseURL, query = "") {
     `/ui/tests/fixtures/resource-ui.html?scene=onboarding-discovery${query}`,
   );
   await page.waitForFunction(() => Boolean(window.onboardingSnapshot));
+  await page
+    .getByRole("button", { name: "観察をはじめる準備", exact: true })
+    .click();
   return page.getByRole("region", { name: "観察をはじめる準備" });
 }
 
@@ -368,6 +371,9 @@ test("a world-only next step does not select an arbitrary connection for editing
   baseURL,
 }) => {
   const guide = await open(page, context, baseURL, "&existing-model&approved");
+  await editSnapshot(page, () => {
+    window.onboardingSnapshot.observationWorlds = [];
+  });
   await expect(
     guide.getByRole("button", { name: "サンプルを確認" }),
   ).toBeEnabled();

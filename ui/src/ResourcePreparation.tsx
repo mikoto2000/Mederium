@@ -6,6 +6,7 @@ import { discoveryState } from "./resourceModelDiscovery.js";
 import type { DiscoveryResults } from "./resourceModelDiscovery.js";
 import { residentModelStatus } from "./resourceResidentModel.js";
 import { distinctName } from "./WorldSetFiles.js";
+import type { FileTransferDestination } from "./SettingsFileTransfer.js";
 import type {
   ModelPreparationStatus,
   Resident,
@@ -15,6 +16,7 @@ import type {
 export type PreparationAction = {
   page: ManagementPage | "observe" | "recovery";
   target?: string;
+  fileTransfer?: FileTransferDestination["operation"];
   label: string;
   subject?: string;
   detail?: string;
@@ -140,7 +142,11 @@ export function modelPreparation(
     applied?.revision !== edited.revision ||
     appliedConnection?.revision !== editingConnection?.revision
   ) {
-    return { subject, detail: "登録済み。設定の反映を待っています。" };
+    return {
+      subject,
+      detail: "登録済み。設定の反映を待っています。",
+      pending: true,
+    };
   }
   const status = modelPreparationStatus(snapshot, profileId);
   if (!status)
@@ -439,26 +445,76 @@ export function PlaceEvaluation({
 }
 
 export function ResourcePreparation({
+  readState,
+  onRetryRead,
+  missingEditedConnection,
+  ...props
+}: Parameters<typeof PreparationSteps>[0] & {
+  readState: "loading" | "pending" | "failed" | "ready";
+  onRetryRead: () => void;
+  missingEditedConnection?: boolean;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => heading.current?.focus(), []);
+  return (
+    <section
+      className="settings-card resource-preparation"
+      aria-label="観察をはじめる準備"
+    >
+      <h2 ref={heading} tabIndex={-1}>
+        観察をはじめる準備
+      </h2>
+      {missingEditedConnection && (
+        <p className="error" role="alert">
+          対象の接続先が見つかりません。現在の準備状況を確認してください。
+        </p>
+      )}
+      {readState === "loading" && (
+        <p role="status">保存済みの準備状況を読み込んでいます。</p>
+      )}
+      {readState === "pending" && (
+        <p role="status">
+          操作は受け付けました。最新の状態を読み込み直してください。
+        </p>
+      )}
+      {(readState === "failed" ||
+        (readState === "ready" && props.snapshotStale)) && (
+        <>
+          <p role="alert">
+            保存済みの準備状況を確認できませんでした。
+            {props.snapshotStale &&
+              !props.snapshot.catalog.world &&
+              modelCheckWorldNotice(props.snapshot, true)}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              heading.current?.focus();
+              onRetryRead();
+            }}
+          >
+            状態を読み込み直す
+          </button>
+        </>
+      )}
+      {readState === "ready" && <PreparationSteps {...props} />}
+    </section>
+  );
+}
+
+function PreparationSteps({
   snapshot,
   snapshotStale,
   discoveryResults,
   busy,
   onAction,
-  focusHeading = false,
-  missingEditedConnection = false,
 }: {
   snapshot: Snapshot;
   snapshotStale: boolean;
   discoveryResults: DiscoveryResults;
   busy: boolean;
   onAction: (action: PreparationAction) => void;
-  focusHeading?: boolean;
-  missingEditedConnection?: boolean;
 }) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useLayoutEffect(() => {
-    if (focusHeading) heading.current?.focus();
-  }, [focusHeading]);
   const { world, place, agents } = snapshot.catalog;
   const editing = snapshot.editingCatalog;
   const models = editing.profiles.map((profile) =>
@@ -486,9 +542,7 @@ export function ResourcePreparation({
     snapshot.residents.map((resident) => [resident.id, resident]),
   );
   const modelRequiresWorld = models.some((model) => model.requiresWorld);
-  const worldListUnavailable =
-    (snapshotStale || !snapshot.observationWorlds) &&
-    models.some((model) => model.worldNotice);
+  const worldListUnavailable = !world && !snapshot.observationWorlds;
   const registeredWithoutObservation =
     !world && !!snapshot.observationWorlds?.length;
   const worldActions: PreparationAction[] = [];
@@ -499,7 +553,7 @@ export function ResourcePreparation({
       snapshot.worldSetAvailable
         ? {
             page: "settings",
-            target: "world-set-samples",
+            fileTransfer: "samples",
             label: "サンプルワールドを選ぶ",
             unavailable: snapshot.lifecycle !== "Stopped" || snapshot.runIntent,
           }
@@ -606,6 +660,35 @@ export function ResourcePreparation({
   const unaffiliatedResidents = [...managedResidents.values()].filter(
     (resident) => resident.worldId === null,
   );
+  if (snapshotStale) {
+    const residentsWithUnconfirmedModels = [
+      ...agents,
+      ...unaffiliatedResidents.map(({ definition }) => definition),
+    ];
+    return (
+      <>
+        <PlaceEvaluation
+          snapshot={snapshot}
+          snapshotStale
+          busy
+          onAction={onAction}
+        />
+        {residentsWithUnconfirmedModels.length > 0 && (
+          <>
+            <h3>住人・モデル割り当て</h3>
+            <ul>
+              {residentsWithUnconfirmedModels.map((resident) => (
+                <li key={resident.id}>
+                  {resident.name} ·{" "}
+                  {residentModelStatus(snapshot, resident, true).text}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </>
+    );
+  }
   const unaffiliated = world && place ? unaffiliatedResidents : [];
   const membershipAction = (
     resident: (typeof unaffiliated)[number],
@@ -733,6 +816,9 @@ export function ResourcePreparation({
   );
   const observationReady =
     snapshot.observationPreparation === "Ready" && !recoveryNeeded;
+  const applyingSettings =
+    snapshot.pending.some(({ status }) => status === "Accepted") ||
+    models.some((model) => model.pending);
   const addResident: PreparationAction | undefined =
     world && place && !editing.agents.length && !unaffiliated.length
       ? { page: "residents", target: "new-resident", label: "新しい住人を登録" }
@@ -743,7 +829,7 @@ export function ResourcePreparation({
   if (!next) {
     next =
       worldActions[0] ??
-      (observationReady
+      (observationReady || snapshot.observationPreparation === "Active"
         ? { page: "observe", label: "観察画面へ" }
         : undefined) ??
       (unaffiliated[0] && membershipAction(unaffiliated[0])) ??
@@ -774,18 +860,7 @@ export function ResourcePreparation({
   );
 
   return (
-    <section
-      className="settings-card resource-preparation"
-      aria-label="観察をはじめる準備"
-    >
-      <h2 ref={heading} tabIndex={-1}>
-        観察をはじめる準備
-      </h2>
-      {missingEditedConnection && (
-        <p className="error" role="alert">
-          対象の接続先が見つかりません。現在の準備状況を確認してください。
-        </p>
-      )}
+    <>
       <h3>次の1手</h3>
       {next ? (
         <div>
@@ -836,6 +911,16 @@ export function ResourcePreparation({
               ))}
             </ul>
           )}
+          {editing.connections.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                onAction({ page: "settings", label: "接続とモデルを開く" })
+              }
+            >
+              接続とモデルを開く
+            </button>
+          )}
         </li>
         <li>
           <strong>世界・場</strong>
@@ -843,7 +928,9 @@ export function ResourcePreparation({
             {place
               ? `${world?.name} / ${place.name}を登録済み`
               : world
-                ? "世界を登録済み。場を登録してください。"
+                ? editing.place
+                  ? "世界を登録済み。場の登録を反映しています。"
+                  : "世界を登録済み。場を登録してください。"
                 : worldListUnavailable
                   ? "世界の登録状況を確認できません。"
                   : registeredWithoutObservation
@@ -855,8 +942,19 @@ export function ResourcePreparation({
           {worldActions
             .filter((action) => action !== next)
             .map((action) => (
-              <span key={action.target ?? action.page}>{button(action)}</span>
+              <span key={action.label}>{button(action)}</span>
             ))}
+          {snapshot.worldSetAvailable && (
+            <span>
+              {button({
+                page: "settings",
+                fileTransfer: "import",
+                label: "ワールドセットの取り込みへ",
+                unavailable:
+                  snapshot.lifecycle !== "Stopped" || snapshot.runIntent,
+              })}
+            </span>
+          )}
         </li>
         <li>
           <strong>住人・モデル割り当て</strong>
@@ -944,7 +1042,10 @@ export function ResourcePreparation({
               : "世界の予算設定は不要です。準備が整ったら観察を開始できます。"}
           </p>
           {recoveryNeeded && recovery !== next && button(recovery)}
-          {observationReady && (
+          {observationReady && applyingSettings && (
+            <p>保存済みの変更が反映されると、準備状況を更新します。</p>
+          )}
+          {observationReady && !applyingSettings && (
             <p>開始前の条件が揃いました。開始は観察画面で行います。</p>
           )}
         </li>
@@ -952,6 +1053,6 @@ export function ResourcePreparation({
       <p>
         任意の設定はモデル一覧の取得、住人アイコン、出典メモです。保存や招待だけでは、外部送信や観察を始めません。
       </p>
-    </section>
+    </>
   );
 }
