@@ -75,7 +75,7 @@ R14〜16の方針は採用、R17〜20の具体方式は提案。以下は後続�
 | AC40 | R17/R18 | app一式/個別一式、影響preview/境界固定、旧agent個別保持/過去execution不変。作成用予算のみcopy、既存B/G/C/H/Unknown/元気不変。未設定draft可・開始不可、非互換で自動変換/補充なし |
 | AC41 | R17 | usage完全/欠落/部分/不正、cost報告/計算/不明、事前上限なし/無課金/課金Unknown/未保証推定/未知ID/モデル変更/本番欠落/全体不足/guard/送信後timeoutをMock HTTPで検証。理由付き方式可否、testも既存会計、同ID再送0 |
 | AC42 | R19 | fake単調時計で0.5/1/2/4/最大、待機中再計算、処理中/一時停止/再開/stop/再起動/予算待ち/障害を検証。重複/補完/中断/agentへの速度通知なし、予算guard維持 |
-| AC43 | R20/R01 | WORLD背景投影と技術命令分離、他者秘密なし。候補採用後seed開始lock/full/definitions/再参加、STATE無更新/沈黙/非当選/error/予算不足/CAS、圧縮失敗の元記憶保護を検証。品質向上は比較評価待ち |
+| AC43 | R20/R01 | WORLD背景投影と技術命令分離、他者秘密なし。候補採用後seed開始lock/full/definitions/再参加、STATE無更新/沈黙/非当選/error/予算不足/CAS、圧縮失敗の元記憶保護を検証。品質向上は比較評価待ち。WORLD 入力時の共通知識の説明と、場・住人との違いを示す架空例は空欄・長文・狭幅・文字拡大の合成表示で確認する。[入力案内](../ui/UI_SPECIFICATION.md#world-background-guidance) · [表示検証](../verification/issue-420/RUN_RESULTS.md) |
 | AC44 | R15/R13 | 通常/DEVの同一fake入力で会話/抽選/予算/記憶/RNG消費が一致。trace失敗/容量/欠番/末尾不完全を検出し、追加LLM/秘密出力/自動uploadなし。target OSごと判定 |
 
 AC34の主観要約/範囲の内部閲覧とAC23/C26の記憶閲覧はDEVに限定する改訂。通常復旧は本文なしmetadataで可能。R06の圧縮そのものとfull保存は維持する。
