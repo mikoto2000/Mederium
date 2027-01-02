@@ -813,7 +813,7 @@ PLACE Markdownは編集できるが、動的環境state・更新処理なし。
 - 関連する改善項目: [IMP-014](#imp-014)、[IMP-015](#imp-015)、[IMP-016](#imp-016)、[IMP-017](#imp-017)、[IMP-027](#imp-027)
 - 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
 - 関連Issue: [#403](https://github.com/mikoto2000/Mederium/issues/403)（現行実績・残作業の棚卸し）
-- 関連PR: [#7](https://github.com/mikoto2000/Mederium/pull/7)、[#13](https://github.com/mikoto2000/Mederium/pull/13)、[#19](https://github.com/mikoto2000/Mederium/pull/19)、[#20](https://github.com/mikoto2000/Mederium/pull/20)
+- 関連PR: [#7](https://github.com/mikoto2000/Mederium/pull/7)、[#13](https://github.com/mikoto2000/Mederium/pull/13)、[#19](https://github.com/mikoto2000/Mederium/pull/19)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#407](https://github.com/mikoto2000/Mederium/pull/407)（#403 起票時の台帳整理）
 
 ### 背景・問題
 
@@ -829,17 +829,21 @@ PLACE Markdownは編集できるが、動的環境state・更新処理なし。
 
 ### 現在の実装状況
 
-通常観察・カード・丸い操作・中央dialog・配色をP3/PR13で限定反映。最新47画面仕様の全体、統一tokens/アクセシビリティ全条件は未完成。
+P3／PR #13 までに、会話主体の通常観察、カード、小円形封筒、暗幕付き中央ダイアログ、紙色の配色を限定反映。公開 main `658d35246a0af69ed045d92592d14fa920d154aa` では共通ナビ、箱庭のツリー・詳細、共通住人カード、設定、準備と取り込み、観察仲間、利用量と復旧まで画面別に照合した。管理・確認画面にも紙色の面やカードが使われる。全47画面の実装、トークンの統一、アクセシビリティの全条件には残作業がある。 [#403 画面棚卸し](../verification/issue-403/INVENTORY.md)
 
 ### 実装・検証の根拠
 
 [`ui/src/style.css`](../../ui/src/style.css)、[`ui/src/App.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/App.tsx)、[`ui/src/SimulationPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SimulationPanel.tsx)。[P3検証](../verification/phase-3/RUN_RESULTS.md)、[RUN_RESULTS](../verification/playable-ui/RUN_RESULTS.md)、[`scripts/test_observation_scroll.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/scripts/test_observation_scroll.mjs)、[`scripts/test_budget_separation.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/scripts/test_budget_separation.mjs)に限定画面のGUI/3サイズ回帰。
 
+[#403 検証記録](../verification/issue-403/RUN_RESULTS.md) に固定版の [ResourceApp](../../ui/src/ResourceApp.tsx)・[ResourceObserver](../../ui/src/ResourceObserver.tsx)・共通CSSの静的照合、Chrome／Edgeの既存合成と過去のWindows実画面を記録。#391 の既存Chrome対照は実効500×499pxで会話欄174.0625px（35%基準174.65pxに未達）、500×555pxで230.0625px（合格）。現在の基点では再測定していない。共通主ボタン・選択中ナビのホバー文字は固定CSSの静的計算で1.26:1。
+
 ### 残作業・未検証事項
 
-P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/keyboard・拡大・contrast等を受入検証。現行画面存在だけで全意匠完成にしない。
+P5対象画面の範囲、共通操作の文字・入力境界・フォーカス、短い観察領域の配分、最小トークンの適用を検討する。高密度表示の既定化・切替・上部カード折りたたみは [#389／IMP-130](#imp-130) の担当。現行製品 WebView2 の同寸法と拡大、OS明暗・強制配色・表示倍率、キーボードによるフォーカスの可視性とスクリーンリーダーは未確認。 [修正候補と受入方法](../verification/issue-403/INVENTORY.md#3-最小トークンと修正候補)
 
 ### 更新履歴
+
+2027-01-02: [#403 の文書棚卸し](../verification/issue-403/INVENTORY.md) を固定 main `658d352` で実施。通常版の適用範囲、狭幅の既存実測、静的コントラスト、実機等の未確認、別課題候補を追記。採用／一部実装済みとフェーズ5（当初予定）を維持。
 
 2027-01-02: 採用済み未完了項目の未起票棚卸しを実施。既存PR・関連Issueの実績を確認し、残作業・未確認範囲の整理を [#403](https://github.com/mikoto2000/Mederium/issues/403) に紐付けた。採否・対応状況は変更しない。起票は新規実装や実サービス実行の許可ではない。
 
