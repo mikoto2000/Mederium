@@ -813,7 +813,7 @@ test("a pending route review shows the Stop receipt and preserves the saved form
   });
   await page.getByRole("button", { name: "設定", exact: true }).click();
   const savedDefault = page
-    .getByText("現在の初期値：東の接続先 · saved-model", { exact: true })
+    .getByText("現在の既定：東の接続先 · saved-model", { exact: true })
     .filter({ visible: true });
   await expect(savedDefault).toBeVisible();
   await card(page, "東").getByRole("button", { name: "送信先を承認" }).click();

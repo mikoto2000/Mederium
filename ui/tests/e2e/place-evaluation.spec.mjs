@@ -58,7 +58,9 @@ test("both normal entry points show the two independent evaluations for the appl
     "記憶特性：確認できません",
   );
   await expect(row(guide, "状態が不明")).toContainText("参照先なし");
-  await expect(row(guide, "両方これから")).toContainText("モデル未設定");
+  await expect(row(guide, "両方これから")).toContainText(
+    "既定のモデルを使う：架空の評価接続 · 評価モデル",
+  );
   await expect(row(guide, "設定を変更中")).toContainText("反映待ち");
   await expect(row(guide, "実行中の住人")).toContainText("持続力：評価中");
   await expect(row(guide, "前回は失敗")).toContainText("評価は失敗で確定");

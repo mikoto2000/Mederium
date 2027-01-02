@@ -85,7 +85,7 @@ for (const [width, height] of [
     await expectDestination(page, "接続とモデル");
     await page.keyboard.press("Tab");
     await expect(
-      page.getByRole("button", { name: "登録時の既定モデルを変更" }),
+      page.getByRole("button", { name: "既定のモデルを変更" }),
     ).toBeFocused();
 
     const edit = page

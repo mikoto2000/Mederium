@@ -366,11 +366,8 @@ async fn model_source_in(
     retry: Option<&str>,
 ) -> Result<Source, Error> {
     let soul_hash = format!("{:x}", Sha256::digest(agent.markdown.as_bytes()));
-    let profile = agent
-        .model_profile_id
-        .as_deref()
-        .ok_or(Error::ModelContractMissing)?;
-    let model = crate::resource_model::load_in(tx, profile).await?;
+    let profile = crate::resource_model::effective_profile_id_for_agent_in(tx, &agent.id).await?;
+    let model = crate::resource_model::load_in(tx, &profile).await?;
     let connection = model.connection();
     let connection_guard_revision =
         crate::resource_ledger::ResourceLedger::connection_ready_for_turn_in(
@@ -3390,6 +3387,276 @@ pub(crate) mod tests {
                 .unwrap(),
             0
         );
+        store.close().await;
+    }
+    #[tokio::test]
+    async fn unassigned_resident_inherits_the_app_default_model() {
+        let (store, signal, _clock) = assessed_fixture().await;
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        agent.model_profile_id = None;
+        store.save_agent(agent).await.unwrap();
+        store
+            .save_default_resident_model(Some(PROFILE), 0)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let prep = store
+            .prepare_turn("77777777-7777-4777-8777-777777777777")
+            .await
+            .unwrap();
+        let drafts = store
+            .prepare_decision_drafts(&prep, signal.permit())
+            .await
+            .unwrap();
+        assert_eq!(drafts.len(), 1);
+        assert_eq!(drafts[0].identity().facts().profile_id, PROFILE);
+        store.close().await;
+    }
+
+    #[tokio::test]
+    async fn explicit_resident_model_ignores_the_app_default() {
+        let (store, signal, _clock) = assessed_fixture().await;
+        let mut other = store.catalog().await.unwrap().profiles.remove(0);
+        other.id = "77777777-7777-4777-8777-777777777777".into();
+        other.model_id = "fixture-other-2026-01-01".into();
+        other.revision = 0;
+        store.save_profile(other.clone()).await.unwrap();
+        store
+            .save_token_model(
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaabb",
+                TokenModelSetting {
+                    profile_id: other.id.clone(),
+                    profile_revision: 1,
+                    connection_revision: 1,
+                    revision: 0,
+                    model_name: "Frozen model".into(),
+                    adapter: "OpenAIResponses".into(),
+                    input_method: "OpenAIExactInputTokens".into(),
+                    total_output_confirmed: true,
+                    evidence_source: "offline fixture".into(),
+                    reasoning: Default::default(),
+                },
+            )
+            .await
+            .unwrap();
+        store
+            .save_default_resident_model(Some(&other.id), 0)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let prep = store
+            .prepare_turn("88888888-8888-4888-8888-888888888888")
+            .await
+            .unwrap();
+        let drafts = store
+            .prepare_decision_drafts(&prep, signal.permit())
+            .await
+            .unwrap();
+        assert_eq!(drafts[0].identity().facts().profile_id, PROFILE);
+        store.close().await;
+    }
+
+    #[tokio::test]
+    async fn unassigned_resident_without_default_has_no_model() {
+        let (store, _signal, _clock) = assessed_fixture().await;
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        agent.model_profile_id = None;
+        store.save_agent(agent).await.unwrap();
+        sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        assert!(matches!(
+            store
+                .prepare_turn("99999999-9999-4999-8999-999999999999")
+                .await,
+            Err(mederium_domain::Error::GateClosed)
+        ));
+        store.close().await;
+    }
+
+    #[tokio::test]
+    async fn default_model_change_does_not_retarget_a_prepared_draft() {
+        let (store, signal) = fixture_on(Generation2Store::memory().await.unwrap()).await;
+        sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let route = RouteSnapshot::new(
+            "https://api.openai.com/v1",
+            &["8.8.8.8:443".parse().unwrap()],
+            "offline-network",
+            None,
+        )
+        .unwrap();
+        let service = RouteConsentService::new();
+        let review = service
+            .review(store.native_catalog(), CONNECTION, 1, &route, 0)
+            .await
+            .unwrap();
+        service
+            .approve_generation2(
+                &store,
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaad",
+                &review.review_id,
+                PlaintextConsent::Denied,
+                &route,
+                1,
+            )
+            .await
+            .unwrap();
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        agent.model_profile_id = None;
+        store.save_agent(agent).await.unwrap();
+        store
+            .save_default_resident_model(Some(PROFILE), 0)
+            .await
+            .unwrap();
+        let draft = store
+            .prepare_stamina_draft(AGENT, signal.permit())
+            .await
+            .unwrap();
+        assert_eq!(draft.identity().facts().profile_id, PROFILE);
+        let mut other = store.catalog().await.unwrap().profiles.remove(0);
+        other.id = "88888888-8888-4888-8888-888888888888".into();
+        other.model_id = "fixture-other-2026-01-01".into();
+        other.revision = 0;
+        store.save_profile(other.clone()).await.unwrap();
+        store
+            .save_token_model(
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaabc",
+                TokenModelSetting {
+                    profile_id: other.id.clone(),
+                    profile_revision: 1,
+                    connection_revision: 1,
+                    revision: 0,
+                    model_name: "Frozen model".into(),
+                    adapter: "OpenAIResponses".into(),
+                    input_method: "OpenAIExactInputTokens".into(),
+                    total_output_confirmed: true,
+                    evidence_source: "offline fixture".into(),
+                    reasoning: Default::default(),
+                },
+            )
+            .await
+            .unwrap();
+        store
+            .save_default_resident_model(Some(&other.id), 1)
+            .await
+            .unwrap();
+        assert!(matches!(
+            draft.validate_source(&store).await,
+            Err(mederium_domain::Error::StaleBudgetSnapshot)
+        ));
+        store.close().await;
+    }
+    #[tokio::test]
+    async fn explicit_assignment_to_a_retired_profile_does_not_fall_back_to_the_default() {
+        let (store, signal) = fixture_on(Generation2Store::memory().await.unwrap()).await;
+        sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let route = RouteSnapshot::new(
+            "https://api.openai.com/v1",
+            &["8.8.8.8:443".parse().unwrap()],
+            "offline-network",
+            None,
+        )
+        .unwrap();
+        let service = RouteConsentService::new();
+        let review = service
+            .review(store.native_catalog(), CONNECTION, 1, &route, 0)
+            .await
+            .unwrap();
+        service
+            .approve_generation2(
+                &store,
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaae",
+                &review.review_id,
+                PlaintextConsent::Denied,
+                &route,
+                1,
+            )
+            .await
+            .unwrap();
+        let mut other = store.catalog().await.unwrap().profiles.remove(0);
+        other.id = "88888888-8888-4888-8888-888888888888".into();
+        other.model_id = "fixture-other-2026-01-01".into();
+        other.revision = 0;
+        store.save_profile(other.clone()).await.unwrap();
+        store
+            .save_token_model(
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaae",
+                TokenModelSetting {
+                    profile_id: other.id.clone(),
+                    profile_revision: 1,
+                    connection_revision: 1,
+                    revision: 0,
+                    model_name: "Frozen model".into(),
+                    adapter: "OpenAIResponses".into(),
+                    input_method: "OpenAIExactInputTokens".into(),
+                    total_output_confirmed: true,
+                    evidence_source: "offline fixture".into(),
+                    reasoning: Default::default(),
+                },
+            )
+            .await
+            .unwrap();
+        store
+            .save_default_resident_model(Some(&other.id), 0)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO retired_model_profiles(profile_id) VALUES(?)")
+            .bind(PROFILE)
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let agent = store.catalog().await.unwrap().agents.remove(0);
+        assert_eq!(agent.model_profile_id.as_deref(), Some(PROFILE));
+        assert_eq!(
+            store
+                .player_settings()
+                .await
+                .unwrap()
+                .default_resident_model_profile_id
+                .as_deref(),
+            Some(other.id.as_str())
+        );
+        let result = store
+            .prepare_stamina_draft(AGENT, signal.permit())
+            .await
+            .map_err(|error| format!("{error:?}"));
+        assert_eq!(result.err().as_deref(), Some("ModelContractChanged"));
+        store.close().await;
+    }
+    #[tokio::test]
+    async fn preparation_reports_the_inherited_default_for_an_unassigned_resident() {
+        let (store, _signal, _clock) = assessed_fixture().await;
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        agent.model_profile_id = None;
+        store.save_agent(agent).await.unwrap();
+        let model_missing = |snapshot: serde_json::Value| {
+            snapshot["setupResidents"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["agentId"] == AGENT && row["status"] == "ResidentModelMissing")
+        };
+        let before = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+        assert!(model_missing(before));
+        store
+            .save_default_resident_model(Some(PROFILE), 0)
+            .await
+            .unwrap();
+        let after = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+        assert!(!model_missing(after));
         store.close().await;
     }
 }

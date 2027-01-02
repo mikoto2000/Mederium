@@ -31,9 +31,59 @@ test("connection settings describe the saved model as an initial form value", ()
       command: () => assert.fail("render must not issue a command"),
     }),
   );
-  assert.match(html, /新規登録フォームの初期値/);
-  assert.match(html, /現在の初期値：合成接続 · model/);
-  assert.match(html, /既存住人の更新：0件/);
+  assert.match(html, /既定のモデル/);
+  assert.match(html, /現在の既定：合成接続 · model/);
+  assert.match(html, /変更後の既定：合成接続 · model/);
+  assert.match(html, /既定のモデルを使う住人：0名/);
+  assert.match(html, /個別指定の住人：0名（変更しません）/);
+});
+
+test("default model settings preview inheriting residents and keep explicit assignments", () => {
+  const catalog = {
+    connections: [{ id: "c", name: "合成接続", revision: 1 }],
+    profiles: [{ id: "p", modelId: "model", connectionId: "c", revision: 1 }],
+    agents: [],
+  };
+  const html = renderToStaticMarkup(
+    React.createElement(ResourceConnections, {
+      snapshot: {
+        catalog,
+        editingCatalog: catalog,
+        lifecycle: "Stopped",
+        officialResponsesConnectionIds: [],
+        credentialStates: [],
+        managedResidents: [
+          {
+            definition: {
+              id: "a",
+              name: "アリス",
+              modelProfileId: null,
+              worldId: null,
+            },
+          },
+          {
+            definition: {
+              id: "b",
+              name: "ボブ",
+              modelProfileId: "p",
+              worldId: null,
+            },
+          },
+        ],
+        settings: {
+          defaultResidentModelProfileId: "p",
+          defaultResidentModelRevision: 1,
+          nativeMode: true,
+          tokenModels: [],
+        },
+      },
+      service: {},
+      busy: false,
+      command: () => assert.fail("render must not issue a command"),
+    }),
+  );
+  assert.match(html, /既定のモデルを使う住人：1名（アリス）/);
+  assert.match(html, /個別指定の住人：1名（変更しません）/);
 });
 
 test("model preparation distinguishes an unselected observation scope from an empty world list", () => {
@@ -311,7 +361,7 @@ test("compatible Responses can keep its saved format and assigned residents bloc
     /<option value="OpenAIResponses" selected="">OpenAI互換 Responses/,
   );
   assert.match(html, /<button>API形式とモデル情報を保存/);
-  assert.match(html, /シオン.*あとで設定する/s);
+  assert.match(html, /シオン.*既定のモデルを使う/s);
   assert.match(html, /disabled="">このモデルの登録を削除する/);
 });
 

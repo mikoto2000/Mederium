@@ -80,11 +80,7 @@ async fn memory_pressure_decision_fits_in(
         .into_iter()
         .find(|context| context.agent_id == agent)
         .ok_or(Error::GateClosed)?;
-    let profile: String = sqlx::query_scalar("SELECT model_profile_id FROM agents WHERE id=?")
-        .bind(agent)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(storage)?;
+    let profile = crate::resource_model::effective_profile_id_for_agent_in(tx, agent).await?;
     let model = crate::resource_model::load_in(tx, &profile).await?;
     let profile = model.profile();
     let mut experiences = context.experiences.as_slice();
@@ -419,14 +415,8 @@ impl Generation2Store {
             return Ok(None);
         }
         let mut tx = self.resources.pool.begin().await.map_err(storage)?;
-        let profile: String = sqlx::query_scalar(
-            "SELECT model_profile_id FROM agents WHERE id=? AND model_profile_id IS NOT NULL",
-        )
-        .bind(agent)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(storage)?
-        .ok_or(Error::ModelContractMissing)?;
+        let profile =
+            crate::resource_model::effective_profile_id_for_agent_in(&mut tx, agent).await?;
         let model = crate::resource_model::load_in(&mut tx, &profile).await?;
         let options = crate::memory::MemoryJobOptions {
             token_pressure,

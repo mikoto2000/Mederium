@@ -27,6 +27,10 @@ pub(super) async fn context_current(
     tx: &mut Transaction<'_, Sqlite>,
     job: &MemoryJob,
 ) -> Result<(), Error> {
+    let effective_profile =
+        crate::resource_model::effective_profile_id_for_agent_in(tx, &job.agent_id)
+            .await
+            .ok();
     let row: (i64,i64,Option<String>,String) = sqlx::query_as("SELECT a.revision,w.revision,a.model_profile_id,(SELECT mode FROM inference_mode WHERE singleton=1) FROM agents a JOIN worlds w ON w.id=a.world_id WHERE a.id=?")
         .bind(&job.agent_id).fetch_one(&mut **tx).await.map_err(storage)?;
     if row.0 != job.context.agent_revision
@@ -47,7 +51,9 @@ pub(super) async fn context_current(
     {
         return Err(Error::Conflict);
     }
-    if row.2 != job.context.profile_id {
+    if row.2 != job.context.profile_id
+        && !(row.2.is_none() && effective_profile == job.context.profile_id)
+    {
         return Err(Error::Conflict);
     }
     let profile = job

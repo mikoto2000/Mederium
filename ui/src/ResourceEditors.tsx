@@ -85,23 +85,39 @@ export function ResourceSampleEditor({
 const text = (form: FormData, key: string) => String(form.get(key) ?? "");
 export function ResourceRecipient({
   profileId,
+  defaultProfileId,
   profiles,
   connections,
 }: {
   profileId: string | null;
+  defaultProfileId?: string | null;
   profiles: Profile[];
   connections: Connection[];
 }) {
-  const profile = profiles.find((p) => p.id === profileId);
+  const inherited = profileId === null;
+  const effectiveId = profileId ?? (defaultProfileId || null);
+  const profile = profiles.find((p) => p.id === effectiveId);
   const connection =
     profile && connections.find((c) => c.id === profile.connectionId);
-  return profile && connection ? (
-    <p>
-      送信先: {connection.name} · {connection.url} / モデル: {profile.modelId}
-    </p>
-  ) : (
-    <p>送信先とモデルは、接続設定から確認できます。</p>
-  );
+  if (profile && connection) {
+    return (
+      <p>
+        {inherited ? "既定のモデルの送信先" : "送信先"}: {connection.name} ·{" "}
+        {connection.url} / モデル: {profile.modelId}
+        {inherited && "（既定のモデルを使う）"}
+      </p>
+    );
+  }
+  if (inherited) {
+    return (
+      <p>
+        {defaultProfileId
+          ? "既定のモデルの参照先を確認できません。接続設定を確認してください。"
+          : "既定のモデルは未設定です。"}
+      </p>
+    );
+  }
+  return <p>送信先とモデルは、接続設定から確認できます。</p>;
 }
 
 export function ResourceWorldEditor({
@@ -227,9 +243,7 @@ export function ResourceResidentEditor({
   const submitting = useRef(false);
   const registered = !!value && value.revision > 0;
   const [profileOverride, setProfileOverride] = useState<string>();
-  const initialProfile = registered
-    ? value.modelProfileId
-    : defaultModelProfileId;
+  const initialProfile = registered ? value.modelProfileId : null;
   const selectedProfile = profileOverride ?? initialProfile ?? "";
   const unavailableProfile =
     selectedProfile !== "" &&
@@ -356,7 +370,11 @@ export function ResourceResidentEditor({
             onChange={(event) => setProfileOverride(event.target.value)}
             disabled={busy}
           >
-            <option value="">あとで設定する</option>
+            <option value="">
+              {defaultModelProfileId
+                ? "既定のモデルを使う"
+                : "既定のモデルを使う（未設定）"}
+            </option>
             {unavailableProfile && (
               <option value={selectedProfile} disabled>
                 利用できなくなったモデル
@@ -365,15 +383,13 @@ export function ResourceResidentEditor({
             {profiles.map((profile) => (
               <option key={profile.id} value={profile.id}>
                 {residentModelLabel(profile, profiles, connections)}
-                {!registered &&
-                  profile.id === defaultModelProfileId &&
-                  "（このフォームの初期値）"}
               </option>
             ))}
           </select>
         </label>
         <ResourceRecipient
           profileId={selectedProfile || null}
+          defaultProfileId={defaultModelProfileId}
           profiles={profiles}
           connections={connections}
         />
@@ -416,7 +432,7 @@ export function ResourceResidentEditor({
         <p role="alert">
           選んだモデルは利用できなくなりました。
           {review && "入力に戻り、"}
-          別のモデルか「あとで設定する」を選んでください。
+          別のモデルか「既定のモデルを使う」を選んでください。
         </p>
       )}
       {review && (

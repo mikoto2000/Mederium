@@ -802,6 +802,7 @@ export function ResourceRecovery({
           >
             <ResourceRecipient
               profileId={agent?.modelProfileId ?? null}
+              defaultProfileId={snapshot.settings.defaultResidentModelProfileId}
               profiles={snapshot.catalog.profiles}
               connections={snapshot.catalog.connections}
             />

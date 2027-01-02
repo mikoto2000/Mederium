@@ -99,12 +99,14 @@ export function ResourceResidentCard({
   }, [expanded]);
 
   const catalog = snapshot.editingCatalog;
-  const profile = catalog.profiles.find((p) => p.id === agent.modelProfileId);
-  const appliedAgent = snapshot.catalog.agents.find((a) => a.id === agent.id);
-  const model = agent.modelProfileId
-    ? modelPreparation(snapshot, agent.modelProfileId, snapshotStale)
-    : undefined;
   const modelStatus = residentModelStatus(snapshot, agent, snapshotStale);
+  const effectiveProfileId =
+    modelStatus.kind === "assigned" ? modelStatus.profileId : undefined;
+  const profile = catalog.profiles.find((p) => p.id === effectiveProfileId);
+  const appliedAgent = snapshot.catalog.agents.find((a) => a.id === agent.id);
+  const model = effectiveProfileId
+    ? modelPreparation(snapshot, effectiveProfileId, snapshotStale)
+    : undefined;
   const modelDetail =
     modelStatus.kind === "assigned" &&
     (!model?.ready || !snapshot.realInferenceEnabled)
@@ -457,6 +459,9 @@ export function ResourceResidentCard({
             key={agent.id + ":" + agent.revision}
             value={agent}
             worldId={agent.worldId}
+            defaultModelProfileId={
+              snapshot.settings.defaultResidentModelProfileId
+            }
             profiles={snapshot.catalog.profiles}
             connections={snapshot.catalog.connections}
             busy={busy}
@@ -520,10 +525,7 @@ export function ResourceResidentCard({
             onClosed={() => setStaminaConfirmationOpen(false)}
           >
             <ResourceRecipient
-              profileId={
-                snapshot.catalog.agents.find((a) => a.id === agent.id)
-                  ?.modelProfileId ?? null
-              }
+              profileId={effectiveProfileId ?? null}
               profiles={snapshot.catalog.profiles}
               connections={snapshot.catalog.connections}
             />

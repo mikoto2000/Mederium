@@ -2,6 +2,8 @@
 
 状態: Proposed（2026-11-29）。R17〜20、IMP-020〜026。採用は後続判断。
 
+2027-01-02注記: [#381](https://github.com/mikoto2000/Mederium/issues/381) の利用者採用指示により、LLM のアプリ共通の既定モデルを本人モデル未指定の住人へ動的継承する方針を採用し、判断・発話・評価・記憶整理・準備判定の実行境界で既定モデルを解決する実装と、既定のモデル変更時の影響表示を追加した。個別指定は維持し、世界単位・用途別の継承階層は追加しない。ADR 全体（予算templateの作成時コピー等）の Proposed は維持する。
+
 2026-11-30棚卸し注記: このProposedはdefault継承/予算template等の未決案に維持する。後続の[活動・金銭分離依頼](../development/BUDGET_SEPARATION_TASK.md)と[ADR0015](0015-activity-and-money-separation.md)により、接続試験/方式判定/網羅Capability保守回避・条件変更の安全制約は対象範囲を限定して採用・実装した。本ADR全体をAcceptedへ変更する判断ではない。現在の項目別採否/対応状況は[改善台帳](../product/IMPROVEMENT_BACKLOG.md)を参照。
 
 LLMはapp一式の動的継承/agent個別一式、予算は作成時templateコピーを推奨。LLMの作成時コピーは将来変更の一括効果がなく、多段継承は複雑なので選ばない。予算の動的継承は既存B/実績/holdを変え得るので選ばない。未設定はdraft可、実行不可。既存agentは個別設定を保持する。

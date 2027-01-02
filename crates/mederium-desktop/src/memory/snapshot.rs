@@ -450,11 +450,8 @@ pub(super) async fn capture_job_in(
                 .map_err(|_| Error::Storage)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let profile = owner
-        .model_profile_id
-        .as_deref()
-        .ok_or(Error::ModelContractMissing)?;
-    let model = crate::resource_model::load_in(tx, profile).await?;
+    let profile = crate::resource_model::effective_profile_id_for_agent_in(tx, &owner.id).await?;
+    let model = crate::resource_model::load_in(tx, &profile).await?;
     if options.context_limit > model.profile().context_limit
         || options.output_limit > model.profile().max_output
         || options.measurement_method != model.memory_measurement_method()

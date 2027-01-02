@@ -736,6 +736,10 @@ export function ResourceManagement({
                                   markdown: definition.markdown ?? "",
                                 }}
                                 worldId=""
+                                defaultModelProfileId={
+                                  snapshot.settings
+                                    .defaultResidentModelProfileId
+                                }
                                 profiles={snapshot.catalog.profiles}
                                 connections={snapshot.catalog.connections}
                                 busy={busy}

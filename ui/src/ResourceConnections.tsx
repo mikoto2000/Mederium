@@ -1054,14 +1054,12 @@ function ConnectionCard({
               </p>
               {profile.id ===
                 snapshot.settings.defaultResidentModelProfileId && (
-                <p>
-                  削除が完了すると、新規登録フォームの初期値は「未設定」になります。
-                </p>
+                <p>削除が完了すると、既定のモデルは「未設定」になります。</p>
               )}
               {assigned.length > 0 && (
                 <p>
                   {assigned.map((agent) => agent.name).join("、")}{" "}
-                  がこのモデルを使用しています。「住人」の「設定を見る」で、別のモデルか「あとで設定する」を選び、保存してください。
+                  がこのモデルを使用しています。「住人」の「設定を見る」で、別のモデルか「既定のモデルを使う」を選び、保存してください。
                 </p>
               )}
               {!idle && <p>会話を停止してから削除してください。</p>}
@@ -1625,20 +1623,29 @@ function DefaultResidentModel({
     : unavailable
       ? "参照先なし"
       : "未設定";
-  const canSave =
-    !busy &&
-    stopped &&
-    !stale &&
-    !unavailable &&
-    draft.profileId !== (defaultResidentModelProfileId ?? "");
+  const changing = draft.profileId !== (defaultResidentModelProfileId ?? "");
+  const canSave = !busy && stopped && !stale && !unavailable && changing;
+  const residents = snapshot.managedResidents
+    ? snapshot.managedResidents.map(({ definition }) => ({
+        name: definition.name,
+        modelProfileId: definition.modelProfileId ?? null,
+      }))
+    : (snapshot.editingCatalog.agents ?? []).map(
+        ({ name, modelProfileId }) => ({
+          name,
+          modelProfileId: modelProfileId ?? null,
+        }),
+      );
+  const inheriting = residents.filter(({ modelProfileId }) => !modelProfileId);
+  const explicit = residents.filter(({ modelProfileId }) => modelProfileId);
 
   return (
     <>
-      <h4>新規登録フォームの初期値</h4>
-      <p>現在の初期値：{currentLabel}</p>
+      <h4>既定のモデル</h4>
+      <p>現在の既定：{currentLabel}</p>
       <ActionDialog
-        title="新規登録フォームの初期値を変更"
-        buttonLabel="登録時の既定モデルを変更"
+        title="既定のモデルを変更"
+        buttonLabel="既定のモデルを変更"
         busy={busy}
         onOpened={() =>
           setDraft({
@@ -1648,10 +1655,26 @@ function DefaultResidentModel({
         }
       >
         <p>
-          次回以降に開く手動登録フォームに適用します。登録時に別のモデルや「あとで設定する」を選べます。
+          アプリ共通の既定モデルとして、「既定のモデルを使う」住人と新規住人に適用します。個別に選んだモデルは変更しません。
         </p>
-        <p>既存住人の更新：0件</p>
-        <p>現在の初期値：{currentLabel}</p>
+        <p>現在の既定：{currentLabel}</p>
+        <p>変更後の既定：{selectedLabel}</p>
+        <p>
+          既定のモデルを使う住人：{inheriting.length}名
+          {inheriting.length > 0 &&
+            `（${inheriting.map(({ name }) => name).join("、")}）`}
+        </p>
+        <p>個別指定の住人：{explicit.length}名（変更しません）</p>
+        {changing && inheriting.length > 0 && (
+          <p>
+            変更すると、既定のモデルを使う住人の送信先・モデルが次の実行から切り替わります。準備済みの内容は古いものとして無効になり、新しい既定での再準備が必要です。進行中の実行は当時のモデルのままです。
+          </p>
+        )}
+        {changing && (
+          <p>
+            新しい接続先・モデルでは、経路の承認や応答確認がまだの場合は準備待ちになります。住人の持続力・記憶特性の評価は引き継ぎます。送信先と費用は保存前に確認してください。
+          </p>
+        )}
         {!stopped && <p>会話を停止してから設定を保存してください。</p>}
         {stale && (
           <p role="alert">
@@ -1673,12 +1696,12 @@ function DefaultResidentModel({
                   draft.profileId || null,
                   draft.revision,
                 ),
-              "登録時の既定モデルを保存しました。",
+              "既定のモデルを保存しました。",
             );
           }}
         >
           <label>
-            初期選択するモデル
+            既定のモデル
             <select
               value={draft.profileId}
               disabled={busy || stale}

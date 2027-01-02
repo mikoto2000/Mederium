@@ -512,11 +512,16 @@ impl Generation2Store {
                 profile_id: profile.id.clone(),
             });
         }
+        let default_model = crate::resource_model::default_resident_model_in(&mut tx).await?;
         let mut setup_residents = Vec::new();
         for agent in &agents {
             let resident = residents.iter().find(|resident| resident.id == agent.id);
             let assessed = resident.is_some_and(|resident| resident.assessment_state == "Assessed");
-            let reason = if agent.model_profile_id.is_none() {
+            let effective_profile = agent
+                .model_profile_id
+                .clone()
+                .or_else(|| default_model.clone());
+            let reason = if effective_profile.is_none() {
                 Some("ResidentModelMissing")
             } else if !assessed {
                 Some("ResidentAssessmentMissing")
@@ -541,7 +546,7 @@ impl Generation2Store {
             if let Some(reason) = reason {
                 let profile = profiles
                     .iter()
-                    .find(|profile| Some(profile.id.as_str()) == agent.model_profile_id.as_deref());
+                    .find(|profile| Some(profile.id.as_str()) == effective_profile.as_deref());
                 let response_check_profile_id = if reason == "ResidentRecoveryRequired" {
                     profile.map(|profile| profile.id.clone())
                 } else if native_mode
