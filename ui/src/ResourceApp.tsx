@@ -199,6 +199,7 @@ export function ResourceApp({
     target: GardenTarget;
     acknowledged: boolean;
   }>(undefined);
+  const [residentEntryRevision, setResidentEntryRevision] = useState(0);
   const [gardenResidentTarget, setGardenResidentTarget] =
     useState<GardenTarget>();
   const [gardenUsageWorldId, setGardenUsageWorldId] = useState<string>();
@@ -234,6 +235,8 @@ export function ResourceApp({
             : section,
       );
       if (destination === "companion") setCompanionMounted(true);
+      if (destination === "residents")
+        setResidentEntryRevision((value) => value + 1);
       setCompanionUsageWorldId(undefined);
       setGardenResidentTarget(undefined);
       setGardenUsageWorldId(undefined);
@@ -885,6 +888,12 @@ export function ResourceApp({
         : (page ?? "garden");
   const companionVisible = activePage === "companion";
   const management = activePage !== "observe";
+  const managementKey =
+    activePage === "garden"
+      ? scopeKey
+      : activePage === "residents"
+        ? "residents:" + residentEntryRevision
+        : activePage;
   const observationPreparation = snapshot?.observationPreparation;
   const showPreparation =
     observationPreparation !== "Ready" &&
@@ -1180,7 +1189,7 @@ export function ResourceApp({
                 }}
               >
                 <ResourceManagement
-                  key={activePage === "garden" ? scopeKey : activePage}
+                  key={managementKey}
                   settingsSection={settingsSection}
                   fileTransferDestination={fileTransferDestination}
                   companionUsageWorldId={companionUsageWorldId}

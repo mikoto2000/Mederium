@@ -686,13 +686,7 @@ export function ResourceManagement({
             箱庭に戻る
           </button>
           {snapshot.managedResidents && (
-            <button
-              type="button"
-              onClick={() => {
-                setResidentFilter(undefined);
-                onNavigate("residents");
-              }}
-            >
+            <button type="button" onClick={() => onNavigate("residents")}>
               住人一覧を開く
             </button>
           )}

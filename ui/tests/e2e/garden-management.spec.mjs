@@ -582,3 +582,54 @@ test("resident filters use world and place IDs and discard a removed selection",
     }),
   ).toEqual({ calls: [], scope: original, lifecycle: "Running" });
 });
+
+test("the primary Residents tab returns to the full list after world and place links", async ({
+  page,
+}) => {
+  await page.goto(nativeFixture + "&garden-membership");
+  const scoped = page.getByRole("region", { name: "選んだ対象の住人" });
+  const world = page.getByLabel("所属世界で絞り込む");
+  const place = page.getByLabel("配置先の場で絞り込む");
+  const all = page
+    .locator(".resident-cards")
+    .getByRole("heading", { level: 3 });
+  const names = [
+    "別の場の住人",
+    "別の世界の住人",
+    "場未配置の住人B",
+    "世界未所属の住人",
+  ];
+  const original = await page.evaluate(() =>
+    window.gardenManagement.observations(),
+  );
+
+  for (const fromPlace of [false, true]) {
+    await tab(page, "箱庭").click();
+    await (fromPlace ? placeA2(page) : worldB(page)).click();
+    await page
+      .locator(".garden-detail")
+      .getByRole("button", { name: "住人を見る" })
+      .click();
+    await expect(scoped).toContainText(fromPlace ? names[0] : names[1]);
+    await expect(world).toHaveValue(fromPlace ? original[0] : "world-b");
+    await expect(place).toHaveValue(fromPlace ? "other-a" : "");
+    await expect(all).toHaveText(fromPlace ? [names[0]] : names.slice(1, 3));
+    await tab(page, "住人").press("Enter");
+    await expect(scoped).toHaveCount(0);
+    await expect(world).toHaveValue("");
+    await expect(place).toHaveCount(0);
+    await expect(all).toHaveText(names);
+  }
+
+  await world.selectOption("world-b");
+  await expect(all).toHaveText(names.slice(1, 3));
+  await tab(page, "住人").click();
+  await expect(world).toHaveValue("");
+  await expect(all).toHaveText(names);
+  expect(
+    await page.evaluate(() => {
+      const { calls, observations } = window.gardenManagement;
+      return { calls, scope: observations() };
+    }),
+  ).toEqual({ calls: [], scope: original });
+});
