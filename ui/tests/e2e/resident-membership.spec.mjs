@@ -101,13 +101,16 @@ test("world set imports a definition into empty storage as an unaffiliated resid
   const dialog = page.getByRole("dialog", {
     name: "ワールドセットを取り込む",
   });
-  await button(dialog, "ファイルを選ぶ").click();
+  await button(dialog, "取り込む ZIP ファイルを選ぶ").click();
   await dialog.getByRole("checkbox", { name: /ファイルの住人/ }).check();
-  await button(dialog, "選択内容を確認").click();
+  await button(dialog, "取り込み内容を確認").click();
   await expect(
-    dialog.getByRole("heading", { name: "選択内容の確認" }),
+    dialog.getByRole("heading", { name: "取り込み内容の確認" }),
   ).toBeVisible();
   await button(dialog, "取り込みを確定").click();
+  await expect(
+    dialog.getByRole("region", { name: "取り込み結果" }),
+  ).toBeVisible();
   await page.keyboard.press("Escape");
   await residents(page);
   await expect(

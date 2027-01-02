@@ -78,7 +78,7 @@ export function createSamplePreparation(
       args.agentId ?? args.value?.value?.agentId ?? args.value?.value?.id;
     const agent = agents.find(({ id }) => id === agentId);
     const resident = snapshot.residents.find(({ id }) => id === agentId);
-    const setup = snapshot.setupResidents.find(
+    const setup = snapshot.setupResidents?.find(
       (item) => item.agentId === agentId,
     );
     const member = snapshot.memberships.find(

@@ -115,9 +115,9 @@ test("selected resident memory is explicitly disclosed and only a reviewed ZIP c
 
   const input = dialog(page, "ワールドセットを取り込む");
   await button(area, "ワールドセットを取り込む").click();
-  await button(input, "ファイルを選ぶ").click();
+  await button(input, "取り込む ZIP ファイルを選ぶ").click();
   await expect(input.getByRole("checkbox").first()).toBeVisible();
-  await button(input, "ワールドセットを取り込むを閉じる").click();
+  await button(input, "ワールドセットの取り込みを閉じる").click();
   await expect.poll(names).toContain("cancel_world_set_preview");
   expect(await names()).not.toContain("accept_world_set");
   expect(external).toEqual([]);
@@ -141,7 +141,7 @@ test("running or paused observation blocks every file entry", async ({
   }
 });
 
-test("旧住人 ZIP は統一入口で移行案内を表示し、受入できない", async ({
+test("旧住人 ZIP は統一入口で移行案内を表示し、取り込めない", async ({
   page,
 }) => {
   await page.goto(fixture + "&wrongKind");
@@ -149,13 +149,92 @@ test("旧住人 ZIP は統一入口で移行案内を表示し、受入できな
   const area = section(page);
   await button(area, "ワールドセットを取り込む").click();
   const input = dialog(page, "ワールドセットを取り込む");
-  await button(input, "ファイルを選ぶ").click();
+  await button(input, "取り込む ZIP ファイルを選ぶ").click();
   await expect(input.getByText(/隔離した通常 Debug 版.*a9efbf8/)).toBeVisible();
   await expect(input.getByText(/別名で.*ワールドセット v3/)).toBeVisible();
-  await expect(button(input, "選択内容を確認")).toHaveCount(0);
+  await expect(button(input, "取り込み内容を確認")).toHaveCount(0);
   await expect(button(input, "取り込みを確定")).toHaveCount(0);
   await expect(button(input, "住人ファイルの取り込みへ")).toHaveCount(0);
   expect((await calls(page)).map(({ command }) => command)).toEqual([
     "preview_world_set_import",
   ]);
+});
+
+test("preparation can import a world-only ZIP after cancelling the picker and retry only the result read", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const external = [];
+  await context.route("**/*", (route) => {
+    const { origin } = new URL(route.request().url());
+    if (origin === baseURL) return route.continue();
+    external.push(origin);
+    return route.abort();
+  });
+  await page.setViewportSize({ width: 430, height: 650 });
+  await page.goto(
+    fixture + "&sampleStart=empty&cancelWorldSetPicker&failWorldSetResultRead",
+  );
+  const guide = page.getByRole("region", { name: "観察をはじめる準備" });
+  await button(guide, "サンプルワールドを選ぶ").click();
+  await button(section(page), "ワールドセットを取り込む").click();
+  const input = dialog(page, "ワールドセットを取り込む");
+  const picker = button(input, "取り込む ZIP ファイルを選ぶ");
+  await picker.click();
+  await expect(input.getByRole("status")).toHaveText(
+    "ZIP ファイルの選択を取り消しました。",
+  );
+  await expect(input.getByRole("checkbox")).toHaveCount(0);
+  await picker.click();
+  await input
+    .getByRole("group", { name: "世界", exact: true })
+    .getByRole("checkbox")
+    .first()
+    .check();
+  await button(input, "取り込み内容を確認").click();
+  await expect(
+    input.getByText("世界は停止中の状態で取り込みます。"),
+  ).toBeVisible();
+  await expect(input.getByText(/世界未所属|平文 ZIP/)).toHaveCount(0);
+  await button(input, "取り込みを確定").click();
+  await expect(input.getByRole("alert")).toContainText(
+    "最新の状態を読み込めません",
+  );
+  await button(input, "状態を読み込み直す").click();
+  const result = input.getByRole("region", { name: "取り込み結果" });
+  await expect(
+    result.getByRole("heading", { name: "世界 1 件" }),
+  ).toBeVisible();
+  await expect(result.getByRole("heading", { name: "場 0 件" })).toBeVisible();
+  await expect(
+    result.getByRole("heading", { name: "住人 0 件" }),
+  ).toBeVisible();
+  await expect(input.getByRole("status")).toHaveText(
+    "ワールドセットを取り込みました。",
+  );
+  expect(
+    await input.evaluate(
+      (element) => element.scrollWidth - element.clientWidth,
+    ),
+  ).toBeLessThanOrEqual(2);
+  await button(input, "取り込み結果を閉じる").click();
+  await expect(
+    guide.getByRole("heading", { name: "観察をはじめる準備" }),
+  ).toBeFocused();
+  expect(
+    (await calls(page))
+      .map(({ command }) => command)
+      .filter((name) => name !== "cancel_world_set_preview"),
+  ).toEqual([
+    "preview_world_set_import",
+    "preview_world_set_import",
+    "review_world_set_import",
+    "accept_world_set",
+  ]);
+  const after = await page.evaluate(() => window.readWorldSetSnapshot());
+  expect(after.catalog).toMatchObject({ world: null, place: null });
+  expect(after.observationWorlds).toHaveLength(1);
+  expect(after.observationWorlds[0].places).toHaveLength(0);
+  expect(external).toEqual([]);
 });
