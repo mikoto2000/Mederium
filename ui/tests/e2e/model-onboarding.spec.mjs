@@ -466,6 +466,11 @@ for (const width of [500, 1182]) {
     const approval = page.getByRole("dialog", { name: "送信先を承認" });
     expect(await calls(page)).toEqual([]);
     await approval.getByRole("button", { name: "現在の経路を確認" }).click();
+    await expect(approval.getByText("HTTPS", { exact: true })).toBeVisible();
+    await expect(approval.getByText("認証なし", { exact: true })).toBeVisible();
+    await expect(
+      approval.getByRole("combobox", { name: "平文送信" }),
+    ).toHaveCount(0);
     await approval
       .getByRole("button", { name: "表示した送信先を承認" })
       .click();
@@ -530,6 +535,264 @@ const listing = (dialog) => dialog.getByLabel("取得したモデル");
 const retry = (dialog) => dialog.getByRole("button", { name: "もう一度取得" });
 const card = (page, direction) =>
   page.getByRole("article", { name: `${direction}の接続先` });
+
+const reviewRoute = (dialog) =>
+  dialog.getByRole("button", { name: "現在の経路を確認" });
+const confirmRoute = (dialog) =>
+  dialog.getByRole("button", { name: "表示した送信先を承認" });
+const plaintextSelect = (dialog) =>
+  dialog.getByRole("combobox", { name: "平文送信" });
+const approvalDialog = (page) =>
+  page.getByRole("dialog", { name: "送信先を承認" });
+
+for (const { entry, auth, consent } of [
+  { entry: "settings", auth: "認証なし", consent: "BodyOnly" },
+  {
+    entry: "registration",
+    auth: "APIキー認証",
+    consent: "DedicatedKeyAndBody",
+  },
+]) {
+  test(`HTTP route facts and explicit consent in ${entry}`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await open(
+      page,
+      context,
+      baseURL,
+      `&http-route${entry === "registration" ? "&bearer-route" : ""}`,
+    );
+    await page.getByRole("button", { name: "設定", exact: true }).click();
+    const east = card(page, "東");
+    const opener = east.getByRole("button", {
+      name: entry === "settings" ? "送信先を承認" : "モデルを登録",
+      exact: true,
+    });
+    const dialog =
+      entry === "settings" ? approvalDialog(page) : registration(page);
+    async function openRoute() {
+      await opener.press("Enter");
+      if (entry === "registration") {
+        await dialog
+          .getByRole("button", { name: "送信先を承認", exact: true })
+          .press("Enter");
+      }
+    }
+
+    await openRoute();
+    expect(await calls(page)).toEqual([]);
+    await expect(plaintextSelect(dialog)).toHaveCount(0);
+    await reviewRoute(dialog).press("Enter");
+    const select = plaintextSelect(dialog);
+    await expect(
+      dialog.getByText("HTTP（暗号化なし）", { exact: true }),
+    ).toBeVisible();
+    await expect(dialog.getByText(auth, { exact: true })).toBeVisible();
+    await expect(
+      dialog.locator("dd").filter({ hasText: /a-long-fixture-name/ }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByText("192.168.1.2", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByText("192.168.1.3", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      dialog.locator("dd").filter({ hasText: /^fixture$/ }),
+    ).toBeVisible();
+    await expect(dialog.locator("dd").filter({ hasText: /^7$/ })).toBeVisible();
+    await expect(select).toHaveAccessibleDescription(
+      /住人設定・記憶・会話.*盗み見や改ざん/,
+    );
+    await expect(select).toHaveAccessibleDescription(
+      /「本文だけ許可」ではAPIキーを送りません/,
+    );
+    if (entry === "registration") {
+      await expect(select).toHaveAccessibleDescription(
+        /HTTPSを推奨.*APIキーも平文.*接続専用の制限付きAPIキー/,
+      );
+    }
+    expect(await select.locator("option").allTextContents()).toEqual([
+      "許可しない",
+      "本文だけ許可",
+      "この接続専用キーと本文を許可",
+    ]);
+    await expect(select).toHaveValue("Denied");
+    await reviewRoute(dialog).focus();
+    await page.keyboard.press("Tab");
+    await expect(select).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(confirmRoute(dialog)).toBeFocused();
+    expect(
+      await dialog.evaluate((node) => node.scrollWidth),
+    ).toBeLessThanOrEqual(
+      await dialog.evaluate((node) => node.clientWidth + 1),
+    );
+    await dialog.evaluate((node) => (node.style.fontSize = "200%"));
+    await select.scrollIntoViewIfNeeded();
+    await expect(select).toBeInViewport();
+    await expect(select).toHaveAccessibleDescription(/盗み見や改ざん/);
+    const overflowing = await dialog.evaluate((node) =>
+      [node, ...node.querySelectorAll("button, dl, dd, p, select")]
+        .filter((element) => element.scrollWidth > element.clientWidth + 1)
+        .map((element) => element.tagName),
+    );
+    expect(overflowing).toEqual([]);
+    await dialog.evaluate((node) => (node.style.fontSize = ""));
+    await select.selectOption(consent);
+    if (entry === "settings") {
+      await dialog
+        .getByRole("button", { name: "送信先を承認を閉じる" })
+        .click();
+    } else {
+      await select.press("Escape");
+    }
+    await expect(dialog).not.toBeVisible();
+    await expect(opener).toBeFocused();
+    expect((await calls(page)).map(({ command }) => command)).toEqual([
+      "review_connection_route",
+    ]);
+    expect(
+      await page.evaluate(
+        () => window.onboardingSnapshot.connectionDiscovery[0].approvalRevision,
+      ),
+    ).toBeNull();
+
+    await openRoute();
+    await expect(plaintextSelect(dialog)).toHaveCount(0);
+    await reviewRoute(dialog).press("Enter");
+    await expect(select).toHaveValue("Denied");
+    await select.selectOption(consent);
+    await reviewRoute(dialog).press("Enter");
+    await expect(select).toHaveValue("Denied");
+    await select.selectOption(consent);
+    expect((await calls(page)).map(({ command }) => command)).toEqual(
+      Array(3).fill("review_connection_route"),
+    );
+    await confirmRoute(dialog).press("Enter");
+    await expect.poll(async () => (await calls(page)).length).toBe(4);
+    const sent = await calls(page);
+    expect(sent[3]).toMatchObject({
+      command: "approve_connection_route",
+      args: {
+        reviewId: expect.stringMatching(/^fixture-east:1:http:\/\//),
+        consent,
+      },
+    });
+  });
+}
+
+test("unmatched route facts remain unconfirmed and retain the existing review controls", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const guide = await open(page, context, baseURL, "&http-route&bearer-route");
+  await guide.getByRole("button", { name: "送信先を承認" }).press("Enter");
+  const dialog = approvalDialog(page);
+  const unconfirmed = dialog.getByText(
+    "通信方式または認証方式を確認できません。",
+    { exact: false },
+  );
+  for (const override of [
+    { authMode: undefined },
+    { authMode: "unknown-fixture" },
+    { authMode: "none" },
+    { plaintext: false },
+    { url: "http://other-fixture.invalid/v1" },
+    { connectionRevision: 2 },
+    { connectionId: "fixture-west" },
+  ]) {
+    await page.evaluate((value) => {
+      window.discovery.routeReviewOverride = value;
+    }, override);
+    await reviewRoute(dialog).click();
+    await expect(unconfirmed).toBeVisible();
+    await expect(dialog.getByText("未確認", { exact: true })).toHaveCount(2);
+    await expect(dialog.getByText("APIキー認証", { exact: true })).toHaveCount(
+      0,
+    );
+    await expect(
+      dialog.getByText("HTTP（暗号化なし）", { exact: true }),
+    ).toHaveCount(0);
+    await expect(confirmRoute(dialog)).toBeEnabled();
+    if (override.plaintext !== false) {
+      await expect(plaintextSelect(dialog)).toHaveValue("Denied");
+      await expect(plaintextSelect(dialog)).toHaveAccessibleDescription(
+        /APIキーを送る場合.*平文/,
+      );
+    }
+  }
+  await dialog.press("Escape");
+  await expect(
+    guide.getByRole("heading", { name: "観察をはじめる準備" }),
+  ).toBeFocused();
+  expect((await calls(page)).map(({ command }) => command)).toEqual(
+    Array(7).fill("review_connection_route"),
+  );
+  expect(
+    await page.evaluate(
+      () => window.onboardingSnapshot.connectionDiscovery[0].approvalRevision,
+    ),
+  ).toBeNull();
+});
+
+test("existing route rejections are shown without saving or starting work", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const guide = await open(page, context, baseURL, "&http-route");
+  await guide.getByRole("button", { name: "送信先を承認" }).press("Enter");
+  const dialog = approvalDialog(page);
+  await page.evaluate(() => {
+    window.discovery.routeError = "ConnectionAddressUnresolved";
+  });
+  await reviewRoute(dialog).press("Enter");
+  await expect(dialog.getByRole("alert")).toContainText(
+    "アドレスを解決できませんでした",
+  );
+  await expect(confirmRoute(dialog)).toHaveCount(0);
+
+  await page.evaluate(() => {
+    window.discovery.routeError = null;
+    window.discovery.routeReviewOverride = { addresses: ["192.0.2.1"] };
+    window.discovery.routeApprovalError = "ConnectionRouteBlocked";
+  });
+  await reviewRoute(dialog).press("Enter");
+  await expect(dialog.getByText("192.0.2.1", { exact: true })).toBeVisible();
+  await expect(plaintextSelect(dialog)).toHaveValue("Denied");
+  await confirmRoute(dialog).press("Enter");
+  await expect(dialog.getByRole("alert")).toContainText(
+    "安全条件を満たしていません",
+  );
+  await plaintextSelect(dialog).selectOption("BodyOnly");
+  await confirmRoute(dialog).press("Enter");
+  await expect(dialog.getByRole("alert")).toContainText(
+    "安全条件を満たしていません",
+  );
+  await dialog.press("Escape");
+  const sent = await calls(page);
+  expect(sent.map(({ command }) => command)).toEqual([
+    "review_connection_route",
+    "review_connection_route",
+    "approve_connection_route",
+    "approve_connection_route",
+  ]);
+  expect(sent.slice(2).map(({ args }) => args.consent)).toEqual([
+    "Denied",
+    "BodyOnly",
+  ]);
+  expect(
+    await page.evaluate(
+      () => window.onboardingSnapshot.connectionDiscovery[0].approvalRevision,
+    ),
+  ).toBeNull();
+});
+
 async function editSnapshot(page, edit) {
   await page.evaluate(edit);
   await page.evaluate(() =>
@@ -640,26 +903,39 @@ test("a route review arriving after Stop is discarded until a new explicit revie
   ]);
 });
 
-for (const entry of ["guide", "settings"]) {
-  test(`route failure belongs to the current approval from ${entry}`, async ({
+for (const entry of ["guide", "settings", "registration"]) {
+  test(`corrected HTTP route and scoped approval failure from ${entry}`, async ({
     page,
     context,
     baseURL,
   }) => {
-    const guide = await open(page, context, baseURL);
-    let origin = guide;
-    if (entry === "settings") {
+    const guide = await open(page, context, baseURL, "&bearer-route");
+    const east = card(page, "東");
+    const origin = entry === "guide" ? guide : east;
+    if (entry !== "guide") {
       await page.getByRole("button", { name: "設定", exact: true }).click();
-      origin = card(page, "東");
+    }
+    const approval =
+      entry === "registration" ? registration(page) : approvalDialog(page);
+    async function openApproval() {
+      if (entry === "registration") {
+        await east
+          .getByRole("button", { name: "モデルを登録", exact: true })
+          .click();
+        await approval
+          .getByRole("button", { name: "送信先を承認", exact: true })
+          .click();
+      } else {
+        await origin
+          .getByRole("button", { name: "送信先を承認", exact: true })
+          .click();
+      }
     }
     await page.evaluate(() => {
-      window.discovery.routeError = "ConnectionAddressUnresolved";
+      window.discovery.unresolvedUrl = "https://fixture-0.invalid/v1";
     });
-    const approve = origin.getByRole("button", { name: "送信先を承認" });
-    await approve.click();
-    const approval = page.getByRole("dialog", { name: "送信先を承認" });
-    const review = approval.getByRole("button", { name: "現在の経路を確認" });
-    await review.click();
+    await openApproval();
+    await reviewRoute(approval).click();
     const failure = /接続先のアドレスを解決できませんでした/;
     await expect(approval.getByRole("alert")).toContainText(failure);
     await expect(page.getByText(failure).filter({ visible: true })).toHaveCount(
@@ -669,44 +945,79 @@ for (const entry of ["guide", "settings"]) {
     await expect(page.getByText(failure).filter({ visible: true })).toHaveCount(
       0,
     );
-    await page.getByRole("button", { name: "設定", exact: true }).click();
     await expect(card(page, "西").getByText(failure)).toHaveCount(0);
-    const corrected = "https://corrected.fixture.invalid/v1";
-    await card(page, "東")
-      .getByRole("button", { name: "接続先を編集" })
-      .click();
-    const editor = page.getByRole("dialog", { name: "東の接続先の設定" });
+    const corrected = "http://corrected.fixture.invalid/v1";
+    await editConnection(origin).click();
+    const editor = connectionEditor(page);
     await editor.getByLabel("送信先のAPI URL").fill(corrected);
     await editor.getByRole("button", { name: "接続先を保存" }).click();
     await expect(editor).toBeHidden();
-    await expect(card(page, "東")).toContainText(corrected);
-    await card(page, "東")
-      .getByRole("button", { name: "送信先を承認" })
-      .click();
+    await openApproval();
     await expect(approval.getByText(failure)).toHaveCount(0);
-    await page.evaluate(() => {
-      window.discovery.routeError = null;
-    });
-    await review.click();
+    await expect(confirmRoute(approval)).toHaveCount(0);
+    await reviewRoute(approval).click();
+    await expect(
+      approval.locator("dd").filter({ hasText: corrected }),
+    ).toBeVisible();
+    await expect(
+      approval.getByText("HTTP（暗号化なし）", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      approval.getByText("APIキー認証", { exact: true }),
+    ).toBeVisible();
+    const consent = plaintextSelect(approval);
+    await expect(consent).toHaveValue("Denied");
+    await expect(consent.locator("option")).toHaveCount(3);
+    await expect(consent).toHaveAccessibleDescription(
+      /本文が暗号化されません。.*APIキーも平文/,
+    );
+    await consent.selectOption("DedicatedKeyAndBody");
     expect((await calls(page)).map(({ command }) => command)).toEqual([
       "review_connection_route",
       "apply_change",
       "review_connection_route",
     ]);
-    await expect(approval).toContainText(corrected);
-    await approval
-      .getByRole("button", { name: "表示した送信先を承認" })
-      .click();
+    const privateDetail = "SYNTHETIC_PRIVATE_APPROVAL_DETAIL";
+    await page.evaluate((detail) => {
+      window.discovery.routeApprovalError = detail;
+    }, privateDetail);
+    await confirmRoute(approval).click();
+    await expect(approval.getByRole("alert")).toContainText(
+      "原因を特定できませんでした",
+    );
     await expect(
-      approval.getByRole("button", { name: "表示した送信先を承認" }),
-    ).toHaveCount(0);
-    await approval.press("Escape");
-    expect((await calls(page)).map(({ command }) => command)).toEqual([
+      page.getByRole("alert").filter({ hasText: "原因を特定できませんでした" }),
+    ).toHaveCount(1);
+    await expect(page.locator("body")).not.toContainText(privateDetail);
+    await expect(consent).toHaveAccessibleDescription(/APIキーも平文/);
+    expect(
+      await page.evaluate(
+        () => window.onboardingSnapshot.connectionDiscovery[0].approvalRevision,
+      ),
+    ).toBeNull();
+    await page.evaluate(() => {
+      window.discovery.routeApprovalError = null;
+    });
+    await confirmRoute(approval).click();
+    await expect(confirmRoute(approval)).toBeHidden();
+    const sent = await calls(page);
+    expect(sent.map(({ command }) => command)).toEqual([
       "review_connection_route",
       "apply_change",
       "review_connection_route",
       "approve_connection_route",
+      "approve_connection_route",
     ]);
+    expect(sent[2].args).toMatchObject({
+      connectionId: "fixture-east",
+      connectionRevision: 2,
+    });
+    for (const { args } of sent.slice(3)) {
+      expect(args).toMatchObject({
+        reviewId: `fixture-east:2:${corrected}`,
+        consent: "DedicatedKeyAndBody",
+      });
+    }
   });
 }
 
