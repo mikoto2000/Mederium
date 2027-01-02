@@ -442,3 +442,77 @@ test("browsing a different garden place leaves the evaluation scope until explic
     ],
   ]);
 });
+
+test("garden tree browsing and resident placement previews keep evaluation on the observed place", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 710 });
+  const original = await page.evaluate(() => {
+    const { world, place } = window.placeEvaluation.snapshot.catalog;
+    return [world.id, place.id];
+  });
+  const navigation = page.getByRole("navigation", { name: "画面の切り替え" });
+  await button(navigation, "箱庭").click();
+  const garden = page.getByRole("complementary", { name: "世界と場" });
+  await button(garden, "別の場").click();
+  await garden
+    .getByRole("button", { name: /別の場の配置済み住人を全員表示/ })
+    .press("Enter");
+  const roster = garden.getByRole("region", {
+    name: "別の場の配置済み住人一覧",
+  });
+  await expect(roster).toContainText("別の場の住人");
+  await expect(roster).not.toContainText("記憶のみ済み");
+  await page.keyboard.press("Escape");
+  await expect(roster).toBeHidden();
+
+  await button(page.locator(".garden-detail"), "住人を見る").click();
+  const scoped = page.getByRole("region", { name: "選んだ対象の住人" });
+  await expect(scoped).toContainText("別の場の住人");
+  const cards = page.locator(".resident-cards");
+  await expect(
+    cards.getByRole("heading", { name: "未所属の住人" }),
+  ).toHaveCount(0);
+  await button(navigation, "住人").click();
+  await expect(scoped).toHaveCount(0);
+  await expect(
+    cards.getByRole("heading", { name: "未所属の住人" }),
+  ).toBeVisible();
+
+  const resident = cards.locator(".settings-card").filter({
+    has: page.getByRole("heading", { name: "別の場の住人", exact: true }),
+  });
+  await button(resident, "所属・配置を変更").click();
+  const placement = page.getByRole("dialog", {
+    name: "別の場の住人の所属・配置",
+  });
+  await button(placement, "空の場").click();
+  await expect(button(placement, "変更を確定")).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(placement).toBeHidden();
+
+  await button(navigation, "観察").click();
+  const open = button(page, "この場の評価状況");
+  await open.click();
+  const summary = page.getByRole("dialog", { name: "観察の準備を確認" });
+  await expect(row(status(summary), "記憶のみ済み")).toBeVisible();
+  await expect(row(status(summary), "別の場の住人")).toHaveCount(0);
+  await button(
+    row(status(summary), "記憶のみ済み"),
+    "持続力の評価を確認",
+  ).click();
+  const assessment = page.getByRole("dialog", {
+    name: "記憶のみ済みの持続力を評価",
+  });
+  await expect(assessment).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(assessment).toBeHidden();
+  await expect(open).toBeVisible();
+  expect(await calls(page)).toEqual([]);
+  expect(
+    await page.evaluate(() => {
+      const { world, place } = window.placeEvaluation.snapshot.catalog;
+      return [world.id, place.id];
+    }),
+  ).toEqual(original);
+});
