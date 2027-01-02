@@ -34,13 +34,15 @@ test("failed restore keeps the setting visible and permits a retry", async ({
     name: "トレイ格納の確認を再表示する",
   });
   await reset.click();
-  await expect(
-    page.getByRole("alert").filter({
-      hasText: "確認の再表示を保存できませんでした。もう一度お試しください。",
-    }),
-  ).toBeVisible();
+  const tray = page.locator("#settings-tray");
+  const errorText =
+    "確認の再表示を保存できませんでした。もう一度お試しください。";
+  await expect(tray.getByRole("alert")).toHaveText(errorText);
+  await expect(page.getByText(errorText, { exact: true })).toHaveCount(1);
+  expect(await page.evaluate(() => window.trayConfirmationCalls)).toBe(1);
   await expect(reset).toBeEnabled();
   await reset.click();
   await expect(reset).toHaveCount(0);
+  await expect(tray.getByRole("alert")).toHaveCount(0);
   expect(await page.evaluate(() => window.trayConfirmationCalls)).toBe(2);
 });

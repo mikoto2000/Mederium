@@ -102,6 +102,86 @@ async function editSnapshot(page, edit) {
   );
 }
 
+test("a pending route review shows the Stop receipt inside its approval dialog", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await open(page, context, baseURL);
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await card(page, "東").getByRole("button", { name: "送信先を承認" }).click();
+  const approval = page.getByRole("dialog", { name: "送信先を承認" });
+  const review = approval.getByRole("button", { name: "現在の経路を確認" });
+  await page.evaluate(() => {
+    window.discovery.holdRoute = true;
+  });
+  await review.click();
+  await page.waitForFunction(() => !!window.discovery.releaseRoute);
+  await approval.getByRole("button", { name: "処理の停止を要求" }).click();
+  const receipt = "停止を要求しました。確定済みの結果と保留は維持しています。";
+  await expect(approval.getByRole("status")).toHaveText(receipt);
+  await expect(page.getByText(receipt, { exact: true })).toHaveCount(1);
+  await page.evaluate(() => window.discovery.releaseRoute());
+  await expect(review).toBeEnabled();
+  await expect(approval.getByRole("status")).toHaveText(receipt);
+  await approval.press("Escape");
+  await expect(approval).toBeHidden();
+  await expect(
+    page.getByText(receipt, { exact: true }).filter({ visible: true }),
+  ).toHaveCount(0);
+  expect(await calls(page)).toMatchObject([
+    { command: "review_connection_route" },
+    { command: "simulation_control", args: { action: "Stop" } },
+  ]);
+});
+
+test("a route review arriving after Stop is discarded until a new explicit review", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const guide = await open(page, context, baseURL);
+  await guide.getByRole("button", { name: "送信先を承認" }).click();
+  const approval = page.getByRole("dialog", { name: "送信先を承認" });
+  const review = approval.getByRole("button", { name: "現在の経路を確認" });
+  const accept = approval.getByRole("button", { name: "表示した送信先を承認" });
+  await page.evaluate(() => {
+    window.discovery.holdRoute = true;
+  });
+  await review.click();
+  await page.waitForFunction(() => !!window.discovery.releaseRoute);
+  await approval.getByRole("button", { name: "処理の停止を要求" }).click();
+  await expect
+    .poll(() => calls(page))
+    .toMatchObject([
+      { command: "review_connection_route" },
+      { command: "simulation_control", args: { action: "Stop" } },
+    ]);
+  await page.evaluate(() => {
+    window.discovery.holdRoute = false;
+    window.discovery.releaseRoute();
+  });
+  await expect(review).toBeEnabled();
+  await expect(accept).toHaveCount(0);
+  await expect(approval.getByText("192.0.2.1")).toHaveCount(0);
+  await review.click();
+  await expect(accept).toBeEnabled();
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "review_connection_route",
+    "simulation_control",
+    "review_connection_route",
+  ]);
+  await accept.click();
+  await expect(approval).toBeHidden();
+  await expect(guide).toBeVisible();
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "review_connection_route",
+    "simulation_control",
+    "review_connection_route",
+    "approve_connection_route",
+  ]);
+});
+
 for (const entry of ["guide", "settings"]) {
   test(`route failure belongs to the current approval from ${entry}`, async ({
     page,

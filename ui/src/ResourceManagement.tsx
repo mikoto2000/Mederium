@@ -1046,6 +1046,7 @@ function SettingsContents({
   const sections: {
     id: SettingsSectionId;
     label: string;
+    commandRevision?: string;
     body: React.ReactNode;
   }[] = [];
 
@@ -1053,9 +1054,11 @@ function SettingsContents({
     sections.push({
       id: "settings-tray",
       label: "タスクトレイ",
+      commandRevision: `settings-tray:${snapshot.trayConfirmationSuppressed}`,
       body: (
         <>
           <h3 tabIndex={-1}>タスクトレイ</h3>
+          <InlineCommandFeedback />
           {snapshot.trayConfirmationSuppressed ? (
             <button
               type="button"
@@ -1162,10 +1165,16 @@ function SettingsContents({
         </ul>
       </nav>
       <div className="settings-detail" ref={content}>
-        {sections.map(({ id, body }) => (
-          <div key={id} id={id} className="settings-card">
+        {sections.map(({ id, body, commandRevision }) => (
+          <CommandTarget
+            as="div"
+            key={id}
+            id={id}
+            className="settings-card"
+            revision={commandRevision}
+          >
             {body}
-          </div>
+          </CommandTarget>
         ))}
       </div>
     </div>

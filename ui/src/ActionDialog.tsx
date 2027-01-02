@@ -166,11 +166,11 @@ export function ActionDialog({
           <button
             type="button"
             disabled={interrupting}
-            onClick={() => {
+            onClick={(event) => {
               if (interruptFlight.current) return;
               interruptFlight.current = true;
               setInterrupting(true);
-              void feedback.interrupt!().finally(() => {
+              void feedback.interrupt!(event.currentTarget).finally(() => {
                 interruptFlight.current = false;
                 setInterrupting(false);
               });

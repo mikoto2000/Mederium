@@ -14,6 +14,7 @@ import type {
 } from "./resourceApplication.js";
 import { ActionDialog } from "./ActionDialog.js";
 import {
+  CommandFeedbackContext,
   CommandTarget,
   InlineCommandFeedback,
   useInputFeedback,
@@ -429,11 +430,14 @@ function ConnectionCard({
 }: Props & { connection: Connection }) {
   const headingId = useId();
   const feedbackTarget = JSON.stringify([connection.id, connection.revision]);
+  const { capturePreviewScope } = useContext(CommandFeedbackContext);
   const [review, setReview] = useState<{
     revision: number;
+    approvalRevision?: number | null;
+    standalone: boolean;
+    isCurrent?: () => boolean;
     route: RouteReview;
   } | null>(null);
-  const route = review?.revision === connection.revision ? review.route : null;
   const [plaintext, setPlaintext] = useState<PlaintextConsent>("Denied");
   const [registrationPanel, setRegistrationPanel] = useState<
     "route" | "credential" | "settings"
@@ -481,33 +485,46 @@ function ConnectionCard({
         ? `モデル候補を${models.length}件取得しました。`
         : "モデル一覧は空でした。"
       : undefined;
+  const route =
+    review?.revision === connection.revision &&
+    review.approvalRevision === state.projection?.approvalRevision &&
+    review.isCurrent?.() !== false
+      ? review.route
+      : null;
+  function reviewRoute(source: Element, standalone: boolean) {
+    const isCurrent = capturePreviewScope?.(source);
+    void command(
+      async () => {
+        clearRoute();
+        const route = await service.reviewRoute(
+          connection.id,
+          connection.revision,
+          null,
+        );
+        if (isCurrent?.() === false) return;
+        setReview({
+          revision: connection.revision,
+          approvalRevision: state.projection?.approvalRevision,
+          standalone,
+          isCurrent,
+          route,
+        });
+      },
+      "",
+      routeFailure,
+      false,
+    );
+  }
   const routeControls = (completesGuide: boolean) => (
     <>
       <p>現在の送信経路を確認します。この操作で推論は行いません。</p>
       <button
         disabled={busy}
-        onClick={() =>
-          void command(
-            async () => {
-              clearRoute();
-              setReview({
-                revision: connection.revision,
-                route: await service.reviewRoute(
-                  connection.id,
-                  connection.revision,
-                  null,
-                ),
-              });
-            },
-            "",
-            routeFailure,
-            false,
-          )
-        }
+        onClick={(event) => reviewRoute(event.currentTarget, completesGuide)}
       >
         現在の経路を確認
       </button>
-      {route && (
+      {route && review?.standalone === completesGuide && (
         <>
           <dl className="review-details">
             <dt>送信先</dt>

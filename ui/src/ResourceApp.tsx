@@ -326,6 +326,21 @@ export function ResourceApp({
   const gate = useRef(new ResourceCommandGate());
   const stopFlight = useRef(false);
   const discoveryInterruption = useRef(0);
+  const capturePreviewScope = useCallback((source: Element) => {
+    const origin = commandOrigin(source, currentScreen.current);
+    const generation = discoveryInterruption.current;
+    const context = latestSnapshot.current?.operationContext;
+    return () => {
+      const latest = latestSnapshot.current?.operationContext;
+      return (
+        alive.current &&
+        generation === discoveryInterruption.current &&
+        context?.sessionId === latest?.sessionId &&
+        context?.epoch === latest?.epoch &&
+        currentCommandOrigin(origin, currentScreen.current)
+      );
+    };
+  }, []);
   const [interrupting, setInterrupting] = useState(false);
   const fetching = useRef<Promise<void> | null>(null);
   const snapshotEpoch = useRef(0);
@@ -779,34 +794,43 @@ export function ResourceApp({
       false,
     );
   }
-  const interrupt = useCallback(async () => {
-    if (stopFlight.current) return false;
-    const origin = captureOrigin();
-    stopFlight.current = true;
-    setToast(undefined);
-    snapshotEpoch.current++;
-    discoveryInterruption.current++;
-    gate.current.interrupt();
-    setInterrupting(true);
-    try {
-      await service.control("Stop");
-      await fetching.current?.catch(() => {});
-      await refresh();
-      if (origin.screen === currentScreen.current)
-        publish({
-          origin: commandOrigin(null, origin.screen),
-          status: "停止を要求しました。確定済みの結果と保留は維持しています。",
-        });
-      return true;
-    } catch (error) {
-      if (currentCommandOrigin(origin, currentScreen.current))
-        publish({ origin, error: resourceErrorMessage(error) });
-      return false;
-    } finally {
-      stopFlight.current = false;
-      if (alive.current) setInterrupting(false);
-    }
-  }, [captureOrigin, publish, service, refresh]);
+  const interrupt = useCallback(
+    async (source?: Element) => {
+      if (stopFlight.current) return false;
+      const origin = source
+        ? commandOrigin(source, currentScreen.current)
+        : captureOrigin();
+      const receiptOrigin = source
+        ? origin
+        : commandOrigin(null, origin.screen);
+      stopFlight.current = true;
+      setToast(undefined);
+      snapshotEpoch.current++;
+      discoveryInterruption.current++;
+      gate.current.interrupt();
+      setInterrupting(true);
+      try {
+        await service.control("Stop");
+        await fetching.current?.catch(() => {});
+        await refresh();
+        if (currentCommandOrigin(receiptOrigin, currentScreen.current))
+          publish({
+            origin: receiptOrigin,
+            status:
+              "停止を要求しました。確定済みの結果と保留は維持しています。",
+          });
+        return true;
+      } catch (error) {
+        if (currentCommandOrigin(origin, currentScreen.current))
+          publish({ origin, error: resourceErrorMessage(error) });
+        return false;
+      } finally {
+        stopFlight.current = false;
+        if (alive.current) setInterrupting(false);
+      }
+    },
+    [captureOrigin, publish, service, refresh],
+  );
   const activePage =
     page === "recovery"
       ? "settings"
@@ -959,6 +983,7 @@ export function ResourceApp({
             : undefined,
         busy: busy || interrupting,
         interrupt,
+        capturePreviewScope,
         retrySnapshot: snapshotPending ? retrySnapshot : undefined,
         snapshotWarning,
         beginSuccess,

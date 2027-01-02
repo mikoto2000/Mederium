@@ -78,7 +78,8 @@ export const CommandFeedbackContext = createContext<{
   version: number;
   result?: CommandResult;
   busy: boolean;
-  interrupt?: () => Promise<unknown>;
+  interrupt?: (source: Element) => Promise<unknown>;
+  capturePreviewScope?: (source: Element) => () => boolean;
   retrySnapshot?: () => Promise<void>;
   snapshotWarning?: string;
   beginSuccess?: () => (message: string) => void;
@@ -123,8 +124,8 @@ export function CommandTarget({
   children,
   ...props
 }: HTMLAttributes<HTMLElement> & {
-  as: "article" | "form" | "section";
-  revision: string;
+  as: "article" | "div" | "form" | "section";
+  revision?: string;
 }) {
   return (
     <Container {...props} data-command-target={revision}>
