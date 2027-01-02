@@ -2191,7 +2191,7 @@ PR #23をmain ca30cafb258207893294f5a7f685f61c3cd3a690へ通常マージ済み�
 - 関連する改善項目: [IMP-027](#imp-027)、[IMP-036](#imp-036)
 - 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
 - 関連Issue: [#406](https://github.com/mikoto2000/Mederium/issues/406)（現行実績・残作業の棚卸し）
-- 関連PR: [#181](https://github.com/mikoto2000/Mederium/pull/181)
+- 関連PR: [#181](https://github.com/mikoto2000/Mederium/pull/181)（導入）、[#399](https://github.com/mikoto2000/Mederium/pull/399)（#391 旧導線の置換）、[#401](https://github.com/mikoto2000/Mederium/pull/401)（合同回帰）、[#396](https://github.com/mikoto2000/Mederium/pull/396)（#376 の関連回帰）、[#407](https://github.com/mikoto2000/Mederium/pull/407)（#406 への台帳紐付け）、[#408](https://github.com/mikoto2000/Mederium/pull/408)（#378 AC3 と #376 の合同回帰）
 
 ### 背景・問題
 
@@ -2207,17 +2207,19 @@ Playwrightを画面/E2Eの手段に採用する。実Appのサービス差替え
 
 ### 現在の実装状況
 
-通常画面の実コンポーネントをFakeサービスで起動するPlaywrightの試験を追加した。通常幅と狭幅で、ナビ、観察、休眠、住人管理、利用量、初期設定、モデル設定、推論強度、復旧を各1ケース実行する。Windowsの製品ワークフローには既存のChromeを利用する実行手順を追加した。
+通常画面の実 React コンポーネントと Fake IPC を使う Playwright を導入・拡張した。画面別一覧を照合した PR #408 固定版は31 spec。PR #409 で `auto-evaluation-start.spec.mjs` が追加され、PR #411 を含む作業基点 `c89d8a0` には32 spec がある。Windows の製品ワークフローには既存 Chrome での実行手順がある。開発時依存は `@playwright/test` 1.66.1（Apache-2.0）。 [画面別の試験一覧](../verification/issue-406/RUN_RESULTS.md#1-対象画面環境結果) · [実行手順](../quality/TEST_PLAN.md#r23とplaywright)
 
 ### 実装・検証の根拠
 
-ローカルWindowsのChromeで18件通過。試験ページはループバック以外の通信を拒否し、trace・動画・スクリーンショットは保存しない。依存は開発時のみ `@playwright/test` 1.66.1（Apache-2.0）。[実行方法と境界](../quality/TEST_PLAN.md#r23とplaywright)。
+#181 の導入時は Windows Chrome で18/18。#391／PR #399 のマージ版 `9b04edd` で旧13件を現行導線に置き換え、関連140/140件が通過した。PR #401 の固定マージ版 `a47c696` は Fake IPC 全322/322件、標準 Chrome 20/20。後続の PR #396 マージ版 `fb182ea` は Windows Edge の関連6 spec 121/121件。PR #408 マージ版 `7c88620871fee5e4ccda024cc345bfdf425c9f27` は #378 AC3 の追加1件を含む関連4 spec の Fake IPC 106件成功。標準 Chrome の実効500×499pxの観察は既存の会話欄高さ基準に未達、500×555pxは成功。 [実行 SHA 別の証拠と寸法比較](../verification/issue-406/RUN_RESULTS.md) · [#408 のマージ後報告](https://github.com/mikoto2000/Mederium/issues/378#issuecomment-8308060629)
 
 ### 残作業・未検証事項
 
-PR #181をmainへ統合し、Playwright 18件のマージ後回帰が通過。GitHub Actionsは手動無効（NOT RUN）。Native Tauri・OS資格情報・精算・記憶保全は既存の別試験が担う。macOS/Linux、実LLM、利用者DBは未検証。
+Playwright の全件実行は PR #408 固定版 `7c88620` と、作業基点 `c89d8a0` を含む PR #409 以降で未確認。公開 CI は製品・文書とも手動無効（NOT RUN）。500×499px の既存未達は[狭幅観察の未決事項](OPEN_ISSUES.md#382-統合後の狭幅観察レイアウト)で追跡する。#378 はウィザード再進入・途中再開を完了としてクローズされ、観察開始時自動評価との合同回帰は [#382](https://github.com/mikoto2000/Mederium/issues/382#issuecomment-8308115002) 側で追跡する。Native の永続化・精算・記憶保全、実 OS 資格情報（[#130](https://github.com/mikoto2000/Mederium/issues/130)）、配布時の Windows 通知（[#195](https://github.com/mikoto2000/Mederium/issues/195)）は各層の証拠で判定する。現行導線全体の実 WebView2、macOS／Linux の画面回帰、実利用者 DB・実 LLM は未確認。 [検証層と追加検証](../verification/issue-406/RUN_RESULTS.md#3-検証層ごとの保証範囲)
 
 ### 更新履歴
+
+2027-01-02: [#406 の検証記録](../verification/issue-406/RUN_RESULTS.md)と[テスト計画](../quality/TEST_PLAN.md#r23とplaywright)を照合し、導入時18件、#391 の旧13件置換、#401 固定版322件、#396 関連121件、#408 固定版の関連4 spec 106件の適用範囲を整理した。#409 で追加された spec と #411 統合後の32 spec の定義を確認し、後続の全件実行は未確認と記録。狭幅の既存未達と公開 CI の NOT RUN を記録。採用・検証中、4.5/5検証基盤を維持。
 
 2027-01-02: 採用済み未完了項目の未起票棚卸しを実施。既存PR・関連Issueの実績を確認し、残作業・未確認範囲の整理を [#406](https://github.com/mikoto2000/Mederium/issues/406) に紐付けた。採否・対応状況は変更しない。起票は新規実装や実サービス実行の許可ではない。
 
