@@ -143,15 +143,30 @@ AC48–54。pure domain予約行列、native方針/CAS/凍結送信/独立精算
 
 ## R23とPlaywright
 
-通常画面のPlaywright（IMP-037）はReactアプリを架空データのFakeサービスで起動し、観察・初期設定・住人・接続・利用量・復旧の導線を通常幅と狭幅で検証する。テストサーバーはループバックに限定し、ブラウザーの外部通信を拒否する。
+通常画面の Playwright（[IMP-037](../product/IMPROVEMENT_BACKLOG.md#imp-037)、採用・検証中）は、実 React コンポーネントを合成データで起動し、プラットフォームアダプターの IPC 呼び出しを Fake に差し替える。観察・箱庭・住人・初期準備・接続とモデル・観察仲間・利用量・復旧・設定の主要導線を、対象画面に応じた通常幅・狭幅で確認する。画面ごとの spec、ブラウザー・OS、実行 SHA と結果は [#406 検証記録](../verification/issue-406/RUN_RESULTS.md#1-対象画面環境結果)に記載する。要件との対応は R08／R15／NFR02 と AC46／AC55 の対象導線。
+
+オフライン回帰の実行前にロック済み依存を用意する。同梱 Chromium を使う場合はブラウザーも事前に用意する。
 
 ```powershell
 npm ci
 npx playwright install chromium
+```
+
+ネットワークを隔離した合成環境で回帰を実行する。Vite の待受はループバック。Playwright 設定は Service Worker と trace・スクリーンショット・動画を無効にする。外部オリジン要求の拒否は、対象 spec のルーティングと実行時の隔離条件を確認する。
+
+```powershell
 npm run test:resources-e2e
 ```
 
-既存のChromeを使う場合は `MEDERIUM_PLAYWRIGHT_CHANNEL=chrome` を指定する。Windowsの製品ワークフローも既存のChromeで実行する。画面検証ではtrace・スクリーンショット・動画を保存しない。Tauri IPC、永続化、OS資格情報、精算、記憶保全はそれぞれ既存のNative試験で確認する。 [Playwrightのブラウザー設定](https://playwright.dev/docs/browsers)
+Windows の既存 Chrome／Edge を使う場合は、それぞれ `MEDERIUM_PLAYWRIGHT_CHANNEL=chrome`／`msedge` を指定する。Windows の製品ワークフローには既存 Chrome での実行手順がある。棚卸し時点の Product Foundation と Documentation は手動無効で、公開 CI は **NOT RUN**。 [Playwright のブラウザー設定](https://playwright.dev/docs/browsers) · [公開 CI の確認](../verification/issue-406/RUN_RESULTS.md#3-検証層ごとの保証範囲)
+
+| 検証 | 現在の判定 |
+|---|---|
+| Playwright 合成回帰 | #181 の導入時18件、#391／PR #399 の旧13件置換、PR #401 マージ版の全322/322件、PR #396 マージ版の関連121/121件を固定版ごとに確認済み。31 spec の定義を照合した PR #408 マージ版 `7c88620871fee5e4ccda024cc345bfdf425c9f27` では関連4 spec 106件成功の報告がある。PR #409 で `auto-evaluation-start.spec.mjs` が加わり、PR #411 までを含む作業基点 `c89d8a0` の定義は32 spec。PR #408 固定版と PR #409 以降の全件実行は未確認。 [#408 のマージ後報告](https://github.com/mikoto2000/Mederium/issues/378#issuecomment-8308060629) · [固定版と作業基点の定義](../verification/issue-406/RUN_RESULTS.md#1-対象画面環境結果) |
+| 標準 Chrome 合成レイアウト `npm run test:resources-ui` | #401 の標準20/20では観察の実効500×555pxが成功。500×499px は既存の会話欄高さ35%基準に未達。同じ fixture で再確認する場合は、ウィンドウ指定と実効寸法、計測値、Fake IPC 件数を記録する。 [寸法別の証拠](../verification/issue-406/RUN_RESULTS.md#2-旧13件の修正と狭幅観察の判定) |
+| Native と製品実機 | Tauri IPC、永続化、精算・記憶保全は Native の対象試験で判定する。実 WebView2・データは実機の対象版とデータ種別を記録して判定する。実 OS 資格情報は [#130](https://github.com/mikoto2000/Mederium/issues/130)、Windows 正式配布版の通知は [#195](https://github.com/mikoto2000/Mederium/issues/195) で追跡する。 |
+
+追加実行が必要な場合は対象を特定し、実行 SHA、spec／場面、ブラウザー・版、OS、合否、時間切れ・再試・除外、証拠を記録する。 [追加検証の範囲](../verification/issue-406/RUN_RESULTS.md#4-台帳テスト計画と追加検証)
 
 ## R24〜R26 観察体験の改善
 
