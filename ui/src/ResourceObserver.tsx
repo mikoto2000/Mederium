@@ -147,6 +147,9 @@ export function ResourceObserver({
   snapshot,
   evaluationStatus,
   worldTree,
+  worldName,
+  placeName,
+  windowModeControl,
   readingSession,
   loadHistory,
   timingObservedAt,
@@ -169,6 +172,9 @@ export function ResourceObserver({
   snapshot: Snapshot;
   evaluationStatus?: ReactNode;
   worldTree?: ReactNode;
+  worldName?: string;
+  placeName?: string;
+  windowModeControl?: ReactNode;
   readingSession?: RefObject<ObservationReadingSession>;
   loadHistory?: ResourceApplicationService["observationHistory"];
   timingObservedAt?: number | null;
@@ -361,7 +367,11 @@ export function ResourceObserver({
         </div>
       )}
       <div className="simulation-status">
-        <span>場　{snapshot.catalog.place?.name ?? "未登録"}</span>
+        <span>
+          世界　{worldName ?? snapshot.catalog.world?.name ?? "未登録"}
+          {" ／ "}
+          場　{placeName ?? snapshot.catalog.place?.name ?? "未登録"}
+        </span>
         <strong role="status">
           {observationLifecycleLabels[snapshot.lifecycle] ?? "状態を確認中"}
         </strong>
@@ -386,6 +396,7 @@ export function ResourceObserver({
           snapshot.turnTiming?.kind === "processing" && (
             <small>ターン進行中…</small>
           )}
+        {windowModeControl}
       </div>
       {snapshot.lifecycle === "Dormant" && (
         <p className="notice">

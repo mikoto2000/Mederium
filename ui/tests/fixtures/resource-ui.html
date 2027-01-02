@@ -1257,6 +1257,7 @@
         };
       }
       if (scene === "usage-history") {
+        usageHistoryFixture.snapshot = snapshot;
         snapshot.observationWorlds = [
           { id: worldId, name: world.name, revision: 1, places: [] },
           {
@@ -1854,6 +1855,7 @@
         scene === "place-evaluation" ? createPlaceEvaluation(snapshot) : null;
       if (placeEvaluation)
         window.placeEvaluation = Object.assign(placeEvaluation, { calls });
+      let holdInitialSnapshot = logParams.has("holdInitialSnapshot");
       const nativeCall = async (command, args) => {
         if (
           scene === "tray-confirmation" &&
@@ -1895,6 +1897,12 @@
           if (args.action === "tree") return [];
         }
         if (command === "snapshot") {
+          if (holdInitialSnapshot) {
+            holdInitialSnapshot = false;
+            await new Promise((resolve) => {
+              window.releaseInitialSnapshot = resolve;
+            });
+          }
           if (scene === "observation-paging") observationSnapshotReads++;
           if (placeEvaluation?.failRead) throw "FIXTURE_PRIVATE_READ_ERROR";
           if (defaultModelReadUnavailable) throw "Storage";
@@ -3725,9 +3733,6 @@
             ),
           ]
             .map((tab) => tab.textContent.trim())
-            .filter(
-              (label) => !compactObservation || label !== "コンパクト表示",
-            )
             .join("|") === "観察|箱庭|住人|観察仲間|利用量|設定",
           "the six destinations are reachable in the agreed order",
         );
@@ -3736,8 +3741,6 @@
         } else if (worldTreeFixture) {
           // Playwright operates the world tree after the first render.
         } else if (scene === "multi-scope") {
-          const control = (label) =>
-            document.querySelector(`select[aria-label="${label}"]`);
           const change = (select, value) => {
             select.value = value;
             select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -3798,12 +3801,15 @@
               ?.args.destination.placeId === placeB.id,
             "copy carries the confirmed place ID",
           );
-          await wait(() => !control("世界を選択").disabled);
-          change(control("世界を選択"), worldB.id);
-          await wait(
-            () => control("世界を選択").value === worldB.id && text("招待待ち"),
-          );
           await visit("観察");
+          await expandTree(worldB.name);
+          const worldToggle = button(worldB.name);
+          if (worldToggle.getAttribute("aria-expanded") === "false")
+            worldToggle.click();
+          await wait(
+            () => button(placeB.name) && !button(placeB.name).disabled,
+          );
+          button(placeB.name).click();
           await wait(() => text("Bの場にだけ表示する発話"));
           releaseObservationPage();
           await new Promise((resolve) => setTimeout(resolve, 50));
@@ -3814,7 +3820,7 @@
           );
           check(
             document.documentElement.scrollWidth <= innerWidth + 2,
-            "scope controls fit without page overflow",
+            "navigation fits without page overflow",
           );
           check(
             !text("Aの場にだけ表示する発話"),
@@ -3935,8 +3941,8 @@
             "many residents fit the viewport",
           );
           check(
-            nav.querySelector(".world-scope")?.textContent.includes(world.name),
-            "residents show their world in navigation",
+            !nav.querySelector(".nav-scope, select"),
+            "residents keep world selection outside navigation",
           );
           check(
             [...document.querySelectorAll(".resident-card")].every(
