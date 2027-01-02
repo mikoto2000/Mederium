@@ -481,7 +481,7 @@ test("garden tree browsing and resident placement previews keep evaluation on th
     cards.getByRole("heading", { name: "未所属の住人" }),
   ).toBeVisible();
 
-  const resident = cards.locator(".settings-card").filter({
+  const resident = cards.getByRole("article").filter({
     has: page.getByRole("heading", { name: "別の場の住人", exact: true }),
   });
   await button(resident, "所属・配置を変更").click();

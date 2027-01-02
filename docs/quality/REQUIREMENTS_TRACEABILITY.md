@@ -290,3 +290,5 @@ R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対�
 #352 は [R41](../product/REQUIREMENTS.md#r41)・[R46](../product/REQUIREMENTS.md#r46) と AC119〜122・AC137〜140 に対する所属分離の実装・移行・回帰を追跡する。R48 の独立選択ワールドセットは後続 #351 が扱う。[検証記録](../verification/issue-352/RUN_RESULTS.md)
 
 #356 は R41・R46 と [受け入れ条件 356-1〜5](ACCEPTANCE_CRITERIA.md#issue-356) に対し、住人本人の明示削除、公開履歴と確定会計の保全、受入票の再試行を追跡する。[検証記録](../verification/issue-356/RUN_RESULTS.md)
+
+[#371](https://github.com/mikoto2000/Mederium/issues/371) は R46 の住人管理表示と #356 の削除確認を対象とする。[確認条件 371-1〜7](ACCEPTANCE_CRITERIA.md#issue-371) · [検証記録](../verification/issue-371/RUN_RESULTS.md)

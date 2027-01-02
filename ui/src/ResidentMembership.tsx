@@ -124,15 +124,6 @@ export function ResidentMembership({
 
   return (
     <div>
-      <p>
-        {currentLocation}
-        {" ／ "}
-        {resident.present
-          ? "在席"
-          : resident.placeId != null
-            ? "招待待ち"
-            : "未参加"}
-      </p>
       {(original || worlds.length > 0) && (
         <ActionDialog
           title={`${displayName}の所属・配置`}

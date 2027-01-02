@@ -16,10 +16,9 @@ import type {
 import { ActionDialog } from "./ActionDialog.js";
 import { CommandTarget, InlineCommandFeedback } from "./CommandFeedback.js";
 import type { CommandCompletion } from "./CommandFeedback.js";
-import { AgentAvatar } from "./AgentAvatar.js";
+import { ResidentMembership } from "./ResidentMembership.js";
 import {
   GardenDetails,
-  GardenResidentList,
   ResourcePlaceEditor,
   useGardenDetail,
 } from "./GardenDetails.js";
@@ -33,10 +32,7 @@ import {
   ObservationCreation,
 } from "./ObservationCreation.js";
 import type { ObservationCreationTarget } from "./ObservationCreation.js";
-import { ResidentMembership } from "./ResidentMembership.js";
-import { ResidentDeletion } from "./ResidentDeletion.js";
 import { ResourceResidentCard } from "./ResourceResidentCard.js";
-import { residentModelStatus } from "./resourceResidentModel.js";
 import {
   ResourceResidentEditor,
   ResourceSampleEditor,
@@ -158,7 +154,9 @@ export function ResourceManagement({
       : []);
   const [residentFilter, setResidentFilter] = useState(residentTarget);
   const linkedResidents =
-    page === "residents" && residentTarget && residentFilter === residentTarget;
+    page === "residents" && residentFilter === residentTarget
+      ? residentTarget
+      : undefined;
   const filterWorld = gardenWorlds.find(
     ({ id }) => id === residentFilter?.worldId,
   );
@@ -245,8 +243,43 @@ export function ResourceManagement({
       (entry.worldId === residentFilter.worldId &&
         (!residentFilter.placeId || entry.placeId === residentFilter.placeId)),
   );
-  const managedDefinitions =
-    managedInScope?.map(({ definition }) => definition) ?? [];
+  const linkedEntries = loaded.detail?.residents.filter(
+    (entry) =>
+      !linkedResidents ||
+      !linkedResidents.placeId ||
+      entry.placeId === linkedResidents.placeId,
+  );
+  const residentEntries = managedInScope
+    ? managedInScope.map((managed) => ({
+        identity: {
+          ...managed.definition,
+          worldId: managed.worldId,
+          placeId: managed.placeId,
+          present: managed.present,
+          iconDataUrl:
+            managed.definition.iconDataUrl ??
+            linkedEntries?.find(({ id }) => id === managed.definition.id)
+              ?.iconDataUrl,
+        },
+        managed,
+      }))
+    : linkedResidents
+      ? (linkedEntries?.map((entry) => ({
+          identity: { ...entry, worldId: linkedResidents.worldId },
+          managed: undefined,
+        })) ?? [])
+      : catalog.agents.map((agent) => {
+          const resident = residents.get(agent.id);
+          return {
+            identity: {
+              ...agent,
+              placeId: resident?.placeId,
+              present: memberships.get(agent.id) === true,
+            },
+            managed: undefined,
+          };
+        });
+  const residentIdentities = residentEntries.map(({ identity }) => identity);
   const initialGarden =
     page === "garden" && !gardenWorlds.length && !guideTarget;
   return (
@@ -258,7 +291,7 @@ export function ResourceManagement({
     >
       {!(
         (gardenWorlds.length && page === "garden") ||
-        (world && page === "residents")
+        page === "residents"
       ) && <h2>{pageNames[page]}</h2>}
       {page === "settings" && <p className="scope-caption">アプリ共通設定</p>}
       <InlineCommandFeedback />
@@ -513,7 +546,6 @@ export function ResourceManagement({
                     <GardenDetails
                       key={JSON.stringify(selectedTarget)}
                       detail={loaded.detail}
-                      treeWorld={treeWorld}
                       snapshot={snapshot}
                       stale={snapshotStale}
                       detailFresh={loaded.fresh}
@@ -537,108 +569,19 @@ export function ResourceManagement({
           </div>
         </>
       )}
-      {page === "residents" && snapshot.managedResidents && (
-        <>
-          <div className="resident-filters">
-            <label>
-              所属世界で絞り込む
-              <select
-                value={residentFilter?.worldId ?? ""}
-                onChange={(event) => {
-                  const worldId = event.currentTarget.value;
-                  setResidentFilter(worldId ? { worldId } : undefined);
-                }}
-              >
-                <option value="">すべての住人</option>
-                {residentFilter && !filterWorld && (
-                  <option value={residentFilter.worldId} disabled>
-                    選んだ世界が見つかりません
-                  </option>
-                )}
-                {gardenWorlds.map((item, index) => (
-                  <option key={item.id} value={item.id}>
-                    {distinctName(gardenWorlds, index)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {filterWorld && (
-              <label>
-                配置先の場で絞り込む
-                <select
-                  value={residentFilter?.placeId ?? ""}
-                  onChange={(event) => {
-                    const placeId = event.currentTarget.value;
-                    setResidentFilter({
-                      worldId: filterWorld.id,
-                      placeId: placeId || undefined,
-                    });
-                  }}
-                >
-                  <option value="">
-                    世界内のすべての住人（場未配置を含む）
-                  </option>
-                  {residentFilter?.placeId && filterPlaceMissing && (
-                    <option value={residentFilter.placeId} disabled>
-                      選んだ場が見つかりません
-                    </option>
-                  )}
-                  {filterWorld.places.map((place, index) => (
-                    <option key={place.id} value={place.id}>
-                      {distinctName(filterWorld.places, index)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
-          {filterMissing && (
-            <p role="status">
-              絞り込み先が見つかりません。世界または場を選び直してください。
-            </p>
-          )}
-        </>
-      )}
-      {linkedResidents && (
-        <section className="settings-card" aria-label="選んだ対象の住人">
-          <h2>{displayPlaceName ?? displayWorldName ?? "選んだ対象"}の住人</h2>
-          {missing ? (
-            <p>対象が見つかりません。箱庭から選び直してください。</p>
-          ) : loaded.error ? (
-            <p>
-              住人を読み込めませんでした。{" "}
-              <button type="button" onClick={loaded.retry}>
-                詳細を読み直す
-              </button>
-            </p>
-          ) : loaded.detail ? (
-            <GardenResidentList detail={loaded.detail} world={treeWorld} />
-          ) : (
-            <p role="status">住人を読み込んでいます…</p>
-          )}
-          {!residentScopeIsLocal && (
-            <p>招待や退出を行うには、対象の場を観察先に切り替えてください。</p>
-          )}
-          <button type="button" onClick={() => onNavigate("garden")}>
-            箱庭に戻る
-          </button>
-          {snapshot.managedResidents && (
-            <button type="button" onClick={() => onNavigate("residents")}>
-              住人一覧を開く
-            </button>
-          )}
-        </section>
-      )}
-      {page === "residents" &&
-        managedInScope &&
-        !filterMissing &&
-        (!linkedResidents || (selectedExists && loaded.detail)) && (
-          <section key={residentOperationKey} className="settings-card">
-            <div className="section-heading">
-              <h2 id="world-residents" ref={residentListHeading} tabIndex={-1}>
-                {linkedResidents ? "所属・配置" : "住人"}
-              </h2>
-              {!linkedResidents && (
+      {page === "residents" && (
+        <section
+          className="settings-card"
+          aria-label={linkedResidents ? "選んだ対象の住人" : undefined}
+        >
+          <div className="section-heading resident-list-heading">
+            <h2 id="world-residents" ref={residentListHeading} tabIndex={-1}>
+              {linkedResidents
+                ? `${displayPlaceName ?? displayWorldName ?? "選んだ対象"}の住人`
+                : "住人"}
+            </h2>
+            {!linkedResidents &&
+              (managedInScope ? (
                 <ActionDialog
                   title="新しい住人を登録"
                   guideTarget="new-resident"
@@ -671,268 +614,234 @@ export function ResourceManagement({
                     }
                   />
                 </ActionDialog>
+              ) : world ? (
+                <ActionDialog
+                  key={world.id}
+                  title="新しい住人を登録"
+                  guideTarget="new-resident"
+                  busy={busy}
+                  onOpened={() =>
+                    setDefaultAtRegistrationOpen(
+                      snapshot.settings.defaultResidentModelProfileId,
+                    )
+                  }
+                >
+                  <ResourceResidentEditor
+                    key={world.id}
+                    worldId={world.id}
+                    defaultModelProfileId={defaultAtRegistrationOpen}
+                    profiles={snapshot.catalog.profiles}
+                    connections={snapshot.catalog.connections}
+                    busy={busy}
+                    reviewRegistration={async (request) => {
+                      let review: Awaited<
+                        ReturnType<typeof service.reviewResidentRegistration>
+                      > | null = null;
+                      const completed = await command(
+                        async () => {
+                          review =
+                            await service.reviewResidentRegistration(request);
+                        },
+                        "",
+                        "登録時の評価内容を確認できませんでした。",
+                        false,
+                      );
+                      return completed ? review : null;
+                    }}
+                    register={(request, review) => {
+                      let message = "";
+                      return command(
+                        async () => {
+                          const receipt = await service.registerResident(
+                            request,
+                            review,
+                          );
+                          const labels = {
+                            NotSelected: "選択なし",
+                            NotSent:
+                              "未送信。住人カードから準備を確認してください",
+                            CheckResult: "住人カードで結果を確認してください",
+                            ReviewAccounting:
+                              "利用実績と復旧を確認してください",
+                          };
+                          message = receipt.replayed
+                            ? `${request.value.name}は登録済みです。住人カードで現在の評価結果を確認してください。`
+                            : `${request.value.name}を登録しました。持続力 ${labels[receipt.stamina]}。記憶特性 ${labels[receipt.memoryTraits]}。`;
+                        },
+                        () => message,
+                      );
+                    }}
+                  />
+                </ActionDialog>
+              ) : null)}
+          </div>
+          {snapshot.managedResidents && (
+            <div className="resident-filters">
+              <label>
+                所属世界で絞り込む
+                <select
+                  value={residentFilter?.worldId ?? ""}
+                  onChange={(event) => {
+                    const worldId = event.currentTarget.value;
+                    setResidentFilter(worldId ? { worldId } : undefined);
+                  }}
+                >
+                  <option value="">すべての住人</option>
+                  {residentFilter && !filterWorld && (
+                    <option value={residentFilter.worldId} disabled>
+                      選んだ世界が見つかりません
+                    </option>
+                  )}
+                  {gardenWorlds.map((item, index) => (
+                    <option key={item.id} value={item.id}>
+                      {distinctName(gardenWorlds, index)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {filterWorld && (
+                <label>
+                  配置先の場で絞り込む
+                  <select
+                    value={residentFilter?.placeId ?? ""}
+                    onChange={(event) => {
+                      const placeId = event.currentTarget.value;
+                      setResidentFilter({
+                        worldId: filterWorld.id,
+                        placeId: placeId || undefined,
+                      });
+                    }}
+                  >
+                    <option value="">
+                      世界内のすべての住人（場未配置を含む）
+                    </option>
+                    {residentFilter?.placeId && filterPlaceMissing && (
+                      <option value={residentFilter.placeId} disabled>
+                        選んだ場が見つかりません
+                      </option>
+                    )}
+                    {filterWorld.places.map((place, index) => (
+                      <option key={place.id} value={place.id}>
+                        {distinctName(filterWorld.places, index)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               )}
             </div>
-            <div className="resident-cards">
-              {managedInScope.map((entry, index) => {
-                const definition = entry.definition;
-                const displayName = distinctName(managedDefinitions, index);
-                const scoped = residentScopeIsLocal
-                  ? catalog.agents.find(({ id }) => id === definition.id)
-                  : undefined;
-                const savedModel = scoped
-                  ? undefined
-                  : residentModelStatus(snapshot, definition, snapshotStale)
-                      .text;
+          )}
+          {missing ? (
+            <p role="status">
+              対象が見つかりません。箱庭から選び直してください。
+            </p>
+          ) : filterMissing ? (
+            <p role="status">
+              絞り込み先が見つかりません。世界または場を選び直してください。
+            </p>
+          ) : loaded.error ? (
+            <p role="status">
+              住人を読み込めませんでした。{" "}
+              <button type="button" onClick={loaded.retry}>
+                詳細を読み直す
+              </button>
+            </p>
+          ) : linkedResidents && !loaded.detail ? (
+            <p role="status">住人を読み込んでいます…</p>
+          ) : residentEntries.length ? (
+            <div className="resident-cards" key={residentOperationKey}>
+              {residentEntries.map(({ identity, managed }, index) => {
+                const agent = catalog.agents.find(
+                  ({ id, worldId }) =>
+                    id === identity.id && worldId === identity.worldId,
+                );
+                const displayName = distinctName(residentIdentities, index);
                 return (
-                  <div className="settings-card" key={definition.id}>
-                    {scoped ? (
-                      <ResourceResidentCard
-                        key={JSON.stringify([scoped.id, catalog.place?.id])}
-                        agent={scoped}
-                        displayName={displayName}
-                        resident={residents.get(scoped.id)}
-                        present={entry.present}
-                        snapshot={snapshot}
-                        snapshotStale={snapshotStale}
-                        service={service}
-                        busy={busy}
-                        command={command}
-                        onNavigate={onNavigate}
-                        guideTarget={guideTarget}
-                        listHeading={residentListHeading}
-                      />
-                    ) : (
-                      <>
-                        <h3>{displayName}</h3>
-                        <AgentAvatar
-                          name={definition.name}
-                          iconDataUrl={definition.iconDataUrl}
+                  <ResourceResidentCard
+                    key={JSON.stringify([identity.id, catalog.place?.id])}
+                    identity={identity}
+                    displayName={displayName}
+                    agent={agent}
+                    resident={agent ? residents.get(agent.id) : undefined}
+                    managed={managed}
+                    membership={
+                      managed && (
+                        <ResidentMembership
+                          resident={managed}
+                          displayName={displayName}
+                          snapshot={snapshot}
+                          snapshotStale={snapshotStale}
+                          expansion={membershipExpansion}
+                          onOpened={onMembershipOpened}
+                          getRoster={getRoster}
+                          service={service}
+                          busy={busy}
+                          command={command}
                         />
-                        <p>{savedModel}</p>
-                        {entry.worldId !== null && (
-                          <p>
-                            個別設定を変更するには、所属する世界の場を観察先にして、住人一覧を開いてください。
-                          </p>
-                        )}
-                        {entry.worldId === null && (
-                          <>
-                            <ActionDialog
-                              title={`${displayName}の設定`}
-                              buttonLabel="設定を見る"
-                              busy={busy}
-                              disabled={
-                                snapshot.lifecycle !== "Stopped" ||
-                                snapshot.runIntent
-                              }
-                            >
-                              <p>{savedModel}</p>
-                              <ResourceResidentEditor
-                                key={definition.revision}
-                                value={{
-                                  ...definition,
-                                  worldId: "",
-                                  markdown: definition.markdown ?? "",
-                                }}
-                                worldId=""
-                                defaultModelProfileId={
-                                  snapshot.settings
-                                    .defaultResidentModelProfileId
-                                }
-                                profiles={snapshot.catalog.profiles}
-                                connections={snapshot.catalog.connections}
-                                busy={busy}
-                                saveDefinition={(operation, value) =>
-                                  command(
-                                    () =>
-                                      service.saveManagedResident(
-                                        operation,
-                                        value,
-                                        snapshot.operationContext,
-                                      ),
-                                    "住人の設定を保存しました。",
-                                  )
-                                }
-                              />
-                            </ActionDialog>
-                            <DefinitionCorrection
-                              definition={{
-                                ...definition,
-                                worldId: "",
-                                markdown: definition.markdown ?? "",
-                              }}
-                              definitionName="SOUL"
-                              operationContext={snapshot.operationContext}
-                              stopped={
-                                snapshot.lifecycle === "Stopped" &&
-                                !snapshot.runIntent
-                              }
-                              busy={busy}
-                              save={(value, markdown, context) =>
-                                command(
-                                  () =>
-                                    service.correctDefinition(
-                                      "Soul",
-                                      value.id,
-                                      value.revision,
-                                      markdown,
-                                      context,
-                                    ),
-                                  "SOULを訂正しました。",
-                                )
-                              }
-                            />
-                          </>
-                        )}
-                      </>
-                    )}
-                    <ResidentMembership
-                      resident={entry}
-                      displayName={displayName}
-                      snapshot={snapshot}
-                      snapshotStale={snapshotStale}
-                      expansion={membershipExpansion}
-                      onOpened={onMembershipOpened}
-                      getRoster={getRoster}
-                      service={service}
-                      busy={busy}
-                      command={command}
-                    />
-                    {!linkedResidents && (
-                      <ResidentDeletion
-                        resident={entry}
-                        displayName={displayName}
-                        snapshot={snapshot}
-                        service={service}
-                        busy={busy}
-                        command={command}
-                        onDeleted={() => residentListHeading.current?.focus()}
-                      />
-                    )}
-                  </div>
+                      )
+                    }
+                    scopedActions={residentScopeIsLocal}
+                    snapshot={snapshot}
+                    snapshotStale={snapshotStale}
+                    service={service}
+                    busy={busy}
+                    command={command}
+                    onNavigate={onNavigate}
+                    guideTarget={guideTarget}
+                    listHeading={residentListHeading}
+                  />
                 );
               })}
             </div>
-            {world && residentScopeIsLocal && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  void command(
-                    () => service.care(world.id),
-                    "お手入れを受け付けました。",
-                  )
-                }
-              >
-                お手入れ
-              </button>
-            )}
-          </section>
-        )}
-      {page === "residents" &&
-        world &&
-        residentScopeIsLocal &&
-        !snapshot.managedResidents && (
-          <section key={residentOperationKey} className="settings-card">
-            <div className="section-heading">
-              <h2 id="world-residents" ref={residentListHeading} tabIndex={-1}>
-                住人
-              </h2>
-              <ActionDialog
-                key={world.id}
-                title="新しい住人を登録"
-                guideTarget="new-resident"
-                busy={busy}
-                onOpened={() =>
-                  setDefaultAtRegistrationOpen(
-                    snapshot.settings.defaultResidentModelProfileId,
-                  )
-                }
-              >
-                <ResourceResidentEditor
-                  key={world.id}
-                  worldId={world.id}
-                  defaultModelProfileId={defaultAtRegistrationOpen}
-                  profiles={snapshot.catalog.profiles}
-                  connections={snapshot.catalog.connections}
-                  busy={busy}
-                  reviewRegistration={async (request) => {
-                    let review: Awaited<
-                      ReturnType<typeof service.reviewResidentRegistration>
-                    > | null = null;
-                    const completed = await command(
-                      async () => {
-                        review =
-                          await service.reviewResidentRegistration(request);
-                      },
-                      "",
-                      "登録時の評価内容を確認できませんでした。",
-                      false,
-                    );
-                    return completed ? review : null;
-                  }}
-                  register={(request, review) => {
-                    let message = "";
-                    return command(
-                      async () => {
-                        const receipt = await service.registerResident(
-                          request,
-                          review,
-                        );
-                        const labels = {
-                          NotSelected: "選択なし",
-                          NotSent:
-                            "未送信。住人カードから準備を確認してください",
-                          CheckResult: "住人カードで結果を確認してください",
-                          ReviewAccounting: "利用実績と復旧を確認してください",
-                        };
-                        message = receipt.replayed
-                          ? `${request.value.name}は登録済みです。住人カードで現在の評価結果を確認してください。`
-                          : `${request.value.name}を登録しました。持続力 ${labels[receipt.stamina]}。記憶特性 ${labels[receipt.memoryTraits]}。`;
-                      },
-                      () => message,
-                    );
-                  }}
-                />
-              </ActionDialog>
-            </div>
-            <div className="resident-cards">
-              {catalog.agents.map((agent, index) => (
-                <ResourceResidentCard
-                  key={JSON.stringify([agent.id, catalog.place?.id])}
-                  agent={agent}
-                  displayName={distinctName(catalog.agents, index)}
-                  resident={residents.get(agent.id)}
-                  present={memberships.get(agent.id) === true}
-                  snapshot={snapshot}
-                  snapshotStale={snapshotStale}
-                  service={service}
-                  busy={busy}
-                  command={command}
-                  onNavigate={onNavigate}
-                  guideTarget={guideTarget}
-                  listHeading={residentListHeading}
-                />
-              ))}
-            </div>
-
-            <p>
-              お手入れは、参加中かどうかにかかわらず準備済みの住人へ届きます。外部送信は行いません。
+          ) : (
+            <p role="status">
+              {linkedResidents
+                ? "この対象に住人はいません。"
+                : "登録済みの住人はいません。"}
             </p>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                void command(
-                  () => service.care(world.id),
-                  "お手入れを受け付けました。",
-                )
-              }
-            >
-              お手入れ
-            </button>
-          </section>
-        )}
+          )}
+          {linkedResidents && (
+            <div className="detail-links">
+              {!residentScopeIsLocal && (
+                <p>
+                  招待や退出を行うには、対象の場を観察先に切り替えてください。
+                </p>
+              )}
+              <button type="button" onClick={() => onNavigate("garden")}>
+                箱庭に戻る
+              </button>
+              {snapshot.managedResidents && (
+                <button type="button" onClick={() => onNavigate("residents")}>
+                  住人一覧を開く
+                </button>
+              )}
+            </div>
+          )}
+          {world &&
+            residentScopeIsLocal &&
+            !missing &&
+            (!linkedResidents || (!loaded.error && loaded.detail)) && (
+              <>
+                {!managedInScope && (
+                  <p>
+                    お手入れは、参加中かどうかにかかわらず準備済みの住人へ届きます。外部送信は行いません。
+                  </p>
+                )}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void command(
+                      () => service.care(world.id),
+                      "お手入れを受け付けました。",
+                    )
+                  }
+                >
+                  お手入れ
+                </button>
+              </>
+            )}
+        </section>
+      )}
       {page === "usage" && (
         <ResourceUsageHistory
           key={JSON.stringify([usageWorldId, companionUsageWorldId])}

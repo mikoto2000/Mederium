@@ -3863,7 +3863,12 @@
           await wait(() => !button("記憶付きで複製を確定").disabled);
           button("記憶付きで複製を確定").click();
           await wait(() => !document.querySelector("dialog[open]"));
-          check(text("庭に参加中"), "copy retains original membership");
+          check(
+            document.querySelector(
+              `[data-resident-id="${agentId}"] .resident-participation`,
+            )?.textContent === "在席中",
+            "copy retains original membership",
+          );
           check(
             commandCount("transfer_local_resident") === 1,
             "only one copy request is issued",

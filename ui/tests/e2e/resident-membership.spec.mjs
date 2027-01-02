@@ -23,15 +23,17 @@ test("register while empty, reload, then assign and place in two confirmed opera
   });
   await page.goto(fixture);
   await residents(page);
+  await expect(page.getByText("登録済みの住人はいません。")).toBeVisible();
   await button(page, "新しい住人を登録").click();
   const dialog = page.getByRole("dialog", { name: "新しい住人を登録" });
   await dialog.getByLabel("住人の名前").fill("登録試験");
   await dialog.getByLabel("住人の設定（SOUL）").fill("合成のSOUL");
   await expect(dialog.getByRole("checkbox")).toHaveCount(0);
   await dialog.getByRole("button", { name: /登録確定/ }).click();
-  await expect(
-    page.getByText("世界未所属 ／ 場未配置 ／ 未参加"),
-  ).toBeVisible();
+  const card = page.getByRole("article");
+  for (const text of ["世界未所属", "場未配置", "未参加"]) {
+    await expect(card.getByText(text, { exact: true })).toBeVisible();
+  }
   const [registered] = await calls(page);
   expect(registered.command).toBe("save_managed_resident");
   expect(registered.args.definition).not.toHaveProperty("worldId");
@@ -46,17 +48,21 @@ test("register while empty, reload, then assign and place in two confirmed opera
   await button(page, "所属・配置を変更").click();
   await button(location, "庭の世界").click();
   await button(location, "変更を確定").click();
-  await expect(page.getByText("庭の世界 ／ 場未配置 ／ 未参加")).toBeVisible();
+  for (const text of ["庭の世界", "場未配置", "未参加"]) {
+    await expect(card.getByText(text, { exact: true })).toBeVisible();
+  }
   await expect(button(page, "場に招く")).toBeDisabled();
   await button(page, "所属・配置を変更").click();
   await button(location, "庭").click();
   await button(location, "変更を確定").click();
-  await expect(page.getByText("庭の世界 ／ 庭 ／ 招待待ち")).toBeVisible();
+  for (const text of ["庭の世界", "庭", "招待待ち"]) {
+    await expect(card.getByText(text, { exact: true })).toBeVisible();
+  }
   await button(page, "所属・配置を変更").click();
   await button(location, "世界との所属を解除する").click();
   await button(location, "変更を確定").click();
   await expect(
-    page.getByText("世界未所属 ／ 場未配置 ／ 未参加"),
+    page.getByRole("article").getByText("世界未所属", { exact: true }),
   ).toBeVisible();
   const changes = await calls(page);
   expect(changes.map(({ command }) => command)).toEqual([
@@ -75,9 +81,83 @@ test("register while empty, reload, then assign and place in two confirmed opera
   await residents(page);
   await expect(page.getByRole("heading", { name: "登録試験" })).toBeVisible();
   await expect(
-    page.getByText("世界未所属 ／ 場未配置 ／ 未参加"),
+    page.getByRole("article").getByText("世界未所属", { exact: true }),
   ).toBeVisible();
   expect(external).toEqual([]);
+});
+
+test("saving an unaffiliated namesake closes settings and focuses that resident's opener", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "fixture-resident-membership",
+      JSON.stringify(
+        ["unassigned-first", "unassigned-second"].map((id) => ({
+          definition: {
+            id,
+            name: "同じ名前",
+            markdown: "合成のSOUL",
+            modelProfileId: null,
+            worldId: null,
+            revision: 1,
+          },
+          worldId: null,
+          placeId: null,
+          present: false,
+          assessmentState: "Pending",
+        })),
+      ),
+    );
+  });
+  await page.goto(fixture);
+  await residents(page);
+  const cards = page.getByRole("article");
+  const target = cards.filter({
+    has: page.getByRole("heading", { name: "同じ名前（2）", exact: true }),
+  });
+  const opener = button(target, "設定を見る");
+  await opener.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toHaveAccessibleName("同じ名前（2）の設定");
+  await dialog.getByLabel("住人の名前").fill("設定を保存した住人");
+  await button(dialog, "住人の設定を保存").click();
+  await expect(
+    cards.getByRole("heading", { name: "設定を保存した住人", exact: true }),
+  ).toBeVisible();
+  expect(await calls(page)).toEqual([
+    {
+      command: "save_managed_resident",
+      args: expect.objectContaining({
+        definition: expect.objectContaining({
+          id: "unassigned-second",
+          name: "設定を保存した住人",
+          revision: 1,
+        }),
+      }),
+    },
+  ]);
+  const definitions = await page.evaluate(() =>
+    window.residentMembershipFixture.snapshot.managedResidents.map(
+      ({ definition }) => [definition.id, definition.name, definition.revision],
+    ),
+  );
+  expect(definitions).toEqual([
+    ["unassigned-first", "同じ名前", 1],
+    ["unassigned-second", "設定を保存した住人", 2],
+  ]);
+  await expect(dialog).toBeHidden();
+  await expect(
+    button(
+      cards.filter({
+        has: page.getByRole("heading", {
+          name: "設定を保存した住人",
+          exact: true,
+        }),
+      }),
+      "設定を見る",
+    ),
+  ).toBeFocused();
 });
 
 test("world set imports a definition into empty storage as an unaffiliated resident", async ({
@@ -109,7 +189,7 @@ test("world set imports a definition into empty storage as an unaffiliated resid
     page.getByRole("heading", { name: "ファイルの住人" }),
   ).toBeVisible();
   await expect(
-    page.getByText("世界未所属 ／ 場未配置 ／ 未参加"),
+    page.getByRole("article").getByText("世界未所属", { exact: true }),
   ).toBeVisible();
   const [preview, review, accepted] = await calls(page);
   expect(preview).toMatchObject({
@@ -328,9 +408,12 @@ async function seedTree(page, entries) {
 const treeFixtureState = (page) =>
   page.evaluate(() => window.residentMembershipFixture.snapshot);
 const membershipFor = (page, name) => {
-  const card = page.locator(".resident-cards > .settings-card").filter({
-    has: page.getByRole("heading", { name, exact: true }),
-  });
+  const card = page
+    .locator(".resident-cards")
+    .getByRole("article")
+    .filter({
+      has: page.getByRole("heading", { name, exact: true }),
+    });
   return {
     opener: button(card, "所属・配置を変更"),
     dialog: page.getByRole("dialog", {
@@ -447,7 +530,11 @@ test("placement previews same-world moves, departure and removal using the exact
   expect(await calls(page)).toEqual([]);
   await confirm.click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText(/庭（2） ／ 招待待ち/)).toBeVisible();
+  const movedCard = page.getByRole("article").filter({
+    has: page.getByRole("heading", { name: "移動する住人", exact: true }),
+  });
+  await expect(movedCard.getByText("庭（2）", { exact: true })).toBeVisible();
+  await expect(movedCard.getByText("招待待ち", { exact: true })).toBeVisible();
   await opener.click();
   await button(dialog, treeWorld + "（1）").click();
   await expect(dialog.getByText(/変更候補.*場未配置/)).toBeVisible();

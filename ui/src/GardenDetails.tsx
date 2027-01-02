@@ -13,7 +13,6 @@ import type {
   GardenDetail,
   GardenTarget,
   ObservationDestination,
-  ObservationWorld,
   Place,
   ResourceApplicationService,
   Snapshot,
@@ -130,60 +129,28 @@ export function ResourcePlaceEditor({
   );
 }
 
-export function GardenResidentList({
-  detail,
-  world,
-  presentOnly = false,
-}: {
-  detail: GardenDetail;
-  world: ObservationWorld | undefined;
-  presentOnly?: boolean;
-}) {
+function GardenOccupants({ detail }: { detail: GardenDetail }) {
   const residents = detail.residents.filter(
-    (resident) =>
-      (!detail.place || resident.placeId === detail.place.id) &&
-      (!presentOnly || resident.present),
+    (resident) => resident.placeId === detail.place?.id && resident.present,
   );
-  if (!residents.length)
-    return (
-      <p>
-        {presentOnly
-          ? "在席中の住人はいません。"
-          : "この対象に住人はいません。"}
-      </p>
-    );
+  if (!residents.length) return <p>在席中の住人はいません。</p>;
   return (
     <ul className="place-occupants">
-      {residents.map((resident, index) => {
-        const places = world?.places ?? [];
-        const placeIndex = places.findIndex(
-          (place) => place.id === resident.placeId,
-        );
-        return (
-          <li key={resident.id}>
-            {presentOnly && (
-              <AgentAvatar
-                name={resident.name}
-                iconDataUrl={resident.iconDataUrl}
-              />
-            )}
-            <span>{distinctName(residents, index)}</span>
-            {!presentOnly && (
-              <small>
-                {placeIndex < 0 ? "場未配置" : distinctName(places, placeIndex)}
-                {resident.present ? " ／ 在席中" : " ／ 不在"}
-              </small>
-            )}
-          </li>
-        );
-      })}
+      {residents.map((resident, index) => (
+        <li key={resident.id}>
+          <AgentAvatar
+            name={resident.name}
+            iconDataUrl={resident.iconDataUrl}
+          />
+          <span>{distinctName(residents, index)}</span>
+        </li>
+      ))}
     </ul>
   );
 }
 
 export function GardenDetails({
   detail,
-  treeWorld,
   snapshot,
   stale,
   busy,
@@ -198,7 +165,6 @@ export function GardenDetails({
   detailFresh,
 }: {
   detail: GardenDetail;
-  treeWorld: ObservationWorld | undefined;
   snapshot: Snapshot;
   stale: boolean;
   busy: boolean;
@@ -383,7 +349,7 @@ export function GardenDetails({
       {place && (
         <>
           <h4>在席中の住人</h4>
-          <GardenResidentList detail={detail} world={treeWorld} presentOnly />
+          <GardenOccupants detail={detail} />
         </>
       )}
       <div className="detail-links">
