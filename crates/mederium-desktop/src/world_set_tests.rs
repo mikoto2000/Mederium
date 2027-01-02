@@ -468,7 +468,7 @@ async fn world_acceptance_rechecks_cancellation_and_serializes_confirmations() {
 }
 
 #[cfg(windows)]
-mod interruption {
+pub(super) mod interruption {
     use super::*;
     use crate::generation2::{world_set_storage::Acceptance, Generation2Store};
     use std::{
@@ -482,17 +482,45 @@ mod interruption {
     const ROOT: &str = "MEDERIUM_TEST_WORLD_SET_INTERRUPT_ROOT";
     const PHASE: &str = "MEDERIUM_TEST_WORLD_SET_INTERRUPT_PHASE";
 
-    fn reach_stop(root: &Path) {
+    pub(in crate::world_set) fn reach_stop(root: &Path) {
         std::fs::write(root.join("ready"), b"ready").unwrap();
         thread::park_timeout(Duration::from_secs(30));
         panic!("the parent must stop only the isolated child");
     }
 
+    pub(in crate::world_set) fn parameters() -> (std::path::PathBuf, String) {
+        (
+            std::path::PathBuf::from(std::env::var_os(ROOT).unwrap()),
+            std::env::var(PHASE).unwrap(),
+        )
+    }
+
+    pub(in crate::world_set) fn stop_child(directory: &Path, phase: &str, test_name: &str) {
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", test_name])
+            .env(ROOT, directory)
+            .env(PHASE, phase)
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(12);
+        let marker = directory.join("ready");
+        while !marker.is_file() && Instant::now() < deadline && child.try_wait().unwrap().is_none()
+        {
+            thread::sleep(Duration::from_millis(10));
+        }
+        let stopped = child.kill();
+        let exit = child.wait().unwrap();
+        assert!(
+            marker.is_file() && stopped.is_ok() && !exit.success(),
+            "{phase}"
+        );
+    }
+
     #[tokio::test]
     #[ignore = "isolated child invoked by the world-set interruption test"]
     async fn interrupted_world_set_child() {
-        let directory = std::path::PathBuf::from(std::env::var_os(ROOT).unwrap());
-        let phase = std::env::var(PHASE).unwrap();
+        let (directory, phase) = parameters();
         let bytes = encode(&fixture()).unwrap();
         if phase == "file" {
             crate::resident_portability::files::publish_checked(
@@ -540,30 +568,10 @@ mod interruption {
             let original = directory.path().join("original.zip");
             let bytes = encode(&fixture()).unwrap();
             std::fs::write(&original, &bytes).unwrap();
-            let mut child = Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--ignored",
-                    "--exact",
-                    "world_set::tests::interruption::interrupted_world_set_child",
-                ])
-                .env(ROOT, directory.path())
-                .env(PHASE, phase)
-                .stdout(Stdio::null())
-                .spawn()
-                .unwrap();
-            let deadline = Instant::now() + Duration::from_secs(12);
-            let marker = directory.path().join("ready");
-            while !marker.is_file()
-                && Instant::now() < deadline
-                && child.try_wait().unwrap().is_none()
-            {
-                thread::sleep(Duration::from_millis(10));
-            }
-            let stopped = child.kill();
-            let exit = child.wait().unwrap();
-            assert!(
-                marker.is_file() && stopped.is_ok() && !exit.success(),
-                "{phase}"
+            stop_child(
+                directory.path(),
+                phase,
+                "world_set::tests::interruption::interrupted_world_set_child",
             );
             assert_eq!(std::fs::read(original).unwrap(), bytes);
             assert!(!directory.path().join("new.zip").exists());

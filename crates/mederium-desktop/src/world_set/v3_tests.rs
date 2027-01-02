@@ -623,3 +623,351 @@ async fn world_set_v3_replays_legacy_bundled_sample_without_registering_anything
     assert_eq!(received.items[1].id, original.place_id);
     assert_eq!(store.world_set_sources().await.unwrap(), catalog);
 }
+#[tokio::test]
+async fn world_set_v3_second_world_failure_rolls_back_without_touching_existing_data() {
+    let root = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
+    let original = root.path().join("selected.zip");
+    let bytes = v3::encode(&fixture()).unwrap();
+    std::fs::write(&original, &bytes).unwrap();
+
+    let store = Generation2Store::open(root.path()).await.unwrap();
+    stopped(&store).await;
+    let mut existing = fixture();
+    existing.id = key(800);
+    let existing = checked(&existing);
+    let existing_receipt = store
+        .accept_world_set_v3(
+            id(801),
+            &existing,
+            selection(&[2, 4, 7], &[7]),
+            (false, false),
+            Uuid::new_v4,
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    let original_roster = store.world_set_sources().await.unwrap();
+    let before = persisted_bundle(&store).await;
+    let pool = &store.resources().pool;
+    sqlx::raw_sql(
+        "CREATE TRIGGER test_reject_second_world BEFORE INSERT ON worlds
+        WHEN NEW.data->>'markdown'='WORLD-3'
+        BEGIN SELECT RAISE(ABORT, 'SyntheticSecondWorldFailure'); END;",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+
+    let package = v3::decode(&std::fs::read(&original).unwrap()).unwrap();
+    let mut attempts = 0;
+    let error = store
+        .accept_world_set_v3(
+            id(802),
+            &package,
+            selection(&[2, 3, 4, 5, 7], &[7]),
+            (false, false),
+            || {
+                attempts += 1;
+                id(810 + attempts)
+            },
+            || Ok(()),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error, Error::Storage);
+    assert_eq!(attempts, 2);
+    assert_eq!(store.world_set_sources().await.unwrap(), original_roster);
+    assert_eq!(persisted_bundle(&store).await, before);
+    assert_eq!(
+        store.world_set_v3_operation(id(801)).await.unwrap(),
+        Some(existing_receipt)
+    );
+    assert_eq!(store.world_set_v3_operation(id(802)).await.unwrap(), None);
+    assert_eq!(std::fs::read(original).unwrap(), bytes);
+}
+
+async fn persisted_bundle(store: &Generation2Store) -> String {
+    sqlx::query_scalar(
+        "SELECT json_object(
+          'worlds',(SELECT json_group_array(json(data)) FROM (SELECT data FROM worlds ORDER BY id)),
+          'places',(SELECT json_group_array(json(data)) FROM (SELECT data FROM places ORDER BY id)),
+          'residents',(SELECT json_group_array(json(data)) FROM (SELECT data FROM agents ORDER BY id)),
+          'memory',(SELECT json_group_array(json_array(agent_id,memory_snapshot))
+                    FROM (SELECT agent_id,memory_snapshot FROM resident_remembered_transfers ORDER BY agent_id)),
+          'commands',(SELECT json_group_array(json_array(id,operation,request,receipt))
+                      FROM (SELECT id,operation,request,receipt FROM resource_commands ORDER BY id)))",
+    ).fetch_one(&store.resources().pool).await.unwrap()
+}
+
+fn interruption_selection() -> Selection {
+    selection(&[2, 3, 4, 5, 7], &[7])
+}
+
+#[tokio::test]
+#[ignore = "isolated child invoked by the v3 interruption test"]
+async fn interrupted_world_set_v3_child() {
+    use super::tests::interruption::{parameters, reach_stop};
+    use std::sync::atomic::AtomicUsize;
+
+    let (directory, phase) = parameters();
+    let bytes = std::fs::read(directory.join("original.zip")).unwrap();
+    let checked = v3::decode(&bytes).unwrap();
+    let store = Generation2Store::open(&directory.join("database"))
+        .await
+        .unwrap();
+    let checks = AtomicUsize::new(0);
+    store
+        .accept_world_set_v3(
+            id(820),
+            &checked,
+            interruption_selection(),
+            (false, false),
+            Uuid::new_v4,
+            || {
+                if checks.fetch_add(1, Ordering::Relaxed) == 1 && phase == "before-commit" {
+                    reach_stop(&directory);
+                }
+                Ok(())
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(phase, "after-commit");
+    reach_stop(&directory);
+}
+
+#[tokio::test]
+async fn world_set_v3_interruptions_recover_durable_results_without_recreating_them() {
+    use super::tests::interruption::stop_child;
+
+    for phase in ["before-commit", "after-commit"] {
+        let directory = tempfile::tempdir().unwrap();
+        let original = directory.path().join("original.zip");
+        let bytes = v3::encode(&fixture()).unwrap();
+        std::fs::write(&original, &bytes).unwrap();
+        let db = directory.path().join("database");
+        let store = Generation2Store::open(&db).await.unwrap();
+        stopped(&store).await;
+        let before = persisted_bundle(&store).await;
+        store.close().await;
+        stop_child(
+            directory.path(),
+            phase,
+            "world_set::v3_tests::interrupted_world_set_v3_child",
+        );
+
+        let store = Arc::new(Generation2Store::open(&db).await.unwrap());
+        let driver = ResourceDriver::new(store.clone(), FakeClock::default(), NoDraw)
+            .await
+            .unwrap();
+        let files = WorldSetFiles::new(driver.clone());
+        let recovered = files.accept(id(820)).await;
+        match phase {
+            "before-commit" => {
+                assert!(matches!(recovered, Err(FileError::Expired)));
+                assert_eq!(persisted_bundle(&store).await, before);
+            }
+            "after-commit" => {
+                assert_eq!(recovered.as_ref().unwrap().items.len(), 5);
+                assert_eq!(store.world_set_sources().await.unwrap().len(), 5);
+            }
+            _ => unreachable!(),
+        }
+        let preview = files
+            .preview_import(driver.operation_context(), choose(original.clone()))
+            .await
+            .unwrap()
+            .unwrap();
+        let review = files
+            .review(preview.id, interruption_selection(), false, false)
+            .await
+            .unwrap();
+        let received = files.accept(review.id).await.unwrap();
+        if let Ok(recovered) = recovered {
+            assert_eq!(received, recovered);
+        }
+        assert_eq!(store.world_set_sources().await.unwrap().len(), 5);
+
+        let preview = files
+            .preview_import(driver.operation_context(), choose(original.clone()))
+            .await
+            .unwrap()
+            .unwrap();
+        let review = files
+            .review(preview.id, interruption_selection(), true, false)
+            .await
+            .unwrap();
+        let copy = files.accept(review.id).await.unwrap();
+        assert_eq!(copy.items.len(), received.items.len());
+        assert!(copy
+            .items
+            .iter()
+            .zip(&received.items)
+            .all(|(a, b)| a.key == b.key && a.id != b.id));
+        assert_eq!(store.world_set_sources().await.unwrap().len(), 10);
+        assert_eq!(std::fs::read(original).unwrap(), bytes);
+    }
+}
+
+#[tokio::test]
+async fn world_set_v3_joint_place_world_and_resident_deletions_keep_receipts_and_memory_boundaries()
+{
+    use crate::{
+        generation2::{MembershipChange, ResidentDeletionTarget},
+        resident_transfer::DestinationGuard,
+    };
+    let store = Arc::new(Generation2Store::memory().await.unwrap());
+    let driver = ResourceDriver::new(store.clone(), FakeClock::default(), NoDraw)
+        .await
+        .unwrap();
+    driver.control(ResourceControl::Stop, false).await.unwrap();
+    let archive = checked(&fixture());
+    let chosen = selection(&[2, 3, 4, 5, 6, 7, 8], &[7]);
+    let received = store
+        .accept_world_set_v3(
+            id(130),
+            &archive,
+            chosen.clone(),
+            (false, false),
+            Uuid::new_v4,
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    let get = |n| {
+        received
+            .items
+            .iter()
+            .find(|item| item.key == key(n))
+            .unwrap()
+            .id
+            .clone()
+    };
+    let guard = |world, place| DestinationGuard {
+        world_id: get(world),
+        world_revision: 1,
+        place_id: get(place),
+        place_revision: 1,
+    };
+    driver
+        .select_observation_scope(&guard(2, 4), &driver.operation_context())
+        .await
+        .unwrap();
+    driver
+        .change_resident_membership(
+            id(131),
+            &get(7),
+            1,
+            &MembershipChange::World {
+                world_id: get(3),
+                world_revision: 1,
+            },
+            &driver.operation_context(),
+        )
+        .await
+        .unwrap();
+    driver
+        .change_resident_membership(
+            id(132),
+            &get(7),
+            2,
+            &MembershipChange::Place {
+                destination: guard(3, 5),
+            },
+            &driver.operation_context(),
+        )
+        .await
+        .unwrap();
+    store.delete_place(&guard(3, 5), || Ok(())).await.unwrap();
+    let before = store
+        .world_set_v3_operation(id(130))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        before
+            .items
+            .iter()
+            .find(|item| item.key == key(5))
+            .unwrap()
+            .deleted
+    );
+    store.delete_world(&get(3), 1, || Ok(())).await.unwrap();
+    assert_eq!(store.catalog().await.unwrap().world.unwrap().id, get(2));
+    let owner: (Option<String>, bool, i64, i64) = sqlx::query_as(
+        "SELECT a.world_id, EXISTS(SELECT 1 FROM resident_placements p WHERE p.agent_id=a.id),
+                c.high_water, m.revision FROM agents a JOIN resident_memory_cursors c ON c.agent_id=a.id
+         JOIN memberships m ON m.agent_id=a.id WHERE a.id=?",
+    ).bind(get(7)).fetch_one(&store.resources().pool).await.unwrap();
+    assert_eq!((owner.0, owner.1, owner.2), (None, false, 3));
+    let current_revision: i64 = sqlx::query_scalar("SELECT revision FROM agents WHERE id=?")
+        .bind(get(7))
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    let target: ResidentDeletionTarget = serde_json::from_value(json!({
+        "id": get(7), "revision": current_revision, "worldId": null, "placeId": null,
+        "present": false, "membershipRevision": owner.3
+    }))
+    .unwrap();
+    driver
+        .delete_resident_scoped(id(133), &target, &driver.operation_context())
+        .await
+        .unwrap();
+    let replay = store
+        .accept_world_set_v3(
+            id(134),
+            &archive,
+            chosen.clone(),
+            (false, false),
+            Uuid::new_v4,
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    let deleted: Vec<_> = replay
+        .items
+        .iter()
+        .filter(|i| i.deleted)
+        .map(|i| (i.key.clone(), i.name.clone()))
+        .collect();
+    assert_eq!(
+        deleted,
+        vec![
+            (key(3), None),
+            (key(5), None),
+            (key(6), None),
+            (key(7), None)
+        ]
+    );
+    let roster = store.world_set_sources().await.unwrap();
+    assert_eq!(
+        roster
+            .iter()
+            .filter(|source| source.item.kind == v3::Kind::Resident)
+            .count(),
+        1
+    );
+    assert!(!roster.iter().any(|source| source.item.has_memory));
+    let copy = store
+        .accept_world_set_v3(
+            id(135),
+            &archive,
+            chosen,
+            (false, true),
+            Uuid::new_v4,
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    assert!(copy
+        .items
+        .iter()
+        .zip(&received.items)
+        .all(|(copy, old)| !copy.deleted && old.id != copy.id));
+    let balance_changes: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_account_versions")
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(balance_changes, 0);
+}
