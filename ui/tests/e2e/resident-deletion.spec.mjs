@@ -42,6 +42,16 @@ test("cancels or explicitly deletes only the selected same-name resident", async
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("世界未所属 ／ 場未配置")).toBeVisible();
   await expect(dialog.getByText(/元に戻せません/)).toBeVisible();
+  await expect(
+    dialog.getByText(
+      /旧元気口座の再精算が必要な利用実績は、削除後に訂正できません/,
+    ),
+  ).toBeVisible();
+  await expect(
+    dialog.getByText(
+      /世界口座だけで精算する利用実績は、従来の条件で訂正できます/,
+    ),
+  ).toBeVisible();
   await expect(dialog.getByRole("textbox")).toHaveCount(0);
   await page.keyboard.press("Escape");
   expect(await commandLog(page)).toEqual([]);

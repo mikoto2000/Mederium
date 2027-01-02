@@ -738,6 +738,56 @@ async fn remembered_acceptance_persists_an_owned_head_short_memory_and_exact_ene
     .await
     .unwrap();
     assert_eq!(effects, (before_executions, 0, 0));
+
+    store.delete_place(&destination, || Ok(())).await.unwrap();
+    let after_place = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+    for copy in [&other, &explicit_copy] {
+        let resident = after_place["managedResidents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["definition"]["id"] == copy.resident_id)
+            .unwrap();
+        assert_eq!(resident["worldId"], destination.world_id);
+        assert!(resident["placeId"].is_null());
+        assert_eq!(resident["present"], false);
+    }
+    store
+        .delete_world(&destination.world_id, destination.world_revision, || Ok(()))
+        .await
+        .unwrap();
+    let after_world = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+    for copy in [&other, &explicit_copy] {
+        let resident = after_world["managedResidents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["definition"]["id"] == copy.resident_id)
+            .unwrap();
+        assert!(resident["worldId"].is_null());
+        assert!(resident["placeId"].is_null());
+        let memory = store
+            .native_catalog()
+            .active_memory(&copy.resident_id)
+            .await
+            .unwrap();
+        assert_eq!(memory.summary, summary);
+        assert!(matches!(memory.experiences.as_slice(),
+            [mederium_engine::turn::Experience::OwnReflection(text)] if text=="当人の短期経験"));
+    }
+    let replay_after_world = store
+        .accept_remembered_package(
+            operation,
+            &package,
+            &destination,
+            PackageCopy::Existing,
+            || panic!("the existing receipt must remain read-only"),
+        )
+        .await
+        .unwrap();
+    assert!(replay_after_world.deleted);
+    assert_eq!(replay_after_world.acceptance_id, receipt.acceptance_id);
+    assert_eq!(replay_after_world.resident_id, receipt.resident_id);
     store.close().await;
     let files = directory.join("generation-2");
     std::fs::remove_file(files.join("mederium.db")).unwrap();

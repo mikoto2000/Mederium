@@ -59,7 +59,7 @@ pub(super) async fn energy_in(
 }
 pub(super) async fn budget_in(
     tx: &mut Transaction<'_, Sqlite>,
-    world: &str,
+    world: Option<&str>,
     agent: &str,
 ) -> Result<serde_json::Value, Error> {
     let world=sqlx::query("SELECT s.mode,s.capacity,s.revision,s.current_period,p.consumed FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period WHERE s.world_id=?").bind(world).fetch_optional(&mut **tx).await.map_err(storage)?.map(|r|serde_json::json!({"mode":r.get::<String,_>("mode"),"limit":r.get::<Option<i64>,_>("capacity").map(|n|n.to_string()),"revision":r.get::<i64,_>("revision"),"periodId":r.get::<String,_>("current_period"),"consumed":r.get::<i64,_>("consumed").to_string()}));

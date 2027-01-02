@@ -12,6 +12,7 @@ async fn scope_upgrade_preserves_legacy_canonical_h1_and_rolls_back_conflicting_
         (53, false, false),
         (78, false, false),
         (79, false, false),
+        (80, false, false),
         (52, true, false),
         (53, false, true),
     ] {
