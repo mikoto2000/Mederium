@@ -173,8 +173,9 @@ test("existing registration and definition correction checkboxes use the shared 
   await button("新しい住人を登録").click();
   await inspectAndClose(page, "新しい住人を登録", 2);
   const first = page.getByRole("article").first();
-  await first.getByRole("button", { name: "操作" }).click();
-  await first.getByRole("button", { name: "誤記を訂正する" }).click();
+  await first
+    .getByRole("button", { name: "誤記を訂正する", exact: true })
+    .click();
   await inspectCorrection("住人設定の誤記訂正");
   await button("箱庭").click();
   await button("誤記を訂正する").click();
