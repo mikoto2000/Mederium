@@ -9,11 +9,10 @@ export async function runPreparationJourney(page, fixtureOrigin) {
     area.getByRole("button", { name, exact: true });
   const guide = page.getByRole("region", { name: "観察をはじめる準備" });
   const entry = button(page, "観察をはじめる準備");
-  const expectEntryOnBothTabs = async (visible) => {
+  const expectEntryOnBothTabs = async () => {
     for (const tab of ["箱庭", "観察"]) {
       await button(page, tab).click();
-      if (visible) await expect(entry).toBeVisible();
-      else await expect(entry).toHaveCount(0);
+      await expect(entry).toBeVisible();
     }
   };
   const modal = () => page.getByRole("dialog").filter({ visible: true });
@@ -55,7 +54,7 @@ export async function runPreparationJourney(page, fixtureOrigin) {
   expect((await calls()).at(-1)).toBe("assess_memory_traits");
   await button(modal(), "招待する").click();
   await expect(guide).toContainText("招待済み・参加の反映待ち");
-  await expectEntryOnBothTabs(true);
+  await expectEntryOnBothTabs();
   await expect(button(page, "観察を始める")).toBeDisabled();
   await entry.click();
   await page.evaluate(() => {
@@ -66,7 +65,7 @@ export async function runPreparationJourney(page, fixtureOrigin) {
     document.dispatchEvent(new Event("visibilitychange"));
   });
   await button(guide, "観察画面へ").click();
-  await expectEntryOnBothTabs(false);
+  await expectEntryOnBothTabs();
   expect(await calls()).toEqual([
     "review_connection_probe",
     "approve_connection_probe",
@@ -77,7 +76,7 @@ export async function runPreparationJourney(page, fixtureOrigin) {
   ]);
   await button(page, "観察を始める").click();
   await expect(button(page, "一時停止")).toBeVisible();
-  await expectEntryOnBothTabs(false);
+  await expectEntryOnBothTabs();
   await button(page, "一時停止").click();
   await button(page, "再開する").click();
   await expect(button(page, "一時停止")).toBeVisible();
@@ -93,13 +92,13 @@ export async function runPreparationJourney(page, fixtureOrigin) {
   const beforeRemount = await calls();
   await page.evaluate(() => window.remountPreparationJourney());
   await expect(button(page, "観察を始める")).toBeEnabled();
-  await expectEntryOnBothTabs(false);
+  await expectEntryOnBothTabs();
   expect(await calls()).toEqual(beforeRemount);
 
   await button(page, "住人").click();
   await button(page, "場から退出").click();
   await expect(button(page, "場に招く")).toBeVisible();
-  await expectEntryOnBothTabs(true);
+  await expectEntryOnBothTabs();
   await expect(button(page, "観察を始める")).toBeDisabled();
   expect(await calls()).toEqual([...beforeRemount, "apply_change"]);
 }

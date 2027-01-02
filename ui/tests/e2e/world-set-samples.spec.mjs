@@ -50,6 +50,7 @@ test("first preparation returns from read-only sample results without selecting 
   const navigationBox = await nav.boundingBox();
   await expect(page.locator(".layout > header")).toHaveCount(0);
   await expect(nav.locator("select")).toHaveCount(0);
+  await button(page, "観察をはじめる準備").click();
   const preparation = page.getByRole("region", { name: "観察をはじめる準備" });
   await button(preparation, title).click();
   const dialog = page.getByRole("dialog", { name: title });
@@ -125,6 +126,38 @@ test("first preparation returns from read-only sample results without selecting 
     "review_world_set_import",
     "accept_world_set",
   ]);
+});
+
+test("closing a guided sample result returns without selecting an observation target", async ({
+  page,
+}) => {
+  await page.goto(fixture + "&sampleStart=empty");
+  const label = "観察をはじめる準備";
+  await button(page, label).click();
+  const guide = page.getByRole("region", { name: label });
+  await button(guide, title).click();
+  await button(page, title).click();
+  const dialog = page.getByRole("dialog", { name: title });
+  await confirmSample(dialog, "雨窓の休憩室");
+  await expect(
+    dialog.getByRole("region", { name: "取り込み結果" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(guide.getByRole("heading", { level: 2 })).toBeFocused();
+  await expect(guide).toContainText("箱庭で観察する場を確認してください");
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "preview_world_set_import",
+    "review_world_set_import",
+    "accept_world_set",
+    "cancel_world_set_preview",
+  ]);
+
+  await openSettings(page);
+  await button(page, title).click();
+  await page.keyboard.press("Escape");
+  await expect(transfer(page)).toHaveAttribute("aria-current", "location");
+  await expect(button(page, "準備に戻る")).toHaveCount(0);
+  await expect(guide).toHaveCount(0);
 });
 
 test("returning to a sample after cancellation and replay keeps the current observation", async ({
@@ -285,6 +318,7 @@ test("v3 sample residents reach explicit observation after separate membership a
 }) => {
   const external = await localOnly(context, baseURL);
   await page.goto(fixture + "&sampleStart=empty&samplePreparation");
+  await button(page, "観察をはじめる準備").click();
   const guide = page.getByRole("region", { name: "観察をはじめる準備" });
   const modal = (name) => page.getByRole("dialog", { name, exact: true });
   const types = async () =>

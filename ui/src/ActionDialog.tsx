@@ -19,7 +19,7 @@ import type { CommandCompletion } from "./CommandFeedback.js";
 export { CommandFeedbackContext } from "./CommandFeedback.js";
 export const GuidedDialogContext = createContext<{
   target: string;
-  onReturn: () => void;
+  onReturn?: () => void;
 } | null>(null);
 
 export type DialogDisclosure = {
@@ -80,9 +80,11 @@ export function ActionDialog({
   const guide = useContext(GuidedDialogContext);
   const guided = guide !== null && guide.target === guideTarget;
   const guidedOpened = useRef(false);
+  const returnToGuide = useRef<(() => void) | undefined>(undefined);
   const returnFocus = disclosure?.returnFocus;
 
   function open() {
+    returnToGuide.current = guided ? guide.onReturn : undefined;
     const dialog = modal.current;
     beginCommandDialog(dialog);
     setOpening((current) => current + 1);
@@ -145,8 +147,10 @@ export function ActionDialog({
         }}
         onClose={() => {
           if (modal.current?.open) return;
+          const returnFromDialog = returnToGuide.current;
+          returnToGuide.current = undefined;
           onClosed?.();
-          if (guided) guide.onReturn();
+          if (returnFromDialog) returnFromDialog();
           else if (returnFocus) returnFocus();
           else opener.current?.focus();
         }}

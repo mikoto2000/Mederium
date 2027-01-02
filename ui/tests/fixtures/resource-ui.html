@@ -3010,6 +3010,19 @@
           };
         }
         if (
+          scene === "onboarding-ready" &&
+          command === "apply_change" &&
+          args.value.kind === "World"
+        ) {
+          const saved = { ...args.value.value, revision: 1 };
+          catalog.world = saved;
+          snapshot.editingCatalog.world = saved;
+          snapshot.observationWorlds = [
+            { ...saved, selectedPlaceId: null, places: [] },
+          ];
+          return;
+        }
+        if (
           ["onboarding", "onboarding-read-error"].includes(scene) &&
           command === "apply_change"
         ) {
@@ -3883,6 +3896,9 @@
                 React.createElement(ResourceApp, { service, key: "remounted" }),
               );
             window.onboardingSnapshotGate = {
+              failNext: () => {
+                failSnapshot = true;
+              },
               hold: () => {
                 holdJourneySnapshot = true;
                 document.dispatchEvent(new Event("visibilitychange"));

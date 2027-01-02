@@ -215,7 +215,7 @@ type Controls = {
 
 type ImportOptions = {
   source?: "file" | "samples";
-  onResultClosed?: () => void;
+  onImportClosed?: () => void;
 };
 
 type ImportResult = {
@@ -329,8 +329,9 @@ function WorldSetWorkflow({
   command,
   importing = false,
   source = "file",
-  onResultClosed,
+  onImportClosed,
 }: Controls & Partial<ImportOptions> & { importing?: boolean }) {
+  const returnAfterImport = useRef<(() => void) | undefined>(undefined);
   const cancel = useCallback((id: string) => service.cancel(id), [service]);
   const { preview, update } = useFilePreview<WorldSetPreview>(cancel);
   const [selection, setSelection] = useState(empty);
@@ -450,11 +451,16 @@ function WorldSetWorkflow({
       disabled={disabled}
       busy={busy}
       closeOnSuccess={importing ? false : "transfer-world-set"}
-      onOpened={!importing ? (dialog) => start(undefined, dialog) : undefined}
+      onOpened={(dialog) => {
+        if (importing) returnAfterImport.current = onImportClosed;
+        else start(undefined, dialog);
+      }}
       onClosed={() => {
         clear();
         setResult(null);
-        if (result) onResultClosed?.();
+        const onReturn = returnAfterImport.current;
+        returnAfterImport.current = undefined;
+        onReturn?.();
       }}
     >
       {result ? (

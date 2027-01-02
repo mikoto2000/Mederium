@@ -146,7 +146,7 @@ for (const [width, zoom] of [
   });
 }
 
-test("prepared garden has no action row while a turn is processing", async ({
+test("prepared garden keeps its read-only entry while a turn is processing", async ({
   page,
 }) => {
   await openGarden(page, 500);
@@ -159,9 +159,14 @@ test("prepared garden has no action row while a turn is processing", async ({
   await setRunning(page, true);
   await visit(page, "観察");
   await expect(button(page, "一時停止")).toBeVisible();
-  await expect(button(page, preparation)).toHaveCount(0);
+  await expect(button(page, preparation)).toBeVisible();
   await visit(page, "箱庭");
-  await expectNoInterrupt(page);
+  await expectNoInterrupt(page, true);
+  await button(page, preparation).click();
+  const guide = page.getByRole("region", { name: preparation });
+  await expect(guide.getByRole("heading", { level: 2 })).toBeFocused();
+  await expect(guide.getByText("必須の準備")).toBeVisible();
+  expect(await page.evaluate(() => window.gardenActions.calls)).toEqual([]);
 });
 
 for (const width of [320, 500, 1182]) {
@@ -370,14 +375,14 @@ test("garden tree and detail keep their selection and scroll independently", asy
   );
 });
 
-test("an unregistered garden offers embedded preparation and sample registration", async ({
+test("an unregistered garden offers the preparation entry and sample registration", async ({
   page,
 }) => {
   await page.goto("/ui/tests/fixtures/resource-ui.html?scene=onboarding");
   const guide = page.getByRole("region", { name: preparation });
-  await expect(guide).toBeVisible();
-  await expect(button(page, preparation)).toHaveCount(0);
-  await expectNoInterrupt(page);
+  await expect(guide).toHaveCount(0);
+  await expectNoInterrupt(page, true);
+  await button(page, preparation).click();
   await button(guide, "サンプルワールドを選ぶ").click();
   await button(page, "サンプルワールドを選ぶ").click();
   const samples = page.getByRole("dialog", { name: "サンプルワールドを選ぶ" });
@@ -434,8 +439,7 @@ test("initial garden aligns its notice and preparation through resize and scroll
   await page.goto("/ui/tests/fixtures/resource-ui.html?scene=onboarding");
   const guide = page.getByRole("region", { name: preparation });
   const sample = button(guide, "サンプルワールドを選ぶ");
-  await expect(guide).toBeVisible();
-  await expect(sample).toBeVisible();
+  await expect(button(page, preparation)).toBeVisible();
   await expect(button(page, "観察")).toBeDisabled();
   await expect(button(page, "観察")).toHaveAttribute(
     "aria-describedby",
@@ -449,11 +453,7 @@ test("initial garden aligns its notice and preparation through resize and scroll
   const measurements = await gardenGeometry(page, {
     notice: "#observe-unavailable",
     heading: ".management-hub > h2",
-    preparation: ".resource-preparation > h2",
-    next: ".resource-preparation > h3",
-    required: ".resource-preparation > h3:nth-of-type(2)",
-    firstItem: ".resource-preparation > ol > li",
-    primary: ".resource-preparation > div > button",
+    preparation: ".management-actions > button",
     registration: "#world-registration > h3",
     registrationButton: "#world-registration > button",
   });
@@ -464,19 +464,12 @@ test("initial garden aligns its notice and preparation through resize and scroll
   for (const measurement of measurements) {
     const { viewport, padding, contentWidth, boxes } = measurement;
     const gutter = (viewport - Math.min(viewport, contentWidth)) / 2 + padding;
-    for (const key of [
-      "heading",
-      "notice",
-      "preparation",
-      "next",
-      "required",
-      "registration",
-    ]) {
+    for (const key of ["heading", "notice", "registration"]) {
       expect
         .soft(boxes[key].left, `${viewport}px: ${key}`)
         .toBeCloseTo(gutter, 0);
     }
-    for (const key of ["firstItem", "primary", "registrationButton"]) {
+    for (const key of ["preparation", "registrationButton"]) {
       expect.soft(boxes[key].left).toBeGreaterThanOrEqual(gutter);
       expect.soft(boxes[key].right).toBeLessThanOrEqual(viewport - gutter);
     }
@@ -494,6 +487,7 @@ test("initial garden aligns its notice and preparation through resize and scroll
     await page.locator("main").evaluate((main) => main.scrollTop),
   ).toBeGreaterThan(0);
 
+  await button(page, preparation).click();
   await sample.click();
   const sampleTrigger = button(page, "サンプルワールドを選ぶ");
   await sampleTrigger.click();
@@ -503,7 +497,7 @@ test("initial garden aligns its notice and preparation through resize and scroll
   await expect(button(dialog, "取り込み内容を確認")).toBeVisible();
   await button(dialog, "サンプルワールドの選択を閉じる").click();
   await expect(dialog).toHaveCount(0);
-  await expect(sampleTrigger).toBeFocused();
+  await expect(guide.getByRole("heading", { level: 2 })).toBeFocused();
   await expect
     .poll(() =>
       page.evaluate(() => window.onboardingCalls.map(({ command }) => command)),
