@@ -205,10 +205,20 @@ test("the evaluation guide can review the saved route without approving it", asy
   await expect(
     approval.getByText("APIキー認証", { exact: true }),
   ).toBeVisible();
-  const consent = approval.getByRole("combobox", { name: "平文送信" });
-  await expect(consent).toHaveValue("Denied");
-  await expect(consent).toHaveAccessibleDescription(/本文.*APIキー/);
-  await consent.selectOption("DedicatedKeyAndBody");
+  const keyConsent = approval.getByRole("checkbox", {
+    name: "この接続専用の制限付きAPIキーを平文で送信することに同意する",
+  });
+  const approvePlaintext = approval.getByRole("button", {
+    name: "平文送信を承認",
+  });
+  await expect(
+    approval.getByRole("combobox", { name: "平文送信" }),
+  ).toHaveCount(0);
+  await expect(keyConsent).not.toBeChecked();
+  await expect(approvePlaintext).toBeDisabled();
+  await expect(keyConsent).toHaveAccessibleDescription(/本文.*APIキー/);
+  await keyConsent.check();
+  await expect(approvePlaintext).toBeEnabled();
   await button(approval, "送信先を承認を閉じる").click();
   await expect(open).toBeVisible();
   await expect(approval).toHaveCount(0);

@@ -5,6 +5,15 @@
 :root {
   --main-content-width: 1100px;
   --main-padding: 2rem;
+  --control-ink: #51443e;
+  --control-surface: #fffcf6;
+  --control-border: #8a704f;
+  --control-hover: #ede1cb;
+  --control-primary: #66523d;
+  --control-primary-hover: #59442f;
+  --control-unavailable-ink: #6b5b4e;
+  --control-unavailable-surface: #f0e8dc;
+  --focus-ring: #5d4775;
   font-family: system-ui, "Yu Gothic", sans-serif;
   color: #27342f;
   background: #f5f3ed;
@@ -73,7 +82,6 @@
   margin-bottom: 0.65rem;
 }
 .timeline-history button[aria-disabled="true"] {
-  opacity: 0.65;
   cursor: default;
 }
 .timeline-history [role="status"] {
@@ -209,28 +217,17 @@ nav {
   border-bottom: 1px solid #dcded4;
 }
 button {
-  border: 1px solid #cbd1c8;
+  border: 1px solid var(--control-border);
   border-radius: 6px;
   padding: 0.55rem 0.95rem;
-  background: #fcfbf7;
-  color: #27342f;
   margin: 0.2rem;
-}
-button:hover:not(:disabled) {
-  background: #e9ede4;
-}
-button[aria-current="page"],
-.primary {
-  background: #35594a;
-  color: #fff;
-  border-color: #35594a;
 }
 button:disabled {
   opacity: 0.55;
 }
 :focus-visible {
-  outline: 3px solid #8f6740;
-  outline-offset: 3px;
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 h1 {
   font-family: Georgia, "Yu Mincho", serif;
@@ -299,11 +296,16 @@ input,
 textarea,
 select {
   width: 100%;
-  border: 1px solid #cbd1c8;
+  border: 1px solid var(--control-border);
   border-radius: 5px;
   padding: 0.6rem;
   background: #fff;
-  color: #27342f;
+}
+:is(input, textarea, select)[aria-invalid="true"] {
+  border-color: #a54535;
+}
+input:is([type="checkbox"], [type="radio"]) {
+  accent-color: var(--control-primary);
 }
 textarea {
   line-height: 1.6;
@@ -442,20 +444,52 @@ button,
 input,
 textarea,
 select {
-  color: #51443e;
+  color: var(--control-ink);
 }
 button {
-  border-color: #b99a5e;
-  background: #fffcf6;
+  background: var(--control-surface);
 }
-button:hover:not(:disabled) {
-  background: #ede1cb;
+button:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--control-hover);
 }
-button[aria-current="page"],
-.primary {
-  background: #66523d;
-  border-color: #66523d;
-  color: #fffcf6;
+button[aria-disabled="true"]:not(:disabled),
+.avatar-paste[aria-disabled="true"] {
+  background: var(--control-unavailable-surface);
+  border-color: var(--control-border);
+  border-style: dashed;
+  color: var(--control-unavailable-ink);
+}
+:is(button[aria-current="page"], .primary) {
+  background: var(--control-primary);
+  border-color: var(--control-primary);
+  color: var(--control-surface);
+}
+:is(button[aria-current="page"], .primary):hover:not(
+    :disabled,
+    [aria-disabled="true"]
+  ) {
+  background: var(--control-primary-hover);
+  border-color: var(--control-primary-hover);
+}
+:is(button[aria-current="page"], .primary):focus-visible {
+  box-shadow: 0 0 0 2px var(--control-surface);
+}
+button:is(
+  [aria-current="page"],
+  [aria-current="true"],
+  [aria-current="location"],
+  [aria-pressed="true"]
+),
+.companion-tree button[aria-pressed="true"] > span:first-child {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+}
+
+@media (forced-colors: active) {
+  :root {
+    --focus-ring: CanvasText;
+  }
 }
 .observation {
   max-width: 900px;
@@ -938,9 +972,6 @@ nav {
   margin-left: 12px;
   font-size: 0.85rem;
 }
-.model-registration input[aria-invalid="true"] {
-  border-color: #a54535;
-}
 .play-button {
   min-width: 120px;
 }
@@ -1187,11 +1218,8 @@ footer {
   cursor: text;
 }
 .avatar-paste:focus {
-  outline: 3px solid #8f6740;
-  outline-offset: 3px;
-}
-.avatar-paste[aria-disabled="true"] {
-  opacity: 0.55;
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 .sample-review fieldset {
   min-width: 0;
@@ -1283,16 +1311,6 @@ html:has(.layout > .primary-navigation) {
   min-width: 0;
   padding-inline: clamp(5px, 2vw, 20px);
   font-weight: 600;
-}
-.primary-navigation button[aria-disabled="true"] {
-  opacity: 0.55;
-}
-.primary-navigation button[aria-current="page"] {
-  box-shadow: inset 0 -3px #856540;
-}
-.garden-tree button[aria-current="true"] {
-  font-weight: bold;
-  box-shadow: inset 0 -3px #856540;
 }
 .management-actions {
   display: flex;
@@ -1506,16 +1524,10 @@ html:has(.layout > .primary-navigation) {
   min-inline-size: 32px;
   min-block-size: 32px;
   margin-inline-start: auto;
-  border-color: #aca190;
-  background: #fffcf6;
+  border-color: var(--control-border);
+  background: var(--control-surface);
   white-space: nowrap;
   font-size: 0.85rem;
-}
-.garden-tree .garden-add:hover:not([aria-disabled="true"]) {
-  background: #e9ede4;
-}
-.garden-tree .garden-add[aria-disabled="true"] {
-  opacity: 0.55;
 }
 .garden-add-icon {
   position: relative;
@@ -1546,10 +1558,15 @@ html:has(.layout > .primary-navigation) {
 .garden-tree button[aria-current="true"],
 .settings-contents button[aria-current="location"] {
   background: #ded7c9;
-  border-color: #aca190;
+  border-color: var(--control-border);
   border-radius: 4px;
-  box-shadow: none;
   font-weight: bold;
+}
+:is(
+    .garden-tree button[aria-current="true"],
+    .settings-contents button[aria-current="location"]
+  ):hover:not(:disabled, [aria-disabled="true"]) {
+  background: #e8e0d3;
 }
 .settings-detail {
   min-width: 0;
@@ -1557,7 +1574,6 @@ html:has(.layout > .primary-navigation) {
   scroll-padding-block: 1rem;
 }
 .settings-detail h3:focus-visible {
-  outline: 2px solid #856540;
   outline-offset: 3px;
 }
 .settings-detail > .settings-card:last-child {
@@ -1989,6 +2005,10 @@ html:has(.layout > .primary-navigation) {
   border-color: #657c6d;
   background: #e0ebdf;
   color: #273c31;
+}
+.companion
+  button[aria-pressed="true"]:hover:not(:disabled, [aria-disabled="true"]) {
+  background: #d9e7d8;
 }
 .companion-mark {
   color: #755026;

@@ -68,14 +68,14 @@
 | IMP-003 | 内部状態の非公開化 | SPEC | ユーザー決定 | P0 | 採用 | 完了 | 4.5A | R14 | AC39 |
 | IMP-004 | 開始後MEMORYの非公開化 | SPEC | ユーザー決定 | P0 | 採用 | 完了 | 4.5A | R14 | AC39 |
 | IMP-005 | 開発者向け専用ビルド | FEATURE | ユーザー決定 | P0 | 採用 | 完了 | 4.5A | R15 | AC39 |
-| IMP-006 | 開発者デバッグ画面 | FEATURE | ユーザー決定 / [#402](https://github.com/mikoto2000/Mederium/issues/402) | P1 | 採用 | 一部実装済み | 4.5A/C5（今回範囲） | R15/R32 | AC39/AC44/AC93 |
-| IMP-007 | ターン単位ファイル出力 | FEATURE | ユーザー決定 | P1 | 採用 | 一部実装済み | 4.5A/C5（今回範囲） | R15/R32 | AC39/AC44/AC93 |
+| IMP-006 | 開発者デバッグ画面 | FEATURE | ユーザー決定 / [#402](https://github.com/mikoto2000/Mederium/issues/402) / [#421](https://github.com/mikoto2000/Mederium/issues/421) | P1 | 採用 | 一部実装済み | 4.5A/C5（今回範囲） | R15/R32 | AC39/AC44/AC93 |
+| IMP-007 | ターン単位ファイル出力 | FEATURE | ユーザー決定 / [#421](https://github.com/mikoto2000/Mederium/issues/421) | P1 | 採用 | 一部実装済み | 4.5A/C5（今回範囲） | R15/R32 | AC39/AC44/AC93 |
 | IMP-008 | 初期MEMORY | FEATURE | 追加候補 | P2 | 不採用 | 対応不要 | 4.5C | R20 | AC43 |
 | IMP-009 | 自然言語の気分・関心事・意図 | FEATURE | 追加候補 | P2 | 未決定 | 設計中 | 4.5C | R20 | AC43 |
 | IMP-010 | 日常会話の記憶圧縮 | QUALITY | 改善候補 | P1 | 未決定 | 一部実装済み | 4.5C | R20 | AC43 |
 | IMP-011 | 場の動的状態 | FEATURE | AI将来提案 | P3 | 保留 | 調査中 | 将来 | R01（関連候補） | 未採番（候補） |
 | IMP-012 | 外部会話ログ配信 | FEATURE | AI将来提案 | P3 | 保留 | 調査中 | 将来 | R11 | 未採番（候補） |
-| IMP-013 | ファンシー・ファンタジーUI | UX | ユーザー決定 / [#403](https://github.com/mikoto2000/Mederium/issues/403) | P1 | 採用 | 一部実装済み | 5 | R16 | AC39/AC46 |
+| IMP-013 | ファンシー・ファンタジーUI | UX | ユーザー決定 / [#403](https://github.com/mikoto2000/Mederium/issues/403)・[#418](https://github.com/mikoto2000/Mederium/issues/418) | P1 | 採用 | 一部実装済み | 5 | R16 | AC39/AC46 |
 | IMP-014 | 小円形封筒テーマボタン | UX | ユーザー決定 | P1 | 採用 | 完了 | 5 | R16 | AC39 |
 | IMP-015 | 箱庭管理入口 | UX | 好意的評価案 | P1 | 採用 | 完了 | 5 | R16/R21 | AC46 |
 | IMP-016 | 新しい住人を迎えるUI | UX | 好意的評価案 | P1 | 保留 | 一部実装済み | 4.5B/5 | R17 | AC40 |
@@ -181,7 +181,7 @@
 | IMP-116 | 住人一覧の見出し・登録・削除ボタンとカードレイアウトの整理 | UX | 2027-01-02利用者体験評価・修正方針指定 / [#371](https://github.com/mikoto2000/Mederium/issues/371) | P2（案） | 採用 | 一部実装済み | V1 #371 | R46（関連） | [371-1〜7](../quality/ACCEPTANCE_CRITERIA.md#issue-371) |
 | IMP-117 | 初期設定ウィザードから接続先を編集できるようにする | BUG/UX | 2027-01-02利用者体験評価・修正方針指定 / [#372](https://github.com/mikoto2000/Mederium/issues/372) | P1（案） | 採用 | 検証中 | Windows通常版 #372 | R08（関連） | AC46（関連） |
 | IMP-118 | 全画面のエラー・警告・通知の表示設計を見直し統一する | BUG/UX | 2027-01-02利用者体験評価・改善方針採用 / [#373](https://github.com/mikoto2000/Mederium/issues/373) | P1（案） | 採用 | 一部実装済み | V1向けUX改善 #373 | R16/R43（関連） | AC46/AC109/AC124〜127（関連）、373-1〜8 |
-| IMP-119 | 送信先承認の平文送信セレクトボックスを廃止し認証方式に応じた確認にする | UX | 2027-01-02利用者体験評価・AI改善提案への採用指示 / [#374](https://github.com/mikoto2000/Mederium/issues/374) | P2（案） | 採用 | 一部実装済み | P4後改善 #374 | R08/R09（関連） | AC16/AC46（関連） |
+| IMP-119 | 送信先承認の平文送信セレクトボックスを廃止し認証方式に応じた確認にする | UX | 2027-01-02利用者体験評価・AI改善提案への採用指示 / [#374](https://github.com/mikoto2000/Mederium/issues/374) | P2（案） | 採用 | 検証中 | P4後改善 #374 | R08/R09（関連） | AC16/AC46（関連） |
 | IMP-120 | 初期設定ウィザードの処理待ち・画面切り替え時にローディングを表示する | UX | 2027-01-02利用者体験評価・改善要望 / [#375](https://github.com/mikoto2000/Mederium/issues/375) | P2（案） | 採用 | 一部実装済み | 初期設定UX #375 | R08/R16（関連） | AC46（関連） |
 | IMP-121 | 接続先・モデルの確認処理から世界依存を解消し、不要な世界依存を横断調査する | BUG/UX/仕様変更 | 2027-01-02利用者体験評価・AI改善提案への採用指示 / [#376](https://github.com/mikoto2000/Mederium/issues/376) | P1（案） | 採用 | 実装済み | P4後改善 #376 | R08/R09/R16/R29/R36/R33/R46（関連） | AC46/AC92/AC95/AC111/AC112/AC137/AC162（関連） |
 | IMP-122 | ワールドセット取り込み画面の用語統一と取り込み結果の表示・操作整理 | UX | 2027-01-02利用者体験評価・改善方針採用 / [#377](https://github.com/mikoto2000/Mederium/issues/377) | P2（案） | 採用 | 検証中 | V1 改善 #377 | R48（関連） | AC146〜148（関連） |
@@ -452,7 +452,7 @@ Windows最小専用ビルドの残作業なし。全DEV機能/traceはIMP-006/00
 - 関連受け入れ条件: AC39/AC44/AC93
 - 関連する改善項目: [IMP-005](#imp-005)、[IMP-007](#imp-007)、[IMP-010](#imp-010)、[IMP-030](#imp-030)、[IMP-043](#imp-043)
 - 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)、[ADR0020](../adr/0020-energy-and-world-token-cap.md)
-- 関連Issue: [#402](https://github.com/mikoto2000/Mederium/issues/402)（現行実績・残作業の棚卸し）
+- 関連Issue: [#402](https://github.com/mikoto2000/Mederium/issues/402)（現行実績・残作業の棚卸し）、[#421](https://github.com/mikoto2000/Mederium/issues/421)（既存記録の関連表示）
 - 関連PR: [#12](https://github.com/mikoto2000/Mederium/pull/12)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）、[#58](https://github.com/mikoto2000/Mederium/pull/58)（C5統合・全ローカルCI/main回帰/cleanup済み）、[#407](https://github.com/mikoto2000/Mederium/pull/407)（未起票項目の棚卸し）
 
 ### 背景・問題
@@ -471,19 +471,27 @@ DEV でターン・住人・LLM 利用量・記憶・イベント等を読み取
 
 独立の読み取り専用 Memory Inspector で住人と記憶整理を参照できる。PR #58 で統合した別 identifier／DB／lock／cache／資格情報 namespace の診断実行版は、現行の Application/Driver を用い、資源・判断・抽選・独立した精算状態・回復・お手入れを型付き有限 JSONL に記録する。読取 CLI は既存ファイルの保持状態と利用量等を集計する。通常版からの内部診断の除外、専用の分析画面の有無、旧画面ごとの対応は [現行の入口と旧7画面](../verification/issue-402/INVENTORY.md) を参照。
 
+#421 の未統合候補では、既存の静的 JSONL を読む CLI に実行明細と run・ターン・用途による絞り込みを追加した。4.5A/C5 の既存読取側の改善で、候補の合成検証を完了した。[#421 の読取表示](../verification/issue-421/INVENTORY.md#読取表示の候補)
+
 ### 実装・検証の根拠
 
 [C5の全65CI/main回帰/cleanup](../verification/resource-diagnostics/CI_RESULTS.json)と[実行記録](../verification/resource-diagnostics/RUN_RESULTS.md)。CI a8bbd28、文書のみ最終e532563、通常merge60af83e。main Rust444/ignored21・UI44・文書238・退役33・台帳12・ambient4成功、93成果物hashを保全し専用worktree/branchを通常削除。独立第三者レビュー未実施、自己レビュー。
 
 [#402 の受入条件と検証](../verification/issue-402/INVENTORY.md) で、公開基点 `658d35246a0af69ed045d92592d14fa920d154aa` の R15/R32・AC39/44/93 をコードと照合。#12 の Windows 架空 DB での最小 Inspector、#20 の当時の活動・金銭診断、#27 の設計、#58 の限定記録とローカル検証を根拠として記録した。
 
+#421 では固定合成記録2本における全判断443件・全発話52件を同じ run 内のターンに結び付け、発話の確定結果と照合した。[#421 の証拠と判定](../verification/issue-421/INVENTORY.md)
+
 ### 残作業・未検証事項
 
-C5 の限定実装には既存の完了証拠がある。全 DEV 画面・観測対象と AC44 の対象 OS 別判定、基点での通常版と診断版の同一入力比較、配布 GUI・実 LLM 品質は未確認。世界非所属の接続確認が既存の DEV 診断記録に含まれない可能性は静的所見で、実際の発生は未確認。既存の非機密診断を読み取る表示・完全性確認は候補段階。出力形式と記録範囲は [IMP-007](#imp-007) で追跡する。[#402 の棚卸し](../verification/issue-402/INVENTORY.md#観測範囲の未確認)
+C5 の限定実装には既存の完了証拠がある。全 DEV 画面・観測対象と AC44 の対象 OS 別判定、基点での通常版と診断版の同一入力比較、配布 GUI・実 LLM 品質は未確認。#421 では固定合成記録に接続確認や再生成の診断リンクが見当たらず、実際の診断欠損は未確認。読取明細の修正候補の独立再レビュー、CI、main 統合と統合後回帰が残る。出力形式と記録範囲は [IMP-007](#imp-007) で追跡する。[#421 の判定](../verification/issue-421/INVENTORY.md)
 
 旧世界・観察仲間の予算専用画面は #340 の廃止方針で不要。#360 が静的に確認した旧休眠分岐は現在の基点にも残る。旧上限だけで実際に休眠するかは未確認で、[#340 の既存未決事項](OPEN_ISSUES.md#issue-340-予算廃止の方針と現行の動作) で追跡する。
 
 ### 更新履歴
+
+2027-01-03: #421 の独立レビュー指摘を受け、ターン番号の欠落・不正・不一致を明細で不明とし、利用量の矛盾表示を集計と一致させた。固定合成記録と架空入力で再検証し、採用／一部実装済みを維持。[修正と再検証](../verification/issue-421/INVENTORY.md#独立レビュー指摘への対応)
+
+2027-01-02: #421 で固定合成記録2本と公開仕様を照合し、実行とターンの読取明細・絞り込みを候補で実装して合成検証した。独立レビュー・main 統合前。採否「採用」・対応状況「一部実装済み」を維持。[#421 の証拠](../verification/issue-421/INVENTORY.md)
 
 2027-01-02: #408 統合後の公開 main `7c88620871fee5e4ccda024cc345bfdf425c9f27` で独立レビュー指摘を反映。世界非所属の接続確認に関する診断の静的所見と、旧休眠分岐の残存・実動作未確認を追記した。採否「採用」・対応状況「一部実装済み」を維持。
 
@@ -518,7 +526,7 @@ C5 の限定実装には既存の完了証拠がある。全 DEV 画面・観測
 - 関連受け入れ条件: AC39/AC44/AC93
 - 関連する改善項目: [IMP-005](#imp-005)、[IMP-006](#imp-006)、[IMP-030](#imp-030)、[IMP-041](#imp-041)、[IMP-043](#imp-043)
 - 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)、[ADR0020](../adr/0020-energy-and-world-token-cap.md)
-- 関連Issue: なし
+- 関連Issue: [#421](https://github.com/mikoto2000/Mederium/issues/421)（固定記録の完全性・記録範囲の照合）
 - 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）、[#58](https://github.com/mikoto2000/Mederium/pull/58)（C5統合・全CI/main回帰/cleanup済み）
 
 ### 背景・問題
@@ -537,15 +545,23 @@ DEV限定ターン単位ファイル出力。JSONL、commit/draft・欠番・末
 
 PR58通常merge60af83eでdiagnostic-dev限定の逐次JSONL writerとローカル分析を統合済み。queue256/record16KiB/file8MiB×4、try_send/単一worker sequence/欠損/rotation/開始終了/静的警告を持つ。検証済みの新しい持続力理由、元気/疲労/行動種別、判断省略/意思/欲求/実抽選、用途/住人別usage/Unknown/独立口座receipt、回復/care、休眠/再開理由を記録する。全65CI・main回帰・cleanupを完了。全文MEMORY復元や全trace候補/全DEV機能へ範囲を広げず、採用/一部実装済みとする。
 
+#421 の未統合候補では過大行の断片を別の行として採らず、不正・矛盾した利用量を集計から除外する。4.5A/C5 の既存ファイル読取側を対象とする。[#421 の読取表示](../verification/issue-421/INVENTORY.md#読取表示の候補)
+
 ### 実装・検証の根拠
 
 [C5の全65CI/main回帰/cleanup](../verification/resource-diagnostics/CI_RESULTS.json)と[実行記録](../verification/resource-diagnostics/RUN_RESULTS.md)。CI a8bbd28、文書のみ最終e532563、通常merge60af83e。main Rust444/ignored21・UI44・文書238・退役33・台帳12・ambient4成功、93成果物hashを保全し専用worktree/branchを通常削除。独立第三者レビュー未実施、自己レビュー。
 
+#421 で既存の固定合成ファイル2本を公開 SHA-256 と照合した。保持範囲の欠番・重複・途中切れ・申告欠損は観測せず、正常終了行を確認した。保持の完全性と用途ごとの記録範囲は別に判定した。[#421 の証拠と判定](../verification/issue-421/INVENTORY.md)
+
 ### 残作業・未検証事項
 
-今回のC5有限ファイル出力/分析に残作業なし。全文MEMORY復元・全trace候補・全DEV画面/全OSは今回の完成範囲に含めず、元の残範囲と区別する。実LLM品質は有限Alphaの別検証。
+C5 の有限ファイル出力の既存検証は完了済み。#421 の固定記録では世界非所属の接続確認や補正・再生成の診断出力の有無を確定できない。読取改善の修正候補の独立再レビュー、CI、main 統合と統合後回帰が残る。全文 MEMORY 復元・全 trace 候補・全 DEV 画面・全 OS は元の残範囲。実 LLM 品質は有限 Alpha の別検証。[#421 の判定](../verification/issue-421/INVENTORY.md)
 
 ### 更新履歴
+
+2027-01-03: #421 の独立レビュー指摘を受け、ターン番号に不備がある run を不完全とし、同一利用量版の用途・住人 ID に矛盾がある実行を明細と集計で同じ判定に揃えた。修正後の読取検証に合格し、採用／一部実装済みを維持。[修正と再検証](../verification/issue-421/INVENTORY.md#独立レビュー指摘への対応)
+
+2027-01-02: #421 で固定合成記録2本の保持状態・利用量・記録範囲を照合し、読取改善候補を合成検証した。独立レビュー・main 統合前。採否「採用」・対応状況「一部実装済み」を維持。[#421 の証拠](../verification/issue-421/INVENTORY.md)
 
 2026-12-02 C5統合完了: 採否は採用を維持、対応状況は一部実装済み。PR58通常merge60af83e・全65CI/main回帰/cleanupを確認して現在値を更新。統合前の現在欄/根拠/残作業は[履歴](IMPROVEMENT_BACKLOG_HISTORY_C5.md#premerge-imp-007)へ保全し、全DEV完成/実LLM品質と区別した。
 
@@ -820,7 +836,7 @@ PLACE Markdownは編集できるが、動的環境state・更新処理なし。
 - 関連受け入れ条件: AC39/AC46
 - 関連する改善項目: [IMP-014](#imp-014)、[IMP-015](#imp-015)、[IMP-016](#imp-016)、[IMP-017](#imp-017)、[IMP-027](#imp-027)
 - 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
-- 関連Issue: [#403](https://github.com/mikoto2000/Mederium/issues/403)（現行実績・残作業の棚卸し）
+- 関連Issue: [#403](https://github.com/mikoto2000/Mederium/issues/403)（現行実績・残作業の棚卸し）、[#418](https://github.com/mikoto2000/Mederium/issues/418)（共通操作のコントラスト・フォーカス）、[#422](https://github.com/mikoto2000/Mederium/issues/422)（統合後の画面回帰）
 - 関連PR: [#7](https://github.com/mikoto2000/Mederium/pull/7)、[#13](https://github.com/mikoto2000/Mederium/pull/13)、[#19](https://github.com/mikoto2000/Mederium/pull/19)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#407](https://github.com/mikoto2000/Mederium/pull/407)（#403 起票時の台帳整理）
 
 ### 背景・問題
@@ -845,11 +861,17 @@ P3／PR #13 までに、会話主体の通常観察、カード、小円形封�
 
 [#403 検証記録](../verification/issue-403/RUN_RESULTS.md) に固定版の [ResourceApp](../../ui/src/ResourceApp.tsx)・[ResourceObserver](../../ui/src/ResourceObserver.tsx)・共通CSSの静的照合、Chrome／Edgeの既存合成と過去のWindows実画面を記録。#391 の既存Chrome対照は実効500×499pxで会話欄174.0625px（35%基準174.65pxに未達）、500×555pxで230.0625px（合格）。現在の基点では再測定していない。共通主ボタン・選択中ナビのホバー文字は固定CSSの静的計算で1.26:1。
 
+#418 のローカル候補で共通ボタンと入力枠の配色、選択中の下線、キーボードフォーカスの輪郭を調整した。公開 main `2ba92a5` との Edge 静的比較で、主ボタンと選択中ナビのホバー文字は 1.26:1 から 8.94:1 に改善。観察、箱庭、設定、観察仲間、取り込みの架空表示で代表的な境界、選択印、警告文とフォーカスを確認した。独立レビュー後、利用不可のナビと画像貼り付け欄に破線を加え、Edge の強制配色でも外側のフォーカス輪郭と併せて識別できることを確認。 [#418 検証記録](../verification/issue-418/RUN_RESULTS.md)
+
 ### 残作業・未検証事項
 
-P5対象画面の範囲、共通操作の文字・入力境界・フォーカス、短い観察領域の配分、最小トークンの適用を検討する。高密度表示の既定化・切替・上部カード折りたたみは [#389／IMP-130](#imp-130) の担当。PR #409（#382）の統合以降の観察画面の調査・描画再測定は未実施。現行製品 WebView2 の同寸法と拡大、OS明暗・強制配色・表示倍率、キーボードによるフォーカスの可視性とスクリーンリーダーは未確認。 [PR #409](https://github.com/mikoto2000/Mederium/pull/409) · [修正候補と受入方法](../verification/issue-403/INVENTORY.md#3-最小トークンと修正候補)
+P5対象画面の範囲、短い観察領域の配分、画面固有の配色と最小トークンの適用に残作業がある。高密度表示の既定化・切替・上部カード折りたたみは [#389／IMP-130](#imp-130) の担当。#418 は公開 main への統合・CI・統合後検証が未実施。現行製品 WebView2 の同寸法と拡大、OSの明暗・強制配色・表示倍率、製品全体のキーボード操作とスクリーンリーダーは未確認。全体表示の回帰は [#422](https://github.com/mikoto2000/Mederium/issues/422) で追跡する。 [修正候補と受入方法](../verification/issue-403/INVENTORY.md#3-最小トークンと修正候補)
 
 ### 更新履歴
+
+2027-01-03（#418 再レビュー用）: PR #428・#429 統合済みの main `2ba92a5` を基点とし、利用不可の枠の線種を補った。強制配色の比較と #389 の固定候補の短い画面での測定を追記。 [再検証記録](../verification/issue-418/RUN_RESULTS.md#独立レビューの再検証)
+
+2027-01-02: [#418](https://github.com/mikoto2000/Mederium/issues/418) の共通CSS候補と[前後比較](../verification/issue-418/RUN_RESULTS.md)を追記。ローカルの静的・合成表示の検証を記録し、採用／一部実装済みとフェーズ5（当初予定）を維持。
 
 2027-01-02: [#403 の文書棚卸し](../verification/issue-403/INVENTORY.md) を固定 main `658d352` で実施。通常版の適用範囲、狭幅の既存実測、静的コントラスト、実機等の未確認、別課題候補を追記。採用／一部実装済みとフェーズ5（当初予定）を維持。
 
@@ -6184,18 +6206,21 @@ PR #348 は公開 main に統合済み。監視・利用量画面の世界の上
 
 #391 候補では、廃止前の UI を待つ13件を現行の世界・用途選択、明細、累積図、CSV 条件の回帰へ移行した。旧 DB、ファイル出力、Native 精算は各検証範囲に残る。 [#391 の検証記録](../verification/issue-391/RUN_RESULTS.md)
 
+#426 のローカル候補では、新規作成した現行の合成台帳で、版列と `Known`・`Unknown` の利用実績4項目を保存・再オープン後に照合する試験が1件合格した。旧 v75 移行 fixture の失敗を記録した。2027-01-02 のクリーンスタート方針により、旧 DB 互換は今回のリリース要件外。Native 全体回帰は未判定。 [#426 の検証記録](../verification/issue-426/RUN_RESULTS.md)
+
 #424 は現行要件・旧契約・履歴・未確認を区別し、利用量と未確定明細の独立した説明を整理した。文書検査と架空表示の受入結果、修正根拠を [#424 の検証記録](../verification/issue-424/RUN_RESULTS.md)に記載する。
 
 ### 残作業・未検証事項
 
 旧上限に到達済みの世界で、他の準備が揃っている場合の Native 明示開始は未確認。旧予算データ・調整履歴の物理削除とスキーマ廃止は未着手。#360 の独立レビューと統合後の回帰が残る。 [未決事項](OPEN_ISSUES.md#issue-340-予算廃止の方針と現行の動作) · [#346 の台帳](../verification/issue-346/INVENTORY.md)
 
-#424 の初回独立レビューの指摘2件を修正。修正候補の独立再レビュー、PR、CI、統合は後続工程。現行版での旧 DB 保全、101件目の Unknown の手動精算、実ファイル CSV、実機は今回未確認。操作・警告に結び付く文言は [#424 の棚卸し](../verification/issue-424/RUN_RESULTS.md#棚卸し)で追跡する。
+#424 の初回独立レビューの指摘2件を修正し、[PR #433](https://github.com/mikoto2000/Mederium/pull/433) を作成した。最新 main 取り込み後の独立レビュー、CI、統合は後続工程。現行版での旧 DB 保全、101件目の Unknown の手動精算、実ファイル CSV、実機は #424 では未確認。操作・警告に結び付く文言は [#424 の棚卸し](../verification/issue-424/RUN_RESULTS.md#棚卸し)で追跡する。
 
 ### 更新履歴
 
 - 2027-01-03: #424 の独立レビュー後、確認・精算先の世界非所属ラベルを基点の表記に戻し、企画書と C0 契約で旧予算の適用時点を明示した。採用／一部実装済みを維持。 [修正と再検証](../verification/issue-424/RUN_RESULTS.md#独立レビュー後の修正と再検証)
 - 2027-01-02: #340 の利用者完了判断と、#424（P2）の文書・表示候補の受入結果を区別して記録。採用／一部実装済みを維持。 [#424 の検証](../verification/issue-424/RUN_RESULTS.md)
+- 2027-01-02: #426 の現行利用実績の再オープン回帰と旧 v75 fixture の扱いを追記。採用／一部実装済みを維持。 [#426 の検証記録](../verification/issue-426/RUN_RESULTS.md)
 - 2027-01-02: #391 で #348 統合後の利用量の合成回帰を更新。採用／一部実装済みを維持。
 - 2027-01-02 #360 で PR #348 の main 統合と現行 UI の合成回帰を照合。Native 開始と旧上限の関係を未確認として登録した。採用／一部実装済みを維持。 [#360 の実行記録](../verification/issue-360/RUN_RESULTS.md)
 
@@ -6853,14 +6878,14 @@ Windows実製品の画面、スクリーンリーダー、OS通知の実機確�
 - 登録日: 2027-01-02
 - 優先度: P2（案）
 - 採否: 採用
-- 対応状況: 一部実装済み
+- 対応状況: 検証中
 - 対応フェーズ: P4後改善 #374
 - 関連要求: R08/R09（関連）
 - 関連受け入れ条件: AC16/AC46（関連）、#374の受け入れ条件
 - 関連する改善項目: IMP-017・IMP-117・IMP-118
 - 関連ADR: なし
 - 関連Issue: [#374](https://github.com/mikoto2000/Mederium/issues/374)（関連 #209・#372・#373）
-- 関連PR: なし
+- 関連PR: [#425](https://github.com/mikoto2000/Mederium/pull/425)
 
 ### 背景・問題
 
@@ -6880,15 +6905,17 @@ Windows実製品の画面、スクリーンリーダー、OS通知の実機確�
 
 ### 現在の実装状況
 
-設定・初期設定ウィザード・モデル登録の共通確認へ通信方式・認証方式・未確認表示と、選択欄のそばの平文警告を追加した。#372・#373 が入った `27e0b4dc` での合同回帰に続き、#377 を含む `10b9c55c` を基点に `codex/issue-374-377-ux` で再検証した。HTTPの3択と既存の拒否初期値・明示確定を維持し、承認可否は従来どおり `route_policy` を含む Native の処理が判定する。
+設定の接続先カード、初期設定ウィザード、モデル登録の共通確認から3択セレクトボックスを廃止し、確認済みの通信方式・認証方式に応じた明示承認へ変更した。HTTPSは通常の送信先承認のみ、ローカルHTTPの認証なしは本文の平文リスクを表示して `BodyOnly`、APIキー認証ありはHTTPS推奨・本文とキーのリスク・接続専用の制限付きキーを表示し、初期値OFFの追加チェック後に `DedicatedKeyAndBody` を送る。未確認・不一致の経路は承認を無効化し、取消・閉じる・未チェックでは承認しない。再確認・期限切れ・接続や認証方式の変更で確認とチェックをリセットする。
+
+Native・IPC・実行契約・資格情報の非露出は変更せず、既存の `Denied` / `BodyOnly` / `DedicatedKeyAndBody` と送信前照合を維持した。
 
 ### 実装・検証の根拠
 
-利用者スクリーンショットと採用・限定着手指示、[SECURITY](../design/SECURITY.md)、[共通確認の表示](../../ui/src/ResourceConnections.tsx)、[経路ポリシー](../../crates/mederium-desktop/src/route_policy.rs)、[実装・検証記録](../verification/issue-374/RUN_RESULTS.md)、[#374](https://github.com/mikoto2000/Mederium/issues/374)。
+[PR #425](https://github.com/mikoto2000/Mederium/pull/425)（`codex/issue-374-approval-ui`、基点 main `2742f2a4f324f09c4088900ee6c12320bcb10505`）、[実装・検証記録](../verification/issue-374/RUN_RESULTS.md)、[UI仕様](../ui/UI_SPECIFICATION.md#m06-送信先確認の通信方式認証方式374)、[AC16/AC46](../quality/ACCEPTANCE_CRITERIA.md)、[SECURITY](../design/SECURITY.md)、[共通確認の表示](../../ui/src/ResourceConnections.tsx)、[経路ポリシー](../../crates/mederium-desktop/src/route_policy.rs)、[#374](https://github.com/mikoto2000/Mederium/issues/374)。
 
 ### 残作業・未検証事項
 
-3択の廃止、自動選択、キー送信専用チェックへの置換とその再確認時のリセット、承認手順の変更は元の Issue の残件。実装方法は別途判断する。独立レビュー、公開 CI、#374 の main 統合後の回帰と Windows/Tauri の実画面での確認が残る。[対象範囲の差](OPEN_ISSUES.md#374-送信先承認の限定実装と残件)
+実WebView2・実Tauriの画面、実接続先・実LLM・実利用者DB、読み上げ実機、公開CIは未検証。ローカルChromeと合成Fake IPC、およびNativeの独立試験で受入範囲を確認した。
 
 ### 更新履歴
 
@@ -6896,6 +6923,7 @@ Windows実製品の画面、スクリーンリーダー、OS通知の実機確�
 - 2027-01-02: 後続の限定着手指示により表示と説明を実装し、採用／一部実装済みに更新。判定と未達項目は[検証記録](../verification/issue-374/RUN_RESULTS.md)に記録。
 - 2027-01-02 — #372・#373 を含む `27e0b4dc` へ載せ替え、3入口で URL 訂正、承認失敗の通知、平文警告と明示承認を合同回帰。採用／一部実装済みを維持。
 - 2027-01-02 — #377 を含む `10b9c55c` へ載せ替え、3入口の送信先確認とワールドセット取り込みの操作元通知を再検証。採用／一部実装済みを維持。
+- 2027-01-02 — 元Issueの残件として3択を廃止し、認証方式別の明示承認、初期OFFのキー送信チェック、未確認経路の承認無効化、再確認時のリセットを実装。設定・初期設定・モデル登録の3入口を Fake IPC/Playwright と Native 回帰で確認し、採用／検証中に更新。 [PR #425](https://github.com/mikoto2000/Mederium/pull/425) · [検証記録](../verification/issue-374/RUN_RESULTS.md)
 
 <a id="imp-120"></a>
 
@@ -7236,6 +7264,8 @@ Windows の実タイトルバー、WebView2 と読み上げ、Native 保存・�
 
 #382 の明示観察開始時の未評価分の自動準備は PR #409（`db100a8`）が別途実装した。本項目は既存の評価不足ゲートを維持した状態で PR #411 として統合し、#382 の自動評価と配置＝参加を組み合わせた合同の実行契約、#382・#378・#371 との準備・参加・表示の最終統合は未検証。進行中のターン集合を途中で書き換えないことのターン境界実機確認、移行・再起動で観察の自動開始・再開・送信を行わないことの実機確認、ワールドセット取り込みと旧版データ移行の全パターン、Windows WebView2・実 DB・実 LLM・外部送信・製品起動は未検証。 [未決事項](OPEN_ISSUES.md#380-所属配置参加の操作統合)
 
+#426 の静的照合で、互換 HTTP 12件の対応候補に配置のない住人を旧式の `Member` で受け入れる試験準備が残っていた。過去報告との個別照合、現行 main での結果と合同実行は未確認。 [#426 の検証記録](../verification/issue-426/RUN_RESULTS.md#報告対象14件)
+
 ### 更新履歴
 
 - 2027-01-02: 利用者採用指示により #380 と IMP-125 を採用／未着手で登録。優先度P2案。
@@ -7245,6 +7275,7 @@ Windows の実タイトルバー、WebView2 と読み上げ、Native 保存・�
 - 2027-01-02: 独立レビューを受け、狭幅・200%拡大で住人一覧を表示領域内に収め、AC1〜3の記録を原 Issue 順に訂正。
 - 2027-01-02: #379・#382・#374・#377 を含む公開 main `fee96ff` に候補を載せ替え、画面ごとの表示対象と既存の明示操作を合成で合同確認。採用／一部実装済みを維持。
 - 2027-01-02: 別世界の場を1トランザクションで確定する一括変更、配置を参加意思とする参加状態の更新と AgentJoined／AgentLeft 記録、旧配置済み・未参加データの schema 83 移行、招待操作・文言の削除と退出の場未配置変更への統合を実装した。#382 依存の観察開始時自動評価は未実施で、採用／一部実装済みを維持。 [検証記録](../verification/issue-380/RUN_RESULTS.md#所属配置の一括変更と配置参加の統合)
+- 2027-01-02: #426 で旧配置 fixture と R46・AC139 の不整合、互換 HTTP 回帰の未確認範囲を追記。採用／一部実装済みを維持。 [#426 の検証記録](../verification/issue-426/RUN_RESULTS.md)
 
 
 <a id="imp-126"></a>

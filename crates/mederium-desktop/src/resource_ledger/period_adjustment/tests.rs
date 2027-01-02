@@ -383,6 +383,66 @@ async fn companion_reference_preserves_held_reservations_and_account_guard() {
 }
 
 #[tokio::test]
+async fn current_usage_facts_survive_close_and_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("current-usage.sqlite3");
+    let ledger = ResourceLedger::open(&path).await.unwrap();
+    seed(&ledger).await;
+    // Seed historical rows directly. No execution or settlement is started.
+    dispatched(&ledger, FIRST).await;
+    known(&ledger, FIRST, 13).await;
+    dispatched(&ledger, SECOND).await;
+    sqlx::query("INSERT INTO resource_communication_facts VALUES(?,'Interrupted')")
+        .bind(SECOND)
+        .execute(&ledger.pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO resource_usage_facts VALUES(?,'Unknown',NULL,'{}')")
+        .bind(SECOND)
+        .execute(&ledger.pool)
+        .await
+        .unwrap();
+
+    let schema_query = "SELECT version FROM resource_schema ORDER BY version";
+    let versions: Vec<i64> = sqlx::query_scalar(schema_query)
+        .fetch_all(&ledger.pool)
+        .await
+        .unwrap();
+    assert_eq!(versions, (1..=SCHEMAS.len() as i64).collect::<Vec<_>>());
+    let usage_query = "SELECT execution_id,status,total,evidence
+                       FROM resource_usage_facts ORDER BY execution_id";
+    let before: Vec<(String, String, Option<i64>, String)> = sqlx::query_as(usage_query)
+        .fetch_all(&ledger.pool)
+        .await
+        .unwrap();
+    let reported = json!({
+        "input": {"tokens": 13, "source": "Reported"},
+        "output": {"tokens": 0, "source": "Reported"},
+    });
+    assert_eq!(
+        before,
+        vec![
+            (FIRST.into(), "Known".into(), Some(13), reported.to_string()),
+            (SECOND.into(), "Unknown".into(), None, "{}".into()),
+        ]
+    );
+    ledger.close().await;
+
+    let reopened = ResourceLedger::open(&path).await.unwrap();
+    let reopened_versions: Vec<i64> = sqlx::query_scalar(schema_query)
+        .fetch_all(&reopened.pool)
+        .await
+        .unwrap();
+    assert_eq!(reopened_versions, versions);
+    let after: Vec<(String, String, Option<i64>, String)> = sqlx::query_as(usage_query)
+        .fetch_all(&reopened.pool)
+        .await
+        .unwrap();
+    assert_eq!(after, before);
+    reopened.close().await;
+}
+
+#[tokio::test]
 async fn v75_migration_rolls_back_then_retries_without_changing_existing_facts() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("migration.sqlite3");
