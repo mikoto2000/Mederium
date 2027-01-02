@@ -266,7 +266,7 @@ test("preparation keeps identically named models and resident assessment distinc
     name: "モデルの応答を確認 — 東の接続先 / 同名モデル",
   });
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("承認すると");
+  await expect(dialog).toContainText("承認後、確認用に固定の挨拶を1回送ります");
   await dialog.press("Escape");
   await page.evaluate(() => {
     const state = window.onboardingSnapshot;
@@ -284,7 +284,7 @@ test("preparation keeps identically named models and resident assessment distinc
     window.onboardingSnapshot.observationPreparation = "BudgetWaiting";
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  await expect(guide).toContainText("開始すると予算待ちになります");
+  await expect(guide).toContainText("世界の予算設定は不要です");
   await expect(guide.getByRole("button", { name: "観察画面へ" })).toHaveCount(
     0,
   );
@@ -590,14 +590,14 @@ test("usage recovery identifies both owning worlds before confirming either kind
   await expect(world("B")).toHaveCount(2);
   const calls = await page.evaluate(() => window.accountingOwnerCalls);
   expect(calls.map(({ command }) => command)).toEqual([
-    "world_usage_chart",
     "review_usage",
     "approve_usage",
     "repair_known_usage",
   ]);
-  expect(calls[1].args.executionId).toBe("A-Unknown");
-  expect(calls[2].args.reviewId).toBe("A-Unknown");
-  expect(calls[3].args.executionId).toBe("A-PendingSettlement");
+  const [reviewed, approved, settled] = calls;
+  expect(reviewed.args.executionId).toBe("A-Unknown");
+  expect(approved.args.reviewId).toBe("A-Unknown");
+  expect(settled.args.executionId).toBe("A-PendingSettlement");
 });
 
 test("observation shows the native retry schedule and stops without another command", async ({
