@@ -22,6 +22,7 @@
       } from "./garden-management.mjs";
       import { createUsageHistoryFixture } from "./usage-history.mjs";
       import { residentMembershipFixture } from "./resident-membership.mjs";
+      import { createPlaceEvaluation } from "./place-evaluation.mjs";
       const scene =
         new URLSearchParams(location.search).get("scene") ?? "observe";
       const worldId = "11111111-1111-4111-8111-111111111111";
@@ -984,12 +985,13 @@
         window.registrationCalls = [];
       let holdDefaultModelSave = false;
       let releaseDefaultModelSave;
+      let defaultModelReadUnavailable = false;
       if (scene === "default-resident-model") {
         window.residentDefaultFixture = {
           calls,
           snapshot,
-          failNextRead() {
-            failSnapshot = true;
+          setReadUnavailable(unavailable) {
+            defaultModelReadUnavailable = unavailable;
             document.dispatchEvent(new Event("visibilitychange"));
           },
           holdNextSave() {
@@ -1848,6 +1850,10 @@
         scene === "resident-membership"
           ? residentMembershipFixture(snapshot, world, catalog.place)
           : null;
+      const placeEvaluation =
+        scene === "place-evaluation" ? createPlaceEvaluation(snapshot) : null;
+      if (placeEvaluation)
+        window.placeEvaluation = Object.assign(placeEvaluation, { calls });
       const nativeCall = async (command, args) => {
         if (
           scene === "tray-confirmation" &&
@@ -1890,6 +1896,8 @@
         }
         if (command === "snapshot") {
           if (scene === "observation-paging") observationSnapshotReads++;
+          if (placeEvaluation?.failRead) throw "FIXTURE_PRIVATE_READ_ERROR";
+          if (defaultModelReadUnavailable) throw "Storage";
           if (scene === "onboarding-discovery" && discovery.failWorldList)
             throw "Storage";
           if (scene === "onboarding-discovery" && discovery.holdRead) {
@@ -1926,7 +1934,10 @@
         if (command === "query_usage_review") {
           if (scene === "garden-additions-management")
             calls.push({ command, args });
-          const executions = snapshot.accountingExecutions.filter(
+          placeEvaluation?.usageReviewReads.push(args);
+          const executions = (
+            placeEvaluation?.usageReviewRecords ?? snapshot.accountingExecutions
+          ).filter(
             (row) =>
               row.worldId === args.worldId &&
               ["Unknown", "PendingSettlement"].includes(row.status),
@@ -2082,7 +2093,10 @@
           return gardenManagement
             ? gardenManagement.detail(args.target)
             : gardenDetail(snapshot, args.target);
-        calls.push({ command, args });
+        if (!placeEvaluation || command !== "world_usage_chart") {
+          calls.push({ command, args });
+          if (placeEvaluation) return placeEvaluation.invoke(command, args);
+        }
         if (
           ["edit_garden_definition", "save_garden_vigor"].includes(command) ||
           (command === "correct_garden_world" && scene !== "setup") ||
@@ -3816,6 +3830,7 @@
             "period-adjustments",
             "resident-cards",
             "resident-membership",
+            "place-evaluation",
             "world-sets",
             "garden-additions",
             "garden-additions-empty",

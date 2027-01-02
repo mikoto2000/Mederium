@@ -80,6 +80,7 @@ export function ResourceResidentCard({
     catalog: Snapshot["catalog"];
     profileId: string;
   } | null>(null);
+  const [staminaConfirmationOpen, setStaminaConfirmationOpen] = useState(false);
   const [memoryEvaluating, setMemoryEvaluating] = useState(false);
   const menuId = useId();
   const menu = useRef<HTMLDivElement>(null);
@@ -508,12 +509,15 @@ export function ResourceResidentCard({
             持続力評価の復旧へ
           </button>
         )}
-        {resident?.canAssess && (
+        {(resident?.canAssess || staminaConfirmationOpen) && (
           <ActionDialog
             title={`${displayName}の持続力を評価`}
             guideTarget={`stamina:${agent.id}`}
             buttonLabel="準備を進める"
             busy={busy}
+            disabled={!resident?.canAssess}
+            onOpened={() => setStaminaConfirmationOpen(true)}
+            onClosed={() => setStaminaConfirmationOpen(false)}
           >
             <ResourceRecipient
               profileId={
@@ -532,7 +536,9 @@ export function ResourceResidentCard({
               </p>
             )}
             <button
-              disabled={busy || !snapshot.realInferenceEnabled}
+              disabled={
+                busy || !snapshot.realInferenceEnabled || !resident?.canAssess
+              }
               onClick={() =>
                 void command(
                   () => service.assessStamina(agent.id),

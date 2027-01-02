@@ -714,6 +714,8 @@ const statuses: Record<string, string> = {
   Unknown: "未確定",
   PendingSettlement: "精算の確認待ち",
 };
+export const evaluationUsageGuide = "evaluationUsage";
+
 export function ResourceRecovery({
   snapshot,
   service,
@@ -728,6 +730,12 @@ export function ResourceRecovery({
       (status === "Unknown" &&
         guided?.target === `usageRecovery:${executionId}`),
   );
+  const usageDetailUnconfirmed =
+    guided?.target === evaluationUsageGuide ||
+    (guided?.target.startsWith("usageRecovery:") &&
+      !executions.some(
+        ({ executionId }) => guided.target === `usageRecovery:${executionId}`,
+      ));
   const assessments = snapshot.residents.filter(
     (resident) =>
       resident.assessmentExecutionId !== null &&
@@ -746,7 +754,13 @@ export function ResourceRecovery({
   return (
     <section aria-label="復旧">
       <h3 tabIndex={-1}>復旧</h3>
-      {empty && <p>復旧が必要な処理はありません。</p>}
+      {usageDetailUnconfirmed ? (
+        <p>
+          対象の利用実績の明細を確認できません。「利用量」で明細を開き、対象の世界を選んでください。取得できない場合は「明細を更新」で読み込み直せます。
+        </p>
+      ) : (
+        empty && <p>復旧が必要な処理はありません。</p>
+      )}
       {snapshot.settings.clockReview && (
         <ClockConfirmation service={service} busy={busy} command={command} />
       )}

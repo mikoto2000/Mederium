@@ -399,7 +399,8 @@ test("resident list, details and preparation distinguish saved model facts acros
   await expect(unassignedSettings.getByText(/モデル未設定/)).toBeVisible();
   await unassignedSettings.getByLabel("会話に使うモデル").selectOption(west);
   await expect(unassignedSettings.getByText(/モデル未設定/)).toBeVisible();
-  await page.keyboard.press("Escape");
+  await button(unassignedSettings, "未所属の住人の設定を閉じる").click();
+  await expect(unassignedSettings).toBeHidden();
 
   await button(card, "設定を見る").press("Enter");
   const detail = page.getByRole("dialog", { name: "アリスの設定" });
@@ -432,9 +433,16 @@ test("resident list, details and preparation distinguish saved model facts acros
       .filter({ hasText: new RegExp(`^${name} ·`) });
   await expect(row("アリス")).toContainText("設定の反映待ち");
   await expect(row("未所属の住人")).toContainText("モデル未設定");
-  await page.evaluate(() => window.residentDefaultFixture.failNextRead());
+  await page.evaluate(() =>
+    window.residentDefaultFixture.setReadUnavailable(true),
+  );
   await expect(row("アリス")).toContainText("最新の状態を取得できません");
   await expect(row("未所属の住人")).toContainText("最新の状態を取得できません");
+  await page.evaluate(() =>
+    window.residentDefaultFixture.setReadUnavailable(false),
+  );
+  await expect(row("アリス")).toContainText("設定の反映待ち");
+  await expect(row("未所属の住人")).toContainText("モデル未設定");
   expect(
     await page.evaluate(() =>
       window.residentDefaultFixture.calls.filter(
