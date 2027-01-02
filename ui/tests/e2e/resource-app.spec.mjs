@@ -578,6 +578,98 @@ test("preparation offers an existing model probe without any registered world", 
   expect(state.observationWorlds).toEqual([]);
 });
 
+test("confirming model info without a world, then registering a world first, returns to model settings", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await context.route("**/*", (route) =>
+    new URL(route.request().url()).origin === baseURL
+      ? route.continue()
+      : route.abort(),
+  );
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=onboarding-ready&probe-needs-world",
+  );
+  await page
+    .getByRole("button", { name: "観察をはじめる準備", exact: true })
+    .click();
+  const guide = page.getByRole("region", { name: "観察をはじめる準備" });
+  await expect(
+    guide.getByRole("button", { name: "モデルの応答確認へ" }),
+  ).toBeVisible();
+  await expect(guide).not.toContainText("世界はまだ登録されていません。");
+
+  // 世界未登録のまま、設定からモデル情報を確認できる。
+  const tab = (name) =>
+    page.getByRole("navigation").getByRole("button", { name, exact: true });
+  await tab("設定").click();
+  const format = page.getByRole("button", {
+    name: "API形式とモデル情報を確認",
+    exact: true,
+  });
+  await expect(format).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "モデルの応答を確認", exact: true }),
+  ).toBeVisible();
+  await tab("箱庭").click();
+  await page
+    .getByRole("button", { name: "観察をはじめる準備", exact: true })
+    .click();
+  await expect(
+    guide.getByRole("button", { name: "モデルの応答確認へ" }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => window.onboardingSnapshot.catalog.world),
+  ).toBeNull();
+
+  // 世界を先に作成し、場は選ばない。
+  const create = "自分で世界を登録";
+  await guide.getByRole("button", { name: create }).click();
+  const editor = page.getByRole("dialog", { name: create });
+  await editor.getByRole("textbox", { name: "世界の名前" }).fill("準備の世界");
+  await editor.getByRole("button", { name: "世界を登録確定" }).click();
+  await expect(guide).toContainText("世界を登録済み。場を登録してください。");
+  await expect(
+    guide.getByRole("button", { name: "モデルの応答確認へ" }),
+  ).toBeVisible();
+  const afterWorld = await page.evaluate(() => ({
+    place: window.onboardingSnapshot.catalog.place,
+    world: window.onboardingSnapshot.catalog.world?.name,
+    worlds: window.onboardingSnapshot.observationWorlds.map(
+      ({ name, selectedPlaceId }) => [name, selectedPlaceId],
+    ),
+    commands: window.onboardingCalls.map(({ command }) => command),
+  }));
+  expect(afterWorld).toEqual({
+    place: null,
+    world: "準備の世界",
+    worlds: [["準備の世界", null]],
+    commands: ["apply_change"],
+  });
+
+  // 準備に戻り、観察対象未選択のままモデル設定を継続できる。
+  await guide.getByRole("button", { name: "モデルの応答確認へ" }).click();
+  const review = page.getByRole("dialog", {
+    name: "モデルの応答を確認 — 既存の接続先 / 登録済みモデル",
+  });
+  await review.getByLabel("今回だけ許可するトークン上限").fill("4096");
+  await review.getByRole("button", { name: "今回の内容と上限を確認" }).click();
+  await expect(
+    review.getByRole("button", { name: "表示した上限で承認して実行" }),
+  ).toBeVisible();
+  const state = await page.evaluate(() => ({
+    commands: window.onboardingCalls.map(({ command }) => command),
+    world: window.onboardingSnapshot.catalog.world?.name,
+    place: window.onboardingSnapshot.catalog.place,
+  }));
+  expect(state).toEqual({
+    commands: ["apply_change", "review_connection_probe"],
+    world: "準備の世界",
+    place: null,
+  });
+});
+
 test("usage recovery identifies both owning worlds before confirming either kind of record", async ({
   page,
 }) => {
