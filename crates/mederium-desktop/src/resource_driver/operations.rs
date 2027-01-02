@@ -143,29 +143,34 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .await
     }
 
-    /// Storage and exclusion boundary for the future individual-place picker.
-    pub async fn delete_place_scoped(
+    pub(crate) async fn delete_garden_target(
         &self,
-        destination: &crate::resident_transfer::DestinationGuard,
+        target: &crate::generation2::garden_management::GardenDeletionGuard,
         context: &OperationContext,
     ) -> Result<(), Error> {
         let lease = self.lease()?;
         let mut state = self.state.lock().await;
         self.observe_epoch(&mut state);
-        require_stopped(&state)?;
         self.check_context(context, &lease)?;
-        self.store
-            .delete_place(destination, || {
+        if state.run.active()
+            || state.run.state() != RunState::Stopped
+            || state.run.run_intent()
+            || !self.context_is_current(context)
+        {
+            return Err(Error::GateClosed);
+        }
+        let selected = self
+            .store
+            .delete_garden_target(target, || {
                 self.check_context(context, &lease)?;
+                if !self.context_is_current(context) {
+                    return Err(Error::GateClosed);
+                }
                 self.invalidate_operation_epoch();
                 Ok(())
             })
             .await?;
-        if state
-            .observation_scope
-            .as_ref()
-            .is_some_and(|scope| scope.place_id.as_str() == destination.place_id)
-        {
+        if selected {
             self.clear_deleted_observation(&mut state);
         } else {
             state.clear_stopped_handles();
@@ -214,6 +219,30 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         result
     }
 
+    #[cfg(test)]
+    pub(crate) async fn delete_place_scoped(
+        &self,
+        destination: &crate::resident_transfer::DestinationGuard,
+        context: &OperationContext,
+    ) -> Result<(), Error> {
+        use crate::generation2::garden_management::GardenTarget;
+        let detail = self
+            .store
+            .garden_detail(&GardenTarget {
+                world_id: destination.world_id.clone(),
+                place_id: Some(destination.place_id.clone()),
+            })
+            .await?
+            .ok_or(Error::Conflict)?;
+        if detail.world.revision != destination.world_revision
+            || detail.place.as_ref().map(|place| place.revision) != Some(destination.place_revision)
+        {
+            return Err(Error::Conflict);
+        }
+        self.delete_garden_target(&detail.deletion, context).await
+    }
+
+    #[cfg(test)]
     pub async fn delete_world_scoped(
         &self,
         id: &str,
@@ -221,30 +250,19 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         name: &str,
         context: &OperationContext,
     ) -> Result<(), Error> {
-        let lease = self.lease()?;
-        let mut state = self.state.lock().await;
-        self.observe_epoch(&mut state);
-        self.check_context(context, &lease)?;
-        if state.run.state() != RunState::Stopped
-            || state.run.run_intent()
-            || self.suspended.load(Ordering::Acquire)
-            || self.closing.load(Ordering::Acquire)
-        {
-            return Err(Error::GateClosed);
-        }
-        let world = self.store.catalog().await?.world.ok_or(Error::Conflict)?;
-        if world.id != id || world.revision != revision || world.name != name {
+        use crate::generation2::garden_management::GardenTarget;
+        let detail = self
+            .store
+            .garden_detail(&GardenTarget {
+                world_id: id.into(),
+                place_id: None,
+            })
+            .await?
+            .ok_or(Error::Conflict)?;
+        if detail.world.revision != revision || detail.world.name != name {
             return Err(Error::Conflict);
         }
-        self.store
-            .delete_world(id, revision, || {
-                self.check_context(context, &lease)?;
-                self.invalidate_operation_epoch();
-                Ok(())
-            })
-            .await?;
-        self.clear_deleted_observation(&mut state);
-        Ok(())
+        self.delete_garden_target(&detail.deletion, context).await
     }
 
     fn clear_deleted_observation(&self, state: &mut DriverState<D>) {

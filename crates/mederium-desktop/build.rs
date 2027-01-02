@@ -82,7 +82,7 @@ fn main() {
                 "transfer_local_resident",
                 "delete_profile",
                 "save_default_resident_model",
-                "delete_world",
+                "delete_garden_target",
                 "delete_resident",
                 "correct_definition",
                 "review_resident_registration",

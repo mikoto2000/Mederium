@@ -622,6 +622,22 @@ export type GardenVersions = {
   acceptedRevision: number;
   appliedRevision: number;
 };
+type GardenDeletionDefinition = {
+  id: string;
+  name: string;
+  versions: GardenVersions;
+};
+export type GardenDeletionGuard = {
+  world: GardenDeletionDefinition;
+  place: GardenDeletionDefinition | null;
+  places: [id: string, revision: number][];
+  residents: [
+    id: string,
+    revision: number,
+    placeId: string | null,
+    present: boolean,
+  ][];
+};
 export type GardenEdit =
   | { kind: "World"; name: string; intervalSeconds: number }
   | { kind: "Place"; name: string; markdown: string };
@@ -636,6 +652,7 @@ export type GardenDetail = {
   world: World;
   place: Place | null;
   versions: GardenVersions;
+  deletion: GardenDeletionGuard;
   pending: boolean;
   placeCount: number;
   vigor: { worldId: string; value: Vigor; revision: number };
@@ -990,10 +1007,8 @@ export interface ResourceApplicationService {
     profileId: string | null,
     revision: number,
   ): Promise<void>;
-  deleteWorld(
-    id: string,
-    revision: number,
-    name: string,
+  deleteGardenTarget(
+    target: GardenDeletionGuard,
     operationContext: Snapshot["operationContext"],
   ): Promise<void>;
   saveProfile(value: Profile): Promise<void>;

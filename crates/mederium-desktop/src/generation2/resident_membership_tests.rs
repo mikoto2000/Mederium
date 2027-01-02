@@ -358,6 +358,26 @@ async fn last_place_and_world_deletion_preserve_private_experience_and_original_
         Err(Error::GateClosed)
     );
     assert_eq!(management_counts(place_target.clone()).await, (1, 1, 1));
+    sqlx::query(
+        "CREATE TRIGGER fixture_reject_place_delete BEFORE DELETE ON places
+         BEGIN SELECT RAISE(ABORT,'fixture rollback'); END",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        store.delete_place(&target, || Ok(())).await,
+        Err(Error::Storage)
+    );
+    assert_eq!(
+        serde_json::to_value(store.garden_detail(&garden_place).await.unwrap().unwrap()).unwrap(),
+        place_detail,
+    );
+    assert_eq!(management_counts(place_target.clone()).await, (1, 1, 1));
+    sqlx::query("DROP TRIGGER fixture_reject_place_delete")
+        .execute(pool)
+        .await
+        .unwrap();
     let driver = ResourceDriver::new(store.clone(), SystemClock::default(), SystemRandom)
         .await
         .unwrap();

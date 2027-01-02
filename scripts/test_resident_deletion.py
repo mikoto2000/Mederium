@@ -15,6 +15,7 @@ class ResidentDeletionSchemaTests(unittest.TestCase):
         for migration in sorted(SCHEMA.glob("resources_*.sql")):
             if int(migration.stem.rsplit("_", 1)[1]) <= 79:
                 self.db.executescript(migration.read_text(encoding="utf-8"))
+        self.version = 79
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript("""
             UPDATE checkpoint SET lifecycle='Stopped';
@@ -95,9 +96,14 @@ class ResidentDeletionSchemaTests(unittest.TestCase):
             COMMIT;
         """)
 
-    def migrate(self):
+    def migrate(self, version=81):
         self.db.execute("PRAGMA foreign_keys=OFF")
-        self.db.executescript((SCHEMA / "resources_0080.sql").read_text(encoding="utf-8"))
+        sql = "\n".join(
+            (SCHEMA / f"resources_{number:04}.sql").read_text(encoding="utf-8")
+            for number in range(self.version + 1, version + 1)
+        )
+        self.db.executescript("BEGIN IMMEDIATE;\n" + sql + "\nCOMMIT;")
+        self.version = version
         self.db.execute("PRAGMA foreign_keys=ON")
         self.assertEqual(self.rows("PRAGMA foreign_key_check"), [])
 
@@ -189,6 +195,58 @@ class ResidentDeletionSchemaTests(unittest.TestCase):
         self.assertEqual(
             self.rows("SELECT total FROM resource_effective_usage WHERE execution_id='assessment'"),
             [(7,)],
+        )
+        self.assertEqual(self.rows("PRAGMA foreign_key_check"), [])
+
+    def test_v80_upgrade_preserves_the_garden_guard_and_allows_world_only_correction(self):
+        self.migrate(80)
+        self.db.executescript("""
+            INSERT INTO worlds VALUES('other-world',1,NULL,'{"id":"other-world","revision":1,"name":"別世界"}');
+            INSERT INTO resource_executions(
+                id,cohort_id,world_id,period_id,scope,agent_id,purpose,
+                configuration_revision,identity,created_ms)
+                VALUES('world-only','cohort','w','period','World','a','Summary',1,'{}',0);
+            INSERT INTO resource_send_intents VALUES('world-only',0);
+            INSERT INTO resource_dispatch_claims(execution_id,claimed_ms) VALUES('world-only',0);
+            INSERT INTO resource_header_facts VALUES('world-only',200);
+            INSERT INTO resource_communication_facts VALUES('world-only','Response');
+            INSERT INTO resource_result_facts VALUES('world-only','Valid');
+            INSERT INTO resource_usage_facts VALUES('world-only','Known',11,'{}');
+            INSERT INTO resource_required_accounts VALUES('world-only','World');
+            INSERT INTO resource_account_receipts VALUES('world-only','World',11,11,0,0);
+        """)
+        guard_query = """
+            SELECT sql FROM sqlite_schema WHERE name='world_purge_requires_stopped_live_world'
+        """
+        old_guard = self.rows(guard_query)
+        self.assertEqual(len(old_guard), 1)
+
+        self.migrate()
+        self.assertEqual(self.rows(guard_query), old_guard)
+        self.db.execute("INSERT INTO world_purge_guard VALUES(1,'other-world')")
+        self.db.execute("DELETE FROM world_purge_guard")
+        self.delete()
+        self.db.executescript("""
+            INSERT INTO resource_usage_reviews VALUES(
+                'review-world','world-only','session',0,10,1,13,'{}','ProviderStatement');
+            INSERT INTO resource_commands VALUES('approval-world','ApproveUsage','{}','{}');
+            INSERT INTO resource_usage_revisions VALUES(
+                'world-only',2,13,'{}','review-world','approval-world');
+            INSERT INTO resource_account_adjustments VALUES('world-only','World',2,13,2,0,0);
+        """)
+        self.assertEqual(
+            self.rows("""
+                SELECT account,usage_revision,target FROM resource_account_versions
+                WHERE execution_id='world-only' ORDER BY usage_revision
+            """),
+            [("World", 1, 11), ("World", 2, 13)],
+        )
+        self.assertEqual(
+            self.rows("""
+                SELECT account,usage_revision,target FROM resource_account_versions
+                WHERE execution_id='assessment' ORDER BY account
+            """),
+            [("Energy", 1, 7), ("World", 1, 7)],
         )
         self.assertEqual(self.rows("PRAGMA foreign_key_check"), [])
 

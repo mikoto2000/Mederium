@@ -18,6 +18,7 @@ import type {
   ObservationDestination,
   GardenTarget,
   GardenDetail,
+  GardenDeletionGuard,
   GardenVersions,
   GardenEdit,
   LocalTransferKind,
@@ -516,28 +517,32 @@ export class TauriResourceAdapter implements ResourceApplicationService {
     target: ResidentDeletionTarget,
     operationContext: Snapshot["operationContext"],
   ) {
-    await this.call<void>("delete_resident", {
-      operationId,
-      target,
-      operationContext,
-    });
-    this.operationContext = null;
+    this.contextVersion++;
+    try {
+      await this.call<void>("delete_resident", {
+        operationId,
+        target,
+        operationContext,
+      });
+    } finally {
+      this.operationContext = null;
+      this.contextVersion++;
+    }
   }
-  async deleteWorld(
-    id: string,
-    revision: number,
-    name: string,
+  async deleteGardenTarget(
+    target: GardenDeletionGuard,
     operationContext: Snapshot["operationContext"],
   ) {
     this.contextVersion++;
-    await this.call<void>("delete_world", {
-      id,
-      revision,
-      name,
-      operationContext,
-    });
-    this.operationContext = null;
-    this.currentWorldId = null;
+    try {
+      await this.call<void>("delete_garden_target", {
+        target,
+        operationContext,
+      });
+    } finally {
+      this.operationContext = null;
+      this.currentWorldId = null;
+    }
   }
   saveDefaultResidentModel(profileId: string | null, revision: number) {
     return this.call<void>("save_default_resident_model", {
