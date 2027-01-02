@@ -1429,9 +1429,6 @@ html:has(.layout > .primary-navigation) {
 .garden-tree .tree-world-name {
   min-width: 0;
   flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   padding: 5px;
 }
 .tree-place-name {

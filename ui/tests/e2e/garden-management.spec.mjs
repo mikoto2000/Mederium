@@ -484,9 +484,7 @@ test("箱庭の世界と場で住人を絞り込み、全住人一覧では未�
   await expect(
     placement.getByRole("button", { name: "変更を確定" }),
   ).toBeDisabled();
-  await placement
-    .getByLabel("変更内容")
-    .selectOption({ label: "「Bの場」に配置する" });
+  await placement.getByRole("button", { name: "Bの場", exact: true }).click();
   await expect(
     placement.getByRole("button", { name: "変更を確定" }),
   ).toBeEnabled();
