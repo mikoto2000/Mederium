@@ -69,7 +69,7 @@ Windows、Node.js 24.22.1、Playwright 1.66.1、ヘッドレス Edge。専用 wo
 
 ## 動的継承（実行時解決・影響表示）
 
-基点は公開 `main` の `10b9c55cde3f17f4a4e20fa8f8ab723135c96712`（PR #390 の統合）。製品・テストの候補は `9b076186`。残件のうち、本人にモデルを保存していない住人の実行時解決、既定のモデル変更・表示の影響、退役済み個別指定の保持を実装した。関連して [R17](../../product/REQUIREMENTS.md#r17)、[AC40](../../quality/ACCEPTANCE_CRITERIA.md)、[ADR0014](../../adr/0014-defaults-and-capability-evidence.md)、[Q42/Q44](../../product/OPEN_ISSUES.md)、[UI仕様](../../ui/UI_SPECIFICATION.md)、[IMP-126](../../product/IMPROVEMENT_BACKLOG.md#imp-126)、[README](../../../README.md)を更新した。
+基点は公開 `main` の `d8500e13d3b749bfa1885057ad5846b59d5698e0`（PR #393 の統合）。製品・テストの候補は `a76fae7d305965b11ead9cf98289c6fd39ce9442`。残件のうち、本人にモデルを保存していない住人の実行時解決、既定のモデル変更・表示の影響、退役済み個別指定の保持を実装した。関連して [R17](../../product/REQUIREMENTS.md#r17)、[AC40](../../quality/ACCEPTANCE_CRITERIA.md)、[ADR0014](../../adr/0014-defaults-and-capability-evidence.md)、[Q42/Q44](../../product/OPEN_ISSUES.md)、[UI仕様](../../ui/UI_SPECIFICATION.md)、[IMP-126](../../product/IMPROVEMENT_BACKLOG.md#imp-126)、[README](../../../README.md)を更新した。
 
 ### 実装範囲
 
