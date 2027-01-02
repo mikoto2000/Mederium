@@ -97,18 +97,18 @@
 | IMP-032 | 住人の現在の行動の公開表示 | FEATURE/UX | 2026-11-30ユーザー提案 / [#404](https://github.com/mikoto2000/Mederium/issues/404)・[照合記録](../verification/issue-404/RUN_RESULTS.md#imp-032) | P1 | 採用 | 検証中 | 4.5/C2・C3 | R27/R30 | AC59〜63/AC87 |
 | IMP-033 | コンパクト観察モード | FEATURE/UX | AI提案・2026-11-30ユーザー登録依頼 | P2（案） | 未決定 | 検証中 | Windows通常版 #280 | 未採番（候補） | 未採番（候補） |
 | IMP-034 | 応答失敗の診断分類を保存 | QUALITY | 2026-11-30ユーザー実装依頼 | P1 | 採用 | 検証中 | P4後改善/C4b-5 | R05/R06/R08/R09/R15 | AC09/AC17/AC22/AC44（限定） |
-| IMP-035 | モデル容量の初期値を512k/256kへ変更 | UX | 2026-11-30ユーザー実装依頼 / [#405](https://github.com/mikoto2000/Mederium/issues/405) | P1 | 採用 | 検証中 | P4後改善 | R08/R16/NFR02 | AC46（初期値） |
+| IMP-035 | モデル容量の初期値を512k/256kへ変更 | UX | 2026-11-30ユーザー実装依頼 / [#405](https://github.com/mikoto2000/Mederium/issues/405)・[現行照合](../verification/issue-405/RUN_RESULTS.md) | P1 | 採用 | 検証中 | P4後改善 | R08/R16/NFR02 | AC46（初期値） |
 | IMP-036 | 記憶整理の努力目標と原因案内・モデル情報の説明 | SPEC/UX | 2026-11-30ユーザー依頼 | P1 | 採用 | 完了 | P4後改善 | R23/R06/R08/R15/NFR02 | AC55 |
 | IMP-037 | Playwrightによる画面・E2Eテスト | QUALITY | 2026-11-30ユーザー依頼 / [#406](https://github.com/mikoto2000/Mederium/issues/406) | P1 | 採用 | 検証中 | 4.5/5検証基盤 | R08/R15/NFR02 | AC46/AC55（対象導線） |
 | IMP-038 | テーマの即時チャット表示 | UX | 2026-12-01ユーザー依頼 | P1 | 採用 | 完了 | P4後改善 | R24/R03/R16 | AC56 |
 | IMP-039 | 日常の会話を促す発話判断 | SPEC | 2026-12-01ユーザー依頼 / [#404](https://github.com/mikoto2000/Mederium/issues/404)・[照合記録](../verification/issue-404/RUN_RESULTS.md#imp-039) | P1 | 採用 | 検証中 | P4後改善 | R25/R02/R06 | AC57/AC113（後継） |
 | IMP-040 | 手元画像による住人アイコン | UX | 2026-12-01ユーザー依頼 | P1 | 採用 | 完了 | P4後改善 | R26/R16 | AC58 |
 | IMP-041 | 処理時間プロファイルログ | FEATURE/PERFORMANCE | 2026-12-01ユーザー依頼 / [#173](https://github.com/mikoto2000/Mederium/issues/173) | P1 | 採用 | 完了 | 4.5A / #173追補 | R15（関連） | AC70〜72 |
-| IMP-042 | モデル確認の自動時刻・期限撤去・項目別再確認と修正案内 | SPEC/UX | 2026-12-01ユーザー実装修正依頼 / [#405](https://github.com/mikoto2000/Mederium/issues/405) | P1 | 採用 | 検証中 | P4後改善 | R28/R08/R16/R17/R22 | AC64〜66 |
+| IMP-042 | モデル確認の自動時刻・期限撤去・項目別再確認と修正案内 | SPEC/UX | 2026-12-01ユーザー実装修正依頼 / [#405](https://github.com/mikoto2000/Mederium/issues/405)・[現行照合](../verification/issue-405/RUN_RESULTS.md) | P1 | 採用 | 検証中 | P4後改善 | R28/R08/R16/R17/R22 | AC64〜66 |
 | IMP-043 | 元気の自律回復と世界単位トークン予算への再設計 | SPEC/FEATURE/UX | 2026-12-01ユーザー合意 | P1 | 採用 | 検証中 | C0〜C5 | R29〜32 | AC77〜94 |
 | IMP-044 | WORLD.md・SOUL.mdの登録確定後の不変化 | SPEC | 2026-12-01ユーザー合意 | P1 | 採用 | 完了 | Phase B | R01 | AC73〜76 |
 | IMP-045 | 発話本文への話者名の混入防止 | QUALITY/UX | 2026-12-01ユーザー不具合報告 / [#404](https://github.com/mikoto2000/Mederium/issues/404)・[照合記録](../verification/issue-404/RUN_RESULTS.md#imp-045) | P1 | 採用 | 検証中 | P4後改善 | R03/R10/R11 | AC67 |
-| IMP-046 | 接続確認成功後の活動方式の誤判定修正 | QUALITY/UX | 2026-12-01ユーザー不具合報告 / [#405](https://github.com/mikoto2000/Mederium/issues/405) | P1 | 採用 | 検証中 | P4後改善 | R08/R17/R22 | AC68 |
+| IMP-046 | 接続確認成功後の活動方式の誤判定修正 | QUALITY/UX | 2026-12-01ユーザー不具合報告 / [#405](https://github.com/mikoto2000/Mederium/issues/405)・[現行照合](../verification/issue-405/RUN_RESULTS.md) | P1 | 採用 | 検証中 | P4後改善 | R08/R17/R22 | AC68 |
 | IMP-047 | 連続する正常沈黙の観察表示集約 | UX | 2026-12-01ユーザー実装依頼 | P1 | 採用 | 完了 | P4後改善 | R11/R16 | AC69 |
 | IMP-048 | 通常版OpenAI互換API対応と世界トークン予算の事後計上・モデル別除外 | SPEC/FEATURE/QUALITY | 2026-12-03ユーザー不具合報告・仕様変更合意 | P1 | 採用 | 完了 | 4.5（優先着手） | R33 | AC95〜100 |
 | IMP-049 | WORLD.md・SOUL.mdの誤記訂正と不変性制約の簡素化 | SPEC/UX/FEATURE | ユーザー要望・Alpha体験評価 A-6 | P1 | 採用 | 完了 | 4.5 | R34 | AC101〜104 |
@@ -2091,8 +2091,8 @@ HTTP 200・usage取得済みでも記憶整理がInvalidで止まり、保存さ
 - 関連受け入れ条件: AC46（初期値）
 - 関連する改善項目: [IMP-027](#imp-027)、[IMP-034](#imp-034)
 - 関連ADR: [ADR0014](../adr/0014-defaults-and-capability-evidence.md)（他の候補は未採用のまま）
-- 関連Issue: [#405](https://github.com/mikoto2000/Mederium/issues/405)（現行実績・残作業の棚卸し）
-- 関連PR: [#22](https://github.com/mikoto2000/Mederium/pull/22)（統合・回帰の結果は同PRへ記録）
+- 関連Issue: [#405](https://github.com/mikoto2000/Mederium/issues/405)（現行照合）、[#209](https://github.com/mikoto2000/Mederium/issues/209)（候補選択・手入力導線）
+- 関連PR: [#22](https://github.com/mikoto2000/Mederium/pull/22)（当時の統合・回帰）、[#239](https://github.com/mikoto2000/Mederium/pull/239)（登録導線）、[#407](https://github.com/mikoto2000/Mederium/pull/407)（#405への紐付け）
 
 ### 背景・問題
 
@@ -2108,17 +2108,19 @@ HTTP 200・usage取得済みでも記憶整理がInvalidで止まり、保存さ
 
 ### 現在の実装状況
 
-専用ブランチのModelRegistrationで初期値・接続先変更・能力不明の選択・出力推奨値を改訂。UI62件成功。分離Windows GUIで両初期値と推奨値操作を確認済み。PR #22のローカル検証をCI代替とする承認を取得。統合・回帰は同PRで追跡し、初期値を用いた実LLM運用は観察待ち。保存済みモデルの設定変更なし。
+PR #22（`de8dbcc`）は旧 `ModelRegistration` に512,000／256,000の初期値と出力推奨値を統合。分離 Windows GUI とマージ後 UI 62件で当時の挙動を確認した。基点 `658d352` の `ProfileEditor` は手入力、同一モデルの保存値、一覧の取得値、空欄の順で表示し、未知の上限は手入力を案内する。必須欄が空、または最大出力が文脈容量以上なら保存不可。採用／検証中。
 
 ### 実装・検証の根拠
 
-[UI仕様](../ui/UI_SPECIFICATION.md)、[AC46](../quality/ACCEPTANCE_CRITERIA.md)、[検証記録](../verification/result-failure-diagnostics/RUN_RESULTS.md)、[ModelRegistration](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ModelRegistration.tsx)、[初期値/範囲/既存値テスト](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/model-registration.test.mjs)。
+[#405 の証拠照合](../verification/issue-405/RUN_RESULTS.md)、[UI仕様](../ui/UI_SPECIFICATION.md)、[AC46](../quality/ACCEPTANCE_CRITERIA.md)、[当時の検証記録](../verification/result-failure-diagnostics/RUN_RESULTS.md)、[旧ModelRegistration](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ModelRegistration.tsx)、[旧初期値/範囲/既存値テスト](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/model-registration.test.mjs)。
 
 ### 残作業・未検証事項
 
-初期値を用いた実LLM運用の観察。実LLMの記憶品質と各モデルの512k/256k対応能力は未検証。既存の能力・料金再確認・予算・明示開始gateは維持する。
+AC46補足・画面仕様の入力済み初期値と現行の空欄契約の整合判断は、[#209の既存未決事項](https://github.com/mikoto2000/Mederium/blob/658d35246a0af69ed045d92592d14fa920d154aa/docs/product/OPEN_ISSUES.md#L314-L316)を参照。両上限欠測時の両欄の案内を個別に確認する証拠、利用者の実機操作、モデルごとの実容量・実LLMでの記憶品質は未確認。
 
 ### 更新履歴
+
+2027-01-02: [#405 の現行照合](../verification/issue-405/RUN_RESULTS.md)。PR #22 の統合実績を保全し、旧初期値と現行の空欄・手入力の差、#209 への参照、実環境での未確認事項を追記。採用／検証中を維持。
 
 2027-01-02: 採用済み未完了項目の未起票棚卸しを実施。既存PR・関連Issueの実績を確認し、残作業・未確認範囲の整理を [#405](https://github.com/mikoto2000/Mederium/issues/405) に紐付けた。採否・対応状況は変更しない。起票は新規実装や実サービス実行の許可ではない。
 
@@ -2485,8 +2487,8 @@ IMP-030の入力除外は旧「試験採用」から「保留」へ変更する�
 - 関連受け入れ条件: AC64〜66
 - 関連する改善項目: [IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-026](#imp-026)、[IMP-035](#imp-035)
 - 関連ADR: [ADR0017](../adr/0017-fact-scoped-model-confirmation.md)
-- 関連Issue: [#405](https://github.com/mikoto2000/Mederium/issues/405)（現行実績・残作業の棚卸し）
-- 関連PR: [#29](https://github.com/mikoto2000/Mederium/pull/29)（今回の製品修正・統合/回帰を追跡）
+- 関連Issue: [#405](https://github.com/mikoto2000/Mederium/issues/405)（現行照合）、[#209](https://github.com/mikoto2000/Mederium/issues/209)（一覧・登録の案内）、[#210](https://github.com/mikoto2000/Mederium/issues/210)（形式確認）
+- 関連PR: [#29](https://github.com/mikoto2000/Mederium/pull/29)（当時の統合・回帰）、[#56](https://github.com/mikoto2000/Mederium/pull/56)（旧料金契約の退役）、[#407](https://github.com/mikoto2000/Mederium/pull/407)（#405への紐付け）
 
 ### 背景・問題
 
@@ -2502,17 +2504,19 @@ native時刻を自動記録、期限入力/日数停止を撤去。保存済みf
 
 ### 現在の実装状況
 
-PR #29にnative時刻/変更facts/review、0038移行、具体的エラー、日時入力撤去、能力/料金別の確認表示を実装。コード0ce87acの全ローカルCI42項目を完了。利用者の現行設定・人間の実機確認は未実施のため検証中を維持。既存の送信/復旧承認・予算・Unknownの責務は維持する。他IMPの全体採否/完了へ拡大しない。
+PR #29（`abd538d`）は Native 時刻・変更項目別の確認、移行0038、日時入力の撤去と修正案内を当時の料金・能力契約に統合。コード `0ce87ac` のローカル42項目とマージ後のモデル契約・保存/移行・UI回帰が成功した。その後、旧画面と旧料金契約は退役した。基点 `658d352` では日時・期限の手入力がなく、版変更で候補が失効し、対象と次の操作・修正を案内する。採用／検証中。
 
 ### 実装・検証の根拠
 
-[検証とTDD](../verification/model-confirmation/RUN_RESULTS.md)、[保存規則](https://github.com/mikoto2000/Mederium/blob/d04f853d8f8a5bd828882a9472800439ab7ffde9/crates/mederium-desktop/src/model_contract_storage.rs)、[facts比較](https://github.com/mikoto2000/Mederium/blob/d04f853d8f8a5bd828882a9472800439ab7ffde9/crates/mederium-desktop/src/model_contract_storage/confirmation.rs)、[UI](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ModelContractPanel.tsx)、[実フォームのブラウザー回帰](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/scripts/test_model_confirmation.mjs)。
+[#405 の証拠照合](../verification/issue-405/RUN_RESULTS.md)、[当時の検証とTDD](../verification/model-confirmation/RUN_RESULTS.md)、[PR #29 のマージ後報告](https://github.com/mikoto2000/Mederium/pull/29#issuecomment-7291316810)、[退役記録](../verification/resource-financial-core-retirement/RUN_RESULTS.md)、[旧保存規則](https://github.com/mikoto2000/Mederium/blob/d04f853d8f8a5bd828882a9472800439ab7ffde9/crates/mederium-desktop/src/model_contract_storage.rs)、[旧facts比較](https://github.com/mikoto2000/Mederium/blob/d04f853d8f8a5bd828882a9472800439ab7ffde9/crates/mederium-desktop/src/model_contract_storage/confirmation.rs)、[旧UI](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ModelContractPanel.tsx)、[旧フォームのブラウザー回帰](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/scripts/test_model_confirmation.mjs)。
 
 ### 残作業・未検証事項
 
-最終統合・main回帰・清掃はPR #29で証拠を追跡。利用者の現行接続設定・人間の実機確認は未実施。実API・利用者データ・全OS/人間の実機操作は未検証。無通知upstream変更の完全検知は保証しない。
+AC64〜66 の旧料金・個別時刻・移行と、現行の版変更・修正案内の適用範囲を文書で整合させる判断が残る。個別操作の承認と有効期限は別の契約。利用者の接続設定・データ、実機操作、実API・全OS、無通知の上流変更は未確認。
 
 ### 更新履歴
+
+2027-01-02: [#405 の現行照合](../verification/issue-405/RUN_RESULTS.md)。PR #29 の統合・main回帰を確認し、旧料金・能力確認の証拠と退役後の版照合・修正案内を区別。残る文書判断と未確認事項を整理し、採用／検証中を維持。
 
 2027-01-02: 採用済み未完了項目の未起票棚卸しを実施。既存PR・関連Issueの実績を確認し、残作業・未確認範囲の整理を [#405](https://github.com/mikoto2000/Mederium/issues/405) に紐付けた。採否・対応状況は変更しない。起票は新規実装や実サービス実行の許可ではない。
 
@@ -2873,8 +2877,8 @@ PR #30 で先頭話者ラベルの保存前正規化を main `15cb77b` に統合
 - 関連受け入れ条件: AC68
 - 関連する改善項目: [IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-032](#imp-032)
 - 関連ADR: [ADR0017](../adr/0017-fact-scoped-model-confirmation.md)（期限停止と区別）
-- 関連Issue: [#405](https://github.com/mikoto2000/Mederium/issues/405)（現行実績・残作業の棚卸し）
-- 関連PR: [#30](https://github.com/mikoto2000/Mederium/pull/30)
+- 関連Issue: [#405](https://github.com/mikoto2000/Mederium/issues/405)（現行照合）、[#340](https://github.com/mikoto2000/Mederium/issues/340)（予算管理廃止と利用量）、[#376](https://github.com/mikoto2000/Mederium/issues/376)（世界非依存の確認）
+- 関連PR: [#30](https://github.com/mikoto2000/Mederium/pull/30)（当時の統合・回帰）、[#56](https://github.com/mikoto2000/Mederium/pull/56)（旧方式表示の退役）、[#348](https://github.com/mikoto2000/Mederium/pull/348)、[#396](https://github.com/mikoto2000/Mederium/pull/396)、[#407](https://github.com/mikoto2000/Mederium/pull/407)（#405への紐付け）
 
 ### 背景・問題
 
@@ -2890,17 +2894,19 @@ PR #30 で先頭話者ラベルの保存前正規化を main `15cb77b` に統合
 
 ### 現在の実装状況
 
-旧PR30でConnectionTest専用3key検査へ修正し、当時の通常SQLite/localhost・全42ローカル検証で確認した。その後のG2切替ではtoken専用契約/Native count/有限probeへプロトコルを置換済みで、旧方式表示getterはC4b-5で退役する。現在の固定localhost回帰と送信前の能力/計数/経路/秘密/会計gateを維持し、人間の実環境確認待ちの採用/検証中を維持する。
+PR #30（`15cb77b`）は旧 ConnectionTest 専用3キー検査を統合し、合成 SQLite/localhost で方式保存・単回送信・再読込を確認した。C4b-5 の PR #56 で旧方式表示を退役した。基点 `658d352` で照合する現行の項目は、固定入力の応答、API形式の候補、能力の根拠と利用量の確定・保留。#340 で世界・観察仲間の予算管理を廃止し、#376 で世界・観察先を要求しない形式・応答確認と、世界非所属の記録参照を導入した。採用／検証中。
 
 ### 実装・検証の根拠
 
-[検証記録](../verification/dialogue-speaker/RUN_RESULTS.md)、[方式証拠と通常回帰](https://github.com/mikoto2000/Mederium/blob/82bb6de005dfa7678f36203990c0498eb08790a5/crates/mederium-desktop/src/connection_methods.rs)、[native接続回帰](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/connection_tests.rs)。
+[#405 の証拠照合](../verification/issue-405/RUN_RESULTS.md)、[当時の検証記録](../verification/dialogue-speaker/RUN_RESULTS.md)、[PR #30 のマージ後報告](https://github.com/mikoto2000/Mederium/pull/30#issuecomment-7292505439)、[旧方式の証拠](https://github.com/mikoto2000/Mederium/blob/82bb6de005dfa7678f36203990c0498eb08790a5/crates/mederium-desktop/src/connection_methods.rs)、[旧Native接続回帰](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/connection_tests.rs)、[退役記録](../verification/resource-financial-core-retirement/RUN_RESULTS.md)、[#376 の合成検証](../verification/issue-376/WORLD_INDEPENDENCE_RUN_RESULTS.md)。
 
 ### 残作業・未検証事項
 
-現在のG2では固定model/token能力の明示確認と有限probeを使い、確認できない接続をRequestsへ切り替えない。実LLM/人間の実機操作/全OSは未検証。旧PR30の過去検証と、後継IMP-043のC4/C5残作業を区別する。
+AC68 の旧方式に関する記述の履歴化は文書判断として残る。#340 のモデルフォームに残る旧予算表示、#376 の世界登録済み・観察先未選択での応答確認の実行結果は後続候補。世界切替の Native 試験で確認したのは保留中の API 形式確認の承認と照合までで、世界削除と切替後のモデル応答確認は同試験では未検証。実LLM・実利用者設定・実機操作・全OSは未確認。
 
 ### 更新履歴
+
+2027-01-02: [#405 の現行照合](../verification/issue-405/RUN_RESULTS.md)。PR #30 の統合・main回帰を確認し、C4b-5で実施済みの旧方式退役と #340/#376 の後継範囲、実利用での未確認を反映。レビュー後に世界切替試験の確認範囲を訂正。採用／検証中を維持。
 
 2027-01-02: 採用済み未完了項目の未起票棚卸しを実施。既存PR・関連Issueの実績を確認し、残作業・未確認範囲の整理を [#405](https://github.com/mikoto2000/Mederium/issues/405) に紐付けた。採否・対応状況は変更しない。起票は新規実装や実サービス実行の許可ではない。
 
