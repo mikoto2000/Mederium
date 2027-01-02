@@ -1,6 +1,6 @@
 # #351 ワールドセット v3 検証記録
 
-基点は `origin/main` の `7d718a81a00d53152d35db0ae3c4ea6f6dd1812f`。[#351 の確定コメント](https://github.com/mikoto2000/Mederium/issues/351#issuecomment-8294151363) に沿って、R48、AC146〜148、IMP-109 を更新した。試験は隔離ストア、合成 ZIP、Fake、Tauri MockRuntime を使用した。
+着手基点は `origin/main` の `7d718a81a00d53152d35db0ae3c4ea6f6dd1812f`。作業中に #353 が統合されたため、レビュー候補は `118607d05c45f88746cd984c69620447f65b65eb` を取り込んだ。[#351 の確定コメント](https://github.com/mikoto2000/Mederium/issues/351#issuecomment-8294151363) に沿って、R48、AC146〜148、IMP-109 を更新した。試験は隔離ストア、合成 ZIP、Fake、Tauri MockRuntime を使用した。
 
 ## 受け入れ条件との対応
 
@@ -22,11 +22,11 @@
 ## 結果
 
 - Red では v1/v2 の識別テストが、従来の形式判断が旧版を受け入れるため失敗した。
-- Windows 通常版は `cargo build --locked --offline -p mederium-desktop --bin mederium --features app-shell,custom-protocol` でビルド成功。UI ビルド、Node 85件、隔離ループバックの Playwright 18件、Tauri MockRuntime の通常コマンド登録・ローカル権限試験は合格。文書検査は 464 件で合格。
+- Windows 通常版は `cargo build --locked --offline -p mederium-desktop --bin mederium --features app-shell,custom-protocol` でビルド成功。UI ビルド、Node 85件、隔離ループバックの Playwright 18件、Tauri MockRuntime の通常コマンド登録・ローカル権限試験は合格。文書検査は #353 統合後の465件で合格。
 - 最終ワールドセット関連 Rust テストは35件合格、基点再現の1件失敗、別プロセス試験から呼び出す子テスト1件は単独実行対象外。v3 のファイル受入から次の H1 整理までの合成試験は、初期本文を保持する場合と保持しない場合の両方で成功。
 - Windows の既定サンドボックスでは、既存の合成テストにファイル保存の `Storage` エラーまたは OS のアクセス拒否が出た。Windows で許可された隔離一時領域を使って再実行し、保存、記憶の再書き出し、MockRuntime は合格した。
-- `native_definition_round_trip_omits_local_state_and_stays_stopped` は、旧 SQLite を組み立てて再オープンする箇所で `Storage` となる。同じオフライン合成テストを基点 `7d718a8` で再実行し、同じ行・同じエラーを確認した。
-- `check_product.py` は基点ですでに #352・#354 の6件の既存権限が期待表から漏れている。#351 の新旧コマンドを表に反映し、基点と候補の実際の権限と期待表の差分が同じ6件であることを確認した。
+- `native_definition_round_trip_omits_local_state_and_stays_stopped` は、旧 SQLite を組み立てて再オープンする箇所で `Storage` となる。同じオフライン合成テストを基点 `7d718a8` で再実行し、同じ行・同じエラーを確認した。#353 の回帰でも同じ既存失敗が記録されている。 [#353 の比較](../issue-353/RUN_RESULTS.md)
+- `check_product.py` は基点ですでに #352・#354 の6件の既存権限が期待表から漏れている。#351 の新旧コマンドを表に反映し、最新 main の箱庭削除コマンド名も照合した。レビュー候補で残る差は、着手基点と同じ6件。
 - v3 の実装には追加依存や DB 移行を加えていない。既存の ZIP、PNG、SQLite、本文照合と未所属受入の部品を使用した。現在の実行・会計の発行権限を変更していない。
 
 ## #353・#356 との合同回帰
