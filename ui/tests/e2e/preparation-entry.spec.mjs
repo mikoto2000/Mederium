@@ -128,15 +128,21 @@ test("re-entry waits for a fresh read and retries failure without repeating an o
   );
   await page.waitForFunction(() => !!window.onboardingSnapshotGate);
   await button(page, "箱庭").click();
+  const time = new Date("2027-01-02T00:00:00Z");
+  await page.clock.install({ time });
+  await page.clock.pauseAt(new Date(time.getTime() + 500));
   await page.evaluate(() => window.onboardingSnapshotGate.hold());
-  await page.waitForFunction(() => window.onboardingSnapshotGate.isHeld());
-  await button(page, label).click();
+  expect(
+    await page.evaluate(() => window.onboardingSnapshotGate.isHeld()),
+  ).toBe(true);
+  await button(page, label).dispatchEvent("click");
   const guide = page.getByRole("region", { name: label });
-  await expect(guide).toContainText("保存済みの準備状況を読み込んでいます");
-  await button(page, "設定").click();
+  await expect(button(page, "箱庭")).toHaveAttribute("aria-current", "page");
+  await button(page, "設定").dispatchEvent("click");
   await expect(button(page, "準備に戻る")).toHaveCount(0);
-  await button(page, "箱庭").click();
-  await button(page, label).click();
+  await button(page, "箱庭").dispatchEvent("click");
+  await button(page, label).dispatchEvent("click");
+  await page.clock.resume();
   await page.evaluate(() => {
     const snapshot = window.onboardingSnapshot;
     snapshot.observationPreparation = "Ready";

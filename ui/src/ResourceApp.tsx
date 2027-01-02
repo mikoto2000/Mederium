@@ -1101,8 +1101,11 @@ export function ResourceApp({
     if (
       target.worldId !== selectedGardenTarget?.worldId ||
       target.placeId !== selectedGardenTarget?.placeId
-    )
+    ) {
+      navigation.current++;
+      setNavigationRevision(navigation.current);
       finishPreparationWait();
+    }
     setGardenTarget(target);
   }
   const gardenVisible =

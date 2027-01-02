@@ -1,4 +1,8 @@
 .preparation-loading {
+  position: fixed;
+  inset: 50vh auto auto 50vw;
+  margin: 0;
+  transform: translate(-50%, -50%);
   box-sizing: border-box;
   max-inline-size: min(24rem, calc(100% - 2rem));
   max-block-size: calc(100% - 2rem);

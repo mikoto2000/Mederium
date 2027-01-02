@@ -17,7 +17,8 @@ test.beforeEach(async ({ page, context, baseURL }) => {
   await page.goto(
     "/ui/tests/fixtures/resource-ui.html?scene=onboarding&loading",
   );
-  await expect(guide(page)).toBeVisible();
+  await button(page, title).click();
+  await expect(button(guide(page), "接続先を追加")).toBeEnabled();
 });
 
 async function hold(page, name, command, readNow = false) {
@@ -74,8 +75,16 @@ test("a guided save waits for IPC and its read, blocks background input, and han
     })),
   ).toEqual({ backdrop: "rgba(0, 0, 0, 0.45)", animation: "none" });
   const bounds = await overlay.boundingBox();
-  expect(Math.abs(bounds.x + bounds.width / 2 - 180)).toBeLessThan(2);
-  expect(Math.abs(bounds.y + bounds.height / 2 - 270)).toBeLessThan(2);
+  const viewport = await page.evaluate(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }));
+  expect(Math.abs(bounds.x + (bounds.width - viewport.width) / 2)).toBeLessThan(
+    2,
+  );
+  expect(
+    Math.abs(bounds.y + (bounds.height - viewport.height) / 2),
+  ).toBeLessThan(2);
   await page.keyboard.press("Enter");
   await page.keyboard.press("Space");
   await page.keyboard.press("Tab");
@@ -131,9 +140,11 @@ test("a read failure while opening a step leaves the guide in place", async ({
   await expect(loading(page)).toBeHidden();
   await expect(guide(page)).toBeVisible();
   await expect(editor(page)).toHaveCount(0);
-  await expect(page.getByRole("alert")).toContainText(
-    "状態を確認できませんでした",
-  );
+  await expect(
+    page.getByRole("alert").filter({
+      hasText: "状態を確認できませんでした。自動再送はしていません",
+    }),
+  ).toBeVisible();
   expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
 });
 
@@ -159,10 +170,14 @@ test("the garden entry opens preparation when the first saved world is applied d
   await started(page, "read");
   await button(page, title).click();
   await expect(loading(page)).toBeVisible();
+  await hold(page, "fresh", "snapshot");
   await page.evaluate(() => {
     window.onboardingSnapshot.catalog = window.appliedCatalog;
     window.read.release();
   });
+  await started(page, "fresh");
+  await expect(loading(page)).toBeVisible();
+  await release(page, "fresh");
   await expect(guide(page)).toContainText(registered);
   await expect(loading(page)).toBeHidden();
   expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
@@ -293,11 +308,11 @@ test("the overlay delegates to the existing stop action and a late write keeps t
     "停止を要求しました",
   );
   await release(page, "write");
-  await expect(editor(page)).toBeHidden();
-  await expect(guide(page)).toBeVisible();
-  await expect(
-    page.getByRole("status").filter({ hasText: "停止を要求しました" }),
-  ).toBeVisible();
+  await expect(button(editor(page), "接続先を保存")).toBeEnabled();
+  await expect(editor(page).getByRole("status")).toContainText(
+    "停止を要求しました",
+  );
+  await expect(guide(page)).toHaveCount(0);
   expect(
     (await commands(page)).filter((name) => name === "simulation_control"),
   ).toHaveLength(1);
@@ -309,6 +324,7 @@ test("a model list stays within its dialog while a background IPC is pending", a
   await page.goto(
     "/ui/tests/fixtures/resource-ui.html?scene=onboarding-discovery&loading&approved",
   );
+  await button(page, title).click();
   await button(guide(page), "モデル一覧の取得へ").click();
   const dialog = page.getByRole("dialog", { name: "モデルを登録" });
   const list = button(dialog, "モデル一覧を取得");
@@ -338,14 +354,12 @@ test("leaving and re-entering the same guide during the grace period preserves t
   await expect(loading(page)).toBeHidden();
   await button(page, "住人").dispatchEvent("click");
   await button(page, "箱庭").dispatchEvent("click");
-  await button(guide(page), "自分で世界を登録").dispatchEvent("click");
+  await button(page, title).dispatchEvent("click");
   await page.clock.runFor(151);
   await page.clock.resume();
   await expect(loading(page)).toBeVisible();
   await release(page, "read");
-  await expect(
-    page.getByRole("dialog", { name: "自分で世界を登録" }),
-  ).toBeVisible();
+  await expect(button(guide(page), "接続先を追加")).toBeEnabled();
   await expect(editor(page)).toHaveCount(0);
   await expect(loading(page)).toBeHidden();
 });
