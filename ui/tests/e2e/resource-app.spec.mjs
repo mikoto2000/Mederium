@@ -53,22 +53,22 @@ for (const width of [500, 1182]) {
         await expect(checkbox).not.toBeChecked();
         await expect(memory).not.toBeChecked();
         await expect(
-          dialog.getByText("生成リクエストは最大0回", { exact: false }),
+          dialog.getByText("送信回数は最大0回", { exact: false }),
         ).toBeVisible();
         await checkbox.press("Space");
         await expect(checkbox).toBeChecked();
         await expect(
-          dialog.getByText("生成リクエストは最大1回", { exact: false }),
+          dialog.getByText("送信回数は最大1回", { exact: false }),
         ).toBeVisible();
         await memory.press("Space");
         await expect(
-          dialog.getByText("生成リクエストは最大2回", { exact: false }),
+          dialog.getByText("送信回数は最大2回", { exact: false }),
         ).toBeVisible();
         await checkbox.press("Space");
         await expect(checkbox).not.toBeChecked();
         await expect(memory).toBeChecked();
         await expect(
-          dialog.getByText("生成リクエストは最大1回", { exact: false }),
+          dialog.getByText("送信回数は最大1回", { exact: false }),
         ).toBeVisible();
         await dialog.getByLabel("住人の名前").fill("登録確認の住人");
         await dialog.getByLabel("住人の設定（SOUL）").fill("合成SOUL");
