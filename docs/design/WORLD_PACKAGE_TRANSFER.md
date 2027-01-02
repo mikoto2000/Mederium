@@ -46,6 +46,8 @@ ZIP 全体は最大128 MiB、世界64件、場64件、住人256件。manifest �
 
 ZIP だけが残っている場合の対象は次の4形式です。いずれも manifest の `format` は `mederium-resident` です。拡張子を変えても形式は変わりません。
 
+現行版の Windows で旧 ZIP を選ぶときは、「ワールドセットを取り込む」→「ファイルを選ぶ」を開き、ファイルの種類を「ZIPファイル」に切り替えます。初期表示の「Mederiumのワールドセット」は `.mederium-world-set.zip` 用です。旧 ZIP を選ぶと移行案内が表示されます。
+
 | formatVersion | scope |
 | --- | --- |
 | 1 | definition |
