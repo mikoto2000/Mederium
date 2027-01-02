@@ -13,7 +13,7 @@ import type {
   TokenModelSetting,
 } from "./resourceApplication.js";
 import { ActionDialog } from "./ActionDialog.js";
-import { residentModelLabel } from "./ResourceEditors.js";
+import { residentModelLabel } from "./resourceResidentModel.js";
 import { ModelFormatCheck } from "./ModelFormatCheck.js";
 import {
   modelCheckWorldNotice,
@@ -28,6 +28,7 @@ import {
 } from "./resourceModelDiscovery.js";
 type Props = {
   snapshot: Snapshot;
+  snapshotStale?: boolean;
   service: ResourceApplicationService;
   busy: boolean;
   command: ResourceCommand;
@@ -880,7 +881,7 @@ function ConnectionCard({
               {profile.id ===
                 snapshot.settings.defaultResidentModelProfileId && (
                 <p>
-                  削除が完了すると、新規住人の登録時に使うモデルは「未設定」になります。
+                  削除が完了すると、新規登録フォームの初期値は「未設定」になります。
                 </p>
               )}
               {assigned.length > 0 && (
@@ -1415,7 +1416,13 @@ function ModelTransportEditor({
     </>
   );
 }
-function DefaultResidentModel({ snapshot, service, busy, command }: Props) {
+function DefaultResidentModel({
+  snapshot,
+  snapshotStale,
+  service,
+  busy,
+  command,
+}: Props) {
   const { profiles, connections } = snapshot.catalog;
   const { defaultResidentModelProfileId, defaultResidentModelRevision } =
     snapshot.settings;
@@ -1426,13 +1433,24 @@ function DefaultResidentModel({ snapshot, service, busy, command }: Props) {
     profileId: defaultResidentModelProfileId ?? "",
     revision: defaultResidentModelRevision,
   });
+  const selected = profiles.find(({ id }) => id === draft.profileId);
   const stopped =
     (snapshot.lifecycle === "Stopped" || snapshot.lifecycle === "Paused") &&
     !snapshot.runIntent;
   const stale = draft.revision !== defaultResidentModelRevision;
-  const unavailable =
-    draft.profileId !== "" &&
-    !profiles.some(({ id }) => id === draft.profileId);
+  const unavailable = draft.profileId !== "" && !selected;
+  const currentLabel = snapshotStale
+    ? "最新の状態を取得できません"
+    : current
+      ? residentModelLabel(current, profiles, connections)
+      : defaultResidentModelProfileId
+        ? "参照先なし"
+        : "未設定";
+  const selectedLabel = selected
+    ? residentModelLabel(selected, profiles, connections)
+    : unavailable
+      ? "参照先なし"
+      : "未設定";
   const canSave =
     !busy &&
     stopped &&
@@ -1442,12 +1460,10 @@ function DefaultResidentModel({ snapshot, service, busy, command }: Props) {
 
   return (
     <>
-      <p>
-        新規住人の登録時に使うモデル：
-        {current ? residentModelLabel(current, connections) : "未設定"}
-      </p>
+      <h4>新規登録フォームの初期値</h4>
+      <p>現在の初期値：{currentLabel}</p>
       <ActionDialog
-        title="新規住人の既定モデル"
+        title="新規登録フォームの初期値を変更"
         buttonLabel="登録時の既定モデルを変更"
         busy={busy}
         onOpened={() =>
@@ -1458,8 +1474,10 @@ function DefaultResidentModel({ snapshot, service, busy, command }: Props) {
         }
       >
         <p>
-          新しい住人を登録するときに初期選択されます。登録画面で別のモデルや「あとで設定する」を選べます。
+          次回以降に開く手動登録フォームに適用します。登録時に別のモデルや「あとで設定する」を選べます。
         </p>
+        <p>既存住人の更新：0件</p>
+        <p>現在の初期値：{currentLabel}</p>
         {!stopped && <p>会話を停止してから設定を保存してください。</p>}
         {stale && (
           <p role="alert">
@@ -1486,7 +1504,7 @@ function DefaultResidentModel({ snapshot, service, busy, command }: Props) {
           }}
         >
           <label>
-            新規登録時に表示するモデル
+            初期選択するモデル
             <select
               value={draft.profileId}
               disabled={busy || stale}
@@ -1502,11 +1520,12 @@ function DefaultResidentModel({ snapshot, service, busy, command }: Props) {
               )}
               {profiles.map((profile) => (
                 <option key={profile.id} value={profile.id}>
-                  {residentModelLabel(profile, connections)}
+                  {residentModelLabel(profile, profiles, connections)}
                 </option>
               ))}
             </select>
           </label>
+          <p>選択中：{selectedLabel}</p>
           <button disabled={!canSave}>既定モデルを保存</button>
         </form>
       </ActionDialog>

@@ -17,6 +17,7 @@ import {
   modelPreparation,
   staminaAssessmentNotice,
 } from "./ResourcePreparation.js";
+import { residentModelStatus } from "./resourceResidentModel.js";
 import type {
   Agent,
   MemoryTraitConsent,
@@ -50,6 +51,7 @@ export function ResourceResidentCard({
   resident,
   present,
   snapshot,
+  snapshotStale,
   service,
   busy,
   command,
@@ -62,6 +64,7 @@ export function ResourceResidentCard({
   resident: Resident | undefined;
   present: boolean;
   snapshot: Snapshot;
+  snapshotStale: boolean;
   service: ResourceApplicationService;
   busy: boolean;
   command: ResourceCommand;
@@ -96,13 +99,17 @@ export function ResourceResidentCard({
   const catalog = snapshot.editingCatalog;
   const profile = catalog.profiles.find((p) => p.id === agent.modelProfileId);
   const appliedAgent = snapshot.catalog.agents.find((a) => a.id === agent.id);
-  const appliedProfile = snapshot.catalog.profiles.find(
-    (p) => p.id === appliedAgent?.modelProfileId,
-  );
   const model = agent.modelProfileId
-    ? modelPreparation(snapshot, agent.modelProfileId)
+    ? modelPreparation(snapshot, agent.modelProfileId, snapshotStale)
     : undefined;
+  const modelStatus = residentModelStatus(snapshot, agent, snapshotStale);
+  const modelDetail =
+    modelStatus.kind === "assigned" &&
+    (!model?.ready || !snapshot.realInferenceEnabled)
+      ? model?.detail
+      : undefined;
   const waitingForSettings = appliedAgent?.revision !== agent.revision;
+  const modelAction = waitingForSettings ? undefined : model?.action;
   const stopped =
     snapshot.lifecycle === "Stopped" && !snapshot.runIntent && !snapshot.busy;
   const otherPlace =
@@ -376,13 +383,14 @@ export function ResourceResidentCard({
           closeOnSuccess="住人の設定を受け付けました。"
         >
           <dl>
-            <dt>使用モデル</dt>
-            <dd>
-              {appliedProfile?.modelId ??
-                (appliedAgent?.modelProfileId
-                  ? "利用できないモデル"
-                  : "モデル未選択")}
-            </dd>
+            <dt>会話モデルの設定</dt>
+            <dd>{modelStatus.text}</dd>
+            {modelDetail && (
+              <>
+                <dt>モデルの準備状況</dt>
+                <dd>{modelDetail}</dd>
+              </>
+            )}
             <dt>持続力</dt>
             <dd>{staminaState}</dd>
             <dt>記憶特性</dt>
@@ -438,9 +446,6 @@ export function ResourceResidentCard({
             key={agent.id + ":" + agent.revision}
             value={agent}
             worldId={agent.worldId}
-            defaultModelProfileId={
-              snapshot.settings.defaultResidentModelProfileId
-            }
             profiles={snapshot.catalog.profiles}
             connections={snapshot.catalog.connections}
             busy={busy}
@@ -455,35 +460,23 @@ export function ResourceResidentCard({
         </ActionDialog>
       </div>
       <div className="resident-card-readiness">
-        {waitingForSettings ? (
-          <p>住人設定の反映を待っています。</p>
-        ) : !agent.modelProfileId ? (
-          <p>モデル未選択。「設定を見る」で選んでください。</p>
-        ) : !model ? (
-          <p>
-            登録済みのモデルを利用できません。「設定を見る」で選び直してください。
-          </p>
-        ) : (
-          !model.ready && (
-            <>
-              <p>{model.detail}</p>
-              {model.action && (
-                <button
-                  type="button"
-                  disabled={busy || model.action.unavailable}
-                  onClick={() =>
-                    onNavigate(
-                      "settings",
-                      model.action?.target,
-                      "settings-connections",
-                    )
-                  }
-                >
-                  {model.action.label}
-                </button>
-              )}
-            </>
-          )
+        <p>
+          {modelStatus.text}
+          {modelStatus.kind === "unset" && "「設定を見る」で選んでください。"}
+          {modelStatus.kind === "missing" &&
+            "「設定を見る」で選び直してください。"}
+        </p>
+        {modelDetail && <p>{modelDetail}</p>}
+        {modelAction && (
+          <button
+            type="button"
+            disabled={busy || modelAction.unavailable}
+            onClick={() =>
+              onNavigate("settings", modelAction.target, "settings-connections")
+            }
+          >
+            {modelAction.label}
+          </button>
         )}
         {resident && resident.assessmentState !== "Assessed" && (
           <p>

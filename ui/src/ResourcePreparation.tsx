@@ -3,6 +3,7 @@ import { observationMemoryBlockers } from "./ResourceObserver.js";
 import type { ManagementPage } from "./ResourceManagement.js";
 import { discoveryState } from "./resourceModelDiscovery.js";
 import type { DiscoveryResults } from "./resourceModelDiscovery.js";
+import { residentModelStatus } from "./resourceResidentModel.js";
 import type {
   ModelPreparationStatus,
   Resident,
@@ -52,6 +53,17 @@ const modelSteps: Record<
   Ready: { label: "", detail: "会話用の接続とモデル設定を確認済み" },
 };
 
+function modelPreparationStatus(snapshot: Snapshot, profileId: string) {
+  return snapshot.modelPreparation?.find((item) => item.profileId === profileId)
+    ?.status;
+}
+
+function unaffiliatedModelCheckNotice(snapshot: Snapshot, profileId: string) {
+  const status = modelPreparationStatus(snapshot, profileId);
+  if (!status) return "モデルの確認状況は不明です。";
+  if (status !== "Ready") return modelSteps[status].detail;
+}
+
 export function modelCheckWorldNotice(
   snapshot: Snapshot,
   snapshotStale: boolean,
@@ -91,9 +103,7 @@ export function modelPreparation(
   ) {
     return { subject, detail: "登録済み。設定の反映を待っています。" };
   }
-  const status = snapshot.modelPreparation?.find(
-    (item) => item.profileId === profileId,
-  )?.status;
+  const status = modelPreparationStatus(snapshot, profileId);
   if (!status)
     return { subject, detail: "登録済み。準備状況を確認しています。" };
   const step = modelSteps[status];
@@ -302,12 +312,10 @@ export function ResourcePreparation({
       resident,
     ]),
   );
-  const unaffiliated =
-    world && place
-      ? [...managedResidents.values()].filter(
-          (resident) => resident.worldId === null,
-        )
-      : [];
+  const unaffiliatedResidents = [...managedResidents.values()].filter(
+    (resident) => resident.worldId === null,
+  );
+  const unaffiliated = world && place ? unaffiliatedResidents : [];
   const membershipAction = (
     resident: (typeof unaffiliated)[number],
   ): PreparationAction => ({
@@ -331,6 +339,9 @@ export function ResourcePreparation({
     const model = agent.modelProfileId
       ? modelPreparation(snapshot, agent.modelProfileId, snapshotStale)
       : undefined;
+    const modelStatus = residentModelStatus(snapshot, agent, snapshotStale);
+    const modelDetail =
+      modelStatus.kind === "assigned" ? model?.detail : undefined;
     if (
       editing.agents.find((item) => item.id === agent.id)?.revision !==
       agent.revision
@@ -338,7 +349,7 @@ export function ResourcePreparation({
       return {
         agent,
         placementStatus,
-        detail: "住人設定の反映を待っています。",
+        modelStatus,
       };
     const placementAction: PreparationAction | undefined =
       placementStatus && place
@@ -410,6 +421,8 @@ export function ResourcePreparation({
       placementStatus,
       placementAction,
       action: action && { subject: agent.name, ...action },
+      modelStatus,
+      modelDetail,
       detail:
         staminaAssessmentNotice(resident?.assessmentBlockReason) ??
         (issue && "準備を確認してください。"),
@@ -537,17 +550,28 @@ export function ResourcePreparation({
         </li>
         <li>
           <strong>住人・モデル割り当て</strong>
-          {!agents.length && !unaffiliated.length && (
+          {!agents.length && !unaffiliatedResidents.length && (
             <p>住人を登録すると、使用するモデルを割り当てられます。</p>
           )}
-          {unaffiliated.length > 0 && (
+          {unaffiliatedResidents.length > 0 && (
             <ul>
-              {unaffiliated.map((resident) => {
-                const action = membershipAction(resident);
+              {unaffiliatedResidents.map((resident) => {
+                const action =
+                  world && place ? membershipAction(resident) : undefined;
+                const status = residentModelStatus(
+                  snapshot,
+                  resident.definition,
+                  snapshotStale,
+                );
+                const modelNotice =
+                  status.kind === "assigned"
+                    ? unaffiliatedModelCheckNotice(snapshot, status.profileId)
+                    : undefined;
                 return (
                   <li key={resident.definition.id}>
-                    {resident.definition.name} · 世界未所属
-                    {action.target !== next?.target && button(action)}
+                    {resident.definition.name} · 世界未所属 · {status.text}
+                    {modelNotice && ` · ${modelNotice}`}
+                    {action && action.target !== next?.target && button(action)}
                   </li>
                 );
               })}
@@ -563,6 +587,8 @@ export function ResourcePreparation({
                   detail,
                   placementStatus,
                   placementAction,
+                  modelStatus,
+                  modelDetail,
                 }) => {
                   const resident = residents.get(agent.id);
                   return (
@@ -576,6 +602,8 @@ export function ResourcePreparation({
                           : editingMembers.get(agent.id)
                             ? "招待済み・参加の反映待ち"
                             : "招待待ち")}
+                      {` · ${modelStatus.text}`}
+                      {modelDetail && ` · ${modelDetail}`}
                       {resident?.assessmentState === "Assessed" &&
                         " · 持続力評価済み"}
                       {resident?.memoryAssessmentState &&

@@ -32,6 +32,7 @@ import type { ObservationCreationTarget } from "./ObservationCreation.js";
 import { ResidentMembership } from "./ResidentMembership.js";
 import { ResidentDeletion } from "./ResidentDeletion.js";
 import { ResourceResidentCard } from "./ResourceResidentCard.js";
+import { residentModelStatus } from "./resourceResidentModel.js";
 import {
   ResourceResidentEditor,
   ResourceSampleEditor,
@@ -624,6 +625,10 @@ export function ResourceManagement({
                 const scoped = residentScopeIsLocal
                   ? catalog.agents.find(({ id }) => id === definition.id)
                   : undefined;
+                const savedModel = scoped
+                  ? undefined
+                  : residentModelStatus(snapshot, definition, snapshotStale)
+                      .text;
                 return (
                   <div className="settings-card" key={definition.id}>
                     {scoped ? (
@@ -634,6 +639,7 @@ export function ResourceManagement({
                         resident={residents.get(scoped.id)}
                         present={entry.present}
                         snapshot={snapshot}
+                        snapshotStale={snapshotStale}
                         service={service}
                         busy={busy}
                         command={command}
@@ -648,6 +654,12 @@ export function ResourceManagement({
                           name={definition.name}
                           iconDataUrl={definition.iconDataUrl}
                         />
+                        <p>{savedModel}</p>
+                        {entry.worldId !== null && (
+                          <p>
+                            個別設定を変更するには、所属する世界の場を観察先にして、住人一覧を開いてください。
+                          </p>
+                        )}
                         {entry.worldId === null && (
                           <>
                             <ActionDialog
@@ -659,6 +671,7 @@ export function ResourceManagement({
                                 snapshot.runIntent
                               }
                             >
+                              <p>{savedModel}</p>
                               <ResourceResidentEditor
                                 key={definition.revision}
                                 value={{
@@ -829,6 +842,7 @@ export function ResourceManagement({
                   resident={residents.get(agent.id)}
                   present={memberships.get(agent.id) === true}
                   snapshot={snapshot}
+                  snapshotStale={snapshotStale}
                   service={service}
                   busy={busy}
                   command={command}
@@ -924,6 +938,7 @@ export function ResourceManagement({
       {page === "settings" && (
         <SettingsContents
           snapshot={snapshot}
+          snapshotStale={snapshotStale}
           service={service}
           busy={busy}
           command={command}
@@ -999,6 +1014,7 @@ function SettingsContents({
   ...props
 }: {
   snapshot: Snapshot;
+  snapshotStale: boolean;
   service: ResourceApplicationService;
   busy: boolean;
   command: ResourceCommand;

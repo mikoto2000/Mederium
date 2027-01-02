@@ -218,7 +218,7 @@ test("card readiness distinguishes assessment and model problems while retaining
   await expect(first.getByText("持続力：未評価")).toBeVisible();
   await expect(first.getByText("記憶特性：暫定容量を使用中")).toBeVisible();
   await expect(
-    second.getByText(/モデル未選択/).filter({ visible: true }),
+    second.getByText(/モデル未設定/).filter({ visible: true }),
   ).toBeVisible();
   await first.getByRole("button", { name: "準備を進める" }).click();
   const stamina = page.getByRole("dialog", { name: /アリス.*の持続力を評価/ });
@@ -238,7 +238,7 @@ test("card readiness distinguishes assessment and model problems while retaining
     first.getByText("記憶特性：今回の評価を確定できませんでした"),
   ).toBeVisible();
   await expect(
-    second.getByText(/登録済みのモデルを利用できません/),
+    second.getByText(/参照先なし/).filter({ visible: true }),
   ).toBeVisible();
   await first.getByRole("button", { name: "記憶特性を再評価" }).click();
   const memory = page.getByRole("dialog", { name: /アリス.*の記憶特性を評価/ });

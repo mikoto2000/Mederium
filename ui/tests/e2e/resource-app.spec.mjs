@@ -904,7 +904,9 @@ test("new resident registration copies the app default and keeps explicit choice
   const changeDefault = async (id) => {
     await navigate("設定");
     await navigate("登録時の既定モデルを変更");
-    const settings = page.getByRole("dialog", { name: "新規住人の既定モデル" });
+    const settings = page.getByRole("dialog", {
+      name: "新規登録フォームの初期値を変更",
+    });
     await settings.getByRole("combobox").selectOption(id);
     await settings.getByRole("button", { name: "既定モデルを保存" }).click();
     await expect(settings).toBeHidden();
@@ -963,7 +965,7 @@ test("new resident registration copies the app default and keeps explicit choice
       await expect(model).toHaveValue(east);
     }
     await expect(model.locator("option:checked")).toHaveText(
-      "東 · selected-fixture-model（登録時の既定）",
+      "東 · selected-fixture-model（このフォームの初期値）",
     );
     await expect(
       dialog.getByRole("checkbox", { name: /持続力/ }),

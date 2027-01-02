@@ -197,7 +197,9 @@ test("v3 sample residents reach explicit observation after separate membership a
   const residentSettings = modal("スズの設定");
   const assignment = residentSettings.getByLabel("会話に使うモデル");
   await expect(assignment).toHaveValue("");
+  await expect(residentSettings.getByText(/モデル未設定/)).toBeVisible();
   await assignment.selectOption("sample-test-profile");
+  await expect(residentSettings.getByText(/モデル未設定/)).toBeVisible();
   await button(residentSettings, "住人の設定を保存").click();
   await expect(guide).toBeVisible();
   const configured = [
@@ -207,6 +209,21 @@ test("v3 sample residents reach explicit observation after separate membership a
     "apply_change",
   ];
   expect(await types()).toEqual(configured);
+  await expect(
+    guide.getByRole("listitem").filter({ hasText: /^スズ · 招待待ち/ }),
+  ).toContainText("個別設定済み");
+  expect(
+    (await calls(page)).filter(({ command }) => command === "apply_change"),
+  ).toMatchObject([
+    {
+      args: {
+        value: {
+          kind: "Agent",
+          value: { id: agentId, modelProfileId: "sample-test-profile" },
+        },
+      },
+    },
+  ]);
   expect((await inspect(page)).settings.worldTokens).toBeNull();
 
   await button(
@@ -313,6 +330,7 @@ test("v3 samples stay unassigned while manual resident registration applies or o
     exact: true,
   });
   await expect(importedSettings.getByLabel("会話に使うモデル")).toHaveValue("");
+  await expect(importedSettings.getByText(/モデル未設定/)).toBeVisible();
   await page.keyboard.press("Escape");
 
   const registration = page.getByRole("dialog", {

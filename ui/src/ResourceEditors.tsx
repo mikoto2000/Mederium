@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { ActionDialog } from "./ActionDialog.js";
 import type { DialogDisclosure } from "./ActionDialog.js";
 import { AvatarPicker } from "./AgentAvatar.js";
+import { residentModelLabel } from "./resourceResidentModel.js";
 import type {
   Agent,
   Profile,
@@ -82,23 +83,6 @@ export function ResourceSampleEditor({
   );
 }
 const text = (form: FormData, key: string) => String(form.get(key) ?? "");
-export function residentModelLabel(
-  profile: Profile,
-  connections: Connection[],
-) {
-  const connection = connections.find(
-    (item) => item.id === profile.connectionId,
-  );
-  if (!connection) return profile.modelId;
-  const sameName = connections.some(
-    (item) => item.id !== connection.id && item.name === connection.name,
-  );
-  const destination = sameName
-    ? `${connection.name}（${connection.url}）`
-    : connection.name;
-  return `${destination} · ${profile.modelId}`;
-}
-
 export function ResourceRecipient({
   profileId,
   profiles,
@@ -380,8 +364,10 @@ export function ResourceResidentEditor({
             )}
             {profiles.map((profile) => (
               <option key={profile.id} value={profile.id}>
-                {residentModelLabel(profile, connections)}
-                {profile.id === defaultModelProfileId && "（登録時の既定）"}
+                {residentModelLabel(profile, profiles, connections)}
+                {!registered &&
+                  profile.id === defaultModelProfileId &&
+                  "（このフォームの初期値）"}
               </option>
             ))}
           </select>
