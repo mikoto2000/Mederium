@@ -52,6 +52,23 @@ for (const width of [1182, 500, 320]) {
         "aria-valuetext",
         /2026-12-25T00:00:00.000Z · 判明分 0 トークン/,
       );
+      await expect(slider).toHaveAttribute("max", "2");
+      await slider.press("ArrowRight");
+      await expect(slider).toHaveAttribute(
+        "aria-valuetext",
+        /2026-12-25T00:03:00.000Z · 判明分 1,250 トークン · 報告・明細確認分 1,000 トークン/,
+      );
+      await slider.press("ArrowRight");
+      await expect(slider).toHaveAttribute(
+        "aria-valuetext",
+        /2026-12-26T00:00:00.000Z · 判明分 1,250 トークン · 報告・明細確認分 1,000 トークン/,
+      );
+
+      // With a two-hour query, the same receipts fall into separate buckets.
+      await panel.getByLabel("集計終了 UTC").fill("2026-12-25T02:00");
+      await search.click();
+      await expect(slider).toHaveAttribute("max", "4");
+      await slider.press("Home");
       await slider.press("ArrowRight");
       await expect(slider).toHaveAttribute(
         "aria-valuetext",
@@ -61,6 +78,11 @@ for (const width of [1182, 500, 320]) {
       await expect(slider).toHaveAttribute(
         "aria-valuetext",
         /2026-12-25T00:02:00.000Z · 判明分 1,000 トークン · 報告・明細確認分 1,000 トークン/,
+      );
+      await slider.press("ArrowRight");
+      await expect(slider).toHaveAttribute(
+        "aria-valuetext",
+        /2026-12-25T00:03:00.000Z · 判明分 1,250 トークン · 報告・明細確認分 1,000 トークン/,
       );
 
       await page.emulateMedia({ forcedColors: "active" });
@@ -81,7 +103,7 @@ for (const width of [1182, 500, 320]) {
       });
       await expect(slider).toHaveAttribute(
         "aria-valuetext",
-        /2026-12-26T00:00:00.000Z · 判明分 1,250 トークン/,
+        /2026-12-25T02:00:00.000Z · 判明分 1,250 トークン · 報告・明細確認分 1,000 トークン/,
       );
       const estimate = usageRow(panel, "推定の合成モデル");
       await estimate.locator("summary").click();
@@ -97,13 +119,21 @@ for (const width of [1182, 500, 320]) {
       expect(calls.map(({ command }) => command)).toEqual([
         "query_usage_history",
         "query_usage_history",
+        "query_usage_history",
         "export_usage_history",
       ]);
       expect(calls[1].args).toMatchObject({
         filter: calls[0].args.filter,
         after: null,
       });
-      expect(calls[2].args).toEqual(calls[0].args.filter);
+      expect(calls[2].args).toMatchObject({
+        filter: {
+          ...calls[0].args.filter,
+          toMs: String(Date.parse("2026-12-25T02:00:00Z")),
+        },
+        after: null,
+      });
+      expect(calls[3].args).toEqual(calls[2].args.filter);
       expect(
         await page.evaluate(() =>
           window.usageRegression.exports[0].map(({ total }) => total),
@@ -151,6 +181,7 @@ test("keyboard graph selection survives detail paging and clears for a different
     "aria-valuetext",
     /判明分 1,250 トークン/,
   );
+  await expect(slider).toHaveAttribute("max", "2");
 
   await hold();
   await next.click();
@@ -160,8 +191,9 @@ test("keyboard graph selection survives detail paging and clears for a different
   await expect(slider).toBeFocused();
   await expect(slider).toHaveAttribute("aria-valuetext", /判明分 0 トークン/);
   await slider.press("ArrowRight");
-  const selectedTime = await slider.getAttribute("aria-valuetext");
-  expect(selectedTime).toContain("2026-12-25T00:01:00.000Z");
+  const selectedTime =
+    "2026-12-25T00:03:00.000Z · 判明分 1,250 トークン · 報告・明細確認分 1,000 トークン";
+  await expect(slider).toHaveAttribute("aria-valuetext", selectedTime);
   await page.keyboard.press("Tab");
   await expect(groups).toBeFocused();
   await release();
@@ -171,7 +203,7 @@ test("keyboard graph selection survives detail paging and clears for a different
   await slider.press("End");
   await expect(slider).toHaveAttribute(
     "aria-valuetext",
-    /判明分 1,250 トークン/,
+    /2026-12-26T00:00:00.000Z · 判明分 1,250 トークン · 報告・明細確認分 1,000 トークン/,
   );
   await pager.getByRole("button", { name: "前の明細" }).click();
   await expect(pager.getByText("1 ページ", { exact: true })).toBeVisible();

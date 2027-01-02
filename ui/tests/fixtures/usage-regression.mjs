@@ -164,6 +164,28 @@ function totals(records) {
 }
 
 function points(records, { fromMs, toMs }) {
+  // Match the 240 buckets and last acceptance time used by Native usage history.
+  const from = BigInt(fromMs);
+  const span = BigInt(toMs) - from;
+  const buckets = new Map();
+  for (const { usage } of records) {
+    if (usage.total === null) continue;
+    const accepted = BigInt(usage.acceptedMs);
+    const index = Number(((accepted - from) * 240n) / span);
+    const bucket = buckets.get(index) ?? {
+      latest: accepted,
+      known: 0n,
+      confirmed: 0n,
+    };
+    if (accepted > bucket.latest) bucket.latest = accepted;
+    const value = BigInt(usage.total);
+    bucket.known += value;
+    if (["Reported", "Statement"].includes(usage.totalSource))
+      bucket.confirmed += value;
+    buckets.set(index, bucket);
+  }
+  if (buckets.size === 0) return [];
+
   let known = 0n;
   let confirmed = 0n;
   const point = (acceptedMs) => ({
@@ -172,15 +194,12 @@ function points(records, { fromMs, toMs }) {
     confirmed: String(confirmed),
   });
   const marks = [point(fromMs)];
-  for (const { usage } of records) {
-    if (usage.total === null) continue;
-    const value = BigInt(usage.total);
-    known += value;
-    if (["Reported", "Statement"].includes(usage.totalSource))
-      confirmed += value;
-    marks.push(point(usage.acceptedMs));
+  for (const [, bucket] of [...buckets].sort(([a], [b]) => a - b)) {
+    known += bucket.known;
+    confirmed += bucket.confirmed;
+    marks.push(point(String(bucket.latest)));
   }
-  return marks.length > 1 ? [...marks, point(toMs)] : [];
+  return [...marks, point(toMs)];
 }
 
 export function createUsageRegression(scenario, readDiary) {
