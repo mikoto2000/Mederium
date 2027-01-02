@@ -489,9 +489,7 @@ test("preparation requires a saved and applied world before offering an existing
   await expect(
     guide.getByRole("button", { name: "自分で世界を登録" }),
   ).toBeVisible();
-  await expect(guide).toContainText(
-    "世界を登録してからモデルの応答を確認できます",
-  );
+  await expect(guide).toContainText("世界はまだ登録されていません。");
   await expect(response).toHaveCount(0);
 
   const tab = (name) =>
@@ -502,7 +500,11 @@ test("preparation requires a saved and applied world before offering an existing
   ).toHaveCount(0);
   await tab("箱庭").click();
   await acceptPreparationSample(page, next);
-  await expect(guide).toContainText("世界の登録を反映しています");
+  await expect(guide).toContainText("観察する場が未選択です。");
+  await expect(guide).not.toContainText("世界・場を登録してください。");
+  await expect(
+    guide.getByRole("button", { name: "自分で世界を登録" }),
+  ).toHaveCount(0);
   await expect(response).toHaveCount(0);
 
   await page.evaluate(() => {

@@ -52,7 +52,25 @@ const modelSteps: Record<
   Ready: { label: "", detail: "会話用の接続とモデル設定を確認済み" },
 };
 
-export function modelPreparation(snapshot: Snapshot, profileId: string) {
+export function modelCheckWorldNotice(
+  snapshot: Snapshot,
+  snapshotStale: boolean,
+) {
+  const worlds = snapshot.observationWorlds;
+  if (snapshotStale) return "最新の世界一覧を読み込めませんでした。";
+  if (!worlds) return "世界一覧をまだ取得できていません。";
+  if (!worlds.length)
+    return "世界はまだ登録されていません。モデル確認には箱庭で登録した場を観察先に設定してください。";
+  if (!worlds.some((world) => world.places.length))
+    return "登録済みの世界にはまだ場がありません。箱庭で場を登録し、「この場を観察する」を押してください。観察の開始は不要です。";
+  return "観察する場が未選択です。箱庭で場を選び、「この場を観察する」を押してください。観察の開始は不要です。";
+}
+
+export function modelPreparation(
+  snapshot: Snapshot,
+  profileId: string,
+  snapshotStale = false,
+) {
   const edited = snapshot.editingCatalog.profiles.find(
     (profile) => profile.id === profileId,
   );
@@ -79,6 +97,11 @@ export function modelPreparation(snapshot: Snapshot, profileId: string) {
   if (!status)
     return { subject, detail: "登録済み。準備状況を確認しています。" };
   const step = modelSteps[status];
+  const worldNotice =
+    !snapshot.catalog.world &&
+    (status === "ModelContract" || status === "CheckResponse")
+      ? modelCheckWorldNotice(snapshot, snapshotStale)
+      : undefined;
   if (status === "Ready")
     return {
       subject,
@@ -87,12 +110,11 @@ export function modelPreparation(snapshot: Snapshot, profileId: string) {
         : "設定を確認済み。この環境では現在、外部送信を利用できません。",
       ready: true,
     };
-  if (status === "CheckResponse" && !snapshot.catalog.world)
+  if (status === "CheckResponse" && worldNotice)
     return {
       subject,
-      detail: snapshot.editingCatalog.world
-        ? "世界の登録が反映されると、モデルの応答を確認できます。"
-        : "世界を登録してからモデルの応答を確認できます。",
+      detail: `${step.detail}${worldNotice}`,
+      worldNotice,
       requiresWorld: true,
     };
   const targetId =
@@ -101,6 +123,9 @@ export function modelPreparation(snapshot: Snapshot, profileId: string) {
       : edited.connectionId;
   const action: PreparationAction = {
     ...step,
+    detail: worldNotice
+      ? `${worldNotice}API形式は手動で設定できます。`
+      : step.detail,
     subject,
     page: "settings",
     target:
@@ -113,17 +138,19 @@ export function modelPreparation(snapshot: Snapshot, profileId: string) {
         (snapshot.runIntent ||
           !["Stopped", "Paused"].includes(snapshot.lifecycle))),
   };
-  return { subject, detail: step.detail, action };
+  return { subject, detail: action.detail, action, worldNotice };
 }
 
 export function ResourcePreparation({
   snapshot,
+  snapshotStale,
   discoveryResults,
   busy,
   onAction,
   focusHeading = false,
 }: {
   snapshot: Snapshot;
+  snapshotStale: boolean;
   discoveryResults: DiscoveryResults;
   busy: boolean;
   onAction: (action: PreparationAction) => void;
@@ -136,7 +163,7 @@ export function ResourcePreparation({
   const { world, place, agents } = snapshot.catalog;
   const editing = snapshot.editingCatalog;
   const models = editing.profiles.map((profile) =>
-    modelPreparation(snapshot, profile.id)!,
+    modelPreparation(snapshot, profile.id, snapshotStale)!,
   );
   const configured = models.some((model) => model.ready);
 
@@ -159,29 +186,35 @@ export function ResourcePreparation({
   const residents = new Map(
     snapshot.residents.map((resident) => [resident.id, resident]),
   );
-  const worldActions: PreparationAction[] = !editing.world
-    ? [
-        snapshot.worldSetAvailable
-          ? {
-              page: "settings",
-              target: "world-set-samples",
-              label: "サンプルワールドを選ぶ",
-              unavailable:
-                snapshot.lifecycle !== "Stopped" || snapshot.runIntent,
-            }
-          : { page: "garden", target: "samples", label: "サンプルを確認" },
-        { page: "garden", target: "world", label: "自分で世界を登録" },
-      ]
-    : world && !editing.place
-      ? [
-          {
-            page: "garden",
-            target: "place",
-            label: "場を登録",
-            subject: world.name,
-          },
-        ]
-      : [];
+  const modelRequiresWorld = models.some((model) => model.requiresWorld);
+  const worldListUnavailable =
+    (snapshotStale || !snapshot.observationWorlds) &&
+    models.some((model) => model.worldNotice);
+  const registeredWithoutObservation =
+    !world && !!snapshot.observationWorlds?.length;
+  const worldActions: PreparationAction[] = [];
+  if (!worldListUnavailable && registeredWithoutObservation) {
+    worldActions.push({ page: "garden", label: "箱庭を開く" });
+  } else if (!worldListUnavailable && !editing.world) {
+    worldActions.push(
+      snapshot.worldSetAvailable
+        ? {
+            page: "settings",
+            target: "world-set-samples",
+            label: "サンプルワールドを選ぶ",
+            unavailable: snapshot.lifecycle !== "Stopped" || snapshot.runIntent,
+          }
+        : { page: "garden", target: "samples", label: "サンプルを確認" },
+      { page: "garden", target: "world", label: "自分で世界を登録" },
+    );
+  } else if (world && !editing.place) {
+    worldActions.push({
+      page: "garden",
+      target: "place",
+      label: "場を登録",
+      subject: world.name,
+    });
+  }
   let next: PreparationAction | undefined;
   if (!editing.connections.length) {
     next = {
@@ -224,7 +257,7 @@ export function ResourcePreparation({
           ? discovery.result.error
           : undefined),
     };
-  } else if (models.some((model) => model.requiresWorld)) {
+  } else if (modelRequiresWorld) {
     next = worldActions[0];
   } else if (!configured) {
     next = firstModelAction;
@@ -296,7 +329,7 @@ export function ResourcePreparation({
           ? "別の場に配置済み"
           : undefined;
     const model = agent.modelProfileId
-      ? modelPreparation(snapshot, agent.modelProfileId)
+      ? modelPreparation(snapshot, agent.modelProfileId, snapshotStale)
       : undefined;
     if (
       editing.agents.find((item) => item.id === agent.id)?.revision !==
@@ -488,9 +521,13 @@ export function ResourcePreparation({
               ? `${world?.name} / ${place.name}を登録済み`
               : world
                 ? "世界を登録済み。場を登録してください。"
-                : editing.world
-                  ? "世界の登録を反映しています。"
-                  : "世界・場を登録してください。"}
+                : worldListUnavailable
+                  ? "世界の登録状況を確認できません。"
+                  : registeredWithoutObservation
+                    ? "世界を登録済み。箱庭で観察する場を確認してください。"
+                    : editing.world
+                      ? "世界の登録を反映しています。"
+                      : "世界・場を登録してください。"}
           </p>
           {worldActions
             .filter((action) => action !== next)

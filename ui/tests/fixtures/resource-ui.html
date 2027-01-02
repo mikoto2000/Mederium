@@ -1854,6 +1854,8 @@
         }
         if (command === "snapshot") {
           if (scene === "observation-paging") observationSnapshotReads++;
+          if (scene === "onboarding-discovery" && discovery.failWorldList)
+            throw "Storage";
           if (scene === "onboarding-discovery" && discovery.holdRead) {
             discovery.holdRead = false;
             await new Promise((resolve) => {
