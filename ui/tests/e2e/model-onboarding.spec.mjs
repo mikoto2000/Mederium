@@ -18,6 +18,441 @@ const registration = (page) =>
   page.getByRole("dialog", { name: "モデルを登録" });
 const getList = (dialog) =>
   dialog.getByRole("button", { name: "モデル一覧を取得", exact: true });
+const editConnection = (surface) =>
+  surface.getByRole("button", { name: "接続先を編集", exact: true });
+const connectionEditor = (page, name = "東の接続先") =>
+  page.getByRole("dialog", { name: `${name}の設定`, exact: true });
+const guideHeading = (guide) =>
+  guide.getByRole("heading", { name: "観察をはじめる準備" });
+const saveConnection = (dialog) =>
+  dialog.getByRole("button", { name: "接続先を保存" });
+const fixedUrl = "https://corrected.invalid/v1";
+
+test("connection correction from preparation recovers from a route resolution failure", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 360, height: 600 });
+  const guide = await open(page, context, baseURL);
+  expect(
+    await page.evaluate(() => window.onboardingSnapshot.catalog.world),
+  ).toBeNull();
+  const approve = guide.getByRole("button", { name: "送信先を承認" });
+  await expect(approve).toBeEnabled();
+  await expect(editConnection(guide)).toBeEnabled();
+  expect(await calls(page)).toEqual([]);
+  await page.evaluate(() => {
+    window.discovery.unresolvedUrl = "https://fixture-0.invalid/v1";
+  });
+  await approve.press("Enter");
+  const approval = page.getByRole("dialog", { name: "送信先を承認" });
+  const review = approval.getByRole("button", { name: "現在の経路を確認" });
+  const confirm = approval.getByRole("button", {
+    name: "表示した送信先を承認",
+  });
+  await review.click();
+  await expect(approval.getByRole("alert")).toContainText(
+    "アドレスを解決できませんでした",
+  );
+  await expect(approval).toContainText("準備画面に戻り");
+  await approval.press("Escape");
+  await expect(guideHeading(guide)).toBeFocused();
+  await expect(page.getByText(/アドレスを解決できませんでした/)).toHaveCount(0);
+  await editConnection(guide).press("Enter");
+  const editor = connectionEditor(page);
+  await expect(editor.getByLabel("接続名")).toBeFocused();
+  await editor.getByLabel("送信先のAPI URL").fill(fixedUrl);
+  await saveConnection(editor).click();
+  await expect(guideHeading(guide)).toBeFocused();
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: "接続先の変更を受け付けました。" }),
+  ).toHaveCount(1);
+  await approve.click();
+  await expect(confirm).toHaveCount(0);
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "review_connection_route",
+    "apply_change",
+  ]);
+  await review.click();
+  await expect(approval).toContainText(fixedUrl);
+  await confirm.click();
+  await guide.getByRole("button", { name: "モデル一覧の取得へ" }).click();
+  await getList(registration(page)).click();
+  await listing(registration(page)).selectOption("listed-model");
+  await registration(page)
+    .getByRole("button", { name: "モデル情報を保存" })
+    .click();
+  await expect(guide).toContainText("listed-model");
+  const sent = await calls(page);
+  expect(sent.map(({ command }) => command)).toEqual([
+    "review_connection_route",
+    "apply_change",
+    "review_connection_route",
+    "approve_connection_route",
+    "list_connection_models",
+    "apply_change",
+  ]);
+  expect(sent[1].args).toMatchObject({
+    expectedAccepted: 1,
+    expectedApplied: 1,
+    value: { kind: "Connection", value: { id: "fixture-east", url: fixedUrl } },
+  });
+  expect(sent[2].args).toMatchObject({
+    connectionId: "fixture-east",
+    connectionRevision: 2,
+  });
+  expect(sent[3].args.reviewId).toContain(fixedUrl);
+  expect(sent[4].args).toMatchObject({
+    connectionId: "fixture-east",
+    connectionRevision: 2,
+  });
+  expect(sent[5].args.value.value.connectionId).toBe("fixture-east");
+});
+
+test("an approved connection edit discards old candidates and rechecks approval after application", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const guide = await open(page, context, baseURL, "&approved");
+  await guide.getByRole("button", { name: "モデル一覧の取得へ" }).click();
+  const dialog = registration(page);
+  await getList(dialog).click();
+  await expect(listing(dialog)).toBeVisible();
+  await dialog.press("Escape");
+  await editConnection(guide).click();
+  const editor = connectionEditor(page);
+  await editor.getByLabel("送信先のAPI URL").fill(fixedUrl);
+  await page.evaluate(() => {
+    window.discovery.deferConnectionEdit = true;
+    window.discovery.failRead = true;
+  });
+  await saveConnection(editor).click();
+  await expect(editor.getByRole("alert")).toContainText("操作は受け付けました");
+  await expect(saveConnection(editor)).toBeDisabled();
+  await editor.getByRole("button", { name: "状態を読み込み直す" }).click();
+  await expect(guideHeading(guide)).toBeFocused();
+  await expect(guide).toContainText(
+    "接続先の変更が反映されるまでお待ちください",
+  );
+  const approve = guide.getByRole("button", { name: "送信先を承認" });
+  await expect(approve).toHaveCount(0);
+  await expect(
+    guide.getByRole("button", { name: "モデルを登録" }),
+  ).toBeDisabled();
+  await editSnapshot(page, () => window.discovery.applyConnectionEdit());
+  await expect(approve).toBeEnabled();
+  await approve.click();
+  const approval = page.getByRole("dialog", { name: "送信先を承認" });
+  const confirm = approval.getByRole("button", {
+    name: "表示した送信先を承認",
+  });
+  await expect(confirm).toHaveCount(0);
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "list_connection_models",
+    "apply_change",
+  ]);
+  await approval.getByRole("button", { name: "現在の経路を確認" }).click();
+  await expect(approval).toContainText(fixedUrl);
+  await confirm.click();
+  await guide.getByRole("button", { name: "モデル一覧の取得へ" }).click();
+  await expect(listing(dialog)).toHaveCount(0);
+  await expect(getList(dialog)).toBeEnabled();
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "list_connection_models",
+    "apply_change",
+    "review_connection_route",
+    "approve_connection_route",
+  ]);
+});
+
+test("preparation edit uses the displayed ID even when equally named connections reorder", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const guide = await open(page, context, baseURL, "&approved");
+  await editSnapshot(page, () => {
+    for (const connection of window.onboardingSnapshot.catalog.connections)
+      connection.name = "同名の接続先";
+  });
+  await expect(guide).toContainText("同名の接続先");
+  await page.setViewportSize({ width: 500, height: 720 });
+  await page.evaluate(() => {
+    document.documentElement.style.zoom = "125%";
+  });
+  const editor = connectionEditor(page, "同名の接続先");
+  const url = editor.getByLabel("送信先のAPI URL");
+  await editConnection(guide).press("Enter");
+  await expect(url).toHaveValue("https://fixture-0.invalid/v1");
+  expect(
+    await editor.evaluate(
+      (element) => element.scrollWidth <= element.clientWidth,
+    ),
+  ).toBe(true);
+  await url.fill(fixedUrl);
+  await editSnapshot(page, () =>
+    window.onboardingSnapshot.catalog.connections.reverse(),
+  );
+  await expect(page.locator(".connection-card").first()).toContainText(
+    "https://fixture-1.invalid/v1",
+  );
+  await expect(url).toHaveValue(fixedUrl);
+  await editor
+    .getByRole("button", { name: "同名の接続先の設定を閉じる" })
+    .click();
+  await expect(guideHeading(guide)).toBeFocused();
+  expect(await calls(page)).toEqual([]);
+
+  await editConnection(guide).press("Enter");
+  await expect(url).toHaveValue("https://fixture-1.invalid/v1");
+  await url.fill(fixedUrl);
+  await editor.press("Escape");
+  await expect(guideHeading(guide)).toBeFocused();
+  expect(await calls(page)).toEqual([]);
+
+  await editConnection(guide).press("Enter");
+  await expect(url).toHaveValue("https://fixture-1.invalid/v1");
+  await editSnapshot(page, () =>
+    window.onboardingSnapshot.catalog.connections.reverse(),
+  );
+  await expect(page.locator(".connection-card").first()).toContainText(
+    "https://fixture-0.invalid/v1",
+  );
+  await url.fill(fixedUrl);
+  await saveConnection(editor).press("Enter");
+  await expect(guideHeading(guide)).toBeFocused();
+  const sent = await calls(page);
+  expect(sent).toHaveLength(1);
+  expect(sent[0].args.value.value).toMatchObject({
+    id: "fixture-west",
+    url: fixedUrl,
+  });
+  expect(
+    await page.evaluate(() => window.onboardingSnapshot.catalog.connections),
+  ).toMatchObject([
+    { id: "fixture-east", revision: 1, url: "https://fixture-0.invalid/v1" },
+    { id: "fixture-west", revision: 2, url: fixedUrl },
+  ]);
+});
+
+for (const remove of [false, true]) {
+  test(`preparation never saves over a ${remove ? "removed" : "revised"} target after a pending read`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const guide = await open(page, context, baseURL);
+    const editor = connectionEditor(page);
+    await editConnection(guide).click();
+    await editor.getByLabel("送信先のAPI URL").fill(fixedUrl);
+    await editSnapshot(page, () => {
+      window.discovery.holdRead = true;
+    });
+    await page.waitForFunction(() => Boolean(window.discovery.releaseRead));
+    await saveConnection(editor).click();
+    await expect(
+      editor.getByRole("button", { name: "処理の停止を要求" }),
+    ).toBeVisible();
+    await page.evaluate((remove) => {
+      const snapshot = window.onboardingSnapshot;
+      if (remove) {
+        snapshot.catalog.connections.shift();
+      } else {
+        const connection = snapshot.catalog.connections[0];
+        connection.revision = 2;
+        connection.url = "https://revised-elsewhere.invalid/v1";
+        snapshot.targets = [
+          {
+            target: `connection:${connection.id}`,
+            acceptedRevision: 2,
+            appliedRevision: 2,
+            preview: null,
+          },
+        ];
+      }
+      window.discovery.releaseRead();
+    }, remove);
+    if (remove) {
+      await expect(guideHeading(guide)).toBeFocused();
+      await expect(guide.getByRole("alert")).toContainText(
+        "対象の接続先が見つかりません",
+      );
+      await expect(guide).toContainText("西の接続先");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await page.getByRole("button", { name: "設定", exact: true }).click();
+      await expect(page.getByText(/対象の接続先が見つかりません/)).toHaveCount(
+        0,
+      );
+    } else {
+      await expect(editor.getByRole("alert")).toContainText(
+        "操作を開き直してください",
+      );
+      await expect(saveConnection(editor)).toBeDisabled();
+      await expect(editor.getByLabel("送信先のAPI URL")).toHaveValue(fixedUrl);
+      await editor.press("Escape");
+      await expect(guideHeading(guide)).toBeFocused();
+      await editConnection(guide).click();
+      await expect(editor.getByLabel("送信先のAPI URL")).toHaveValue(
+        "https://revised-elsewhere.invalid/v1",
+      );
+    }
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
+test("busy preparation and a rejected edit preserve explicit settings operations", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const guide = await open(page, context, baseURL);
+  await editSnapshot(page, () => {
+    window.onboardingSnapshot.busy = true;
+  });
+  await expect(editConnection(guide)).toBeDisabled();
+  await expect(
+    guide.getByRole("button", { name: "送信先を承認" }),
+  ).toBeDisabled();
+  await editSnapshot(page, () => {
+    window.onboardingSnapshot.busy = false;
+  });
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await editConnection(card(page, "西")).click();
+  const editor = connectionEditor(page, "西の接続先");
+  const url = editor.getByLabel("送信先のAPI URL");
+  await url.fill(fixedUrl);
+  await page.evaluate(() => {
+    window.discovery.holdConnectionEdit = true;
+    window.discovery.rejectConnectionEdit = true;
+  });
+  await saveConnection(editor).press("Enter");
+  await page.waitForFunction(() =>
+    Boolean(window.discovery.releaseConnectionEdit),
+  );
+  await expect(saveConnection(editor)).toBeDisabled();
+  await editor.press("Escape");
+  await expect(editor).toBeVisible();
+  await page.evaluate(() => window.discovery.releaseConnectionEdit());
+  await expect(editor.getByRole("alert")).toContainText(
+    "別の処理や設定の変更がありました",
+  );
+  await expect(url).toHaveValue(fixedUrl);
+  await expect(card(page, "西")).toContainText("https://fixture-1.invalid/v1");
+  await page.evaluate(() => {
+    window.discovery.holdConnectionEdit = false;
+    window.discovery.rejectConnectionEdit = false;
+  });
+  await saveConnection(editor).click();
+  await expect(editor).toHaveCount(0);
+  await expect(card(page, "西")).toContainText(fixedUrl);
+  await expect(editConnection(card(page, "西"))).toBeFocused();
+  await expect(guide).toHaveCount(0);
+  expect(
+    (await calls(page)).map(({ command, args }) => [
+      command,
+      args.value.value.id,
+    ]),
+  ).toEqual([
+    ["apply_change", "fixture-west"],
+    ["apply_change", "fixture-west"],
+  ]);
+});
+
+test("a world-only next step does not select an arbitrary connection for editing", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const guide = await open(page, context, baseURL, "&existing-model&approved");
+  await expect(
+    guide.getByRole("button", { name: "サンプルを確認" }),
+  ).toBeEnabled();
+  await expect(editConnection(guide)).toHaveCount(0);
+  expect(await calls(page)).toEqual([]);
+});
+
+test("Stop keeps its receipt in the guided editor and cancels a save waiting for a read", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const guide = await open(page, context, baseURL);
+  await editConnection(guide).click();
+  const editor = connectionEditor(page);
+  const url = editor.getByLabel("送信先のAPI URL");
+  await url.fill(fixedUrl);
+  await editSnapshot(page, () => {
+    window.discovery.holdRead = true;
+  });
+  await page.waitForFunction(() => Boolean(window.discovery.releaseRead));
+  await saveConnection(editor).click();
+  await editor.getByRole("button", { name: "処理の停止を要求" }).click();
+  await expect
+    .poll(() => calls(page))
+    .toMatchObject([
+      { command: "simulation_control", args: { action: "Stop" } },
+    ]);
+  await page.evaluate(() => window.discovery.releaseRead());
+  const receipt = "停止を要求しました。確定済みの結果と保留は維持しています。";
+  await expect(editor.getByRole("status")).toHaveText(receipt);
+  await expect(url).toHaveValue(fixedUrl);
+  await expect(saveConnection(editor)).toBeEnabled();
+  await editor.press("Escape");
+  await expect(guideHeading(guide)).toBeFocused();
+  await expect(page.getByText(receipt, { exact: true })).toHaveCount(0);
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "simulation_control",
+  ]);
+});
+
+test("a late snapshot retry does not return to a guide the user has left", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const guide = await open(page, context, baseURL);
+  await editConnection(guide).click();
+  const editor = connectionEditor(page);
+  await editor.getByLabel("送信先のAPI URL").fill(fixedUrl);
+  await page.evaluate(() => {
+    window.discovery.failRead = true;
+  });
+  await saveConnection(editor).click();
+  await expect(editor.getByRole("alert")).toContainText("操作は受け付けました");
+  await editor.press("Escape");
+  await expect(guideHeading(guide)).toBeFocused();
+  const settings = page.getByRole("button", { name: "設定", exact: true });
+  await settings.click();
+  const refresh = page.getByRole("button", { name: "状態を読み込み直す" });
+  await refresh.click();
+  await expect(refresh).toHaveCount(0);
+  await expect(settings).toHaveAttribute("aria-current", "page");
+  await expect(card(page, "東")).toContainText(fixedUrl);
+  await expect(guide).toHaveCount(0);
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "apply_change",
+  ]);
+});
+
+test("preparation still opens registration with no editable connection", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const guide = await open(page, context, baseURL);
+  await editSnapshot(page, () => {
+    window.onboardingSnapshot.catalog.connections.length = 0;
+  });
+  await expect(editConnection(guide)).toHaveCount(0);
+  await guide.getByRole("button", { name: "接続先を追加" }).press("Enter");
+  await page.getByRole("dialog", { name: "接続先を追加" }).press("Escape");
+  await expect(guideHeading(guide)).toBeFocused();
+  expect(await calls(page)).toEqual([]);
+});
 
 for (const width of [500, 1182]) {
   test(`first model uses explicit approval, discovery and selection at ${width}px`, async ({

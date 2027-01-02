@@ -17,11 +17,13 @@ export const ModelDiscoveryContext = createContext<{
     connection: Connection,
     failure: (error: unknown) => string,
   ) => void;
+  isEditingCurrent: (connection: Connection) => boolean;
   isCurrent: (connection: Connection, candidateScope?: string) => boolean;
 }>({
   results: new Map(),
   stale: true,
   fetchModels: () => {},
+  isEditingCurrent: () => false,
   isCurrent: () => false,
 });
 

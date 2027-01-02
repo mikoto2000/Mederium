@@ -168,7 +168,7 @@
 | IMP-114 | 住人単体の削除機能 | FEATURE/UX | 2027-01-01利用者依頼 / [#356](https://github.com/mikoto2000/Mederium/issues/356) | P1（案） | 採用 | 検証中 | V1 #356 | R41/R46 | [356-1〜5](../quality/ACCEPTANCE_CRITERIA.md#issue-356) |
 | IMP-115 | 住人単体入出力をワールドセットに統合して廃止 | 仕様変更/UX | 2027-01-01利用者方針指定 / [#357](https://github.com/mikoto2000/Mederium/issues/357) | P1（案） | 採用 | 検証中 | V1 改善 #357 | R46・R48 | AC146〜148、#357 AC1〜5 |
 | IMP-116 | 住人一覧の見出し・登録・削除ボタンとカードレイアウトの整理 | UX | 2027-01-02利用者体験評価・修正方針指定 / [#371](https://github.com/mikoto2000/Mederium/issues/371) | P2（案） | 採用 | 未着手 | 未定 | R46（関連） | 未採番（候補） |
-| IMP-117 | 初期設定ウィザードから接続先を編集できるようにする | BUG/UX | 2027-01-02利用者体験評価・修正方針指定 / [#372](https://github.com/mikoto2000/Mederium/issues/372) | P1（案） | 採用 | 未着手 | 未定 | R08（関連） | AC46（関連） |
+| IMP-117 | 初期設定ウィザードから接続先を編集できるようにする | BUG/UX | 2027-01-02利用者体験評価・修正方針指定 / [#372](https://github.com/mikoto2000/Mederium/issues/372) | P1（案） | 採用 | 検証中 | Windows通常版 #372 | R08（関連） | AC46（関連） |
 | IMP-118 | 全画面のエラー・警告・通知の表示設計を見直し統一する | BUG/UX | 2027-01-02利用者体験評価・改善方針採用 / [#373](https://github.com/mikoto2000/Mederium/issues/373) | P1（案） | 採用 | 一部実装済み | V1向けUX改善 #373 | R16/R43（関連） | AC46/AC109/AC124〜127（関連）、373-1〜8 |
 | IMP-119 | 送信先承認の平文送信セレクトボックスを廃止し認証方式に応じた確認にする | UX | 2027-01-02利用者体験評価・AI改善提案への採用指示 / [#374](https://github.com/mikoto2000/Mederium/issues/374) | P2（案） | 採用 | 未着手 | 未定 | R08/R09（関連） | AC16/AC46（関連） |
 | IMP-120 | 初期設定ウィザードの処理待ち・画面切り替え時にローディングを表示する | UX | 2027-01-02利用者体験評価・改善要望 / [#375](https://github.com/mikoto2000/Mederium/issues/375) | P2（案） | 採用 | 未着手 | 未定 | R08/R16（関連） | AC46（関連） |
@@ -6661,14 +6661,14 @@ Fake IPC/Playwrightで見出し・登録・削除の位置、カード境界、�
 - 登録日: 2027-01-02
 - 優先度: P1（案）
 - 採否: 採用
-- 対応状況: 未着手
-- 対応フェーズ: 未定
+- 対応状況: 検証中
+- 対応フェーズ: Windows通常版 #372
 - 関連要求: R08（関連）
 - 関連受け入れ条件: AC46（関連）
 - 関連する改善項目: IMP-017・IMP-081
 - 関連ADR: なし
 - 関連Issue: [#372](https://github.com/mikoto2000/Mederium/issues/372)（関連 #163・#209）
-- 関連PR: なし
+- 関連PR: 未作成（候補ブランチ `codex/issue-372-ux`）
 
 ### 背景・問題
 
@@ -6684,19 +6684,21 @@ Fake IPC/Playwrightで見出し・登録・削除の位置、カード境界、�
 
 ### 現在の実装状況
 
-ResourcePreparationの次アクションは登録済み接続先の承認等を表示する。ResourceConnectionsには既存の接続先編集とアドレス解決失敗の案内がある。ウィザードへの編集導線追加は未着手。
+専用ブランチで「次の1手」から表示対象 ID の既存編集ダイアログを開ける。取消と保存後は準備へ復帰し、最新の適用状態と送信先承認に従って次の操作を表示する。編集開始時の版と保存直前の登録を照合する。main への統合待ち。
 
 ### 実装・検証の根拠
 
-利用者スクリーンショット、[ResourcePreparation.tsx](../../ui/src/ResourcePreparation.tsx)、[ResourceConnections.tsx](../../ui/src/ResourceConnections.tsx)、[初回モデル導入設計](../design/FIRST_MODEL_ONBOARDING.md)、[#372](https://github.com/mikoto2000/Mederium/issues/372)。登録と静的確認のみ。
+利用者報告を基に、世界未登録の準備からアドレス解決失敗、URL 訂正、再承認、モデル登録を Fake IPC で検証した。取消、対象 ID、競合、読取再試行、旧承認・一覧候補の失効、設定入口の回帰を含む。 [実行記録](../verification/issue-372/RUN_RESULTS.md) · [UI仕様](../ui/UI_SPECIFICATION.md#i02-初期設定) · [AC46](../quality/ACCEPTANCE_CRITERIA.md) · [初回モデル導入設計](../design/FIRST_MODEL_ONBOARDING.md)
 
 ### 残作業・未検証事項
 
-Fake IPC/Playwrightでアドレス解決失敗からURL訂正・再承認・モデル登録までの遷移、対象IDの一致、取消、世界未登録、複数接続先、正常時・処理中、既存編集導線、旧承認の誤流用防止・意図しない送信の防止を検証する。関連UI仕様・受け入れ条件を更新する。
+PR 作成、独立レビュー、CI、main 統合と #374・#375・#378 の変更を加えた後の回帰が残る。Windows 実製品、実ユーザー DB、実 API は未検証。
 
 ### 更新履歴
 
 - 2027-01-02: 利用者指定により #372 と IMP-117 を採用／未着手で登録。優先度P1案。
+- 2027-01-02: 実装依頼を受け、対象 ID の編集導線と合成回帰を専用ブランチに追加。採用／検証中に更新。 [実行記録](../verification/issue-372/RUN_RESULTS.md)
+- 2027-01-02: #373・#376・#381 が統合された公開 main に候補を載せ直し、通知・停止・モデル表示を含む合同回帰を実施。採用／検証中。 [合同回帰の記録](../verification/issue-372/RUN_RESULTS.md)
 
 <a id="imp-118"></a>
 
