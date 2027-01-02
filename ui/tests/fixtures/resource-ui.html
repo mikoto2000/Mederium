@@ -901,6 +901,12 @@
         window.compactFixture = {
           calls,
           failNextSwitch: () => (failWindowSwitch = true),
+          stop(reason) {
+            snapshot.lifecycle = "Error";
+            snapshot.runIntent = false;
+            snapshot.lastError = reason;
+            window.observationFixture.refresh();
+          },
           replaceScope(world, place, lifecycle, resident) {
             catalog.world = {
               ...catalog.world,
@@ -2200,6 +2206,12 @@
         }
         if (scene === "onboarding-discovery") {
           if (command === "review_connection_route") {
+            if (discovery.holdRoute) {
+              await new Promise((resolve) => {
+                discovery.releaseRoute = resolve;
+              });
+            }
+            if (discovery.routeError) throw discovery.routeError;
             const connection = catalog.connections.find(
               (item) => item.id === args.connectionId,
             );
@@ -2241,6 +2253,25 @@
           }
           if (command === "apply_change" && args.value.kind === "Profile") {
             catalog.profiles.push({ ...args.value.value, revision: 1 });
+            return;
+          }
+          if (command === "apply_change" && args.value.kind === "Connection") {
+            const value = args.value.value;
+            const connection = catalog.connections.find(
+              ({ id }) => id === value.id,
+            );
+            if (connection) {
+              Object.assign(connection, value, {
+                revision: connection.revision + 1,
+              });
+              const entry = snapshot.connectionDiscovery.find(
+                ({ connectionId }) => connectionId === value.id,
+              );
+              entry.connectionRevision = connection.revision;
+              entry.approvalRevision = null;
+            } else {
+              catalog.connections.push({ ...value, revision: 1 });
+            }
             return;
           }
           if (command === "review_model_format") {
@@ -3441,6 +3472,12 @@
         openObservationStop = open;
         return () => (openObservationStop = undefined);
       };
+      if (scene === "onboarding-discovery") {
+        discovery.openObservation = () => {
+          snapshot.observationOpenRequest = "1";
+          openObservationStop?.();
+        };
+      }
       const wait = async (predicate) => {
         for (let i = 0; i < 150; i++) {
           if (predicate()) return;
@@ -4611,7 +4648,13 @@
             if (!capability("nonReasoning").checked)
               capability("nonReasoning").click();
           };
-          const submit = () => button("API形式とモデル情報を保存").click();
+          const submit = () =>
+            [...activeDialog.querySelectorAll("form button")]
+              .find(
+                (node) =>
+                  node.textContent.trim() === "API形式とモデル情報を保存",
+              )
+              .click();
           await open(0);
           const capabilities = [
             ...document.querySelectorAll(
@@ -5105,7 +5148,7 @@
           );
           document.querySelector("dialog[open] .dialog-heading button").click();
           const modelAlert = () =>
-            document.querySelector(".command-error")?.textContent;
+            document.querySelector(".model-list-error")?.textContent;
           button("モデル一覧を取得").click();
           await wait(
             () =>
@@ -5403,12 +5446,12 @@
             );
             await wait(() =>
               document
-                .querySelector("main > .notice")
+                .querySelector(".success-toast [role=status]")
                 ?.textContent.includes("お手入れを受け付けました"),
             );
             await new Promise((resolve) => setTimeout(resolve, 4250));
             check(
-              !document.querySelector("main > .notice"),
+              !document.querySelector('.success-toast[data-visible="true"]'),
               "successful care notice expires after four seconds",
             );
             geometry();

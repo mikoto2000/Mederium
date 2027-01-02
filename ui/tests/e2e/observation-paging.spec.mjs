@@ -232,7 +232,7 @@ test("the envelope shows the accepted topic immediately", async ({ page }) => {
   await dialog.getByRole("textbox", { name: "話題", exact: true }).fill(topic);
   await dialog.getByRole("button", { name: "届ける", exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.locator("main > .notice")).toContainText(
+  await expect(page.locator(".success-toast [role=status]")).toContainText(
     "次の会話から届きます",
   );
   const record = log(page).locator("article").filter({ hasText: topic });
@@ -300,7 +300,7 @@ test("the envelope scopes scene submission and shows its text only after publica
   await text.fill(description);
   await send.click();
   await expect(dialog).toBeHidden();
-  await expect(page.locator("main > .notice")).toHaveText(
+  await expect(page.locator(".success-toast [role=status]")).toContainText(
     "情景を預かりました。",
   );
   await expect(log(page)).not.toContainText(description);

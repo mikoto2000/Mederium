@@ -3,9 +3,11 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
+import type { SyntheticEvent } from "react";
 import type {
   Connection,
   DiscoveredModel,
@@ -19,11 +21,23 @@ import type {
   ObservationPlace,
   ObservationWindowMode,
 } from "./resourceApplication.js";
-import { CommandFeedbackContext, GuidedDialogContext } from "./ActionDialog.js";
+import { GuidedDialogContext } from "./ActionDialog.js";
+import {
+  commandOrigin,
+  CommandFeedbackContext,
+  currentCommandOrigin,
+  SnapshotRefreshFeedback,
+  SuccessToast,
+} from "./CommandFeedback.js";
+import type {
+  CommandOrigin,
+  CommandResult,
+  SuccessNotice,
+} from "./CommandFeedback.js";
 import { ResourceBudgetAlerts } from "./ResourceBudgetAlerts.js";
 import { ObservationCompanion } from "./ObservationCompanion.js";
 import { ObservationWorldTree } from "./ObservationWorldTree.js";
-import { ResourceObserver } from "./ResourceObserver.js";
+import { observationStopReason, ResourceObserver } from "./ResourceObserver.js";
 import { CompactObservation } from "./CompactObservation.js";
 import type { ObservationReadingSession } from "./useObservationReading.js";
 import { useWorldTreeExpansion } from "./useWorldTreeExpansion.js";
@@ -181,12 +195,16 @@ export function ResourceApp({
   const [companionUsageWorldId, setCompanionUsageWorldId] = useState<string>();
   const [companionRevision, setCompanionRevision] = useState(0);
   const guidance = useRef<string | undefined>(undefined);
+  const navigation = useRef(0);
+  const [navigationRevision, setNavigationRevision] = useState(0);
   const navigate = useCallback(
     (
       destination: NonNullable<typeof page>,
       target?: string,
       section?: SettingsSection | FileTransferDestination,
     ) => {
+      navigation.current++;
+      setNavigationRevision(navigation.current);
       guidance.current = target;
       setGuideTarget(target);
       setFileTransferDestination(
@@ -244,12 +262,12 @@ export function ResourceApp({
     previousCompact.current = compact;
     windowModeButton.current?.focus();
   }, [compact, switchingWindow]);
-  const [feedback, setFeedback] = useState({
-    version: 0,
-    error: "",
-    notice: "",
-    expires: false,
-  });
+  const [feedback, setFeedback] = useState<{
+    version: number;
+    result?: CommandResult;
+  }>({ version: 0 });
+  const [toast, setToast] = useState<SuccessNotice>();
+  const [snapshotWarning, setSnapshotWarning] = useState("");
   const awaitingRefresh = useRef<(() => void) | null>(null);
   const [snapshotPending, setSnapshotPending] = useState(false);
   const gardenWorldAdd = useRef<HTMLButtonElement>(null);
@@ -258,6 +276,39 @@ export function ResourceApp({
     snapshot?.catalog.world?.id,
     snapshot?.catalog.place?.id,
   ]);
+  const screenKey = JSON.stringify([
+    page,
+    settingsSection,
+    guideTarget,
+    scopeKey,
+    compact,
+    gardenTarget?.worldId,
+    gardenTarget?.placeId,
+    gardenResidentTarget?.worldId,
+    gardenResidentTarget?.placeId,
+    gardenUsageWorldId,
+    companionUsageWorldId,
+    navigationRevision,
+  ]);
+  const screen = useMemo(() => Symbol(), [screenKey]);
+  const currentScreen = useRef(screen);
+  useLayoutEffect(() => {
+    currentScreen.current = screen;
+  }, [screen]);
+  const eventOrigin = useRef<CommandOrigin>(undefined);
+  function captureCommandOrigin(event: SyntheticEvent) {
+    if (!(event.target instanceof Element)) return;
+    const origin = commandOrigin(event.target, screen);
+    eventOrigin.current = origin;
+    // React dispatches capture and bubble from separate native listeners.
+    setTimeout(() => {
+      if (eventOrigin.current === origin) eventOrigin.current = undefined;
+    });
+  }
+  const captureOrigin = useCallback(
+    () => eventOrigin.current ?? commandOrigin(null, currentScreen.current),
+    [],
+  );
   const observationReading = useRef<ObservationReadingSession>({
     reading: null,
     anchor: null,
@@ -443,24 +494,30 @@ export function ResourceApp({
       document.removeEventListener("visibilitychange", visibility);
     };
   }, [refresh]);
-  useEffect(() => {
-    if (!feedback.notice || !feedback.expires) return;
-    const version = feedback.version;
-    const timer = setTimeout(() => {
-      setFeedback((current) =>
-        current.version === version ? { ...current, notice: "" } : current,
-      );
-    }, 4000);
-    return () => clearTimeout(timer);
-  }, [feedback]);
-  const reportFailure = useCallback((error: string) => {
-    if (alive.current)
-      setFeedback((previous) => ({
-        version: previous.version + 1,
-        error,
-        notice: "",
-        expires: false,
-      }));
+  const dismissToast = useCallback((issued: SuccessNotice) => {
+    setToast((current) => (current === issued ? undefined : current));
+  }, []);
+  const beginSuccess = useCallback(
+    (source?: CommandOrigin) => {
+      const origin = source ?? captureOrigin();
+      const returnFocus =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : undefined;
+      return (message: string) => {
+        if (
+          message &&
+          alive.current &&
+          currentCommandOrigin(origin, currentScreen.current, false)
+        )
+          setToast({ message, expiresAt: Date.now() + 4000, returnFocus });
+      };
+    },
+    [captureOrigin],
+  );
+  const publish = useCallback((result?: CommandResult) => {
+    if (!alive.current) return;
+    setFeedback((previous) => ({ version: previous.version + 1, result }));
   }, []);
   const retrySnapshot = useCallback(async () => {
     const complete = awaitingRefresh.current;
@@ -475,43 +532,61 @@ export function ResourceApp({
       if (outcome === "completed" && alive.current) {
         awaitingRefresh.current = null;
         setSnapshotPending(false);
+        setSnapshotWarning("");
         complete();
       }
     } catch {
-      reportFailure(
+      setSnapshotWarning(
         "状態を確認できませんでした。操作は再実行せず、状態の読み込みをやり直してください。",
       );
     } finally {
       if (alive.current) setBusy(false);
     }
-  }, [refresh, reportFailure]);
+  }, [refresh]);
   const command: ResourceCommand = useCallback(
-    async (work, notice, failureContext, completesGuide = true) => {
+    async (work, notice, failureContext, completesGuide = true, options) => {
       if (gate.current.busy || stopFlight.current || awaitingRefresh.current)
         return false;
       const target = guidance.current;
+      const navigationAtStart = navigation.current;
+      const stoppedAtStart = discoveryInterruption.current;
+      const origin = options?.source
+        ? commandOrigin(options.source, currentScreen.current)
+        : captureOrigin();
+      const notifySuccess = beginSuccess(origin);
       let refreshing = false;
       const complete = (interrupted = false) => {
-        if (!alive.current) return;
-        const message = interrupted
-          ? "停止を要求しました。確定済みの結果と保留は維持しています。"
-          : typeof notice === "function"
-            ? notice()
-            : notice;
         if (
-          !interrupted &&
+          !alive.current ||
+          interrupted ||
+          stoppedAtStart !== discoveryInterruption.current
+        )
+          return;
+        const message = typeof notice === "function" ? notice() : notice;
+        const current = currentCommandOrigin(
+          origin,
+          currentScreen.current,
+          false,
+        );
+        publish(
+          current
+            ? {
+                origin,
+                success: message ? true : undefined,
+                completion: options?.completion,
+              }
+            : undefined,
+        );
+        notifySuccess(message);
+        if (
           target &&
           target === guidance.current &&
+          navigationAtStart === navigation.current &&
           completesGuide
         )
           returnToPreparation();
-        setFeedback((previous) => ({
-          version: previous.version + 1,
-          error: "",
-          expires: !interrupted,
-          notice: message,
-        }));
       };
+      setFeedback((previous) => ({ ...previous, result: undefined }));
       setBusy(true);
       try {
         // Wait out older reads. After a successful command, only the read can be retried.
@@ -530,24 +605,45 @@ export function ResourceApp({
         if (refreshing && alive.current) {
           awaitingRefresh.current = complete;
           setSnapshotPending(true);
-          reportFailure(
+          setSnapshotWarning(
             "操作は受け付けました。最新の状態を読み込めませんでした。状態を更新して続けてください。",
           );
         } else {
-          reportFailure(
+          const message =
             typeof failureContext === "function"
               ? failureContext(error)
               : failureContext
                 ? `${failureContext} ${resourceErrorMessage(error)}`
-                : resourceErrorMessage(error),
-          );
+                : resourceErrorMessage(error);
+          // The same open confirmation can explain why a version change rejected its input.
+          const revisionConflict =
+            error === "Conflict" && origin.dialog !== null;
+          if (
+            stoppedAtStart === discoveryInterruption.current &&
+            currentCommandOrigin(
+              origin,
+              currentScreen.current,
+              !revisionConflict,
+            )
+          ) {
+            if (awaitingRefresh.current) setSnapshotWarning(message);
+            publish(
+              message && !awaitingRefresh.current
+                ? {
+                    origin,
+                    error: message,
+                    revisionConflict: revisionConflict ? true : undefined,
+                  }
+                : undefined,
+            );
+          }
         }
         return false;
       } finally {
         if (alive.current) setBusy(false);
       }
     },
-    [refresh, reportFailure, returnToPreparation],
+    [beginSuccess, captureOrigin, publish, refresh, returnToPreparation],
   );
   function introduceScene(draft: SceneDraft) {
     return command(async () => {
@@ -578,7 +674,7 @@ export function ResourceApp({
             .gardenDetail(target)
             .catch(() => undefined);
           if (current === undefined) {
-            awaitingRefresh.current = () => reportFailure("");
+            awaitingRefresh.current = () => undefined;
             setSnapshotPending(true);
             throw "GardenDeletionResultUnavailable";
           }
@@ -587,7 +683,7 @@ export function ResourceApp({
             try {
               await refresh();
             } catch {
-              awaitingRefresh.current = () => reportFailure("");
+              awaitingRefresh.current = () => undefined;
               setSnapshotPending(true);
             }
             throw error;
@@ -608,6 +704,7 @@ export function ResourceApp({
         return resourceErrorMessage(error);
       },
       false,
+      { completion: "delete-garden-target" },
     );
   }
   function isCurrent(connection: Connection, candidateScope?: string) {
@@ -663,10 +760,10 @@ export function ResourceApp({
           connection.revision,
         );
       },
-      () =>
-        remember({ key, models })
-          ? ""
-          : "接続先の条件が変わったため、取得した候補は表示しません。",
+      () => {
+        remember({ key, models });
+        return "";
+      },
       (error) => {
         const needsApproval =
           error === "ConnectionRouteChanged" ||
@@ -677,14 +774,16 @@ export function ResourceApp({
           error: message,
           needsApproval,
         });
-        return message;
+        return "";
       },
       false,
     );
   }
   const interrupt = useCallback(async () => {
     if (stopFlight.current) return false;
+    const origin = captureOrigin();
     stopFlight.current = true;
+    setToast(undefined);
     snapshotEpoch.current++;
     discoveryInterruption.current++;
     gate.current.interrupt();
@@ -693,28 +792,21 @@ export function ResourceApp({
       await service.control("Stop");
       await fetching.current?.catch(() => {});
       await refresh();
-      if (alive.current)
-        setFeedback((previous) => ({
-          version: previous.version + 1,
-          error: "",
-          notice: "停止を要求しました。確定済みの結果と保留は維持しています。",
-          expires: false,
-        }));
+      if (origin.screen === currentScreen.current)
+        publish({
+          origin: commandOrigin(null, origin.screen),
+          status: "停止を要求しました。確定済みの結果と保留は維持しています。",
+        });
       return true;
     } catch (error) {
-      if (alive.current)
-        setFeedback((previous) => ({
-          version: previous.version + 1,
-          error: resourceErrorMessage(error),
-          notice: "",
-          expires: false,
-        }));
+      if (currentCommandOrigin(origin, currentScreen.current))
+        publish({ origin, error: resourceErrorMessage(error) });
       return false;
     } finally {
       stopFlight.current = false;
       if (alive.current) setInterrupting(false);
     }
-  }, [service, refresh]);
+  }, [captureOrigin, publish, service, refresh]);
   const activePage =
     page === "recovery"
       ? "settings"
@@ -833,6 +925,7 @@ export function ResourceApp({
     />
   );
   if (compact && snapshot) {
+    const reason = observationStopReason(snapshot);
     return (
       <CompactObservation
         snapshot={snapshot}
@@ -841,6 +934,13 @@ export function ResourceApp({
         switching={switchingWindow}
         stale={!!pollError}
         windowError={windowModeError}
+        stopMessage={
+          reason === "GateClosed"
+            ? "詳しい停止理由は不明です。"
+            : reason
+              ? resourceErrorMessage(reason)
+              : undefined
+        }
       />
     );
   }
@@ -848,12 +948,28 @@ export function ResourceApp({
     <CommandFeedbackContext.Provider
       value={{
         ...feedback,
+        result:
+          feedback.result &&
+          currentCommandOrigin(
+            feedback.result.origin,
+            screen,
+            !feedback.result.success && !feedback.result.revisionConflict,
+          )
+            ? feedback.result
+            : undefined,
         busy: busy || interrupting,
         interrupt,
         retrySnapshot: snapshotPending ? retrySnapshot : undefined,
+        snapshotWarning,
+        beginSuccess,
       }}
     >
-      <div className={management ? "layout" : "layout observing"}>
+      <div
+        className={management ? "layout" : "layout observing"}
+        onClickCapture={captureCommandOrigin}
+        onSubmitCapture={captureCommandOrigin}
+        onChangeCapture={captureCommandOrigin}
+      >
         {!snapshot?.catalog.world && (
           <header>
             <h1>Mederium</h1>
@@ -984,31 +1100,9 @@ export function ResourceApp({
               </button>
             </div>
           )}
-          {pollError && pollError !== feedback.error && (
+          {pollError && (
             <p role="alert" className="error">
               {pollError}
-            </p>
-          )}
-          {windowModeError && (
-            <p role="alert" className="error">
-              {windowModeError}
-            </p>
-          )}
-          {feedback.error && (
-            <p role="alert" className="error command-error">
-              {feedback.error}
-            </p>
-          )}
-          {management &&
-            snapshot?.lastError &&
-            resourceErrorMessage(snapshot.lastError) !== feedback.error && (
-              <p role="alert" className="error">
-                {resourceErrorMessage(snapshot.lastError)}
-              </p>
-            )}
-          {feedback.notice && (
-            <p role="status" className="notice">
-              {feedback.notice}
             </p>
           )}
           {snapshot && (
@@ -1029,15 +1123,7 @@ export function ResourceApp({
               }}
             />
           )}
-          {snapshotPending && (
-            <button
-              type="button"
-              disabled={busy || interrupting}
-              onClick={() => void retrySnapshot()}
-            >
-              状態を読み込み直す
-            </button>
-          )}
+          <SnapshotRefreshFeedback className="snapshot-retry" />
           {guideTarget && (
             <button
               type="button"
@@ -1222,9 +1308,12 @@ export function ResourceApp({
                 )
               }
               onScene={introduceScene}
+              notice={<SuccessToast notice={toast} dismiss={dismissToast} />}
+              windowError={windowModeError}
             />
           )}
         </main>
+        {management && <SuccessToast notice={toast} dismiss={dismissToast} />}
       </div>
     </CommandFeedbackContext.Provider>
   );

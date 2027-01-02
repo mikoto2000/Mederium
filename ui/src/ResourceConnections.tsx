@@ -13,6 +13,11 @@ import type {
   TokenModelSetting,
 } from "./resourceApplication.js";
 import { ActionDialog } from "./ActionDialog.js";
+import {
+  CommandTarget,
+  InlineCommandFeedback,
+  useInputFeedback,
+} from "./CommandFeedback.js";
 import { residentModelLabel } from "./resourceResidentModel.js";
 import { ModelFormatCheck } from "./ModelFormatCheck.js";
 import {
@@ -45,6 +50,7 @@ function ConnectionEditor({
   save: (value: Connection) => Promise<boolean>;
 }) {
   const [id, setId] = useState(() => value?.id ?? crypto.randomUUID());
+  const validation = useInputFeedback();
   return (
     <form
       onSubmit={(event) => {
@@ -69,22 +75,37 @@ function ConnectionEditor({
         接続名
         <input
           name="name"
+          {...validation.props("name")}
+          onInvalid={(event) =>
+            validation.invalid(event, "接続名を入力してください。")
+          }
+          onChange={() => validation.clear("name")}
           defaultValue={value?.name ?? ""}
           required
           maxLength={100}
           disabled={busy}
         />
       </label>
+      {validation.message("name")}
       <label>
         送信先のAPI URL
         <input
           name="url"
+          {...validation.props("url")}
+          onInvalid={(event) =>
+            validation.invalid(
+              event,
+              "https:// などから始まる送信先のURLを入力してください。",
+            )
+          }
+          onChange={() => validation.clear("url")}
           type="url"
           defaultValue={value?.url ?? "https://api.openai.com/v1"}
           required
           disabled={busy}
         />
       </label>
+      {validation.message("url")}
       <label>
         認証
         <select
@@ -163,6 +184,10 @@ function ProfileEditor({
   const invalidLimits = Boolean(
     context && output && Number(output) >= Number(context),
   );
+  const validation = useInputFeedback();
+  const outputError = invalidLimits
+    ? "最大出力トークン数はコンテキスト容量より小さくしてください。"
+    : undefined;
   return (
     <form
       onSubmit={(event) => {
@@ -242,15 +267,28 @@ function ProfileEditor({
         文脈容量（入力と出力の合計・トークン）
         <input
           name="context"
-          aria-describedby={missingContext ? `${hintId}-context` : undefined}
+          {...validation.props(
+            "context",
+            missingContext ? `${hintId}-context` : undefined,
+          )}
           type="number"
           value={context}
           min={1}
-          onChange={(event) => setContextInput(event.currentTarget.value)}
+          onChange={(event) => {
+            validation.clear("context");
+            setContextInput(event.currentTarget.value);
+          }}
+          onInvalid={(event) =>
+            validation.invalid(
+              event,
+              "文脈容量を1以上の整数で入力してください。",
+            )
+          }
           required
           disabled={busy}
         />
       </label>
+      {validation.message("context")}
       {missingContext && (
         <p id={`${hintId}-context`}>
           コンテキスト容量を取得できませんでした。モデルの仕様またはローカル接続先の設定で、入力と出力を合わせた上限を確認してください。
@@ -260,15 +298,29 @@ function ProfileEditor({
         最大出力トークン数（推論を含む）
         <input
           name="output"
-          aria-describedby={missingOutput ? `${hintId}-output` : undefined}
+          {...validation.props(
+            "output",
+            missingOutput ? `${hintId}-output` : undefined,
+            outputError,
+          )}
           type="number"
           value={output}
           min={1}
-          onChange={(event) => setOutputInput(event.currentTarget.value)}
+          onChange={(event) => {
+            validation.clear("output");
+            setOutputInput(event.currentTarget.value);
+          }}
+          onInvalid={(event) =>
+            validation.invalid(
+              event,
+              "最大出力トークン数を1以上の整数で入力してください。",
+            )
+          }
           required
           disabled={busy}
         />
       </label>
+      {validation.message("output", outputError)}
       {missingOutput && (
         <p id={`${hintId}-output`}>
           最大出力トークン数を取得できませんでした。モデルの仕様またはローカル接続先の設定で、推論トークンを含む総出力の上限を確認してください。
@@ -285,9 +337,6 @@ function ProfileEditor({
           未設定の必須項目は{missing.join("、")}
           です。候補を選ぶか、空欄を入力してください。
         </p>
-      )}
-      {invalidLimits && (
-        <p>最大出力トークン数はコンテキスト容量より小さくしてください。</p>
       )}
       <label className="checkbox-field">
         <input
@@ -379,7 +428,12 @@ function ConnectionCard({
   command,
 }: Props & { connection: Connection }) {
   const headingId = useId();
-  const [route, setRoute] = useState<RouteReview | null>(null);
+  const feedbackTarget = JSON.stringify([connection.id, connection.revision]);
+  const [review, setReview] = useState<{
+    revision: number;
+    route: RouteReview;
+  } | null>(null);
+  const route = review?.revision === connection.revision ? review.route : null;
   const [plaintext, setPlaintext] = useState<PlaintextConsent>("Denied");
   const [registrationPanel, setRegistrationPanel] = useState<
     "route" | "credential" | "settings"
@@ -395,10 +449,16 @@ function ConnectionCard({
     scope: string | undefined,
     notice: string,
   ) {
-    return command(() => {
-      if (!discovery.isCurrent(connection, scope)) throw "Conflict";
-      return service.saveProfile(value);
-    }, notice);
+    return command(
+      () => {
+        if (!discovery.isCurrent(connection, scope)) throw "Conflict";
+        return service.saveProfile(value);
+      },
+      notice,
+      undefined,
+      true,
+      { completion: "save-profile" },
+    );
   }
   const metadataDisabled = busy || discovery.stale || !state.canFetch;
   const canReview =
@@ -409,7 +469,7 @@ function ConnectionCard({
     !discovery.stale &&
     credential;
   function clearRoute() {
-    setRoute(null);
+    setReview(null);
     setPlaintext("Denied");
   }
   function fetchModels() {
@@ -429,17 +489,17 @@ function ConnectionCard({
         onClick={() =>
           void command(
             async () => {
-              setRoute(null);
-              setPlaintext("Denied");
-              setRoute(
-                await service.reviewRoute(
+              clearRoute();
+              setReview({
+                revision: connection.revision,
+                route: await service.reviewRoute(
                   connection.id,
                   connection.revision,
                   null,
                 ),
-              );
+              });
             },
-            "承認前に表示された送信先を確認してください。",
+            "",
             routeFailure,
             false,
           )
@@ -562,9 +622,15 @@ function ConnectionCard({
     (p) => p.connectionId === connection.id,
   );
   return (
-    <article className="connection-card" aria-labelledby={headingId}>
+    <CommandTarget
+      as="article"
+      className="connection-card"
+      aria-labelledby={headingId}
+      revision={feedbackTarget}
+    >
       <h4 id={headingId}>{connection.name}</h4>
       <p>送信先: {connection.url}</p>
+      <InlineCommandFeedback />
       {!connectionApplied && (
         <p role="status">
           接続先の変更を反映しています。画面が更新されたら、キー登録と送信先の承認を確認してください。
@@ -699,12 +765,17 @@ function ConnectionCard({
       <button disabled={metadataDisabled} onClick={fetchModels}>
         モデル一覧を取得
       </button>
+      {result && "error" in result && (
+        <p className="error model-list-error" role="alert">
+          {result.error}
+        </p>
+      )}
       {listingSummary && <p role="status">{listingSummary}</p>}
       <ActionDialog
         title="モデルを登録"
         guideTarget={`profile:${connection.id}`}
         busy={busy}
-        closeOnSuccess={profileSaved}
+        closeOnSuccess="save-profile"
         onClosed={() => {
           setRegistrationPanel(undefined);
           clearRoute();
@@ -748,7 +819,9 @@ function ConnectionCard({
           credentialControls(false)}
         {result && "error" in result && (
           <>
-            <p>{result.error}</p>
+            <p className="error" role="alert">
+              {result.error}
+            </p>
             <button
               type="button"
               disabled={busy}
@@ -817,8 +890,19 @@ function ConnectionCard({
           !snapshot.busy &&
           ["Paused", "Stopped"].includes(snapshot.lifecycle);
         return (
-          <section key={profile.id}>
+          <CommandTarget
+            as="section"
+            key={profile.id}
+            revision={JSON.stringify([
+              connection.id,
+              connection.revision,
+              profile.id,
+              profile.revision,
+              setting?.revision,
+            ])}
+          >
             <h5>{profile.modelId}</h5>
+            <InlineCommandFeedback />
             <p>
               登録済み。
               {modelPreparation(snapshot, profile.id, discovery.stale)?.detail}
@@ -866,6 +950,9 @@ function ConnectionCard({
                 command(
                   () => service.saveTokenModel(value, formatCandidateId),
                   "API形式とモデル情報を保存しました。",
+                  undefined,
+                  true,
+                  { completion: "save-model-format" },
                 )
               }
             />
@@ -906,10 +993,10 @@ function ConnectionCard({
                 このモデルの登録を削除する
               </button>
             </ActionDialog>
-          </section>
+          </CommandTarget>
         );
       })}
-    </article>
+    </CommandTarget>
   );
 }
 function reasoningEfforts(
@@ -1012,7 +1099,7 @@ function ModelContractDialog({
     draft !== undefined && draft.acknowledged !== currentRevision;
   return (
     <ActionDialog
-      closeOnSuccess="API形式とモデル情報を保存しました。"
+      closeOnSuccess="save-model-format"
       title="API形式とモデル情報を確認"
       guideTarget={`ModelContract:${profile.id}`}
       busy={busy}

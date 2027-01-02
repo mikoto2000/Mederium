@@ -250,7 +250,7 @@ function WorldSetWorkflow({
     setReview(null);
   }
 
-  function start(sampleId?: string) {
+  function start(sampleId?: string, source?: Element) {
     clear();
     setResult(null);
     void command(
@@ -269,6 +269,7 @@ function WorldSetWorkflow({
       "",
       errorMessage,
       false,
+      { source },
     );
   }
 
@@ -316,6 +317,7 @@ function WorldSetWorkflow({
       () => notice,
       errorMessage,
       false,
+      { completion: "transfer-world-set" },
     );
   }
 
@@ -372,8 +374,8 @@ function WorldSetWorkflow({
         title={title}
         disabled={disabled}
         busy={busy}
-        closeOnSuccess={fromPreparation ? false : done}
-        onOpened={!importing ? () => start() : undefined}
+        closeOnSuccess={fromPreparation ? false : "transfer-world-set"}
+        onOpened={!importing ? (dialog) => start(undefined, dialog) : undefined}
         onClosed={clear}
       >
         {fromPreparation && result ? (

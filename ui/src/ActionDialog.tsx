@@ -8,19 +8,15 @@ import {
   useState,
 } from "react";
 import type { ReactNode } from "react";
-export const CommandFeedbackContext = createContext<{
-  version: number;
-  error: string;
-  notice: string;
-  busy: boolean;
-  interrupt?: () => Promise<unknown>;
-  retrySnapshot?: () => Promise<void>;
-}>({
-  version: 0,
-  error: "",
-  notice: "",
-  busy: false,
-});
+import {
+  beginCommandDialog,
+  CommandFeedbackContext,
+  CommandTargetContext,
+  DialogOpeningContext,
+  SnapshotRefreshFeedback,
+} from "./CommandFeedback.js";
+import type { CommandCompletion } from "./CommandFeedback.js";
+export { CommandFeedbackContext } from "./CommandFeedback.js";
 export const GuidedDialogContext = createContext<{
   target: string;
   onReturn: () => void;
@@ -52,9 +48,9 @@ export function ActionDialog({
   children: ReactNode;
   busy?: boolean;
   disabled?: boolean;
-  onOpened?: () => void;
+  onOpened?: (dialog: HTMLDialogElement) => void;
   onClosed?: () => void;
-  closeOnSuccess?: boolean | string;
+  closeOnSuccess?: boolean | CommandCompletion;
   allowWhileBusy?: boolean;
   guideTarget?: string;
   disclosure?: DialogDisclosure;
@@ -64,7 +60,20 @@ export function ActionDialog({
   const opener = useRef<HTMLButtonElement>(null);
   const feedbackAlert = useRef<HTMLParagraphElement>(null);
   const feedback = useContext(CommandFeedbackContext);
-  const [openedAt, setOpenedAt] = useState(feedback.version);
+  const revision = useContext(CommandTargetContext);
+  const [opening, setOpening] = useState(0);
+  const result = feedback.result;
+  const owned =
+    result &&
+    modal.current &&
+    result.origin.dialog === modal.current &&
+    result.origin.opening === modal.current.dataset.commandOpening;
+  const error =
+    owned && (result.revisionConflict || result.origin.revision === revision)
+      ? result.error
+      : undefined;
+  const status =
+    owned && result.origin.revision === revision ? result.status : undefined;
   const [interrupting, setInterrupting] = useState(false);
   const interruptFlight = useRef(false);
   const locked = busy || (!allowWhileBusy && feedback.busy);
@@ -74,11 +83,11 @@ export function ActionDialog({
   const returnFocus = disclosure?.returnFocus;
 
   function open() {
-    setOpenedAt(feedback.version);
     const dialog = modal.current;
-    dialog?.showModal();
+    beginCommandDialog(dialog);
+    setOpening((current) => current + 1);
     disclosure?.close();
-    onOpened?.();
+    if (dialog) onOpened?.(dialog);
     dialog
       ?.querySelector<HTMLElement>(
         'form input:not([disabled], [type="hidden"], [type="file"]), form select:not([disabled]), form textarea:not([disabled], [readonly])',
@@ -103,22 +112,16 @@ export function ActionDialog({
   useEffect(() => {
     if (
       modal.current?.open &&
-      feedback.version > openedAt &&
-      feedback.notice &&
-      (closeOnSuccess === true || feedback.notice === closeOnSuccess) &&
+      owned &&
+      result.success &&
+      (closeOnSuccess === true || result.completion === closeOnSuccess) &&
       !locked
     )
       modal.current.close();
-  }, [feedback.version, feedback.notice, openedAt, locked, closeOnSuccess]);
+  }, [owned, result, locked, closeOnSuccess]);
   useEffect(() => {
-    if (
-      modal.current?.open &&
-      feedback.version > openedAt &&
-      feedback.error &&
-      !locked
-    )
-      feedbackAlert.current?.focus();
-  }, [feedback.version, feedback.error, openedAt, locked]);
+    if (modal.current?.open && error && !locked) feedbackAlert.current?.focus();
+  }, [result, error, locked]);
   return (
     <>
       <button
@@ -176,28 +179,20 @@ export function ActionDialog({
             処理の停止を要求
           </button>
         )}
-        {feedback.version > openedAt && feedback.error && (
+        {error && (
           <p className="error" role="alert" ref={feedbackAlert} tabIndex={-1}>
-            {feedback.error}
+            {error}
           </p>
         )}
-        {feedback.version > openedAt && feedback.notice && (
-          <p role="status">{feedback.notice}</p>
-        )}
-        {feedback.retrySnapshot && (
-          <button
-            type="button"
-            disabled={locked}
-            onClick={() => void feedback.retrySnapshot?.()}
-          >
-            状態を読み込み直す
-          </button>
-        )}
+        {status && <p role="status">{status}</p>}
+        <SnapshotRefreshFeedback disabled={locked} />
         <div
           style={{ display: "contents" }}
           inert={feedback.retrySnapshot !== undefined}
         >
-          {children}
+          <DialogOpeningContext.Provider value={opening}>
+            {children}
+          </DialogOpeningContext.Provider>
         </div>
       </dialog>
     </>

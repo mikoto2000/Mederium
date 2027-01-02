@@ -102,6 +102,220 @@ async function editSnapshot(page, edit) {
   );
 }
 
+for (const entry of ["guide", "settings"]) {
+  test(`route failure belongs to the current approval from ${entry}`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const guide = await open(page, context, baseURL);
+    let origin = guide;
+    if (entry === "settings") {
+      await page.getByRole("button", { name: "設定", exact: true }).click();
+      origin = card(page, "東");
+    }
+    await page.evaluate(() => {
+      window.discovery.routeError = "ConnectionAddressUnresolved";
+    });
+    const approve = origin.getByRole("button", { name: "送信先を承認" });
+    await approve.click();
+    const approval = page.getByRole("dialog", { name: "送信先を承認" });
+    const review = approval.getByRole("button", { name: "現在の経路を確認" });
+    await review.click();
+    const failure = /接続先のアドレスを解決できませんでした/;
+    await expect(approval.getByRole("alert")).toContainText(failure);
+    await expect(page.getByText(failure).filter({ visible: true })).toHaveCount(
+      1,
+    );
+    await approval.press("Escape");
+    await expect(page.getByText(failure).filter({ visible: true })).toHaveCount(
+      0,
+    );
+    await page.getByRole("button", { name: "設定", exact: true }).click();
+    await expect(card(page, "西").getByText(failure)).toHaveCount(0);
+    const corrected = "https://corrected.fixture.invalid/v1";
+    await card(page, "東")
+      .getByRole("button", { name: "接続先を編集" })
+      .click();
+    const editor = page.getByRole("dialog", { name: "東の接続先の設定" });
+    await editor.getByLabel("送信先のAPI URL").fill(corrected);
+    await editor.getByRole("button", { name: "接続先を保存" }).click();
+    await expect(editor).toBeHidden();
+    await expect(card(page, "東")).toContainText(corrected);
+    await card(page, "東")
+      .getByRole("button", { name: "送信先を承認" })
+      .click();
+    await expect(approval.getByText(failure)).toHaveCount(0);
+    await page.evaluate(() => {
+      window.discovery.routeError = null;
+    });
+    await review.click();
+    expect((await calls(page)).map(({ command }) => command)).toEqual([
+      "review_connection_route",
+      "apply_change",
+      "review_connection_route",
+    ]);
+    await expect(approval).toContainText(corrected);
+    await approval
+      .getByRole("button", { name: "表示した送信先を承認" })
+      .click();
+    await expect(
+      approval.getByRole("button", { name: "表示した送信先を承認" }),
+    ).toHaveCount(0);
+    await approval.press("Escape");
+    expect((await calls(page)).map(({ command }) => command)).toEqual([
+      "review_connection_route",
+      "apply_change",
+      "review_connection_route",
+      "approve_connection_route",
+    ]);
+  });
+}
+
+test("connection URL errors identify the field and clear on correction or cancellation", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await open(page, context, baseURL);
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  const add = page.getByRole("button", { name: "接続先を追加" });
+  await add.click();
+  const editor = page.getByRole("dialog", { name: "接続先を追加" });
+  const url = editor.getByLabel("送信先のAPI URL");
+  const save = editor.getByRole("button", { name: "接続先を保存" });
+  await editor.getByLabel("接続名").fill("合成接続先");
+  await url.fill("invalid-url");
+  await save.click();
+  await expect(url).toHaveAttribute("aria-invalid", "true");
+  await expect(url).toHaveAccessibleDescription(/URLを入力/);
+  await expect(url).toBeFocused();
+  expect(await calls(page)).toEqual([]);
+  await editor.press("Escape");
+  await add.click();
+  await expect(url).not.toHaveAttribute("aria-invalid", "true");
+  await save.click();
+  await expect(url).toHaveAttribute("aria-invalid", "true");
+  await url.fill("https://corrected.fixture.invalid/v1");
+  await expect(url).not.toHaveAttribute("aria-invalid", "true");
+  await save.click();
+  await expect
+    .poll(async () => (await calls(page)).map(({ command }) => command))
+    .toEqual(["apply_change"]);
+});
+
+test("an output limit beyond the model context identifies the output input", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await open(page, context, baseURL, "&approved");
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await card(page, "東")
+    .getByRole("button", { name: "モデルを登録", exact: true })
+    .click();
+  const editor = registration(page);
+  await editor.getByLabel("モデルID", { exact: true }).fill("synthetic-model");
+  await editor
+    .getByLabel("文脈容量（入力と出力の合計・トークン）")
+    .fill("4096");
+  const output = editor.getByLabel("最大出力トークン数（推論を含む）");
+  const save = editor.getByRole("button", { name: "モデル情報を保存" });
+  await output.fill("8192");
+  await expect(output).toHaveAttribute("aria-invalid", "true");
+  await expect(output).toHaveAccessibleDescription(
+    /コンテキスト容量より小さく/,
+  );
+  await expect(save).toBeDisabled();
+  expect(await calls(page)).toEqual([]);
+  await output.fill("2048");
+  await expect(output).not.toHaveAttribute("aria-invalid", "true");
+  await save.click();
+  await expect(editor).toBeHidden();
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "apply_change",
+  ]);
+});
+
+test("a route preview for an older connection revision cannot appear beside the new URL", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await open(page, context, baseURL);
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await page.evaluate(() => {
+    window.discovery.holdRoute = true;
+  });
+  await card(page, "東").getByRole("button", { name: "送信先を承認" }).click();
+  const approval = page.getByRole("dialog", { name: "送信先を承認" });
+  const review = approval.getByRole("button", { name: "現在の経路を確認" });
+  await review.click();
+  await page.waitForFunction(() => window.discovery.releaseRoute);
+  await page.evaluate(() => {
+    const [connection] = window.onboardingSnapshot.catalog.connections;
+    connection.revision++;
+    connection.url = "https://latest.fixture.invalid/v1";
+    window.onboardingSnapshot.connectionDiscovery[0].connectionRevision =
+      connection.revision;
+    window.discovery.releaseRoute();
+  });
+  await expect(review).toBeEnabled();
+  await expect(
+    approval.getByRole("button", { name: "表示した送信先を承認" }),
+  ).toHaveCount(0);
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "review_connection_route",
+  ]);
+});
+
+test("delayed route errors cannot move to a reopened dialog or reveal unknown details", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await open(page, context, baseURL);
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  const approve = card(page, "東").getByRole("button", {
+    name: "送信先を承認",
+  });
+  const approval = page.getByRole("dialog", { name: "送信先を承認" });
+  const review = approval.getByRole("button", { name: "現在の経路を確認" });
+  const failure = /原因を特定できませんでした/;
+  await approve.click();
+  await page.evaluate(() => {
+    window.discovery.routeError = "SYNTHETIC_PRIVATE_DIAGNOSTIC";
+  });
+  await review.click();
+  await expect(approval.getByRole("alert")).toContainText(failure);
+  await expect(page.locator("body")).not.toContainText(
+    "SYNTHETIC_PRIVATE_DIAGNOSTIC",
+  );
+  await approval.press("Escape");
+  await approve.click();
+  await page.evaluate(() => {
+    window.discovery.holdRoute = true;
+  });
+  await review.click();
+  await page.waitForFunction(() => window.discovery.releaseRoute);
+  await page.evaluate(() => window.discovery.openObservation());
+  await expect(
+    page.getByRole("button", { name: "箱庭", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await page.evaluate(() => window.discovery.releaseRoute());
+  await expect(approve).toBeEnabled();
+  await approve.click();
+  await expect(approval.getByText(failure)).toHaveCount(0);
+  await expect(page.getByText(failure).filter({ visible: true })).toHaveCount(
+    0,
+  );
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "review_connection_route",
+    "review_connection_route",
+  ]);
+});
+
 for (const editing of [false, true]) {
   test(`stale candidate is rejected after a pending read during ${editing ? "editing" : "registration"}`, async ({
     page,

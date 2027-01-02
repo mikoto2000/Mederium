@@ -4,6 +4,38 @@ test.use({ hasTouch: true });
 
 const currentWorld = "11111111-1111-4111-8111-111111111111";
 
+test("invalid UTC ranges identify the end input and do not request usage", async ({
+  page,
+}) => {
+  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=usage-history");
+  await page.getByRole("button", { name: "利用量", exact: true }).click();
+  const review = page.getByRole("region", { name: "利用量を振り返る" });
+  const from = review.getByLabel("集計開始 UTC");
+  const to = review.getByLabel("集計終了 UTC");
+  const search = review.getByRole("button", { name: "記録を検索" });
+  await from.fill("2027-01-02T00:00");
+  await to.fill("2027-01-01T00:00");
+  await search.click();
+  await expect(to).toHaveAttribute("aria-invalid", "true");
+  await expect(to).toHaveAccessibleDescription(
+    "開始より後の終了日時をUTCで指定してください。",
+  );
+  await expect(to).toBeFocused();
+  expect(await page.evaluate(() => window.usageHistoryFixture.calls)).toEqual(
+    [],
+  );
+  await to.fill("2027-01-03T00:00");
+  await expect(to).not.toHaveAttribute("aria-invalid", "true");
+  await search.click();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.usageHistoryFixture.calls.map(({ command }) => command),
+      ),
+    )
+    .toEqual(["query_usage_history"]);
+});
+
 for (const width of [1182, 500, 320]) {
   test(
     "recorded usage starts with the current world at " + width + "px",
@@ -108,13 +140,13 @@ test("filters stay local and late results cannot replace the selected world", as
   const model = review.getByLabel("要求時のモデルID");
   await model.fill("read-failed");
   await search.click();
-  await expect(review.getByRole("status")).toContainText(
+  await expect(review.getByRole("alert")).toContainText(
     "利用量を取得できませんでした",
   );
   await expect(review.getByText(/通知だけの設定/)).toBeVisible();
   await model.fill("history-changed");
   await search.click();
-  await expect(review.getByRole("status")).toContainText(
+  await expect(review.getByRole("alert")).toContainText(
     "読取り中に記録が更新されました",
   );
   await model.fill("missing");

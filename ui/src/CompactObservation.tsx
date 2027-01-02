@@ -13,6 +13,7 @@ export function CompactObservation({
   switching,
   stale,
   windowError,
+  stopMessage,
 }: {
   snapshot: Snapshot;
   onReturn: () => void;
@@ -20,6 +21,7 @@ export function CompactObservation({
   switching?: boolean;
   stale?: boolean;
   windowError?: string;
+  stopMessage?: string;
 }) {
   const { world, place, agents } = snapshot.catalog;
   const present = new Set(
@@ -70,6 +72,13 @@ export function CompactObservation({
         {stale && (
           <p className="error" role="alert">
             最新の観察状態を読み込めませんでした。
+          </p>
+        )}
+        {stopMessage && (
+          <p className="error" role="alert">
+            <strong>停止した理由</strong>
+            {" · "}
+            {stopMessage}
           </p>
         )}
         {recoveryNeeded && (

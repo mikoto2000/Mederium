@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { ActionDialog } from "./ActionDialog.js";
+import { CommandTarget, InlineCommandFeedback } from "./CommandFeedback.js";
 import { AgentAvatar } from "./AgentAvatar.js";
 import { ResidentTransferControl } from "./ResidentTransferControl.js";
 import {
@@ -260,7 +261,16 @@ export function ResourceResidentCard({
   );
 
   return (
-    <article className="resident-card">
+    <CommandTarget
+      as="article"
+      className="resident-card"
+      revision={JSON.stringify([
+        agent.worldId,
+        resident?.placeId,
+        agent.id,
+        agent.revision,
+      ])}
+    >
       <div className="resident-card-heading">
         <h4>
           <AgentAvatar name={agent.name} iconDataUrl={agent.iconDataUrl} />
@@ -380,7 +390,7 @@ export function ResourceResidentCard({
           guideTarget={"resident:" + agent.id}
           buttonLabel="設定を見る"
           busy={busy}
-          closeOnSuccess="住人の設定を受け付けました。"
+          closeOnSuccess="save-resident"
         >
           <dl>
             <dt>会話モデルの設定</dt>
@@ -453,6 +463,9 @@ export function ResourceResidentCard({
               command(
                 () => service.saveAgent(value),
                 "住人の設定を受け付けました。",
+                undefined,
+                true,
+                { completion: "save-resident" },
               )
             }
           />
@@ -554,6 +567,7 @@ export function ResourceResidentCard({
         )}
         {!memoryInDetails && memoryAssessment}
       </div>
-    </article>
+      <InlineCommandFeedback />
+    </CommandTarget>
   );
 }

@@ -114,6 +114,36 @@ test("a failed return leaves the compact control available and a stop notificati
   ]);
 });
 
+test("a polled stop reason remains in compact and normal observation until the state changes", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 350 });
+  await open(page);
+  await enter(page).click();
+  await page.evaluate(() => window.compactFixture.stop("ConnectionTimedOut"));
+  const compact = page.getByRole("main", { name: "コンパクト観察" });
+  await expect(compact.getByRole("alert")).toContainText(
+    /停止した理由.*タイムアウト/,
+  );
+  await expect(restore(page)).toBeInViewport();
+  await page.evaluate(() => window.observationFixture.refresh());
+  await expect(compact.getByRole("alert")).toHaveCount(1);
+  await restore(page).press("Enter");
+  await expect(page.locator("#observation-stop-reason")).toContainText(
+    "タイムアウト",
+  );
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await expect(page.getByText("停止した理由", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "観察", exact: true }).click();
+  await expect(page.locator("#observation-stop-reason")).toContainText(
+    "タイムアウト",
+  );
+  expect((await operations(page)).map(({ command }) => command)).toEqual([
+    "set_observation_window_mode",
+    "set_observation_window_mode",
+  ]);
+});
+
 test("a world or place snapshot change replaces all scoped content while compact", async ({
   page,
 }) => {

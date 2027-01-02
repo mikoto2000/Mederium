@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useId, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, PointerEvent } from "react";
 import { distinctName } from "./WorldSetFiles.js";
 import { usageUtc } from "./ResourceUsage.js";
@@ -14,6 +14,7 @@ import type {
   UsageKind,
 } from "./resourceApplication.js";
 import { tokenQuantity } from "./worldUsageChart.js";
+import { CommandFeedbackContext, useInputFeedback } from "./CommandFeedback.js";
 
 const kindLabels: Record<UsageKind, string> = {
   Observation: "通常観察",
@@ -144,7 +145,12 @@ export function ResourceUsageHistory({
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [message, setMessage] = useState("");
-  const [exportMessage, setExportMessage] = useState("");
+  const [exportFeedback, setExportFeedback] = useState<{
+    message: string;
+    failed?: true;
+  }>();
+  const { beginSuccess } = useContext(CommandFeedbackContext);
+  const validation = useInputFeedback();
   const choices = [
     ...liveWorlds,
     ...retiredWorldIds.map((id) => ({
@@ -174,7 +180,7 @@ export function ResourceUsageHistory({
     currentSearch.current?.controller.abort();
     currentSearch.current = null;
     setResult(null);
-    setExportMessage("");
+    setExportFeedback(undefined);
     setLoading(false);
     setMessage("");
   }
@@ -193,7 +199,7 @@ export function ResourceUsageHistory({
     const request = ++serial.current;
     if (fresh) {
       setResult(null);
-      setExportMessage("");
+      setExportFeedback(undefined);
     }
     setLoading(true);
     setMessage("");
@@ -223,16 +229,22 @@ export function ResourceUsageHistory({
     const data = new FormData(event.currentTarget);
     const from = Date.parse(String(data.get("from")) + "Z");
     const to = Date.parse(String(data.get("to")) + "Z");
-    if (
-      !Number.isSafeInteger(from) ||
-      !Number.isSafeInteger(to) ||
-      from < 0 ||
-      from >= to
-    ) {
+    const fromError = !Number.isSafeInteger(from) || from < 0;
+    const toError = !Number.isSafeInteger(to) || from >= to;
+    if (fromError || toError) {
       clearSearch();
-      setMessage("開始より後の終了日時をUTCで指定してください。");
+      validation.setErrors({
+        from: fromError ? "集計開始日時をUTCで指定してください。" : "",
+        to: toError ? "開始より後の終了日時をUTCで指定してください。" : "",
+      });
+      event.currentTarget
+        .querySelector<HTMLInputElement>(
+          fromError ? '[name="from"]' : '[name="to"]',
+        )
+        ?.focus();
       return;
     }
+    validation.setErrors({});
     void read(
       {
         worldId,
@@ -251,22 +263,24 @@ export function ResourceUsageHistory({
     if (saving.current) return;
     saving.current = true;
     setExporting(true);
-    setExportMessage("");
+    setExportFeedback(undefined);
     const request = serial.current;
+    const notifySuccess = beginSuccess?.();
     try {
       const saved = await service.exportUsageHistory(filter);
       if (serial.current === request) {
-        setExportMessage(
-          saved ? "CSVを保存しました。" : "CSVの保存を取り消しました。",
-        );
+        if (saved) notifySuccess?.("CSVを保存しました。");
+        else setExportFeedback({ message: "CSVの保存を取り消しました。" });
       }
     } catch (error) {
       if (serial.current === request) {
-        setExportMessage(
-          String(error) === "Conflict"
-            ? "読取り中に記録が更新されました。CSVの保存をもう一度試してください。"
-            : "CSVを保存できませんでした。件数が多い場合は期間を分けてください。",
-        );
+        setExportFeedback({
+          failed: true,
+          message:
+            error === "Conflict"
+              ? "読取り中に記録が更新されました。CSVの保存をもう一度試してください。"
+              : "CSVを保存できませんでした。件数が多い場合は期間を分けてください。",
+        });
       }
     } finally {
       saving.current = false;
@@ -318,20 +332,38 @@ export function ResourceUsageHistory({
               集計開始 UTC
               <input
                 name="from"
+                {...validation.props("from")}
+                onInvalid={(event) =>
+                  validation.invalid(
+                    event,
+                    "集計開始日時をUTCで指定してください。",
+                  )
+                }
+                onChange={() => validation.setErrors({})}
                 type="datetime-local"
                 required
                 defaultValue={dates.from}
               />
             </label>
+            {validation.message("from")}
             <label>
               集計終了 UTC
               <input
                 name="to"
+                {...validation.props("to")}
+                onInvalid={(event) =>
+                  validation.invalid(
+                    event,
+                    "集計終了日時をUTCで指定してください。",
+                  )
+                }
+                onChange={() => validation.setErrors({})}
                 type="datetime-local"
                 required
                 defaultValue={dates.to}
               />
             </label>
+            {validation.message("to")}
             <label>
               <span id={kindLabel}>用途</span>
               <select
@@ -374,9 +406,12 @@ export function ResourceUsageHistory({
           <p>
             過去の調整値は、実測の利用量とは区別して保存されています。この画面の集計とCSVは実測の記録を対象とします。
           </p>
-          <p role="status">
-            {loading ? "利用量を読み込んでいます。" : message}
-          </p>
+          <p role="status">{loading && "利用量を読み込んでいます。"}</p>
+          {message && (
+            <p className="error" role="alert">
+              {message}
+            </p>
+          )}
         </>
       )}
       {result && (
@@ -468,7 +503,14 @@ export function ResourceUsageHistory({
           >
             全件をCSVに保存
           </button>
-          <p role="status">{exportMessage}</p>
+          {exportFeedback && (
+            <p
+              role={exportFeedback.failed ? "alert" : "status"}
+              className={exportFeedback.failed ? "error" : undefined}
+            >
+              {exportFeedback.message}
+            </p>
+          )}
         </div>
       )}
     </section>
