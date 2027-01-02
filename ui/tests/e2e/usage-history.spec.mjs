@@ -289,13 +289,15 @@ test("usage keeps local targets during an observation readback and rejects resul
   await world.selectOption(retired);
   await page.evaluate(() => {
     const { snapshot } = window.usageHistoryFixture;
+    snapshot.observationWorlds[1].name = "再取得した別世界";
     snapshot.catalog.world = { ...snapshot.observationWorlds[1] };
     snapshot.catalog.place = null;
     snapshot.editingCatalog = { ...snapshot.catalog };
-    snapshot.lastError = "Storage";
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(
+    world.getByRole("option", { name: "再取得した別世界" }),
+  ).toHaveAttribute("value", second);
   await expect(world).toHaveValue(retired);
   await expect(past.getByLabel("検索する世界")).toHaveValue(second);
   await expect(past.getByText(/記録 51 件/)).toBeVisible();

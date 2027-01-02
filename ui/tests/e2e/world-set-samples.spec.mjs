@@ -44,7 +44,12 @@ test("first preparation returns from read-only sample results without selecting 
     external.push(origin);
     return route.abort();
   });
+  await page.setViewportSize({ width: 500, height: 832 });
   await page.goto(fixture + "&sampleStart=empty");
+  const nav = page.getByRole("navigation", { name: "画面の切り替え" });
+  const navigationBox = await nav.boundingBox();
+  await expect(page.locator(".layout > header")).toHaveCount(0);
+  await expect(nav.locator("select")).toHaveCount(0);
   const preparation = page.getByRole("region", { name: "観察をはじめる準備" });
   await button(preparation, title).click();
   const dialog = page.getByRole("dialog", { name: title });
@@ -62,6 +67,14 @@ test("first preparation returns from read-only sample results without selecting 
   await button(dialog, "取り込みを確定").click();
   const result = dialog.getByRole("region", { name: "取り込み結果" });
   await expect(result.getByRole("button")).toHaveCount(0);
+  const importedNotice = page.getByText("ワールドセットを取り込みました。", {
+    exact: true,
+  });
+  await expect(
+    dialog
+      .getByRole("status")
+      .filter({ hasText: "ワールドセットを取り込みました。" }),
+  ).toBeVisible();
   await expect(
     result.getByText("「窓辺の談話室」（「雨窓の休憩室」）"),
   ).toBeVisible();
@@ -80,6 +93,23 @@ test("first preparation returns from read-only sample results without selecting 
     page.getByText(/箱庭で場を選び、「この場を観察する」/),
   ).toBeVisible();
   await expect(button(preparation, "箱庭を開く")).toBeVisible();
+  expect((await inspect(page)).catalog).toMatchObject({
+    world: null,
+    place: null,
+  });
+  await expect(importedNotice).toHaveCount(0);
+  await expect(button(nav, "観察")).toBeDisabled();
+  await button(nav, "住人").click();
+  await expect(page.locator(".resident-cards h3")).toHaveCount(3);
+  await expect(importedNotice).toHaveCount(0);
+  expect(await nav.boundingBox()).toEqual(navigationBox);
+
+  await button(nav, "利用量").click();
+  await expect(page.getByLabel("利用記録を探す世界")).toHaveValue(
+    (await inspect(page)).observationWorlds[0].id,
+  );
+  await expect(button(nav, "観察")).toBeDisabled();
+  expect(await nav.boundingBox()).toEqual(navigationBox);
   expect((await inspect(page)).catalog).toMatchObject({
     world: null,
     place: null,
