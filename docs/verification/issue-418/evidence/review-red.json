@@ -1,0 +1,92 @@
+{
+  "baseline": "2ba92a510ee9ebaadc1630356ac460994e47a04c",
+  "reviewed": "6291e46ce5252e9f0a708ba247978af0baf157cc",
+  "browser": "159.0.4402.78",
+  "viewports": [
+    {
+      "name": "desktop",
+      "width": 1182,
+      "height": 832,
+      "zoom": 100
+    },
+    {
+      "name": "narrow",
+      "width": 320,
+      "height": 832,
+      "zoom": 100
+    },
+    {
+      "name": "text-200",
+      "width": 1182,
+      "height": 832,
+      "zoom": 200
+    }
+  ],
+  "failures": {
+    "review": [
+      "none/unavailable-observe:線種で識別",
+      "none/unavailable-observe:破線と輪郭を両方表示",
+      "none/unavailable-paste:線種で識別",
+      "none/unavailable-paste:破線と輪郭を両方表示",
+      "active/unavailable-observe:線種で識別",
+      "active/unavailable-observe:破線と輪郭を両方表示",
+      "active/unavailable-paste:線種で識別",
+      "active/unavailable-paste:破線と輪郭を両方表示"
+    ]
+  },
+  "review": {
+    "revision": "6291e46ce5252e9f0a708ba247978af0baf157cc",
+    "cssSha256": "5003d56f1a797b62004fe254565a5d3a92a9f565b689a7be5baebbc611d8858a",
+    "measurements": [],
+    "checks": [
+      {
+        "id": "none/unavailable-observe:線種で識別",
+        "passed": false,
+        "detail": [
+          "solid",
+          "solid"
+        ]
+      },
+      {
+        "id": "none/unavailable-observe:破線と輪郭を両方表示",
+        "passed": false
+      },
+      {
+        "id": "none/unavailable-paste:線種で識別",
+        "passed": false,
+        "detail": [
+          "solid",
+          "solid"
+        ]
+      },
+      {
+        "id": "none/unavailable-paste:破線と輪郭を両方表示",
+        "passed": false
+      },
+      {
+        "id": "active/unavailable-observe:線種で識別",
+        "passed": false,
+        "detail": [
+          "solid",
+          "solid"
+        ]
+      },
+      {
+        "id": "active/unavailable-observe:破線と輪郭を両方表示",
+        "passed": false
+      },
+      {
+        "id": "active/unavailable-paste:線種で識別",
+        "passed": false,
+        "detail": [
+          "solid",
+          "solid"
+        ]
+      },
+      {
+        "id": "active/unavailable-paste:破線と輪郭を両方表示",
+        "passed": false
+      }
+    ]
+  }
+}

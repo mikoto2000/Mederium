@@ -75,7 +75,7 @@
 | IMP-010 | 日常会話の記憶圧縮 | QUALITY | 改善候補 | P1 | 未決定 | 一部実装済み | 4.5C | R20 | AC43 |
 | IMP-011 | 場の動的状態 | FEATURE | AI将来提案 | P3 | 保留 | 調査中 | 将来 | R01（関連候補） | 未採番（候補） |
 | IMP-012 | 外部会話ログ配信 | FEATURE | AI将来提案 | P3 | 保留 | 調査中 | 将来 | R11 | 未採番（候補） |
-| IMP-013 | ファンシー・ファンタジーUI | UX | ユーザー決定 / [#403](https://github.com/mikoto2000/Mederium/issues/403) | P1 | 採用 | 一部実装済み | 5 | R16 | AC39/AC46 |
+| IMP-013 | ファンシー・ファンタジーUI | UX | ユーザー決定 / [#403](https://github.com/mikoto2000/Mederium/issues/403)・[#418](https://github.com/mikoto2000/Mederium/issues/418) | P1 | 採用 | 一部実装済み | 5 | R16 | AC39/AC46 |
 | IMP-014 | 小円形封筒テーマボタン | UX | ユーザー決定 | P1 | 採用 | 完了 | 5 | R16 | AC39 |
 | IMP-015 | 箱庭管理入口 | UX | 好意的評価案 | P1 | 採用 | 完了 | 5 | R16/R21 | AC46 |
 | IMP-016 | 新しい住人を迎えるUI | UX | 好意的評価案 | P1 | 保留 | 一部実装済み | 4.5B/5 | R17 | AC40 |
@@ -820,7 +820,7 @@ PLACE Markdownは編集できるが、動的環境state・更新処理なし。
 - 関連受け入れ条件: AC39/AC46
 - 関連する改善項目: [IMP-014](#imp-014)、[IMP-015](#imp-015)、[IMP-016](#imp-016)、[IMP-017](#imp-017)、[IMP-027](#imp-027)
 - 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
-- 関連Issue: [#403](https://github.com/mikoto2000/Mederium/issues/403)（現行実績・残作業の棚卸し）
+- 関連Issue: [#403](https://github.com/mikoto2000/Mederium/issues/403)（現行実績・残作業の棚卸し）、[#418](https://github.com/mikoto2000/Mederium/issues/418)（共通操作のコントラスト・フォーカス）、[#422](https://github.com/mikoto2000/Mederium/issues/422)（統合後の画面回帰）
 - 関連PR: [#7](https://github.com/mikoto2000/Mederium/pull/7)、[#13](https://github.com/mikoto2000/Mederium/pull/13)、[#19](https://github.com/mikoto2000/Mederium/pull/19)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#407](https://github.com/mikoto2000/Mederium/pull/407)（#403 起票時の台帳整理）
 
 ### 背景・問題
@@ -845,11 +845,17 @@ P3／PR #13 までに、会話主体の通常観察、カード、小円形封�
 
 [#403 検証記録](../verification/issue-403/RUN_RESULTS.md) に固定版の [ResourceApp](../../ui/src/ResourceApp.tsx)・[ResourceObserver](../../ui/src/ResourceObserver.tsx)・共通CSSの静的照合、Chrome／Edgeの既存合成と過去のWindows実画面を記録。#391 の既存Chrome対照は実効500×499pxで会話欄174.0625px（35%基準174.65pxに未達）、500×555pxで230.0625px（合格）。現在の基点では再測定していない。共通主ボタン・選択中ナビのホバー文字は固定CSSの静的計算で1.26:1。
 
+#418 のローカル候補で共通ボタンと入力枠の配色、選択中の下線、キーボードフォーカスの輪郭を調整した。公開 main `2ba92a5` との Edge 静的比較で、主ボタンと選択中ナビのホバー文字は 1.26:1 から 8.94:1 に改善。観察、箱庭、設定、観察仲間、取り込みの架空表示で代表的な境界、選択印、警告文とフォーカスを確認した。独立レビュー後、利用不可のナビと画像貼り付け欄に破線を加え、Edge の強制配色でも外側のフォーカス輪郭と併せて識別できることを確認。 [#418 検証記録](../verification/issue-418/RUN_RESULTS.md)
+
 ### 残作業・未検証事項
 
-P5対象画面の範囲、共通操作の文字・入力境界・フォーカス、短い観察領域の配分、最小トークンの適用を検討する。高密度表示の既定化・切替・上部カード折りたたみは [#389／IMP-130](#imp-130) の担当。PR #409（#382）の統合以降の観察画面の調査・描画再測定は未実施。現行製品 WebView2 の同寸法と拡大、OS明暗・強制配色・表示倍率、キーボードによるフォーカスの可視性とスクリーンリーダーは未確認。 [PR #409](https://github.com/mikoto2000/Mederium/pull/409) · [修正候補と受入方法](../verification/issue-403/INVENTORY.md#3-最小トークンと修正候補)
+P5対象画面の範囲、短い観察領域の配分、画面固有の配色と最小トークンの適用に残作業がある。高密度表示の既定化・切替・上部カード折りたたみは [#389／IMP-130](#imp-130) の担当。#418 は公開 main への統合・CI・統合後検証が未実施。現行製品 WebView2 の同寸法と拡大、OSの明暗・強制配色・表示倍率、製品全体のキーボード操作とスクリーンリーダーは未確認。全体表示の回帰は [#422](https://github.com/mikoto2000/Mederium/issues/422) で追跡する。 [修正候補と受入方法](../verification/issue-403/INVENTORY.md#3-最小トークンと修正候補)
 
 ### 更新履歴
+
+2027-01-03（#418 再レビュー用）: PR #428・#429 統合済みの main `2ba92a5` を基点とし、利用不可の枠の線種を補った。強制配色の比較と #389 の固定候補の短い画面での測定を追記。 [再検証記録](../verification/issue-418/RUN_RESULTS.md#独立レビューの再検証)
+
+2027-01-02: [#418](https://github.com/mikoto2000/Mederium/issues/418) の共通CSS候補と[前後比較](../verification/issue-418/RUN_RESULTS.md)を追記。ローカルの静的・合成表示の検証を記録し、採用／一部実装済みとフェーズ5（当初予定）を維持。
 
 2027-01-02: [#403 の文書棚卸し](../verification/issue-403/INVENTORY.md) を固定 main `658d352` で実施。通常版の適用範囲、狭幅の既存実測、静的コントラスト、実機等の未確認、別課題候補を追記。採用／一部実装済みとフェーズ5（当初予定）を維持。
 
