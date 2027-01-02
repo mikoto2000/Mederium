@@ -1,0 +1,291 @@
+import { expect, test } from "@playwright/test";
+
+const title = "観察をはじめる準備";
+const button = (scope, name) =>
+  scope.getByRole("button", { name, exact: true });
+const guide = (page) => page.getByRole("region", { name: title });
+const loading = (page) => page.getByRole("dialog", { name: "準備の処理中" });
+const editor = (page) => page.getByRole("dialog", { name: "接続先を追加" });
+const commands = (page) => page.evaluate(() => window.preparationLoading.calls);
+
+test.beforeEach(async ({ page, context, baseURL }) => {
+  await context.route("**/*", (route) =>
+    new URL(route.request().url()).origin === baseURL
+      ? route.continue()
+      : route.abort(),
+  );
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=onboarding&loading",
+  );
+  await expect(guide(page)).toBeVisible();
+});
+
+async function hold(page, name, command, readNow = false) {
+  await page.evaluate(
+    ([name, command, readNow]) => {
+      window[name] = window.preparationLoading.hold(command);
+      if (readNow) document.dispatchEvent(new Event("visibilitychange"));
+    },
+    [name, command, readNow],
+  );
+}
+
+function started(page, name) {
+  return page.waitForFunction((name) => window[name]?.started, name);
+}
+
+async function release(page, name, error) {
+  await page.evaluate(
+    ([name, error]) => window[name].release(error),
+    [name, error],
+  );
+}
+
+async function fillConnection(page) {
+  await button(guide(page), "接続先を追加").click();
+  await editor(page).getByLabel("接続名").fill("合成接続");
+  await editor(page)
+    .getByLabel("送信先のAPI URL")
+    .fill("https://fixture.invalid/v1");
+}
+
+test("a guided save waits for IPC and its read, blocks background input, and hands focus back", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 540 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.clock.install();
+  await fillConnection(page);
+  await hold(page, "write", "apply_change");
+  const save = button(editor(page), "接続先を保存");
+  const rect = await save.boundingBox();
+  await page.mouse.dblclick(rect.x + rect.width / 2, rect.y + rect.height / 2);
+  await started(page, "write");
+  const overlay = loading(page);
+  const status = overlay.getByRole("status");
+  await expect(status).toContainText("操作の結果を待っています");
+  await expect(status).toBeFocused();
+  await expect(page.locator("main")).toHaveAttribute("aria-busy", "true");
+  expect(
+    await overlay.evaluate((dialog) => ({
+      backdrop: getComputedStyle(dialog, "::backdrop").backgroundColor,
+      animation: getComputedStyle(dialog.querySelector('[aria-hidden="true"]'))
+        .animationName,
+    })),
+  ).toEqual({ backdrop: "rgba(0, 0, 0, 0.45)", animation: "none" });
+  const bounds = await overlay.boundingBox();
+  expect(Math.abs(bounds.x + bounds.width / 2 - 180)).toBeLessThan(2);
+  expect(Math.abs(bounds.y + bounds.height / 2 - 270)).toBeLessThan(2);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Tab");
+  await expect(button(overlay, "処理の停止を要求")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Escape");
+  await page.mouse.click(5, 5);
+  await expect(overlay).toBeVisible();
+  await hold(page, "read", "snapshot");
+  await release(page, "write");
+  await started(page, "read");
+  await page.clock.runFor(3000);
+  await expect(status).toContainText("最新の準備状況を確認しています");
+  expect(
+    (await commands(page)).filter((name) => name === "apply_change"),
+  ).toHaveLength(1);
+  expect(await commands(page)).not.toContain("simulation_control");
+
+  await release(page, "read");
+  await expect(overlay).toBeHidden();
+  await expect(button(guide(page), "送信先を承認")).toBeVisible();
+  await expect(guide(page).getByRole("heading", { name: title })).toBeFocused();
+  await expect(page.locator("main")).toHaveAttribute("aria-busy", "false");
+});
+
+test("a pending read keeps the original screen until the guided dialog can open", async ({
+  page,
+}) => {
+  await hold(page, "read", "snapshot", true);
+  await started(page, "read");
+  await button(guide(page), "接続先を追加").click();
+  await expect(loading(page).getByRole("status")).toContainText(
+    "最新の準備状況",
+  );
+  await expect(page.locator(".resource-preparation")).toBeVisible();
+  await expect(loading(page).getByRole("button")).toHaveCount(0);
+  await release(page, "read");
+  await expect(loading(page)).toBeHidden();
+  await expect(editor(page).getByLabel("接続名")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(guide(page).getByRole("heading", { name: title })).toBeFocused();
+  expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
+});
+
+test("a read failure while opening a step leaves the guide in place", async ({
+  page,
+}) => {
+  await hold(page, "read", "snapshot", true);
+  await started(page, "read");
+  await button(guide(page), "接続先を追加").click();
+  await expect(loading(page)).toBeVisible();
+  await release(page, "read", "Storage");
+  await expect(loading(page)).toBeHidden();
+  await expect(guide(page)).toBeVisible();
+  await expect(editor(page)).toHaveCount(0);
+  await expect(page.getByRole("alert")).toContainText(
+    "状態を確認できませんでした",
+  );
+  expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
+});
+
+test("a guided destination without a dialog receives focus after the pending read", async ({
+  page,
+}) => {
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=onboarding-models&loading",
+  );
+  await button(page, title).click();
+  await page.evaluate(() => {
+    window.onboardingSnapshot.observationPreparation = "Incomplete";
+    window.onboardingSnapshot.startPreparation = ["AccountingReviewRequired"];
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  const recovery = button(guide(page), "復旧を確認");
+  await expect(recovery).toBeVisible();
+  await hold(page, "read", "snapshot", true);
+  await started(page, "read");
+  await recovery.click();
+  await expect(loading(page)).toBeVisible();
+  await release(page, "read");
+  await expect(
+    page.getByRole("heading", { name: "復旧", exact: true }),
+  ).toBeFocused();
+});
+
+test("a timeout returns focus to the existing error on the original form", async ({
+  page,
+}) => {
+  await fillConnection(page);
+  await hold(page, "write", "apply_change");
+  await button(editor(page), "接続先を保存").click();
+  await expect(loading(page)).toBeVisible();
+  await release(page, "write", "ConnectionTimedOut");
+  await expect(loading(page)).toBeHidden();
+  const alert = editor(page).getByRole("alert");
+  await expect(alert).toContainText("タイムアウトしました");
+  await expect(alert).toBeFocused();
+  await expect(editor(page).getByLabel("接続名")).toHaveValue("合成接続");
+});
+
+test("a failed post-save read can be retried without resending the save", async ({
+  page,
+}) => {
+  await fillConnection(page);
+  await hold(page, "write", "apply_change");
+  await button(editor(page), "接続先を保存").click();
+  await started(page, "write");
+  await hold(page, "read", "snapshot");
+  await release(page, "write");
+  await expect(loading(page)).toBeVisible();
+  await release(page, "read", "Storage");
+  await expect(editor(page).getByRole("alert")).toContainText(
+    "最新の状態を読み込めません",
+  );
+  await hold(page, "retry", "snapshot");
+  await button(editor(page), "状態を読み込み直す").click();
+  await expect(loading(page).getByRole("status")).toContainText(
+    "最新の準備状況",
+  );
+  await release(page, "retry");
+  await expect(button(guide(page), "送信先を承認")).toBeVisible();
+  expect(
+    (await commands(page)).filter((name) => name === "apply_change"),
+  ).toHaveLength(1);
+});
+
+test("the overlay delegates to the existing stop action and a late write keeps the stop result", async ({
+  page,
+}) => {
+  await fillConnection(page);
+  await hold(page, "write", "apply_change");
+  await button(editor(page), "接続先を保存").click();
+  const stop = button(loading(page), "処理の停止を要求");
+  await expect(stop).toBeVisible();
+  await stop.press("Enter");
+  await expect(loading(page)).toBeHidden();
+  await expect(editor(page).getByRole("status")).toContainText(
+    "停止を要求しました",
+  );
+  await release(page, "write");
+  await expect(editor(page)).toBeHidden();
+  await expect(guide(page)).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({ hasText: "停止を要求しました" }),
+  ).toBeVisible();
+  expect(
+    (await commands(page)).filter((name) => name === "simulation_control"),
+  ).toHaveLength(1);
+});
+
+test("a model list stays within its dialog while a background IPC is pending", async ({
+  page,
+}) => {
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=onboarding-discovery&loading&approved",
+  );
+  await button(guide(page), "モデル一覧の取得へ").click();
+  const dialog = page.getByRole("dialog", { name: "モデルを登録" });
+  const list = button(dialog, "モデル一覧を取得");
+  await page.clock.install();
+  await hold(page, "models", "list_connection_models");
+  await list.click();
+  await started(page, "models");
+  await page.clock.runFor(200);
+  await expect(dialog).toBeVisible();
+  await expect(loading(page)).toBeHidden();
+  expect(
+    (await commands(page)).filter((name) => name === "list_connection_models"),
+  ).toHaveLength(1);
+  await release(page, "models");
+  await expect(dialog.getByLabel("取得したモデル")).toBeEnabled();
+});
+
+test("leaving and re-entering the same guide during the grace period preserves the new destination", async ({
+  page,
+}) => {
+  const time = new Date("2027-01-02T00:00:00Z");
+  await page.clock.install({ time });
+  await page.clock.pauseAt(new Date(time.getTime() + 500));
+  await hold(page, "read", "snapshot", true);
+  expect(await page.evaluate(() => window.read.started)).toBe(true);
+  await button(guide(page), "接続先を追加").dispatchEvent("click");
+  await expect(loading(page)).toBeHidden();
+  await button(page, "住人").dispatchEvent("click");
+  await button(page, "箱庭").dispatchEvent("click");
+  await button(guide(page), "自分で世界を登録").dispatchEvent("click");
+  await page.clock.runFor(151);
+  await page.clock.resume();
+  await expect(loading(page)).toBeVisible();
+  await release(page, "read");
+  await expect(
+    page.getByRole("dialog", { name: "自分で世界を登録" }),
+  ).toBeVisible();
+  await expect(editor(page)).toHaveCount(0);
+  await expect(loading(page)).toBeHidden();
+});
+
+test("an immediate save never opens the loading dialog", async ({ page }) => {
+  await page.evaluate(() => {
+    window.loadingOpened = [];
+    const open = HTMLDialogElement.prototype.showModal;
+    HTMLDialogElement.prototype.showModal = function () {
+      window.loadingOpened.push(this.className);
+      return open.call(this);
+    };
+  });
+  await fillConnection(page);
+  await button(editor(page), "接続先を保存").click();
+  await expect(button(guide(page), "送信先を承認")).toBeVisible();
+  expect(await page.evaluate(() => window.loadingOpened)).toEqual([
+    "action-dialog",
+  ]);
+});

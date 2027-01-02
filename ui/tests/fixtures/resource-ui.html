@@ -1885,7 +1885,7 @@
         snapshot.editingCatalog = snapshot.catalog;
       }
       let holdInitialSnapshot = logParams.has("holdInitialSnapshot");
-      const nativeCall = async (command, args) => {
+      const handleNativeCall = async (command, args) => {
         usageRegression?.commands.push({ command, args });
         if (
           scene === "tray-confirmation" &&
@@ -3667,6 +3667,31 @@
         throw new Error("Unexpected fixture command");
       };
       if (scene === "accounting-owners") window.accountingOwnerCalls = calls;
+      let nativeCall = handleNativeCall;
+      if (logParams.has("loading")) {
+        const preparationGates = new Map();
+        window.preparationLoading = {
+          calls: [],
+          hold(command) {
+            const held = { started: false };
+            held.promise = new Promise((resolve, reject) => {
+              held.release = (error) => (error ? reject(error) : resolve());
+            });
+            preparationGates.set(command, held);
+            return held;
+          },
+        };
+        nativeCall = async (command, args) => {
+          window.preparationLoading.calls.push(command);
+          const held = preparationGates.get(command);
+          if (held) {
+            preparationGates.delete(command);
+            held.started = true;
+            await held.promise;
+          }
+          return handleNativeCall(command, args);
+        };
+      }
       const service = new TauriResourceAdapter(nativeCall);
       let openObservationStop;
       service.onObservationOpened = (open) => {
