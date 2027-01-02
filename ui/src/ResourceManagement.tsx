@@ -805,11 +805,6 @@ export function ResourceManagement({
           )}
           {linkedResidents && (
             <div className="detail-links">
-              {!residentScopeIsLocal && (
-                <p>
-                  招待や退出を行うには、対象の場を観察先に切り替えてください。
-                </p>
-              )}
               <button type="button" onClick={() => onNavigate("garden")}>
                 箱庭に戻る
               </button>

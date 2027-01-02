@@ -518,7 +518,7 @@ test("箱庭の世界と場で住人を絞り込み、全住人一覧では未�
   ).toHaveCount(0);
   await expect(
     scoped.getByText(/招待や退出を行うには、対象の場を観察先に切り替え/),
-  ).toBeVisible();
+  ).toHaveCount(0);
 
   const unplaced = scoped.getByRole("article").filter({
     has: page.getByRole("heading", { name: "場未配置の住人B", exact: true }),

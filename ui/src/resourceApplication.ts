@@ -966,7 +966,6 @@ export interface ResourceApplicationService {
     value: ResidentRegistration,
     review: ResidentRegistrationReview | null,
   ): Promise<ResidentRegistrationReceipt>;
-  setMember(agentId: string, present: boolean): Promise<void>;
   introduceTheme(text: string): Promise<void>;
   introduceScene(scene: SceneSubmission): Promise<void>;
   control(action: "Start" | "Pause" | "Stop"): Promise<void>;

@@ -47,7 +47,9 @@ test("ready residents show their profile at a glance and their saved values in s
     card.getByRole("img", { name: /元気.*普段どおり/ }),
   ).toBeVisible();
   await expect(card.getByText("在席中", { exact: true })).toBeVisible();
-  await expect(card.getByRole("button", { name: "場から退出" })).toBeVisible();
+  await expect(
+    card.getByRole("button", { name: /場に招く|場から退出/ }),
+  ).toHaveCount(0);
   for (const content of [
     "選択済み",
     "評価済み",
@@ -293,29 +295,21 @@ test("card readiness distinguishes assessment and model problems while retaining
   );
 });
 
-test("only the selected namesake joins or leaves the currently selected place", async ({
+test("namesakes in the selected place show participation without invitation controls", async ({
   page,
 }) => {
   const cards = await openResidents(page);
   const first = cards.first();
   const second = cards.nth(1);
-  await expect(second.getByText("招待待ち")).toBeVisible();
-  await second.getByRole("button", { name: "場に招く" }).click();
-  await expect(second.getByText("在席中", { exact: true })).toBeVisible();
-  await second.getByRole("button", { name: "場から退出" }).click();
-  await expect(second.getByText("招待待ち")).toBeVisible();
-  await expect(first.getByText("在席中", { exact: true })).toBeVisible();
+  await expect(second.locator(".resident-participation")).toHaveText("配置済み");
+  await expect(first.locator(".resident-participation")).toHaveText("在席中");
+  for (const card of [first, second]) {
+    await expect(
+      card.getByRole("button", { name: /場に招く|場から退出/ }),
+    ).toHaveCount(0);
+  }
   const calls = await page.evaluate(() => window.residentCardFixture.calls);
-  expect(
-    calls.map(({ command, args }) => [
-      command,
-      args.value.value.agentId,
-      args.value.value.present,
-    ]),
-  ).toEqual([
-    ["apply_change", "second-alice", true],
-    ["apply_change", "second-alice", false],
-  ]);
+  expect(calls).toEqual([]);
 });
 
 test("namesakes in another place show only their own confirmed attendance", async ({
@@ -361,11 +355,11 @@ test("namesakes in another place show only their own confirmed attendance", asyn
     "不在",
   );
   await expect(
-    cards.first().getByRole("button", { name: "場に招く" }),
-  ).toBeDisabled();
+    cards.first().getByRole("button", { name: /場に招く|場から退出/ }),
+  ).toHaveCount(0);
   await expect(
-    cards.nth(1).getByRole("button", { name: "場から退出" }),
-  ).toBeDisabled();
+    cards.nth(1).getByRole("button", { name: /場に招く|場から退出/ }),
+  ).toHaveCount(0);
   await updateSnapshot(page, () => {
     const { snapshot } = window.residentCardFixture;
     const { id, name } = snapshot.catalog.agents[1];
