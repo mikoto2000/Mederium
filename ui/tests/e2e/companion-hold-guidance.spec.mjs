@@ -366,7 +366,10 @@ test("normal entry shows confirmed guidance and never opens an obsolete model", 
       "確認した条件が変わりました",
     ],
     ["BudgetInsufficient", "予算が足りません"],
-    ["AccountingReviewRequired", "利用実績や予算期間"],
+    [
+      "AccountingReviewRequired",
+      "観察仲間の利用実績は「利用量を振り返る」で確認できます。",
+    ],
     ["GateClosed", "処理を進められませんでした"],
   ];
   for (const [error, expected] of failures) {
@@ -750,7 +753,9 @@ test("budget or usage guidance is visible only for the rejected world, place and
   await expect(message).toHaveCount(0);
   await expect(usage).toHaveCount(0);
   await first.click();
-  await expect(message).toContainText("利用実績や予算期間");
+  await expect(message).toContainText(
+    "観察仲間の利用実績は「利用量を振り返る」で確認できます。",
+  );
   await expect(usage).toBeVisible();
   await diary.click();
   await expect(message).toHaveCount(0);
@@ -766,7 +771,9 @@ test("budget or usage guidance is visible only for the rejected world, place and
   });
   await companion.getByLabel("観察仲間に話す").fill("別の世界の確認");
   await prepare.click();
-  await expect(message).toContainText("利用実績や予算期間");
+  await expect(message).toContainText(
+    "観察仲間の利用実績は「利用量を振り返る」で確認できます。",
+  );
   await usage.click();
   const review = page.getByRole("region", { name: "利用量を振り返る" });
   await expect(
