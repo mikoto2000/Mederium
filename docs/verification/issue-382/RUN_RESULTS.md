@@ -68,3 +68,19 @@ Red では、観察からのケースで「復旧が必要な処理はありま�
 Native・IPC アダプター、依存定義の差分は0件。観察開始時の自動評価と実行契約の変更は本候補の範囲外。実DB、実LLM、製品起動、外部送信は使用していない。
 
 原本は作業ツリーの `.workflow-state/issue-382-joint-{baseline,initial,targeted,candidate,unit,build,memory-build,format,product,docs,backlog}.log`。
+
+<a id="joint-374-regression"></a>
+
+## #374 統合後の合同回帰
+
+PR #392 を含む公開 main `c2600811e438a7eaa571ce9dc266d6216c957fc4` を基点とし、`codex/issue-382-joint-374` へ合同候補 `4f7badbb96241d9508a15f03f42f0e9b41071dc6` の2コミットを競合なく取り込んだ。再配置したコミットは `6358d81` と `9b66e4b`。`git range-diff` で両コミットのパッチが等しいことを確認した。旧候補のブランチは保持した。 [#374 の限定仕様と検証](../issue-374/RUN_RESULTS.md)
+
+準備、設定の接続先カード、モデル登録の3入口で、対象の通信方式・認証方式、HTTP の警告、拒否の初期値と既存の明示承認、操作元の通知を合成回帰した。観察の「この場の評価状況」から対象住人の保存済み接続の確認を開く試験を追加した。未承認のまま画面を開いて、HTTP と API キー認証の表示、確認結果の選択と取消、観察への復帰を照合した。呼出しは、明示した現在経路の確認を対象の接続 ID と版で1回だけ。Fake IPC の書込み・評価・送信・承認・復旧確定・観察操作は0件だった。
+
+評価状況、所属・配置の照合、明細未確認の案内、利用量での再取得、観察と準備への戻り、評価ダイアログ内の停止受付は既存の合成試験で回帰した。#374 の製品コード・試験・仕様と、IMP-119・IMP-122・IMP-128〜130 を基点から保持した。実行・送信・承認・会計・復旧の契約、および Native・IPC アダプターと依存定義の差分はない。
+
+比較対象は `model-onboarding`、`preparation-entry`、`resource-app`、`settings-contents`、`world-set-samples`、`settings-file-transfer`、`resident-model-display`、`resident-cards`。候補で `place-evaluation` を加えた。
+
+基点117件と最終候補126件は全件成功。初回候補は126件中125件成功で、1件は単発のスナップショット取得失敗が次のポーリングで解消され、表示の照合が間に合わなかった。Fake の失敗を照合まで保持し、解除後に保存済みモデルの表示に戻ることと書込み0件を加えた。追加の経路確認試験は `cebf34a`、取得失敗試験の修正は `514411a`。重点試験10件、UI単体82件、通常・記憶DEVビルド、整形、製品境界、文書と台帳契約12件は成功。通常ビルドの JS は約503 kB で、500 kB超の警告が残る。
+
+実DB、実LLM、製品起動、外部送信を用いた検証は行っていない。#382 の自動評価・観察開始との連動と、#374 の3択廃止・承認簡略化は未達。原本は専用作業ツリーの `.workflow-state/issue-382-joint-374-{base,candidate,final,targeted,unit,build,memory-build,format,product,docs,backlog}.log`。
