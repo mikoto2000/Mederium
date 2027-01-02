@@ -6,6 +6,8 @@ const navigation = (page) =>
 const tab = (page, name) =>
   navigation(page).getByRole("button", { name, exact: true });
 
+test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
+
 test.beforeEach(async ({ context, baseURL }) => {
   await context.route("**/*", (route) =>
     new URL(route.request().url()).origin === baseURL
@@ -63,16 +65,19 @@ for (const width of [1182, 500, 320]) {
       }
       const geometry = () =>
         navigation(page).evaluate((nav) => ({
+          width: nav.getBoundingClientRect().width,
           top: nav.getBoundingClientRect().top,
           height: nav.getBoundingClientRect().height,
           tabs: [...nav.querySelectorAll("button")].map(
             (button) => button.getBoundingClientRect().top,
           ),
-          overflow: document.documentElement.scrollWidth - innerWidth,
+          overflow:
+            document.documentElement.scrollWidth >
+            document.documentElement.clientWidth,
         }));
       const start = await geometry();
       expect(start.top).toBe(0);
-      expect(start.overflow).toBe(0);
+      expect(start.overflow).toBe(false);
       for (const name of [
         "住人",
         "利用量",
@@ -257,4 +262,70 @@ test("observation guidance and model preparation distinguish the same world-list
     "登録済みの世界にはまだ場がありません。箱庭で場を登録してください。",
   );
   expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
+});
+
+test("normal tabs use the same navigation width and rows across wrapping boundaries", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 500, height: 500 });
+  await page.goto(fixture + "?scene=multi-scope&tree&compact");
+  await expect(tab(page, "観察")).toBeEnabled();
+  const measure = () =>
+    navigation(page).evaluate((nav) => {
+      const box = nav.getBoundingClientRect();
+      const root = document.documentElement;
+      return {
+        width: box.width,
+        height: box.height,
+        top: box.top,
+        rows: [...nav.querySelectorAll("button")].map(
+          (button) => button.getBoundingClientRect().top,
+        ),
+        scrollbar: innerWidth - root.clientWidth,
+        scrolls: root.scrollHeight > root.clientHeight,
+        overflow: root.scrollWidth > root.clientWidth,
+      };
+    });
+  const widths = [
+    ...Array.from({ length: 36 }, (_, index) => 320 + index * 4),
+    500,
+    1182,
+  ];
+  const changes = [];
+  let scrollbarVerified = false;
+  for (const scale of [100, 200]) {
+    await page.locator("html").evaluate((html, scale) => {
+      html.style.fontSize = scale + "%";
+    }, scale);
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 500 });
+      await tab(page, "観察").press("Enter");
+      await expect(tab(page, "観察")).toHaveAttribute("aria-current", "page");
+      const {
+        scrollbar: _scrollbar,
+        scrolls: observeScrolls,
+        ...observe
+      } = await measure();
+      await tab(page, "利用量").press("Enter");
+      await expect(tab(page, "利用量")).toHaveAttribute("aria-current", "page");
+      const { scrollbar, scrolls: usageScrolls, ...usage } = await measure();
+      if (scale === 100 && width === 420) {
+        scrollbarVerified = !observeScrolls && usageScrolls && scrollbar > 0;
+      }
+      if (
+        observe.overflow ||
+        usage.overflow ||
+        JSON.stringify(observe) !== JSON.stringify(usage)
+      ) {
+        changes.push({ scale, width, observe, usage });
+      }
+    }
+  }
+  await testInfo.attach("navigation-wrap-geometry", {
+    body: JSON.stringify({ scrollbarVerified, changes }, null, 2),
+    contentType: "application/json",
+  });
+  expect(scrollbarVerified).toBe(true);
+  expect(changes).toEqual([]);
 });

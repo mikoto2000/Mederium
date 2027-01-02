@@ -1191,6 +1191,11 @@ main:has(dialog:modal) > .snapshot-retry,
   overflow-wrap: anywhere;
 }
 
+/* Reserve the viewport gutter even when the current page scrolls internally. */
+html:has(.layout > .primary-navigation) {
+  scrollbar-gutter: stable;
+}
+
 .layout > .primary-navigation {
   display: flex;
   position: sticky;
