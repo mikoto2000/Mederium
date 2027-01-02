@@ -2,6 +2,34 @@
 
 [利用者合意](https://github.com/mikoto2000/Mederium/issues/356#issuecomment-8294029517) · [削除契約](../../design/RESIDENT_DELETION.md) · [受け入れ条件 356-1〜5](../../quality/ACCEPTANCE_CRITERIA.md#issue-356) · [IMP-114](../../product/IMPROVEMENT_BACKLOG.md#imp-114)
 
+## 独立レビュー指摘への対応と #353 統合
+
+初回候補 `42b7bbc` の独立レビューは、DEV の Memory Inspector に削除済みIDが残ることと、削除確定前に旧元気口座の訂正制限を表示しないことを必須修正とした。候補ブランチは `codex/issue-356-resident-deletion`、専用作業ツリーは `F:/project/mederium/.worktrees/issue-356`。#353 の PR #366 が入った `118607d05c45f88746cd984c69620447f65b65eb` をローカルマージ `070ab26` で取り込んだ。`git diff --exit-code 118607d -- crates/mederium-desktop/schema/resources_0080.sql` は終了0。#353 の v80 は同一のまま、#356 の移行を v81 に登録した。レビュー修正と合同回帰のコードは `303a00e`。
+
+- DEV では削除済みIDを一覧の上限より先に除外し、直接の住人詳細・整理ステップ照会も対象外にした。残存住人は世界未所属でも閲覧できる。隔離 SQLite で一覧の1000件境界、詳細、ステップ、残存住人の SOUL を照合する。
+- 削除の確認画面に、旧元気口座の再精算が必要な利用実績の訂正ができなくなることと、世界口座だけで精算する場合の既存条件を表示する。確定済みの実績・精算は保存し、合成 SQLite で対象住人の旧元気口座への訂正を拒否し、同じ住人の世界口座だけの訂正を確定できた。
+- 合流後の Native fixture は未整理経験付きの住人を受け入れ、本人を単体削除し、同じ受入の再試行と明示コピーを照合する。同じ世界の最後の場、続いて世界を削除して、残る同名住人の ID・本文・未整理経験と、削除済みの受入票を確認する。
+
+| 検証・コマンド | 対照 | 統合候補 |
+| --- | --- | --- |
+| DEV の Red、`cargo test --offline --locked -j 2 -p mederium-desktop --features memory-inspector --lib deleted_resident_is_excluded_before_the_list_limit_and_from_details -- --test-threads=1` | 修正前1件失敗、終了101。一覧の末尾が生存IDの代わりに削除済みIDになった。 | 下記 Native 回帰に含む。 |
+| 表示の Red、`resident-deletion.spec.mjs --grep 'cancels or explicitly' --workers=1` | 修正前1件失敗、終了1。訂正制限の表示を取得できなかった。 | 下記 Playwright 回帰に含む。 |
+| Playwright、`garden-deletion.spec.mjs garden-management.spec.mjs resident-membership.spec.mjs settings-file-transfer.spec.mjs --workers=1 --reporter=list` | #353 統合済み基点で30件成功、終了0 | 同じ30件と `resident-deletion.spec.mjs` の2件、計32件成功、終了0 |
+| `python -B scripts/test_resident_deletion.py` | #356 の移行追加前のため対象外 | 4件成功、終了0。v79 から両移行、v80 から v81、旧元気口座と世界口座の訂正、ロールバックと外部キー。 |
+| Native、下記の合同回帰 | 100件成功、1件失敗、子プロセス用1件対象外、終了101 | 103件成功、同じ1件失敗、同じ1件対象外、終了101。既存102件の判定は一致し、住人削除・DEV の新規3件は成功。 |
+| `npm test`、`npm run build`、`npm run build:memory-dev` | `npm test` 85件成功、終了0 | `npm test` 85件成功、両 UI ビルド成功、各終了0 |
+| `cargo check --offline --locked -j 2 -p mederium-desktop --features 'app-shell,custom-protocol,tauri/test' --tests` と `cargo check --offline --locked -j 2 -p mederium-desktop --features 'memory-dev,custom-protocol' --bin mederium-memory-dev` | 比較対象外 | 通常版と DEV 版をそれぞれ確認、各終了0 |
+| `python -B -m unittest discover -s scripts -p test_resource_retirement.py` | 35件成功、1件失敗、終了1 | 同じ `WorldUsageHistory.tsx` の1件が失敗、終了1。[#360](https://github.com/mikoto2000/Mederium/issues/360) |
+| `cargo fmt --all -- --check`、`npm run format:check`、`python -B scripts/check_docs.py`、`python -B -m unittest discover -s scripts -p test_backlog_contract.py`、`git diff --check` | 比較対象外 | 各終了0。台帳検査器の試験12件成功。 |
+
+Native は `cargo test --offline --locked -j 2 -p mederium-desktop --features memory-inspector --lib --no-run` で作成し、実行ファイルに `generation2:: resident_portability:: resident_file_lifecycle world_set::native_tests context_contracts memory::inspector:: accounting_owner late_usage_correction_does_not_create_connection_isolation statement_updates_original_position_without_resolving_communication --test-threads=1` を指定した。基点と候補で同じ Windows 条件と合成データを使った。旧入出力のプレビュー失効・応答喪失と受入票の再試行、および Native 起動による v78・v79・v80 から v81 への前方移行は成功。共通の失敗は、v67 を模した既存の `world_set::native_tests::native_definition_round_trip_omits_local_state_and_stays_stopped` の再開時の `Storage`。別のインメモリ試験では公開 SQL から作った v67 を v81 に移行し、住人単体削除後も世界セット受入票を保持した。外部キー違反は0件だった。
+
+ログはそれぞれの作業ツリーの `.workflow-state` にある。候補は `native-356-integration.log` と `issue-356-integration-playwright.log`、基点は `native-118607d.log` と `issue-356-118607d-playwright.log`。
+
+#351 は未統合のため、独立選択入出力との合同回帰は後発側に残る。独立再レビュー、push・PR、CI、main への統合と統合後回帰、候補作業ツリーの後片付けは保留。隔離合成DB・Fake IPC・合成 ZIP を使い、実データ・実LLM・外部送信は対象外とした。
+
+## 初回候補の記録
+
 基点は `7d718a81a00d53152d35db0ae3c4ea6f6dd1812f`。必須先行 #352 は PR #364、管理対象の分離 #354 は PR #365 で統合済み。候補ブランチは `codex/issue-356-resident-deletion`、製品変更の HEAD は `fcc0f02`。Windows の専用 worktree `F:/project/mederium/.worktrees/issue-356` で実装し、比較用は `.worktrees/issue-356-base` に分離した。
 
 ## 受け入れ条件との対応
