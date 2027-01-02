@@ -495,6 +495,6 @@ Issue 本文は HTTP の3択廃止と専用チェックによる明示同意を�
 
 ## #380 所属・配置・参加の操作統合
 
-先行限定UI（PR #397）では [R46](REQUIREMENTS.md#r46) と [AC137〜140](../quality/ACCEPTANCE_CRITERIA.md#ac137-140) の旧契約（所属・配置・招待を個別に確定）を適用していた。後続で R46 と AC139 を改訂し、[#380](https://github.com/mikoto2000/Mederium/issues/380) の採用案に沿って、別世界の場への原子的な一括変更、配置を参加意思とする参加状態（membership の参加更新と AgentJoined／AgentLeft 記録）、既存の配置済み・未参加データの schema 82 移行、招待操作・文言の削除、退出の場未配置変更への統合を実装した。
+先行限定UI（PR #397）では [R46](REQUIREMENTS.md#r46) と [AC137〜140](../quality/ACCEPTANCE_CRITERIA.md#ac137-140) の旧契約（所属・配置・招待を個別に確定）を適用していた。後続で R46 と AC139 を改訂し、[#380](https://github.com/mikoto2000/Mederium/issues/380) の採用案に沿って、別世界の場への原子的な一括変更、配置を参加意思とする参加状態（membership の参加更新と AgentJoined／AgentLeft 記録）、既存の配置済み・未参加データの schema 83 移行、招待操作・文言の削除、退出の場未配置変更への統合を実装した。
 
 未決は [#382](https://github.com/mikoto2000/Mederium/issues/382)（IMP-127）が担当する明示観察開始時の未評価分の自動準備と、進行中のターン集合を途中で書き換えないターン境界、開始承認範囲での自動評価である。評価不足だけで開始意思を受け付けない循環の解消、準備完了と既存実行条件の成立より前に通常ターンを開始しない契約、#382・#378・#371 との準備・参加・表示の最終統合は未実施で、既存の評価不足ゲートを維持する。実 WebView2・実 DB・実 LLM・製品起動は未検証。 [IMP-125](IMPROVEMENT_BACKLOG.md#imp-125) · [限定実装と一括変更の記録](../verification/issue-380/RUN_RESULTS.md)
