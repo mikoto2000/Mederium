@@ -968,10 +968,22 @@
       }
       if (["navigation", "avatar-paste"].includes(scene))
         window.registrationCalls = [];
+      let holdDefaultModelSave = false;
+      let releaseDefaultModelSave;
       if (scene === "default-resident-model") {
         window.residentDefaultFixture = {
           calls,
           snapshot,
+          failNextRead() {
+            failSnapshot = true;
+            document.dispatchEvent(new Event("visibilitychange"));
+          },
+          holdNextSave() {
+            holdDefaultModelSave = true;
+          },
+          releaseSave() {
+            releaseDefaultModelSave();
+          },
           retire(profileId) {
             catalog.profiles = catalog.profiles.filter(
               ({ id }) => id !== profileId,
@@ -2751,6 +2763,12 @@
 
         if (scene === "default-resident-model") {
           if (command === "save_default_resident_model") {
+            if (holdDefaultModelSave) {
+              holdDefaultModelSave = false;
+              await new Promise(
+                (resolve) => (releaseDefaultModelSave = resolve),
+              );
+            }
             if (
               args.revision !== snapshot.settings.defaultResidentModelRevision
             )

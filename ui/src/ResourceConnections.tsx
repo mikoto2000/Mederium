@@ -13,7 +13,7 @@ import type {
   TokenModelSetting,
 } from "./resourceApplication.js";
 import { ActionDialog } from "./ActionDialog.js";
-import { residentModelLabel } from "./ResourceEditors.js";
+import { residentModelLabel } from "./resourceResidentModel.js";
 import { ModelFormatCheck } from "./ModelFormatCheck.js";
 import {
   modelCheckWorldNotice,
@@ -881,7 +881,7 @@ function ConnectionCard({
               {profile.id ===
                 snapshot.settings.defaultResidentModelProfileId && (
                 <p>
-                  削除が完了すると、新規住人の登録時に使うモデルは「未設定」になります。
+                  削除が完了すると、新規登録フォームの初期値は「未設定」になります。
                 </p>
               )}
               {assigned.length > 0 && (
