@@ -88,9 +88,35 @@ node .workflow-state/issue-360-realtime.mjs green 1182
 
 比較ログは候補の `.workflow-state/issue-360-joint-*-green.log` と、`issue-360-joint-base` の `.workflow-state/issue-360-joint-*-red.log` に記録した。終了時点の公開 main は `118607d`。#356 と #351 の統合後回帰は未実施。
 
+## #356 取り込み後の検証
+
+独立レビューは `118b36e` に対して GO、必須指摘0件。PR #367 統合済みの公開 main `0d712d89ee86024b5cdfe41008fa3e781b7545ea` に、同じ専用ブランチと worktree で載せ直した。競合はなく、`git range-diff 118607d..118b36e 0d712d8..552382a` で5コミットの差分が一致した。`crates/` と Cargo の差分は0件。#353 の SQLite v80 も PR #367 の前後で一致した。 [#356 の検証記録](../issue-356/RUN_RESULTS.md)
+
+比較用 worktree は `issue-360-356-base`。Playwright は候補43601・基点43605のループバックで各1ワーカー、同一の Chrome とロック済み依存を使用した。開始時の空き RAM は63.2 GiB、利用可能仮想メモリは48.2 GiB、F: の空きは約264 GiB。ログは双方の `.workflow-state/issue-360-356-*.log` に保存した。
+
+Playwright は従来の対象4ファイルと共有3ファイルに加え、共有回帰に `garden-deletion.spec.mjs`、`resident-deletion.spec.mjs`、`resident-membership.spec.mjs`、`settings-file-transfer.spec.mjs` を含めた。各ファイルを `node node_modules/@playwright/test/cli.js test --config .workflow-state/issue-360-356.config.mjs --reporter list` に渡し、対象4ファイルと共有回帰の Playwright 出力先も分けた。Native は Rust 1.99.1、`RUST_MIN_STACK=8388608`、専用の一時ディレクトリと Cargo 出力先を使った。
+
+両版の `npm test` は85件成功（終了0）。通常版・記憶DEV版のビルドは各終了0、HTML・JS・CSS 6ファイルの SHA-256 は前後で一致した。 `python -B scripts/test_resident_deletion.py` は両版4件成功（終了0）で、v79/v80 からの移行と、削除後の旧元気口座・世界口座の精算境界を確認した。旧 UI 分離は基点35成功・1失敗（終了1）、候補36成功（終了0）。基点の1件は孤立した `WorldUsageHistory.tsx`。フォーマットと文書検査は前後とも終了0。
+
+| 合成 UI の検証 | `0d712d8` | #360 候補 |
+| --- | --- | --- |
+| 対象 Playwright 4ファイル | 23成功・同じ6失敗（終了1） | 29成功（終了0） |
+| `npm run test:resources-ui` | 初回390pxで失敗・19未到達（終了1） | 20成功（終了0） |
+| 共有 Playwright 7ファイル | 70成功・12失敗（終了1） | 78成功・4失敗（終了1） |
+
+共有の成功件数は両版とも、世界・場の削除10件、住人削除2件、所属・配置5件、箱庭管理・世界別利用量8件、観察仲間14件、設定のファイル入出力7件。住人削除では同名から選んだ未所属住人だけを確定し、取消・在席・古い確認要求では削除 IPC が出ないこと、旧元気口座と世界口座の訂正条件が確認画面に表示されることを照合した。既存の停止・送信・会計の関連検査も通過した。`resource-app` に残った4件は上表と同じで、Playwright のエラーコンテキストで各ケースの最初の失敗が前後で一致した。
+
+Native の選択回帰コマンド。
+
+```powershell
+cargo test --offline --locked -j 2 -p mederium-desktop --features memory-inspector --lib -- generation2::resident_deletion:: generation2::world_deletion_tests:: generation2::resident_transfer_tests:: memory::inspector:: late_usage_correction_does_not_create_connection_isolation statement_updates_original_position_without_resolving_communication --test-threads=1
+```
+
+両版とも同じ23件が成功（終了0、失敗・無視0件）。世界・場の削除8件、住人削除2件、住人ファイルと移動・保全8件、Memory Inspector 3件、通信・利用訂正の境界2件。明示確認・操作世代、未所属住人に残る旧世界の未確定利用、別世界と別住人の保全、削除済み ID を Memory Inspector の一覧上限より前に除外する処理と詳細・ステップの照会拒否を照合した。Native は隔離した合成 SQLite を使用した。
+
 ## 安全性と未検証事項
 
-- 製品の実行コードの差分は孤立した UI ファイルの削除。利用量の読取りの非公開境界、送信の明示承認、停止確認、未知と既知の精算の表示は既存の合成検査と比較した。同一 execution ID の再送禁止、Native 予約・送信・停止・口座別精算の実装は差分外。今回は Native の実行試験を行っていない。[#340 の合成 SQLite による過去の安全性検証](../issue-340/RUN_RESULTS.md#受入条件56の回帰予算廃止の後続検証)
+- 製品の実行コードの差分は孤立した UI ファイルの削除。利用量の読取りの非公開境界、送信の明示承認、停止確認、未知と既知の精算の表示は既存の合成検査と比較した。同一 execution ID の再送禁止、Native 予約・送信・停止・口座別精算の実装は差分外。 [#340 の合成 SQLite による過去の安全性検証](../issue-340/RUN_RESULTS.md#受入条件56の回帰予算廃止の後続検証)
 - `readiness()` が旧上限を参照し、`start_leased()` がその結果を使うことを静的に確認した。上限到達だけで実際に休眠するか、他の準備を満たす合成 DB で別途検証する。 [未決事項](../../product/OPEN_ISSUES.md#issue-340-予算廃止の方針と現行の動作)
 - 依存、ライセンス、ロックに差分なし。Windows WebView2 実機、他 OS、実利用 DB・実 LLM・外部送信は未実施。
-- 独立レビュー、push、PR、公開 CI、マージ後の再確認は残る。後発の #356・#351 を取り込んだ公開 main で、住人の同名・未所属・削除取消、ワールドセットと住人の事前選択・記憶の共有境界を合同検証する。
+- #356 を取り込んだ候補の独立再レビュー、push、PR、公開 CI、マージ後の再確認は残る。#351 統合後に、ワールドセットと住人の事前選択・記憶の共有境界を合同検証する。
