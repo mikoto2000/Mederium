@@ -400,9 +400,10 @@ async function gardenGeometry(page, selectors) {
           const { left, right, width } = element.getBoundingClientRect();
           return { left, right, width };
         };
+        const contentAreaWidth = document.body.clientWidth;
         return {
-          viewport: root.clientWidth,
-          pageOverflow: root.scrollWidth - root.clientWidth,
+          viewport: contentAreaWidth,
+          pageOverflow: root.scrollWidth - contentAreaWidth,
           mainOverflow: main.scrollWidth - main.clientWidth,
           padding:
             parseFloat(styles.getPropertyValue("--main-padding")) *
