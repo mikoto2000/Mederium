@@ -453,7 +453,7 @@ Windows最小専用ビルドの残作業なし。全DEV機能/traceはIMP-006/00
 - 関連する改善項目: [IMP-005](#imp-005)、[IMP-007](#imp-007)、[IMP-010](#imp-010)、[IMP-030](#imp-030)、[IMP-043](#imp-043)
 - 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)、[ADR0020](../adr/0020-energy-and-world-token-cap.md)
 - 関連Issue: [#402](https://github.com/mikoto2000/Mederium/issues/402)（現行実績・残作業の棚卸し）
-- 関連PR: [#12](https://github.com/mikoto2000/Mederium/pull/12)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）、[#58](https://github.com/mikoto2000/Mederium/pull/58)（C5統合・全CI/main回帰/cleanup済み）
+- 関連PR: [#12](https://github.com/mikoto2000/Mederium/pull/12)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）、[#58](https://github.com/mikoto2000/Mederium/pull/58)（C5統合・全ローカルCI/main回帰/cleanup済み）、[#407](https://github.com/mikoto2000/Mederium/pull/407)（未起票項目の棚卸し）
 
 ### 背景・問題
 
@@ -461,7 +461,7 @@ Windows最小専用ビルドの残作業なし。全DEV機能/traceはIMP-006/00
 
 ### 改善案
 
-DEVにターン/住人/LLM/予算/記憶/イベント等の観測画面を設ける。追加推論・乱数消費をしない。
+DEV でターン・住人・LLM 利用量・記憶・イベント等を読み取り専用で調べる。追加推論・乱数消費なしを条件とする。旧7画面のうち現行の Inspector・限定 JSONL・読取 CLI で確認できる項目と、既存の公開済み非機密診断に限った表示候補を [#402 の棚卸し](../verification/issue-402/INVENTORY.md) に記載する。
 
 ### 採否・判断根拠
 
@@ -469,17 +469,25 @@ DEVにターン/住人/LLM/予算/記憶/イベント等の観測画面を設け
 
 ### 現在の実装状況
 
-独立read-only Memory Inspectorを維持し、PR58通常merge60af83eで別identifier/DB/lock/cache/OSキーのdiagnostic-devを統合した。同じApplication/Driverで資源/判断/抽選/独立精算/回復/careを型付き有限JSONLへ出す。通常版へ内部値を公開せず、新しい専用分析画面は追加しない。今回の限定出力とその機械検証は完了した。全DEV画面/全観測対象の完成ではないため、採用/一部実装済みを維持する。
+独立の読み取り専用 Memory Inspector で住人と記憶整理を参照できる。PR #58 で統合した別 identifier／DB／lock／cache／資格情報 namespace の診断実行版は、現行の Application/Driver を用い、資源・判断・抽選・独立した精算状態・回復・お手入れを型付き有限 JSONL に記録する。読取 CLI は既存ファイルの保持状態と利用量等を集計する。通常版からの内部診断の除外、専用の分析画面の有無、旧画面ごとの対応は [現行の入口と旧7画面](../verification/issue-402/INVENTORY.md) を参照。
 
 ### 実装・検証の根拠
 
 [C5の全65CI/main回帰/cleanup](../verification/resource-diagnostics/CI_RESULTS.json)と[実行記録](../verification/resource-diagnostics/RUN_RESULTS.md)。CI a8bbd28、文書のみ最終e532563、通常merge60af83e。main Rust444/ignored21・UI44・文書238・退役33・台帳12・ambient4成功、93成果物hashを保全し専用worktree/branchを通常削除。独立第三者レビュー未実施、自己レビュー。
 
+[#402 の受入条件と検証](../verification/issue-402/INVENTORY.md) で、公開基点 `658d35246a0af69ed045d92592d14fa920d154aa` の R15/R32・AC39/44/93 をコードと照合。#12 の Windows 架空 DB での最小 Inspector、#20 の当時の活動・金銭診断、#27 の設計、#58 の限定記録とローカル検証を根拠として記録した。
+
 ### 残作業・未検証事項
 
-今回のC5限定実装に残作業なし。既存の全DEV観測対象/全画面/対象OSとAC44残部は別途の採用範囲に従う。実LLM品質・全OS・配布GUIは未検証。
+C5 の限定実装には既存の完了証拠がある。全 DEV 画面・観測対象と AC44 の対象 OS 別判定、基点での通常版と診断版の同一入力比較、配布 GUI・実 LLM 品質は未確認。世界非所属の接続確認が既存の DEV 診断記録に含まれない可能性は静的所見で、実際の発生は未確認。既存の非機密診断を読み取る表示・完全性確認は候補段階。出力形式と記録範囲は [IMP-007](#imp-007) で追跡する。[#402 の棚卸し](../verification/issue-402/INVENTORY.md#観測範囲の未確認)
+
+旧世界・観察仲間の予算専用画面は #340 の廃止方針で不要。#360 が静的に確認した旧休眠分岐は現在の基点にも残る。旧上限だけで実際に休眠するかは未確認で、[#340 の既存未決事項](OPEN_ISSUES.md#issue-340-予算廃止の方針と現行の動作) で追跡する。
 
 ### 更新履歴
+
+2027-01-02: #408 統合後の公開 main `7c88620871fee5e4ccda024cc345bfdf425c9f27` で独立レビュー指摘を反映。世界非所属の接続確認に関する診断の静的所見と、旧休眠分岐の残存・実動作未確認を追記した。採否「採用」・対応状況「一部実装済み」を維持。
+
+2027-01-02: [#402 の棚卸し](../verification/issue-402/INVENTORY.md) を追記。#407 統合後の公開 main を基点に、現行実績・旧7画面・仕様変更で不要になった予算項目・未検証事項と表示候補を照合した。採否「採用」・対応状況「一部実装済み」を維持。
 
 2027-01-02: 採用済み未完了項目の未起票棚卸しを実施。既存PR・関連Issueの実績を確認し、残作業・未確認範囲の整理を [#402](https://github.com/mikoto2000/Mederium/issues/402) に紐付けた。採否・対応状況は変更しない。起票は新規実装や実サービス実行の許可ではない。
 
