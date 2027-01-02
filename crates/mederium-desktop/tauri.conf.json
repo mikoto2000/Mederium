@@ -54,6 +54,7 @@
             "allow-delete-profile",
             "allow-save-default-resident-model",
             "allow-delete-garden-target",
+            "allow-delete-resident",
             "allow-correct-definition",
             "allow-review-resident-registration",
             "allow-register-resident",

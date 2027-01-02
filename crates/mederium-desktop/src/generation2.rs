@@ -22,6 +22,8 @@ mod observation_scope_tests;
 mod recovery;
 mod registration;
 mod resident_capture;
+mod resident_deletion;
+pub use resident_deletion::ResidentDeletionTarget;
 pub(crate) mod resident_membership;
 pub use resident_membership::{ManagedResident, MembershipChange, ResidentDefinitionChange};
 #[cfg(test)]

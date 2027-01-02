@@ -678,6 +678,25 @@ async fn select_observation_scope(
     )
 }
 #[tauri::command]
+async fn delete_resident(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Args {
+        operation_id: uuid::Uuid,
+        target: crate::generation2::ResidentDeletionTarget,
+        operation_context: crate::resource_driver::OperationContext,
+    }
+    let a: Args = arguments(&request)?;
+    state
+        .driver
+        .delete_resident_scoped(a.operation_id, &a.target, &a.operation_context)
+        .await
+        .map_err(safe)
+}
+#[tauri::command]
 async fn delete_garden_target(
     state: State<'_, ApplicationService>,
     request: tauri::ipc::Request<'_>,
@@ -1680,6 +1699,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         delete_profile,
         save_default_resident_model,
         delete_garden_target,
+        delete_resident,
         correct_definition,
         review_resident_registration,
         register_resident,

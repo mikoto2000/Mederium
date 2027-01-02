@@ -246,8 +246,14 @@ export type ManagedResident = {
   worldId: string | null;
   placeId: string | null;
   present: boolean;
+  membershipRevision: number | null;
   assessmentState: string;
 };
+export type ResidentDeletionTarget = Pick<
+  ManagedResident,
+  "worldId" | "placeId" | "present" | "membershipRevision"
+> &
+  Pick<ResidentDefinitionChange, "id" | "revision">;
 export type MembershipChange =
   | { kind: "Unassign" }
   | { kind: "World"; worldId: string; worldRevision: number }
@@ -938,6 +944,11 @@ export interface ResourceApplicationService {
     id: string,
     revision: number,
     change: MembershipChange,
+    operationContext: Snapshot["operationContext"],
+  ): Promise<void>;
+  deleteResident(
+    operationId: string,
+    target: ResidentDeletionTarget,
     operationContext: Snapshot["operationContext"],
   ): Promise<void>;
   transferLocalResident(

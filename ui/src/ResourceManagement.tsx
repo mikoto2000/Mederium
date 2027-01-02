@@ -30,6 +30,7 @@ import {
 } from "./ObservationCreation.js";
 import type { ObservationCreationTarget } from "./ObservationCreation.js";
 import { ResidentMembership } from "./ResidentMembership.js";
+import { ResidentDeletion } from "./ResidentDeletion.js";
 import { ResourceResidentCard } from "./ResourceResidentCard.js";
 import {
   ResourceResidentEditor,
@@ -705,6 +706,17 @@ export function ResourceManagement({
                       busy={busy}
                       command={command}
                     />
+                    {!linkedResidents && (
+                      <ResidentDeletion
+                        resident={entry}
+                        displayName={displayName}
+                        snapshot={snapshot}
+                        service={service}
+                        busy={busy}
+                        command={command}
+                        onDeleted={() => residentListHeading.current?.focus()}
+                      />
+                    )}
                   </div>
                 );
               })}

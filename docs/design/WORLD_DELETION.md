@@ -2,6 +2,8 @@
 
 関連範囲は R41、R46、AC119〜122、AC137〜140、[IMP-080](../product/IMPROVEMENT_BACKLOG.md#imp-080)、[IMP-110](../product/IMPROVEMENT_BACKLOG.md#imp-110)、[IMP-111](../product/IMPROVEMENT_BACKLOG.md#imp-111)。確認方式と選択復元の採用根拠は [#353 の合意](https://github.com/mikoto2000/Mederium/issues/353#issuecomment-8293999513)。
 
+住人本人のデータを除去する操作は、住人タブの専用確認から実行する。[住人単体の削除契約](RESIDENT_DELETION.md)
+
 ## 確認と拒否
 
 箱庭で世界・場を選び、「世界を削除する」または「場を削除する」から対象名、場の親世界、削除範囲、保持範囲、不可逆性を確認する。同名には箱庭一覧と同じ識別番号を表示する。「この世界を削除する」または「この場を削除する」で確定する。確認時の名前の入力は不要で、「取消」または Esc で閉じられる。

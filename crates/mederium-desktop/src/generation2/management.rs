@@ -56,7 +56,9 @@ impl Generation2Store {
             DefinitionTarget::Soul => (
                 Table::Agent,
                 "SELECT a.data FROM agents a
-                 WHERE a.id=? AND a.revision=? AND NOT EXISTS(SELECT 1 FROM resident_retirements x WHERE x.agent_id=a.id)",
+                 WHERE a.id=? AND a.revision=?
+                   AND NOT EXISTS(SELECT 1 FROM resident_retirements x WHERE x.agent_id=a.id)
+                   AND NOT EXISTS(SELECT 1 FROM resident_deletions x WHERE x.agent_id=a.id)",
                 format!("agent:{id}"),
             ),
         };

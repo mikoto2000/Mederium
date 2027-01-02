@@ -31,11 +31,13 @@ export function residentMembershipFixture(snapshot, world, place) {
       assessmentState: "Pending",
       gauge: { ratio: null, label: "未評価" },
     }));
-    snapshot.memberships = scoped.map(({ definition, present }) => ({
-      agentId: definition.id,
-      present,
-      revision: 1,
-    }));
+    snapshot.memberships = scoped.map(
+      ({ definition, present, membershipRevision }) => ({
+        agentId: definition.id,
+        present,
+        revision: membershipRevision ?? 1,
+      }),
+    );
     snapshot.editingMemberships = snapshot.memberships;
     localStorage.setItem(key, JSON.stringify(managed));
   };
@@ -70,6 +72,38 @@ export function residentMembershipFixture(snapshot, world, place) {
         target.placeId = change.destination?.placeId ?? null;
         target.present = false;
         target.definition.revision++;
+        sync();
+        break;
+      }
+      case "delete_resident": {
+        const index = managed.findIndex(
+          ({ definition }) => definition.id === args.target.id,
+        );
+        const target = managed[index];
+        if (
+          !target ||
+          target.definition.revision !== args.target.revision ||
+          target.worldId !== args.target.worldId ||
+          target.placeId !== args.target.placeId ||
+          target.present !== args.target.present ||
+          (target.membershipRevision ?? null) !==
+            args.target.membershipRevision ||
+          args.operationContext.sessionId !==
+            snapshot.operationContext.sessionId ||
+          args.operationContext.epoch !== snapshot.operationContext.epoch
+        )
+          throw "Conflict";
+        if (
+          target.present ||
+          snapshot.lifecycle !== "Stopped" ||
+          snapshot.runIntent
+        )
+          throw "GateClosed";
+        managed.splice(index, 1);
+        snapshot.operationContext = {
+          ...snapshot.operationContext,
+          epoch: (BigInt(snapshot.operationContext.epoch) + 1n).toString(),
+        };
         sync();
         break;
       }
