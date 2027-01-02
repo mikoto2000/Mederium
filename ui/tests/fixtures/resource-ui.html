@@ -2505,6 +2505,13 @@
                 wrongWorldFile = false;
                 throw "LegacyResidentZip";
               }
+              if (
+                importing &&
+                !args.sampleId &&
+                logParams.has("privateWorldSetError")
+              ) {
+                throw "SYNTHETIC_PRIVATE_WORLD_SET_KEY";
+              }
               const sample =
                 args.sampleId &&
                 worldSetSamples.find((item) => item.sampleId === args.sampleId);

@@ -395,7 +395,7 @@ function WorldSetWorkflow({
     );
   }
 
-  function confirm() {
+  function confirm(source: Element) {
     if (!review || !preview) return;
     let notice = exportDone;
     void command(
@@ -426,7 +426,7 @@ function WorldSetWorkflow({
       () => notice,
       failure,
       false,
-      { completion: "transfer-world-set" },
+      { completion: "transfer-world-set", noticeInDialog: importing, source },
     );
   }
 
@@ -531,7 +531,7 @@ function WorldSetWorkflow({
           <button
             type="button"
             disabled={locked}
-            onClick={confirm}
+            onClick={(event) => confirm(event.currentTarget)}
             className={viewingPrevious ? "primary" : undefined}
           >
             {importing

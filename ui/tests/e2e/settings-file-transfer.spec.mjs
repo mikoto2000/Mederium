@@ -160,6 +160,35 @@ test("旧住人 ZIP は統一入口で移行案内を表示し、取り込めな
   ]);
 });
 
+test("world set import keeps private diagnostics out of the scoped notification", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await context.route("**/*", (route) =>
+    new URL(route.request().url()).origin === baseURL
+      ? route.continue()
+      : route.abort(),
+  );
+  await page.goto(fixture + "&privateWorldSetError");
+  await openSettings(page);
+  await button(section(page), "ワールドセットを取り込む").click();
+  const input = dialog(page, "ワールドセットを取り込む");
+  await button(input, "取り込む ZIP ファイルを選ぶ").click();
+  await expect(input.getByRole("alert")).toHaveText(
+    "取り込みの操作を完了できませんでした。内容を確認してから再試行してください。",
+  );
+  await expect(page.locator("body")).not.toContainText(
+    "SYNTHETIC_PRIVATE_WORLD_SET_KEY",
+  );
+  expect((await calls(page)).map(({ command }) => command)).toEqual([
+    "preview_world_set_import",
+  ]);
+  await button(input, "ワールドセットの取り込みを閉じる").click();
+  await button(section(page), "ワールドセットを取り込む").click();
+  await expect(input.getByRole("alert")).toHaveCount(0);
+});
+
 test("preparation can import a world-only ZIP after cancelling the picker and retry only the result read", async ({
   page,
   context,

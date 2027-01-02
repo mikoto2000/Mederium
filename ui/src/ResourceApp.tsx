@@ -584,6 +584,7 @@ export function ResourceApp({
       const origin = options?.source
         ? commandOrigin(options.source, currentScreen.current)
         : captureOrigin();
+      const noticeInDialog = options?.noticeInDialog && origin.dialog !== null;
       const notifySuccess = beginSuccess(origin);
       let refreshing = false;
       const complete = (interrupted = false) => {
@@ -604,11 +605,12 @@ export function ResourceApp({
             ? {
                 origin,
                 success: message ? true : undefined,
+                status: noticeInDialog && message ? message : undefined,
                 completion: options?.completion,
               }
             : undefined,
         );
-        notifySuccess(message);
+        if (!noticeInDialog) notifySuccess(message);
         if (
           target &&
           target === guidance.current &&

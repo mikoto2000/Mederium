@@ -118,6 +118,11 @@ test("returning to a sample after cancellation and replay keeps the current obse
   );
   await close.press("Escape");
   await expect(dialog).toBeHidden();
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: "ワールドセットを取り込みました。" }),
+  ).toHaveCount(0);
   await expect(button(page, title)).toBeFocused();
   const first = await inspect(page);
   expect(first.catalog).toEqual(before.catalog);
@@ -141,6 +146,11 @@ test("returning to a sample after cancellation and replay keeps the current obse
     "前回の取り込み結果を表示しました。",
   );
   await close.click();
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: "前回の取り込み結果を表示しました。" }),
+  ).toHaveCount(0);
   expect(await inspect(page)).toEqual(first);
 
   await reviewAgain();
