@@ -87,7 +87,7 @@ Windows、Node.js 24.22.1、Playwright 1.66.1、ヘッドレス Edge。専用 wo
 | 2. 表示・影響 | 既定のモデル変更画面の人数・名前・変更前後・再準備・承認／応答確認・評価引き継ぎの表示。住人一覧・設定・準備・カードの「既定のモデルを使う」表示と実効送信先を確認 | 実WebView2での目視 |
 | 3. 準備・実行 | 準備判定（`setupResidents`）が既定モデルで実効解決され `ResidentModelMissing` を出さないことを Native 単体で確認。判断・評価・記憶整理の実行境界を共通解決 | フル実行での実機 |
 | 4. 競合・境界 | 既定変更で準備済みドラフトが無効（`StaleBudgetSnapshot`）になることを確認。既定保存は停止中のみ更新版照合（既存） | 再起動・実機の境界 |
-| 5. 三層・合同回帰 | UI単体、Fake IPC 12 spec 160件、文書・製品構造・台帳検査、ビルド、整形 | #376/#380/#378/#371/#379との合同回帰、Windows WebView2 |
+| 5. 三層・合同回帰 | UI単体、Fake IPC 13 spec 175件、文書・製品構造・台帳検査、ビルド、整形 | #376/#380/#378/#371/#379との合同回帰、Windows WebView2 |
 
 ### 安全性の差分レビュー
 
@@ -101,7 +101,7 @@ Windows、Node.js 24.22.1、Playwright 1.66.1（ヘッドレス Edge）、Rust 1
 | --- | --- |
 | Native 単体（`resource_binding::tests::` 20件、`resource_model::` 13件、`resource_player` 統合4件）成功。新規の実行時解決・準備判定・退役個別指定の非フォールバックを含む | `.verify-binding.log`、`.verify-model.log`、`.verify-player.log` |
 | UI単体83件、製品ビルド、書式成功 | `.verify-unit.log`、`.verify-build.log`、`.verify-format.log` |
-| Fake IPC／ヘッドレス Edge 12 spec 160件成功（model-onboarding、resident-model-display、resource-app、resident-cards、world-set-samples、tray-confirmation、garden-actions、place-evaluation、settings-contents、observation-navigation、garden-management、usage-history。`fee96ff` 基準の再実行） | `.verify-e2e-12spec.log` |
+| Fake IPC／ヘッドレス Edge 13 spec 175件成功（model-onboarding、resident-model-display、resource-app、resident-cards、world-set-samples、tray-confirmation、garden-actions、place-evaluation、settings-contents、observation-navigation、garden-management、usage-history、resident-membership。`2d5ea07` 基準の再実行） | `.verify-e2e-13spec.log` |
 | 製品構造・文書検査、改善台帳検査12件成功 | `check_product.py`、`check_docs.py`、`test_backlog_contract.py` |
 | `cargo test --lib` 全体は並列実行でプロセスがクラッシュ（STATUS_STACK_BUFFER_OVERRUN）したため単一スレッドで再実行。558件成功・14件失敗・37件無視で、失敗は `resource_driver::tests::registration_contracts::compatible_http::` 系、`resource_ledger::period_adjustment::tests::v75_migration_...`、`world_set::native_tests::native_definition_round_trip_...`。代表3件を基点 `d8500e1` の隔離 worktree で実行しても同じ箇所で失敗したため、本PR由来ではない既存失敗として扱う | `.verify-lib-full.log`、`.verify-base-fails.log` |
 
