@@ -1,52 +1,99 @@
 import { expect, test } from "@playwright/test";
+import { usageWorld } from "../fixtures/usage-regression.mjs";
+import { setUsageDates, usageCommands, usageRow } from "./usage-review.mjs";
 
 test.use({ hasTouch: true });
 
+function graphFor(panel) {
+  return panel.getByRole("region", { name: "記録トークンの累積" });
+}
+
 for (const width of [1182, 500, 320]) {
   test(
-    "world account history at " + width + "px",
+    "recorded usage graph retries a read and shows the same receipt-based totals at " +
+      width +
+      "px",
     async ({ page, context, baseURL }) => {
       const external = [];
       await context.route("**/*", (route) => {
-        const url = new URL(route.request().url());
-        if (url.origin === baseURL) return route.continue();
-        external.push(url.origin);
+        const origin = new URL(route.request().url()).origin;
+        if (origin === baseURL) return route.continue();
+        external.push(origin);
         return route.abort();
       });
       await page.setViewportSize({ width, height: 832 });
-      await page.goto("/ui/tests/fixtures/resource-ui.html?scene=usage-chart");
-      await expect(page.locator("#resource-ui-result")).not.toBeEmpty();
-      const calls = () => page.evaluate(() => window.worldChartFixture.calls);
-      expect(await calls()).toEqual([]);
-      await page.getByRole("button", { name: "利用量", exact: true }).click();
-      await expect(
-        page.getByText("グラフを取得できませんでした。"),
-      ).toBeVisible();
-      await expect(
-        page.getByText("過去の利用量", { exact: true }),
-      ).toBeVisible();
-      await page.getByRole("button", { name: "グラフを再取得" }).click();
-      const graph = page.getByRole("region", { name: "現在期間の累積消費量" });
-      const point = graph.locator(".world-usage-point");
-      const slider = graph.getByRole("slider", { name: "グラフの時点" });
-      await expect(graph.getByText("破線　現在の上限（100%）")).toBeVisible();
-      await expect(
-        graph.getByText("未確定・計上待ちの利用は含まれません。"),
-      ).toBeVisible();
-      await expect(point).toContainText("950 トークン · 95.00%");
-      await slider.press("Home");
-      await expect(point).toContainText("0 トークン · 0.00%");
-      await slider.press("ArrowRight");
-      await expect(point).toContainText("250 トークン · 25.00%");
-      await slider.press("ArrowRight");
-      await expect(point).toContainText("1,000 トークン · 100.00%");
-      await slider.press("ArrowRight");
-      await expect(point).toContainText(
-        "1,250 トークン · 125.00% · 超過 250 トークン",
+      await page.goto(
+        "/ui/tests/fixtures/resource-ui.html?scene=usage-history&usageCase=chart",
       );
+      await page.getByRole("button", { name: "利用量", exact: true }).click();
+      const panel = page.getByRole("region", { name: "利用量を振り返る" });
+      const search = panel.getByRole("button", { name: "記録を検索" });
+      const graph = graphFor(panel);
+      await setUsageDates(panel);
+      expect(await usageCommands(page)).toEqual([]);
+      await search.click();
+      await expect(panel.getByRole("alert")).toContainText(
+        "利用量を取得できませんでした",
+      );
+      await expect(graph).toHaveCount(0);
+      await search.click();
+
+      const slider = graph.getByRole("slider", { name: "グラフの時点" });
+      await expect(graph).toContainText("照会時点の判明分を受付UTC順に表示");
+      await expect(panel.locator(".reported-usage-total")).toHaveText(
+        "1,250 トークン",
+      );
+      await expect(slider).toHaveAttribute(
+        "aria-valuetext",
+        /判明分 1,250 トークン · 報告・明細確認分 1,000 トークン/,
+      );
+      await slider.press("Home");
+      await expect(slider).toHaveAttribute(
+        "aria-valuetext",
+        /2026-12-25T00:00:00.000Z · 判明分 0 トークン/,
+      );
+      await expect(slider).toHaveAttribute("max", "2");
+      await slider.press("ArrowRight");
+      await expect(slider).toHaveAttribute(
+        "aria-valuetext",
+        /2026-12-25T00:03:00.000Z · 判明分 1,250 トークン · 報告・明細確認分 1,000 トークン/,
+      );
+      await slider.press("ArrowRight");
+      await expect(slider).toHaveAttribute(
+        "aria-valuetext",
+        /2026-12-26T00:00:00.000Z · 判明分 1,250 トークン · 報告・明細確認分 1,000 トークン/,
+      );
+
+      // With a two-hour query, the same receipts fall into separate buckets.
+      await panel.getByLabel("集計終了 UTC").fill("2026-12-25T02:00");
+      await search.click();
+      await expect(slider).toHaveAttribute("max", "4");
+      await slider.press("Home");
+      await slider.press("ArrowRight");
+      await expect(slider).toHaveAttribute(
+        "aria-valuetext",
+        /2026-12-25T00:01:00.000Z · 判明分 250 トークン · 報告・明細確認分 250 トークン/,
+      );
+      await slider.press("ArrowRight");
+      await expect(slider).toHaveAttribute(
+        "aria-valuetext",
+        /2026-12-25T00:02:00.000Z · 判明分 1,000 トークン · 報告・明細確認分 1,000 トークン/,
+      );
+      await slider.press("ArrowRight");
+      await expect(slider).toHaveAttribute(
+        "aria-valuetext",
+        /2026-12-25T00:03:00.000Z · 判明分 1,250 トークン · 報告・明細確認分 1,000 トークン/,
+      );
+
       await page.emulateMedia({ forcedColors: "active" });
-      await expect(graph.getByText("実線　確定消費量")).toBeVisible();
-      await expect(graph.getByText("破線　現在の上限（100%）")).toBeVisible();
+      expect(
+        await page.evaluate(
+          () => matchMedia("(forced-colors: active)").matches,
+        ),
+      ).toBe(true);
+      await expect(
+        graph.getByText(/実線は判明分、破線は接続先報告と明細確認分/),
+      ).toBeVisible();
       const drawing = graph.locator("canvas");
       const rect = await drawing.boundingBox();
       expect(rect.x).toBeGreaterThanOrEqual(0);
@@ -54,77 +101,53 @@ for (const width of [1182, 500, 320]) {
       await drawing.tap({
         position: { x: rect.width - 5, y: rect.height / 2 },
       });
-      await expect(point).toContainText("950 トークン · 95.00%");
-      await slider.press("End");
-      expect((await calls())[1]).toEqual((await calls())[0]);
-
-      await page.evaluate(() =>
-        window.worldChartFixture.set({
-          revision: 2,
-          limit: "500",
-          consumptionBasisPoints: "19000",
-        }),
+      await expect(slider).toHaveAttribute(
+        "aria-valuetext",
+        /2026-12-25T02:00:00.000Z · 判明分 1,250 トークン · 報告・明細確認分 1,000 トークン/,
       );
+      const estimate = usageRow(panel, "推定の合成モデル");
+      await estimate.locator("summary").click();
+      await expect(estimate.getByText("推定", { exact: true })).toBeVisible();
       await expect(
-        graph.getByText(/現在の上限 500 トークンを 100%/),
+        usageRow(panel, "欠測の合成モデル").locator("summary"),
+      ).toContainText("欠測");
+      await panel.getByRole("button", { name: "全件をCSVに保存" }).click();
+      await expect(
+        panel.getByText("CSVの保存を取り消しました。"),
       ).toBeVisible();
-      await expect(point).toContainText("950 トークン · 190.00%");
-      await page.evaluate(() => {
-        window.worldChartFixture.hold();
-        window.worldChartFixture.set({
-          revision: 3,
-          limit: null,
-          consumed: "950",
-          consumptionBasisPoints: null,
-        });
+      const calls = await usageCommands(page);
+      expect(calls.map(({ command }) => command)).toEqual([
+        "query_usage_history",
+        "query_usage_history",
+        "query_usage_history",
+        "export_usage_history",
+      ]);
+      expect(calls[1].args).toMatchObject({
+        filter: calls[0].args.filter,
+        after: null,
       });
-      await expect
-        .poll(() =>
-          page.evaluate(() => window.worldChartFixture.readyToRelease()),
-        )
-        .toBe(true);
-      await page.evaluate(() => {
-        window.worldChartFixture.set({
-          periodId: "next-period",
-          consumed: "0",
-        });
+      expect(calls[2].args).toMatchObject({
+        filter: {
+          ...calls[0].args.filter,
+          toMs: String(Date.parse("2026-12-25T02:00:00Z")),
+        },
+        after: null,
       });
-      await expect(
-        page.locator(".budget-summary").getByText("0", { exact: true }),
-      ).toBeVisible();
-      await expect(point).toHaveCount(0);
-      expect((await calls()).at(-1).periodId).not.toBe("next-period");
-      await page.evaluate(() => window.worldChartFixture.release());
-      await expect(point).toContainText("0 トークン");
-      expect((await calls()).at(-1).periodId).toBe("next-period");
-      await expect(graph.getByText("破線　現在の上限（100%）")).toHaveCount(0);
-      await expect(
-        graph.getByText(/上限なし。確定したトークン量/),
-      ).toBeVisible();
-
-      await page.evaluate(() =>
-        window.worldChartFixture.set({ revision: 4, consumed: "950" }),
-      );
-      await expect(point).toContainText("950 トークン");
-      await slider.press("Home");
-      for (let i = 0; i < 3; i++) await slider.press("ArrowRight");
-      await expect(point).toContainText("1,250 トークン");
-      await expect(point).not.toContainText("%");
-      await slider.press("End");
-      await expect(point).toContainText("950 トークン");
-      await page.evaluate(() =>
-        window.worldChartFixture.set({ revision: 5, limit: "0" }),
-      );
-      await expect(
-        graph.getByText(/上限が 0 のため消費率を表示できません/),
-      ).toBeVisible();
-      await expect(point).toContainText("950 トークン");
+      expect(calls[3].args).toEqual(calls[2].args.filter);
+      expect(
+        await page.evaluate(() =>
+          window.usageRegression.exports[0].map(({ total }) => total),
+        ),
+      ).toEqual(["250", "750", "250", null]);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width + 1);
       expect(external).toEqual([]);
     },
   );
 }
 
-test("keyboard selection survives ordinary same-period settlement", async ({
+test("keyboard graph selection survives detail paging and clears for a different query", async ({
   page,
   context,
   baseURL,
@@ -134,98 +157,74 @@ test("keyboard selection survives ordinary same-period settlement", async ({
       ? route.continue()
       : route.abort(),
   );
-  await page.clock.install();
-  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=usage-chart");
-  await expect(page.locator("#resource-ui-result")).not.toBeEmpty();
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=usage-history&usageCase=chart-paging",
+  );
   await page.getByRole("button", { name: "利用量", exact: true }).click();
-  await page.getByRole("button", { name: "グラフを再取得" }).click();
-  const graph = page.getByRole("region", { name: "現在期間の累積消費量" });
+  const panel = page.getByRole("region", { name: "利用量を振り返る" });
+  const search = panel.getByRole("button", { name: "記録を検索" });
+  const world = panel.getByLabel("利用記録を探す世界");
+  const graph = graphFor(panel);
   const slider = graph.getByRole("slider", { name: "グラフの時点" });
-  const point = graph.locator(".world-usage-point");
-  await expect(point).toContainText("950 トークン · 95.00%");
-  await slider.focus();
-  await page.keyboard.press("Home");
-  await expect(slider).toBeFocused();
-  await expect(point).toContainText("0 トークン · 0.00%");
-  const selectedTime = await point.locator("time").getAttribute("datetime");
-
-  async function holdSettlement(consumed) {
-    await page.evaluate((consumed) => {
-      window.worldChartFixture.hold();
-      window.worldChartFixture.set({
-        consumed,
-        consumptionBasisPoints: consumed + "0",
-      });
-    }, consumed);
-    await expect(
-      page.locator(".budget-summary").getByText(consumed, { exact: true }),
-    ).toBeVisible();
-    await expect(graph.getByText("グラフを読み込み中です。")).toBeVisible();
-    await expect(point).toHaveCount(0);
-    await expect(graph.locator("canvas")).toHaveCount(0);
-    await page.clock.fastForward(10_200);
-    await expect
-      .poll(() =>
-        page.evaluate(() => window.worldChartFixture.readyToRelease()),
-      )
-      .toBe(true);
-  }
-
-  await holdSettlement("960");
-  await expect.soft(slider).toBeFocused({ timeout: 1000 });
-  await expect
-    .soft(slider)
-    .toHaveAttribute("aria-disabled", "true", { timeout: 1000 });
-  await expect
-    .soft(slider)
-    .toHaveAttribute("aria-valuetext", "グラフを更新中です。", {
-      timeout: 1000,
-    });
-  await page.keyboard.press("End");
-  await page.evaluate(() => window.worldChartFixture.release());
-  await expect(point).toContainText("0 トークン · 0.00%");
-  await expect(point.locator("time")).toHaveAttribute("datetime", selectedTime);
-  await expect(slider).toBeFocused({ timeout: 1000 });
-  await expect(slider).toBeEnabled();
-  await page.keyboard.press("ArrowRight");
-  await expect(point).toContainText("250 トークン · 25.00%");
-  const secondTime = await point.locator("time").getAttribute("datetime");
-
-  await holdSettlement("970");
-  await expect(slider).toBeFocused();
-  await page.keyboard.press("Tab");
-  const budgetButton = page.getByRole("button", {
-    name: "世界の上限設定",
+  const pager = panel.getByRole("navigation", { name: "利用記録の明細ページ" });
+  const next = pager.getByRole("button", { name: "次の明細" });
+  const groups = panel.getByText("用途・接続先・モデル別の利用量", {
     exact: true,
   });
-  await expect(budgetButton).toBeFocused();
-  await page.evaluate(() => window.worldChartFixture.release());
-  await expect(point.locator("time")).toHaveAttribute("datetime", secondTime);
-  await expect(budgetButton).toBeFocused();
-  await slider.focus();
-  await page.keyboard.press("End");
-  await expect(point).toContainText("970 トークン · 97.00%");
-
-  await page.keyboard.press("Home");
-  await expect(point).toContainText("0 トークン");
-  await page.evaluate(() => {
-    window.worldChartFixture.hold();
-    window.worldChartFixture.set({
-      worldId: "another-world",
-      consumed: "980",
-      consumptionBasisPoints: "9800",
-    });
-  });
-  await expect
-    .poll(() => page.evaluate(() => window.worldChartFixture.readyToRelease()))
-    .toBe(true);
-  await expect(point).toHaveCount(0);
-  await expect(slider).toHaveCount(0);
-  const recent = await page.evaluate(() =>
-    window.worldChartFixture.calls.slice(-2),
+  const ready = () => page.evaluate(() => window.usageRegression.pagePending());
+  const hold = () => page.evaluate(() => window.usageRegression.holdPage());
+  const release = () =>
+    page.evaluate(() => window.usageRegression.releasePage());
+  await setUsageDates(panel);
+  await search.click();
+  await expect(slider).toHaveAttribute(
+    "aria-valuetext",
+    /判明分 1,250 トークン/,
   );
-  expect(recent[1].worldId).toBe("another-world");
-  expect(recent[1].periodId).toBe(recent[0].periodId);
-  await page.evaluate(() => window.worldChartFixture.release());
-  await expect(point).toContainText("980 トークン · 98.00%");
+  await expect(slider).toHaveAttribute("max", "2");
+
+  await hold();
+  await next.click();
+  await expect.poll(ready).toBe(true);
+  await expect(next).toHaveAttribute("aria-disabled", "true");
+  await slider.press("Home");
+  await expect(slider).toBeFocused();
+  await expect(slider).toHaveAttribute("aria-valuetext", /判明分 0 トークン/);
+  await slider.press("ArrowRight");
+  const selectedTime =
+    "2026-12-25T00:03:00.000Z · 判明分 1,250 トークン · 報告・明細確認分 1,000 トークン";
+  await expect(slider).toHaveAttribute("aria-valuetext", selectedTime);
+  await page.keyboard.press("Tab");
+  await expect(groups).toBeFocused();
+  await release();
+  await expect(pager.getByText("2 ページ", { exact: true })).toBeVisible();
+  await expect(slider).toHaveAttribute("aria-valuetext", selectedTime);
+  await expect(groups).toBeFocused();
+  await slider.press("End");
+  await expect(slider).toHaveAttribute(
+    "aria-valuetext",
+    /2026-12-26T00:00:00.000Z · 判明分 1,250 トークン · 報告・明細確認分 1,000 トークン/,
+  );
+  await pager.getByRole("button", { name: "前の明細" }).click();
+  await expect(pager.getByText("1 ページ", { exact: true })).toBeVisible();
+
+  await hold();
+  await next.click();
+  await expect.poll(ready).toBe(true);
+  await world.selectOption({ index: 1 });
+  await expect(graph).toHaveCount(0);
+  await search.click();
+  await expect(panel.getByText("該当する記録はありません。")).toBeVisible();
+  await release();
+  await expect.poll(ready).toBe(false);
+  await expect(graph).toHaveCount(0);
+  await expect(panel.getByText("該当する記録はありません。")).toBeVisible();
+
+  const calls = await usageCommands(page);
+  expect(calls[0].args.filter.worldId).toBe(usageWorld);
+  expect(calls[1].args.after.filter).toEqual(calls[0].args.filter);
+  expect(calls[3].args.after).toEqual(calls[1].args.after);
+  expect(calls[4].args.cancelSearchId).toBe(calls[3].args.searchId);
+  expect(calls[5].args.filter.worldId).not.toBe(usageWorld);
+  expect(calls[5].args.after).toBeNull();
 });

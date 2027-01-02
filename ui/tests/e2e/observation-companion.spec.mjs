@@ -1,4 +1,11 @@
 import { expect, test } from "@playwright/test";
+import { farUsageWorld, usageWorld } from "../fixtures/usage-regression.mjs";
+import { setUsageDates, usageRow, usageCommands } from "./usage-review.mjs";
+
+const usagePanel = (page) =>
+  page.getByRole("region", { name: "利用量を振り返る" });
+const usageSearch = (panel) =>
+  panel.getByRole("button", { name: "記録を検索" });
 
 test("companion persists an explicitly saved model and shares it across both reviews", async ({
   page,
@@ -219,11 +226,11 @@ for (const replacement of ["east", "unset"]) {
   );
 }
 
-test("companion recovery opens the budget of the failed request's world", async ({
+test("companion accounting guidance opens recorded usage for the rejected world", async ({
   page,
 }) => {
   await page.goto(
-    "/ui/tests/fixtures/resource-ui.html?scene=companion&usagePrecision=1&sameWorldNames=1",
+    "/ui/tests/fixtures/resource-ui.html?scene=companion&usageCase=unknown&sameWorldNames=1",
   );
   const nav = page.getByRole("navigation", { name: "画面の切り替え" });
   const open = () =>
@@ -243,44 +250,45 @@ test("companion recovery opens the budget of the failed request's world", async 
   });
   await far.click();
   await page.evaluate(() =>
-    window.companionFixture.setReviewError("BudgetInsufficient"),
+    window.companionFixture.setReviewError("AccountingReviewRequired"),
   );
   await companion
     .getByRole("button", { name: "観察日誌", exact: true })
     .click();
   await companion.getByRole("button", { name: "経過を報告してもらう" }).click();
-  await expect(companion.getByRole("alert")).toContainText("予算");
+  const guidance = companion.getByRole("alert");
+  const usage = companion.getByRole("button", { name: "観察仲間の利用量" });
+  const message = "観察仲間の利用実績は「利用量を振り返る」で確認できます。";
+  await expect(guidance).toContainText(message);
   await companion
     .getByRole("button", { name: "窓辺の箱庭（1）、未確認 1 ターン" })
     .click();
-  await companion.getByRole("button", { name: "観察仲間の利用量" }).click();
+  await expect(guidance).toHaveCount(0);
+  await expect(usage).toHaveCount(0);
+  await far.click();
+  await expect(guidance).toContainText(message);
+  await usage.click();
   await expect(
     nav.getByRole("button", { name: "利用量", exact: true }),
   ).toHaveAttribute("aria-current", "page");
-  const usage = page.getByRole("region", { name: "観察仲間の利用量" });
-  const recorded = page.getByRole("region", { name: "利用量を振り返る" });
+  const recorded = usagePanel(page);
   await expect(recorded.getByRole("heading")).toBeFocused();
   await expect(recorded.getByLabel("用途", { exact: true })).toHaveValue(
     "Companion",
   );
+  const world = recorded.getByLabel("利用記録を探す世界");
+  await expect(world).toHaveValue(farUsageWorld);
+  await expect(world.locator("option:checked")).toHaveText("窓辺の箱庭（2）");
+  expect(await usageCommands(page)).toEqual([]);
+  await setUsageDates(recorded);
+  await usageSearch(recorded).click();
   await expect(
-    recorded.getByLabel("利用記録を探す世界").locator("option:checked"),
-  ).toHaveText("窓辺の箱庭（2）");
-  await expect(
-    usage.getByRole("heading", { name: "窓辺の箱庭（2）の観察仲間予算" }),
+    usageRow(recorded, "other-world-model").locator("summary"),
   ).toBeVisible();
-  await expect(usage.getByText("24,000 トークン").first()).toBeVisible();
-  await expect(usage.getByText("精算保留")).toHaveCount(0);
-  await usage
-    .getByLabel("観察仲間の予算・利用実績を表示する世界")
-    .selectOption({ label: "窓辺の箱庭（1）" });
-  await expect(
-    usage.getByRole("heading", { name: "窓辺の箱庭（1）の観察仲間予算" }),
-  ).toBeVisible();
-  await expect(usage.getByText("精算保留")).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "世界のトークン" }),
-  ).toBeVisible();
+  expect((await usageCommands(page))[0].args.filter).toMatchObject({
+    worldId: farUsageWorld,
+    kind: "Companion",
+  });
   await open();
   await page.evaluate(() =>
     window.companionFixture.setReviewError("ConnectionResponseCheckRequired"),
@@ -306,8 +314,6 @@ test("companion recovery opens the budget of the failed request's world", async 
         "tree",
         "profile",
         "history",
-        "budget",
-        "usagePage",
         "review",
         "saveProfile",
         "diaryCandidate",
@@ -316,12 +322,15 @@ test("companion recovery opens the budget of the failed request's world", async 
     ),
   ).toBe(true);
   expect(commands).not.toContain("select_observation_scope");
+  expect(actions.filter((action) => action === "review")).toHaveLength(2);
 });
 
 test("companion settings and usage open in their top-level pages without writes", async ({
   page,
 }) => {
-  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=companion");
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=companion&usageCase=precision",
+  );
   const nav = page.getByRole("navigation", { name: "画面の切り替え" });
   await nav.getByRole("button", { name: "観察仲間", exact: true }).click();
   const companion = page.getByRole("region", { name: "観察仲間", exact: true });
@@ -336,24 +345,38 @@ test("companion settings and usage open in their top-level pages without writes"
   await contents.getByRole("button", { name: "観察仲間", exact: true }).click();
   await expect(settings.getByLabel("名前")).toHaveValue("編集中");
   await nav.getByRole("button", { name: "利用量", exact: true }).click();
-  await page.getByRole("link", { name: "観察仲間の利用量" }).click();
-  await expect(
-    page.getByRole("heading", { name: "窓辺の箱庭の観察仲間予算" }),
-  ).toBeVisible();
+  const usage = usagePanel(page);
+  await expect(usage.getByRole("heading")).toBeVisible();
   await expect(companion).toBeHidden();
+  await usage.getByLabel("用途", { exact: true }).selectOption("Companion");
+  await setUsageDates(usage);
+  expect(await usageCommands(page)).toEqual([]);
+  await usageSearch(usage).click();
+  await expect(usage.getByText(/記録 2 件/)).toBeVisible();
+  const commands = await usageCommands(page);
+  expect(commands).toHaveLength(1);
+  expect(commands[0]).toMatchObject({
+    command: "query_usage_history",
+    args: { filter: { worldId: usageWorld, kind: "Companion" }, after: null },
+  });
   const actions = await page.evaluate(() =>
     window.companionFixture.calls.map(({ action }) => action),
   );
   expect(
     actions.every((action) =>
-      [
-        "tree",
-        "profile",
-        "history",
-        "budget",
-        "usagePage",
-        "approval",
-      ].includes(action),
+      ["tree", "profile", "history", "approval"].includes(action),
+    ),
+  ).toBe(true);
+  expect(
+    await page.evaluate(() =>
+      window.usageRegression.commands.every(({ command }) =>
+        [
+          "garden_detail",
+          "observation_companion",
+          "query_usage_history",
+          "snapshot",
+        ].includes(command),
+      ),
     ),
   ).toBe(true);
 });
@@ -525,23 +548,33 @@ test("diary progress is place-specific and viewing it is read-only", async ({
 test("companion and usage keep an explicit empty-world state", async ({
   page,
 }) => {
-  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=companion");
-  await page.evaluate(() => window.companionFixture.setTree(() => []));
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=companion&usageCase=empty",
+  );
   const nav = page.getByRole("navigation", { name: "画面の切り替え" });
   await nav.getByRole("button", { name: "観察仲間", exact: true }).click();
   const companion = page.getByRole("region", { name: "観察仲間", exact: true });
   const empty = "まだ世界がありません。箱庭画面で世界を登録できます。";
   await expect(companion.getByText(empty)).toBeVisible();
   await nav.getByRole("button", { name: "利用量", exact: true }).click();
-  const usage = page.getByRole("region", { name: "観察仲間の利用量" });
-  await expect(usage.getByText(empty)).toBeVisible();
-  await expect(
-    usage.getByLabel("観察仲間の予算・利用実績を表示する世界"),
-  ).toHaveCount(0);
+  const usage = usagePanel(page);
+  await expect(usage.getByText("検索できる世界がありません。")).toBeVisible();
+  await expect(usage.getByLabel("利用記録を探す世界")).toHaveCount(0);
+  await expect(usageSearch(usage)).toHaveCount(0);
+  expect(await usageCommands(page)).toEqual([]);
   const actions = await page.evaluate(() =>
     window.companionFixture.calls.map(({ action }) => action),
   );
   expect(new Set(actions)).toEqual(new Set(["approval", "profile", "tree"]));
+  expect(
+    await page.evaluate(() =>
+      window.usageRegression.commands.every(({ command }) =>
+        ["snapshot", "garden_detail", "observation_companion"].includes(
+          command,
+        ),
+      ),
+    ),
+  ).toBe(true);
 });
 
 for (const width of [410, 1182]) {
@@ -558,7 +591,10 @@ for (const width of [410, 1182]) {
         return route.abort();
       });
       await page.setViewportSize({ width, height: 835 });
-      await page.goto("/ui/tests/fixtures/resource-ui.html?scene=companion");
+      await page.clock.install();
+      await page.goto(
+        "/ui/tests/fixtures/resource-ui.html?scene=companion&usageCase=diary",
+      );
       const calls = () => page.evaluate(() => window.companionFixture.calls);
       const nav = page.getByRole("navigation", { name: "画面の切り替え" });
       await nav.getByRole("button", { name: "観察仲間" }).press("Enter");
@@ -663,26 +699,57 @@ for (const width of [410, 1182]) {
       await companion
         .getByRole("button", { name: "この出来事について話す" })
         .click();
-      await expect(companion.getByLabel("観察仲間に話す")).toHaveValue(
-        /元の公開記録/,
-      );
+      const draft = companion.getByLabel("観察仲間に話す");
+      await expect(draft).toHaveValue(/元の公開記録/);
       await expect(
         companion.getByText("この対象のチャットはまだありません。"),
       ).toBeVisible();
       await expect(companion.getByLabel("公開記録の検索語")).toHaveCount(0);
+      const question = await draft.inputValue();
+      const beforeChat = await calls();
+      const originalReview = beforeChat.find(
+        ({ action, request }) =>
+          action === "review" && request.mode === "diary",
+      );
+      expect(originalReview).toMatchObject({
+        target: { worldId: usageWorld, placeId: expect.any(String) },
+      });
       await companion
         .getByRole("button", { name: "返答の送信内容を確認" })
         .click();
       await expect(review).toContainText("チャット");
-      expect((await calls()).at(-1)).toMatchObject({
-        action: "review",
+      // The tree can refresh while the chat review is open.
+      const beforeTreeRefresh = (await calls()).length;
+      await page.clock.runFor(3_000);
+      await expect
+        .poll(async () =>
+          (await calls())
+            .slice(beforeTreeRefresh)
+            .some(({ action }) => action === "tree"),
+        )
+        .toBe(true);
+      await review.getByRole("button", { name: "送信確認を取り消す" }).click();
+      await expect(review).toHaveCount(0);
+      const chatCalls = (await calls()).slice(beforeChat.length);
+      const chatReviews = chatCalls.filter(({ action }) => action === "review");
+      expect(chatReviews).toHaveLength(1);
+      expect(chatReviews[0]).toMatchObject({
+        target: originalReview.target,
+        modelProfileId: originalReview.modelProfileId,
         request: {
           mode: "chat",
+          question,
           search: { keyword: "", from: null, through: null },
-          source: { position: 8 },
+          source: {
+            ...originalReview.target,
+            position: 8,
+            eventId: "published-fixture",
+          },
         },
       });
-      await review.getByRole("button", { name: "送信確認を取り消す" }).click();
+      expect(
+        chatCalls.filter(({ action }) => ["approve", "send"].includes(action)),
+      ).toEqual([]);
       expect(
         (await calls()).filter((call) => call.action === "approve"),
       ).toHaveLength(1);
@@ -692,54 +759,83 @@ for (const width of [410, 1182]) {
       ).toBeLessThanOrEqual(width + 2);
 
       await nav.getByRole("button", { name: "利用量", exact: true }).click();
-      await page.getByRole("link", { name: "観察仲間の利用量" }).click();
-      const usage = page.getByRole("region", { name: "観察仲間の利用量" });
+      const usage = usagePanel(page);
+      await usage.getByLabel("用途", { exact: true }).selectOption("Companion");
+      await setUsageDates(usage);
+      const world = usage.getByLabel("利用記録を探す世界");
+      await world.selectOption(usageWorld);
+      expect(await usageCommands(page)).toEqual([]);
+      await usageSearch(usage).click();
+      const diary = usageRow(usage, "日誌の合成モデル");
+      await expect(diary.locator("summary")).toContainText("観察仲間 · 日誌");
+      await expect(diary.locator("summary")).toContainText("43 トークン");
+      await diary.locator("summary").click();
+      const [approved] = (await calls()).filter(
+        ({ action }) => action === "approve",
+      );
+      expect(approved.reviewId).toBeTruthy();
       await expect(
-        usage.getByRole("heading", { name: "観察仲間の利用実績" }),
+        diary.getByText("同名の庭 · " + originalReview.target.placeId),
       ).toBeVisible();
-      await expect(usage.getByText("43 トークン")).toBeVisible();
+      await world.selectOption(farUsageWorld);
+      await usageSearch(usage).click();
+      await expect(usage.getByText("該当する記録はありません。")).toBeVisible();
+      await expect(diary).toHaveCount(0);
       await expect(companion).toBeHidden();
+      expect(
+        (await usageCommands(page)).map(({ command, args }) => [
+          command,
+          args.filter.worldId,
+          args.filter.kind,
+        ]),
+      ).toEqual([
+        ["query_usage_history", usageWorld, "Companion"],
+        ["query_usage_history", farUsageWorld, "Companion"],
+      ]);
+      expect(externalRequests).toEqual([]);
     },
   );
 }
 
-test("companion correction preserves the exact previous usage", async ({
+test("companion usage shows exact known and corrected values at their original acceptance times", async ({
   page,
 }) => {
   await page.goto(
-    "/ui/tests/fixtures/resource-ui.html?scene=companion&usagePrecision=1",
+    "/ui/tests/fixtures/resource-ui.html?scene=companion&usageCase=precision",
   );
-  const nav = page.getByRole("navigation", { name: "画面の切り替え" });
-  await nav.getByRole("button", { name: "利用量", exact: true }).click();
-  await page.getByRole("link", { name: "観察仲間の利用量" }).click();
-  const usage = page.getByRole("region", { name: "観察仲間の利用実績" });
-  const execution = usage.getByRole("article");
-  await expect(execution).toContainText("9,007,199,254,740,993");
-  await expect(execution).toContainText("精算保留");
-  await execution.getByText("確認済みの実績を訂正").click();
-  await execution
-    .getByRole("spinbutton", { name: "確認できた総使用量（トークン）" })
-    .fill("6");
-  await execution.getByRole("checkbox", { name: /接続先の明細/ }).check();
-  await execution.getByRole("button", { name: "この実績で精算する" }).click();
-  await expect(execution).toContainText("精算済み");
-  await expect(execution).toContainText("実績 6 · 計上 6");
-  const args = await page.evaluate(() =>
-    window.companionFixture.calls.filter(
-      (call) => call.action === "correctUsage",
-    ),
+  await page.getByRole("button", { name: "利用量", exact: true }).click();
+  const usage = usagePanel(page);
+  await usage.getByLabel("用途", { exact: true }).selectOption("Companion");
+  await setUsageDates(usage);
+  await usageSearch(usage).click();
+  const known = usageRow(usage, "判明済みの合成モデル");
+  const corrected = usageRow(usage, "訂正済みの合成モデル");
+  await expect(known.locator("summary")).toHaveText(
+    /2026-12-25T00:01:00.000Z · 観察仲間 · チャット.*9,007,199,254,740,993 トークン/,
   );
-  expect(args).toHaveLength(1);
-  expect(args[0].review).toMatchObject({
-    operationId: "companion-precision-fixture",
-    previouslyKnown: "9007199254740993",
-    previousRevision: 1,
-    confirmedTotal: 6,
-    providerEnded: true,
-  });
+  await expect(corrected.locator("summary")).toHaveText(
+    /2026-12-25T00:02:00.000Z · 観察仲間 · チャット.*6 トークン/,
+  );
+  await known.locator("summary").click();
+  await corrected.locator("summary").click();
+  await expect(known.getByText("精算待ち", { exact: true })).toBeVisible();
+  await expect(known.getByText("接続先報告", { exact: true })).toBeVisible();
+  await expect(corrected.getByText("精算済み", { exact: true })).toBeVisible();
+  await expect(
+    corrected.getByText("接続先明細で確認", { exact: true }),
+  ).toBeVisible();
+  await expect(usage.locator(".reported-usage-total")).toHaveText(
+    "9,007,199,254,740,999 トークン",
+  );
+  expect(await usageCommands(page)).toMatchObject([
+    {
+      command: "query_usage_history",
+      args: { filter: { worldId: usageWorld, kind: "Companion" } },
+    },
+  ]);
 });
 
-test("companion can page and confirm an unknown execution older than 100 records", async ({
+test("companion reads a pending Unknown after two full pages without settling it", async ({
   page,
   context,
   baseURL,
@@ -752,67 +848,77 @@ test("companion can page and confirm an unknown execution older than 100 records
     return route.abort();
   });
   await page.goto(
-    "/ui/tests/fixtures/resource-ui.html?scene=companion&olderUsage=1&sameWorldNames=1",
+    "/ui/tests/fixtures/resource-ui.html?scene=companion&usageCase=unknown&sameWorldNames=1",
   );
   await page.getByRole("button", { name: "利用量", exact: true }).click();
-  const usage = page.getByRole("region", { name: "観察仲間の利用量" });
-  const worlds = await page.evaluate(() => window.companionFixture.worlds);
-  const world = usage.getByLabel("観察仲間の予算・利用実績を表示する世界");
-  await world.selectOption(worlds[0].id);
-  const records = usage.getByRole("region", { name: "観察仲間の利用実績" });
-  const rows = records.getByRole("article");
-  await expect(rows).toHaveCount(20);
-  await expect(
-    records.getByText("old-model-fixture", { exact: false }),
-  ).toHaveCount(0);
-  await records.getByRole("button", { name: "古い利用実績" }).click();
-  await expect(records.getByText("2 ページ")).toBeVisible();
-  await expect(rows).toHaveCount(20);
-  const period = records.getByLabel(
-    "観察仲間の利用実績を表示する予算期間（UTC）",
-  );
-  await period.selectOption("companion-closed-fixture");
+  const usage = usagePanel(page);
+  const world = usage.getByLabel("利用記録を探す世界");
+  await world.selectOption(usageWorld);
+  await usage.getByLabel("用途", { exact: true }).selectOption("Companion");
+  await setUsageDates(usage);
+  await usageSearch(usage).click();
+  const rows = usage
+    .locator("h4")
+    .filter({ hasText: "受付順の明細" })
+    .locator("+ ul > li");
+  const old = usageRow(usage, "old-model-fixture");
+  const next = usage.getByRole("button", { name: "次の明細" });
+  await expect(usage.getByText(/記録 101 件/)).toBeVisible();
+  await expect(rows).toHaveCount(50);
+  await expect(rows.first()).toContainText("2026-12-25T00:01:00.000Z");
+  await expect(old).toHaveCount(0);
+  await next.click();
+  await expect(usage.getByText("2 ページ", { exact: true })).toBeVisible();
+  await expect(rows).toHaveCount(50);
+  await expect(rows.first()).toContainText("2026-12-25T00:51:00.000Z");
+  await expect(old).toHaveCount(0);
+  await next.click();
+  await expect(usage.getByText("3 ページ", { exact: true })).toBeVisible();
   await expect(rows).toHaveCount(1);
-  const old = rows.filter({ hasText: "old-model-fixture" });
-  await expect(old).toContainText("未確定");
-  await expect(old).toContainText("精算保留");
-  await old.getByText("期間と送信範囲", { exact: true }).click();
-  await expect(old).toContainText("companion-closed-fixture");
-  await old.getByText("利用実績を確認", { exact: true }).click();
-  await old.getByLabel("確認できた総使用量（トークン）").fill("17");
-  const settle = old.getByRole("button", { name: "この実績で精算する" });
-  await expect(settle).toBeDisabled();
-  await old.getByRole("checkbox").check();
-  await settle.click();
-  await expect(old).toContainText("精算済み");
-  const calls = await page.evaluate(() => window.companionFixture.calls);
+  await expect(old.locator("summary")).toContainText(
+    "2026-12-25T01:41:00.000Z",
+  );
+  await old.locator("summary").click();
+  await expect(
+    old.getByText("通信結果が未確定", { exact: true }),
+  ).toBeVisible();
+  await expect(old.getByText("未確定", { exact: true })).toBeVisible();
+  await expect(old.getByText("利用確認待ち", { exact: true })).toBeVisible();
+  await expect(old.getByText("0 トークン", { exact: true })).toHaveCount(0);
+  await expect(old.getByRole("button")).toHaveCount(0);
+  await expect(next).toHaveAttribute("aria-disabled", "true");
+  await expect(usage.locator(".reported-usage-total")).toHaveText(
+    "200 トークン",
+  );
+  await expect(usage.getByRole("slider")).toHaveAttribute(
+    "aria-valuetext",
+    /判明分 200 トークン/,
+  );
+  await world.selectOption(farUsageWorld);
+  await usageSearch(usage).click();
+  await expect(old).toHaveCount(0);
+  await expect(
+    usageRow(usage, "other-world-model").locator("summary"),
+  ).toContainText("未確定");
   expect(
-    calls.filter(({ action }) =>
-      ["approve", "review", "repairUsage"].includes(action),
-    ),
-  ).toEqual([]);
-  const [write] = calls.filter(({ action }) => action === "correctUsage");
-  expect(write.review).toMatchObject({
-    worldId: worlds[0].id,
-    operationId: "old-unknown-fixture",
-    previouslyKnown: null,
-    previousRevision: 0,
-    confirmedTotal: 17,
-    providerEnded: true,
-  });
+    (await usageCommands(page)).map(({ command, args }) => [
+      command,
+      args.filter.worldId,
+      args.filter.kind,
+      args.after?.position.id ?? null,
+    ]),
+  ).toEqual([
+    ["query_usage_history", usageWorld, "Companion", null],
+    ["query_usage_history", usageWorld, "Companion", "判明済み 50"],
+    ["query_usage_history", usageWorld, "Companion", "判明済み 100"],
+    ["query_usage_history", farUsageWorld, "Companion", null],
+  ]);
   expect(
-    calls.some(
-      ({ action, beforeId }) =>
-        action === "usagePage" && beforeId === "newer-companion-fixture-19",
+    await page.evaluate(() =>
+      window.usageRegression.commands.every(({ command }) =>
+        ["garden_detail", "query_usage_history", "snapshot"].includes(command),
+      ),
     ),
   ).toBe(true);
-
-  await world.selectOption(worlds[1].id);
-  await expect(
-    records.getByText("old-model-fixture", { exact: false }),
-  ).toHaveCount(0);
-  await expect(rows.filter({ hasText: "other-world-model" })).toContainText(
-    "未確定",
-  );
   expect(external).toEqual([]);
 });

@@ -96,7 +96,7 @@ function companionError(
     case "AccountingReviewRequired":
     case "StaleBudgetSnapshot":
       return {
-        message: "観察仲間の利用実績や予算期間を「利用量」で確認してください。",
+        message: "観察仲間の利用実績は「利用量を振り返る」で確認できます。",
         section: "usage",
       };
     case "SendingDisabled":

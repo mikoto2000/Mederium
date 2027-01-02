@@ -21,6 +21,10 @@
         createGardenManagement,
       } from "./garden-management.mjs";
       import { createUsageHistoryFixture } from "./usage-history.mjs";
+      import {
+        createUsageRegression,
+        numberedUsageWorlds,
+      } from "./usage-regression.mjs";
       import { residentMembershipFixture } from "./resident-membership.mjs";
       import { createPlaceEvaluation } from "./place-evaluation.mjs";
       const scene =
@@ -1353,7 +1357,11 @@
           ],
         },
       ];
-      if (scene === "companion" && logParams.has("sameWorldNames")) {
+      if (
+        scene === "companion" &&
+        (logParams.has("sameWorldNames") ||
+          logParams.get("usageCase") === "diary")
+      ) {
         snapshot.observationWorlds = companionWorlds.map(
           ({ id, name, places }) => ({
             id,
@@ -1856,8 +1864,29 @@
         scene === "place-evaluation" ? createPlaceEvaluation(snapshot) : null;
       if (placeEvaluation)
         window.placeEvaluation = Object.assign(placeEvaluation, { calls });
+      const usageScenario = logParams.get("usageCase");
+      const usageRegression = usageScenario
+        ? createUsageRegression(usageScenario, () => companionDiary)
+        : null;
+      if (usageRegression) window.usageRegression = usageRegression;
+      if (usageScenario === "worlds") {
+        snapshot.observationWorlds = numberedUsageWorlds.map((world) => ({
+          ...world,
+          revision: 1,
+          places: [],
+        }));
+        snapshot.settings.retiredUsageWorldIds = [];
+      }
+      if (usageScenario === "empty") {
+        readCompanionTree = () => [];
+        snapshot.observationWorlds = [];
+        snapshot.settings.retiredUsageWorldIds = [];
+        snapshot.catalog = { ...snapshot.catalog, world: null, place: null };
+        snapshot.editingCatalog = snapshot.catalog;
+      }
       let holdInitialSnapshot = logParams.has("holdInitialSnapshot");
       const nativeCall = async (command, args) => {
+        usageRegression?.commands.push({ command, args });
         if (
           scene === "tray-confirmation" &&
           command === "restore_tray_confirmation"
@@ -3427,7 +3456,7 @@
           command === "query_usage_history" ||
           command === "export_usage_history"
         ) {
-          return usageHistoryFixture.invoke(command, args);
+          return (usageRegression ?? usageHistoryFixture).invoke(command, args);
         }
         if (command === "query_usage" && args.modelId === "no-results")
           return {
