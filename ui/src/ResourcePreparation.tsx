@@ -67,18 +67,54 @@ function unaffiliatedModelCheckNotice(snapshot: Snapshot, profileId: string) {
   if (status !== "Ready") return modelSteps[status].detail;
 }
 
+function observationWorldAvailability(
+  worlds: Snapshot["observationWorlds"],
+  snapshotStale: boolean,
+) {
+  if (snapshotStale) return "unavailable";
+  if (!worlds) return "notLoaded";
+  if (!worlds.length) return "noWorld";
+  return worlds.some((world) => world.places.length) ? "unselected" : "noPlace";
+}
+
+const unavailableWorldListNotices = {
+  unavailable: "最新の世界一覧を読み込めませんでした。",
+  notLoaded: "世界一覧をまだ取得できていません。",
+};
+
+const observationTargetNotices = {
+  ...unavailableWorldListNotices,
+  noWorld: "世界を登録すると観察できます。",
+  noPlace: "登録済みの世界にはまだ場がありません。箱庭で場を登録してください。",
+  unselected: "箱庭で場を選び、「この場を観察する」を押してください。",
+};
+
+const modelCheckNotices = {
+  ...unavailableWorldListNotices,
+  noWorld:
+    "世界はまだ登録されていません。モデル確認には箱庭で登録した場を観察先に設定してください。",
+  noPlace:
+    "登録済みの世界にはまだ場がありません。箱庭で場を登録し、「この場を観察する」を押してください。観察の開始は不要です。",
+  unselected:
+    "観察する場が未選択です。箱庭で場を選び、「この場を観察する」を押してください。観察の開始は不要です。",
+};
+
+export function observationTargetNotice(
+  snapshot: Snapshot,
+  snapshotStale: boolean,
+) {
+  return observationTargetNotices[
+    observationWorldAvailability(snapshot.observationWorlds, snapshotStale)
+  ];
+}
+
 export function modelCheckWorldNotice(
   snapshot: Snapshot,
   snapshotStale: boolean,
 ) {
-  const worlds = snapshot.observationWorlds;
-  if (snapshotStale) return "最新の世界一覧を読み込めませんでした。";
-  if (!worlds) return "世界一覧をまだ取得できていません。";
-  if (!worlds.length)
-    return "世界はまだ登録されていません。モデル確認には箱庭で登録した場を観察先に設定してください。";
-  if (!worlds.some((world) => world.places.length))
-    return "登録済みの世界にはまだ場がありません。箱庭で場を登録し、「この場を観察する」を押してください。観察の開始は不要です。";
-  return "観察する場が未選択です。箱庭で場を選び、「この場を観察する」を押してください。観察の開始は不要です。";
+  return modelCheckNotices[
+    observationWorldAvailability(snapshot.observationWorlds, snapshotStale)
+  ];
 }
 
 export function modelPreparation(

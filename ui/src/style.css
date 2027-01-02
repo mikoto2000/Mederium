@@ -515,8 +515,9 @@ button[aria-current="page"],
   flex-wrap: wrap;
   gap: 2px 6px;
 }
-@media (max-width: 440px) {
+@container observation (max-width: 25rem) {
   .observer-participants {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr));
     gap: 4px;
   }
   .observer-participants li {
@@ -525,6 +526,14 @@ button[aria-current="page"],
   }
   .observer-participants .resident-avatar {
     grid-row: auto;
+  }
+  .observer-participants .resource-gauge {
+    flex-direction: column;
+    align-items: start;
+    overflow-wrap: anywhere;
+  }
+  .observer-participants .resource-gauge-track {
+    max-inline-size: 100%;
   }
 }
 .observer-mail {
@@ -663,7 +672,6 @@ nav {
   display: flex;
   flex-direction: column;
 }
-.observing header,
 .observing nav,
 .observing footer {
   flex: 0 0 auto;
@@ -688,6 +696,7 @@ nav {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  container: observation / inline-size;
 }
 .observing .simulation-workspace {
   display: flex;
@@ -734,10 +743,6 @@ nav {
 .observing footer {
   padding: 8px;
 }
-.observing nav {
-  padding-top: 0;
-  padding-bottom: 0;
-}
 .observing .mock-notice {
   padding: 6px 12px;
 }
@@ -749,6 +754,16 @@ nav {
   bottom: 0;
   z-index: 1;
   background: #f5eddf;
+}
+
+@media (max-height: 26rem) {
+  .observing .simulation-workspace {
+    min-height: 8rem;
+  }
+  .observing .observer-toolbar {
+    position: relative;
+    bottom: auto;
+  }
 }
 
 /* Player surfaces: operations are dialogs; the conversation owns the viewport. */
@@ -1196,6 +1211,11 @@ main:has(dialog:modal) > .snapshot-retry,
   overflow-wrap: anywhere;
 }
 
+/* Reserve the viewport gutter even when the current page scrolls internally. */
+html:has(.layout > .primary-navigation) {
+  scrollbar-gutter: stable;
+}
+
 .layout > .primary-navigation {
   display: flex;
   position: sticky;
@@ -1213,8 +1233,14 @@ main:has(dialog:modal) > .snapshot-retry,
   white-space: nowrap;
   min-width: 0;
   padding-inline: clamp(5px, 2vw, 20px);
+  font-weight: 600;
 }
-.primary-navigation button[aria-current="page"],
+.primary-navigation button[aria-disabled="true"] {
+  opacity: 0.55;
+}
+.primary-navigation button[aria-current="page"] {
+  box-shadow: inset 0 -3px #856540;
+}
 .garden-tree button[aria-current="true"] {
   font-weight: bold;
   box-shadow: inset 0 -3px #856540;
@@ -1271,9 +1297,23 @@ main:has(dialog:modal) > .snapshot-retry,
 }
 .garden-tree button,
 .garden-panes h3,
-.world-scope,
 .resident-card {
   overflow-wrap: anywhere;
+}
+.resident-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-block: 0.75rem;
+}
+.resident-filters label {
+  display: grid;
+  min-width: 0;
+  gap: 0.25rem;
+}
+.resident-filters select {
+  min-width: 0;
+  max-width: 100%;
 }
 .resident-cards {
   display: grid;
@@ -1282,28 +1322,11 @@ main:has(dialog:modal) > .snapshot-retry,
 }
 .primary-navigation .nav-group {
   display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   gap: 2px;
 }
-.primary-navigation .nav-scope {
-  align-self: center;
-  max-width: min(35vw, 28rem);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.primary-navigation .scope-controls {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 0.25rem;
-  min-width: 0;
-}
-.scope-controls select {
-  min-width: 0;
-  width: 100%;
-}
-.world-scope small,
 .scope-caption,
 .garden-detail > small {
   color: #6c6054;
@@ -1682,16 +1705,6 @@ main:has(dialog:modal) > .snapshot-retry,
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-@media (max-width: 600px) {
-  .primary-navigation .nav-scope {
-    order: 3;
-    flex-basis: 100%;
-    max-width: 100%;
-    padding-inline: 0.5rem;
-    font-size: 0.85rem;
-  }
-}
-
 .usage-table-scroll {
   max-width: 100%;
   overflow-x: auto;

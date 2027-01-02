@@ -52,7 +52,11 @@ import {
   evaluationUsageGuide,
   ModelResponseCheck,
 } from "./ResourceRecovery.js";
-import { PlaceEvaluation, ResourcePreparation } from "./ResourcePreparation.js";
+import {
+  observationTargetNotice,
+  PlaceEvaluation,
+  ResourcePreparation,
+} from "./ResourcePreparation.js";
 import type { FileTransferDestination } from "./SettingsFileTransfer.js";
 import type { PreparationAction } from "./ResourcePreparation.js";
 import { ResourceCommandGate } from "./resourceCommandGate.js";
@@ -195,6 +199,7 @@ export function ResourceApp({
     target: GardenTarget;
     acknowledged: boolean;
   }>(undefined);
+  const [residentEntryRevision, setResidentEntryRevision] = useState(0);
   const [gardenResidentTarget, setGardenResidentTarget] =
     useState<GardenTarget>();
   const [gardenUsageWorldId, setGardenUsageWorldId] = useState<string>();
@@ -230,6 +235,8 @@ export function ResourceApp({
             : section,
       );
       if (destination === "companion") setCompanionMounted(true);
+      if (destination === "residents")
+        setResidentEntryRevision((value) => value + 1);
       setCompanionUsageWorldId(undefined);
       setGardenResidentTarget(undefined);
       setGardenUsageWorldId(undefined);
@@ -881,6 +888,12 @@ export function ResourceApp({
         : (page ?? "garden");
   const companionVisible = activePage === "companion";
   const management = activePage !== "observe";
+  const managementKey =
+    activePage === "garden"
+      ? scopeKey
+      : activePage === "residents"
+        ? "residents:" + residentEntryRevision
+        : activePage;
   const observationPreparation = snapshot?.observationPreparation;
   const showPreparation =
     observationPreparation !== "Ready" &&
@@ -893,12 +906,6 @@ export function ResourceApp({
     activePage === "garden" &&
     !!snapshot?.editingCatalog.world &&
     showPreparation;
-  const scopeWorld =
-    activePage === "observe"
-      ? snapshot?.catalog.world
-      : activePage === "usage" || activePage === "residents"
-        ? snapshot?.editingCatalog.world
-        : null;
   const worlds = snapshot?.observationWorlds ?? [];
   const observationExpansion = useWorldTreeExpansion({
     worlds: snapshot?.observationWorlds,
@@ -931,9 +938,22 @@ export function ResourceApp({
     currentWorldId: selectedGardenTarget?.worldId,
     visible: gardenVisible,
   });
-  const currentWorld = worlds.find(
+  const currentWorldIndex = worlds.findIndex(
     (world) => world.id === snapshot?.catalog.world?.id,
   );
+  const currentWorld = worlds[currentWorldIndex];
+  const currentPlaceIndex =
+    currentWorld?.places.findIndex(
+      (place) => place.id === snapshot?.catalog.place?.id,
+    ) ?? -1;
+  const snapshotStale = snapshotPending || !!pollError;
+  const observationUnavailable = !snapshot
+    ? pollError
+      ? "箱庭を読み込めませんでした。"
+      : "箱庭を読み込んでいます…"
+    : !snapshot.catalog.world
+      ? observationTargetNotice(snapshot, snapshotStale)
+      : undefined;
   const scopeLocked =
     !snapshot ||
     busy ||
@@ -967,14 +987,16 @@ export function ResourceApp({
     );
   }
   function tab(id: ManagementPage | "observe" | "companion", label: string) {
-    const unavailable = id === "observe" && !snapshot?.catalog.world;
+    const unavailable = id === "observe" && !!observationUnavailable;
     return (
       <button
         type="button"
         aria-current={activePage === id ? "page" : undefined}
-        disabled={unavailable}
+        aria-disabled={unavailable || undefined}
         aria-describedby={unavailable ? "observe-unavailable" : undefined}
-        onClick={() => navigate(id)}
+        onClick={() => {
+          if (!unavailable) navigate(id);
+        }}
       >
         {label}
       </button>
@@ -983,7 +1005,7 @@ export function ResourceApp({
   const preparation = snapshot && (
     <ResourcePreparation
       snapshot={snapshot}
-      snapshotStale={snapshotPending || !!pollError}
+      snapshotStale={snapshotStale}
       discoveryResults={discoveryResults}
       busy={busy || interrupting || snapshotPending || !!pollError}
       onAction={prepareAction}
@@ -1038,13 +1060,6 @@ export function ResourceApp({
         onSubmitCapture={captureCommandOrigin}
         onChangeCapture={captureCommandOrigin}
       >
-        {!snapshot?.catalog.world && (
-          <header>
-            <h1>Mederium</h1>
-            <p>壁になって推しを愛でる。</p>
-            {snapshot && <small>{snapshot.appVersion}</small>}
-          </header>
-        )}
         <nav className="primary-navigation" aria-label="画面の切り替え">
           <div className="nav-group">
             {tab("observe", "観察")}
@@ -1052,112 +1067,21 @@ export function ResourceApp({
             {tab("residents", "住人")}
             {service.companion && tab("companion", "観察仲間")}
           </div>
-          {management &&
-          activePage !== "garden" &&
-          !gardenResidentTarget &&
-          !gardenUsageWorldId &&
-          !companionVisible &&
-          (worlds.length > 1 ||
-            (worlds.length > 0 && !currentWorld) ||
-            (currentWorld?.places.length ?? 0) > 1) ? (
-            <div className="nav-scope scope-controls">
-              {(worlds.length > 1 || !currentWorld) && (
-                <select
-                  aria-label="世界を選択"
-                  value={currentWorld?.id ?? ""}
-                  disabled={scopeLocked}
-                  title={
-                    scopeLocked
-                      ? "会話を停止すると切り替えられます。"
-                      : undefined
-                  }
-                  onChange={(event) => {
-                    const world = worlds.find(
-                      (item) => item.id === event.currentTarget.value,
-                    );
-                    const place = world?.places.find(
-                      (item) => item.id === world.selectedPlaceId,
-                    );
-                    if (world && place) selectScope(world, place);
-                  }}
-                >
-                  {!currentWorld && <option value="">世界を選択</option>}
-                  {worlds.map((world, index) => (
-                    <option
-                      key={world.id}
-                      value={world.id}
-                      disabled={!world.places.length}
-                    >
-                      {distinctName(worlds, index)}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {currentWorld && currentWorld.places.length > 1 && (
-                <select
-                  aria-label="場を選択"
-                  value={snapshot?.catalog.place?.id ?? ""}
-                  disabled={scopeLocked}
-                  title={
-                    scopeLocked
-                      ? "会話を停止すると切り替えられます。"
-                      : undefined
-                  }
-                  onChange={(event) => {
-                    const place = currentWorld.places.find(
-                      (item) => item.id === event.currentTarget.value,
-                    );
-                    if (place) selectScope(currentWorld, place);
-                  }}
-                >
-                  {currentWorld.places.map((place, index) => (
-                    <option key={place.id} value={place.id}>
-                      {distinctName(currentWorld.places, index)}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-          ) : scopeWorld && !gardenResidentTarget && !gardenUsageWorldId ? (
-            <span className="nav-scope world-scope">
-              <small>世界</small> {scopeWorld.name}
-            </span>
-          ) : snapshot?.catalog.world ? (
-            <span className="nav-scope" aria-hidden="true">
-              &nbsp;
-            </span>
-          ) : null}
           <div className="nav-group nav-admin">
-            {activePage === "observe" &&
-              snapshot?.observationWindowMode === "Normal" &&
-              service.setObservationWindowMode && (
-                <button
-                  type="button"
-                  ref={windowModeButton}
-                  disabled={
-                    switchingWindow || busy || interrupting || snapshotPending
-                  }
-                  onClick={() => void switchObservationWindow("Compact")}
-                >
-                  コンパクト表示
-                </button>
-              )}
             {tab("usage", "利用量")}
             {tab("settings", "設定")}
           </div>
         </nav>
-        {snapshot && !snapshot.catalog.world && (
+        {observationUnavailable && (
           <small
             id="observe-unavailable"
-            className={
-              activePage === "garden" || activePage === "preparation"
-                ? "garden-observation-notice"
-                : undefined
+            className="garden-observation-notice"
+            hidden={
+              !snapshot ||
+              (activePage !== "garden" && activePage !== "preparation")
             }
           >
-            {worlds.length
-              ? "箱庭で場を選び、「この場を観察する」を押してください。"
-              : "世界を登録すると観察できます。"}
+            {observationUnavailable}
           </small>
         )}
         <main aria-busy={busy || interrupting || !snapshot}>
@@ -1229,7 +1153,7 @@ export function ResourceApp({
                     savedModelId={savedModelId}
                     visible={visible}
                     snapshot={snapshot}
-                    snapshotStale={snapshotPending || !!pollError}
+                    snapshotStale={snapshotStale}
                     busy={busy || interrupting || snapshot.busy}
                     service={service}
                     command={command}
@@ -1258,14 +1182,14 @@ export function ResourceApp({
               <ModelDiscoveryContext.Provider
                 value={{
                   results: discoveryResults,
-                  stale: snapshotPending || !!pollError,
+                  stale: snapshotStale,
                   fetchModels,
                   isEditingCurrent,
                   isCurrent,
                 }}
               >
                 <ResourceManagement
-                  key={activePage === "settings" ? "settings" : scopeKey}
+                  key={managementKey}
                   settingsSection={settingsSection}
                   fileTransferDestination={fileTransferDestination}
                   companionUsageWorldId={companionUsageWorldId}
@@ -1312,7 +1236,7 @@ export function ResourceApp({
                   gardenWorldAdd={gardenWorldAdd}
                   gardenExpansion={gardenExpansion}
                   snapshotPending={snapshotPending}
-                  snapshotStale={snapshotPending || !!pollError}
+                  snapshotStale={snapshotStale}
                   service={service}
                   busy={busy || interrupting}
                   command={command}
@@ -1340,6 +1264,29 @@ export function ResourceApp({
                     locked={scopeLocked || snapshotPending || !!pollError}
                     onSelect={selectScope}
                   />
+                )
+              }
+              worldName={
+                currentWorld && distinctName(worlds, currentWorldIndex)
+              }
+              placeName={
+                currentWorld && currentPlaceIndex >= 0
+                  ? distinctName(currentWorld.places, currentPlaceIndex)
+                  : undefined
+              }
+              windowModeControl={
+                snapshot.observationWindowMode === "Normal" &&
+                service.setObservationWindowMode && (
+                  <button
+                    type="button"
+                    ref={windowModeButton}
+                    disabled={
+                      switchingWindow || busy || interrupting || snapshotPending
+                    }
+                    onClick={() => void switchObservationWindow("Compact")}
+                  >
+                    コンパクト表示
+                  </button>
                 )
               }
               loadHistory={loadObservationHistory}

@@ -263,3 +263,130 @@ test("a repeated search is coalesced and changing criteria releases the next rea
   expect(calls[1].args.cancelSearchId).toBe(calls[0].args.searchId);
   expect(calls[3].args.kind).toBe("Companion");
 });
+
+test("usage keeps local targets during an observation readback and rejects results for a removed world", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await context.route("**/*", (route) =>
+    new URL(route.request().url()).origin === baseURL
+      ? route.continue()
+      : route.abort(),
+  );
+  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=usage-history");
+  await page.getByRole("button", { name: "利用量", exact: true }).click();
+  const second = "11111111-1111-4111-8111-111111111112";
+  const retired = "11111111-1111-4111-8111-111111111113";
+  const current = "11111111-1111-4111-8111-111111111111";
+  const history = page.getByRole("region", { name: "利用量を振り返る" });
+  const world = history.getByLabel("利用記録を探す世界");
+  const past = page.getByRole("region", { name: "過去の利用量" });
+  await past.getByLabel("検索する世界").selectOption(second);
+  await past.getByRole("button", { name: "検索", exact: true }).click();
+  await expect(past.getByText(/記録 51 件/)).toBeVisible();
+
+  await world.selectOption(retired);
+  await page.evaluate(() => {
+    const { snapshot } = window.usageHistoryFixture;
+    snapshot.observationWorlds[1].name = "再取得した別世界";
+    snapshot.catalog.world = { ...snapshot.observationWorlds[1] };
+    snapshot.catalog.place = null;
+    snapshot.editingCatalog = { ...snapshot.catalog };
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(
+    world.getByRole("option", { name: "再取得した別世界" }),
+  ).toHaveAttribute("value", second);
+  await expect(world).toHaveValue(retired);
+  await expect(past.getByLabel("検索する世界")).toHaveValue(second);
+  await expect(past.getByText(/記録 51 件/)).toBeVisible();
+
+  await world.selectOption(current);
+  await page.evaluate(() => {
+    window.usageHistoryFixture.ignoreCancellation = true;
+    window.usageHistoryFixture.hold();
+  });
+  await history.getByRole("button", { name: "記録を検索" }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.usageHistoryFixture.ready()))
+    .toBe(true);
+  await page.evaluate(() =>
+    window.usageHistoryFixture.snapshot.observationWorlds.shift(),
+  );
+  await expect(
+    history.getByText("選んだ世界を利用できません。世界を選び直してください。"),
+  ).toBeVisible();
+  await page.evaluate(() => window.usageHistoryFixture.release());
+  await expect(
+    history.getByRole("button", { name: "記録を検索" }),
+  ).toBeDisabled();
+  await expect(history.getByText(/9,007,199/)).toHaveCount(0);
+  await world.selectOption(retired);
+  await history.getByRole("button", { name: "記録を検索" }).click();
+  await expect(history.getByText("該当する記録はありません。")).toBeVisible();
+  expect(
+    await page.evaluate(() =>
+      window.usageHistoryFixture.calls
+        .filter(({ args }) => args.filter)
+        .map(({ args }) => args.filter.worldId),
+    ),
+  ).toEqual([current, retired]);
+  expect(
+    await page.evaluate(() =>
+      window.usageHistoryFixture.nativeCalls.map(({ command }) => command),
+    ),
+  ).toEqual([
+    "query_usage",
+    "query_usage_history",
+    "query_usage_history",
+    "query_usage_history",
+  ]);
+});
+
+test("the first world read after a worldless launch is not replaced after deletion", async ({
+  page,
+}) => {
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=usage-history&holdInitialSnapshot",
+  );
+  const availableWorlds = await page.evaluate(() => {
+    const { snapshot } = window.usageHistoryFixture;
+    const available = snapshot.observationWorlds;
+    snapshot.observationWorlds = [];
+    snapshot.catalog = { ...snapshot.catalog, world: null, place: null };
+    snapshot.editingCatalog = snapshot.catalog;
+    snapshot.settings.retiredUsageWorldIds = [];
+    return available;
+  });
+  await page.waitForFunction(
+    () => typeof window.releaseInitialSnapshot === "function",
+  );
+  await page.evaluate(() => window.releaseInitialSnapshot());
+  await page.getByRole("button", { name: "利用量", exact: true }).click();
+  await expect(page.getByText("検索できる世界がありません。")).toBeVisible();
+
+  await page.evaluate((worlds) => {
+    window.usageHistoryFixture.snapshot.observationWorlds = worlds;
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, availableWorlds);
+  const history = page.getByRole("region", { name: "利用量を振り返る" });
+  const search = history.getByRole("button", { name: "記録を検索" });
+  await search.click();
+  await expect(
+    history.getByText("9,007,199,254,740,993 トークン").first(),
+  ).toBeVisible();
+  await page.getByText("未確定・精算待ちの明細", { exact: true }).click();
+  const reviewWorld = page.getByLabel("明細を表示する世界");
+  await expect(reviewWorld).toHaveValue(currentWorld);
+  await expect(
+    page.getByText("このページに未確定・精算待ちの明細はありません。"),
+  ).toBeVisible();
+  await page.evaluate(() => {
+    window.usageHistoryFixture.snapshot.observationWorlds.shift();
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(search).toBeDisabled();
+  await expect(reviewWorld).toHaveValue("");
+  await expect(history.getByText(/9,007,199/)).toHaveCount(0);
+});

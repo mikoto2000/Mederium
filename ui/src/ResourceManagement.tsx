@@ -151,14 +151,34 @@ export function ResourceManagement({
           },
         ]
       : []);
-  const linkedResidents = page === "residents" && residentTarget;
+  const [residentFilter, setResidentFilter] = useState(residentTarget);
+  const linkedResidents =
+    page === "residents" && residentTarget && residentFilter === residentTarget;
+  const filterWorld = gardenWorlds.find(
+    ({ id }) => id === residentFilter?.worldId,
+  );
+  const filterPlaceMissing =
+    !!residentFilter?.placeId &&
+    !filterWorld?.places.some(({ id }) => id === residentFilter.placeId);
+  const filterMissing =
+    !!residentFilter && (!filterWorld || filterPlaceMissing);
   const residentScopeIsLocal =
-    !residentTarget ||
-    (residentTarget.worldId === snapshot.catalog.world?.id &&
-      (!residentTarget.placeId ||
-        residentTarget.placeId === snapshot.catalog.place?.id));
+    !residentFilter ||
+    (residentFilter.worldId === snapshot.catalog.world?.id &&
+      (!residentFilter.placeId ||
+        residentFilter.placeId === snapshot.catalog.place?.id));
+  const residentOperationKey = JSON.stringify([
+    snapshot.catalog.world?.id,
+    snapshot.catalog.place?.id,
+    residentFilter?.worldId,
+    residentFilter?.placeId,
+  ]);
   const selectedTarget =
-    page === "garden" ? gardenTarget : linkedResidents || undefined;
+    page === "garden"
+      ? gardenTarget
+      : linkedResidents
+        ? residentTarget
+        : undefined;
   const treeWorldIndex = gardenWorlds.findIndex(
     (item) => item.id === selectedTarget?.worldId,
   );
@@ -193,6 +213,20 @@ export function ResourceManagement({
     snapshot.runIntent ||
     !["Stopped", "Paused"].includes(snapshot.lifecycle);
 
+  const linkedUsageWorldId = usageWorldId ?? companionUsageWorldId;
+  const initialUsageWorldId = linkedUsageWorldId ?? snapshot.catalog.world?.id;
+  const retiredUsageWorldIds = snapshot.settings.retiredUsageWorldIds ?? [];
+  const namedUsageWorlds = [
+    ...(page === "usage" ? gardenWorlds : []),
+    ...(page === "usage" ? retiredUsageWorldIds : []).map((id) => ({
+      id,
+      name: "削除済みの世界（" + id + "）",
+    })),
+  ];
+  const usageWorlds = namedUsageWorlds.map(({ id }, index) => ({
+    id,
+    name: distinctName(namedUsageWorlds, index),
+  }));
   const tokens = snapshot.settings.worldTokens;
   const blockedWorldIndex = tokens?.admissionBlocked
     ? gardenWorlds.findIndex(({ id }) => id === tokens.worldId)
@@ -203,9 +237,9 @@ export function ResourceManagement({
   const residents = new Map(snapshot.residents.map((r) => [r.id, r]));
   const managedInScope = snapshot.managedResidents?.filter(
     (entry) =>
-      !residentTarget ||
-      (entry.worldId === residentTarget.worldId &&
-        (!residentTarget.placeId || entry.placeId === residentTarget.placeId)),
+      !residentFilter ||
+      (entry.worldId === residentFilter.worldId &&
+        (!residentFilter.placeId || entry.placeId === residentFilter.placeId)),
   );
   const managedDefinitions =
     managedInScope?.map(({ definition }) => definition) ?? [];
@@ -566,6 +600,68 @@ export function ResourceManagement({
           </div>
         </>
       )}
+      {page === "residents" && snapshot.managedResidents && (
+        <>
+          <div className="resident-filters">
+            <label>
+              所属世界で絞り込む
+              <select
+                value={residentFilter?.worldId ?? ""}
+                onChange={(event) => {
+                  const worldId = event.currentTarget.value;
+                  setResidentFilter(worldId ? { worldId } : undefined);
+                }}
+              >
+                <option value="">すべての住人</option>
+                {residentFilter && !filterWorld && (
+                  <option value={residentFilter.worldId} disabled>
+                    選んだ世界が見つかりません
+                  </option>
+                )}
+                {gardenWorlds.map((item, index) => (
+                  <option key={item.id} value={item.id}>
+                    {distinctName(gardenWorlds, index)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {filterWorld && (
+              <label>
+                配置先の場で絞り込む
+                <select
+                  value={residentFilter?.placeId ?? ""}
+                  onChange={(event) => {
+                    const placeId = event.currentTarget.value;
+                    setResidentFilter({
+                      worldId: filterWorld.id,
+                      placeId: placeId || undefined,
+                    });
+                  }}
+                >
+                  <option value="">
+                    世界内のすべての住人（場未配置を含む）
+                  </option>
+                  {residentFilter?.placeId && filterPlaceMissing && (
+                    <option value={residentFilter.placeId} disabled>
+                      選んだ場が見つかりません
+                    </option>
+                  )}
+                  {filterWorld.places.map((place, index) => (
+                    <option key={place.id} value={place.id}>
+                      {distinctName(filterWorld.places, index)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+          {filterMissing && (
+            <p role="status">
+              絞り込み先が見つかりません。世界または場を選び直してください。
+            </p>
+          )}
+        </>
+      )}
       {linkedResidents && (
         <section className="settings-card" aria-label="選んだ対象の住人">
           <h2>{displayPlaceName ?? displayWorldName ?? "選んだ対象"}の住人</h2>
@@ -598,8 +694,9 @@ export function ResourceManagement({
       )}
       {page === "residents" &&
         managedInScope &&
+        !filterMissing &&
         (!linkedResidents || (selectedExists && loaded.detail)) && (
-          <section className="settings-card">
+          <section key={residentOperationKey} className="settings-card">
             <div className="section-heading">
               <h2 id="world-residents" ref={residentListHeading} tabIndex={-1}>
                 {linkedResidents ? "所属・配置" : "住人"}
@@ -791,7 +888,7 @@ export function ResourceManagement({
         world &&
         residentScopeIsLocal &&
         !snapshot.managedResidents && (
-          <section className="settings-card">
+          <section key={residentOperationKey} className="settings-card">
             <div className="section-heading">
               <h2 id="world-residents" ref={residentListHeading} tabIndex={-1}>
                 住人
@@ -893,69 +990,53 @@ export function ResourceManagement({
         )}
       {page === "usage" && (
         <ResourceUsageHistory
-          key={JSON.stringify([
-            snapshot.catalog.world?.id,
-            companionUsageWorldId,
-            usageWorldId,
-          ])}
-          liveWorlds={gardenWorlds}
-          retiredWorldIds={snapshot.settings.retiredUsageWorldIds ?? []}
-          initialWorldId={
-            usageWorldId ?? companionUsageWorldId ?? snapshot.catalog.world?.id
-          }
+          key={JSON.stringify([usageWorldId, companionUsageWorldId])}
+          worlds={usageWorlds}
+          retiredWorldIds={retiredUsageWorldIds}
+          initialWorldId={initialUsageWorldId}
           fromCompanion={companionUsageWorldId !== undefined}
           service={service}
         />
       )}
       {page === "usage" && tokens?.admissionBlocked && (
         <p className="notice">
-          {usageWorldId &&
-            usageWorldId !== tokens.worldId &&
-            `世界「${blockedWorldIndex < 0 ? tokens.worldId : distinctName(gardenWorlds, blockedWorldIndex)}」の案内。 `}
+          世界「
+          {blockedWorldIndex < 0
+            ? tokens.worldId
+            : distinctName(gardenWorlds, blockedWorldIndex)}
+          」の案内。{" "}
           確定した利用の計上処理を確認するまで、新しい会話を待機します。
         </p>
       )}
       {page === "usage" && (
-        <UsagePeriodTools
-          key={JSON.stringify([
-            "review",
-            world?.id,
-            companionUsageWorldId,
-            usageWorldId,
-          ])}
+        <UsageReviewDetails
+          key={JSON.stringify(["usage-review", linkedUsageWorldId])}
           snapshot={snapshot}
           service={service}
           busy={busy}
           command={command}
-          initialReviewWorldId={usageWorldId}
+          worlds={usageWorlds.slice(0, gardenWorlds.length)}
+          initialWorldId={linkedUsageWorldId}
         />
       )}
-      {page === "usage" &&
-      (usageWorldId ||
-        world ||
-        snapshot.settings.retiredUsageWorldIds?.length) ? (
+      {page === "usage" && usageWorlds.length > 0 && (
         <ResourceUsage
-          key={usageWorldId ?? world?.id ?? "retired-worlds"}
-          worldId={usageWorldId ?? world?.id ?? null}
-          worldName={
-            usageWorldId
-              ? gardenWorlds.find((item) => item.id === usageWorldId)?.name
-              : undefined
-          }
-          retiredWorldIds={snapshot.settings.retiredUsageWorldIds}
+          key={JSON.stringify(["usage-report", linkedUsageWorldId])}
+          worlds={usageWorlds}
+          initialWorldId={initialUsageWorldId}
           service={service}
           busy={busy}
         />
-      ) : null}
-      {!world &&
+      )}
+      {((page === "residents" &&
+        !world &&
         !linkedResidents &&
-        !usageWorldId &&
-        ((page === "residents" && !snapshot.managedResidents) ||
-          page === "usage") && (
-          <button onClick={() => onNavigate("garden")}>
-            箱庭で世界を登録する
-          </button>
-        )}
+        !snapshot.managedResidents) ||
+        (page === "usage" && !usageWorlds.length)) && (
+        <button onClick={() => onNavigate("garden")}>
+          箱庭で世界を登録する
+        </button>
+      )}
       {page === "settings" && (
         <SettingsContents
           snapshot={snapshot}
@@ -984,47 +1065,6 @@ export function ResourceManagement({
         </p>
       )}
     </section>
-  );
-}
-
-function UsagePeriodTools({
-  snapshot,
-  service,
-  busy,
-  command,
-  initialReviewWorldId,
-}: {
-  snapshot: Snapshot;
-  service: ResourceApplicationService;
-  busy: boolean;
-  command: ResourceCommand;
-  initialReviewWorldId?: string;
-}) {
-  const current = snapshot.catalog.world;
-  const all = snapshot.observationWorlds?.length
-    ? snapshot.observationWorlds
-    : current
-      ? [current]
-      : [];
-  const retired = (snapshot.settings.retiredUsageWorldIds ?? []).map(
-    (id, index) => ({ id, name: `削除済みの世界 ${index + 1}` }),
-  );
-  const named = [...all, ...retired];
-  const choices = named.map((world, index) => ({
-    id: world.id,
-    name: distinctName(named, index),
-  }));
-  return (
-    <>
-      <UsageReviewDetails
-        snapshot={snapshot}
-        service={service}
-        busy={busy}
-        command={command}
-        worlds={choices.slice(0, all.length)}
-        initialWorldId={initialReviewWorldId}
-      />
-    </>
   );
 }
 

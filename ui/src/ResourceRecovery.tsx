@@ -983,7 +983,7 @@ export function UsageReviewDetails({
 }) {
   const [opened, setOpened] = useState(false);
   const [selection, setSelection] = useState({
-    id: initialWorldId ?? snapshot.catalog.world?.id ?? "",
+    id: initialWorldId ?? snapshot.catalog.world?.id ?? worlds[0]?.id ?? "",
     page: 0,
   });
   const [result, setResult] = useState<{
@@ -994,11 +994,9 @@ export function UsageReviewDetails({
   }>();
   const [refresh, setRefresh] = useState(0);
   const feedback = useContext(CommandFeedbackContext);
-  const worldId = worlds.some((world) => world.id === selection.id)
-    ? selection.id
-    : initialWorldId === undefined
-      ? worlds[0]?.id
-      : undefined;
+  const worldId = selection.id
+    ? worlds.find(({ id }) => id === selection.id)?.id
+    : worlds[0]?.id;
   const currentResult =
     result?.worldId === worldId && result?.page === selection.page
       ? result
@@ -1020,13 +1018,7 @@ export function UsageReviewDetails({
       active = false;
     };
   }, [opened, worldId, selection.page, service, feedback.version, refresh]);
-  if (!worldId) {
-    return initialWorldId ? (
-      <p className="notice">
-        選んだ世界の明細を表示できません。箱庭から世界を選び直してください。
-      </p>
-    ) : null;
-  }
+  if (!worlds.length && !selection.id) return null;
   function select(id: string, page: number) {
     setResult(undefined);
     setSelection({ id, page });
@@ -1034,7 +1026,11 @@ export function UsageReviewDetails({
   return (
     <details
       className="settings-card"
-      onToggle={(event) => setOpened(event.currentTarget.open)}
+      onToggle={(event) => {
+        const open = event.currentTarget.open;
+        if (open && !selection.id && worldId) select(worldId, 0);
+        setOpened(open);
+      }}
     >
       <summary>未確定・精算待ちの明細</summary>
       {opened && (
@@ -1043,9 +1039,14 @@ export function UsageReviewDetails({
           <label>
             明細を表示する世界
             <select
-              value={worldId}
+              value={worldId ?? ""}
               onChange={(event) => select(event.target.value, 0)}
             >
+              {!worldId && (
+                <option value="" disabled>
+                  世界を選び直す
+                </option>
+              )}
               {worlds.map((world) => (
                 <option key={world.id} value={world.id}>
                   {world.name}
@@ -1055,11 +1056,16 @@ export function UsageReviewDetails({
           </label>
           <button
             type="button"
+            disabled={!worldId}
             onClick={() => setRefresh((value) => value + 1)}
           >
             明細を更新
           </button>
-          {currentResult?.failed ? (
+          {!worldId ? (
+            <p role="status">
+              選んだ世界の明細を表示できません。世界を選び直してください。
+            </p>
+          ) : currentResult?.failed ? (
             <p role="alert">明細を取得できませんでした。</p>
           ) : !response ? (
             <p role="status">明細を読み込んでいます…</p>

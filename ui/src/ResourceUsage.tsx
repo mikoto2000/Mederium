@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { ActionDialog } from "./ActionDialog.js";
 import type {
   ResourceApplicationService,
@@ -60,24 +60,31 @@ export function usageUtc(ms: string) {
     : `UTC ms ${ms}`;
 }
 export function ResourceUsage({
-  worldId,
-  worldName,
-  retiredWorldIds = [],
+  worlds,
+  initialWorldId,
   service,
   busy,
 }: {
-  worldId: string | null;
-  worldName?: string;
-  retiredWorldIds?: string[];
+  worlds: { id: string; name: string }[];
+  initialWorldId?: string;
   service: ResourceApplicationService;
   busy: boolean;
 }) {
+  const [requestedWorld, setRequestedWorld] = useState(
+    initialWorldId ?? worlds[0]?.id,
+  );
+  const world =
+    requestedWorld === undefined
+      ? worlds[0]
+      : worlds.find(({ id }) => id === requestedWorld);
+  const worldId = world?.id;
   const [report, setReport] = useState<UsageReport | null>(null);
   const [query, setQuery] = useState<UsageQuery | null>(null);
   const [pageSize, setPageSize] = useState(10);
   const [working, setWorking] = useState(false);
   const [message, setMessage] = useState("");
   const flight = useRef(false);
+  const selectionRevision = useRef(0);
   const [dates] = useState(() => {
     const end = new Date();
     end.setUTCSeconds(0, 0);
@@ -89,28 +96,44 @@ export function ResourceUsage({
       to: end.toISOString().slice(0, 16),
     };
   });
-  const perform = async (work: () => Promise<void>) => {
+  useLayoutEffect(() => {
+    setReport(null);
+    setQuery(null);
+    setMessage("");
+    return () => {
+      selectionRevision.current++;
+    };
+  }, [worldId]);
+
+  const perform = async (work: (isCurrent: () => boolean) => Promise<void>) => {
     if (flight.current) return;
     flight.current = true;
     setWorking(true);
     setMessage("");
+    const revision = selectionRevision.current;
+    const isCurrent = () => selectionRevision.current === revision;
     try {
-      await work();
+      await work(isCurrent);
     } catch {
-      setMessage(
-        "利用量を取得・保存できませんでした。期間と接続先ID・モデルIDを確認してください。大きな期間は分けて取得してください。",
-      );
+      if (isCurrent()) {
+        setMessage(
+          "利用量を取得・保存できませんでした。期間と接続先ID・モデルIDを確認してください。大きな期間は分けて取得してください。",
+        );
+      }
     } finally {
       flight.current = false;
       setWorking(false);
     }
   };
-  const read = async (value: UsageQuery) => {
-    setReport(null);
-    const result = await service.queryUsage(value);
-    setQuery(value);
-    setReport(result);
-  };
+  const read = (value: UsageQuery) =>
+    perform(async (isCurrent) => {
+      setReport(null);
+      const result = await service.queryUsage(value);
+      if (isCurrent()) {
+        setQuery(value);
+        setReport(result);
+      }
+    });
   return (
     <section className="settings-card resource-usage" aria-label="過去の利用量">
       <h3>過去の利用量</h3>
@@ -135,10 +158,9 @@ export function ResourceUsage({
             setMessage("開始・終了をUTCで指定してください。");
             return;
           }
-          const selectedWorld = String(data.get("world") ?? worldId ?? "");
-          if (!selectedWorld) return;
+          if (!worldId) return;
           const value: UsageQuery = {
-            worldId: selectedWorld,
+            worldId,
             fromMs: String(from),
             toMs: String(to),
             connectionId: String(data.get("connection") ?? "").trim() || null,
@@ -146,28 +168,29 @@ export function ResourceUsage({
             page: 0,
             pageSize,
           };
-          void perform(() => read(value));
+          void read(value);
         }}
       >
-        {retiredWorldIds.length > 0 && (
-          <label>
-            検索する世界
-            <select
-              name="world"
-              defaultValue={worldId ?? retiredWorldIds[0]}
-              disabled={working}
-            >
-              {worldId && (
-                <option value={worldId}>{worldName ?? "現在の世界"}</option>
-              )}
-              {retiredWorldIds.map((id) => (
-                <option key={id} value={id}>
-                  削除した世界（{id}）
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
+        <label>
+          検索する世界
+          <select
+            name="world"
+            value={worldId ?? ""}
+            disabled={working}
+            onChange={(event) => setRequestedWorld(event.currentTarget.value)}
+          >
+            {!worldId && (
+              <option value="" disabled>
+                世界を選び直す
+              </option>
+            )}
+            {worlds.map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
         <label>
           開始 UTC
           <input
@@ -196,20 +219,19 @@ export function ResourceUsage({
           モデルID（空欄はすべて）
           <input name="model" maxLength={500} disabled={working} />
         </label>
-        <button disabled={working || busy}>検索</button>
+        <button disabled={working || busy || !worldId}>検索</button>
       </form>
       {message && <p role="status">{message}</p>}
-      {report && query && (
+      {!worldId && (
+        <p role="status">
+          選んだ世界の過去の利用量を表示できません。世界を選び直してください。
+        </p>
+      )}
+      {report && query && world && query.worldId === world.id && (
         <>
           <p>
-            {retiredWorldIds.length > 0 && (
-              <span>
-                {query.worldId === worldId
-                  ? (worldName ?? "現在の世界")
-                  : `削除した世界（${query.worldId}）`}{" "}
-              </span>
-            )}
-            検索期間: {usageUtc(query.fromMs)} 〜 {usageUtc(query.toMs)}
+            {world.name} 検索期間: {usageUtc(query.fromMs)} 〜{" "}
+            {usageUtc(query.toMs)}
             （終了を含まず）・記録 {report.rowCount} 件
           </p>
           <p>
@@ -223,8 +245,9 @@ export function ResourceUsage({
           <button
             disabled={working || busy}
             onClick={() =>
-              void perform(async () => {
+              void perform(async (isCurrent) => {
                 const saved = await service.exportUsage(query);
+                if (!isCurrent()) return;
                 setMessage(
                   saved ? "CSVを保存しました。" : "CSVの保存を取り消しました。",
                 );
@@ -400,9 +423,7 @@ export function ResourceUsage({
                 onChange={(event) => {
                   const size = Number(event.currentTarget.value);
                   setPageSize(size);
-                  void perform(() =>
-                    read({ ...query, page: 0, pageSize: size }),
-                  );
+                  void read({ ...query, page: 0, pageSize: size });
                 }}
               >
                 {[5, 10, 20].map((size) => (
@@ -414,9 +435,7 @@ export function ResourceUsage({
             </label>
             <button
               disabled={working || busy || query.page === 0}
-              onClick={() =>
-                void perform(() => read({ ...query, page: query.page - 1 }))
-              }
+              onClick={() => void read({ ...query, page: query.page - 1 })}
             >
               前のページ
             </button>
@@ -428,9 +447,7 @@ export function ResourceUsage({
                 BigInt(query.page + 1) * BigInt(query.pageSize) >=
                   BigInt(report.rowCount)
               }
-              onClick={() =>
-                void perform(() => read({ ...query, page: query.page + 1 }))
-              }
+              onClick={() => void read({ ...query, page: query.page + 1 })}
             >
               次のページ
             </button>
