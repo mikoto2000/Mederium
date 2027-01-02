@@ -1,3 +1,36 @@
+fn migration_response_contains(response: &serde_json::Value, text: &str) -> bool {
+    use serde_json::Value;
+
+    match response {
+        Value::String(value) => value.contains(text),
+        Value::Array(items) => items
+            .iter()
+            .any(|item| migration_response_contains(item, text)),
+        Value::Object(fields) => fields
+            .values()
+            .any(|value| migration_response_contains(value, text)),
+        _ => false,
+    }
+}
+
+#[test]
+fn migration_response_detects_escaped_path_and_soul() {
+    let response = serde_json::from_str(
+        r#"{"items":[{"path":"C:\\synthetic\\resident.zip","soul":"first line\nsecond line"}]}"#,
+    )
+    .unwrap();
+
+    assert!(migration_response_contains(
+        &response,
+        r"C:\synthetic\resident.zip"
+    ));
+    assert!(migration_response_contains(
+        &response,
+        "first line\nsecond line"
+    ));
+    assert!(!migration_response_contains(&response, "unrelated text"));
+}
+
 #[tokio::test]
 async fn issue_357_current_migration() {
     let fixture = PathBuf::from(std::env::var_os("MEDERIUM_357_MIGRATION_FIXTURES").unwrap());
@@ -42,19 +75,20 @@ async fn issue_357_current_migration() {
             .await
             .unwrap()
             .unwrap();
-        let preview_json = serde_json::to_string(&preview).unwrap();
+        let migrated_path = migrated.to_string_lossy();
+        let preview_json = serde_json::to_value(&preview).unwrap();
         assert!(
-            !preview_json.contains(&body.soul)
-                && !preview_json.contains(&migrated.display().to_string())
+            !migration_response_contains(&preview_json, &body.soul)
+                && !migration_response_contains(&preview_json, &migrated_path)
         );
         let confirm = world_set
             .review(preview.id, selection(entry.key.clone()), false, false)
             .await
             .unwrap();
-        let review_json = serde_json::to_string(&confirm).unwrap();
+        let review_json = serde_json::to_value(&confirm).unwrap();
         assert!(
-            !review_json.contains(&body.soul)
-                && !review_json.contains(&migrated.display().to_string())
+            !migration_response_contains(&review_json, &body.soul)
+                && !migration_response_contains(&review_json, &migrated_path)
         );
         let accepted = world_set.accept(confirm.id).await.unwrap();
         assert_eq!(accepted.items.len(), 1);
