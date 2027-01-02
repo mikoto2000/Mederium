@@ -63,11 +63,16 @@ export function residentModelStatus(
     return pending;
   }
 
-  const profileId = (applied ?? resident).modelProfileId;
+  const assignedProfileId = (applied ?? resident).modelProfileId;
+  const defaultProfileId =
+    snapshot.settings?.defaultResidentModelProfileId ?? null;
+  const profileId = assignedProfileId ?? defaultProfileId;
+  const inherited = !assignedProfileId;
+
   if (!profileId)
     return {
       kind: "unset",
-      text: "モデル未設定。会話に使うモデルが保存されていません。",
+      text: "モデル未設定。既定のモデルも会話に使うモデルも保存されていません。",
     } as const;
 
   const profile = editingCatalog.profiles.find(({ id }) => id === profileId);
@@ -77,7 +82,9 @@ export function residentModelStatus(
   if (!profile || !connection)
     return {
       kind: "missing",
-      text: "参照先なし。保存した接続先またはモデルを利用できません。",
+      text: inherited
+        ? "既定のモデルの参照先がありません。接続先またはモデルを利用できません。"
+        : "参照先なし。保存した接続先またはモデルを利用できません。",
     } as const;
 
   const appliedProfile = catalog.profiles.find(({ id }) => id === profile.id);
@@ -92,9 +99,17 @@ export function residentModelStatus(
     return pending;
   }
 
+  const label = residentModelLabel(
+    appliedProfile,
+    catalog.profiles,
+    catalog.connections,
+  );
   return {
     kind: "assigned",
+    inherited,
     profileId,
-    text: `個別設定済み：${residentModelLabel(appliedProfile, catalog.profiles, catalog.connections)}`,
+    text: inherited
+      ? `既定のモデルを使う：${label}`
+      : `個別設定済み：${label}`,
   } as const;
 }

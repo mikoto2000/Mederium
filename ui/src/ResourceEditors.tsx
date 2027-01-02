@@ -227,9 +227,7 @@ export function ResourceResidentEditor({
   const submitting = useRef(false);
   const registered = !!value && value.revision > 0;
   const [profileOverride, setProfileOverride] = useState<string>();
-  const initialProfile = registered
-    ? value.modelProfileId
-    : defaultModelProfileId;
+  const initialProfile = registered ? value.modelProfileId : null;
   const selectedProfile = profileOverride ?? initialProfile ?? "";
   const unavailableProfile =
     selectedProfile !== "" &&
@@ -356,7 +354,11 @@ export function ResourceResidentEditor({
             onChange={(event) => setProfileOverride(event.target.value)}
             disabled={busy}
           >
-            <option value="">あとで設定する</option>
+            <option value="">
+              {defaultModelProfileId
+                ? "既定のモデルを使う"
+                : "既定のモデルを使う（未設定）"}
+            </option>
             {unavailableProfile && (
               <option value={selectedProfile} disabled>
                 利用できなくなったモデル
@@ -365,9 +367,6 @@ export function ResourceResidentEditor({
             {profiles.map((profile) => (
               <option key={profile.id} value={profile.id}>
                 {residentModelLabel(profile, profiles, connections)}
-                {!registered &&
-                  profile.id === defaultModelProfileId &&
-                  "（このフォームの初期値）"}
               </option>
             ))}
           </select>
@@ -416,7 +415,7 @@ export function ResourceResidentEditor({
         <p role="alert">
           選んだモデルは利用できなくなりました。
           {review && "入力に戻り、"}
-          別のモデルか「あとで設定する」を選んでください。
+          別のモデルか「既定のモデルを使う」を選んでください。
         </p>
       )}
       {review && (

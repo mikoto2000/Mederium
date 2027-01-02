@@ -1055,13 +1055,13 @@ function ConnectionCard({
               {profile.id ===
                 snapshot.settings.defaultResidentModelProfileId && (
                 <p>
-                  削除が完了すると、新規登録フォームの初期値は「未設定」になります。
+                  削除が完了すると、既定のモデルは「未設定」になります。
                 </p>
               )}
               {assigned.length > 0 && (
                 <p>
                   {assigned.map((agent) => agent.name).join("、")}{" "}
-                  がこのモデルを使用しています。「住人」の「設定を見る」で、別のモデルか「あとで設定する」を選び、保存してください。
+                  がこのモデルを使用しています。「住人」の「設定を見る」で、別のモデルか「既定のモデルを使う」を選び、保存してください。
                 </p>
               )}
               {!idle && <p>会話を停止してから削除してください。</p>}
@@ -1634,11 +1634,11 @@ function DefaultResidentModel({
 
   return (
     <>
-      <h4>新規登録フォームの初期値</h4>
-      <p>現在の初期値：{currentLabel}</p>
+      <h4>既定のモデル</h4>
+      <p>現在の既定：{currentLabel}</p>
       <ActionDialog
-        title="新規登録フォームの初期値を変更"
-        buttonLabel="登録時の既定モデルを変更"
+        title="既定のモデルを変更"
+        buttonLabel="既定のモデルを変更"
         busy={busy}
         onOpened={() =>
           setDraft({
@@ -1648,10 +1648,10 @@ function DefaultResidentModel({
         }
       >
         <p>
-          次回以降に開く手動登録フォームに適用します。登録時に別のモデルや「あとで設定する」を選べます。
+          アプリ共通の既定モデルとして、モデル未指定の住人と新規住人に適用します。登録時に別のモデルを選ぶこともできます。
         </p>
-        <p>既存住人の更新：0件</p>
-        <p>現在の初期値：{currentLabel}</p>
+        <p>既存住人の個別指定：0件変更</p>
+        <p>現在の既定：{currentLabel}</p>
         {!stopped && <p>会話を停止してから設定を保存してください。</p>}
         {stale && (
           <p role="alert">

@@ -31,9 +31,9 @@ test("connection settings describe the saved model as an initial form value", ()
       command: () => assert.fail("render must not issue a command"),
     }),
   );
-  assert.match(html, /新規登録フォームの初期値/);
-  assert.match(html, /現在の初期値：合成接続 · model/);
-  assert.match(html, /既存住人の更新：0件/);
+  assert.match(html, /既定のモデル/);
+  assert.match(html, /現在の既定：合成接続 · model/);
+  assert.match(html, /既存住人の個別指定：0件変更/);
 });
 
 test("model preparation distinguishes an unselected observation scope from an empty world list", () => {
@@ -311,7 +311,7 @@ test("compatible Responses can keep its saved format and assigned residents bloc
     /<option value="OpenAIResponses" selected="">OpenAI互換 Responses/,
   );
   assert.match(html, /<button>API形式とモデル情報を保存/);
-  assert.match(html, /シオン.*あとで設定する/s);
+  assert.match(html, /シオン.*既定のモデルを使う/s);
   assert.match(html, /disabled="">このモデルの登録を削除する/);
 });
 

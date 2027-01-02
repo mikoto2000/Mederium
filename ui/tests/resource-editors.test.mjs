@@ -169,7 +169,8 @@ test("registration selects the configured model and saved residents keep their o
     busy: false,
   };
   const draft = render(ResourceResidentEditor, props);
-  assert.match(draft, /value="default" selected="">Local.*same-model/);
+  assert.match(draft, /value="" selected="">既定のモデルを使う/);
+  assert.match(draft, /value="default">Local.*same-model/);
   assert.match(draft, /value="individual">Remote.*same-model/);
   assert.doesNotMatch(
     draft,
@@ -187,7 +188,11 @@ test("registration selects the configured model and saved residents keep their o
     render(ResourceResidentEditor, { ...props, value }),
     /value="" selected=""/,
   );
-  const retired = render(ResourceResidentEditor, { ...props, profiles: [] });
+  const retired = render(ResourceResidentEditor, {
+    ...props,
+    profiles: [],
+    value: { ...value, modelProfileId: "individual" },
+  });
   assert.match(retired, /role="alert">選んだモデルは利用できなくなりました/);
-  assert.match(retired, /<button disabled="">住人を登録確定/);
+  assert.match(retired, /<button disabled="">住人の設定を保存/);
 });
