@@ -1040,7 +1040,9 @@ export function UsageReviewDetails({
       <summary>未確定・精算待ちの明細</summary>
       {opened && (
         <>
-          <p>個別の利用実績を確認できます。接続確認の利用は世界予算外です。</p>
+          <p>
+            個別の利用実績を確認できます。接続確認の利用は「世界に所属しない確認（接続確認）」を選ぶと確認できます。
+          </p>
           <label>
             明細を表示する世界
             <select

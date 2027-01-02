@@ -1,5 +1,7 @@
 # Issue #242 世界の累積確定トークン消費量
 
+> 以下は #340 前の精算 UTC・予算比率による累積図の設計と実装記録。現行の「利用量を振り返る」は要求受付 UTC と照会時点の判明分・報告／明細確認分を使う。[現行画面仕様](../ui/UI_SPECIFICATION.md#利用量を振り返るissue-340-先行範囲)
+
 ## 依頼と設計基点
 
 2026-12-25 JST。対象は通常版「利用量」内の「世界のトークン」。長時間の観察で現在の予算に対する消費ペースを確認できるようにする。[Issue #242](https://github.com/mikoto2000/Mederium/issues/242) の本文、コメント全件（0件）、[IMP-098](../product/IMPROVEMENT_BACKLOG.md#imp-098) を照合した。採用済みの範囲は世界予算の累積確定消費量の時系列表示。2026-12-25 の利用者決定により、今後の評価は新規 DB から開始し、新規精算から確定日時を記録する。上限なしでは、下方訂正などで現在値を上回る過去ピークも表示する。要求と受け入れ条件は [R47](../product/REQUIREMENTS.md#r47) と [AC141〜145](../quality/ACCEPTANCE_CRITERIA.md#ac141-145)。以下に設計時点の現状と比較を記録し、実装差分を末尾に示す。関連する既存契約は [R32・R33・R36・R41](../product/REQUIREMENTS.md)、[AC90〜92・AC96〜100・AC114](../quality/ACCEPTANCE_CRITERIA.md)、[ADR0021](../adr/0021-postpaid-world-token-cap.md)、[利用量と復旧の画面仕様](../ui/UI_SPECIFICATION.md#利用量と復旧r36)。

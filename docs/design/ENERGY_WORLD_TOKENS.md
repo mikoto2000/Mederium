@@ -1,5 +1,7 @@
 # 元気・世界トークン予算の確定契約（IMP-043）
 
+> 世界トークン予算の設定・期間・残量・しきい値と予算連動の休眠は、2026-12-01 C0 当時の契約。後継の [ADR0021](../adr/0021-postpaid-world-token-cap.md) で事後計上に改訂し、#340 の PR #348 統合で通常版の予算設定・期間運用を廃止した。[現行の利用量記録](../product/REQUIREMENTS.md#issue-340-現行の利用量記録) · [旧上限参照の静的所見](../product/OPEN_ISSUES.md#issue-340-予算廃止の方針と現行の動作)
+
 2026-12-01 C0。採用根拠は[依頼正本](../development/PERFORMANCE_ENERGY_TASK.md)と改善台帳の最新IMP-043。ADR0020 / R29〜32 / AC77〜94。[影響分析](../development/ENERGY_WORLD_TOKENS_IMPACT.md)、[実装計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)、[試験計画](../quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)。本書は後続製品実装の契約であり、C0で製品を変更済みとはしない。内部容量・回復率は採用されたAlpha暫定値、実モデル品質は未評価。
 
 ## 2026-12-05 の本人元気の改訂
@@ -101,6 +103,8 @@ G2は新schema世代2・初版logical version1とschema正本照合を持つ。�
 将来fullはこの世代の決定済みstamina/energy/kind/元記憶/usage/Unknown/guardを新規復元データへ保持し、Paused開始。definitionsは定義と管理設定だけ、新住人はPending。旧世代archiveの互換実装は今回しない。全秘密をexportしない。
 
 ## 10. 通常UI・利用量・通知
+
+> 以下の世界設定の `token cap/cycle`、残量・通知と旧利用量画面は C0 当時の仕様。PR #348 統合後は「利用量を振り返る」で受付 UTC の利用記録を確認する。操作ごとの承認・有限上限、接続先の通知・利用制限はそれぞれの現行要件を参照する。[現行画面仕様](../ui/UI_SPECIFICATION.md#利用量を振り返るissue-340-先行範囲)
 
 既存管理/観察/設定ダイアログを再利用し、世界設定に間隔・活気3段階・token cap/cycle・残量alertを置く。旧住人予算/料金/金額/回数方式と対応するエラー・必須入力を撤去。接続/モデルの能力・出力/文脈・送信先確認とIMP-042/046の具体的修正案内を残す。住人設定は名前/アイコン/固定SOUL閲覧/LLM設定、Pending時の評価/再試行を扱う。
 

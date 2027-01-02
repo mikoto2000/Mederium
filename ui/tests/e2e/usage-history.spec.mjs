@@ -4,6 +4,50 @@ test.use({ hasTouch: true });
 
 const currentWorld = "11111111-1111-4111-8111-111111111111";
 
+test("usage history distinguishes recorded usage from provider billing and limits", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const external = [];
+  await context.route("**/*", (route) => {
+    const origin = new URL(route.request().url()).origin;
+    if (origin === baseURL) return route.continue();
+    external.push(origin);
+    return route.abort();
+  });
+  await page.goto("/ui/tests/fixtures/resource-ui.html?scene=usage-history");
+  await page.getByRole("button", { name: "利用量", exact: true }).click();
+  const review = page.getByRole("region", { name: "利用量を振り返る" });
+  await expect(review.getByText(/APIの料金と請求明細は接続先/)).toBeVisible();
+  await expect(review.getByText(/アプリ内のトークン上限/)).toHaveCount(0);
+  await expect(
+    review.getByText(/通知だけの設定では利用は停止しません/),
+  ).toBeVisible();
+  await expect(review.getByText(/推定や欠測も区別します/)).toBeVisible();
+  await expect(review.getByText(/集計とCSVは実測の記録を対象/)).toHaveCount(0);
+  await review.getByRole("button", { name: "記録を検索" }).click();
+  await expect(review.getByText("出所の記録なし").first()).toBeVisible();
+  await expect(review.locator('dt:text-is("欠測"):visible + dd')).toHaveText(
+    "1 件",
+  );
+  await expect(
+    review.getByRole("region", { name: "記録トークンの累積" }),
+  ).toBeVisible();
+  const past = page.getByRole("region", { name: "過去の利用量" });
+  await past.getByRole("button", { name: "検索", exact: true }).click();
+  await expect(past.getByText(/利用合計.*世界予算への計上/)).toBeVisible();
+  await expect(past.getByText(/計上対象外は台帳上の内訳/)).toBeVisible();
+  const calls = await page.evaluate(
+    () => window.usageHistoryFixture.nativeCalls,
+  );
+  expect(calls.map(({ command }) => command)).toEqual([
+    "query_usage_history",
+    "query_usage",
+  ]);
+  expect(external).toEqual([]);
+});
+
 test("invalid UTC ranges identify the end input and do not request usage", async ({
   page,
 }) => {

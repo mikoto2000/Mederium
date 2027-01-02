@@ -52,7 +52,7 @@ test("usage controls explain historical search separately and never send on rend
   assert.match(html, /過去の利用量/);
   assert.match(html, /<option value="other" selected="">別の庭<\/option>/);
   assert.match(html, /UTC/);
-  assert.match(html, /予算期間ではありません/);
+  assert.match(html, /期間は集計上の区切りです。/);
   assert.doesNotMatch(html, /世界のトークン予算/);
   assert.match(html, /CSV/);
   assert.doesNotMatch(html, /料金表|円グラフ|agentId|purpose|MEMORY/);

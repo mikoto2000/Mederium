@@ -158,12 +158,12 @@ A/B/C0〜C5の許可された製品実装・機械検証・全PR通常merge/main
 
 ## 世界の累積確定トークン消費量
 
-通常版「利用量」の [設計](design/WORLD_TOKEN_USAGE_CHART.md)、[R47](product/REQUIREMENTS.md#r47)、[AC141〜145](quality/ACCEPTANCE_CRITERIA.md#ac141-145)、[検証記録](verification/issue-242/RUN_RESULTS.md)。
+現行の累積図は[通常版「利用量を振り返る」](ui/UI_SPECIFICATION.md#利用量を振り返るissue-340-先行範囲)を参照。精算 UTC と予算比率を使った旧版の [設計](design/WORLD_TOKEN_USAGE_CHART.md)、[R47](product/REQUIREMENTS.md#r47)、[AC141〜145](quality/ACCEPTANCE_CRITERIA.md#ac141-145)、[検証記録](verification/issue-242/RUN_RESULTS.md)を保全する。
 
 [ワールドセットの設計](design/WORLD_PACKAGE_TRANSFER.md)と[第1段階の利用手順・検証](verification/issue-258/RUN_RESULTS.md)。
 
 ## 観察仲間 V1（Issue #227）
 
-[設計](design/OBSERVATION_COMPANION.md)、[R49](product/REQUIREMENTS.md#r49)、[AC149〜157](quality/ACCEPTANCE_CRITERIA.md#ac149-157)、[検証計画と記録](verification/issue-227/RUN_RESULTS.md)。V1 採用済み。観察仲間の予算と操作承認をアプリ内で分け、既存のモデル・接続を使えるようにする。通常版の実装候補は #227 専用ブランチで合成検証中。独立レビュー・main 統合・実 LLM 試験は未完了。
+[設計](design/OBSERVATION_COMPANION.md)、[R49](product/REQUIREMENTS.md#r49)、[AC149〜157](quality/ACCEPTANCE_CRITERIA.md#ac149-157)、[検証計画と記録](verification/issue-227/RUN_RESULTS.md)。#227 の記録は、採用時の専用予算と操作承認の設計、当時の合成検証を扱う。専用予算の運用を終了した後の記録照会は [#340 の現行要件](product/REQUIREMENTS.md#issue-340-現行の利用量記録)を参照。
 
 #315 の設定・利用量への移設と、操作ごとの承認を維持するチャット／日誌の配置変更は[検証記録](verification/issue-315/RUN_RESULTS.md)を参照。
