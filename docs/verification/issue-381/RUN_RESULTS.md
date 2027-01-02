@@ -66,3 +66,43 @@ Windows、Node.js 24.22.1、Playwright 1.66.1、ヘッドレス Edge。専用 wo
 | UI単体82件、製品ビルド、書式が成功。 | `issue-381-review-unit.log`、`issue-381-review-build.log`、`issue-381-review-format.log` |
 | 7 spec の Fake IPC／Edge は84件中82件成功。失敗2件は、基点の隔離コピーでも再現した応答確認の期待文言と初回 `world_usage_chart` の記録不足。 | `issue-381-review-regression.log`、`issue-381-review-baseline.log` |
 | 製品構造・文書検査、改善台帳の検査器12件、差分の空白検査が成功。 | `issue-381-review-product.log`、`issue-381-review-docs.log`、`issue-381-review-backlog.log`、`git diff --check` |
+
+## 動的継承（実行時解決・影響表示）
+
+基点は公開 `main` の `10b9c55cde3f17f4a4e20fa8f8ab723135c96712`（PR #390 の統合）。製品・テストの候補は `9b076186`。残件のうち、本人にモデルを保存していない住人の実行時解決、既定のモデル変更・表示の影響、退役済み個別指定の保持を実装した。関連して [R17](../../product/REQUIREMENTS.md#r17)、[AC40](../../quality/ACCEPTANCE_CRITERIA.md)、[ADR0014](../../adr/0014-defaults-and-capability-evidence.md)、[Q42/Q44](../../product/OPEN_ISSUES.md)、[UI仕様](../../ui/UI_SPECIFICATION.md)、[IMP-126](../../product/IMPROVEMENT_BACKLOG.md#imp-126)、[README](../../../README.md)を更新した。
+
+### 実装範囲
+
+- 判断（ターンの判断ドラフト・発話）、持続力・記憶特性の評価、記憶整理、準備判定の実行境界で、本人にモデルを保存していない住人（NULL。サンプル・取り込み・移住や複製を含む）はアプリ共通の既定モデルをトランザクション内で解決する（`effective_profile_id_for_agent_in`）。既定が未設定・参照先なしのときはモデル契約不足で送信しない。
+- 個別に保存したモデルは現在の既定と同一でも個別指定のまま維持し、既定を変更しても変わらない。個別指定が退役・利用不能のときは既定へフォールバックせず、モデル契約の不整合で再選択を求める。個別指定中のモデル登録は既存契約どおり削除できず（`ModelInUse`）、既定の登録の退役時のみ既定を解除する（既存）。
+- 設定の既定のモデル変更画面に、現在の既定・選択中・変更後の既定、既定のモデルを使う住人と個別指定の住人の人数・名前を示す。変更時は、次の実行から切り替わること、準備済み内容が無効になり新しい既定で再準備が必要なこと、進行中の実行は当時のモデルのまま残ること、新しい接続先で経路承認や応答確認が済んでいなければ準備待ちになること、評価は引き継ぐことを示す。
+- 登録フォーム・住人設定・評価確認・復旧確認の送信先表示は、既定のモデルを使う場合に実効の既定モデル（接続先・URL・モデル）を示す。準備一覧は既定のモデルがあれば「使うモデルを選ぶ」ではなく既存の評価・参加の導線を案内する。
+- 「あとで設定する」を「既定のモデルを使う」に置き換え、「既定のモデルを使う：…」と「個別設定済み：…」を区別する。UI単体・Fake IPCの文言と期待値を更新した。
+
+### 受け入れ条件との照合（動的継承の範囲）
+
+| 条件 | 今回の確認 | 残件 |
+| --- | --- | --- |
+| 1. 既定・個別・退役 | 本人NULL住人の既定解決、個別指定が既定と同一でも維持、既定なしで送信不可、個別指定の退役で非フォールバック、既定変更で準備済み内容が無効になることを Native 単体で確認。UI単体・Fake IPCで登録フォーム、既定変更、取り込み住人の既定利用を確認 | 退役済み個別指定の編集専用導線の画面確認 |
+| 2. 表示・影響 | 既定のモデル変更画面の人数・名前・変更前後・再準備・承認／応答確認・評価引き継ぎの表示。住人一覧・設定・準備・カードの「既定のモデルを使う」表示と実効送信先を確認 | 実WebView2での目視 |
+| 3. 準備・実行 | 準備判定（`setupResidents`）が既定モデルで実効解決され `ResidentModelMissing` を出さないことを Native 単体で確認。判断・評価・記憶整理の実行境界を共通解決 | フル実行での実機、合成旧DB移行 |
+| 4. 競合・境界 | 既定変更で準備済みドラフトが無効（`StaleBudgetSnapshot`）になることを確認。既定保存は停止中のみ更新版照合（既存） | 再起動・実機の境界 |
+| 5. 三層・合同回帰 | UI単体、Fake IPC 7 spec 113件、文書・製品構造・台帳検査、ビルド、整形 | Native/domain/DB全体の回帰、合成旧DB、#376/#380/#378/#371/#379との合同回帰、Windows WebView2 |
+
+### 安全性の差分レビュー
+
+製品差分は UI の表示・文言と、実行境界のモデル解決の共通化。IPC・スキーマ・依存関係の差分は0件。実効モデル解決後も既存の経路承認・応答確認・停止・会計・復旧・冪等性のゲートをそのまま通る。既定モデル・個別指定の読み取りで書き込み・送信・評価・観察開始・APIキーの取り扱いを追加する差分は0件。
+
+### 実行結果と原本
+
+Windows、Node.js 24.22.1、Playwright 1.66.1（ヘッドレス Edge）、Rust 1.99.1。専用 worktree `issue-381-impl` で実行。
+
+| 検証 | 原本 |
+| --- | --- |
+| Native 単体（`resource_binding::tests::` 20件、`resource_model::` 13件、`resource_player` 統合4件）成功。新規の実行時解決・準備判定・退役個別指定の非フォールバックを含む | `.verify-binding.log`、`.verify-model.log`、`.verify-player.log` |
+| UI単体83件、製品ビルド、書式成功 | `.verify-unit.log`、`.verify-build.log`、`.verify-format.log` |
+| Fake IPC／ヘッドレス Edge 7 spec 113件成功（resident-model-display 4、model-onboarding 29、resource-app 18、resident-cards 7、world-set-samples 5、tray-confirmation 2、garden-actions 7を含む） | `.verify-e2e-7spec.log` |
+| 製品構造・文書検査、改善台帳検査12件成功 | `check_product.py`、`check_docs.py`、`test_backlog_contract.py` |
+| `cargo test --lib` 全体は並列実行でクラッシュしたため単一スレッドで再実行（結果は `.verify-lib-full.log`） | `.verify-lib-full.log` |
+
+合成旧DB移行、実WebView2/実DB/実LLM、#376/#380/#378/#371/#379 との合同回帰、公開CI（Actions停止中）は未検証。
