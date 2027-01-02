@@ -3480,4 +3480,80 @@ pub(crate) mod tests {
         ));
         store.close().await;
     }
+
+    #[tokio::test]
+    async fn default_model_change_does_not_retarget_a_prepared_draft() {
+        let (store, signal) = fixture_on(Generation2Store::memory().await.unwrap()).await;
+        sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let route = RouteSnapshot::new(
+            "https://api.openai.com/v1",
+            &["8.8.8.8:443".parse().unwrap()],
+            "offline-network",
+            None,
+        )
+        .unwrap();
+        let service = RouteConsentService::new();
+        let review = service
+            .review(store.native_catalog(), CONNECTION, 1, &route, 0)
+            .await
+            .unwrap();
+        service
+            .approve_generation2(
+                &store,
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaad",
+                &review.review_id,
+                PlaintextConsent::Denied,
+                &route,
+                1,
+            )
+            .await
+            .unwrap();
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        agent.model_profile_id = None;
+        store.save_agent(agent).await.unwrap();
+        store
+            .save_default_resident_model(Some(PROFILE), 0)
+            .await
+            .unwrap();
+        let draft = store
+            .prepare_stamina_draft(AGENT, signal.permit())
+            .await
+            .unwrap();
+        assert_eq!(draft.identity().facts().profile_id, PROFILE);
+        let mut other = store.catalog().await.unwrap().profiles.remove(0);
+        other.id = "88888888-8888-4888-8888-888888888888".into();
+        other.model_id = "fixture-other-2026-01-01".into();
+        other.revision = 0;
+        store.save_profile(other.clone()).await.unwrap();
+        store
+            .save_token_model(
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaabc",
+                TokenModelSetting {
+                    profile_id: other.id.clone(),
+                    profile_revision: 1,
+                    connection_revision: 1,
+                    revision: 0,
+                    model_name: "Frozen model".into(),
+                    adapter: "OpenAIResponses".into(),
+                    input_method: "OpenAIExactInputTokens".into(),
+                    total_output_confirmed: true,
+                    evidence_source: "offline fixture".into(),
+                    reasoning: Default::default(),
+                },
+            )
+            .await
+            .unwrap();
+        store
+            .save_default_resident_model(Some(&other.id), 1)
+            .await
+            .unwrap();
+        assert!(matches!(
+            draft.validate_source(&store).await,
+            Err(mederium_domain::Error::StaleBudgetSnapshot)
+        ));
+        store.close().await;
+    }
 }
