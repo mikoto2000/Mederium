@@ -591,6 +591,7 @@ for (const width of [410, 1182]) {
         return route.abort();
       });
       await page.setViewportSize({ width, height: 835 });
+      await page.clock.install();
       await page.goto(
         "/ui/tests/fixtures/resource-ui.html?scene=companion&usageCase=diary",
       );
@@ -698,26 +699,57 @@ for (const width of [410, 1182]) {
       await companion
         .getByRole("button", { name: "この出来事について話す" })
         .click();
-      await expect(companion.getByLabel("観察仲間に話す")).toHaveValue(
-        /元の公開記録/,
-      );
+      const draft = companion.getByLabel("観察仲間に話す");
+      await expect(draft).toHaveValue(/元の公開記録/);
       await expect(
         companion.getByText("この対象のチャットはまだありません。"),
       ).toBeVisible();
       await expect(companion.getByLabel("公開記録の検索語")).toHaveCount(0);
+      const question = await draft.inputValue();
+      const beforeChat = await calls();
+      const originalReview = beforeChat.find(
+        ({ action, request }) =>
+          action === "review" && request.mode === "diary",
+      );
+      expect(originalReview).toMatchObject({
+        target: { worldId: usageWorld, placeId: expect.any(String) },
+      });
       await companion
         .getByRole("button", { name: "返答の送信内容を確認" })
         .click();
       await expect(review).toContainText("チャット");
-      expect((await calls()).at(-1)).toMatchObject({
-        action: "review",
+      // The tree can refresh while the chat review is open.
+      const beforeTreeRefresh = (await calls()).length;
+      await page.clock.runFor(3_000);
+      await expect
+        .poll(async () =>
+          (await calls())
+            .slice(beforeTreeRefresh)
+            .some(({ action }) => action === "tree"),
+        )
+        .toBe(true);
+      await review.getByRole("button", { name: "送信確認を取り消す" }).click();
+      await expect(review).toHaveCount(0);
+      const chatCalls = (await calls()).slice(beforeChat.length);
+      const chatReviews = chatCalls.filter(({ action }) => action === "review");
+      expect(chatReviews).toHaveLength(1);
+      expect(chatReviews[0]).toMatchObject({
+        target: originalReview.target,
+        modelProfileId: originalReview.modelProfileId,
         request: {
           mode: "chat",
+          question,
           search: { keyword: "", from: null, through: null },
-          source: { position: 8 },
+          source: {
+            ...originalReview.target,
+            position: 8,
+            eventId: "published-fixture",
+          },
         },
       });
-      await review.getByRole("button", { name: "送信確認を取り消す" }).click();
+      expect(
+        chatCalls.filter(({ action }) => ["approve", "send"].includes(action)),
+      ).toEqual([]);
       expect(
         (await calls()).filter((call) => call.action === "approve"),
       ).toHaveLength(1);
@@ -741,11 +773,7 @@ for (const width of [410, 1182]) {
       const [approved] = (await calls()).filter(
         ({ action }) => action === "approve",
       );
-      const [originalReview] = (await calls()).filter(
-        ({ action }) => action === "review",
-      );
       expect(approved.reviewId).toBeTruthy();
-      expect(originalReview.target).toMatchObject({ worldId: usageWorld });
       await expect(
         diary.getByText("同名の庭 · " + originalReview.target.placeId),
       ).toBeVisible();
