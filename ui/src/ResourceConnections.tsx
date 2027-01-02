@@ -427,7 +427,16 @@ const connectionEditConflict =
   "接続先の設定が変わりました。この画面を閉じ、最新の設定を開き直してください。";
 const profileSaved = "モデル情報を受け付けました。";
 
-function reviewedConnectionFacts(route: RouteReview, connection: Connection) {
+type ReviewedConnectionFacts = {
+  transport: "HTTPS" | "HTTP（暗号化なし）";
+  authentication: "認証なし" | "APIキー認証";
+  usesKey: boolean;
+};
+
+function reviewedConnectionFacts(
+  route: RouteReview,
+  connection: Connection,
+): ReviewedConnectionFacts | undefined {
   if (
     route.connectionId !== connection.id ||
     route.connectionRevision !== connection.revision ||
@@ -448,6 +457,13 @@ function reviewedConnectionFacts(route: RouteReview, connection: Connection) {
   };
 }
 
+function routeApprovalConsent(
+  facts: ReviewedConnectionFacts | undefined,
+): PlaintextConsent {
+  if (!facts || facts.transport === "HTTPS") return "Denied";
+  return facts.usesKey ? "DedicatedKeyAndBody" : "BodyOnly";
+}
+
 function ConnectionCard({
   connection,
   snapshot,
@@ -466,7 +482,7 @@ function ConnectionCard({
     isCurrent?: () => boolean;
     route: RouteReview;
   } | null>(null);
-  const [plaintext, setPlaintext] = useState<PlaintextConsent>("Denied");
+  const [keyPlaintextConsent, setKeyPlaintextConsent] = useState(false);
   const [registrationPanel, setRegistrationPanel] = useState<
     "route" | "credential" | "settings"
   >();
@@ -509,7 +525,7 @@ function ConnectionCard({
     credential;
   function clearRoute() {
     setReview(null);
-    setPlaintext("Denied");
+    setKeyPlaintextConsent(false);
   }
   function fetchModels() {
     discovery.fetchModels(connection, modelListFailure);
@@ -554,6 +570,9 @@ function ConnectionCard({
     route && connectionApplied
       ? reviewedConnectionFacts(route, connection)
       : undefined;
+  const needsKeyPlaintextConsent =
+    routeFacts?.transport === "HTTP（暗号化なし）" && routeFacts.usesKey;
+  const approvalConsent = routeApprovalConsent(routeFacts);
   const routeControls = (completesGuide: boolean) => (
     <>
       <p>現在の送信経路を確認します。この操作で推論は行いません。</p>
@@ -591,37 +610,53 @@ function ConnectionCard({
             </p>
           )}
           {route.plaintext && (
-            <>
-              <p id={`${routeWarningId}-${completesGuide}`}>
-                <strong>HTTPでは本文が暗号化されません。</strong>
-                住人設定・記憶・会話などが平文で送られ、盗み見や改ざんのおそれがあります。「本文だけ許可」ではAPIキーを送りません。
-                {routeFacts?.usesKey === false
-                  ? "この接続先では認証にAPIキーを使いません。"
-                  : "HTTPSを推奨します。APIキーを送る場合、APIキーも平文で送られ、盗み見や悪用のおそれがあります。HTTPでキーを送るには、この接続専用の制限付きAPIキーが必要です。"}
-              </p>
-              <label>
-                平文送信
-                <select
-                  aria-describedby={`${routeWarningId}-${completesGuide}`}
-                  value={plaintext}
-                  onChange={(event) =>
-                    setPlaintext(event.target.value as PlaintextConsent)
-                  }
-                >
-                  <option value="Denied">許可しない</option>
-                  <option value="BodyOnly">本文だけ許可</option>
-                  <option value="DedicatedKeyAndBody">
-                    この接続専用キーと本文を許可
-                  </option>
-                </select>
-              </label>
-            </>
+            <p id={`${routeWarningId}-${completesGuide}`}>
+              <strong>
+                {routeFacts?.usesKey
+                  ? "HTTPでは本文とAPIキーが暗号化されません。"
+                  : "HTTPでは本文が暗号化されません。"}
+              </strong>
+              住人設定・記憶・会話などが平文で送られ、盗み見や改ざんのおそれがあります。
+              {routeFacts?.usesKey === false
+                ? "この接続先では認証にAPIキーを使いません。"
+                : routeFacts?.usesKey === true
+                  ? "HTTPSを推奨します。APIキーも平文で送られ、盗み見や悪用のおそれがあります。HTTPでキーを送るには、この接続専用の制限付きAPIキーが必要です。"
+                  : "通信方式または認証方式を確認できないため、この経路は承認できません。"}
+            </p>
+          )}
+          {needsKeyPlaintextConsent && (
+            <label className="checkbox-field">
+              <input
+                type="checkbox"
+                checked={keyPlaintextConsent}
+                onChange={(event) =>
+                  setKeyPlaintextConsent(event.currentTarget.checked)
+                }
+                disabled={busy}
+                aria-describedby={`${routeWarningId}-${completesGuide}`}
+              />
+              この接続専用の制限付きAPIキーを平文で送信することに同意する
+            </label>
           )}
           <button
-            disabled={busy}
-            onClick={() =>
+            disabled={
+              busy ||
+              !routeFacts ||
+              (needsKeyPlaintextConsent && !keyPlaintextConsent)
+            }
+            aria-describedby={
+              route.plaintext
+                ? `${routeWarningId}-${completesGuide}`
+                : undefined
+            }
+            onClick={() => {
+              if (
+                !routeFacts ||
+                (needsKeyPlaintextConsent && !keyPlaintextConsent)
+              )
+                return;
               void command(
-                () => service.approveRoute(route.reviewId, plaintext),
+                () => service.approveRoute(route.reviewId, approvalConsent),
                 "送信先の承認を保存しました。",
                 (error) => {
                   if (
@@ -634,10 +669,12 @@ function ConnectionCard({
                 completesGuide,
               ).then((ok) => {
                 if (ok) clearRoute();
-              })
-            }
+              });
+            }}
           >
-            表示した送信先を承認
+            {routeFacts?.transport === "HTTP（暗号化なし）"
+              ? "平文送信を承認"
+              : "表示した送信先を承認"}
           </button>
         </>
       )}

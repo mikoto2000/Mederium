@@ -345,3 +345,68 @@ async fn bearer_http_requires_separate_key_consent_and_pending_reviews_are_ephem
         .revalidate(&route(2), AuthMode::Bearer, 1)
         .unwrap();
 }
+
+#[tokio::test]
+async fn auth_change_blocks_old_approval_and_body_only_cannot_send_a_key() {
+    let (store, mut connection, service) = fixture().await;
+    let first = service
+        .review(store.native_catalog(), &connection.id, 1, &route(2), 100)
+        .await
+        .unwrap();
+    service
+        .approve_generation2(
+            &store,
+            &uuid::Uuid::new_v4().to_string(),
+            &first.review_id,
+            PlaintextConsent::BodyOnly,
+            &route(2),
+            101,
+        )
+        .await
+        .unwrap();
+    connection.auth_mode = "bearer".into();
+    store.save_connection(connection.clone()).await.unwrap();
+    assert!(matches!(
+        store
+            .native_catalog()
+            .connection_route_approval(&connection.id, 2, 1, &route(2))
+            .await,
+        Err(Error::GateClosed)
+    ));
+    let review = service
+        .review(store.native_catalog(), &connection.id, 2, &route(2), 102)
+        .await
+        .unwrap();
+    assert!(matches!(
+        service
+            .approve_generation2(
+                &store,
+                &uuid::Uuid::new_v4().to_string(),
+                &review.review_id,
+                PlaintextConsent::BodyOnly,
+                &route(2),
+                103
+            )
+            .await,
+        Err(Error::ConnectionRouteBlocked)
+    ));
+    let receipt = service
+        .approve_generation2(
+            &store,
+            &uuid::Uuid::new_v4().to_string(),
+            &review.review_id,
+            PlaintextConsent::DedicatedKeyAndBody,
+            &route(2),
+            104,
+        )
+        .await
+        .unwrap();
+    assert_eq!(receipt.revision, 2);
+    let approved = store
+        .native_catalog()
+        .connection_route_approval(&connection.id, 2, 2, &route(2))
+        .await
+        .unwrap();
+    approved.revalidate(&route(2), AuthMode::Bearer, 2).unwrap();
+    assert!(approved.revalidate(&route(2), AuthMode::None, 2).is_err());
+}

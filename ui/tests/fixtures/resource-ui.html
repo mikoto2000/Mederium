@@ -3795,13 +3795,22 @@
         }
         if (command === "review_connection_route" && scene === "models") {
           if (commandCount(command) === 1) throw "ConnectionAddressUnresolved";
+          const connection = catalog.connections[0];
+          const discovery = snapshot.connectionDiscovery?.find(
+            (item) => item.connectionId === connection.id,
+          );
           return {
             reviewId: "route-review",
-            url: catalog.connections[0].url,
+            connectionId: connection.id,
+            connectionRevision: connection.revision,
+            approvalRevision: discovery?.approvalRevision ?? 0,
+            url: connection.url,
             addresses: ["192.0.2.1"],
             network: "fixture",
             interface: null,
+            authMode: connection.authMode,
             plaintext: false,
+            expiresInMs: 120_000,
           };
         }
         if (command === "approve_connection_route" && scene === "models")
