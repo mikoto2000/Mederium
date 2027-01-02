@@ -15,7 +15,10 @@ import type {
 import { ActionDialog } from "./ActionDialog.js";
 import { residentModelLabel } from "./ResourceEditors.js";
 import { ModelFormatCheck } from "./ModelFormatCheck.js";
-import { modelPreparation } from "./ResourcePreparation.js";
+import {
+  modelCheckWorldNotice,
+  modelPreparation,
+} from "./ResourcePreparation.js";
 import { ModelResponseCheck } from "./ResourceRecovery.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
 import {
@@ -815,7 +818,10 @@ function ConnectionCard({
         return (
           <section key={profile.id}>
             <h5>{profile.modelId}</h5>
-            <p>登録済み。{modelPreparation(snapshot, profile.id)?.detail}</p>
+            <p>
+              登録済み。
+              {modelPreparation(snapshot, profile.id, discovery.stale)?.detail}
+            </p>
             {connectionApplied && applied && (
               <ModelResponseCheck
                 profile={profile}
@@ -850,6 +856,7 @@ function ConnectionCard({
               setting={setting}
               initialResponses={initialResponses}
               snapshot={snapshot}
+              snapshotStale={discovery.stale}
               service={service}
               command={command}
               busy={busy}
@@ -1036,6 +1043,7 @@ function ModelTransportEditor({
   setting,
   initialResponses,
   snapshot,
+  snapshotStale,
   service,
   command,
   busy,
@@ -1050,6 +1058,7 @@ function ModelTransportEditor({
   connection: Connection;
   setting?: TokenModelSetting;
   snapshot: Snapshot;
+  snapshotStale: boolean;
   service: ResourceApplicationService;
   command: ResourceCommand;
   busy: boolean;
@@ -1094,7 +1103,7 @@ function ModelTransportEditor({
   const candidateStale =
     appliedCandidate !== undefined && appliedCandidate.binding !== binding;
   const unavailable = !snapshot.catalog.world
-    ? "API形式の確認を使うには箱庭の世界を作成してください。手動で形式を選べます。"
+    ? `${modelCheckWorldNotice(snapshot, snapshotStale)}API形式は手動で設定できます。`
     : !available || conflict
       ? "最新の接続先とモデルを確認してください。"
       : !snapshot.realInferenceEnabled || !snapshot.settings.nativeMode

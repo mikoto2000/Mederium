@@ -825,6 +825,7 @@ export function ResourceApp({
   const preparation = snapshot && (
     <ResourcePreparation
       snapshot={snapshot}
+      snapshotStale={snapshotPending || !!pollError}
       discoveryResults={discoveryResults}
       busy={busy || interrupting || snapshotPending || !!pollError}
       onAction={prepareAction}

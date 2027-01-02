@@ -3,6 +3,37 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ResourceConnections } from "../../.test-build/ResourceConnections.js";
+import { modelPreparation } from "../../.test-build/ResourcePreparation.js";
+
+test("model preparation distinguishes an unselected observation scope from an empty world list", () => {
+  const catalog = {
+    world: null,
+    connections: [{ id: "c", name: "接続先", revision: 1 }],
+    profiles: [{ id: "p", modelId: "model", connectionId: "c", revision: 1 }],
+  };
+  for (const [observationWorlds, stale, reason] of [
+    [[], false, "世界はまだ登録されていません。"],
+    [undefined, false, "世界一覧をまだ取得できていません。"],
+    [[], true, "最新の世界一覧を読み込めませんでした。"],
+    [[{ places: [] }], false, "登録済みの世界にはまだ場がありません。"],
+    [[{ places: [{}] }], false, "観察する場が未選択です。"],
+  ]) {
+    const snapshot = {
+      catalog,
+      editingCatalog: catalog,
+      observationWorlds,
+      modelPreparation: [{ profileId: "p", status: "CheckResponse" }],
+    };
+    const response = modelPreparation(snapshot, "p", stale);
+    assert.ok(response.detail.includes(reason), response.detail);
+    assert.equal(response.action, undefined);
+    snapshot.modelPreparation[0].status = "ModelContract";
+    const format = modelPreparation(snapshot, "p", stale);
+    assert.ok(format.detail.includes(reason), format.detail);
+    assert.equal(format.action.target, "ModelContract:p");
+    assert.equal(format.action.unavailable, false);
+  }
+});
 
 test("new models use only current evidence for the same connection and model", () => {
   const connection = {
