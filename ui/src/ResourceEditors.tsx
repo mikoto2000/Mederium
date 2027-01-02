@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { ActionDialog } from "./ActionDialog.js";
 import type { DialogDisclosure } from "./ActionDialog.js";
 import { AvatarPicker } from "./AgentAvatar.js";
@@ -130,6 +130,7 @@ export function ResourceWorldEditor({
   save: (value: World) => Promise<boolean>;
 }) {
   const [id] = useState(() => value?.id ?? crypto.randomUUID());
+  const backgroundId = useId();
   const submitting = useRef(false);
   const registered = !!value && value.revision > 0;
   return (
@@ -161,20 +162,34 @@ export function ResourceWorldEditor({
           disabled={busy}
         />
       </label>
-      <label>
-        世界の背景
+      <div className="world-background-field">
+        <label htmlFor={backgroundId}>世界の背景</label>
+        <p id={`${backgroundId}-description`}>
+          時代や文化、自然の法則、暮らしの習わしなど、この世界の住人が広く知っていることを書きます。
+        </p>
         <textarea
+          id={backgroundId}
           name="markdown"
+          aria-describedby={`${backgroundId}-description ${backgroundId}-note`}
           defaultValue={value?.markdown ?? ""}
           readOnly={registered}
           disabled={busy}
         />
-      </label>
-      <p>
-        {registered
-          ? "登録後の背景は閲覧専用です。誤記は管理画面の訂正操作から修正できます。名前と会話の間隔は変更できます。"
-          : "背景は空欄でも登録できます。登録後の誤記は、世界を停止してから訂正できます。"}
-      </p>
+        <p id={`${backgroundId}-note`}>
+          {registered
+            ? "登録後の背景は閲覧専用です。誤記は管理画面の訂正操作から修正できます。名前と会話の間隔は変更できます。"
+            : "背景は空欄でも登録できます。登録後の誤記は、世界を停止してから訂正できます。"}
+        </p>
+        <p>記入例（架空）</p>
+        <dl className="world-background-examples">
+          <dt>世界の背景</dt>
+          <dd>満月の夜は潮が空へ昇り、港では鐘を鳴らす習わしがある。</dd>
+          <dt>場の様子</dt>
+          <dd>岬の灯台には青い灯りと古い鐘がある。</dd>
+          <dt>住人設定</dt>
+          <dd>灯台守のミナは慎重で、初対面の人には口数が少ない。</dd>
+        </dl>
+      </div>
       <label>
         会話の間隔（秒）
         <input

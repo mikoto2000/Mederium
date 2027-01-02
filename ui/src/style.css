@@ -834,6 +834,30 @@ nav {
 .action-dialog input[type="password"] {
   width: 100%;
 }
+.world-background-field {
+  margin-block: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.world-background-field > p {
+  margin-block: 0.5rem;
+}
+.world-background-examples {
+  margin: 0;
+}
+.world-background-examples dt {
+  font-weight: 600;
+}
+.world-background-examples dd {
+  margin-inline-start: 1rem;
+}
+.world-background-examples dd + dt {
+  margin-block-start: 0.5rem;
+}
+@media (max-width: 360px) {
+  .action-dialog:has(.world-background-field) > .dialog-heading {
+    position: static;
+  }
+}
 .world-set-item-label {
   min-inline-size: 0;
   overflow-wrap: anywhere;
