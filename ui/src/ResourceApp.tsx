@@ -9,6 +9,7 @@ import {
 import type {
   Connection,
   DiscoveredModel,
+  GardenDeletionGuard,
   GardenTarget,
   ObservationDestination,
   ResourceApplicationService,
@@ -172,6 +173,10 @@ export function ResourceApp({
     useState<FileTransferDestination>();
   const [companionMounted, setCompanionMounted] = useState(false);
   const [gardenTarget, setGardenTarget] = useState<GardenTarget>();
+  const gardenDeletion = useRef<{
+    target: GardenTarget;
+    acknowledged: boolean;
+  }>(undefined);
   const [gardenResidentTarget, setGardenResidentTarget] =
     useState<GardenTarget>();
   const [gardenUsageWorldId, setGardenUsageWorldId] = useState<string>();
@@ -282,6 +287,21 @@ export function ResourceApp({
     const task = (async () => {
       const value = await service.snapshot();
       if (alive.current && snapshotEpoch.current === epoch) {
+        const deletion = gardenDeletion.current;
+        const listedWorlds = value.observationWorlds;
+        const deleted = deletion?.target;
+        const parent =
+          deleted && listedWorlds?.find(({ id }) => id === deleted.worldId);
+        const targetPresent =
+          parent &&
+          (!deleted?.placeId ||
+            parent.places.some(({ id }) => id === deleted.placeId));
+        if (
+          deletion &&
+          (!listedWorlds || (deletion.acknowledged && targetPresent))
+        ) {
+          throw new Error("箱庭の最新一覧を読み込めませんでした。");
+        }
         const scope = JSON.stringify([
           value.catalog.world?.id,
           value.catalog.place?.id,
@@ -312,6 +332,30 @@ export function ResourceApp({
         }
         snapshotReceivedAt.current = performance.now();
         latestSnapshot.current = value;
+        if (deleted && listedWorlds) {
+          gardenDeletion.current = undefined;
+          if (!targetPresent) {
+            const fallback = (
+              parent ??
+              listedWorlds.find(({ id }) => id === value.catalog.world?.id) ??
+              listedWorlds[0]
+            )?.id;
+            setGardenTarget((current) =>
+              current?.worldId === deleted.worldId &&
+              (!deleted.placeId || current.placeId === deleted.placeId)
+                ? fallback
+                  ? { worldId: fallback }
+                  : undefined
+                : current,
+            );
+            setGardenResidentTarget((current) =>
+              current?.worldId === deleted.worldId &&
+              (!deleted.placeId || current.placeId === deleted.placeId)
+                ? undefined
+                : current,
+            );
+          }
+        }
         setDiscoveryResults((previous) => {
           const current = new Map<string, DiscoveryResult>();
           for (const connection of value.editingCatalog.connections) {
@@ -517,6 +561,56 @@ export function ResourceApp({
       await service.introduceScene({ ...draft, commandId });
       attempts.delete(key);
     }, "情景を預かりました。");
+  }
+  function deleteGardenTarget(
+    guard: GardenDeletionGuard,
+    context: NonNullable<Snapshot["operationContext"]>,
+  ) {
+    const target = { worldId: guard.world.id, placeId: guard.place?.id };
+    const kind = guard.place ? "場" : "世界";
+    return command(
+      async () => {
+        const deletion = { target, acknowledged: false };
+        gardenDeletion.current = deletion;
+        try {
+          await service.deleteGardenTarget(guard, context);
+        } catch (error) {
+          // A write response can be lost. Read the original ID before offering another confirmation.
+          const current = await service
+            .gardenDetail(target)
+            .catch(() => undefined);
+          if (current === undefined) {
+            awaitingRefresh.current = () => reportFailure("");
+            setSnapshotPending(true);
+            throw "GardenDeletionResultUnavailable";
+          }
+          if (current !== null) {
+            gardenDeletion.current = undefined;
+            try {
+              await refresh();
+            } catch {
+              awaitingRefresh.current = () => reportFailure("");
+              setSnapshotPending(true);
+            }
+            throw error;
+          }
+        }
+        deletion.acknowledged = true;
+      },
+      `${kind}を削除しました。`,
+      (error) => {
+        if (error === "GardenDeletionResultUnavailable")
+          return "削除結果を確認できませんでした。「状態を読み込み直す」で対象を確認してください。";
+        if (error === "Conflict")
+          return "対象や設定が変わったか、別の処理が進行中です。最新の状態を確認してください。";
+        if (error === "GateClosed")
+          return "観察画面で「停止」を選び、最新の削除対象を確認してください。";
+        if (error === "InvariantViolation")
+          return "履歴の帰属を確認できません。対象のデータを保全するため削除を停止しました。";
+        return resourceErrorMessage(error);
+      },
+      false,
+    );
   }
   function isCurrent(connection: Connection, candidateScope?: string) {
     const current = latestSnapshot.current;
@@ -878,7 +972,9 @@ export function ResourceApp({
                 : undefined
             }
           >
-            世界を登録すると観察できます。
+            {worlds.length
+              ? "箱庭で場を選び、「この場を観察する」を押してください。"
+              : "世界を登録すると観察できます。"}
           </small>
         )}
         <main aria-busy={busy || interrupting || !snapshot}>
@@ -1041,9 +1137,12 @@ export function ResourceApp({
                       navigate("observe");
                     else switchScope(target, "observe");
                   }}
+                  onDeleteGardenTarget={deleteGardenTarget}
                   guideTarget={guideTarget}
                   preparation={
-                    !snapshot.editingCatalog.world && !guideTarget
+                    !snapshot.editingCatalog.world &&
+                    !worlds.length &&
+                    !guideTarget
                       ? preparation
                       : undefined
                   }

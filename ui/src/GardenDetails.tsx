@@ -9,6 +9,7 @@ import {
 import { distinctName } from "./WorldSetFiles.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
 import type {
+  GardenDeletionGuard,
   GardenDetail,
   GardenTarget,
   ObservationDestination,
@@ -28,6 +29,7 @@ export function useGardenDetail(
   const key = JSON.stringify([worldId, placeId]);
   const [result, setResult] = useState<{
     key: string;
+    snapshot: Snapshot;
     detail?: GardenDetail | null;
     error?: boolean;
   }>();
@@ -42,13 +44,24 @@ export function useGardenDetail(
           detail === null ||
           (detail.world.id === worldId &&
             detail.vigor.worldId === worldId &&
+            detail.deletion?.world.id === worldId &&
+            detail.deletion.world.name === detail.world.name &&
+            detail.deletion.world.versions.appliedRevision ===
+              detail.world.revision &&
             (placeId
-              ? detail.place?.id === placeId && detail.place.worldId === worldId
-              : detail.place === null));
-        setResult(matches ? { key, detail } : { key, error: true });
+              ? detail.place?.id === placeId &&
+                detail.place.worldId === worldId &&
+                detail.deletion.place?.id === placeId &&
+                detail.deletion.place.name === detail.place.name &&
+                detail.deletion.place.versions.appliedRevision ===
+                  detail.place.revision
+              : detail.place === null && detail.deletion.place === null));
+        setResult(
+          matches ? { key, snapshot, detail } : { key, snapshot, error: true },
+        );
       },
       () => {
-        if (current) setResult({ key, error: true });
+        if (current) setResult({ key, snapshot, error: true });
       },
     );
     return () => {
@@ -57,6 +70,7 @@ export function useGardenDetail(
   }, [worldId, placeId, key, snapshot, service, attempt]);
   return {
     detail: result?.key === key ? result.detail : undefined,
+    fresh: result?.key === key && result.snapshot === snapshot,
     error: result?.key === key && result.error,
     retry: () => setAttempt((previous) => previous + 1),
   };
@@ -178,6 +192,10 @@ export function GardenDetails({
   onResidents,
   onUsage,
   onObserve,
+  onDelete,
+  displayWorldName,
+  displayPlaceName,
+  detailFresh,
 }: {
   detail: GardenDetail;
   treeWorld: ObservationWorld | undefined;
@@ -189,6 +207,13 @@ export function GardenDetails({
   onResidents: (target: GardenTarget) => void;
   onUsage: (target: GardenTarget) => void;
   onObserve: (target: ObservationDestination) => void;
+  onDelete: (
+    guard: GardenDeletionGuard,
+    context: NonNullable<Snapshot["operationContext"]>,
+  ) => Promise<boolean>;
+  displayWorldName: string;
+  displayPlaceName?: string;
+  detailFresh: boolean;
 }) {
   const { world, place, versions, vigor, pending } = detail;
   const target = { worldId: world.id, placeId: place?.id };
@@ -391,6 +416,115 @@ export function GardenDetails({
           会話を停止すると観察する場を切り替えられます。
         </small>
       )}
+      <GardenDeletion
+        detail={detail}
+        context={context}
+        worldName={displayWorldName}
+        placeName={displayPlaceName}
+        busy={busy}
+        stale={stale || !detailFresh}
+        stopped={stopped}
+        onDelete={onDelete}
+      />
     </>
+  );
+}
+
+function GardenDeletion({
+  detail,
+  context,
+  worldName,
+  placeName,
+  busy,
+  stale,
+  stopped,
+  onDelete,
+}: {
+  detail: GardenDetail;
+  context: Snapshot["operationContext"];
+  worldName: string;
+  placeName?: string;
+  busy: boolean;
+  stale: boolean;
+  stopped: boolean;
+  onDelete: (
+    guard: GardenDeletionGuard,
+    context: NonNullable<Snapshot["operationContext"]>,
+  ) => Promise<boolean>;
+}) {
+  const [confirmed, setConfirmed] = useState<{
+    guard: GardenDeletionGuard;
+    context: NonNullable<Snapshot["operationContext"]>;
+    worldName: string;
+    placeName?: string;
+  }>();
+  const attempted = useRef(false);
+  const [submitted, setSubmitted] = useState(false);
+  const kind = detail.place ? "場" : "世界";
+  const guard = detail.deletion;
+  const changed =
+    confirmed &&
+    (confirmed.context.sessionId !== context?.sessionId ||
+      confirmed.context.epoch !== context?.epoch ||
+      confirmed.worldName !== worldName ||
+      confirmed.placeName !== placeName ||
+      JSON.stringify(confirmed.guard) !== JSON.stringify(guard));
+  const available =
+    confirmed && stopped && !busy && !stale && !detail.pending && !changed;
+
+  return (
+    <ActionDialog
+      title={`${kind}の削除を確認`}
+      buttonLabel={`${kind}を削除する`}
+      cancelLabel="取消"
+      busy={busy}
+      disabled={stale || !context || !guard}
+      closeOnSuccess={`${kind}を削除しました。`}
+      onOpened={() => {
+        if (!context || !guard) return;
+        attempted.current = false;
+        setSubmitted(false);
+        setConfirmed({ guard, context, worldName, placeName });
+      }}
+      onClosed={() => setConfirmed(undefined)}
+    >
+      {confirmed && (
+        <>
+          <p>世界「{confirmed.worldName}」</p>
+          {confirmed.placeName && <p>場「{confirmed.placeName}」</p>}
+          <p>
+            {detail.place
+              ? "この場の定義、公開待ち・公開履歴、観察仲間の履歴を削除します。住人は世界に残り、場未配置・未参加に戻ります。"
+              : `世界と配下の場 ${confirmed.guard.places.length} 件の定義、公開待ち・公開履歴、観察仲間の履歴を削除します。住人は世界未所属・場未配置・未参加に戻ります。`}
+          </p>
+          <p>
+            対象の住人 {confirmed.guard.residents.length}{" "}
+            人の定義、本人の記憶・経験とその出典、確定済みの利用実績は残ります。
+          </p>
+          <p>削除は確定すると取り消せません。</p>
+        </>
+      )}
+      {!stopped && !busy && (
+        <p>観察画面で「停止」を選び、処理が終わってから開き直してください。</p>
+      )}
+      {detail.pending && <p>受け付けた設定変更の反映を待ってください。</p>}
+      {(changed || (submitted && !busy)) && (
+        <p role="status">
+          閉じて最新の対象を確認してから、開き直してください。
+        </p>
+      )}
+      <button
+        type="button"
+        disabled={!available || submitted}
+        onClick={() => {
+          if (!confirmed || !available || attempted.current) return;
+          attempted.current = true;
+          setSubmitted(true);
+          void onDelete(confirmed.guard, confirmed.context);
+        }}
+      >
+        この{kind}を削除する
+      </button>
+    </ActionDialog>
   );
 }

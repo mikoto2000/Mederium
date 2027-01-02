@@ -4,6 +4,7 @@ import type { FileTransferDestination } from "./SettingsFileTransfer.js";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { WorldTreeExpansion } from "./useWorldTreeExpansion.js";
 import type {
+  GardenDeletionGuard,
   GardenTarget,
   ObservationDestination,
   ResourceApplicationService,
@@ -34,7 +35,6 @@ import {
   ResourceResidentEditor,
   ResourceSampleEditor,
   ResourceWorldEditor,
-  ResourceWorldDeletion,
   DefinitionCorrection,
 } from "./ResourceEditors.js";
 export type ManagementPage = "garden" | "residents" | "usage" | "settings";
@@ -86,6 +86,7 @@ export function ResourceManagement({
   onGardenResidents,
   onGardenUsage,
   onObserveTarget,
+  onDeleteGardenTarget,
 }: {
   gardenTarget?: GardenTarget;
   onGardenTarget: (target: GardenTarget) => void;
@@ -94,6 +95,10 @@ export function ResourceManagement({
   onGardenResidents: (target: GardenTarget) => void;
   onGardenUsage: (target: GardenTarget) => void;
   onObserveTarget: (target: ObservationDestination) => void;
+  onDeleteGardenTarget: (
+    target: GardenDeletionGuard,
+    context: NonNullable<Snapshot["operationContext"]>,
+  ) => Promise<boolean>;
   settingsSection?: SettingsSection;
   fileTransferDestination?: FileTransferDestination;
   companionUsageWorldId?: string;
@@ -221,6 +226,11 @@ export function ResourceManagement({
               <p>
                 サンプルを確認して箱庭を登録できます。登録時に外部送信はありません。
               </p>
+              {!!snapshot.managedResidents?.length && (
+                <button type="button" onClick={() => onNavigate("residents")}>
+                  全住人を見る
+                </button>
+              )}
               {guideTarget === "samples" ? (
                 <ActionDialog
                   title="サンプルを確認"
@@ -496,43 +506,19 @@ export function ResourceManagement({
                       treeWorld={treeWorld}
                       snapshot={snapshot}
                       stale={snapshotStale}
+                      detailFresh={loaded.fresh}
                       busy={busy}
                       service={service}
                       command={command}
                       onResidents={onGardenResidents}
                       onUsage={onGardenUsage}
                       onObserve={onObserveTarget}
+                      onDelete={onDeleteGardenTarget}
+                      displayWorldName={
+                        displayWorldName ?? loaded.detail.world.name
+                      }
+                      displayPlaceName={displayPlaceName}
                     />
-                    {!loaded.detail.place &&
-                      snapshot.catalog.world?.id === loaded.detail.world.id && (
-                        <ResourceWorldDeletion
-                          key={loaded.detail.world.id}
-                          world={loaded.detail.world}
-                          operationContext={snapshot.operationContext}
-                          stopped={
-                            snapshot.lifecycle === "Stopped" &&
-                            !snapshot.runIntent &&
-                            !snapshot.busy &&
-                            !snapshotStale
-                          }
-                          busy={busy}
-                          save={async (target, context) => {
-                            const deleted = await command(
-                              () =>
-                                service.deleteWorld(
-                                  target.id,
-                                  target.revision,
-                                  target.name,
-                                  context,
-                                ),
-                              "世界を削除しました。新しい世界を登録できます。",
-                              "世界を削除できませんでした。",
-                            );
-                            if (deleted) onNavigate("garden");
-                            return deleted;
-                          }}
-                        />
-                      )}
                   </>
                 ) : (
                   <p role="status">箱庭の詳細を読み込んでいます…</p>
