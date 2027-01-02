@@ -28,6 +28,16 @@ test("first preparation returns from read-only sample results without selecting 
   baseURL,
 }) => {
   const external = [];
+  const preparationKeyWarnings = [];
+  page.on("console", (message) => {
+    const text = message.text();
+    if (
+      text.includes('unique "key" prop') &&
+      text.includes("ResourcePreparation")
+    ) {
+      preparationKeyWarnings.push(text);
+    }
+  });
   await context.route("**/*", (route) => {
     const { origin } = new URL(route.request().url());
     if (origin === baseURL) return route.continue();
@@ -69,11 +79,13 @@ test("first preparation returns from read-only sample results without selecting 
   await expect(
     page.getByText(/箱庭で場を選び、「この場を観察する」/),
   ).toBeVisible();
+  await expect(button(preparation, "箱庭を開く")).toBeVisible();
   expect((await inspect(page)).catalog).toMatchObject({
     world: null,
     place: null,
   });
   expect(external).toEqual([]);
+  expect(preparationKeyWarnings).toEqual([]);
   expect(
     (await calls(page))
       .map(({ command }) => command)
