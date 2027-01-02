@@ -861,6 +861,84 @@ test("ZIP results distinguish same-name worlds and places without selecting a de
   );
 });
 
+for (const kinds of [
+  { world: "世界" },
+  { world: "世界", place: "場", resident: "住人" },
+]) {
+  test(`world set distinguishes a live name from a deleted status in ${Object.values(kinds).join("・")} results`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await context.route("**/*", (route) =>
+      new URL(route.request().url()).origin === baseURL
+        ? route.continue()
+        : route.abort(),
+    );
+    await page.goto(
+      "/ui/tests/fixtures/resource-ui.html?scene=world-sets&sampleStart=empty&receiptNameCollision",
+    );
+    await openFileTransfer(page);
+    const button = (parent, name) =>
+      parent.getByRole("button", { name, exact: true });
+    const dialog = page.getByRole("dialog", {
+      name: "ワールドセットを取り込む",
+    });
+    const result = dialog.getByRole("region", { name: "取り込み結果" });
+    async function review() {
+      await button(page, "ワールドセットを取り込む").click();
+      await button(dialog, "取り込む ZIP ファイルを選ぶ").click();
+      for (const name of Object.values(kinds)) {
+        const choices = dialog
+          .getByRole("group", { name, exact: true })
+          .getByRole("checkbox");
+        await choices.nth(0).check();
+        await choices.nth(1).check();
+      }
+      await button(dialog, "取り込み内容を確認").click();
+    }
+
+    await review();
+    await button(dialog, "取り込みを確定").click();
+    await button(dialog, "取り込み結果を閉じる").click();
+    const original = await page.evaluate(() =>
+      window.markWorldSetReceiptItemsDeleted(),
+    );
+    for (const kind of Object.keys(kinds)) {
+      expect(original.items.filter((item) => item.kind === kind)).toMatchObject(
+        [
+          { deleted: false, name: "削除済み" },
+          { deleted: true, name: null },
+        ],
+      );
+    }
+
+    await review();
+    await button(dialog, "前回の取り込み結果を見る").click();
+    for (const [kind, name] of Object.entries(kinds)) {
+      const group = result
+        .getByRole("heading", { name: `${name} 2 件` })
+        .locator("..");
+      const rows = group.getByRole("listitem");
+      const parent = kind === "place" ? "（「削除済み」）" : "";
+      const liveLabel = `「削除済み」${parent}`;
+      const deletedLabel = `削除済みの${name}${parent}`;
+      await expect(group.getByText("うち削除済み 1 件")).toBeVisible();
+      await expect(rows).toHaveText([liveLabel, deletedLabel]);
+      expect(await rows.nth(0).ariaSnapshot()).toContain(
+        `listitem: ${liveLabel}`,
+      );
+      expect(await rows.nth(1).ariaSnapshot()).toContain(
+        `listitem: ${deletedLabel}`,
+      );
+    }
+    await expect(result.getByText(/合成の削除対象/)).toHaveCount(0);
+    expect(await page.evaluate(() => window.readWorldSetReceipt())).toEqual(
+      original,
+    );
+  });
+}
+
 test("world set replays a deleted resident receipt and recreates only an explicit copy", async ({
   page,
 }) => {

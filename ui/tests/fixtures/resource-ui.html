@@ -1021,13 +1021,14 @@
       let worldSetReview = null;
       const worldSetReceipts = new Map();
       const worldSetOperations = new Map();
-      const deletedImportedResidents = new Set();
+      const deletedImportedItems = new Set();
+      const receiptNameCollision = logParams.has("receiptNameCollision");
       const receiptStatus = (receipt) =>
         receipt
           ? {
               ...receipt,
               items: receipt.items.map((item) =>
-                deletedImportedResidents.has(item.id)
+                deletedImportedItems.has(item.id)
                   ? { ...item, deleted: true, name: null }
                   : item,
               ),
@@ -1156,6 +1157,15 @@
         }
         window.worldSetCalls = calls;
         window.readWorldSetSnapshot = () => structuredClone(snapshot);
+        if (receiptNameCollision) {
+          window.markWorldSetReceiptItemsDeleted = () => {
+            const receipt = [...worldSetOperations.values()].at(-1);
+            for (const item of receipt.items) {
+              if (item.key.endsWith("-b")) deletedImportedItems.add(item.id);
+            }
+            return structuredClone(receiptStatus(receipt));
+          };
+        }
       }
 
       if (scene === "resident-cards") {
@@ -2507,7 +2517,11 @@
                 hasMemory = false,
               ) => ({
                 key,
-                name,
+                name: receiptNameCollision
+                  ? key.endsWith("-a")
+                    ? "削除済み"
+                    : `合成の削除対象（${kind}）`
+                  : name,
                 kind,
                 parent,
                 hasMemory,
@@ -2537,7 +2551,7 @@
                       "world-set-place-b",
                       "合成の窓辺",
                       "place",
-                      "world-set-b",
+                      receiptNameCollision ? "world-set-a" : "world-set-b",
                     ),
                     item(
                       "world-set-place-c",
@@ -2820,7 +2834,7 @@
                   snapshot.operationContext.sessionId
               )
                 throw "Conflict";
-              deletedImportedResidents.add(target.id);
+              deletedImportedItems.add(target.id);
               snapshot.managedResidents = snapshot.managedResidents.filter(
                 ({ definition }) => definition.id !== target.id,
               );
