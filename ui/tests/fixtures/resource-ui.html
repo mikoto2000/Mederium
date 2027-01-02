@@ -710,6 +710,13 @@
           authMode: "none",
         }));
         const params = new URLSearchParams(location.search);
+        if (params.has("http-route")) {
+          catalog.connections[0].url =
+            "http://a-long-fixture-name-for-testing-the-destination-review.invalid:8080/v1";
+        }
+        if (params.has("bearer-route")) {
+          catalog.connections[0].authMode = "bearer";
+        }
         const approved = params.has("approved");
         if (params.has("format-check")) {
           snapshot.settings.nativeMode = true;
@@ -2232,13 +2239,25 @@
               throw "ConnectionAddressUnresolved";
             const reviewId = `${connection.id}:${connection.revision}:${connection.url}`;
             onboardingRouteReviews.set(reviewId, { ...connection });
+            const plaintext = connection.url.startsWith("http://");
+            const approval = snapshot.connectionDiscovery.find(
+              (item) => item.connectionId === connection.id,
+            );
             return {
               reviewId,
+              connectionId: connection.id,
+              connectionRevision: connection.revision,
+              approvalRevision: approval.approvalRevision ?? 0,
               url: connection.url,
-              addresses: ["192.0.2.1"],
+              addresses: plaintext
+                ? ["192.168.1.2", "192.168.1.3"]
+                : ["192.0.2.1"],
               network: "fixture",
-              interface: null,
-              plaintext: false,
+              interface: plaintext ? 7 : null,
+              plaintext,
+              authMode: connection.authMode,
+              expiresInMs: 120_000,
+              ...discovery.routeReviewOverride,
             };
           }
           if (command === "approve_connection_route") {
@@ -2253,6 +2272,8 @@
               current.url !== review.url
             )
               throw "ConnectionRouteChanged";
+            if (discovery.routeApprovalError)
+              throw discovery.routeApprovalError;
             const entry = snapshot.connectionDiscovery.find(
               (item) =>
                 item.connectionId === review.id &&

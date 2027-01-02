@@ -1942,6 +1942,9 @@ main:has(dialog:modal) > .snapshot-retry,
   gap: 0.35rem 0.75rem;
   overflow-wrap: anywhere;
 }
+.route-review-details {
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+}
 .review-details dd {
   margin: 0;
 }

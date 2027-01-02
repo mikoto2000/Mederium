@@ -430,6 +430,27 @@ const connectionEditConflict =
   "接続先の設定が変わりました。この画面を閉じ、最新の設定を開き直してください。";
 const profileSaved = "モデル情報を受け付けました。";
 
+function reviewedConnectionFacts(route: RouteReview, connection: Connection) {
+  if (
+    route.connectionId !== connection.id ||
+    route.connectionRevision !== connection.revision ||
+    route.url !== connection.url ||
+    route.authMode !== connection.authMode ||
+    (route.authMode !== "none" && route.authMode !== "bearer")
+  ) {
+    return;
+  }
+  const https = route.plaintext === false && route.url.startsWith("https://");
+  const http = route.plaintext === true && route.url.startsWith("http://");
+  if (!https && !http) return;
+
+  return {
+    transport: https ? "HTTPS" : "HTTP（暗号化なし）",
+    authentication: route.authMode === "none" ? "認証なし" : "APIキー認証",
+    usesKey: route.authMode === "bearer",
+  };
+}
+
 function ConnectionCard({
   connection,
   snapshot,
@@ -438,6 +459,7 @@ function ConnectionCard({
   command,
 }: Props & { connection: Connection }) {
   const headingId = useId();
+  const routeWarningId = useId();
   const feedbackTarget = JSON.stringify([connection.id, connection.revision]);
   const { capturePreviewScope } = useContext(CommandFeedbackContext);
   const [review, setReview] = useState<{
@@ -531,6 +553,10 @@ function ConnectionCard({
       false,
     );
   }
+  const routeFacts =
+    route && connectionApplied
+      ? reviewedConnectionFacts(route, connection)
+      : undefined;
   const routeControls = (completesGuide: boolean) => (
     <>
       <p>現在の送信経路を確認します。この操作で推論は行いません。</p>
@@ -542,9 +568,13 @@ function ConnectionCard({
       </button>
       {route && review?.standalone === completesGuide && (
         <>
-          <dl className="review-details">
+          <dl className="review-details route-review-details">
             <dt>送信先</dt>
             <dd>{route.url}</dd>
+            <dt>通信方式</dt>
+            <dd>{routeFacts?.transport ?? "未確認"}</dd>
+            <dt>認証方式</dt>
+            <dd>{routeFacts?.authentication ?? "未確認"}</dd>
             <dt>IPアドレス</dt>
             <dd>
               <ul>
@@ -558,14 +588,24 @@ function ConnectionCard({
             <dt>インターフェース</dt>
             <dd>{route.interface ?? "確認できません"}</dd>
           </dl>
+          {!routeFacts && (
+            <p>
+              通信方式または認証方式を確認できません。「現在の経路を確認」から確認し直してください。
+            </p>
+          )}
           {route.plaintext && (
             <>
-              <p>
-                暗号化されていない経路です。本文とキーの送信許可を区別します。
+              <p id={`${routeWarningId}-${completesGuide}`}>
+                <strong>HTTPでは本文が暗号化されません。</strong>
+                住人設定・記憶・会話などが平文で送られ、盗み見や改ざんのおそれがあります。「本文だけ許可」ではAPIキーを送りません。
+                {routeFacts?.usesKey === false
+                  ? "この接続先では認証にAPIキーを使いません。"
+                  : "HTTPSを推奨します。APIキーを送る場合、APIキーも平文で送られ、盗み見や悪用のおそれがあります。HTTPでキーを送るには、この接続専用の制限付きAPIキーが必要です。"}
               </p>
               <label>
                 平文送信
                 <select
+                  aria-describedby={`${routeWarningId}-${completesGuide}`}
                   value={plaintext}
                   onChange={(event) =>
                     setPlaintext(event.target.value as PlaintextConsent)
