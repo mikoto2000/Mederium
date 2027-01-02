@@ -283,6 +283,40 @@ async fn sources_in(
     }
     Ok((profile, connection))
 }
+
+/// Resolves the effective profile id for a resident at an execution boundary.
+/// An explicitly assigned profile is kept as-is; an unassigned resident inherits
+/// the application default model, and no default means the model is missing.
+pub(crate) async fn effective_profile_id_for_agent_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+) -> Result<String, Error> {
+    let assigned: Option<Option<String>> =
+        sqlx::query_scalar("SELECT model_profile_id FROM agents WHERE id=?")
+            .bind(agent)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(storage)?;
+    match assigned {
+        Some(Some(profile)) => Ok(profile),
+        Some(None) => default_resident_model_in(tx)
+            .await?
+            .ok_or(Error::ModelContractMissing),
+        None => Err(Error::ModelContractMissing),
+    }
+}
+
+/// The application-wide default model, or `None` when it is unset or retired.
+pub(crate) async fn default_resident_model_in(
+    tx: &mut Transaction<'_, Sqlite>,
+) -> Result<Option<String>, Error> {
+    sqlx::query_scalar("SELECT profile_id FROM default_resident_model WHERE singleton=1")
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(storage)
+        .map(Option::flatten)
+}
+
 pub(crate) async fn load_in(
     tx: &mut Transaction<'_, Sqlite>,
     profile: &str,

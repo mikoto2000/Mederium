@@ -366,11 +366,8 @@ async fn model_source_in(
     retry: Option<&str>,
 ) -> Result<Source, Error> {
     let soul_hash = format!("{:x}", Sha256::digest(agent.markdown.as_bytes()));
-    let profile = agent
-        .model_profile_id
-        .as_deref()
-        .ok_or(Error::ModelContractMissing)?;
-    let model = crate::resource_model::load_in(tx, profile).await?;
+    let profile = crate::resource_model::effective_profile_id_for_agent_in(tx, &agent.id).await?;
+    let model = crate::resource_model::load_in(tx, &profile).await?;
     let connection = model.connection();
     let connection_guard_revision =
         crate::resource_ledger::ResourceLedger::connection_ready_for_turn_in(
@@ -3390,6 +3387,97 @@ pub(crate) mod tests {
                 .unwrap(),
             0
         );
+        store.close().await;
+    }
+    #[tokio::test]
+    async fn unassigned_resident_inherits_the_app_default_model() {
+        let (store, signal, _clock) = assessed_fixture().await;
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        agent.model_profile_id = None;
+        store.save_agent(agent).await.unwrap();
+        store
+            .save_default_resident_model(Some(PROFILE), 0)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let prep = store
+            .prepare_turn("77777777-7777-4777-8777-777777777777")
+            .await
+            .unwrap();
+        let drafts = store
+            .prepare_decision_drafts(&prep, signal.permit())
+            .await
+            .unwrap();
+        assert_eq!(drafts.len(), 1);
+        assert_eq!(drafts[0].identity().facts().profile_id, PROFILE);
+        store.close().await;
+    }
+
+    #[tokio::test]
+    async fn explicit_resident_model_ignores_the_app_default() {
+        let (store, signal, _clock) = assessed_fixture().await;
+        let mut other = store.catalog().await.unwrap().profiles.remove(0);
+        other.id = "77777777-7777-4777-8777-777777777777".into();
+        other.model_id = "fixture-other-2026-01-01".into();
+        other.revision = 0;
+        store.save_profile(other.clone()).await.unwrap();
+        store
+            .save_token_model(
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaabb",
+                TokenModelSetting {
+                    profile_id: other.id.clone(),
+                    profile_revision: 1,
+                    connection_revision: 1,
+                    revision: 0,
+                    model_name: "Frozen model".into(),
+                    adapter: "OpenAIResponses".into(),
+                    input_method: "OpenAIExactInputTokens".into(),
+                    total_output_confirmed: true,
+                    evidence_source: "offline fixture".into(),
+                    reasoning: Default::default(),
+                },
+            )
+            .await
+            .unwrap();
+        store
+            .save_default_resident_model(Some(&other.id), 0)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let prep = store
+            .prepare_turn("88888888-8888-4888-8888-888888888888")
+            .await
+            .unwrap();
+        let drafts = store
+            .prepare_decision_drafts(&prep, signal.permit())
+            .await
+            .unwrap();
+        assert_eq!(drafts[0].identity().facts().profile_id, PROFILE);
+        store.close().await;
+    }
+
+    #[tokio::test]
+    async fn unassigned_resident_without_default_has_no_model() {
+        let (store, _signal, _clock) = assessed_fixture().await;
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        agent.model_profile_id = None;
+        store.save_agent(agent).await.unwrap();
+        sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        assert!(matches!(
+            store
+                .prepare_turn("99999999-9999-4999-8999-999999999999")
+                .await,
+            Err(mederium_domain::Error::GateClosed)
+        ));
         store.close().await;
     }
 }
