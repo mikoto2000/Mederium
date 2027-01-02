@@ -4160,9 +4160,16 @@
           );
           await wait(() => !active());
           await visit("箱庭");
-          await wait(() => button("世界を削除する"));
-          button("世界を削除する").click();
-          await wait(() => active());
+          markStage("world-deletion");
+          const openDeletion = async () => {
+            await wait(
+              () =>
+                button("世界を削除する") && !button("世界を削除する").disabled,
+            );
+            button("世界を削除する").click();
+            await wait(() => active());
+          };
+          await openDeletion();
           check(
             !active().querySelector("input"),
             "deletion is confirmed with a dedicated button",
@@ -4172,7 +4179,7 @@
             commandCount("delete_garden_target") === 0 && catalog.world,
             "cancel leaves the world intact",
           );
-          button("世界を削除する").click();
+          await openDeletion();
           await wait(() => !button("この世界を削除する").disabled);
           button("この世界を削除する").click();
           await wait(() => active()?.querySelector('[role="alert"]'));
@@ -4184,7 +4191,7 @@
           );
           active().querySelector(".dialog-heading button").click();
           await wait(() => !active());
-          button("世界を削除する").click();
+          await openDeletion();
           await wait(() => !button("この世界を削除する").disabled);
           button("この世界を削除する").click();
           await wait(() => button("サンプルワールドを選ぶ"));
