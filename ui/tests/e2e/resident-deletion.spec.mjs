@@ -68,6 +68,21 @@ test("cancels or explicitly deletes only the selected same-name resident", async
   await page.reload();
   await openResidents(page);
   await expect(open).toHaveCount(1);
+
+  await page
+    .getByRole("button", { name: "新しい住人を登録", exact: true })
+    .click();
+  const registration = page.getByRole("dialog", { name: "新しい住人を登録" });
+  await registration.getByLabel("住人の名前").fill("同じ名前");
+  await registration.getByLabel("住人の設定（SOUL）").fill("新しい合成のSOUL");
+  await registration.getByRole("button", { name: /登録確定/ }).click();
+  await expect(open).toHaveCount(2);
+  const [registered] = await commandLog(page);
+  expect(registered.command).toBe("save_managed_resident");
+  expect(registered.args.definition.name).toBe("同じ名前");
+  expect(["fixture-first", "fixture-second"]).not.toContain(
+    registered.args.definition.id,
+  );
 });
 
 test("affiliated and placed residents use the same confirmation while a present resident must exit first", async ({

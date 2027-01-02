@@ -2,6 +2,8 @@
 
 関連範囲は [#155](https://github.com/mikoto2000/Mederium/issues/155)、[IMP-080](../product/IMPROVEMENT_BACKLOG.md#imp-080)、R41、AC119〜122。住人の独立管理は [IMP-110](../product/IMPROVEMENT_BACKLOG.md#imp-110) と R46 を参照。
 
+住人本人のデータを除去する操作は、住人タブの専用確認から実行する。[住人単体の削除契約](RESIDENT_DELETION.md)
+
 ## 確認と拒否
 
 箱庭の世界設定で世界名、削除対象、保持対象、不可逆性を確認し、世界名を入力して確定する。開いた時の世界ID・設定版・Nativeの操作世代を渡す。Nativeは専用リースとSQLiteの単一書き込みトランザクション内で現在の世界と明示停止の状態を照合する。確認して閉じるだけでは保存しない。
