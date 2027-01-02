@@ -5,6 +5,37 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ResourceConnections } from "../../.test-build/ResourceConnections.js";
 import { modelPreparation } from "../../.test-build/ResourcePreparation.js";
 
+test("connection settings describe the saved model as an initial form value", () => {
+  const catalog = {
+    connections: [{ id: "c", name: "合成接続", revision: 1 }],
+    profiles: [{ id: "p", modelId: "model", connectionId: "c", revision: 1 }],
+    agents: [],
+  };
+  const html = renderToStaticMarkup(
+    React.createElement(ResourceConnections, {
+      snapshot: {
+        catalog,
+        editingCatalog: catalog,
+        lifecycle: "Stopped",
+        officialResponsesConnectionIds: [],
+        credentialStates: [],
+        settings: {
+          defaultResidentModelProfileId: "p",
+          defaultResidentModelRevision: 1,
+          nativeMode: true,
+          tokenModels: [],
+        },
+      },
+      service: {},
+      busy: false,
+      command: () => assert.fail("render must not issue a command"),
+    }),
+  );
+  assert.match(html, /新規登録フォームの初期値/);
+  assert.match(html, /現在の初期値：合成接続 · model/);
+  assert.match(html, /既存住人の更新：0件/);
+});
+
 test("model preparation distinguishes an unselected observation scope from an empty world list", () => {
   const catalog = {
     world: null,

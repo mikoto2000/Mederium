@@ -924,6 +924,7 @@ export function ResourceManagement({
       {page === "settings" && (
         <SettingsContents
           snapshot={snapshot}
+          snapshotStale={snapshotStale}
           service={service}
           busy={busy}
           command={command}
@@ -999,6 +1000,7 @@ function SettingsContents({
   ...props
 }: {
   snapshot: Snapshot;
+  snapshotStale: boolean;
   service: ResourceApplicationService;
   busy: boolean;
   command: ResourceCommand;
