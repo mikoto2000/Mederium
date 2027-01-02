@@ -646,6 +646,20 @@
             usageRevision: 1,
           })),
         );
+        snapshot.accountingExecutions.push({
+          executionId: "connection-pending",
+          worldId: null,
+          worldName: null,
+          connectionName: "接続確認の接続",
+          modelId: "connection-probe-model",
+          modelName: "確認用モデル",
+          scope: "ConnectionTest",
+          status: "PendingSettlement",
+          input: "10",
+          output: "2",
+          total: "12",
+          usageRevision: 1,
+        });
       }
       if (scene === "dormant") {
         Object.assign(tokens, {

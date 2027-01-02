@@ -725,6 +725,43 @@ test("usage recovery identifies both owning worlds before confirming either kind
   expect(settled.args.executionId).toBe("A-PendingSettlement");
 });
 
+test("usage recovery shows world-independent connection-check rows separately from worlds", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 500, height: 700 });
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=accounting-owners",
+  );
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await page
+    .getByRole("button", { name: "利用量で未確定の明細を確認" })
+    .click();
+  await page.getByText("未確定・精算待ちの明細", { exact: true }).click();
+  const table = page.getByRole("table", { name: "確認が必要な利用" });
+  const selector = page.getByLabel("明細を表示する世界");
+  await expect(
+    selector.getByRole("option", { name: "世界に所属しない確認（接続確認）" }),
+  ).toHaveCount(1);
+  await selector.selectOption("world-independent-connection-test");
+  const connection = table
+    .getByRole("row")
+    .filter({ hasText: "接続確認（世界予算外）" });
+  await expect(connection).toHaveCount(1);
+  await expect(connection).toContainText("接続確認の接続");
+  await expect(connection).toContainText("12");
+  await expect(
+    table.getByRole("row").filter({ hasText: "所有世界A" }),
+  ).toHaveCount(0);
+  await selector.selectOption("owner-a");
+  await expect(
+    table.getByRole("row").filter({ hasText: "接続確認（世界予算外）" }),
+  ).toHaveCount(0);
+  await expect(
+    table.getByRole("row").filter({ hasText: "所有世界A" }),
+  ).toHaveCount(2);
+  expect(await page.evaluate(() => window.accountingOwnerCalls)).toEqual([]);
+});
+
 test("observation shows the native retry schedule and stops without another command", async ({
   page,
 }) => {
