@@ -102,13 +102,22 @@ async function editSnapshot(page, edit) {
   );
 }
 
-test("a pending route review shows the Stop receipt inside its approval dialog", async ({
+test("a pending route review shows the Stop receipt and preserves the saved form default", async ({
   page,
   context,
   baseURL,
 }) => {
-  await open(page, context, baseURL);
+  await open(page, context, baseURL, "&existing-model");
+  await editSnapshot(page, () => {
+    const settings = window.onboardingSnapshot.settings;
+    settings.defaultResidentModelProfileId = "fixture-existing-model";
+    settings.defaultResidentModelRevision = 7;
+  });
   await page.getByRole("button", { name: "設定", exact: true }).click();
+  const savedDefault = page
+    .getByText("現在の初期値：東の接続先 · saved-model", { exact: true })
+    .filter({ visible: true });
+  await expect(savedDefault).toBeVisible();
   await card(page, "東").getByRole("button", { name: "送信先を承認" }).click();
   const approval = page.getByRole("dialog", { name: "送信先を承認" });
   const review = approval.getByRole("button", { name: "現在の経路を確認" });
@@ -124,11 +133,25 @@ test("a pending route review shows the Stop receipt inside its approval dialog",
   await page.evaluate(() => window.discovery.releaseRoute());
   await expect(review).toBeEnabled();
   await expect(approval.getByRole("status")).toHaveText(receipt);
+  await expect(
+    approval.getByRole("button", { name: "表示した送信先を承認" }),
+  ).toHaveCount(0);
   await approval.press("Escape");
   await expect(approval).toBeHidden();
   await expect(
     page.getByText(receipt, { exact: true }).filter({ visible: true }),
   ).toHaveCount(0);
+  await expect(savedDefault).toBeVisible();
+  expect(
+    await page.evaluate(() => {
+      const { defaultResidentModelProfileId, defaultResidentModelRevision } =
+        window.onboardingSnapshot.settings;
+      return { defaultResidentModelProfileId, defaultResidentModelRevision };
+    }),
+  ).toEqual({
+    defaultResidentModelProfileId: "fixture-existing-model",
+    defaultResidentModelRevision: 7,
+  });
   expect(await calls(page)).toMatchObject([
     { command: "review_connection_route" },
     { command: "simulation_control", args: { action: "Stop" } },
