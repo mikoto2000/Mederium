@@ -1054,9 +1054,7 @@ function ConnectionCard({
               </p>
               {profile.id ===
                 snapshot.settings.defaultResidentModelProfileId && (
-                <p>
-                  削除が完了すると、既定のモデルは「未設定」になります。
-                </p>
+                <p>削除が完了すると、既定のモデルは「未設定」になります。</p>
               )}
               {assigned.length > 0 && (
                 <p>
@@ -1625,12 +1623,21 @@ function DefaultResidentModel({
     : unavailable
       ? "参照先なし"
       : "未設定";
-  const canSave =
-    !busy &&
-    stopped &&
-    !stale &&
-    !unavailable &&
-    draft.profileId !== (defaultResidentModelProfileId ?? "");
+  const changing = draft.profileId !== (defaultResidentModelProfileId ?? "");
+  const canSave = !busy && stopped && !stale && !unavailable && changing;
+  const residents = snapshot.managedResidents
+    ? snapshot.managedResidents.map(({ definition }) => ({
+        name: definition.name,
+        modelProfileId: definition.modelProfileId ?? null,
+      }))
+    : (snapshot.editingCatalog.agents ?? []).map(
+        ({ name, modelProfileId }) => ({
+          name,
+          modelProfileId: modelProfileId ?? null,
+        }),
+      );
+  const inheriting = residents.filter(({ modelProfileId }) => !modelProfileId);
+  const explicit = residents.filter(({ modelProfileId }) => modelProfileId);
 
   return (
     <>
@@ -1648,10 +1655,26 @@ function DefaultResidentModel({
         }
       >
         <p>
-          アプリ共通の既定モデルとして、モデル未指定の住人と新規住人に適用します。登録時に別のモデルを選ぶこともできます。
+          アプリ共通の既定モデルとして、「既定のモデルを使う」住人と新規住人に適用します。個別に選んだモデルは変更しません。
         </p>
-        <p>既存住人の個別指定：0件変更</p>
         <p>現在の既定：{currentLabel}</p>
+        <p>変更後の既定：{selectedLabel}</p>
+        <p>
+          既定のモデルを使う住人：{inheriting.length}名
+          {inheriting.length > 0 &&
+            `（${inheriting.map(({ name }) => name).join("、")}）`}
+        </p>
+        <p>個別指定の住人：{explicit.length}名（変更しません）</p>
+        {changing && inheriting.length > 0 && (
+          <p>
+            変更すると、既定のモデルを使う住人の送信先・モデルが次の実行から切り替わります。準備済みの内容は古いものとして無効になり、新しい既定での再準備が必要です。進行中の実行は当時のモデルのままです。
+          </p>
+        )}
+        {changing && (
+          <p>
+            新しい接続先・モデルでは、経路の承認や応答確認がまだの場合は準備待ちになります。住人の持続力・記憶特性の評価は引き継ぎます。送信先と費用は保存前に確認してください。
+          </p>
+        )}
         {!stopped && <p>会話を停止してから設定を保存してください。</p>}
         {stale && (
           <p role="alert">

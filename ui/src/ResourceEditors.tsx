@@ -85,23 +85,39 @@ export function ResourceSampleEditor({
 const text = (form: FormData, key: string) => String(form.get(key) ?? "");
 export function ResourceRecipient({
   profileId,
+  defaultProfileId,
   profiles,
   connections,
 }: {
   profileId: string | null;
+  defaultProfileId?: string | null;
   profiles: Profile[];
   connections: Connection[];
 }) {
-  const profile = profiles.find((p) => p.id === profileId);
+  const inherited = profileId === null;
+  const effectiveId = profileId ?? (defaultProfileId || null);
+  const profile = profiles.find((p) => p.id === effectiveId);
   const connection =
     profile && connections.find((c) => c.id === profile.connectionId);
-  return profile && connection ? (
-    <p>
-      送信先: {connection.name} · {connection.url} / モデル: {profile.modelId}
-    </p>
-  ) : (
-    <p>送信先とモデルは、接続設定から確認できます。</p>
-  );
+  if (profile && connection) {
+    return (
+      <p>
+        {inherited ? "既定のモデルの送信先" : "送信先"}: {connection.name} ·{" "}
+        {connection.url} / モデル: {profile.modelId}
+        {inherited && "（既定のモデルを使う）"}
+      </p>
+    );
+  }
+  if (inherited) {
+    return (
+      <p>
+        {defaultProfileId
+          ? "既定のモデルの参照先を確認できません。接続設定を確認してください。"
+          : "既定のモデルは未設定です。"}
+      </p>
+    );
+  }
+  return <p>送信先とモデルは、接続設定から確認できます。</p>;
 }
 
 export function ResourceWorldEditor({
@@ -373,6 +389,7 @@ export function ResourceResidentEditor({
         </label>
         <ResourceRecipient
           profileId={selectedProfile || null}
+          defaultProfileId={defaultModelProfileId}
           profiles={profiles}
           connections={connections}
         />

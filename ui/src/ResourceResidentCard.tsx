@@ -459,6 +459,9 @@ export function ResourceResidentCard({
             key={agent.id + ":" + agent.revision}
             value={agent}
             worldId={agent.worldId}
+            defaultModelProfileId={
+              snapshot.settings.defaultResidentModelProfileId
+            }
             profiles={snapshot.catalog.profiles}
             connections={snapshot.catalog.connections}
             busy={busy}
@@ -522,10 +525,7 @@ export function ResourceResidentCard({
             onClosed={() => setStaminaConfirmationOpen(false)}
           >
             <ResourceRecipient
-              profileId={
-                snapshot.catalog.agents.find((a) => a.id === agent.id)
-                  ?.modelProfileId ?? null
-              }
+              profileId={effectiveProfileId ?? null}
               profiles={snapshot.catalog.profiles}
               connections={snapshot.catalog.connections}
             />

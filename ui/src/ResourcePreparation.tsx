@@ -653,7 +653,7 @@ export function ResourcePreparation({
           }
         : undefined;
     let action: PreparationAction | undefined;
-    if (!agent.modelProfileId) {
+    if (modelStatus.kind === "unset" || modelStatus.kind === "missing") {
       action = {
         page: "residents",
         target: `resident:${agent.id}`,

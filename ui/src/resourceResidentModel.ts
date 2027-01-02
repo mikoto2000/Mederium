@@ -108,8 +108,6 @@ export function residentModelStatus(
     kind: "assigned",
     inherited,
     profileId,
-    text: inherited
-      ? `既定のモデルを使う：${label}`
-      : `個別設定済み：${label}`,
+    text: inherited ? `既定のモデルを使う：${label}` : `個別設定済み：${label}`,
   } as const;
 }
