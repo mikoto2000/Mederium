@@ -767,7 +767,7 @@ test("world set imports only the selected unaffiliated resident and their opted-
   await expect(dialog.getByRole("listitem")).toHaveCount(1);
   await button(dialog, "取り込みを確定").click();
   const area = dialog.getByRole("region", { name: "取り込み結果" });
-  await expect(area.getByText("架空の住人", { exact: true })).toBeVisible();
+  await expect(area.getByText("「架空の住人」", { exact: true })).toBeVisible();
   await expect(area.getByRole("heading", { name: "世界 0 件" })).toBeVisible();
   await expect(area.getByRole("heading", { name: "場 0 件" })).toBeVisible();
   await expect(area.getByRole("heading", { name: "住人 1 件" })).toBeVisible();
@@ -983,8 +983,10 @@ test("world set replays a deleted resident receipt and recreates only an explici
   await button(retry, "前回の取り込み結果を見る").click();
   const result = retry.getByRole("region", { name: "取り込み結果" });
   await expect(result.getByText("うち削除済み 1 件")).toBeVisible();
-  await expect(result.getByText("削除済み", { exact: true })).toBeVisible();
-  await expect(result.getByText("架空の住人", { exact: true })).toHaveCount(0);
+  await expect(
+    result.getByText("削除済みの住人", { exact: true }),
+  ).toBeVisible();
+  await expect(result.getByText(/架空の住人/)).toHaveCount(0);
   expect((await receipt()).items).toMatchObject([
     { id: originalId, deleted: true, name: null },
   ]);
@@ -995,7 +997,9 @@ test("world set replays a deleted resident receipt and recreates only an explici
   await button(copy, "もう一組取り込む").click();
   await expect(copy.getByText(/選んだ住人を別の一組/)).toBeVisible();
   await button(copy, "取り込みを確定").click();
-  await expect(result.getByText("架空の住人", { exact: true })).toBeVisible();
+  await expect(
+    result.getByText("「架空の住人」", { exact: true }),
+  ).toBeVisible();
   const newId = (await receipt()).items[0].id;
   expect(newId).not.toBe(originalId);
   expect(await residents()).toMatchObject([

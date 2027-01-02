@@ -4101,7 +4101,9 @@
           const result = getResult();
           check(
             !result.querySelector("button") &&
-              result.textContent.includes("窓辺の談話室（雨窓の休憩室）"),
+              result.textContent.includes(
+                "「窓辺の談話室」（「雨窓の休憩室」）",
+              ),
             "sample results show places as text with their world",
           );
           const receipt = [...worldSetOperations.values()].at(-1);

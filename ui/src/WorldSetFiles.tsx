@@ -246,7 +246,9 @@ function ImportResults({ receipt, numbers, previous }: ImportResult) {
   }
 
   function label(item: WorldSetReceipt["items"][number]) {
-    const name = item.deleted ? "削除済み" : item.name;
+    const name = item.deleted
+      ? `削除済みの${kinds[item.kind]}`
+      : `「${item.name}」`;
     const number = numbers.get(item.key);
     return number !== undefined && (counts.get(labelKey(item)) ?? 0) > 1
       ? `一覧番号 ${number}　${name}`
@@ -281,8 +283,7 @@ function ImportResults({ receipt, numbers, previous }: ImportResult) {
                   return (
                     <li key={item.key}>
                       {label(item)}
-                      {world &&
-                        `（${world.deleted ? "世界：" : ""}${label(world)}）`}
+                      {world && `（${label(world)}）`}
                     </li>
                   );
                 })}

@@ -52,7 +52,9 @@ test("first preparation returns from read-only sample results without selecting 
   await button(dialog, "取り込みを確定").click();
   const result = dialog.getByRole("region", { name: "取り込み結果" });
   await expect(result.getByRole("button")).toHaveCount(0);
-  await expect(result.getByText("窓辺の談話室（雨窓の休憩室）")).toBeVisible();
+  await expect(
+    result.getByText("「窓辺の談話室」（「雨窓の休憩室」）"),
+  ).toBeVisible();
   await expect(
     result.getByRole("heading", { name: "世界 1 件" }),
   ).toBeVisible();
@@ -199,13 +201,11 @@ test("previous bundled sample results show the older receipt instead of the curr
   ).toBeVisible();
   await expect(
     result.getByText(
-      `${before.catalog.place.name}（${before.catalog.world.name}）`,
+      `「${before.catalog.place.name}」（「${before.catalog.world.name}」）`,
       { exact: true },
     ),
   ).toBeVisible();
-  await expect(result.getByText("雨窓の休憩室", { exact: true })).toHaveCount(
-    0,
-  );
+  await expect(result.getByText(/雨窓の休憩室/)).toHaveCount(0);
   await button(dialog, "取り込み結果を閉じる").click();
   expect(await inspect(page)).toEqual(before);
 });
