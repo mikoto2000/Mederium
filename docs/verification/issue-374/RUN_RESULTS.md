@@ -53,3 +53,17 @@ PR #385 と #386 を含む `27e0b4dc2e0f273384947a0ab3c5bb397ce93ec7` を合同�
 合同回帰のログは専用 worktree の `.workflow-state/joint-base-playwright.log`、`joint-candidate-playwright.log`、`joint-targeted.log` に保存した。
 
 試験はローカル Chrome と合成 Fake IPC を使用した。この合同回帰では Rust を再実行せず、上記の初回の境界試験を参照した。実 DB、実キー、実 LLM、実製品の起動、外部送信は実施していない。3択廃止、自動選択、キー専用チェック、承認簡略化は元 Issue の未達項目。認可・実行契約の変更は限定候補の範囲外。Windows/Tauri の実画面、独立レビュー、公開 CI、#374 の main 統合後の検証が残る。 [要件差と残件](../../product/OPEN_ISSUES.md#374-送信先承認の限定実装と残件)
+
+## #377 統合後の基点比較
+
+PR #390 を含む `10b9c55cde3f17f4a4e20fa8f8ab723135c96712` に、前候補 `8c15c6a326a2dc2036b5fba04b2c34973ba908f2` の2コミットを `codex/issue-374-377-ux` で競合なく取り込んだ。UI・合成テストは `cc52211`、従前の記録は `eb2e2d9`。#377 の検証記録、取込仕様、案内と、IMP-122／128／129／130の一覧・詳細が基点と同一であることを確認した。[#377 の検証記録](../issue-377/RUN_RESULTS.md)
+
+比較対象は `model-onboarding`、`preparation-entry`、`resource-app`、`settings-contents`、`world-set-samples`、`settings-file-transfer` の6スイート。ローカル Chrome と合成 Fake IPC で、3入口のURL訂正、通信・認証方式、平文警告、操作元通知、拒否初期値と3択、明示確定、キー非露出を確認した。#377 のサンプル・ZIP 取り込み結果、取消・準備復帰、ダイアログ内の通知と非露出も同じ試験に含む。実行原本は `.workflow-state/base-10b9c55-playwright.log` と `.workflow-state/candidate-10b9c55-playwright.log`。
+
+| 試験 | 公開基点 | #374 候補 |
+| --- | --- | --- |
+| Playwright / Fake IPC | 101件成功、失敗0件 | 106件成功、失敗0件。#374 の表示・承認回帰5件を含む |
+| UI単体 | 82件成功 | 82件成功 |
+| 通常ビルド、整形、文書・台帳 | — | ビルド・整形、文書476ファイル、台帳契約12件が成功 |
+
+差分は #374 の表示、Fake IPC・テスト、文書に限る。Native、IPC、実行・送信・承認の契約、#377 の取り込みと通知の製品コードは基点と同一。実 DB・実キー・実 LLM・製品起動・外部送信を伴う試験は行っていない。元 Issue の3択廃止・自動選択・専用チェック・承認簡略化は未達のまま。
