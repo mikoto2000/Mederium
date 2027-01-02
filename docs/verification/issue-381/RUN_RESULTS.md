@@ -69,7 +69,7 @@ Windows、Node.js 24.22.1、Playwright 1.66.1、ヘッドレス Edge。専用 wo
 
 ## 動的継承（実行時解決・影響表示）
 
-基点は公開 `main` の `d8500e13d3b749bfa1885057ad5846b59d5698e0`（PR #393 の統合）。製品・テストの候補は `a76fae7d305965b11ead9cf98289c6fd39ce9442`。残件のうち、本人にモデルを保存していない住人の実行時解決、既定のモデル変更・表示の影響、退役済み個別指定の保持を実装した。関連して [R17](../../product/REQUIREMENTS.md#r17)、[AC40](../../quality/ACCEPTANCE_CRITERIA.md)、[ADR0014](../../adr/0014-defaults-and-capability-evidence.md)、[Q42/Q44](../../product/OPEN_ISSUES.md)、[UI仕様](../../ui/UI_SPECIFICATION.md)、[IMP-126](../../product/IMPROVEMENT_BACKLOG.md#imp-126)、[README](../../../README.md)を更新した。
+基点は公開 `main` の `fee96ff75d451432a6856600a6420e0cc7c99e9a`（PR #395 の統合）。製品・テストの候補は `42176f03db652680b5adcbba27dfb01f246dbb84`。残件のうち、本人にモデルを保存していない住人の実行時解決、既定のモデル変更・表示の影響、退役済み個別指定の保持を実装した。関連して [R17](../../product/REQUIREMENTS.md#r17)、[AC40](../../quality/ACCEPTANCE_CRITERIA.md)、[ADR0014](../../adr/0014-defaults-and-capability-evidence.md)、[Q42/Q44](../../product/OPEN_ISSUES.md)、[UI仕様](../../ui/UI_SPECIFICATION.md)、[IMP-126](../../product/IMPROVEMENT_BACKLOG.md#imp-126)、[README](../../../README.md)を更新した。
 
 ### 実装範囲
 
@@ -85,9 +85,9 @@ Windows、Node.js 24.22.1、Playwright 1.66.1、ヘッドレス Edge。専用 wo
 | --- | --- | --- |
 | 1. 既定・個別・退役 | 本人NULL住人の既定解決、個別指定が既定と同一でも維持、既定なしで送信不可、個別指定の退役で非フォールバック、既定変更で準備済み内容が無効になることを Native 単体で確認。UI単体・Fake IPCで登録フォーム、既定変更、取り込み住人の既定利用を確認 | 退役済み個別指定の編集専用導線の画面確認 |
 | 2. 表示・影響 | 既定のモデル変更画面の人数・名前・変更前後・再準備・承認／応答確認・評価引き継ぎの表示。住人一覧・設定・準備・カードの「既定のモデルを使う」表示と実効送信先を確認 | 実WebView2での目視 |
-| 3. 準備・実行 | 準備判定（`setupResidents`）が既定モデルで実効解決され `ResidentModelMissing` を出さないことを Native 単体で確認。判断・評価・記憶整理の実行境界を共通解決 | フル実行での実機、合成旧DB移行 |
+| 3. 準備・実行 | 準備判定（`setupResidents`）が既定モデルで実効解決され `ResidentModelMissing` を出さないことを Native 単体で確認。判断・評価・記憶整理の実行境界を共通解決 | フル実行での実機 |
 | 4. 競合・境界 | 既定変更で準備済みドラフトが無効（`StaleBudgetSnapshot`）になることを確認。既定保存は停止中のみ更新版照合（既存） | 再起動・実機の境界 |
-| 5. 三層・合同回帰 | UI単体、Fake IPC 7 spec 113件、文書・製品構造・台帳検査、ビルド、整形 | Native/domain/DB全体の回帰、合成旧DB、#376/#380/#378/#371/#379との合同回帰、Windows WebView2 |
+| 5. 三層・合同回帰 | UI単体、Fake IPC 12 spec 160件、文書・製品構造・台帳検査、ビルド、整形 | #376/#380/#378/#371/#379との合同回帰、Windows WebView2 |
 
 ### 安全性の差分レビュー
 
@@ -101,8 +101,8 @@ Windows、Node.js 24.22.1、Playwright 1.66.1（ヘッドレス Edge）、Rust 1
 | --- | --- |
 | Native 単体（`resource_binding::tests::` 20件、`resource_model::` 13件、`resource_player` 統合4件）成功。新規の実行時解決・準備判定・退役個別指定の非フォールバックを含む | `.verify-binding.log`、`.verify-model.log`、`.verify-player.log` |
 | UI単体83件、製品ビルド、書式成功 | `.verify-unit.log`、`.verify-build.log`、`.verify-format.log` |
-| Fake IPC／ヘッドレス Edge 7 spec 113件成功（resident-model-display 4、model-onboarding 29、resource-app 18、resident-cards 7、world-set-samples 5、tray-confirmation 2、garden-actions 7を含む） | `.verify-e2e-7spec.log` |
+| Fake IPC／ヘッドレス Edge 12 spec 160件成功（model-onboarding、resident-model-display、resource-app、resident-cards、world-set-samples、tray-confirmation、garden-actions、place-evaluation、settings-contents、observation-navigation、garden-management、usage-history。`fee96ff` 基準の再実行） | `.verify-e2e-12spec.log` |
 | 製品構造・文書検査、改善台帳検査12件成功 | `check_product.py`、`check_docs.py`、`test_backlog_contract.py` |
-| `cargo test --lib` 全体は並列実行でクラッシュしたため単一スレッドで再実行（結果は `.verify-lib-full.log`） | `.verify-lib-full.log` |
+| `cargo test --lib` 全体は並列実行でプロセスがクラッシュ（STATUS_STACK_BUFFER_OVERRUN）したため単一スレッドで再実行。558件成功・14件失敗・37件無視で、失敗は `resource_driver::tests::registration_contracts::compatible_http::` 系、`resource_ledger::period_adjustment::tests::v75_migration_...`、`world_set::native_tests::native_definition_round_trip_...`。代表3件を基点 `d8500e1` の隔離 worktree で実行しても同じ箇所で失敗したため、本PR由来ではない既存失敗として扱う | `.verify-lib-full.log`、`.verify-base-fails.log` |
 
-合成旧DB移行、実WebView2/実DB/実LLM、#376/#380/#378/#371/#379 との合同回帰、公開CI（Actions停止中）は未検証。
+未リリースかつ評価は新規作成から開始するため、DB移行は行わない（スキーマ変更なし。本人モデル未保存の住人を「既定利用」として読むだけ）。実WebView2/実DB/実LLM、#376/#380/#378/#371/#379 との合同回帰、公開CI（Actions停止中）は未検証。
