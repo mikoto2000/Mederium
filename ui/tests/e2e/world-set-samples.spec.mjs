@@ -56,7 +56,7 @@ test("first preparation confirms a sample, then opens a chosen place and guides 
       ({ command }) => command === "select_observation_scope",
     ),
   ).toBe(false);
-  await button(dialog, "「窓辺の談話室」を開く").click();
+  await dialog.getByRole("button", { name: /「窓辺の談話室」を開く/ }).click();
   await expect(
     preparation.getByText("雨窓の休憩室 / 窓辺の談話室を登録済み"),
   ).toBeVisible();
@@ -107,4 +107,257 @@ test("returning to a sample after cancellation and replay keeps the current obse
   expect(
     (await calls(page)).filter(({ command }) => command === "accept_world_set"),
   ).toHaveLength(3);
+});
+function inspect(page) {
+  return page.evaluate(() => window.readWorldSetSnapshot());
+}
+
+function localOnly(context, baseURL) {
+  const external = [];
+  return context
+    .route("**/*", (route) => {
+      const { origin } = new URL(route.request().url());
+      if (origin === baseURL) return route.continue();
+      external.push(origin);
+      return route.abort();
+    })
+    .then(() => external);
+}
+
+test("v3 sample residents reach explicit observation after separate membership and assessment approvals", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const external = await localOnly(context, baseURL);
+  await page.goto(fixture + "&sampleStart=empty&samplePreparation");
+  const guide = page.getByRole("region", { name: "観察をはじめる準備" });
+  const modal = (name) => page.getByRole("dialog", { name, exact: true });
+  const types = async () =>
+    (await calls(page))
+      .map(({ command }) => command)
+      .filter(
+        (name) =>
+          !["cancel_world_set_preview", "world_usage_chart"].includes(name),
+      );
+
+  await button(guide, title).click();
+  await button(page, title).click();
+  await confirmSample(modal(title), "雨窓の休憩室");
+  await modal(title)
+    .getByRole("button", { name: /「窓辺の談話室」を開く/ })
+    .click();
+  await expect(
+    guide.getByText("雨窓の休憩室 / 窓辺の談話室を登録済み"),
+  ).toBeVisible();
+  const opened = await inspect(page);
+  const worldId = opened.catalog.world.id;
+  const placeId = opened.catalog.place.id;
+  const agentId = opened.managedResidents.find(
+    (item) => item.definition.name === "スズ",
+  ).definition.id;
+  expect(opened.managedResidents).toHaveLength(3);
+  expect(
+    opened.managedResidents.every(
+      ({ worldId, placeId, present, definition }) =>
+        worldId === null &&
+        placeId === null &&
+        !present &&
+        definition.modelProfileId === null,
+    ),
+  ).toBe(true);
+  expect(opened.settings.worldTokens).toBeNull();
+  const openedCommands = [
+    "preview_world_set_import",
+    "review_world_set_import",
+    "accept_world_set",
+    "select_observation_scope",
+  ];
+  expect(await types()).toEqual(openedCommands);
+
+  await button(guide, "所属を設定する").first().click();
+  const membership = modal("スズの所属・配置");
+  await membership.getByLabel("変更内容").selectOption(`world:${worldId}`);
+  await button(membership, "変更を確定").click();
+  await expect(guide.getByText(/スズ · 場未配置/)).toBeVisible();
+  await button(guide, "場に配置する").click();
+  await membership.getByLabel("変更内容").selectOption(`place:${placeId}`);
+  await button(membership, "変更を確定").click();
+  await expect(guide.getByText(/スズ · 招待待ち/)).toBeVisible();
+  expect(await types()).toEqual([
+    ...openedCommands,
+    "change_resident_membership",
+    "change_resident_membership",
+  ]);
+
+  await button(
+    guide.getByRole("listitem").filter({ hasText: /スズ · 招待待ち/ }),
+    "使うモデルを選ぶ",
+  ).click();
+  const residentSettings = modal("スズの設定");
+  const assignment = residentSettings.getByLabel("会話に使うモデル");
+  await expect(assignment).toHaveValue("");
+  await assignment.selectOption("sample-test-profile");
+  await button(residentSettings, "住人の設定を保存").click();
+  await expect(guide).toBeVisible();
+  const configured = [
+    ...openedCommands,
+    "change_resident_membership",
+    "change_resident_membership",
+    "apply_change",
+  ];
+  expect(await types()).toEqual(configured);
+  expect((await inspect(page)).settings.worldTokens).toBeNull();
+
+  await button(
+    guide.getByRole("listitem").filter({ hasText: /スズ · 招待待ち/ }),
+    "持続力を評価",
+  ).click();
+  const stamina = modal("スズの持続力を評価");
+  await expect(stamina.getByText(/sample-test\.invalid/)).toBeVisible();
+  expect(await types()).toEqual(configured);
+  await button(stamina, "1回だけ評価する").click();
+  await button(
+    guide.getByRole("listitem").filter({ hasText: /スズ · 招待待ち/ }),
+    "記憶特性を評価",
+  ).click();
+  const memory = modal("スズの記憶特性を評価");
+  await expect(memory.getByText(/sample-test\.invalid/)).toBeVisible();
+  expect(await types()).toEqual([...configured, "assess_stamina"]);
+  await button(memory, "送信先を確認して評価する").click();
+
+  await button(
+    guide.getByRole("listitem").filter({ hasText: /スズ · 招待待ち/ }),
+    "場に招く",
+  ).click();
+  const invitation = modal("スズを場に招く");
+  const assessed = [...configured, "assess_stamina", "assess_memory_traits"];
+  expect(await types()).toEqual(assessed);
+  await expect(invitation.getByText(/招く場.*窓辺の談話室/)).toBeVisible();
+  await button(invitation, "招待する").click();
+  await expect(
+    guide.getByText(/スズ · 参加中.*持続力評価済み.*記憶特性評価済み/),
+  ).toBeVisible();
+  const invited = [...assessed, "apply_change"];
+  expect(await types()).toEqual(invited);
+  expect((await inspect(page)).lifecycle).toBe("Stopped");
+  await button(guide, "観察画面へ").click();
+  expect(await types()).toEqual(invited);
+  await button(page, "観察を始める").click();
+  await expect(button(page, "一時停止")).toBeVisible();
+  expect(await types()).toEqual([...invited, "simulation_control"]);
+  expect(await page.evaluate(() => window.samplePreparationStart)).toEqual({
+    worldId,
+    placeId,
+    agentIds: [agentId],
+  });
+  const history = await calls(page);
+  expect(
+    history.find(({ command }) => command === "assess_memory_traits").args,
+  ).toMatchObject({
+    agentId,
+    consent: { assessmentRevision: "sample-test-memory-revision" },
+  });
+  expect(
+    history.filter(({ command }) => command === "apply_change").at(-1).args
+      .value,
+  ).toMatchObject({ kind: "Member", value: { agentId, present: true } });
+  expect(external).toEqual([]);
+});
+
+test("v3 samples stay unassigned while manual resident registration applies or overrides the default model", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const external = await localOnly(context, baseURL);
+  await page.goto(fixture + "&sampleDefault");
+  await openSettings(page);
+  const before = await inspect(page);
+  const defaultProfile = "sample-test-profile";
+  const override = "sample-override-profile";
+  expect(before.settings.defaultResidentModelProfileId).toBe(defaultProfile);
+  expect(before.catalog.agents[0].modelProfileId).toBe(override);
+  await button(page, title).click();
+  await confirmSample(
+    page.getByRole("dialog", { name: title }),
+    "雨窓の休憩室",
+  );
+  const results = page.getByRole("region", { name: "受入結果" });
+  const open = results.getByRole("button", { name: /「窓辺の談話室」を開く/ });
+  await expect(open).toBeVisible();
+  const accepted = await inspect(page);
+  expect(accepted.catalog).toEqual(before.catalog);
+  expect(accepted.settings).toEqual(before.settings);
+  const imported = accepted.managedResidents.filter(
+    ({ definition }) =>
+      !before.catalog.agents.some(({ id }) => id === definition.id),
+  );
+  expect(imported).toHaveLength(3);
+  for (const entry of imported)
+    expect(entry).toMatchObject({
+      definition: { modelProfileId: null },
+      worldId: null,
+      placeId: null,
+      present: false,
+    });
+
+  await open.click();
+  await button(page, "住人").click();
+  const suzu = page
+    .getByRole("heading", { name: "スズ", exact: true })
+    .locator("..");
+  await button(suzu, "設定を見る").click();
+  const importedSettings = page.getByRole("dialog", {
+    name: "スズの設定",
+    exact: true,
+  });
+  await expect(importedSettings.getByLabel("会話に使うモデル")).toHaveValue("");
+  await page.keyboard.press("Escape");
+
+  const registration = page.getByRole("dialog", {
+    name: "新しい住人を登録",
+    exact: true,
+  });
+  for (const [name, profile] of [
+    ["既定で登録", defaultProfile],
+    ["上書きして登録", override],
+  ]) {
+    await button(page, "新しい住人を登録").click();
+    const model = registration.getByLabel("会話に使うモデル");
+    await expect(model).toHaveValue(defaultProfile);
+    if (profile !== defaultProfile) await model.selectOption(profile);
+    await registration.getByLabel("住人の名前").fill(name);
+    await button(registration, "住人を登録確定").click();
+    await expect(registration).toBeHidden();
+  }
+  const saved = await inspect(page);
+  expect(
+    saved.managedResidents.map(({ definition }) => definition.modelProfileId),
+  ).toEqual([null, null, null, defaultProfile, override]);
+  expect(
+    saved.managedResidents.every(
+      ({ worldId, placeId, present }) =>
+        worldId === null && placeId === null && !present,
+    ),
+  ).toBe(true);
+  expect(saved.settings.defaultResidentModelProfileId).toBe(defaultProfile);
+  expect(saved.settings.worldTokens).toBeNull();
+  expect(saved.accountingExecutions).toEqual(before.accountingExecutions);
+  expect(saved.lifecycle).toBe("Stopped");
+  const operations = (await calls(page)).filter(
+    ({ command }) => command !== "cancel_world_set_preview",
+  );
+  expect(operations.map(({ command }) => command)).toEqual([
+    "preview_world_set_import",
+    "review_world_set_import",
+    "accept_world_set",
+    "select_observation_scope",
+    "save_managed_resident",
+    "save_managed_resident",
+  ]);
+  expect(
+    operations.slice(-2).map(({ args }) => args.definition.modelProfileId),
+  ).toEqual([defaultProfile, override]);
+  expect(external).toEqual([]);
 });

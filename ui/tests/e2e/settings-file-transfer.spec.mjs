@@ -104,7 +104,9 @@ test("empty storage imports a selected world and explicitly opens a place before
     command: "preview_world_set_import",
     args: { operationContext: expect.any(Object) },
   });
-  await button(section(page), "「合成の庭」を開く").click();
+  await section(page)
+    .getByRole("button", { name: /「合成の庭」を開く/ })
+    .click();
 
   const residentImport = dialog(page, "住人をファイルから取り込む");
   await button(section(page), "住人をファイルから取り込む").click();

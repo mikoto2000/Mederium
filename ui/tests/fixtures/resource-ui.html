@@ -1007,6 +1007,20 @@
       let worldSetReview = null;
       const worldSetReceipts = new Map();
       const worldSetOperations = new Map();
+      const deletedImportedResidents = new Set();
+      const receiptStatus = (receipt) =>
+        receipt
+          ? {
+              ...receipt,
+              items: receipt.items.map((item) =>
+                deletedImportedResidents.has(item.id)
+                  ? { ...item, deleted: true, name: null }
+                  : item,
+              ),
+            }
+          : null;
+      window.readWorldSetReceipt = () =>
+        structuredClone(receiptStatus([...worldSetOperations.values()].at(-1)));
       const addedWorlds = new Set();
       const sampleWithDefault =
         scene === "world-sets" &&
@@ -1106,9 +1120,7 @@
           snapshot.observationWorlds = [];
         }
         window.worldSetCalls = calls;
-        if (sampleWithDefault) {
-          window.readSampleDefaultSnapshot = () => structuredClone(snapshot);
-        }
+        window.readWorldSetSnapshot = () => structuredClone(snapshot);
       }
 
       let residentCopies = 0;
@@ -2489,7 +2501,7 @@
                 items,
                 memoryKeys: memory,
                 existing: importing
-                  ? (worldSetReceipts.get(key) ?? null)
+                  ? receiptStatus(worldSetReceipts.get(key))
                   : null,
                 additionalCopy: args.additionalCopy ?? false,
               };
@@ -2507,7 +2519,7 @@
               return true;
             case "accept_world_set": {
               const replay = worldSetOperations.get(args.previewId);
-              if (replay) return replay;
+              if (replay) return receiptStatus(replay);
               if (
                 args.previewId !== worldSetReview?.review.id ||
                 !worldSetReview.importing
@@ -2616,7 +2628,6 @@
                 snapshot.settings.worldTokens = null;
                 snapshot.setupResidents = [];
                 snapshot.timeline = [];
-                samplePreparation?.selected();
               }
               snapshot.editingCatalog = snapshot.catalog;
               if (fileTransferTest || added) {
@@ -2624,15 +2635,48 @@
                 snapshot.operationContext.epoch = String(
                   Number(snapshot.operationContext.epoch) + 1,
                 );
-                snapshot.residents = residents.map((resident, index) => ({
-                  ...snapshot.residents[0],
-                  id: resident.id,
-                  placeId: picked.places[index % picked.places.length].id,
-                }));
+                if (samplePreparation) {
+                  samplePreparation.refresh();
+                } else {
+                  snapshot.residents = residents.map((resident, index) => ({
+                    ...snapshot.residents[0],
+                    id: resident.id,
+                    placeId: picked.places[index % picked.places.length].id,
+                  }));
+                }
               }
               return;
             }
 
+            case "delete_resident": {
+              const target = args.target;
+              const resident = (snapshot.managedResidents ?? []).find(
+                ({ definition }) => definition.id === target.id,
+              );
+              if (
+                !resident ||
+                resident.present ||
+                resident.worldId !== null ||
+                resident.placeId !== null ||
+                resident.definition.revision !== target.revision ||
+                resident.membershipRevision !== target.membershipRevision ||
+                snapshot.lifecycle !== "Stopped" ||
+                snapshot.runIntent ||
+                args.operationContext.epoch !==
+                  snapshot.operationContext.epoch ||
+                args.operationContext.sessionId !==
+                  snapshot.operationContext.sessionId
+              )
+                throw "Conflict";
+              deletedImportedResidents.add(target.id);
+              snapshot.managedResidents = snapshot.managedResidents.filter(
+                ({ definition }) => definition.id !== target.id,
+              );
+              snapshot.operationContext.epoch = String(
+                Number(snapshot.operationContext.epoch) + 1,
+              );
+              return;
+            }
             case "change_resident_membership": {
               const resident = snapshot.managedResidents.find(
                 ({ definition }) => definition.id === args.id,
@@ -2661,11 +2705,7 @@
                   });
                   snapshot.editingMemberships = snapshot.memberships;
                 }
-                samplePreparation?.selected();
-                const projected = snapshot.residents.find(
-                  ({ id }) => id === resident.definition.id,
-                );
-                if (projected) projected.placeId = resident.placeId;
+                samplePreparation?.refresh();
               }
               return {};
             }

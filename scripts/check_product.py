@@ -23,7 +23,7 @@ expected = {
     "snapshot", "restore-tray-confirmation", "observation-history",
     "observation-companion", "sample-definitions", "load-samples", "apply-change",
     "set-observation-window-mode",
-    "delete-profile", "save-default-resident-model", "delete-garden-target", "correct-definition", "review-resident-registration", "register-resident",
+    "delete-profile", "save-default-resident-model", "delete-garden-target", "delete-resident", "correct-definition", "review-resident-registration", "register-resident",
     "export-resident-file", "preview-resident-file", "cancel-resident-file-preview", "accept-resident-file",
     "preview-world-set-export", "preview-world-set-import", "review-world-set-import",
     "review-world-set-export", "export-reviewed-world-set",

@@ -344,7 +344,7 @@ export function ResourcePreparation({
         page: "residents",
         target: `stamina:${agent.id}`,
         label: "持続力を評価",
-        unavailable: !canEvaluate || !tokens,
+        unavailable: !canEvaluate || !!tokens?.admissionBlocked,
       };
     } else if (resident?.memoryAssessmentState === "SettlementRequired") {
       action = settlementAction(
@@ -359,7 +359,7 @@ export function ResourcePreparation({
         unavailable:
           !canEvaluate ||
           snapshot.lifecycle !== "Stopped" ||
-          !tokens ||
+          !!tokens?.admissionBlocked ||
           !resident?.memoryAssessmentRevision,
       };
     } else if (
@@ -408,12 +408,12 @@ export function ResourcePreparation({
   if (!next) {
     next =
       worldActions[0] ??
-      (unaffiliated[0] && membershipAction(unaffiliated[0])) ??
-      addResident ??
-      (recoveryNeeded ? recovery : undefined) ??
       (observationReady
         ? { page: "observe", label: "観察画面へ" }
         : undefined) ??
+      (unaffiliated[0] && membershipAction(unaffiliated[0])) ??
+      addResident ??
+      (recoveryNeeded ? recovery : undefined) ??
       assignment ??
       candidateSteps.find(({ action }) => action && !action.unavailable)
         ?.action;

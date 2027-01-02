@@ -229,7 +229,10 @@ function WorldSetWorkflow({
   const { preview, update } = useFilePreview<WorldSetPreview>(cancel);
   const [selection, setSelection] = useState(empty);
   const [review, setReview] = useState<WorldSetReview | null>(null);
-  const [result, setResult] = useState<WorldSetReceipt | null>(null);
+  const [result, setResult] = useState<{
+    receipt: WorldSetReceipt;
+    numbers: ReadonlyMap<string, number>;
+  } | null>(null);
   const [residentFile, setResidentFile] = useState(false);
   const sample = source === "samples";
   const title = sample
@@ -292,13 +295,17 @@ function WorldSetWorkflow({
   }
 
   function confirm() {
-    if (!review) return;
+    if (!review || !preview) return;
     let notice = done;
     void command(
       async () => {
         try {
           if (importing) {
-            setResult(await service.accept(review.id));
+            const numbers = new Map(
+              preview.items.map(({ key }, index) => [key, index + 1]),
+            );
+            const receipt = await service.accept(review.id);
+            setResult({ receipt, numbers });
             clear();
           } else if (await service.saveReviewed(review.id)) {
             clear();
@@ -321,28 +328,40 @@ function WorldSetWorkflow({
   const accepted = result && (
     <section aria-label="受入結果">
       <ul>
-        {result.items.map((item) => (
-          <li key={item.key}>
-            {kinds[item.kind]}
-            {item.deleted ? "（削除済み）" : `「${item.name}」`}
-            {item.kind === "place" &&
+        {result.receipt.items.map((item) => {
+          const worldId = item.worldId;
+          const parent = result.receipt.items.find(
+            (world) => world.kind === "world" && world.id === worldId,
+          );
+          const number = `一覧番号 ${result.numbers.get(item.key)}`;
+          const parentLabel = parent
+            ? `（親世界 一覧番号 ${result.numbers.get(parent.key)}　${parent.name ?? "削除済み"}）`
+            : "";
+          return (
+            <li key={item.key}>
+              {item.kind === "place" &&
               !item.deleted &&
-              item.worldId &&
-              openWorld && (
+              worldId &&
+              openWorld ? (
                 <button
                   type="button"
                   disabled={locked}
-                  onClick={() => {
-                    if (item.worldId) openWorld(item.worldId, item.id);
-                  }}
+                  onClick={() => openWorld(worldId, item.id)}
                 >
-                  「{item.name}」を開く
+                  {number}　「{item.name}」を開く{parentLabel}
                 </button>
+              ) : (
+                <>
+                  {number}　{kinds[item.kind]}
+                  {item.deleted ? "（削除済み）" : `「${item.name}」`}
+                  {parentLabel}
+                </>
               )}
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ul>
-      {result.items.some(
+      {result.receipt.items.some(
         (item) => item.kind === "resident" && !item.deleted,
       ) && (
         <p>

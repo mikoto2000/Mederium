@@ -853,6 +853,111 @@ test("world set imports only the selected unaffiliated resident and their opted-
   ).toBe(false);
 });
 
+test("world set receipts distinguish identical places and open each accepted destination", async ({
+  page,
+}) => {
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=world-sets&sampleStart=empty",
+  );
+  const button = (area, name) =>
+    area.getByRole("button", { name, exact: typeof name === "string" });
+  await openFileTransfer(page);
+  const dialog = page.getByRole("dialog", { name: "ワールドセットを取り込む" });
+  let expected;
+  for (const [index, placeNumber, worldNumber] of [
+    [0, 3, 1],
+    [1, 5, 2],
+  ]) {
+    await button(page, "ワールドセットを取り込む").click();
+    await button(dialog, "ファイルを選ぶ").click();
+    const places = dialog
+      .getByRole("group", { name: "場", exact: true })
+      .getByRole("checkbox");
+    await places.nth(0).check();
+    await places.nth(2).check();
+    await button(dialog, "選択内容を確認").click();
+    await button(dialog, index ? "受入結果を表示" : "取り込みを確定").click();
+    const results = page.getByRole("region", { name: "受入結果" });
+    const open = results.getByRole("button", {
+      name: new RegExp(
+        `一覧番号 ${placeNumber}.*合成の庭.*親世界 一覧番号 ${worldNumber}`,
+      ),
+    });
+    await expect(open).toHaveCount(1);
+    expected ??= await page.evaluate(() => window.readWorldSetReceipt().items);
+    const place = expected.filter(({ kind }) => kind === "place")[index];
+    await open.click();
+    const calls = await page.evaluate(() => window.worldSetCalls);
+    expect(
+      calls
+        .filter(({ command }) => command === "select_observation_scope")
+        .at(-1).args.destination,
+    ).toMatchObject({ worldId: place.worldId, placeId: place.id });
+  }
+});
+
+test("world set replays a deleted resident receipt and recreates only an explicit copy", async ({
+  page,
+}) => {
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=world-sets&sampleStart=empty",
+  );
+  const button = (parent, name) =>
+    parent.getByRole("button", { name, exact: true });
+  const receipt = () => page.evaluate(() => window.readWorldSetReceipt());
+  const residents = () =>
+    page.evaluate(() => window.readWorldSetSnapshot().managedResidents);
+  async function reviewImport() {
+    await openFileTransfer(page);
+    await button(page, "ワールドセットを取り込む").click();
+    const dialog = page.getByRole("dialog", {
+      name: "ワールドセットを取り込む",
+    });
+    await button(dialog, "ファイルを選ぶ").click();
+    await dialog
+      .getByRole("group", { name: "住人", exact: true })
+      .getByRole("checkbox", { name: /一覧番号 6/ })
+      .check();
+    await button(dialog, "選択内容を確認").click();
+    return dialog;
+  }
+  const first = await reviewImport();
+  await button(first, "取り込みを確定").click();
+  await expect(first).toBeHidden();
+  const originalId = (await receipt()).items[0].id;
+  await button(
+    page.getByRole("navigation", { name: "画面の切り替え" }),
+    "住人",
+  ).click();
+  await button(page, "削除を確認").click();
+  const deletion = page.getByRole("dialog", { name: "架空の住人の削除" });
+  await expect(deletion.getByText(`住人ID ${originalId}`)).toBeVisible();
+  await button(deletion, "この住人を削除").click();
+  await expect(deletion).toBeHidden();
+  expect(await residents()).toEqual([]);
+
+  const retry = await reviewImport();
+  await button(retry, "受入結果を表示").click();
+  const result = page.getByRole("region", { name: "受入結果" });
+  await expect(result.getByText(/一覧番号 6.*住人（削除済み）/)).toBeVisible();
+  expect((await receipt()).items).toMatchObject([
+    { id: originalId, deleted: true, name: null },
+  ]);
+  expect(await residents()).toEqual([]);
+
+  const copy = await reviewImport();
+  await button(copy, "追加コピーを確認").click();
+  await button(copy, "追加コピーを確定").click();
+  await expect(
+    result.getByText(/一覧番号 6.*住人「架空の住人」/),
+  ).toBeVisible();
+  const newId = (await receipt()).items[0].id;
+  expect(newId).not.toBe(originalId);
+  expect(await residents()).toMatchObject([
+    { definition: { id: newId }, worldId: null, placeId: null, present: false },
+  ]);
+});
+
 test("resident definition v1 still supports confirmation, cancellation, and receipt replay", async ({
   page,
 }) => {
