@@ -236,6 +236,14 @@ pub(super) async fn check_resident_quiescent(
     world: &str,
     agent: &str,
 ) -> Result<(), Error> {
+    check_resident_scope_quiescent(tx, Some(world), agent).await
+}
+
+pub(super) async fn check_resident_scope_quiescent(
+    tx: &mut Transaction<'_, Sqlite>,
+    world: Option<&str>,
+    agent: &str,
+) -> Result<(), Error> {
     let blocked: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM memory_jobs WHERE agent_id=?1 AND status NOT IN ('Committed','Superseded'))
               OR EXISTS(SELECT 1 FROM resident_energy WHERE agent_id=?1 AND held<>0)

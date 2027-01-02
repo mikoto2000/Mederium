@@ -210,6 +210,23 @@ impl Generation2Store {
             };
         }
         let change = change.normalize()?;
+        let resident = match &change {
+            ResourceChange::Agent(agent) => Some(agent.id.as_str()),
+            ResourceChange::Member { agent_id, .. } => Some(agent_id.as_str()),
+            _ => None,
+        };
+        if let Some(id) = resident {
+            let deleted: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM resident_deletions WHERE agent_id=?)",
+            )
+            .bind(id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(storage)?;
+            if deleted {
+                return Err(Error::Conflict);
+            }
+        }
         match &change {
             ResourceChange::Profile(profile) => ensure_profile_not_retired(tx, &profile.id).await?,
             ResourceChange::Agent(agent) => {

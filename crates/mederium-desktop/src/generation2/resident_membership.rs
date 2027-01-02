@@ -38,6 +38,7 @@ pub struct ManagedResident {
     world_id: Option<String>,
     place_id: Option<String>,
     present: bool,
+    membership_revision: Option<i64>,
     assessment_state: String,
 }
 
@@ -50,10 +51,11 @@ pub(crate) async fn list_in(
                     'markdown',CASE WHEN a.world_id IS NULL THEN a.data->>'markdown' END,
                     'iconDataUrl',CASE WHEN a.world_id IS NULL THEN a.data->>'iconDataUrl' END,
                     'modelProfileId',a.model_profile_id),
-                a.world_id,p.place_id,COALESCE(m.present,0),COALESCE(r.state,'Pending')
+                a.world_id,p.place_id,COALESCE(m.present,0),m.revision,COALESCE(r.state,'Pending')
          FROM agents a LEFT JOIN resource_residents r ON r.agent_id=a.id
          LEFT JOIN memberships m ON m.agent_id=a.id LEFT JOIN resident_placements p ON p.agent_id=a.id
          WHERE NOT EXISTS(SELECT 1 FROM resident_retirements x WHERE x.agent_id=a.id)
+           AND NOT EXISTS(SELECT 1 FROM resident_deletions x WHERE x.agent_id=a.id)
          ORDER BY a.data->>'name',a.id",
     )
     .fetch_all(&mut **tx).await.map_err(storage)?
@@ -62,7 +64,8 @@ pub(crate) async fn list_in(
         world_id: row.try_get(1).map_err(storage)?,
         place_id: row.try_get(2).map_err(storage)?,
         present: row.try_get(3).map_err(storage)?,
-        assessment_state: row.try_get(4).map_err(storage)?,
+        membership_revision: row.try_get(4).map_err(storage)?,
+        assessment_state: row.try_get(5).map_err(storage)?,
     })).collect()
 }
 
@@ -234,6 +237,7 @@ async fn resident_in(
          FROM agents a LEFT JOIN resident_placements p ON p.agent_id=a.id
          WHERE a.id=? AND a.revision=?
            AND NOT EXISTS(SELECT 1 FROM resident_retirements x WHERE x.agent_id=a.id)
+           AND NOT EXISTS(SELECT 1 FROM resident_deletions x WHERE x.agent_id=a.id)
            AND NOT EXISTS(SELECT 1 FROM place_checkpoints c WHERE c.place_id=p.place_id
                AND (c.lifecycle NOT IN ('Stopped','Paused') OR c.run_intent<>0))",
     )
@@ -428,11 +432,11 @@ async fn sync_target_in(
     Ok(())
 }
 
-fn fingerprint(value: &impl Serialize) -> Result<String, Error> {
+pub(super) fn fingerprint(value: &impl Serialize) -> Result<String, Error> {
     Ok(json!({"fingerprint": super::scene::hash(value)?}).to_string())
 }
 
-async fn replayed(
+pub(super) async fn replayed(
     tx: &mut Transaction<'_, Sqlite>,
     id: &str,
     kind: &str,
@@ -466,7 +470,7 @@ async fn replayed(
     Ok(false)
 }
 
-async fn record(
+pub(super) async fn record(
     tx: &mut Transaction<'_, Sqlite>,
     id: &str,
     kind: &str,

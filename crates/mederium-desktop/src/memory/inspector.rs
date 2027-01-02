@@ -1,6 +1,5 @@
 //! Compiled only into the separate developer build. All queries are read-only.
 use super::*;
-use crate::catalog::AgentDto;
 mod resources;
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqlitePoolOptions},
@@ -155,7 +154,9 @@ impl MemoryInspector {
             crate::profile::Ids::default(),
             async {
                 let rows: Vec<(String, String)> = sqlx::query_as(
-                    "SELECT id,json_extract(data,'$.name') FROM agents ORDER BY id LIMIT 1000",
+                    "SELECT a.id,a.data->>'name' FROM agents a
+                     WHERE NOT EXISTS(SELECT 1 FROM resident_deletions d WHERE d.agent_id=a.id)
+                     ORDER BY a.id LIMIT 1000",
                 )
                 .fetch_all(&self.pool)
                 .await
@@ -177,13 +178,15 @@ impl MemoryInspector {
     ) -> Result<InspectorDetail, Error> {
         crate::profile::measure(crate::profile::Operation::MemoryRead, crate::profile::Ids::agent(agent), async {
         let mut tx = self.pool.begin().await.map_err(storage)?;
-        let data: String = sqlx::query_scalar("SELECT data FROM agents WHERE id=?")
+        let (name, soul, world): (String, String, Option<String>) = sqlx::query_as(
+            "SELECT a.data->>'name',a.data->>'markdown',a.world_id FROM agents a
+             WHERE a.id=? AND NOT EXISTS(SELECT 1 FROM resident_deletions d WHERE d.agent_id=a.id)",
+        )
             .bind(agent)
             .fetch_optional(&mut *tx)
             .await
             .map_err(storage)?
             .ok_or(Error::InvalidInput)?;
-        let owner: AgentDto = serde_json::from_str(&data).map_err(|_| Error::Storage)?;
         let (assessment_state, energy) = resources::energy_in(&mut tx, agent).await?;
         let head = snapshot::head_in(&mut tx, agent).await?;
         let retained_turns:i64=sqlx::query_scalar("SELECT count(*) FROM resident_memory_turns r WHERE r.agent_id=? AND r.position>? AND r.outcome IS NOT NULL").bind(agent).bind(head.compacted_through).fetch_one(&mut *tx).await.map_err(storage)?;
@@ -284,13 +287,13 @@ impl MemoryInspector {
         }
         // Closed, read-only diagnostic projection. Never return raw snapshots,
         // provider data, keys, credential references or authentication state.
-        let budget_diagnostics = resources::budget_in(&mut tx, &owner.world_id, agent).await?;
+        let budget_diagnostics = resources::budget_in(&mut tx, world.as_deref(), agent).await?;
         tx.commit().await.map_err(storage)?;
         Ok(InspectorDetail {
             budget_diagnostics,
-            agent_id: owner.id,
-            name: owner.name,
-            soul: owner.markdown,
+            agent_id: agent.to_owned(),
+            name,
+            soul,
             energy,
             assessment_state,
             recorded_activity: checkpoint,
@@ -312,8 +315,18 @@ impl MemoryInspector {
     pub async fn step(&self, id: &str) -> Result<InspectorStepDetail, Error> {
         crate::profile::measure(crate::profile::Operation::MemoryRead, crate::profile::Ids::default(), async {
         let mut tx = self.pool.begin().await.map_err(storage)?;
+        let output: Option<String> = sqlx::query_scalar(
+            "SELECT COALESCE((SELECT text FROM memory_sources WHERE id=s.output_source_id),
+                             (SELECT text FROM memory_candidates WHERE execution_id=s.selected_execution_id))
+             FROM memory_steps s JOIN memory_jobs j ON j.id=s.job_id
+             WHERE s.id=? AND NOT EXISTS(SELECT 1 FROM resident_deletions d WHERE d.agent_id=j.agent_id)",
+        )
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(storage)?
+        .ok_or(Error::InvalidInput)?;
         let step = steps::step_in(&mut tx, id).await?;
-        let output:Option<String>=sqlx::query_scalar("SELECT COALESCE((SELECT text FROM memory_sources WHERE id=s.output_source_id),(SELECT text FROM memory_candidates WHERE execution_id=s.selected_execution_id)) FROM memory_steps s WHERE id=?").bind(id).fetch_one(&mut *tx).await.map_err(storage)?;
         let attempts=sqlx::query("SELECT execution_id,generation,job_generation,state,failure FROM memory_attempts WHERE step_id=? ORDER BY generation DESC LIMIT 128").bind(id).fetch_all(&mut *tx).await.map_err(storage)?.into_iter().map(|r|InspectorAttempt{execution_id:r.get(0),generation:r.get(1),job_generation:r.get(2),state:r.get(3),failure:r.get(4)}).collect();
         let (accounts, accounts_truncated) = resources::step_accounts_in(&mut tx, id).await?;
         tx.commit().await.map_err(storage)?;
@@ -334,6 +347,102 @@ impl MemoryInspector {
 mod tests {
     use super::*;
     use crate::{catalog::sample_draft, generation2::Generation2Store};
+
+    #[tokio::test]
+    async fn deleted_resident_is_excluded_before_the_list_limit_and_from_details() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Generation2Store::open(directory.path()).await.unwrap();
+        store.register_samples(sample_draft()).await.unwrap();
+        let agents = store.catalog().await.unwrap().agents;
+        let deleted = &agents[0];
+        let survivor = &agents[1];
+        let unaffiliated = &agents[2];
+        assert!(deleted.id < survivor.id);
+        let mut tx = store.resources().pool.begin().await.unwrap();
+        sqlx::raw_sql(
+            "UPDATE checkpoint SET lifecycle='Stopped',run_intent=0;
+             WITH RECURSIVE fixture(n) AS (
+                 SELECT 1 UNION ALL SELECT n+1 FROM fixture WHERE n<999
+             )
+             INSERT INTO agents(id,revision,world_id,data)
+             SELECT printf('!fixture-%04d',n),1,NULL,
+                    json_object('id',printf('!fixture-%04d',n),'revision',1,'name','合成住人')
+             FROM fixture;",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO memory_jobs(id,agent_id,expected_head_revision,source_turn_count,
+                                     compacted_through,context_json,snapshot_hash,status)
+             VALUES('deleted-fixture-job',?,0,0,0,'{}','fixture','Committed')",
+        )
+        .bind(&deleted.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO memory_steps(id,job_id,ordinal,depth,ranges_json,input_hash)
+             VALUES('deleted-fixture-step','deleted-fixture-job',0,1,'[]','fixture')",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO resource_commands VALUES('delete-fixture','DeleteResident','{}',
+                                                  json_object('agentId',?))",
+        )
+        .bind(&deleted.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO resident_deletions VALUES(?,'delete-fixture',?)")
+            .bind(&deleted.id)
+            .bind(deleted.revision)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        store
+            .change_resident_membership(
+                uuid::Uuid::new_v4(),
+                &unaffiliated.id,
+                unaffiliated.revision,
+                &crate::generation2::MembershipChange::Unassign,
+                || Ok(()),
+            )
+            .await
+            .unwrap();
+        store.close().await;
+
+        let inspector =
+            MemoryInspector::open_read_only(&directory.path().join("generation-2/mederium.db"))
+                .await
+                .unwrap();
+        let visible = inspector.agents().await.unwrap();
+        assert_eq!(visible.len(), 1000);
+        assert_eq!(visible.last().unwrap().id, survivor.id);
+        assert!(visible.iter().all(|agent| agent.id != deleted.id));
+        assert!(matches!(
+            inspector.detail(&deleted.id, None, None, 0).await,
+            Err(Error::InvalidInput)
+        ));
+        assert!(matches!(
+            inspector.step("deleted-fixture-step").await,
+            Err(Error::InvalidInput)
+        ));
+        let detail = inspector.detail(&survivor.id, None, None, 0).await.unwrap();
+        assert_eq!(detail.agent_id, survivor.id);
+        assert_eq!(detail.soul, survivor.markdown);
+        let detail = inspector
+            .detail(&unaffiliated.id, None, None, 0)
+            .await
+            .unwrap();
+        assert_eq!(detail.soul, unaffiliated.markdown);
+        assert!(detail.budget_diagnostics["world"].is_null());
+        inspector.close().await;
+    }
+
     #[tokio::test]
     async fn inspector_reads_existing_private_data_but_the_connection_cannot_write() {
         let directory =
