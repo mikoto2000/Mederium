@@ -1021,13 +1021,14 @@
       let worldSetReview = null;
       const worldSetReceipts = new Map();
       const worldSetOperations = new Map();
-      const deletedImportedResidents = new Set();
+      const deletedImportedItems = new Set();
+      const receiptNameCollision = logParams.has("receiptNameCollision");
       const receiptStatus = (receipt) =>
         receipt
           ? {
               ...receipt,
               items: receipt.items.map((item) =>
-                deletedImportedResidents.has(item.id)
+                deletedImportedItems.has(item.id)
                   ? { ...item, deleted: true, name: null }
                   : item,
               ),
@@ -1156,6 +1157,15 @@
         }
         window.worldSetCalls = calls;
         window.readWorldSetSnapshot = () => structuredClone(snapshot);
+        if (receiptNameCollision) {
+          window.markWorldSetReceiptItemsDeleted = () => {
+            const receipt = [...worldSetOperations.values()].at(-1);
+            for (const item of receipt.items) {
+              if (item.key.endsWith("-b")) deletedImportedItems.add(item.id);
+            }
+            return structuredClone(receiptStatus(receipt));
+          };
+        }
       }
 
       if (scene === "resident-cards") {
@@ -2482,9 +2492,25 @@
             case "preview_world_set_import": {
               const importing = command === "preview_world_set_import";
               worldSetReview = null;
+              if (
+                importing &&
+                !args.sampleId &&
+                logParams.has("cancelWorldSetPicker") &&
+                worldSetPreview === 0
+              ) {
+                worldSetPreview++;
+                return null;
+              }
               if (importing && !args.sampleId && wrongWorldFile) {
                 wrongWorldFile = false;
                 throw "LegacyResidentZip";
+              }
+              if (
+                importing &&
+                !args.sampleId &&
+                logParams.has("privateWorldSetError")
+              ) {
+                throw "SYNTHETIC_PRIVATE_WORLD_SET_KEY";
               }
               const sample =
                 args.sampleId &&
@@ -2498,7 +2524,11 @@
                 hasMemory = false,
               ) => ({
                 key,
-                name,
+                name: receiptNameCollision
+                  ? key.endsWith("-a")
+                    ? "削除済み"
+                    : `合成の削除対象（${kind}）`
+                  : name,
                 kind,
                 parent,
                 hasMemory,
@@ -2528,7 +2558,7 @@
                       "world-set-place-b",
                       "合成の窓辺",
                       "place",
-                      "world-set-b",
+                      receiptNameCollision ? "world-set-a" : "world-set-b",
                     ),
                     item(
                       "world-set-place-c",
@@ -2598,6 +2628,35 @@
                 [...definitions].sort(),
                 [...memory].sort(),
               ]);
+              if (
+                importing &&
+                worldSetActive.preview.sample &&
+                logParams.has("legacySampleReceipt") &&
+                items.length === worldSetActive.preview.items.length
+              ) {
+                const { world, place } = snapshot.catalog;
+                worldSetReceipts.set(key, {
+                  operationId: "legacy-sample-operation",
+                  items: [
+                    {
+                      key: items[0].key,
+                      id: world.id,
+                      name: world.name,
+                      kind: "world",
+                      worldId: null,
+                      deleted: false,
+                    },
+                    {
+                      key: items[1].key,
+                      id: place.id,
+                      name: place.name,
+                      kind: "place",
+                      worldId: world.id,
+                      deleted: false,
+                    },
+                  ],
+                });
+              }
               const review = {
                 id: "world-review-" + ++worldSetPreview,
                 items,
@@ -2692,6 +2751,7 @@
               const receipt = { operationId: args.previewId, items: received };
               if (!review.additionalCopy) worldSetReceipts.set(key, receipt);
               worldSetOperations.set(args.previewId, receipt);
+              if (logParams.has("failWorldSetResultRead")) failSnapshot = true;
               return receipt;
             }
 
@@ -2781,7 +2841,7 @@
                   snapshot.operationContext.sessionId
               )
                 throw "Conflict";
-              deletedImportedResidents.add(target.id);
+              deletedImportedItems.add(target.id);
               snapshot.managedResidents = snapshot.managedResidents.filter(
                 ({ definition }) => definition.id !== target.id,
               );
@@ -4015,7 +4075,7 @@
           button(sampleTitle).click();
           await wait(() => button("「雨窓の休憩室」の内容を確認"));
           button("「雨窓の休憩室」の内容を確認").click();
-          await wait(() => button("選択内容を確認"));
+          await wait(() => button("取り込み内容を確認"));
           const sampleDialog = document.querySelector("dialog[open]");
           const definitions = [
             ...sampleDialog.querySelectorAll('input[type="checkbox"]'),
@@ -4031,7 +4091,7 @@
               !catalog.world,
             "sample preview is separate from registration",
           );
-          button("選択内容を確認").click();
+          button("取り込み内容を確認").click();
           await wait(() => button("取り込みを確定"));
           check(
             commandCount("review_world_set_import") === 1 &&
@@ -4042,11 +4102,17 @@
           const accept = button("取り込みを確定");
           accept.click();
           accept.click();
-          const openPlace = () =>
-            [...document.querySelectorAll("button")].find((entry) =>
-              entry.textContent.includes("「窓辺の談話室」を開く"),
-            );
-          await wait(openPlace);
+          const getResult = () =>
+            sampleDialog.querySelector('section[aria-label="取り込み結果"]');
+          await wait(getResult);
+          const result = getResult();
+          check(
+            !result.querySelector("button") &&
+              result.textContent.includes(
+                "「窓辺の談話室」（「雨窓の休憩室」）",
+              ),
+            "sample results show places as text with their world",
+          );
           const receipt = [...worldSetOperations.values()].at(-1);
           const newWorldId = receipt.items.find(
             ({ kind }) => kind === "world",
@@ -4069,8 +4135,22 @@
             document.documentElement.scrollWidth <= innerWidth + 2,
             "sample confirmation fits narrow viewport",
           );
-          openPlace().click();
-          await wait(() => catalog.world?.id === newWorldId);
+          button("取り込み結果を閉じる").click();
+          await wait(() => !sampleDialog.open);
+          await visit("箱庭");
+          await wait(() => button("窓辺の談話室"));
+          button("窓辺の談話室").click();
+          await wait(() => button("この場を観察する"));
+          button("この場を観察する").click();
+          await wait(
+            () =>
+              catalog.world?.id === newWorldId &&
+              document
+                .querySelector(
+                  '.primary-navigation button[aria-current="page"]',
+                )
+                ?.textContent.trim() === "観察",
+          );
           check(
             commandCount("select_observation_scope") === 1 &&
               catalog.place.id ===
@@ -4091,6 +4171,8 @@
             "opening setup is local",
           );
           await visit("箱庭");
+          await wait(() => button("雨窓の休憩室"));
+          button("雨窓の休憩室").click();
           await wait(() => button("世界の設定"));
           button("世界の設定").click();
           await wait(() => document.querySelector("dialog[open] textarea"));
@@ -4212,15 +4294,17 @@
           await wait(() => !active());
           await visit("箱庭");
           markStage("world-deletion");
-          const openDeletion = async () => {
+          const deleteWorld = () => button("世界を削除する");
+          const openWorldDeletion = async () => {
+            await wait(() => deleteWorld() && !deleteWorld().disabled);
+            deleteWorld().click();
             await wait(
               () =>
-                button("世界を削除する") && !button("世界を削除する").disabled,
+                active()?.querySelector("h2")?.textContent ===
+                "世界の削除を確認",
             );
-            button("世界を削除する").click();
-            await wait(() => active());
           };
-          await openDeletion();
+          await openWorldDeletion();
           check(
             !active().querySelector("input"),
             "deletion is confirmed with a dedicated button",
@@ -4230,7 +4314,7 @@
             commandCount("delete_garden_target") === 0 && catalog.world,
             "cancel leaves the world intact",
           );
-          await openDeletion();
+          await openWorldDeletion();
           await wait(() => !button("この世界を削除する").disabled);
           button("この世界を削除する").click();
           await wait(() => active()?.querySelector('[role="alert"]'));
@@ -4240,9 +4324,12 @@
               .textContent.includes("利用実績") && catalog.world,
             "unsettled usage refuses deletion with guidance",
           );
-          active().querySelector(".dialog-heading button").click();
+          const closeDeletion = () =>
+            active()?.querySelector(".dialog-heading button");
+          await wait(() => closeDeletion() && !closeDeletion().disabled);
+          closeDeletion().click();
           await wait(() => !active());
-          await openDeletion();
+          await openWorldDeletion();
           await wait(() => !button("この世界を削除する").disabled);
           button("この世界を削除する").click();
           await wait(() => button("サンプルワールドを選ぶ"));

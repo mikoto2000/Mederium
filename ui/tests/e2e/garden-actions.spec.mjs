@@ -499,8 +499,8 @@ test("initial garden aligns its notice and preparation through resize and scroll
   const dialog = page.getByRole("dialog", { name: "サンプルワールドを選ぶ" });
   await expect(dialog).toBeVisible();
   await button(dialog, "「雨窓の休憩室」の内容を確認").click();
-  await expect(button(dialog, "選択内容を確認")).toBeVisible();
-  await button(dialog, "サンプルワールドを選ぶを閉じる").click();
+  await expect(button(dialog, "取り込み内容を確認")).toBeVisible();
+  await button(dialog, "サンプルワールドの選択を閉じる").click();
   await expect(dialog).toHaveCount(0);
   await expect(sampleTrigger).toBeFocused();
   await expect

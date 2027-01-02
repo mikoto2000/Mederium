@@ -176,10 +176,11 @@ async function acceptPreparationSample(page, guide) {
   await dialog
     .getByRole("button", { name: "「雨窓の休憩室」の内容を確認" })
     .click();
-  await dialog.getByRole("button", { name: "選択内容を確認" }).click();
+  await dialog.getByRole("button", { name: "取り込み内容を確認" }).click();
   await dialog.getByRole("button", { name: "取り込みを確定" }).click();
-  const place = dialog.getByRole("button", { name: /「窓辺の談話室」を開く/ });
-  await expect(place).toBeVisible();
+  await expect(
+    dialog.getByRole("region", { name: "取り込み結果" }),
+  ).toBeVisible();
   expect(
     await page.evaluate(() => ({
       observedWorld: window.onboardingSnapshot.catalog.world,
@@ -194,7 +195,16 @@ async function acceptPreparationSample(page, guide) {
       "cancel_world_set_preview",
     ],
   });
-  await place.click();
+  const click = (parent, name) =>
+    parent.getByRole("button", { name, exact: true }).click();
+  await click(dialog, "取り込み結果を閉じる");
+  await click(page, "箱庭");
+  await click(
+    page.getByRole("complementary", { name: "世界と場" }),
+    "窓辺の談話室",
+  );
+  await click(page, "この場を観察する");
+  await click(page, "観察をはじめる準備");
 }
 
 test("preparation reuses an existing model and offers either world creation path", async ({
@@ -742,8 +752,8 @@ test("world set imports only the selected unaffiliated resident and their opted-
   ).click();
   await button(page, "ワールドセットを取り込む").click();
   const dialog = page.getByRole("dialog", { name: "ワールドセットを取り込む" });
-  await button(dialog, "ファイルを選ぶ").click();
-  const review = button(dialog, "選択内容を確認");
+  await button(dialog, "取り込む ZIP ファイルを選ぶ").click();
+  const review = button(dialog, "取り込み内容を確認");
   await expect(review).toBeDisabled();
   const residents = dialog.getByRole("group", { name: "住人", exact: true });
   const resident = residents.getByRole("checkbox", { name: /一覧番号 7/ });
@@ -756,10 +766,13 @@ test("world set imports only the selected unaffiliated resident and their opted-
   await expect(dialog.getByText(/一覧番号 7.*本人記憶を含む/)).toBeVisible();
   await expect(dialog.getByRole("listitem")).toHaveCount(1);
   await button(dialog, "取り込みを確定").click();
-  await expect(dialog).toBeHidden();
-  const area = page.getByRole("region", { name: "受入結果" });
-  await expect(area.getByText("住人「架空の住人」")).toBeVisible();
+  const area = dialog.getByRole("region", { name: "取り込み結果" });
+  await expect(area.getByText("「架空の住人」", { exact: true })).toBeVisible();
+  await expect(area.getByRole("heading", { name: "世界 0 件" })).toBeVisible();
+  await expect(area.getByRole("heading", { name: "場 0 件" })).toBeVisible();
+  await expect(area.getByRole("heading", { name: "住人 1 件" })).toBeVisible();
   await expect(area.getByRole("button")).toHaveCount(0);
+  await button(dialog, "取り込み結果を閉じる").click();
   const calls = await page.evaluate(() => window.worldSetCalls);
   expect(
     calls.find(({ command }) => command === "review_world_set_import").args
@@ -777,7 +790,7 @@ test("world set imports only the selected unaffiliated resident and their opted-
   ).toBe(false);
 });
 
-test("world set receipts distinguish identical places and open each accepted destination", async ({
+test("ZIP results distinguish same-name worlds and places without selecting a destination", async ({
   page,
 }) => {
   await page.goto(
@@ -787,38 +800,144 @@ test("world set receipts distinguish identical places and open each accepted des
     area.getByRole("button", { name, exact: typeof name === "string" });
   await openFileTransfer(page);
   const dialog = page.getByRole("dialog", { name: "ワールドセットを取り込む" });
-  let expected;
-  for (const [index, placeNumber, worldNumber] of [
-    [0, 3, 1],
-    [1, 5, 2],
-  ]) {
+  let expectedReceipt;
+  for (const previous of [false, true]) {
     await button(page, "ワールドセットを取り込む").click();
-    await button(dialog, "ファイルを選ぶ").click();
+    await button(dialog, "取り込む ZIP ファイルを選ぶ").click();
     const places = dialog
       .getByRole("group", { name: "場", exact: true })
       .getByRole("checkbox");
     await places.nth(0).check();
     await places.nth(2).check();
-    await button(dialog, "選択内容を確認").click();
-    await button(dialog, index ? "受入結果を表示" : "取り込みを確定").click();
-    const results = page.getByRole("region", { name: "受入結果" });
-    const open = results.getByRole("button", {
-      name: new RegExp(
-        `一覧番号 ${placeNumber}.*合成の庭.*親世界 一覧番号 ${worldNumber}`,
-      ),
-    });
-    await expect(open).toHaveCount(1);
-    expected ??= await page.evaluate(() => window.readWorldSetReceipt().items);
-    const place = expected.filter(({ kind }) => kind === "place")[index];
-    await open.click();
-    const calls = await page.evaluate(() => window.worldSetCalls);
+    await button(dialog, "取り込み内容を確認").click();
+    await button(
+      dialog,
+      previous ? "前回の取り込み結果を見る" : "取り込みを確定",
+    ).click();
+    const results = dialog.getByRole("region", { name: "取り込み結果" });
+    await expect(
+      results.getByRole("heading", { name: "世界 2 件" }),
+    ).toBeVisible();
+    await expect(
+      results.getByRole("heading", { name: "場 2 件" }),
+    ).toBeVisible();
+    await expect(
+      results.getByRole("heading", { name: "住人 0 件" }),
+    ).toBeVisible();
+    for (const [placeNumber, worldNumber] of [
+      [3, 1],
+      [5, 2],
+    ]) {
+      await expect(
+        results.getByRole("listitem").filter({
+          hasText: new RegExp(
+            `一覧番号 ${placeNumber}.*合成の庭.*一覧番号 ${worldNumber}`,
+          ),
+        }),
+      ).toHaveCount(1);
+    }
+    await expect(results.getByRole("button")).toHaveCount(0);
+    const receipt = await page.evaluate(() => window.readWorldSetReceipt());
+    expectedReceipt ??= receipt;
+    expect(receipt).toEqual(expectedReceipt);
+    await button(dialog, "取り込み結果を閉じる").click();
     expect(
-      calls
-        .filter(({ command }) => command === "select_observation_scope")
-        .at(-1).args.destination,
-    ).toMatchObject({ worldId: place.worldId, placeId: place.id });
+      await page.evaluate(() => window.readWorldSetSnapshot().catalog.world),
+    ).toBeNull();
   }
+  const commands = await page.evaluate(() =>
+    window.worldSetCalls
+      .map(({ command }) => command)
+      .filter((command) => command !== "cancel_world_set_preview"),
+  );
+  expect(commands).toEqual(
+    Array(2)
+      .fill([
+        "preview_world_set_import",
+        "review_world_set_import",
+        "accept_world_set",
+      ])
+      .flat(),
+  );
 });
+
+for (const kinds of [
+  { world: "世界" },
+  { world: "世界", place: "場", resident: "住人" },
+]) {
+  test(`world set distinguishes a live name from a deleted status in ${Object.values(kinds).join("・")} results`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await context.route("**/*", (route) =>
+      new URL(route.request().url()).origin === baseURL
+        ? route.continue()
+        : route.abort(),
+    );
+    await page.goto(
+      "/ui/tests/fixtures/resource-ui.html?scene=world-sets&sampleStart=empty&receiptNameCollision",
+    );
+    await openFileTransfer(page);
+    const button = (parent, name) =>
+      parent.getByRole("button", { name, exact: true });
+    const dialog = page.getByRole("dialog", {
+      name: "ワールドセットを取り込む",
+    });
+    const result = dialog.getByRole("region", { name: "取り込み結果" });
+    async function review() {
+      await button(page, "ワールドセットを取り込む").click();
+      await button(dialog, "取り込む ZIP ファイルを選ぶ").click();
+      for (const name of Object.values(kinds)) {
+        const choices = dialog
+          .getByRole("group", { name, exact: true })
+          .getByRole("checkbox");
+        await choices.nth(0).check();
+        await choices.nth(1).check();
+      }
+      await button(dialog, "取り込み内容を確認").click();
+    }
+
+    await review();
+    await button(dialog, "取り込みを確定").click();
+    await button(dialog, "取り込み結果を閉じる").click();
+    const original = await page.evaluate(() =>
+      window.markWorldSetReceiptItemsDeleted(),
+    );
+    for (const kind of Object.keys(kinds)) {
+      expect(original.items.filter((item) => item.kind === kind)).toMatchObject(
+        [
+          { deleted: false, name: "削除済み" },
+          { deleted: true, name: null },
+        ],
+      );
+    }
+
+    await review();
+    await button(dialog, "前回の取り込み結果を見る").click();
+    for (const [kind, name] of Object.entries(kinds)) {
+      const group = result
+        .getByRole("heading", { name: `${name} 2 件` })
+        .locator("..");
+      const rows = group.getByRole("listitem");
+      const parent = kind === "place" ? "（「削除済み」）" : "";
+      const liveLabel = `「削除済み」${parent}`;
+      const deletedLabel = `削除済みの${name}${parent}`;
+      await expect(group.getByText("うち削除済み 1 件")).toBeVisible();
+      await expect(rows).toHaveText([liveLabel, deletedLabel]);
+      expect(await rows.nth(0).ariaSnapshot()).toContain(
+        `listitem: ${liveLabel}`,
+      );
+      expect(await rows.nth(1).ariaSnapshot()).toContain(
+        `listitem: ${deletedLabel}`,
+      );
+    }
+    await expect(result.getByText(/合成の削除対象/)).toHaveCount(0);
+    expect(await page.evaluate(() => window.readWorldSetReceipt())).toEqual(
+      original,
+    );
+  });
+}
 
 test("world set replays a deleted resident receipt and recreates only an explicit copy", async ({
   page,
@@ -837,17 +956,17 @@ test("world set replays a deleted resident receipt and recreates only an explici
     const dialog = page.getByRole("dialog", {
       name: "ワールドセットを取り込む",
     });
-    await button(dialog, "ファイルを選ぶ").click();
+    await button(dialog, "取り込む ZIP ファイルを選ぶ").click();
     await dialog
       .getByRole("group", { name: "住人", exact: true })
       .getByRole("checkbox", { name: /一覧番号 6/ })
       .check();
-    await button(dialog, "選択内容を確認").click();
+    await button(dialog, "取り込み内容を確認").click();
     return dialog;
   }
   const first = await reviewImport();
   await button(first, "取り込みを確定").click();
-  await expect(first).toBeHidden();
+  await button(first, "取り込み結果を閉じる").click();
   const originalId = (await receipt()).items[0].id;
   await button(
     page.getByRole("navigation", { name: "画面の切り替え" }),
@@ -861,19 +980,25 @@ test("world set replays a deleted resident receipt and recreates only an explici
   expect(await residents()).toEqual([]);
 
   const retry = await reviewImport();
-  await button(retry, "受入結果を表示").click();
-  const result = page.getByRole("region", { name: "受入結果" });
-  await expect(result.getByText(/一覧番号 6.*住人（削除済み）/)).toBeVisible();
+  await button(retry, "前回の取り込み結果を見る").click();
+  const result = retry.getByRole("region", { name: "取り込み結果" });
+  await expect(result.getByText("うち削除済み 1 件")).toBeVisible();
+  await expect(
+    result.getByText("削除済みの住人", { exact: true }),
+  ).toBeVisible();
+  await expect(result.getByText(/架空の住人/)).toHaveCount(0);
   expect((await receipt()).items).toMatchObject([
     { id: originalId, deleted: true, name: null },
   ]);
   expect(await residents()).toEqual([]);
+  await button(retry, "取り込み結果を閉じる").click();
 
   const copy = await reviewImport();
-  await button(copy, "追加コピーを確認").click();
-  await button(copy, "追加コピーを確定").click();
+  await button(copy, "もう一組取り込む").click();
+  await expect(copy.getByText(/選んだ住人を別の一組/)).toBeVisible();
+  await button(copy, "取り込みを確定").click();
   await expect(
-    result.getByText(/一覧番号 6.*住人「架空の住人」/),
+    result.getByText("「架空の住人」", { exact: true }),
   ).toBeVisible();
   const newId = (await receipt()).items[0].id;
   expect(newId).not.toBe(originalId);

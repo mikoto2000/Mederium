@@ -18,16 +18,26 @@ async function openSettings(page) {
 
 async function confirmSample(dialog, name) {
   await button(dialog, `「${name}」の内容を確認`).click();
-  await button(dialog, "選択内容を確認").click();
+  await button(dialog, "取り込み内容を確認").click();
   await button(dialog, "取り込みを確定").click();
 }
 
-test("first preparation confirms a sample, then opens a chosen place and guides affiliation", async ({
+test("first preparation returns from read-only sample results without selecting a place", async ({
   page,
   context,
   baseURL,
 }) => {
   const external = [];
+  const preparationKeyWarnings = [];
+  page.on("console", (message) => {
+    const text = message.text();
+    if (
+      text.includes('unique "key" prop') &&
+      text.includes("ResourcePreparation")
+    ) {
+      preparationKeyWarnings.push(text);
+    }
+  });
   await context.route("**/*", (route) => {
     const { origin } = new URL(route.request().url());
     if (origin === baseURL) return route.continue();
@@ -44,31 +54,47 @@ test("first preparation confirms a sample, then opens a chosen place and guides 
   await expect(definitions).toHaveCount(6);
   for (const check of await definitions.all())
     await expect(check).toBeChecked();
-  await button(dialog, "選択内容を確認").click();
+  await button(dialog, "取り込み内容を確認").click();
   expect((await calls(page)).map(({ command }) => command)).toEqual([
     "preview_world_set_import",
     "review_world_set_import",
   ]);
   await button(dialog, "取り込みを確定").click();
-  await expect(dialog.getByText(/世界への所属と場への配置/)).toBeVisible();
-  expect(
-    (await calls(page)).some(
-      ({ command }) => command === "select_observation_scope",
-    ),
-  ).toBe(false);
-  await dialog.getByRole("button", { name: /「窓辺の談話室」を開く/ }).click();
+  const result = dialog.getByRole("region", { name: "取り込み結果" });
+  await expect(result.getByRole("button")).toHaveCount(0);
   await expect(
-    preparation.getByText("雨窓の休憩室 / 窓辺の談話室を登録済み"),
+    result.getByText("「窓辺の談話室」（「雨窓の休憩室」）"),
   ).toBeVisible();
-  await expect(preparation.getByText(/スズ · 世界未所属/)).toBeVisible();
-  await button(preparation, "所属を設定する").first().click();
   await expect(
-    page.getByRole("dialog", { name: /スズの所属・配置/ }),
+    result.getByRole("heading", { name: "世界 1 件" }),
   ).toBeVisible();
+  await expect(result.getByRole("heading", { name: "場 2 件" })).toBeVisible();
+  await expect(
+    result.getByRole("heading", { name: "住人 3 件" }),
+  ).toBeVisible();
+  await button(dialog, "取り込み結果を閉じる").press("Enter");
+  await expect(
+    preparation.getByRole("heading", { name: "観察をはじめる準備" }),
+  ).toBeFocused();
+  await expect(
+    page.getByText(/箱庭で場を選び、「この場を観察する」/),
+  ).toBeVisible();
+  await expect(button(preparation, "箱庭を開く")).toBeVisible();
+  expect((await inspect(page)).catalog).toMatchObject({
+    world: null,
+    place: null,
+  });
   expect(external).toEqual([]);
-  expect((await calls(page)).map(({ command }) => command)).not.toContain(
-    "simulation_control",
-  );
+  expect(preparationKeyWarnings).toEqual([]);
+  expect(
+    (await calls(page))
+      .map(({ command }) => command)
+      .filter((name) => name !== "cancel_world_set_preview"),
+  ).toEqual([
+    "preview_world_set_import",
+    "review_world_set_import",
+    "accept_world_set",
+  ]);
 });
 
 test("returning to a sample after cancellation and replay keeps the current observation", async ({
@@ -76,38 +102,136 @@ test("returning to a sample after cancellation and replay keeps the current obse
 }) => {
   await page.goto(fixture);
   await openSettings(page);
+  const before = await inspect(page);
   const dialog = page.getByRole("dialog", { name: title });
+  const result = dialog.getByRole("region", { name: "取り込み結果" });
+  const close = button(dialog, "取り込み結果を閉じる");
+  const commands = async (name) =>
+    (await calls(page)).filter(({ command }) => command === name);
   await button(page, title).click();
   await button(dialog, "「雨窓の休憩室」の内容を確認").click();
   await button(dialog, "サンプル一覧へ戻る").click();
   await confirmSample(dialog, "灯籠坂の見回り");
-  await expect(dialog).toBeHidden();
-  expect((await calls(page)).map(({ command }) => command)).not.toContain(
-    "select_observation_scope",
+  await expect(result.getByText("今回取り込んだ内容です。")).toBeVisible();
+  await expect(dialog.getByRole("status")).toHaveText(
+    "ワールドセットを取り込みました。",
   );
-
-  await button(page, title).click();
-  await button(dialog, "「灯籠坂の見回り」の内容を確認").click();
-  await button(dialog, "選択内容を確認").click();
-  await expect(
-    dialog.getByText("同じ選択の取り込み済みの結果を表示します。"),
-  ).toBeVisible();
-  await button(dialog, "受入結果を表示").click();
+  await close.press("Escape");
   await expect(dialog).toBeHidden();
-
-  await button(page, title).click();
-  await button(dialog, "「灯籠坂の見回り」の内容を確認").click();
-  await button(dialog, "選択内容を確認").click();
-  await button(dialog, "追加コピーを確認").click();
   await expect(
-    dialog.getByText("同じ選択を新しい ID で追加します。"),
+    page
+      .getByRole("status")
+      .filter({ hasText: "ワールドセットを取り込みました。" }),
+  ).toHaveCount(0);
+  await expect(button(page, title)).toBeFocused();
+  const first = await inspect(page);
+  expect(first.catalog).toEqual(before.catalog);
+
+  async function reviewAgain() {
+    await button(page, title).click();
+    await button(dialog, "「灯籠坂の見回り」の内容を確認").click();
+    await button(dialog, "取り込み内容を確認").click();
+  }
+  await reviewAgain();
+  await expect(
+    dialog.getByText("この内容は以前に取り込み済みです。"),
   ).toBeVisible();
-  await button(dialog, "追加コピーを確定").click();
-  await expect(dialog).toBeHidden();
+  await expect(dialog.getByText(/世界・場・住人は増えません/)).toBeVisible();
+  const previous = button(dialog, "前回の取り込み結果を見る");
+  await expect(previous).toHaveClass("primary");
+  await previous.click();
+  await expect(result.getByText(/前回取り込んだ内容です/)).toBeVisible();
+  await expect(result.getByText(/世界未所属・場未配置・未参加/)).toHaveCount(0);
+  await expect(dialog.getByRole("status")).toHaveText(
+    "前回の取り込み結果を表示しました。",
+  );
+  await close.click();
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: "前回の取り込み結果を表示しました。" }),
+  ).toHaveCount(0);
+  expect(await inspect(page)).toEqual(first);
+
+  await reviewAgain();
+  const copy = button(dialog, "もう一組取り込む");
+  await expect(copy).not.toHaveClass("primary");
+  await copy.click();
+  const copyHeading = dialog.getByRole("heading", {
+    name: "もう一組取り込む内容の確認",
+  });
+  await expect(copyHeading).toBeVisible();
+  await expect(
+    dialog.getByText(/世界・場・住人を別の一組として新しく取り込みます/),
+  ).toBeVisible();
+  expect(await inspect(page)).toEqual(first);
+  expect(await commands("accept_world_set")).toHaveLength(2);
+  await button(dialog, "選び直す").click();
+  await button(dialog, "取り込み内容を確認").click();
+  await expect(previous).toBeVisible();
+  await copy.click();
+  await expect(copyHeading).toBeVisible();
+  await button(dialog, "サンプルワールドの選択を閉じる").click();
+  expect(await inspect(page)).toEqual(first);
+  expect(await commands("accept_world_set")).toHaveLength(2);
+
+  await reviewAgain();
+  await copy.click();
+  await expect(copyHeading).toBeVisible();
+  await button(dialog, "取り込みを確定").evaluate((element) => {
+    element.click();
+    element.click();
+  });
+  await expect(result.getByText("今回取り込んだ内容です。")).toBeVisible();
+  await close.click();
+  const after = await inspect(page);
+  expect(after.catalog).toEqual(before.catalog);
+  expect(after.observationWorlds).toHaveLength(
+    first.observationWorlds.length + 1,
+  );
+  expect(new Set(after.observationWorlds.map(({ id }) => id)).size).toBe(
+    after.observationWorlds.length,
+  );
+  expect(await commands("accept_world_set")).toHaveLength(3);
   expect(
-    (await calls(page)).filter(({ command }) => command === "accept_world_set"),
-  ).toHaveLength(3);
+    [...new Set((await calls(page)).map(({ command }) => command))].sort(),
+  ).toEqual([
+    "accept_world_set",
+    "cancel_world_set_preview",
+    "preview_world_set_import",
+    "review_world_set_import",
+  ]);
 });
+test("previous bundled sample results show the older receipt instead of the current sample contents", async ({
+  page,
+}) => {
+  await page.goto(fixture + "&legacySampleReceipt");
+  await openSettings(page);
+  const before = await inspect(page);
+  const dialog = page.getByRole("dialog", { name: title });
+  await button(page, title).click();
+  await button(dialog, "「雨窓の休憩室」の内容を確認").click();
+  await button(dialog, "取り込み内容を確認").click();
+  await button(dialog, "前回の取り込み結果を見る").click();
+  const result = dialog.getByRole("region", { name: "取り込み結果" });
+  await expect(
+    result.getByRole("heading", { name: "世界 1 件" }),
+  ).toBeVisible();
+  await expect(result.getByRole("heading", { name: "場 1 件" })).toBeVisible();
+  await expect(
+    result.getByRole("heading", { name: "住人 0 件" }),
+  ).toBeVisible();
+  await expect(
+    result.getByText(
+      `「${before.catalog.place.name}」（「${before.catalog.world.name}」）`,
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(result.getByText(/雨窓の休憩室/)).toHaveCount(0);
+  await button(dialog, "取り込み結果を閉じる").click();
+  expect(await inspect(page)).toEqual(before);
+});
+
 function inspect(page) {
   return page.evaluate(() => window.readWorldSetSnapshot());
 }
@@ -144,9 +268,13 @@ test("v3 sample residents reach explicit observation after separate membership a
   await button(guide, title).click();
   await button(page, title).click();
   await confirmSample(modal(title), "雨窓の休憩室");
-  await modal(title)
-    .getByRole("button", { name: /「窓辺の談話室」を開く/ })
-    .click();
+  await button(modal(title), "取り込み結果を閉じる").click();
+  await expect(guide).toBeVisible();
+  await button(page, "箱庭").click();
+  const tree = page.getByRole("complementary", { name: "世界と場" });
+  await button(tree, "窓辺の談話室").click();
+  await button(page, "この場を観察する").click();
+  await button(page, "観察をはじめる準備").click();
   await expect(
     guide.getByText("雨窓の休憩室 / 窓辺の談話室を登録済み"),
   ).toBeVisible();
@@ -296,13 +424,11 @@ test("v3 samples stay unassigned while manual resident registration applies or o
   expect(before.settings.defaultResidentModelProfileId).toBe(defaultProfile);
   expect(before.catalog.agents[0].modelProfileId).toBe(override);
   await button(page, title).click();
-  await confirmSample(
-    page.getByRole("dialog", { name: title }),
-    "雨窓の休憩室",
-  );
-  const results = page.getByRole("region", { name: "受入結果" });
-  const open = results.getByRole("button", { name: /「窓辺の談話室」を開く/ });
-  await expect(open).toBeVisible();
+  const sample = page.getByRole("dialog", { name: title });
+  await confirmSample(sample, "雨窓の休憩室");
+  await expect(
+    sample.getByRole("region", { name: "取り込み結果" }),
+  ).toBeVisible();
   const accepted = await inspect(page);
   expect(accepted.catalog).toEqual(before.catalog);
   expect(accepted.settings).toEqual(before.settings);
@@ -319,7 +445,7 @@ test("v3 samples stay unassigned while manual resident registration applies or o
       present: false,
     });
 
-  await open.click();
+  await button(sample, "取り込み結果を閉じる").click();
   await button(page, "住人").click();
   const suzu = page
     .getByRole("heading", { name: "スズ", exact: true })
@@ -360,7 +486,7 @@ test("v3 samples stay unassigned while manual resident registration applies or o
     ),
   ).toBe(true);
   expect(saved.settings.defaultResidentModelProfileId).toBe(defaultProfile);
-  expect(saved.settings.worldTokens).toBeNull();
+  expect(saved.settings.worldTokens).toEqual(before.settings.worldTokens);
   expect(saved.accountingExecutions).toEqual(before.accountingExecutions);
   expect(saved.lifecycle).toBe("Stopped");
   const operations = (await calls(page)).filter(
@@ -370,7 +496,6 @@ test("v3 samples stay unassigned while manual resident registration applies or o
     "preview_world_set_import",
     "review_world_set_import",
     "accept_world_set",
-    "select_observation_scope",
     "save_managed_resident",
     "save_managed_resident",
   ]);

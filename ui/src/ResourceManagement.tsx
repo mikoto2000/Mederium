@@ -65,7 +65,11 @@ export type ResourceCommand = (
   notice: string | (() => string),
   failureContext?: string | ((error: unknown) => string),
   completesGuide?: boolean,
-  options?: { completion?: CommandCompletion; source?: Element },
+  options?: {
+    completion?: CommandCompletion;
+    source?: Element;
+    noticeInDialog?: boolean;
+  },
 ) => Promise<boolean>;
 
 export function ResourceManagement({

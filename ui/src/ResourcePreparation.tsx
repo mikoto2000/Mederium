@@ -564,7 +564,7 @@ export function ResourcePreparation({
           {worldActions
             .filter((action) => action !== next)
             .map((action) => (
-              <span key={action.target}>{button(action)}</span>
+              <span key={action.target ?? action.page}>{button(action)}</span>
             ))}
         </li>
         <li>
