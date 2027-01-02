@@ -399,6 +399,19 @@ pub(super) struct MemoryTraitWork<'a, C> {
 }
 
 impl<C: Clock + Send + Sync> MemoryTraitWork<'_, C> {
+    /// Start-linked evaluation reuses the existing approved single-assessment
+    /// path. The consent is derived natively from the displayed snapshot.
+    pub(super) async fn execute_start_preparation(
+        self,
+        store: &Arc<Generation2Store>,
+        clock: &mut ResourceClockSession,
+        admission: SignalPermit,
+        flight: ResourceFlight,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<(), crate::resource_gateway::ResourceGatewayFailure> {
+        self.execute_with_native(store, clock, admission, flight, cancel)
+            .await
+    }
     pub(super) async fn execute_with_native(
         self,
         store: &Arc<Generation2Store>,

@@ -703,6 +703,8 @@ export type Snapshot = {
   realInferenceEnabled: boolean;
   startPreparation?: string[];
   residentPreparation?: ResidentPreparation[];
+  autoEvaluation?: AutoEvaluationProgress | null;
+  autoEvaluationPending?: AutoEvaluationItem[];
   credentialStorageEnabled: boolean;
   automaticRunEnabled: boolean;
   lifecycle: string;
@@ -757,6 +759,18 @@ export type Snapshot = {
   generationTimeouts?: Record<string, number>;
   recoveryResponseCheckConnectionIds?: string[];
 };
+export interface AutoEvaluationItem {
+  agentId: string;
+  name: string;
+  kind: "stamina" | "memoryTraits";
+}
+export interface AutoEvaluationProgress {
+  state: "prepared" | "completed";
+  items: AutoEvaluationItem[];
+  completed: number;
+  current: number | null;
+  reason: string | null;
+}
 export interface ResidentRegistration {
   commandId: string;
   value: Agent;

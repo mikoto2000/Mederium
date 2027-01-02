@@ -27,8 +27,9 @@
       } from "./usage-regression.mjs";
       import { residentMembershipFixture } from "./resident-membership.mjs";
       import { createPlaceEvaluation } from "./place-evaluation.mjs";
-      const scene =
-        new URLSearchParams(location.search).get("scene") ?? "observe";
+      const scene = new URLSearchParams(location.search).has("auto-eval")
+        ? "onboarding-models"
+        : (new URLSearchParams(location.search).get("scene") ?? "observe");
       const worldId = "11111111-1111-4111-8111-111111111111";
       const usageHistoryFixture = createUsageHistoryFixture(worldId);
       if (scene === "usage-history")
@@ -776,9 +777,10 @@
         snapshot.settings.nativeMode = true;
         snapshot.startPreparation = ["BudgetMissing", "ParticipantMissing"];
       }
+      const autoJourney = new URLSearchParams(location.search).has("auto-eval");
       const journey =
         scene === "onboarding-models" &&
-        new URLSearchParams(location.search).has("journey");
+        (new URLSearchParams(location.search).has("journey") || autoJourney);
       if (scene === "onboarding-models") {
         catalog.connections = ["西の接続先", "東の接続先"].map(
           (name, index) => ({
@@ -828,7 +830,52 @@
           snapshot.startPreparation = ["ParticipantsUnready"];
         }
       }
-      if (journey) {
+      if (autoJourney) {
+        // Explicit-start auto evaluation: ready model, place and budget; only
+        // the two resident evaluations are pending.
+        agent.modelProfileId = catalog.profiles[1].id;
+        catalog.agents = [agent];
+        snapshot.memberships = [
+          { agentId: agent.id, present: true, revision: 1 },
+        ];
+        snapshot.editingMemberships = structuredClone(snapshot.memberships);
+        snapshot.residents = [
+          {
+            id: agent.id,
+            assessmentState: "Pending",
+            canAssess: true,
+            gauge: { ratio: null, label: "準備待ち" },
+          },
+        ];
+        snapshot.setupResidents = [
+          { agentId: agent.id, status: "ResidentAssessmentMissing" },
+        ];
+        snapshot.modelPreparation = [
+          { profileId: catalog.profiles[0].id, status: "Ready" },
+          { profileId: catalog.profiles[1].id, status: "Ready" },
+        ];
+        snapshot.startPreparation = [
+          "ParticipantsUnready",
+          "ResidentAssessmentMissing",
+          "ResidentMemoryAssessmentMissing",
+        ];
+        snapshot.residentPreparation = [
+          {
+            agentId: agent.id,
+            name: agent.name,
+            reason: "ResidentAssessmentMissing",
+          },
+        ];
+        snapshot.observationPreparation = "Incomplete";
+        snapshot.lifecycle = "Stopped";
+        snapshot.autoEvaluation = null;
+        snapshot.autoEvaluationPending = [
+          { agentId: agent.id, name: agent.name, kind: "stamina" },
+          { agentId: agent.id, name: agent.name, kind: "memoryTraits" },
+        ];
+        snapshot.activeProbeReviewId = null;
+      }
+      if (journey && !autoJourney) {
         agent.modelProfileId = catalog.profiles[1].id;
         catalog.agents = [agent];
         snapshot.memberships = [
@@ -3190,11 +3237,31 @@
           if (
             command === "simulation_control" &&
             args.action === "Start" &&
-            snapshot.observationPreparation === "Ready"
+            (snapshot.observationPreparation === "Ready" ||
+              (autoJourney &&
+                snapshot.observationPreparation === "Incomplete" &&
+                (snapshot.autoEvaluationPending ?? []).length > 0))
           ) {
             snapshot.lifecycle = "Running";
             snapshot.runIntent = true;
             snapshot.observationPreparation = "Active";
+            if (autoJourney) {
+              const pending = structuredClone(
+                snapshot.autoEvaluationPending ?? [],
+              );
+              snapshot.autoEvaluationPending = [];
+              snapshot.autoEvaluation = {
+                state: "prepared",
+                items: pending,
+                completed: 0,
+                current: pending.length > 0 ? 0 : null,
+                reason: null,
+              };
+              snapshot.startPreparation = [];
+              snapshot.residentPreparation = [];
+              if (pending.length === 0)
+                snapshot.observationPreparation = "Active";
+            }
             return;
           }
           if (
@@ -3959,6 +4026,82 @@
           window.onboardingCalls = calls;
           window.onboardingSnapshot = snapshot;
           if (journey) {
+            window.simulateAutoEvaluationStep = (result = "ok") => {
+              const resident = snapshot.residents[0];
+              const progress = snapshot.autoEvaluation;
+              if (!progress?.items?.length) return;
+              const index = progress.current ?? 0;
+              const item = progress.items[index];
+              if (item.agentId === resident.id && item.kind === "stamina") {
+                if (result === "failed") {
+                  resident.assessmentState = "Pending";
+                  snapshot.lifecycle = "Paused";
+                  snapshot.runIntent = false;
+                  snapshot.lastError = "TurnCommunicationFailed";
+                  snapshot.autoEvaluation = {
+                    ...progress,
+                    state: "prepared",
+                    current: index,
+                    reason: "TurnCommunicationFailed",
+                  };
+                  return;
+                }
+                resident.assessmentState = "Assessed";
+                resident.canAssess = false;
+                resident.memoryAssessmentState = "Pending";
+                resident.memoryAssessmentRevision = "memory-fake-1";
+              } else if (item.kind === "memoryTraits") {
+                if (result === "failed") {
+                  snapshot.lifecycle = "Paused";
+                  snapshot.runIntent = false;
+                  snapshot.lastError = "TurnCommunicationFailed";
+                  snapshot.autoEvaluation = {
+                    ...progress,
+                    state: "prepared",
+                    current: index,
+                    reason: "TurnCommunicationFailed",
+                  };
+                  return;
+                }
+                resident.memoryAssessmentState = "Assessed";
+                resident.memoryTraits = {
+                  origin: "Assessed",
+                  shortCapacity: 14000,
+                  longCapacity: 5000,
+                };
+              }
+              const completed = index + 1;
+              const done = completed >= progress.items.length;
+              snapshot.autoEvaluation = {
+                ...progress,
+                state: done ? "completed" : "prepared",
+                completed,
+                current: done ? null : completed,
+                reason: null,
+              };
+              if (done) {
+                snapshot.autoEvaluationPending = [];
+                snapshot.setupResidents = [];
+                snapshot.startPreparation = [];
+                snapshot.residentPreparation = [];
+                snapshot.observationPreparation = "Active";
+              }
+            };
+            window.simulateStartPreparation = () => {
+              const pending = snapshot.autoEvaluationPending ?? [];
+              snapshot.lifecycle = "Running";
+              snapshot.runIntent = true;
+              snapshot.observationPreparation = "Active";
+              snapshot.startPreparation = [];
+              snapshot.residentPreparation = [];
+              snapshot.autoEvaluation = {
+                state: "prepared",
+                items: structuredClone(pending),
+                completed: 0,
+                current: pending.length > 0 ? 0 : null,
+                reason: null,
+              };
+            };
             window.remountPreparationJourney = () =>
               root.render(
                 React.createElement(ResourceApp, { service, key: "remounted" }),

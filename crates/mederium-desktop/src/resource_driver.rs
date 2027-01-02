@@ -30,6 +30,7 @@ mod experiment_offline;
 pub(crate) use experiment_offline::OfflineModel;
 #[cfg(feature = "experiment-dev")]
 pub(crate) use experiment_offline::OfflineSettings;
+mod auto_eval;
 mod native;
 mod observation_runtime;
 mod operation_context;
@@ -43,6 +44,9 @@ mod stop_notification;
     all(windows, feature = "app-shell", not(feature = "diagnostic-dev"))
 ))]
 mod tray;
+pub(crate) use auto_eval::{
+    AutoEvaluationItem, AutoEvaluationKind, AutoEvaluationProgress, AutoEvaluationState,
+};
 #[cfg(test)]
 pub(crate) use native::run_cycle_with_gateway;
 pub use operation_context::{OperationContext, WorldWriteScope};
@@ -111,6 +115,7 @@ pub struct ResourceDriverStatus {
     pub busy: bool,
     pub last_error: Option<Error>,
     pub observation_generation: i64,
+    pub auto_evaluation: Option<auto_eval::AutoEvaluationProgress>,
 }
 pub struct ResourceNetworkSession {
     permit: SignalPermit,
@@ -237,6 +242,7 @@ struct DriverState<D> {
     approved_stamina_retry: Option<crate::resource_stamina_retry::ApprovedStaminaRetry>,
     memory_recovery_review: Option<crate::memory::PreparedResourceMemoryRecovery>,
     approved_memory_recovery: Option<crate::memory::ApprovedResourceMemoryRecovery>,
+    auto_evaluation: Option<auto_eval::StartPreparation>,
 }
 impl<D> DriverState<D> {
     fn clear_stopped_handles(&mut self) {
@@ -251,6 +257,7 @@ impl<D> DriverState<D> {
         self.approved_stamina_retry = None;
         self.memory_recovery_review = None;
         self.approved_memory_recovery = None;
+        self.auto_evaluation = None;
     }
 }
 struct ObservationReadiness {
@@ -260,6 +267,8 @@ struct ObservationReadiness {
     world_name: String,
     place_name: String,
     scope: ObservationScope,
+    /// Residents of the applied place that still need initial evaluation.
+    auto_evaluation: Vec<auto_eval::AutoEvaluationItem>,
 }
 
 mod companion;
@@ -405,6 +414,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 approved_stamina_retry: None,
                 memory_recovery_review: None,
                 approved_memory_recovery: None,
+                auto_evaluation: None,
             }),
             busy: AtomicBool::new(false),
             admission: Arc::new(PermitSignal::new()),
@@ -543,6 +553,66 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         }
     }
 
+    /// Explicit-start readiness when the normal-turn scene cannot load yet
+    /// because a resident of the applied place still needs its initial
+    /// evaluation. Only the frozen evaluation list is admitted; nothing is
+    /// dispatched until each item is processed.
+    async fn pending_readiness(&self) -> Result<Option<ObservationReadiness>, Error> {
+        let catalog = self.store.catalog().await?;
+        let Some(scope) = observation_runtime::catalog_scope(&catalog)? else {
+            return Ok(None);
+        };
+        let world = catalog.world.ok_or(Error::GateClosed)?;
+        let place = catalog.place.ok_or(Error::GateClosed)?;
+        let items = auto_eval::pending_items(&self.store, &scope).await?;
+        if items.is_empty() {
+            return Ok(None);
+        }
+        let mut tx = self.store.resources().pool.begin().await.map_err(storage)?;
+        crate::resource_ledger::ResourceLedger::postpaid_guard_in(&mut tx, &world.id).await?;
+        tx.commit().await.map_err(storage)?;
+        let balance = self
+            .store
+            .resources()
+            .world(&world.id)
+            .await?
+            .ok_or(Error::GateClosed)?;
+        let available = match balance.configuration.policy {
+            Policy::Uncapped => true,
+            Policy::Capped { capacity, .. } => balance.consumed < capacity,
+            Policy::Unconfirmed => return Err(Error::GateClosed),
+        };
+        Ok(Some(ObservationReadiness {
+            members: 0,
+            budget_ready: available,
+            world_name: world.name,
+            place_name: place.name,
+            scope,
+            auto_evaluation: items,
+            fingerprint: format!(
+                "auto-eval:{}:{}:{}",
+                balance.revision, balance.period_id, balance.consumed
+            ),
+        }))
+    }
+    /// True when the applied place already has a normal-turn scene. Used to
+    /// wait for the next tick after the last frozen evaluation before the
+    /// first ordinary turn is allowed to begin.
+    async fn scene_ready(&self) -> Result<bool, Error> {
+        let catalog = self.store.catalog().await?;
+        let Some(scope) = observation_runtime::catalog_scope(&catalog)? else {
+            return Ok(false);
+        };
+        match self
+            .store
+            .prepare_turn_for(&uuid::Uuid::new_v4().to_string(), &scope)
+            .await
+        {
+            Ok(_) => Ok(true),
+            Err(Error::GateClosed | Error::Conflict) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
     async fn readiness(&self) -> Result<ObservationReadiness, Error> {
         let catalog = self.store.catalog().await?;
         let scope = observation_runtime::catalog_scope(&catalog)?.ok_or(Error::GateClosed)?;
@@ -580,12 +650,14 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             Policy::Capped { capacity, .. } => balance.consumed < capacity,
             Policy::Unconfirmed => return Err(Error::GateClosed),
         };
+        let auto_evaluation = auto_eval::pending_items(&self.store, &scope).await?;
         Ok(ObservationReadiness {
             members: prep.contexts().len(),
             budget_ready: available,
             world_name: world.name,
             place_name: place.name,
             scope,
+            auto_evaluation,
             fingerprint: format!(
                 "{}:{}:{}:{}:{}",
                 balance.revision,
@@ -628,6 +700,17 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             busy: self.busy.load(Ordering::Acquire),
             last_error: state.last_error,
             observation_generation: state.observation_generation,
+            auto_evaluation: state.auto_evaluation.as_ref().map(|prep| {
+                let evaluation = if prep.is_done() {
+                    auto_eval::AutoEvaluationState::Completed
+                } else {
+                    auto_eval::AutoEvaluationState::Prepared
+                };
+                prep.progress(
+                    evaluation,
+                    state.last_error.map(|error| format!("{error:?}")),
+                )
+            }),
         }
     }
     pub async fn control(
@@ -756,7 +839,20 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         if self.store.resources().observe_clock(clock, now).await? != ClockStatus::Trusted {
             return Err(Error::AccountingReviewRequired);
         }
-        let readiness = self.readiness().await?;
+        let readiness = match self.readiness().await {
+            Ok(readiness) => readiness,
+            // A place whose residents still need their initial evaluation has no
+            // normal-turn scene yet (the scene only contains assessed residents),
+            // but an explicit start must still admit the frozen preparation and
+            // advance only when every evaluation completes successfully.
+            Err(Error::GateClosed) => {
+                let Some(pending) = self.pending_readiness().await? else {
+                    return Err(Error::GateClosed);
+                };
+                pending
+            }
+            Err(error) => return Err(error),
+        };
         if !lease.is_current() {
             return Err(Error::GateClosed);
         }
@@ -772,6 +868,13 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .await?;
         state.observation_scope = Some(readiness.scope.clone());
         state.observation_generation = generation;
+        state.auto_evaluation = if readiness.auto_evaluation.is_empty() {
+            None
+        } else {
+            Some(auto_eval::StartPreparation::new(
+                readiness.auto_evaluation.clone(),
+            ))
+        };
         let admitted = {
             let _order = self.observation_order();
             if lease.is_current() {
@@ -984,6 +1087,59 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                                 crate::diagnostic::observations::RunReason::AccountingOrSourceGuard,
                         })
                     });
+                    self.persist(&state).await?;
+                    return Ok(None);
+                }
+            }
+        }
+        // Explicit starts with residents that still need their initial
+        // evaluation run those first; the normal turn only begins once every
+        // frozen item completed successfully.
+        if state.run.run_intent() && state.auto_evaluation.is_some() {
+            let pending = state.auto_evaluation.as_ref().is_some_and(|p| !p.is_done());
+            if pending {
+                drop(state);
+                let advanced = self.advance_auto_evaluation(&lease).await;
+                state = self.state.lock().await;
+                self.observe_epoch(&mut state);
+                self.observe_observation_clock(&mut state, now, &mut lease.stop_notice)
+                    .await?;
+                match advanced {
+                    Ok(()) => {
+                        let still_pending = {
+                            let prep = state
+                                .auto_evaluation
+                                .as_mut()
+                                .ok_or(Error::InvariantViolation)?;
+                            let item = prep.current().cloned();
+                            let ready = match item {
+                                Some(item) => auto_eval::evaluated(&self.store, &item).await?,
+                                None => true,
+                            };
+                            if ready {
+                                prep.advance();
+                            } else {
+                                return Err(Error::GateClosed);
+                            }
+                            !prep.is_done()
+                        };
+                        if still_pending || !self.scene_ready().await? {
+                            self.persist(&state).await?;
+                            return Ok(None);
+                        }
+                    }
+                    Err(error) => {
+                        self.transition_observation(&mut state, &mut lease.stop_notice, |state| {
+                            state.run.pause();
+                            state.last_error = Some(error);
+                        });
+                        self.persist(&state).await?;
+                        return Err(error);
+                    }
+                }
+            } else {
+                state.auto_evaluation = None;
+                if !self.scene_ready().await? {
                     self.persist(&state).await?;
                     return Ok(None);
                 }
