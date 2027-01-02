@@ -154,6 +154,7 @@ async fn bundled_samples_use_the_stopped_definition_import_and_keep_the_current_
         .preview_sample(None, context(), "rain-window")
         .await
         .unwrap();
+    let rain_operation = rain.id;
     assert_eq!(count_receipts(&store).await, 0);
     let rain = native.accept(rain.id, false, None).await.unwrap();
     assert!(store.catalog().await.unwrap().world.is_none());
@@ -260,8 +261,57 @@ async fn bundled_samples_use_the_stopped_definition_import_and_keep_the_current_
         .unwrap();
     assert_eq!(budget_count, 0);
     assert_empty_destination(&store).await;
-    let reopened_driver = driver(store, FakeClock::default()).await;
+    let reopened_driver = driver(store.clone(), FakeClock::default()).await;
     stopped_tick(&reopened_driver, &wire).await;
+
+    let native = WorldSetFiles::new(reopened_driver.clone());
+    // Each file service keeps a single preview. Exercise the two stale paths independently.
+    let exporter = WorldSetFiles::new(reopened_driver.clone());
+    let context = || reopened_driver.operation_context();
+    let recorded = directory
+        .path()
+        .join("before-delete.mederium-world-set.zip");
+    let export = exporter
+        .preview_export(scope.clone(), context())
+        .await
+        .unwrap();
+    exporter
+        .export(export.id, vec![], select(&recorded))
+        .await
+        .unwrap();
+    let original_file = std::fs::read(&recorded).unwrap();
+    let export = exporter
+        .preview_export(scope.clone(), context())
+        .await
+        .unwrap();
+    let import = native
+        .preview_sample(Some(scope), context(), "lantern-slope")
+        .await
+        .unwrap();
+    let target = crate::generation2::garden_management::GardenTarget {
+        world_id: rain.world_id.clone(),
+        place_id: None,
+    };
+    let detail = store.garden_detail(&target).await.unwrap().unwrap();
+    reopened_driver
+        .delete_garden_target(&detail.deletion, &context())
+        .await
+        .unwrap();
+    assert!(matches!(
+        native.accept(import.id, true, Some("新規の合成世界")).await,
+        Err(FileError::Domain(Error::GateClosed))
+    ));
+    let late = directory.path().join("stale.mederium-world-set.zip");
+    assert!(matches!(
+        exporter.export(export.id, vec![], select(&late)).await,
+        Err(FileError::Domain(Error::GateClosed))
+    ));
+    assert!(!late.exists());
+    assert_eq!(std::fs::read(recorded).unwrap(), original_file);
+    let replay = native.accept(rain_operation, false, None).await.unwrap();
+    assert!(replay.deleted);
+    assert_eq!(replay.world_id, rain.world_id);
+    assert_eq!(count_receipts(&store).await, 3);
 }
 
 #[test]

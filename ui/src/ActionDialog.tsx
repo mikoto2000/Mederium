@@ -35,6 +35,7 @@ export type DialogDisclosure = {
 export function ActionDialog({
   title,
   buttonLabel,
+  cancelLabel,
   children,
   busy = false,
   disabled = false,
@@ -47,6 +48,7 @@ export function ActionDialog({
 }: {
   title: string;
   buttonLabel?: string;
+  cancelLabel?: string;
   children: ReactNode;
   busy?: boolean;
   disabled?: boolean;
@@ -150,11 +152,11 @@ export function ActionDialog({
           <h2 id={`${id}-title`}>{title}</h2>
           <button
             type="button"
-            aria-label={`${title}を閉じる`}
+            aria-label={cancelLabel ?? `${title}を閉じる`}
             disabled={locked}
             onClick={() => modal.current?.close()}
           >
-            閉じる
+            {cancelLabel ?? "閉じる"}
           </button>
         </div>
         {locked && !allowWhileBusy && feedback.interrupt && (

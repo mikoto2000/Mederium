@@ -1862,6 +1862,8 @@
               ...event,
             })),
           });
+          if (gardenManagement && window.gardenManagement.partialSnapshot)
+            delete result.observationWorlds;
           if (journey && holdJourneySnapshot) {
             holdJourneySnapshot = false;
             await new Promise((resolve) => {
@@ -2034,10 +2036,13 @@
         if (
           ["edit_garden_definition", "save_garden_vigor"].includes(command) ||
           (command === "correct_garden_world" && scene !== "setup") ||
-          (gardenManagement && command === "select_observation_scope")
+          (gardenManagement &&
+            ["select_observation_scope", "delete_garden_target"].includes(
+              command,
+            ))
         ) {
           if (gardenManagement)
-            failSnapshot = gardenManagement.write(command, args);
+            failSnapshot = await gardenManagement.write(command, args);
           return;
         }
         if (residentMembership) return residentMembership(command, args);
@@ -3067,16 +3072,18 @@
               { name: "三人目", markdown: "SOUL三" },
             ],
           };
-        if (command === "delete_world" && scene === "setup") {
+        if (command === "delete_garden_target" && scene === "setup") {
           if (commandCount(command) === 1) throw "AccountingReviewRequired";
           check(
-            args.id === catalog.world.id &&
-              args.revision === catalog.world.revision &&
-              args.name === catalog.world.name &&
+            args.target.world.id === catalog.world.id &&
+              args.target.world.versions.appliedRevision ===
+                catalog.world.revision &&
+              args.target.world.name === catalog.world.name &&
               args.operationContext.epoch === snapshot.operationContext.epoch,
             "deletion carries the confirmed world and original operation epoch",
           );
           snapshot.settings.retiredUsageWorldIds = [catalog.world.id];
+          snapshot.observationWorlds = [];
           catalog.world = null;
           catalog.place = null;
           catalog.agents = [];
@@ -4071,27 +4078,17 @@
           await visit("箱庭");
           await wait(() => button("世界を削除する"));
           button("世界を削除する").click();
-          await wait(() => active()?.querySelector("input"));
+          await wait(() => active());
           check(
-            button("この世界を削除する").disabled,
-            "typing the world name is required",
+            !active().querySelector("input"),
+            "deletion is confirmed with a dedicated button",
           );
           active().querySelector(".dialog-heading button").click();
           check(
-            commandCount("delete_world") === 0 && catalog.world,
+            commandCount("delete_garden_target") === 0 && catalog.world,
             "cancel leaves the world intact",
           );
           button("世界を削除する").click();
-          const name = catalog.world.name;
-          const typeName = () => {
-            const input = active().querySelector("input");
-            Object.getOwnPropertyDescriptor(
-              HTMLInputElement.prototype,
-              "value",
-            ).set.call(input, name);
-            input.dispatchEvent(new Event("input", { bubbles: true }));
-          };
-          typeName();
           await wait(() => !button("この世界を削除する").disabled);
           button("この世界を削除する").click();
           await wait(() => active()?.querySelector('[role="alert"]'));
@@ -4101,10 +4098,14 @@
               .textContent.includes("利用実績") && catalog.world,
             "unsettled usage refuses deletion with guidance",
           );
+          active().querySelector(".dialog-heading button").click();
+          await wait(() => !active());
+          button("世界を削除する").click();
+          await wait(() => !button("この世界を削除する").disabled);
           button("この世界を削除する").click();
           await wait(() => button("サンプルを確認"));
           check(
-            commandCount("delete_world") === 2 && !catalog.world,
+            commandCount("delete_garden_target") === 2 && !catalog.world,
             "success returns to initial registration",
           );
           await visit("利用量");

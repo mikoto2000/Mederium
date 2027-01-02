@@ -23,7 +23,7 @@ expected = {
     "snapshot", "restore-tray-confirmation", "observation-history",
     "observation-companion", "sample-definitions", "load-samples", "apply-change",
     "set-observation-window-mode",
-    "delete-profile", "save-default-resident-model", "delete-world", "correct-definition", "review-resident-registration", "register-resident",
+    "delete-profile", "save-default-resident-model", "delete-garden-target", "correct-definition", "review-resident-registration", "register-resident",
     "export-resident-file", "preview-resident-file", "cancel-resident-file-preview", "accept-resident-file",
     "preview-world-set-export", "preview-world-set-import", "review-world-set-import",
     "review-world-set-export", "export-reviewed-world-set",
@@ -67,7 +67,7 @@ registry = re.search(r"tauri::generate_handler!\[([^]]+)\]", application).group(
 assert {name.strip().rsplit("::", 1)[-1].replace("_", "-") for name in registry.split(",") if name.strip()} == expected
 assert "Generation2Store::open(&dir)" in application
 assert "SqliteStore::open" not in application and "DatastoreLock::acquire" not in application
-for scoped in ("control_scoped", "assess_stamina_scoped", "assess_memory_traits_scoped", "list_connection_models_scoped", "register_resident_scoped", "delete_world_scoped"):
+for scoped in ("control_scoped", "assess_stamina_scoped", "assess_memory_traits_scoped", "list_connection_models_scoped", "register_resident_scoped", "delete_garden_target"):
     assert scoped in application, scoped
 main = (root / "ui/src/main.tsx").read_text(encoding="utf-8")
 assert "ResourceApp" in main and "TauriResourceAdapter" in main

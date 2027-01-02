@@ -1,7 +1,7 @@
 use crate::{
     catalog::{self, SampleDraft},
     generation2::{
-        garden_management::{GardenEdit, GardenTarget, GardenVersions},
+        garden_management::{GardenDeletionGuard, GardenEdit, GardenTarget, GardenVersions},
         Generation2Store,
     },
     resource_driver::{OperationContext, ResourceControl, ResourceDriver, WorldWriteScope},
@@ -260,10 +260,8 @@ args!(SamplesArgs {
     value: SampleDraft,
     operation_context: OperationContext
 });
-args!(DeleteWorldArgs {
-    id: String,
-    revision: i64,
-    name: String,
+args!(DeleteGardenTargetArgs {
+    target: GardenDeletionGuard,
     operation_context: OperationContext
 });
 args!(WorldArgs {
@@ -680,15 +678,15 @@ async fn select_observation_scope(
     )
 }
 #[tauri::command]
-async fn delete_world(
+async fn delete_garden_target(
     state: State<'_, ApplicationService>,
     request: tauri::ipc::Request<'_>,
 ) -> Result<serde_json::Value, String> {
-    let a: DeleteWorldArgs = arguments(&request)?;
+    let a: DeleteGardenTargetArgs = arguments(&request)?;
     output(
         state
             .driver
-            .delete_world_scoped(&a.id, a.revision, &a.name, &a.operation_context)
+            .delete_garden_target(&a.target, &a.operation_context)
             .await,
     )
 }
@@ -1681,7 +1679,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         transfer_local_resident,
         delete_profile,
         save_default_resident_model,
-        delete_world,
+        delete_garden_target,
         correct_definition,
         review_resident_registration,
         register_resident,

@@ -1150,12 +1150,22 @@ fn actual_registry_keeps_browser_gate_and_sanitizes_json_and_binary_input_errors
         "offline sample confirmation cannot evaluate or infer"
     );
     let first_world = &value["catalog"]["world"];
+    let detail = invoke(
+        "garden_detail",
+        tauri::ipc::InvokeBody::Json(serde_json::json!({
+            "target":{"worldId":first_world["id"]}
+        })),
+    )
+    .unwrap()
+    .deserialize::<serde_json::Value>()
+    .unwrap();
     let deletion = |name: serde_json::Value, context: serde_json::Value| {
+        let mut guard = detail["deletion"].clone();
+        guard["world"]["name"] = name;
         invoke(
-            "delete_world",
+            "delete_garden_target",
             tauri::ipc::InvokeBody::Json(serde_json::json!({
-                "id":first_world["id"], "revision":first_world["revision"],
-                "name":name, "operationContext":context
+                "target":guard, "operationContext":context
             })),
         )
     };
@@ -1551,4 +1561,41 @@ fn world_place_and_local_transfer_commands_use_the_main_window_and_current_nativ
         call(&main, "transfer_local_resident", transfer).unwrap_err(),
         serde_json::json!("GateClosed")
     );
+
+    call(
+        &main,
+        "simulation_control",
+        serde_json::json!({"action":"Stop"}),
+    )
+    .unwrap();
+    let read = serde_json::json!({"target":{"worldId":world_id,"placeId":new_place_id}});
+    let detail = call(&main, "garden_detail", read.clone())
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    let remove = serde_json::json!({
+        "target":detail["deletion"],"operationContext":driver.operation_context()
+    });
+    assert!(call(&other, "delete_garden_target", remove.clone()).is_err());
+    let mut wrong_parent = remove.clone();
+    wrong_parent["target"]["world"]["id"] = world_a["id"].clone();
+    assert_eq!(
+        call(&main, "delete_garden_target", wrong_parent).unwrap_err(),
+        serde_json::json!("Conflict")
+    );
+    call(&main, "delete_garden_target", remove.clone()).unwrap();
+    assert_eq!(
+        call(&main, "delete_garden_target", remove).unwrap_err(),
+        serde_json::json!("GateClosed")
+    );
+    assert!(call(&main, "garden_detail", read)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap()
+        .is_null());
+    let after = call(&main, "snapshot", serde_json::json!({}))
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(after["catalog"]["place"]["id"], serde_json::json!(place_id));
 }

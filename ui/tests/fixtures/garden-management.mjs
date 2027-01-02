@@ -18,7 +18,7 @@ export function gardenDetail(snapshot, target) {
   const revision = (place ?? world).revision;
   const targetKey = place ? `place:${place.id}` : `world:${world.id}`;
   const version = snapshot.targets?.find(({ target }) => target === targetKey);
-  return structuredClone({
+  const detail = {
     world: {
       id: world.id,
       name: world.name,
@@ -83,6 +83,38 @@ export function gardenDetail(snapshot, target) {
               })),
             ),
         ].filter((resident) => !place || resident.placeId === place.id),
+  };
+  const worldVersion = snapshot.targets?.find(
+    ({ target }) => target === `world:${world.id}`,
+  );
+  return structuredClone({
+    ...detail,
+    deletion: {
+      world: {
+        id: world.id,
+        name: world.name,
+        versions: {
+          acceptedRevision: worldVersion?.acceptedRevision ?? world.revision,
+          appliedRevision: worldVersion?.appliedRevision ?? world.revision,
+        },
+      },
+      place: place && {
+        id: place.id,
+        name: place.name,
+        versions: detail.versions,
+      },
+      places: place ? [] : places.map(({ id, revision }) => [id, revision]),
+      residents: detail.residents.map(({ id, placeId, present }) => [
+        id,
+        snapshot.managedResidents?.find(
+          ({ definition }) => definition.id === id,
+        )?.definition.revision ??
+          catalog.agents.find((agent) => agent.id === id)?.revision ??
+          1,
+        placeId,
+        present,
+      ]),
+    },
   });
 }
 
@@ -146,8 +178,8 @@ export function createGardenManagement(snapshot, calls, withMembership) {
     );
   }
   const observations = () => [
-    snapshot.catalog.world.id,
-    snapshot.catalog.place.id,
+    snapshot.catalog.world?.id ?? null,
+    snapshot.catalog.place?.id ?? null,
   ];
   const state = {
     calls,
@@ -167,11 +199,12 @@ export function createGardenManagement(snapshot, calls, withMembership) {
 
   return {
     async detail(target) {
+      if (state.failDeletionRead) throw "Storage";
       const result = gardenDetail(snapshot, target);
       await state.readGates.get(target.worldId);
       return result;
     },
-    write(command, args) {
+    async write(command, args) {
       if (args.operationContext.epoch !== snapshot.operationContext.epoch)
         throw "GateClosed";
       if (command === "edit_garden_definition") {
@@ -241,6 +274,74 @@ export function createGardenManagement(snapshot, calls, withMembership) {
           place: records.place,
         };
         snapshot.editingCatalog = snapshot.catalog;
+      }
+      if (command === "delete_garden_target") {
+        if (state.holdDeletion) {
+          await new Promise((resolve) => {
+            state.releaseDeletion = resolve;
+          });
+          state.releaseDeletion = undefined;
+        }
+        if (state.deletionError) throw state.deletionError;
+        if (
+          snapshot.lifecycle !== "Stopped" ||
+          snapshot.runIntent ||
+          snapshot.busy
+        )
+          throw "GateClosed";
+        const { world, place } = args.target;
+        const target = { worldId: world.id, placeId: place?.id };
+        if (
+          JSON.stringify(gardenDetail(snapshot, target)?.deletion) !==
+          JSON.stringify(args.target)
+        )
+          throw "Conflict";
+        const entry = options.find(({ id }) => id === world.id);
+        if (place) {
+          entry.places = entry.places.filter(({ id }) => id !== place.id);
+          if (entry.selectedPlaceId === place.id) entry.selectedPlaceId = null;
+        } else {
+          options.splice(options.indexOf(entry), 1);
+          const retired = snapshot.settings.retiredUsageWorldIds ?? [];
+          snapshot.settings.retiredUsageWorldIds = [...retired, world.id];
+        }
+        for (const resident of snapshot.managedResidents ?? []) {
+          if (
+            resident.worldId !== world.id ||
+            (place && resident.placeId !== place.id)
+          )
+            continue;
+          if (!place) {
+            resident.worldId = null;
+            resident.definition.worldId = null;
+          }
+          resident.present = false;
+          resident.placeId = null;
+          resident.definition.revision++;
+        }
+        if (
+          snapshot.catalog.world?.id === world.id &&
+          (!place || snapshot.catalog.place?.id === place.id)
+        ) {
+          snapshot.catalog = {
+            ...snapshot.catalog,
+            world: place ? snapshot.catalog.world : null,
+            place: null,
+            agents: [],
+          };
+          snapshot.editingCatalog = snapshot.catalog;
+          snapshot.timeline = [];
+          snapshot.residents = [];
+          snapshot.memberships = [];
+          snapshot.editingMemberships = [];
+        }
+        snapshot.operationContext.epoch = String(
+          Number(snapshot.operationContext.epoch) + 1,
+        );
+        if (state.loseDeletionResponse) {
+          state.failDeletionRead = state.loseDeletionRead;
+          throw "Storage";
+        }
       }
       return state.failSnapshot;
     },
