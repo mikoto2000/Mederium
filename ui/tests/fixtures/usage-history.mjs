@@ -22,10 +22,12 @@ export function createUsageHistoryFixture(worldId) {
     },
     ready: () => pending !== undefined,
     release: () => pending?.finish(false),
+    ignoreCancellation: false,
     async invoke(command, args) {
       calls.push({ command, args });
       if (args.cancelSearchId) {
-        if (pending?.id === args.cancelSearchId) pending.finish(true);
+        if (!this.ignoreCancellation && pending?.id === args.cancelSearchId)
+          pending.finish(true);
         return null;
       }
       if (pending) await pending.done;

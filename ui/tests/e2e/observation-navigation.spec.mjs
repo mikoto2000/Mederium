@@ -98,3 +98,61 @@ for (const width of [1182, 500, 320]) {
     },
   );
 }
+
+test("registered worlds without an observation target keep guidance in the garden across readbacks", async ({
+  page,
+}) => {
+  const url = fixture + "?scene=garden-additions-management";
+  await page.goto(url);
+  const observe = tab(page, "観察");
+  await expect(observe).toBeEnabled();
+  const before = await navigation(page).boundingBox();
+  await page.evaluate(() => {
+    const { snapshot } = window.gardenManagement;
+    snapshot.observationWorlds = [snapshot.observationWorlds[0]];
+    snapshot.catalog = { ...snapshot.catalog, world: null, place: null };
+    snapshot.editingCatalog = snapshot.catalog;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  const notice = page.locator("#observe-unavailable");
+  await expect(notice).toBeVisible();
+  await expect(observe).toHaveAccessibleDescription(
+    "箱庭で場を選び、「この場を観察する」を押してください。",
+  );
+  for (const name of ["住人", "利用量", "設定", "観察仲間"]) {
+    await tab(page, name).click();
+    await expect(notice).toBeHidden();
+    expect(await navigation(page).boundingBox()).toEqual(before);
+  }
+  await tab(page, "箱庭").click();
+  const tree = page.getByRole("complementary", { name: "世界と場" });
+  await tree.getByRole("button", { name: "庭（2）", exact: true }).click();
+  await page.getByRole("button", { name: "この場を観察する" }).click();
+  await expect(observe).toHaveAttribute("aria-current", "page");
+  await expect(notice).toHaveCount(0);
+  expect(await navigation(page).boundingBox()).toEqual(before);
+  expect(await page.evaluate(() => window.gardenManagement.calls)).toEqual([
+    {
+      command: "select_observation_scope",
+      args: expect.objectContaining({
+        destination: expect.objectContaining({
+          placeId: "other-a",
+          placeRevision: 3,
+        }),
+      }),
+    },
+  ]);
+  await page.evaluate(() => {
+    const { snapshot } = window.gardenManagement;
+    snapshot.observationWorlds = [];
+    snapshot.catalog = { ...snapshot.catalog, world: null, place: null };
+    snapshot.editingCatalog = snapshot.catalog;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(notice).toHaveText("世界を登録すると観察できます。");
+  expect(await navigation(page).boundingBox()).toEqual(before);
+  await page.reload();
+  await expect(observe).toBeEnabled();
+  await expect(page.locator(".layout > header")).toHaveCount(0);
+  expect(await navigation(page).boundingBox()).toEqual(before);
+});

@@ -1275,6 +1275,21 @@ main:has(dialog:modal) > .snapshot-retry,
 .resident-card {
   overflow-wrap: anywhere;
 }
+.resident-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-block: 0.75rem;
+}
+.resident-filters label {
+  display: grid;
+  min-width: 0;
+  gap: 0.25rem;
+}
+.resident-filters select {
+  min-width: 0;
+  max-width: 100%;
+}
 .resident-cards {
   display: grid;
   gap: 1rem;

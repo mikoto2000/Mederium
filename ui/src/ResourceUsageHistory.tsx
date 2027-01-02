@@ -1,6 +1,5 @@
 import { useContext, useId, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, PointerEvent } from "react";
-import { distinctName } from "./WorldSetFiles.js";
 import { usageUtc } from "./ResourceUsage.js";
 import type {
   ResourceApplicationService,
@@ -114,13 +113,13 @@ type Result = {
 };
 
 export function ResourceUsageHistory({
-  liveWorlds,
+  worlds,
   retiredWorldIds,
   initialWorldId,
   fromCompanion,
   service,
 }: {
-  liveWorlds: { id: string; name: string }[];
+  worlds: { id: string; name: string }[];
   retiredWorldIds: string[];
   initialWorldId?: string;
   fromCompanion: boolean;
@@ -137,11 +136,11 @@ export function ResourceUsageHistory({
   } | null>(null);
   const saving = useRef(false);
   const [dates] = useState(initialDates);
-  const [requestedWorld, setWorld] = useState(initialWorldId);
+  const [requestedWorld, setWorld] = useState(initialWorldId ?? worlds[0]?.id);
   const [kind, setKind] = useState<UsageKind | "">(
     fromCompanion ? "Companion" : "",
   );
-  const [result, setResult] = useState<Result | null>(null);
+  const [searchResult, setResult] = useState<Result | null>(null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [message, setMessage] = useState("");
@@ -151,21 +150,24 @@ export function ResourceUsageHistory({
   }>();
   const { beginSuccess } = useContext(CommandFeedbackContext);
   const validation = useInputFeedback();
-  const choices = [
-    ...liveWorlds,
-    ...retiredWorldIds.map((id) => ({
-      id,
-      name: "削除済みの世界（" + id + "）",
-    })),
-  ];
-  const worlds = choices.map(({ id }, index) => ({
-    id,
-    name: distinctName(choices, index),
-  }));
   const worldId =
-    worlds.find(({ id }) => id === requestedWorld)?.id ?? worlds[0]?.id ?? "";
+    requestedWorld === undefined
+      ? (worlds[0]?.id ?? "")
+      : (worlds.find(({ id }) => id === requestedWorld)?.id ?? "");
   const retired = retiredWorldIds.includes(worldId);
+  const effectiveKind = retired && kind === "Companion" ? "" : kind;
+  const result =
+    searchResult?.filter.worldId === worldId &&
+    (searchResult.filter.kind ?? "") === effectiveKind
+      ? searchResult
+      : null;
 
+  useLayoutEffect(() => {
+    clearSearch();
+    if (retired) {
+      setKind((previous) => (previous === "Companion" ? "" : previous));
+    }
+  }, [worldId, retired]);
   useLayoutEffect(() => {
     if (fromCompanion) heading.current?.focus();
     return () => {
@@ -226,6 +228,7 @@ export function ResourceUsageHistory({
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!worldId) return;
     const data = new FormData(event.currentTarget);
     const from = Date.parse(String(data.get("from")) + "Z");
     const to = Date.parse(String(data.get("to")) + "Z");
@@ -245,6 +248,7 @@ export function ResourceUsageHistory({
       return;
     }
     validation.setErrors({});
+    setWorld(worldId);
     void read(
       {
         worldId,
@@ -252,7 +256,7 @@ export function ResourceUsageHistory({
         toMs: String(to),
         connectionId: String(data.get("connection") ?? "").trim() || null,
         modelId: String(data.get("model") ?? "").trim() || null,
-        kind: kind || null,
+        kind: effectiveKind || null,
       },
       [null],
       true,
@@ -312,15 +316,13 @@ export function ResourceUsageHistory({
               <select
                 aria-labelledby={worldLabel}
                 value={worldId}
-                onChange={(event) => {
-                  setWorld(event.target.value);
-                  if (
-                    kind === "Companion" &&
-                    retiredWorldIds.includes(event.target.value)
-                  )
-                    setKind("");
-                }}
+                onChange={(event) => setWorld(event.currentTarget.value)}
               >
+                {!worldId && (
+                  <option value="" disabled>
+                    世界を選び直す
+                  </option>
+                )}
                 {worlds.map((world) => (
                   <option key={world.id} value={world.id}>
                     {world.name}
@@ -368,7 +370,7 @@ export function ResourceUsageHistory({
               <span id={kindLabel}>用途</span>
               <select
                 aria-labelledby={kindLabel}
-                value={kind}
+                value={effectiveKind}
                 onChange={(event) =>
                   setKind(event.target.value as UsageKind | "")
                 }
@@ -400,6 +402,11 @@ export function ResourceUsageHistory({
               <button disabled={!worldId}>記録を検索</button>
             </div>
           </form>
+          {!worldId && (
+            <p role="status">
+              選んだ世界を利用できません。世界を選び直してください。
+            </p>
+          )}
           {retired && (
             <p>削除済みの世界では、観察仲間の記録は閲覧対象外です。</p>
           )}

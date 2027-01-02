@@ -531,3 +531,54 @@ test("箱庭の世界と場で住人を絞り込み、全住人一覧では未�
     ),
   ).toEqual([]);
 });
+
+test("resident filters use world and place IDs and discard a removed selection", async ({
+  page,
+}) => {
+  await page.goto(nativeFixture + "&garden-membership");
+  await tab(page, "住人").click();
+  const resident = (name) => page.getByRole("heading", { name, exact: true });
+  await expect(resident("世界未所属の住人")).toBeVisible();
+  await expect(resident("場未配置の住人B")).toBeVisible();
+  const world = page.getByLabel("所属世界で絞り込む");
+  const place = page.getByLabel("配置先の場で絞り込む");
+  const original = await page.evaluate(() => {
+    const { snapshot, observations } = window.gardenManagement;
+    snapshot.runIntent = true;
+    snapshot.lifecycle = "Running";
+    snapshot.busy = true;
+    return observations();
+  });
+  const labels = await world.locator("option").allTextContents();
+  expect(new Set(labels).size).toBe(labels.length);
+  await world.selectOption("world-b");
+  await expect(resident("別の世界の住人")).toBeVisible();
+  await expect(resident("場未配置の住人B")).toBeVisible();
+  await expect(resident("世界未所属の住人")).toHaveCount(0);
+  await world.selectOption(original[0]);
+  const places = await place.locator("option").allTextContents();
+  expect(new Set(places).size).toBe(places.length);
+  await place.selectOption("other-a");
+  await expect(resident("別の場の住人")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "お手入れ", exact: true }),
+  ).toHaveCount(0);
+  await page.evaluate(() =>
+    window.gardenManagement.snapshot.observationWorlds[0].places.pop(),
+  );
+  await expect(
+    page.getByText(
+      "絞り込み先が見つかりません。世界または場を選び直してください。",
+    ),
+  ).toBeVisible();
+  await expect(resident("別の場の住人")).toHaveCount(0);
+  await world.selectOption("");
+  await expect(resident("世界未所属の住人")).toBeVisible();
+  await expect(resident("別の世界の住人")).toBeVisible();
+  expect(
+    await page.evaluate(() => {
+      const { calls, observations, snapshot } = window.gardenManagement;
+      return { calls, scope: observations(), lifecycle: snapshot.lifecycle };
+    }),
+  ).toEqual({ calls: [], scope: original, lifecycle: "Running" });
+});

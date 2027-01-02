@@ -33,7 +33,11 @@ test("usage controls explain historical search separately and never send on rend
   let calls = 0;
   const html = renderToStaticMarkup(
     React.createElement(ResourceUsage, {
-      worldId: "world",
+      initialWorldId: "other",
+      worlds: [
+        { id: "world", name: "庭" },
+        { id: "other", name: "別の庭" },
+      ],
       service: {
         queryUsage: () => {
           calls++;
@@ -46,6 +50,7 @@ test("usage controls explain historical search separately and never send on rend
     }),
   );
   assert.match(html, /過去の利用量/);
+  assert.match(html, /<option value="other" selected="">別の庭<\/option>/);
   assert.match(html, /UTC/);
   assert.match(html, /予算期間ではありません/);
   assert.doesNotMatch(html, /世界のトークン予算/);

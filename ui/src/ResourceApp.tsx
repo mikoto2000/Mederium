@@ -1175,7 +1175,7 @@ export function ResourceApp({
                 }}
               >
                 <ResourceManagement
-                  key={activePage === "settings" ? "settings" : scopeKey}
+                  key={activePage === "garden" ? scopeKey : activePage}
                   settingsSection={settingsSection}
                   fileTransferDestination={fileTransferDestination}
                   companionUsageWorldId={companionUsageWorldId}
