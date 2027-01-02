@@ -1,5 +1,6 @@
 @import "./compactObservation.css";
 @import "./observationWorldTree.css";
+@import "./preparationLoading.css";
 
 :root {
   --main-content-width: 1100px;

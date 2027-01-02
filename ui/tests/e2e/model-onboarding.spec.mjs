@@ -396,7 +396,10 @@ test("Stop keeps its receipt in the guided editor and cancels a save waiting for
   });
   await page.waitForFunction(() => Boolean(window.discovery.releaseRead));
   await saveConnection(editor).click();
-  await editor.getByRole("button", { name: "処理の停止を要求" }).click();
+  await page
+    .getByRole("dialog", { name: "準備の処理中" })
+    .getByRole("button", { name: "処理の停止を要求" })
+    .click();
   await expect
     .poll(() => calls(page))
     .toMatchObject([

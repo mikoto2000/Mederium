@@ -1,0 +1,43 @@
+.preparation-loading {
+  position: fixed;
+  inset: 50vh auto auto 50vw;
+  margin: 0;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+  max-inline-size: min(24rem, calc(100% - 2rem));
+  max-block-size: calc(100% - 2rem);
+  padding: 1.25rem;
+  text-align: center;
+  color: CanvasText;
+  background: Canvas;
+  border: 1px solid currentColor;
+  border-radius: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.preparation-loading::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.preparation-loading-spinner {
+  display: inline-block;
+  box-sizing: border-box;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border: 0.15rem solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation: preparation-loading-spin 0.8s linear infinite;
+}
+
+@keyframes preparation-loading-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .preparation-loading-spinner {
+    animation: none;
+  }
+}
