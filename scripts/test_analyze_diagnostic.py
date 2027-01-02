@@ -24,11 +24,11 @@ class Analysis(unittest.TestCase):
             p.write_text("".join(json.dumps(r)+"\n" for r in rows)+tail, encoding="utf-8")
             return analyze([p], **options)
     def test_exact_trace_and_zero_lottery(self):
-        result=self.call([row(1,"runStart"),row(2,"turnEnd",turnId=TURN,outcome="silent"),row(3,"lottery",turnId=TURN,total="0",draw=None,winner=None),row(4,"runEnd",complete=True)])
+        result=self.call([row(1,"runStart"),row(2,"turnEnd",turnId=TURN,number=1,outcome="silent"),row(3,"lottery",turnId=TURN,total="0",draw=None,winner=None),row(4,"runEnd",complete=True)])
         self.assertTrue(result["runs"][0]["complete"])
         self.assertEqual(result["runs"][0]["normalTurns"],1)
     def test_rotation_prefix_and_missing_end_remain_incomplete(self):
-        for rows in [[row(5,"turnEnd",turnId=TURN,outcome="silent"),row(6,"runEnd",complete=True)],[row(1,"runStart")]]:
+        for rows in [[row(5,"turnEnd",turnId=TURN,number=1,outcome="silent"),row(6,"runEnd",complete=True)],[row(1,"runStart")]]:
             self.assertFalse(self.call(rows)["runs"][0]["complete"])
     def test_gap_duplicate_sequence_and_loss(self):
         cases = {
@@ -66,11 +66,11 @@ class Analysis(unittest.TestCase):
         self.assertEqual(result["usage"]["Decision"]["knownTokens"],48)
         self.assertEqual(result["unknownObserved"],1)
     def test_failed_turn_and_tentative_lottery_are_not_normal_speech(self):
-        r=self.call([row(1,"runStart"),row(2,"lottery",turnId=TURN,total="100",draw="2",winner=EXEC),row(3,"turnEnd",turnId=TURN,outcome="failed"),row(4,"runEnd",complete=True)])["runs"][0]
+        r=self.call([row(1,"runStart"),row(2,"lottery",turnId=TURN,total="100",draw="2",winner=EXEC),row(3,"turnEnd",turnId=TURN,number=1,outcome="failed"),row(4,"runEnd",complete=True)])["runs"][0]
         self.assertEqual(r["normalTurns"],0)
         self.assertEqual(r["turnOutcomes"]["failed"],1)
     def test_resident_skip_usage_and_committed_speaker_are_separate(self):
-        result=self.call([row(1,"runStart"),row(2,"residentStart",decisionSelected=False,fatigue="VeryTired"),row(3,"execution",executionId=EXEC,agentId=EXEC,purpose="Decision",usageRevision=1,usage="Known",total=40),row(4,"lottery",turnId=TURN,total="120",draw="3",winner=EXEC),row(5,"turnEnd",turnId=TURN,outcome="spoken"),row(6,"residentEnd",activityKind="Rest"),row(7,"runEnd",complete=True)])["runs"][0]
+        result=self.call([row(1,"runStart"),row(2,"residentStart",decisionSelected=False,fatigue="VeryTired"),row(3,"execution",executionId=EXEC,agentId=EXEC,purpose="Decision",usageRevision=1,usage="Known",total=40),row(4,"lottery",turnId=TURN,total="120",draw="3",winner=EXEC),row(5,"turnEnd",turnId=TURN,number=1,outcome="spoken"),row(6,"residentEnd",activityKind="Rest"),row(7,"runEnd",complete=True)])["runs"][0]
         self.assertEqual(result["decisionAdmissions"],dict(energySkipped=1))
         self.assertEqual(result["usageByAgent"][EXEC]["Decision"]["knownTokens"],40)
         self.assertEqual(result["committedSpeechesByAgent"],{EXEC:1})
@@ -81,7 +81,7 @@ class Analysis(unittest.TestCase):
             p.write_bytes(b"\xff\xfe\n")
             self.assertEqual(analyze([p]),dict(invalidLines=1,runs=[]))
     def test_conflicting_receipt_and_replayed_turn_are_not_double_counted(self):
-        r=self.call([row(1,"runStart"),row(2,"turnEnd",turnId=TURN,outcome="silent"),row(3,"turnEnd",turnId=TURN,outcome="silent"),row(4,"runEnd",complete=True)])["runs"][0]
+        r=self.call([row(1,"runStart"),row(2,"turnEnd",turnId=TURN,number=1,outcome="silent"),row(3,"turnEnd",turnId=TURN,number=1,outcome="silent"),row(4,"runEnd",complete=True)])["runs"][0]
         self.assertEqual(r["normalTurns"],1)
         r=self.call([row(1,"runStart"),row(2,"execution",executionId=EXEC,purpose="Decision",usageRevision=1,usage="Known",total=40),row(3,"execution",executionId=EXEC,purpose="Decision",usageRevision=1,usage="Known",total=41),row(4,"runEnd",complete=True)])["runs"][0]
         self.assertFalse(r["complete"])
@@ -130,10 +130,10 @@ class Analysis(unittest.TestCase):
 
     def test_details_do_not_resolve_conflicting_turn_links_or_usage(self):
         execution = dict(executionId=EXEC, purpose="Decision", usageRevision=1, usage="Known")
-        result = self.call([row(1, "runStart"), row(2, "turnStart", turnId=TURN),
+        result = self.call([row(1, "runStart"), row(2, "turnStart", turnId=TURN, number=1),
                             row(3, "execution", **execution, turnId=TURN, total=1),
                             row(4, "execution", **execution, turnId=OTHER_TURN, total=2),
-                            row(5, "turnEnd", turnId=TURN, outcome="silent"),
+                            row(5, "turnEnd", turnId=TURN, number=1, outcome="silent"),
                             row(6, "runEnd", complete=True)], show_executions=True)
         detail = result["runs"][0]["executionDetails"][0]
         self.assertEqual(detail["turnLink"], "unknown")
@@ -143,8 +143,9 @@ class Analysis(unittest.TestCase):
         self.assertEqual(result["runs"][0]["usage"], {})
 
     def test_details_require_unambiguous_turn_start_and_end(self):
-        anchors = [row(3, "turnStart", turnId=TURN), row(4, "turnEnd", turnId=TURN, outcome="silent")]
-        for case in [anchors[:1], anchors[1:], anchors + [row(5, "turnEnd", turnId=TURN, outcome="failed")]]:
+        anchors = [row(3, "turnStart", turnId=TURN, number=1),
+                   row(4, "turnEnd", turnId=TURN, number=1, outcome="silent")]
+        for case in [anchors[:1], anchors[1:], anchors + [row(5, "turnEnd", turnId=TURN, number=1, outcome="failed")]]:
             with self.subTest(anchors=case):
                 result = self.call([row(1, "runStart"), row(2, "execution", executionId=EXEC, purpose="Decision",
                                                            turnId=TURN), *case], show_executions=True)
@@ -152,6 +153,45 @@ class Analysis(unittest.TestCase):
                 self.assertEqual(detail["turnId"], TURN)
                 self.assertEqual(detail["turnLink"], "unknown")
                 self.assertIsNone(detail["turnOutcome"])
+
+    def test_turn_number_is_required_and_consistent_for_confirmed_details(self):
+        for start, end in [
+            ({}, {"number": 9}), ({"number": 9}, {}),
+            ({"number": "9"}, {"number": "9"}), ({"number": 1}, {"number": True}),
+            ({"number": 0}, {"number": 0}),
+            ({"number": 2**63}, {"number": 2**63}),
+            ({"number": 9}, {"number": 10}),
+        ]:
+            with self.subTest(start=start, end=end):
+                rows = [row(1, "runStart"), row(2, "turnStart", turnId=TURN, **start),
+                        row(3, "execution", executionId=EXEC, purpose="Decision", turnId=TURN),
+                        row(4, "turnEnd", turnId=TURN, outcome="spoken", **end),
+                        row(5, "runEnd", complete=True)]
+                self.assertFalse(self.call(rows)["runs"][0]["complete"])
+                run = self.call(rows, show_executions=True)["runs"][0]
+                self.assertFalse(run["complete"])
+                detail, = run["executionDetails"]
+                self.assertEqual(detail["turnId"], TURN)
+                self.assertEqual(detail["turnLink"], "unknown")
+                self.assertIsNone(detail["turnNumber"])
+                self.assertIsNone(detail["turnOutcome"])
+
+    def test_ambiguous_usage_attribution_is_unclear_in_details_and_excluded_from_totals(self):
+        known = dict(executionId=EXEC, purpose="Decision", agentId=TURN,
+                     usageRevision=2, usage="Known", total=40)
+        for changes in [dict(purpose="Utterance"), dict(agentId=OTHER_TURN), dict(agentId=None),
+                        dict(agentId="DO_NOT_ECHO")]:
+            with self.subTest(changes=changes):
+                rows = [row(1, "runStart"), row(2, "execution", **known),
+                        row(3, "execution", **dict(known, **changes)), row(4, "runEnd", complete=True)]
+                run = self.call(rows, show_executions=True)["runs"][0]
+                self.assertFalse(run["complete"])
+                self.assertEqual(run["usage"], {})
+                self.assertEqual(run["usageByAgent"], {})
+                detail, = run["executionDetails"]
+                self.assertEqual(detail["usageStatus"], "Unclear")
+                self.assertIsNone(detail["total"])
+                self.assertNotIn("DO_NOT_ECHO", json.dumps(run))
 
     def test_malformed_usage_snapshot_is_not_replaced_by_an_older_amount(self):
         execution = dict(executionId=EXEC, purpose="Decision", usage="Known")
@@ -164,10 +204,10 @@ class Analysis(unittest.TestCase):
         self.assertIsNone(run["executionDetails"][0]["total"])
 
     def test_cli_filters_only_details_and_leaves_default_output_compatible(self):
-        rows = [row(1, "runStart"), row(2, "turnStart", turnId=TURN),
+        rows = [row(1, "runStart"), row(2, "turnStart", turnId=TURN, number=1),
                 row(3, "execution", executionId=EXEC, purpose="Decision", turnId=TURN),
                 row(4, "execution", executionId=TURN, purpose="Summary"),
-                row(5, "turnEnd", turnId=TURN, outcome="silent"), row(6, "runEnd", complete=True)]
+                row(5, "turnEnd", turnId=TURN, number=1, outcome="silent"), row(6, "runEnd", complete=True)]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "diagnostic.jsonl"
             path.write_text("".join(json.dumps(record) + "\n" for record in rows), encoding="utf-8")

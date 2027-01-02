@@ -3,6 +3,7 @@
 complete requires retained prefix, contiguous unique sequences, no observed loss,
 valid complete terminal record and no invalid/partial input. A runEnd alone does
 not prove full retention. Usage snapshots are latest-by-execution, never charges.
+Deduplicate execution IDs by latest usage revision before totaling across runs.
 """
 import argparse
 import json
@@ -27,6 +28,9 @@ def identifier(value):
 def nonnegative(value):
     return type(value) is int and value>=0
 
+def valid_turn_number(value):
+    return type(value) is int and 1 <= value <= 2**63 - 1
+
 def usage_snapshot(row):
     revision = row.get("usageRevision")
     status, total = row.get("usage"), row.get("total")
@@ -42,25 +46,7 @@ def usage_snapshot(row):
         raise ValueError("usage status")
     return revision, status, total
 
-def execution_usage_detail(snapshots):
-    versions = defaultdict(set)
-    for snapshot in snapshots:
-        try:
-            usage = usage_snapshot(snapshot)
-        except ValueError:
-            return None, "Unclear", None
-        if usage is not None:
-            revision, status, total = usage
-            versions[revision].add((status, total))
-    if not versions:
-        return None, "NotReceived", None
-    latest = max(versions)
-    if len(versions[latest]) != 1:
-        return latest, "Unclear", None
-    (status, total), = versions[latest]
-    return latest, status, total
-
-def execution_details(rows):
+def execution_details(rows, usage_details):
     snapshots = defaultdict(list)
     starts, ends = defaultdict(list), defaultdict(list)
     for row in rows:
@@ -95,17 +81,15 @@ def execution_details(rows):
             start, end = starts[turn][0], ends[turn][0]
             number, end_number = start.get("number"), end.get("number")
             outcome = end.get("outcome")
-            numbers_agree = number is None or end_number is None or number == end_number
             if (
                 start["recordSequence"] < end["recordSequence"]
                 and isinstance(outcome, str) and outcome in OUTCOMES
-                and numbers_agree
+                and valid_turn_number(number) and valid_turn_number(end_number)
+                and number == end_number
             ):
-                turn_link, turn_outcome = "confirmed", outcome
-                if nonnegative(number) and number > 0 and nonnegative(end_number):
-                    turn_number = number
+                turn_link, turn_number, turn_outcome = "confirmed", number, outcome
 
-        revision, usage_status, total = execution_usage_detail(history)
+        revision, usage_status, total = usage_details.get(execution, (None, "NotReceived", None))
         details.append(dict(executionId=execution, purpose=purpose, turnId=turn,
                             turnLink=turn_link, turnNumber=turn_number, turnOutcome=turn_outcome,
                             usageRevision=revision, usageStatus=usage_status, total=total))
@@ -143,6 +127,7 @@ def analyze(paths, *, show_executions=False):
                   sum(r["kind"]=="runStart" for r in rows)==1 and
                   sum(r["kind"]=="runEnd" for r in rows)==1)
         turns={};executions={};unknown=set();recoveries={};care={}
+        turn_numbers = {}
         ambiguous_usage = set()
         invalid_executions = set()
         admissions=Counter();fatigue=Counter();activities=Counter();winners={};selected_speakers=Counter()
@@ -150,11 +135,19 @@ def analyze(paths, *, show_executions=False):
         for r in rows:
             kind=r["kind"]
             try:
-                if kind=="turnEnd":
-                    if not identifier(r.get("turnId")) or r.get("outcome") not in OUTCOMES:raise ValueError()
-                    key=r["turnId"]
-                    if key in turns and turns[key]!=r["outcome"]:complete=False
-                    turns[key]=r["outcome"]
+                if kind in ("turnStart", "turnEnd"):
+                    key, number = r.get("turnId"), r.get("number")
+                    if not identifier(key) or not valid_turn_number(number):
+                        raise ValueError("turn ID or number")
+                    if turn_numbers.setdefault(key, number) != number:
+                        complete = False
+                    if kind == "turnEnd":
+                        outcome = r.get("outcome")
+                        if not isinstance(outcome, str) or outcome not in OUTCOMES:
+                            raise ValueError("turn outcome")
+                        if key in turns and turns[key] != outcome:
+                            complete = False
+                        turns[key] = outcome
                 elif kind=="execution":
                     if not identifier(r.get("executionId")) or r.get("purpose") not in PURPOSES:raise ValueError()
                     snapshot=usage_snapshot(r)
@@ -210,9 +203,14 @@ def analyze(paths, *, show_executions=False):
             group["executions"]+=1
             if total is None:group["unknownExecutions"]+=1
             else:group["knownTokens"]+=total
-        for execution, (_, purpose, total, agent, _) in executions.items():
-            if execution in ambiguous_usage or execution in invalid_executions:
+        usage_details = dict.fromkeys(invalid_executions, (None, "Unclear", None))
+        for execution, (revision, purpose, total, agent, status) in executions.items():
+            if execution in invalid_executions:
                 continue
+            if execution in ambiguous_usage:
+                usage_details[execution] = (revision, "Unclear", None)
+                continue
+            usage_details[execution] = (revision, status, total)
             accumulate(usage,purpose,total)
             accumulate(by_agent.setdefault(agent or "unattributed",{}),purpose,total)
         for turn,winner in winners.items():
@@ -227,13 +225,14 @@ def analyze(paths, *, show_executions=False):
             ownRecoveryApplied=sum(v[2] for v in recoveries.values()),otherRecoveryApplied=sum(v[3] for v in recoveries.values()),
             userCareReceipts=len(care),userCareApplied=sum(care.values())))
         if show_executions:
-            result["runs"][-1]["executionDetails"] = execution_details(rows)
+            result["runs"][-1]["executionDetails"] = execution_details(rows, usage_details)
     return result
 
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", nargs="+", type=Path)
-    parser.add_argument("--executions", action="store_true", help="show execution details per run")
+    parser.add_argument("--executions", action="store_true",
+                        help="show execution details per run; turnOutcome is the committed turn result")
     parser.add_argument("--run-id", help="filter execution details by run UUID")
     parser.add_argument("--turn-id", help="filter execution details by turn UUID")
     parser.add_argument("--purpose", choices=sorted(PURPOSES), help="filter execution details by purpose")
