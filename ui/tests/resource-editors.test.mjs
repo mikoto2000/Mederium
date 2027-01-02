@@ -176,6 +176,14 @@ test("registration selects the configured model and saved residents keep their o
     draft,
     /name="assess(?:WhenReady|MemoryTraits)"[^>]*checked/,
   );
+  assert.match(
+    draft,
+    /既定のモデルの送信先: Local · http:\/\/127\.0\.0\.1:8000\/v1 \/ モデル: same-model（既定のモデルを使う）/,
+  );
+  assert.match(
+    render(ResourceResidentEditor, { ...props, defaultModelProfileId: null }),
+    /既定のモデルは未設定です。/,
+  );
   const value = { id: "a", name: "A", markdown: "", revision: 1 };
   assert.match(
     render(ResourceResidentEditor, {

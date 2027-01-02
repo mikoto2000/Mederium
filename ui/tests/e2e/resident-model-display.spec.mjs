@@ -36,30 +36,34 @@ test("form initial value shows saved and selected models and writes only on conf
   const before = await read();
   await button(page, "設定").click();
   await expect(
-    page.getByRole("heading", { name: "新規登録フォームの初期値" }),
+    page.getByRole("heading", { name: "既定のモデル" }),
   ).toBeVisible();
   const currentValue = (value) =>
     page
-      .getByText(`現在の初期値：${value}`, { exact: true })
+      .getByText(`現在の既定：${value}`, { exact: true })
       .filter({ visible: true });
   await expect(currentValue("未設定")).toBeVisible();
-  const opener = button(page, "登録時の既定モデルを変更");
+  const opener = button(page, "既定のモデルを変更");
   const dialog = page.getByRole("dialog", {
-    name: "新規登録フォームの初期値を変更",
+    name: "既定のモデルを変更",
   });
   const select = dialog.getByRole("combobox");
   const save = button(dialog, "既定モデルを保存");
   await opener.press("Enter");
   await expect(select).toBeFocused();
   await select.selectOption(east);
-  await expect(dialog.getByText("現在の初期値：未設定")).toBeVisible();
+  await expect(dialog.getByText("現在の既定：未設定")).toBeVisible();
   await expect(
     dialog.getByText("選択中：東 · selected-fixture-model"),
   ).toBeVisible();
+  await expect(dialog.getByText(/アプリ共通の既定モデルとして/)).toBeVisible();
   await expect(
-    dialog.getByText(/次回以降に開く手動登録フォーム/),
+    dialog.getByText(/既定のモデルを使う住人：1名（アリス）/),
   ).toBeVisible();
-  await expect(dialog.getByText(/既存住人の更新：0件/)).toBeVisible();
+  await expect(
+    dialog.getByText(/個別指定の住人：0名（変更しません）/),
+  ).toBeVisible();
+  await expect(dialog.getByText(/変更すると、/)).toBeVisible();
   expect(
     await dialog.evaluate(
       (element) => element.scrollWidth <= element.clientWidth,
@@ -174,16 +178,16 @@ test("duplicate model registrations on the same connection keep distinct labels 
     );
   };
   await button(page, "設定").click();
-  const opener = button(page, "登録時の既定モデルを変更");
+  const opener = button(page, "既定のモデルを変更");
   await opener.click();
   const settings = page.getByRole("dialog", {
-    name: "新規登録フォームの初期値を変更",
+    name: "既定のモデルを変更",
   });
   const initial = settings.getByRole("combobox");
   await options(initial);
   await initial.selectOption(duplicate);
   await expect(
-    settings.getByText(`現在の初期値：${label(east)}`, { exact: true }),
+    settings.getByText(`現在の既定：${label(east)}`, { exact: true }),
   ).toBeVisible();
   await expect(
     settings.getByText(`選択中：${label(duplicate)}`, { exact: true }),
@@ -214,17 +218,29 @@ test("duplicate model registrations on the same connection keep distinct labels 
   await button(page, "新しい住人を登録").click();
   const registration = page.getByRole("dialog", { name: "新しい住人を登録" });
   const registrationModel = registration.getByLabel("会話に使うモデル");
-  await expect(registrationModel).toHaveValue(duplicate);
+  await expect(registrationModel).toHaveValue("");
   await expect(registrationModel.locator("option:checked")).toHaveText(
-    `${label(duplicate)}（このフォームの初期値）`,
+    "既定のモデルを使う",
   );
   await expect(registrationModel.locator(`option[value="${east}"]`)).toHaveText(
     label(east),
   );
+  await expect(
+    registrationModel.locator(`option[value="${duplicate}"]`),
+  ).toHaveText(label(duplicate));
+  await expect(
+    registration.getByText(
+      `既定のモデルの送信先: 東 · https://east.example.invalid/v1 / モデル: selected-fixture-model（既定のモデルを使う）`,
+    ),
+  ).toBeVisible();
   await registration.getByLabel("住人の名前").fill("別登録を使う住人");
   await button(registration, "住人を登録確定").click();
   await expect(registration).toBeHidden();
-  await expect(assigned(card("別登録を使う住人"), duplicate)).toBeVisible();
+  const inherited = (scope, id) =>
+    scope
+      .getByText(`既定のモデルを使う：${label(id)}`, { exact: true })
+      .filter({ visible: true });
+  await expect(inherited(card("別登録を使う住人"), duplicate)).toBeVisible();
   expect(await writes()).toMatchObject([
     {
       command: "save_default_resident_model",
@@ -233,7 +249,7 @@ test("duplicate model registrations on the same connection keep distinct labels 
     {
       command: "register_resident",
       args: {
-        value: { modelProfileId: duplicate },
+        value: { modelProfileId: null },
         assessWhenReady: false,
         assessMemoryTraits: false,
       },
@@ -389,16 +405,25 @@ test("resident list, details and preparation distinguish saved model facts acros
   ).toBeVisible();
   await expect(other.getByText(/参照先なし/)).toBeVisible();
   await expect(button(other, "設定を見る")).toHaveCount(0);
+  const inheritedText = "既定のモデルを使う：東 · selected-fixture-model";
   await expect(
-    unassigned.getByText(/モデル未設定/).filter({ visible: true }),
+    unassigned.getByText(inheritedText).filter({ visible: true }),
   ).toBeVisible();
   await button(unassigned, "設定を見る").press("Enter");
   const unassignedSettings = page.getByRole("dialog", {
     name: "未所属の住人の設定",
   });
-  await expect(unassignedSettings.getByText(/モデル未設定/)).toBeVisible();
+  await expect(unassignedSettings.getByText(inheritedText)).toBeVisible();
+  await expect(unassignedSettings.getByLabel("会話に使うモデル")).toHaveValue(
+    "",
+  );
   await unassignedSettings.getByLabel("会話に使うモデル").selectOption(west);
-  await expect(unassignedSettings.getByText(/モデル未設定/)).toBeVisible();
+  await expect(unassignedSettings.getByText(inheritedText)).toBeVisible();
+  await expect(
+    unassignedSettings.getByText(
+      "送信先: 西 · https://west.example.invalid/v1 / モデル: selected-fixture-model",
+    ),
+  ).toBeVisible();
   await button(unassignedSettings, "未所属の住人の設定を閉じる").click();
   await expect(unassignedSettings).toBeHidden();
 
@@ -432,7 +457,7 @@ test("resident list, details and preparation distinguish saved model facts acros
       .getByRole("listitem")
       .filter({ hasText: new RegExp(`^${name} ·`) });
   await expect(row("アリス")).toContainText("設定の反映待ち");
-  await expect(row("未所属の住人")).toContainText("モデル未設定");
+  await expect(row("未所属の住人")).toContainText(inheritedText);
   await page.evaluate(() =>
     window.residentDefaultFixture.setReadUnavailable(true),
   );
@@ -442,7 +467,7 @@ test("resident list, details and preparation distinguish saved model facts acros
     window.residentDefaultFixture.setReadUnavailable(false),
   );
   await expect(row("アリス")).toContainText("設定の反映待ち");
-  await expect(row("未所属の住人")).toContainText("モデル未設定");
+  await expect(row("未所属の住人")).toContainText(inheritedText);
   expect(
     await page.evaluate(() =>
       window.residentDefaultFixture.calls.filter(

@@ -1028,9 +1028,9 @@ test("new resident registration copies the app default and keeps explicit choice
     page.getByRole("button", { name, exact: true }).click();
   const changeDefault = async (id) => {
     await navigate("設定");
-    await navigate("登録時の既定モデルを変更");
+    await navigate("既定のモデルを変更");
     const settings = page.getByRole("dialog", {
-      name: "新規登録フォームの初期値を変更",
+      name: "既定のモデルを変更",
     });
     await settings.getByRole("combobox").selectOption(id);
     await settings.getByRole("button", { name: "既定モデルを保存" }).click();
@@ -1074,7 +1074,10 @@ test("new resident registration copies the app default and keeps explicit choice
 
   await changeDefault(east);
   await openRegistration();
-  await expect(model).toHaveValue(east);
+  await expect(model).toHaveValue("");
+  await expect(model.locator("option:checked")).toHaveText(
+    "既定のモデルを使う",
+  );
   const canceledPortrait = await pastePortrait("#bd312d");
   await dialog.getByRole("button", { name: "閉じる" }).click();
   await expect(dialog).toBeHidden();
@@ -1082,15 +1085,15 @@ test("new resident registration copies the app default and keeps explicit choice
   let savedPortrait;
   for (const [index, name] of ["既定の住人 一", "既定の住人 二"].entries()) {
     await openRegistration();
-    await expect(model).toHaveValue(east);
+    await expect(model).toHaveValue("");
     await expect(portrait).toHaveCount(0);
     if (index === 0) {
       savedPortrait = await pastePortrait("#275991");
       expect(savedPortrait).not.toBe(canceledPortrait);
-      await expect(model).toHaveValue(east);
+      await expect(model).toHaveValue("");
     }
     await expect(model.locator("option:checked")).toHaveText(
-      "東 · selected-fixture-model（このフォームの初期値）",
+      "既定のモデルを使う",
     );
     await expect(
       dialog.getByRole("checkbox", { name: /持続力/ }),
@@ -1100,21 +1103,46 @@ test("new resident registration copies the app default and keeps explicit choice
     ).not.toBeChecked();
     await register(name);
   }
-  await changeDefault(west);
-  await openRegistration();
-  await expect(model).toHaveValue(west);
-  await model.selectOption("");
-  await register("モデル未選択の住人");
   const resident = page.locator("article").filter({
     has: page.getByRole("heading", { name: "既定の住人 一", exact: true }),
   });
+  await expect(
+    resident
+      .getByText("既定のモデルを使う：東 · selected-fixture-model", {
+        exact: true,
+      })
+      .filter({ visible: true })
+      .first(),
+  ).toBeVisible();
+  await changeDefault(west);
+  await openRegistration();
+  await expect(model).toHaveValue("");
+  await model.selectOption(east);
+  await register("個別指定の住人");
+  const explicit = page.locator("article").filter({
+    has: page.getByRole("heading", { name: "個別指定の住人", exact: true }),
+  });
+  await expect(
+    explicit
+      .getByText("個別設定済み：東 · selected-fixture-model", {
+        exact: true,
+      })
+      .filter({ visible: true })
+      .first(),
+  ).toBeVisible();
   await resident.getByRole("button", { name: "設定を見る" }).click();
   const edit = page.getByRole("dialog", { name: "既定の住人 一の設定" });
-  await expect(edit.getByLabel("会話に使うモデル")).toHaveValue(east);
+  await expect(edit.getByLabel("会話に使うモデル")).toHaveValue("");
+  await expect(
+    edit.getByText(
+      "既定のモデルの送信先: 西 · https://west.example.invalid/v1 / モデル: selected-fixture-model（既定のモデルを使う）",
+      { exact: true },
+    ),
+  ).toBeVisible();
   await edit.getByRole("button", { name: "閉じる" }).click();
 
   await openRegistration();
-  await expect(model).toHaveValue(west);
+  await model.selectOption(west);
   await dialog.getByLabel("住人の設定（SOUL）").fill("保持するSOUL");
   await page.evaluate((id) => window.residentDefaultFixture.retire(id), west);
   await expect(dialog.getByRole("alert")).toContainText(
@@ -1126,10 +1154,14 @@ test("new resident registration copies the app default and keeps explicit choice
   await expect(dialog.getByLabel("住人の設定（SOUL）")).toHaveValue(
     "保持するSOUL",
   );
-  await model.selectOption(east);
-  await register("選び直した住人");
+  await model.selectOption("");
+  await register("既定に戻した住人");
   await openRegistration();
   await expect(model).toHaveValue("");
+  await expect(model.locator("option:checked")).toHaveText(
+    "既定のモデルを使う（未設定）",
+  );
+  await dialog.getByRole("button", { name: "閉じる" }).click();
 
   const changes = await page.evaluate(() =>
     window.residentDefaultFixture.calls.filter(
@@ -1153,10 +1185,10 @@ test("new resident registration copies the app default and keeps explicit choice
         args.assessMemoryTraits,
       ]),
   ).toEqual([
-    [east, false, false],
-    [east, false, false],
+    [null, false, false],
     [null, false, false],
     [east, false, false],
+    [null, false, false],
   ]);
   expect(
     changes

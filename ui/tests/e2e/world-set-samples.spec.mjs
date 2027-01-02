@@ -486,7 +486,16 @@ test("v3 samples stay unassigned while manual resident registration applies or o
     exact: true,
   });
   await expect(importedSettings.getByLabel("会話に使うモデル")).toHaveValue("");
-  await expect(importedSettings.getByText(/モデル未設定/)).toBeVisible();
+  await expect(
+    importedSettings.getByText(
+      "既定のモデルを使う：サンプル試験接続 · サンプル試験モデル",
+    ),
+  ).toBeVisible();
+  await expect(
+    importedSettings.getByText(
+      "既定のモデルの送信先: サンプル試験接続 · https://sample-test.invalid/v1 / モデル: サンプル試験モデル（既定のモデルを使う）",
+    ),
+  ).toBeVisible();
   await page.keyboard.press("Escape");
 
   const registration = page.getByRole("dialog", {
@@ -494,13 +503,13 @@ test("v3 samples stay unassigned while manual resident registration applies or o
     exact: true,
   });
   for (const [name, profile] of [
-    ["既定で登録", defaultProfile],
+    ["既定で登録", null],
     ["上書きして登録", override],
   ]) {
     await button(page, "新しい住人を登録").click();
     const model = registration.getByLabel("会話に使うモデル");
-    await expect(model).toHaveValue(defaultProfile);
-    if (profile !== defaultProfile) await model.selectOption(profile);
+    await expect(model).toHaveValue("");
+    if (profile !== null) await model.selectOption(profile);
     await registration.getByLabel("住人の名前").fill(name);
     await button(registration, "住人を登録確定").click();
     await expect(registration).toBeHidden();
@@ -508,7 +517,7 @@ test("v3 samples stay unassigned while manual resident registration applies or o
   const saved = await inspect(page);
   expect(
     saved.managedResidents.map(({ definition }) => definition.modelProfileId),
-  ).toEqual([null, null, null, defaultProfile, override]);
+  ).toEqual([null, null, null, null, override]);
   expect(
     saved.managedResidents.every(
       ({ worldId, placeId, present }) =>
@@ -531,6 +540,6 @@ test("v3 samples stay unassigned while manual resident registration applies or o
   ]);
   expect(
     operations.slice(-2).map(({ args }) => args.definition.modelProfileId),
-  ).toEqual([defaultProfile, override]);
+  ).toEqual([null, override]);
   expect(external).toEqual([]);
 });
