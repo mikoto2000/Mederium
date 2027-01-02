@@ -161,7 +161,7 @@ async fn remove_managed_definition_in(
     Ok(())
 }
 
-async fn check_removal_in(
+pub(super) async fn check_removal_in(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     id: &str,
 ) -> Result<(), Error> {

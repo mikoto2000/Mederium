@@ -83,6 +83,7 @@ fn main() {
                 "delete_profile",
                 "save_default_resident_model",
                 "delete_world",
+                "delete_resident",
                 "correct_definition",
                 "review_resident_registration",
                 "register_resident",

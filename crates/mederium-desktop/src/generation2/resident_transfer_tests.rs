@@ -619,6 +619,125 @@ async fn remembered_acceptance_persists_an_owned_head_short_memory_and_exact_ene
         .sources
         .iter()
         .any(|s| s.kind == "Experience" && s.text == "当人の短期経験"));
+    let view = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+    let imported = view["managedResidents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|resident| resident["definition"]["id"] == receipt.resident_id)
+        .unwrap();
+    let target = |present: bool, revision: serde_json::Value| {
+        serde_json::from_value(serde_json::json!({
+            "id": receipt.resident_id,
+            "revision": imported["definition"]["revision"],
+            "worldId": imported["worldId"],
+            "placeId": imported["placeId"],
+            "present": present,
+            "membershipRevision": revision,
+        }))
+        .unwrap()
+    };
+    let context =
+        serde_json::from_value(serde_json::json!({"sessionId":"fixture","epoch":"0"})).unwrap();
+    let deletion = Uuid::new_v4();
+    assert_eq!(
+        store
+            .delete_resident(
+                deletion,
+                &target(true, imported["membershipRevision"].clone()),
+                &context,
+                || Ok(())
+            )
+            .await,
+        Err(Error::GateClosed)
+    );
+    let membership_revision = imported["membershipRevision"].as_i64().unwrap();
+    store
+        .accept_resource_change(
+            &Uuid::new_v4().to_string(),
+            crate::resource_management::ResourceChange::Member {
+                agent_id: receipt.resident_id.clone(),
+                present: false,
+                revision: membership_revision,
+            },
+            membership_revision,
+            membership_revision,
+        )
+        .await
+        .unwrap();
+    store.apply_resource_management_boundary().await.unwrap();
+    let stopped_target = target(false, serde_json::json!(membership_revision + 1));
+    assert_eq!(
+        store
+            .delete_resident(deletion, &stopped_target, &context, || Ok(()))
+            .await,
+        Err(Error::GateClosed),
+        "a stopped resident with an unfinished job cannot be deleted"
+    );
+    sqlx::query("UPDATE memory_jobs SET status='Superseded' WHERE id=?")
+        .bind(&job.id)
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    let other = store
+        .accept_remembered_package(
+            Uuid::new_v4(),
+            &package,
+            &destination,
+            PackageCopy::Additional(receipt.acceptance_id),
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    store
+        .delete_resident(deletion, &stopped_target, &context, || Ok(()))
+        .await
+        .unwrap();
+    let retried = store
+        .accept_remembered_package(
+            operation,
+            &package,
+            &destination,
+            PackageCopy::Existing,
+            || panic!("the replay must remain read-only"),
+        )
+        .await
+        .unwrap();
+    assert!(retried.deleted);
+    assert_eq!(retried.resident_id, receipt.resident_id);
+    assert_eq!(retried.acceptance_id, receipt.acceptance_id);
+    let remaining = store
+        .native_catalog()
+        .active_memory(&other.resident_id)
+        .await
+        .unwrap();
+    assert_eq!(remaining.summary, summary);
+    assert!(matches!(remaining.experiences.as_slice(),
+        [mederium_engine::turn::Experience::OwnReflection(text)] if text=="当人の短期経験"));
+    let explicit_copy = store
+        .accept_remembered_package(
+            Uuid::new_v4(),
+            &package,
+            &destination,
+            PackageCopy::Additional(receipt.acceptance_id),
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+    assert!(!explicit_copy.deleted);
+    assert_ne!(explicit_copy.resident_id, receipt.resident_id);
+    assert_ne!(explicit_copy.resident_id, other.resident_id);
+    let effects: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM resource_executions),
+                (SELECT count(*) FROM resident_remembered_transfers WHERE agent_id=?1),
+                (SELECT count(*) FROM memory_sources WHERE job_id=?2)",
+    )
+    .bind(&receipt.resident_id)
+    .bind(&job.id)
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(effects, (before_executions, 0, 0));
     store.close().await;
     let files = directory.join("generation-2");
     std::fs::remove_file(files.join("mederium.db")).unwrap();

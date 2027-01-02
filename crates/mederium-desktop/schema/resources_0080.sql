@@ -163,6 +163,17 @@ CREATE TRIGGER deleted_resident_no_execution BEFORE INSERT ON resource_execution
 WHEN EXISTS(SELECT 1 FROM resident_deletions WHERE agent_id=NEW.agent_id)
 BEGIN SELECT RAISE(ABORT,'DeletedResident'); END;
 
+-- A new revision on a legacy Energy account would require a live energy
+-- balance to settle. Preserve its settled revisions after resident deletion.
+CREATE VIEW deleted_resident_energy_executions AS
+SELECT e.id AS execution_id FROM resident_deletions d
+JOIN resource_executions e ON e.agent_id=d.agent_id
+JOIN resource_required_accounts a ON a.execution_id=e.id AND a.account='Energy';
+
+CREATE TRIGGER deleted_resident_no_energy_usage_revision BEFORE INSERT ON resource_usage_revisions
+WHEN EXISTS(SELECT 1 FROM deleted_resident_energy_executions WHERE execution_id=NEW.execution_id)
+BEGIN SELECT RAISE(ABORT,'DeletedResidentEnergy'); END;
+
 CREATE TRIGGER resident_delete_live_definition BEFORE INSERT ON resident_deletions
 WHEN NOT EXISTS(
     SELECT 1 FROM agents a WHERE a.id=NEW.agent_id AND a.revision=NEW.revision

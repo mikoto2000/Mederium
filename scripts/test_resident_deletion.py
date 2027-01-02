@@ -174,6 +174,24 @@ class ResidentDeletionSchemaTests(unittest.TestCase):
             self.db.execute("DELETE FROM resident_deletions WHERE agent_id='a'")
         self.assertEqual(self.rows("PRAGMA foreign_key_check"), [])
 
+    def test_settled_legacy_energy_usage_cannot_be_reopened_after_deletion(self):
+        self.migrate()
+        self.db.execute(
+            """INSERT INTO resource_usage_reviews VALUES(
+                'review','assessment','session',0,10,1,9,'{}','ProviderStatement')"""
+        )
+        self.delete()
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "DeletedResidentEnergy"):
+            self.db.execute(
+                """INSERT INTO resource_usage_revisions VALUES(
+                    'assessment',2,9,'{}','review','approval')"""
+            )
+        self.assertEqual(
+            self.rows("SELECT total FROM resource_effective_usage WHERE execution_id='assessment'"),
+            [(7,)],
+        )
+        self.assertEqual(self.rows("PRAGMA foreign_key_check"), [])
+
 
 if __name__ == "__main__":
     unittest.main()

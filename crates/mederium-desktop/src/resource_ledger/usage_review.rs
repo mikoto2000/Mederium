@@ -35,6 +35,12 @@ pub struct UsageApprovalReceipt {
     pub execution_id: String,
     pub usage_revision: i64,
 }
+
+const REVIEWABLE_USAGE: &str = "SELECT u.revision,u.evidence FROM resource_effective_usage u
+    JOIN resource_executions e ON e.id=u.execution_id
+    WHERE u.execution_id=?
+      AND NOT EXISTS(SELECT 1 FROM retired_worlds w WHERE w.id=e.world_id)
+      AND NOT EXISTS(SELECT 1 FROM deleted_resident_energy_executions d WHERE d.execution_id=e.id)";
 pub struct UsageRevisionView {
     pub revision: i64,
     pub total: Option<i64>,
@@ -124,17 +130,12 @@ impl ResourceLedger {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let row = sqlx::query(
-            "SELECT u.revision,u.evidence FROM resource_effective_usage u
-             JOIN resource_executions e ON e.id=u.execution_id
-             WHERE u.execution_id=? AND NOT EXISTS(
-                 SELECT 1 FROM retired_worlds w WHERE w.id=e.world_id)",
-        )
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(storage)?
-        .ok_or(Error::InvalidInput)?;
+        let row = sqlx::query(REVIEWABLE_USAGE)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(storage)?
+            .ok_or(Error::InvalidInput)?;
         check_priority(&row.get::<String, _>("evidence"), &encoded.evidence)?;
         let review = uuid::Uuid::new_v4().to_string();
         sqlx::query("INSERT INTO resource_usage_reviews(id,execution_id,session_id,created_mono,expires_mono,expected_revision,total,evidence,source) VALUES(?,?,?,?,?,?,?,?,?)").bind(&review).bind(id).bind(session.review_session()).bind(created).bind(expires).bind(row.get::<i64,_>("revision")).bind(total).bind(encoded.evidence).bind(source.value()).execute(&mut *tx).await.map_err(storage)?;
@@ -194,16 +195,12 @@ impl ResourceLedger {
             return Err(Error::GateClosed);
         }
         let id: String = q.get("execution_id");
-        let current = sqlx::query(
-            "SELECT u.revision,u.evidence FROM resource_effective_usage u
-             JOIN resource_executions e ON e.id=u.execution_id
-             WHERE u.execution_id=? AND NOT EXISTS(
-                 SELECT 1 FROM retired_worlds w WHERE w.id=e.world_id)",
-        )
-        .bind(&id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(storage)?;
+        let current = sqlx::query(REVIEWABLE_USAGE)
+            .bind(&id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(storage)?
+            .ok_or(Error::Conflict)?;
         let expected: i64 = q.get("expected_revision");
         if current.get::<i64, _>("revision") != expected {
             return Err(Error::StaleBudgetSnapshot);

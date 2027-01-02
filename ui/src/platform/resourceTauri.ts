@@ -31,6 +31,7 @@ import type {
   ResidentRegistration,
   ResidentRegistrationReview,
   ResidentRegistrationReceipt,
+  ResidentDeletionTarget,
   Connection,
   Profile,
   SampleDraft,
@@ -509,6 +510,18 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       `connection:${value.id}`,
       value.revision,
     );
+  }
+  async deleteResident(
+    operationId: string,
+    target: ResidentDeletionTarget,
+    operationContext: Snapshot["operationContext"],
+  ) {
+    await this.call<void>("delete_resident", {
+      operationId,
+      target,
+      operationContext,
+    });
+    this.operationContext = null;
   }
   async deleteWorld(
     id: string,

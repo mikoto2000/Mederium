@@ -586,7 +586,8 @@ async fn receipt_in(
         "SELECT s.id AS store_id,a.world_id,a.place_id,a.resident_id,
                 json_extract(w.data,'$.name') AS world_name,
                 json_extract(p.data,'$.name') AS place_name,
-                NOT EXISTS(SELECT 1 FROM agents r WHERE r.id=a.resident_id) AS deleted
+                (EXISTS(SELECT 1 FROM resident_deletions d WHERE d.agent_id=a.resident_id)
+                    OR NOT EXISTS(SELECT 1 FROM agents r WHERE r.id=a.resident_id)) AS deleted
          FROM resident_transfer_acceptances a CROSS JOIN resource_store_identity s
          LEFT JOIN worlds w ON w.id=a.world_id
          LEFT JOIN places p ON p.id=a.place_id AND p.world_id=a.world_id

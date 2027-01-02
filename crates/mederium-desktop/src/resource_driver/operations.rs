@@ -175,6 +175,45 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         Ok(())
     }
 
+    pub async fn delete_resident_scoped(
+        &self,
+        operation: uuid::Uuid,
+        target: &crate::generation2::ResidentDeletionTarget,
+        context: &OperationContext,
+    ) -> Result<(), Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        let stopped = state.run.state() == RunState::Stopped
+            && !state.run.run_intent()
+            && !state.run.active();
+        let mut deletion_epoch = None;
+        let result = self
+            .store
+            .delete_resident(operation, target, context, || {
+                let _order = self.observation_order();
+                self.check_context(context, &lease)?;
+                if !stopped
+                    || self.suspended.load(Ordering::Acquire)
+                    || self.closing.load(Ordering::Acquire)
+                {
+                    return Err(Error::GateClosed);
+                }
+                self.invalidate_operation_epoch();
+                deletion_epoch = Some(self.epoch.load(Ordering::Acquire));
+                Ok(())
+            })
+            .await;
+        if let Some(epoch) =
+            deletion_epoch.filter(|epoch| *epoch == self.epoch.load(Ordering::Acquire))
+        {
+            state.clear_stopped_handles();
+            state.observed_epoch = epoch;
+            state.scope_epoch = epoch;
+        }
+        result
+    }
+
     pub async fn delete_world_scoped(
         &self,
         id: &str,
