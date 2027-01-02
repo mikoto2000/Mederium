@@ -17,6 +17,7 @@ export type PreparationAction = {
   subject?: string;
   detail?: string;
   unavailable?: boolean;
+  editConnectionId?: string;
 };
 
 export function staminaAssessmentNotice(
@@ -138,6 +139,8 @@ export function modelPreparation(
       : step.detail,
     subject,
     page: "settings",
+    editConnectionId:
+      status === "EnableSending" ? undefined : edited.connectionId,
     target:
       status === "EnableSending" ? "EnableSending" : `${status}:${targetId}`,
     unavailable:
@@ -158,6 +161,7 @@ export function ResourcePreparation({
   busy,
   onAction,
   focusHeading = false,
+  missingEditedConnection = false,
 }: {
   snapshot: Snapshot;
   snapshotStale: boolean;
@@ -165,6 +169,7 @@ export function ResourcePreparation({
   busy: boolean;
   onAction: (action: PreparationAction) => void;
   focusHeading?: boolean;
+  missingEditedConnection?: boolean;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
@@ -246,6 +251,7 @@ export function ResourcePreparation({
       discovery.result.models.length > 0;
     next = {
       page: "settings",
+      editConnectionId: connection.id,
       target: approving
         ? `ApproveRoute:${connection.id}`
         : registeringKey
@@ -261,6 +267,7 @@ export function ResourcePreparation({
               ? "モデル一覧の取得へ"
               : "モデルを登録",
       subject: connection.name,
+      unavailable: !discovery.applied,
       detail:
         discovery.reason ??
         (discovery.result && "error" in discovery.result
@@ -489,12 +496,24 @@ export function ResourcePreparation({
       <h2 ref={heading} tabIndex={-1}>
         観察をはじめる準備
       </h2>
+      {missingEditedConnection && (
+        <p className="error" role="alert">
+          対象の接続先が見つかりません。現在の準備状況を確認してください。
+        </p>
+      )}
       <h3>次の1手</h3>
       {next ? (
         <div>
           {next.subject && <p>{next.subject}</p>}
           {next.detail && <p>{next.detail}</p>}
           {button(next)}
+          {next.editConnectionId &&
+            button({
+              page: "settings",
+              target: `EditConnection:${next.editConnectionId}`,
+              label: "接続先を編集",
+              unavailable: next.unavailable,
+            })}
         </div>
       ) : (
         <p>

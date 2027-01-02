@@ -10,6 +10,7 @@ import type { FormEvent, HTMLAttributes } from "react";
 
 export type CommandCompletion =
   | "delete-garden-target"
+  | "save-connection"
   | "save-profile"
   | "save-model-format"
   | "save-resident"

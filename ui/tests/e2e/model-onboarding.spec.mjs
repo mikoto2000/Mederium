@@ -134,9 +134,9 @@ test("an approved connection edit discards old candidates and rechecks approval 
   );
   const approve = guide.getByRole("button", { name: "送信先を承認" });
   await expect(approve).toHaveCount(0);
-  await expect(guide.getByRole("button", { name: /モデル.*登録/ })).toHaveCount(
-    0,
-  );
+  await expect(
+    guide.getByRole("button", { name: "モデルを登録" }),
+  ).toBeDisabled();
   await editSnapshot(page, () => window.discovery.applyConnectionEdit());
   await expect(approve).toBeEnabled();
   await approve.click();

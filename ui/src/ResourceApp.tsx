@@ -180,6 +180,7 @@ export function ResourceApp({
     "observe" | ManagementPage | "recovery" | "preparation" | "companion"
   >();
   const [guideTarget, setGuideTarget] = useState<string>();
+  const [missingEditedConnection, setMissingEditedConnection] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>();
   const [fileTransferDestination, setFileTransferDestination] =
     useState<FileTransferDestination>();
@@ -207,6 +208,7 @@ export function ResourceApp({
       setNavigationRevision(navigation.current);
       guidance.current = target;
       setGuideTarget(target);
+      setMissingEditedConnection(false);
       setFileTransferDestination(
         typeof section === "object" ? section : undefined,
       );
@@ -534,6 +536,20 @@ export function ResourceApp({
     if (!alive.current) return;
     setFeedback((previous) => ({ version: previous.version + 1, result }));
   }, []);
+  useEffect(() => {
+    if (
+      !busy &&
+      snapshot &&
+      guideTarget?.startsWith("EditConnection:") &&
+      guidance.current === guideTarget &&
+      !snapshot.editingCatalog.connections.some(
+        ({ id }) => `EditConnection:${id}` === guideTarget,
+      )
+    ) {
+      returnToPreparation();
+      setMissingEditedConnection(true);
+    }
+  }, [busy, guideTarget, returnToPreparation, snapshot]);
   const retrySnapshot = useCallback(async () => {
     const complete = awaitingRefresh.current;
     if (!complete || gate.current.busy || stopFlight.current) return;
@@ -722,19 +738,20 @@ export function ResourceApp({
       { completion: "delete-garden-target" },
     );
   }
-  function isCurrent(connection: Connection, candidateScope?: string) {
-    const current = latestSnapshot.current;
-    const editing = current?.editingCatalog.connections.find(
+  function isEditingCurrent(connection: Connection) {
+    const editing = latestSnapshot.current?.editingCatalog.connections.find(
       (item) => item.id === connection.id,
     );
-    if (
-      !current ||
-      editing?.revision !== connection.revision ||
-      editing.url !== connection.url ||
-      editing.authMode !== connection.authMode
-    )
-      return false;
-    const scope = discoveryScope(current, editing);
+    return (
+      editing?.revision === connection.revision &&
+      editing.url === connection.url &&
+      editing.authMode === connection.authMode
+    );
+  }
+  function isCurrent(connection: Connection, candidateScope?: string) {
+    const current = latestSnapshot.current;
+    if (!current || !isEditingCurrent(connection)) return false;
+    const scope = discoveryScope(current, connection);
     return (
       scope.applied &&
       (candidateScope === undefined || scope.key === candidateScope)
@@ -946,6 +963,7 @@ export function ResourceApp({
       busy={busy || interrupting || snapshotPending || !!pollError}
       onAction={prepareAction}
       focusHeading={page === "preparation"}
+      missingEditedConnection={missingEditedConnection}
     />
   );
   if (compact && snapshot) {
@@ -1217,6 +1235,7 @@ export function ResourceApp({
                   results: discoveryResults,
                   stale: snapshotPending || !!pollError,
                   fetchModels,
+                  isEditingCurrent,
                   isCurrent,
                 }}
               >

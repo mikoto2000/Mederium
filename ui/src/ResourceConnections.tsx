@@ -12,7 +12,7 @@ import type {
   Snapshot,
   TokenModelSetting,
 } from "./resourceApplication.js";
-import { ActionDialog } from "./ActionDialog.js";
+import { ActionDialog, GuidedDialogContext } from "./ActionDialog.js";
 import {
   CommandFeedbackContext,
   CommandTarget,
@@ -370,11 +370,13 @@ function ProfileEditor({
     </form>
   );
 }
-function connectionFailure(operation: "送信先を承認" | "モデル一覧を取得") {
+function connectionFailure(
+  operation: "送信先を承認" | "モデル一覧を取得",
+  addressHint = "「接続先を編集」でURLを見直し、ネットワークの接続状態を確認してください。",
+) {
   const routeHint = "「現在の経路を確認」から送信先を確認し直してください。";
   const messages: Record<string, string> = {
-    ConnectionAddressUnresolved:
-      "接続先のアドレスを解決できませんでした。「接続先を編集」でURLを見直し、ネットワークの接続状態を確認してください。",
+    ConnectionAddressUnresolved: `接続先のアドレスを解決できませんでした。${addressHint}`,
     ConnectionNetworkUnavailable:
       "使えるネットワーク経路を確認できませんでした。ネットワークの接続状態を確認してください。",
     ConnectionRouteChanged: `ネットワークまたは送信経路が変わりました。${
@@ -418,7 +420,14 @@ function connectionFailure(operation: "送信先を承認" | "モデル一覧を
 }
 
 const routeFailure = connectionFailure("送信先を承認");
+const guidedRouteFailure = connectionFailure(
+  "送信先を承認",
+  "この画面を閉じて準備画面に戻り、「接続先を編集」でURLを見直してください。ネットワークの接続状態も確認してください。",
+);
 const modelListFailure = connectionFailure("モデル一覧を取得");
+const connectionSaved = "接続先の変更を受け付けました。";
+const connectionEditConflict =
+  "接続先の設定が変わりました。この画面を閉じ、最新の設定を開き直してください。";
 const profileSaved = "モデル情報を受け付けました。";
 
 function ConnectionCard({
@@ -443,6 +452,13 @@ function ConnectionCard({
     "route" | "credential" | "settings"
   >();
   const discovery = useContext(ModelDiscoveryContext);
+  const guide = useContext(GuidedDialogContext);
+  const routeTarget = `ApproveRoute:${connection.id}`;
+  const explainRouteFailure =
+    guide?.target === routeTarget ? guidedRouteFailure : routeFailure;
+  const [openConnection, setOpenConnection] = useState<Connection>();
+  const editingConnection = openConnection ?? connection;
+  const editingChanged = editingConnection.revision !== connection.revision;
   const state = discoveryState(snapshot, connection, discovery.results);
   const { credential, applied: connectionApplied, result } = state;
   const models = result && "models" in result ? result.models : [];
@@ -511,7 +527,7 @@ function ConnectionCard({
         });
       },
       "",
-      routeFailure,
+      explainRouteFailure,
       false,
     );
   }
@@ -576,7 +592,7 @@ function ConnectionCard({
                     error === "ConnectionRouteChanged"
                   )
                     clearRoute();
-                  return routeFailure(error);
+                  return explainRouteFailure(error);
                 },
                 completesGuide,
               ).then((ok) => {
@@ -654,18 +670,32 @@ function ConnectionCard({
         </p>
       )}
       <ActionDialog
-        title={`${connection.name}の設定`}
+        title={`${editingConnection.name}の設定`}
         buttonLabel="接続先を編集"
+        guideTarget={`EditConnection:${connection.id}`}
         busy={busy}
+        closeOnSuccess="save-connection"
+        onOpened={() => setOpenConnection(connection)}
+        onClosed={() => setOpenConnection(undefined)}
       >
+        {editingChanged && !busy && (
+          <p role="status">{connectionEditConflict}</p>
+        )}
         <ConnectionEditor
-          key={connection.revision}
-          value={connection}
-          busy={busy}
+          key={editingConnection.revision}
+          value={editingConnection}
+          busy={busy || editingChanged || discovery.stale}
           save={(value) =>
             command(
-              () => service.saveConnection(value),
-              "接続先の変更を受け付けました。",
+              () => {
+                if (!discovery.isEditingCurrent(editingConnection))
+                  throw "Conflict";
+                return service.saveConnection(value);
+              },
+              connectionSaved,
+              undefined,
+              true,
+              { completion: "save-connection" },
             )
           }
         />
@@ -771,7 +801,7 @@ function ConnectionCard({
       )}
       <ActionDialog
         title="送信先を承認"
-        guideTarget={`ApproveRoute:${connection.id}`}
+        guideTarget={routeTarget}
         closeOnSuccess={false}
         busy={busy}
         disabled={!snapshot.realInferenceEnabled || !connectionApplied}
@@ -856,7 +886,7 @@ function ConnectionCard({
             save={(value) =>
               command(
                 () => service.saveConnection(value),
-                "接続先の変更を受け付けました。",
+                connectionSaved,
                 undefined,
                 false,
               )

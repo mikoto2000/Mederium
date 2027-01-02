@@ -2260,6 +2260,15 @@
               (item) => item.id === draft.id,
             );
             if (
+              !accepted &&
+              !applied &&
+              args.expectedAccepted === 0 &&
+              args.expectedApplied === 0
+            ) {
+              catalog.connections.push({ ...draft, revision: 1 });
+              return;
+            }
+            if (
               !accepted ||
               !applied ||
               accepted.revision !== args.expectedAccepted ||
@@ -2314,25 +2323,6 @@
           }
           if (command === "apply_change" && args.value.kind === "Profile") {
             catalog.profiles.push({ ...args.value.value, revision: 1 });
-            return;
-          }
-          if (command === "apply_change" && args.value.kind === "Connection") {
-            const value = args.value.value;
-            const connection = catalog.connections.find(
-              ({ id }) => id === value.id,
-            );
-            if (connection) {
-              Object.assign(connection, value, {
-                revision: connection.revision + 1,
-              });
-              const entry = snapshot.connectionDiscovery.find(
-                ({ connectionId }) => connectionId === value.id,
-              );
-              entry.connectionRevision = connection.revision;
-              entry.approvalRevision = null;
-            } else {
-              catalog.connections.push({ ...value, revision: 1 });
-            }
             return;
           }
           if (command === "review_model_format") {
