@@ -515,8 +515,9 @@ button[aria-current="page"],
   flex-wrap: wrap;
   gap: 2px 6px;
 }
-@media (max-width: 440px) {
+@container observation (max-width: 25rem) {
   .observer-participants {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr));
     gap: 4px;
   }
   .observer-participants li {
@@ -525,6 +526,14 @@ button[aria-current="page"],
   }
   .observer-participants .resident-avatar {
     grid-row: auto;
+  }
+  .observer-participants .resource-gauge {
+    flex-direction: column;
+    align-items: start;
+    overflow-wrap: anywhere;
+  }
+  .observer-participants .resource-gauge-track {
+    max-inline-size: 100%;
   }
 }
 .observer-mail {
@@ -687,6 +696,7 @@ nav {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  container: observation / inline-size;
 }
 .observing .simulation-workspace {
   display: flex;
