@@ -305,10 +305,11 @@ test("an unregistered garden offers embedded preparation and sample registration
   await expect(guide).toBeVisible();
   await expect(button(page, preparation)).toHaveCount(0);
   await expectNoInterrupt(page);
-  await guide.getByRole("button", { name: "サンプルを確認" }).click();
-  await expect(
-    page.getByRole("dialog", { name: "サンプルを確認" }),
-  ).toBeVisible();
+  await button(guide, "サンプルワールドを選ぶ").click();
+  await button(page, "サンプルワールドを選ぶ").click();
+  const samples = page.getByRole("dialog", { name: "サンプルワールドを選ぶ" });
+  await expect(samples).toBeVisible();
+  await expect(button(samples, "「雨窓の休憩室」の内容を確認")).toBeVisible();
 });
 
 const gardenWidths = [1182, 860, 500, 320, 1182];
@@ -358,7 +359,7 @@ test("initial garden aligns its notice and preparation through resize and scroll
 }, testInfo) => {
   await page.goto("/ui/tests/fixtures/resource-ui.html?scene=onboarding");
   const guide = page.getByRole("region", { name: preparation });
-  const sample = button(guide, "サンプルを確認");
+  const sample = button(guide, "サンプルワールドを選ぶ");
   await expect(guide).toBeVisible();
   await expect(sample).toBeVisible();
   await expect(button(page, "観察")).toBeDisabled();
@@ -420,16 +421,20 @@ test("initial garden aligns its notice and preparation through resize and scroll
   ).toBeGreaterThan(0);
 
   await sample.click();
-  const dialog = page.getByRole("dialog", { name: "サンプルを確認" });
+  const sampleTrigger = button(page, "サンプルワールドを選ぶ");
+  await sampleTrigger.click();
+  const dialog = page.getByRole("dialog", { name: "サンプルワールドを選ぶ" });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "サンプルを確認を閉じる" }).click();
+  await button(dialog, "「雨窓の休憩室」の内容を確認").click();
+  await expect(button(dialog, "選択内容を確認")).toBeVisible();
+  await button(dialog, "サンプルワールドを選ぶを閉じる").click();
   await expect(dialog).toHaveCount(0);
-  await expect(guide.getByRole("heading", { name: preparation })).toBeFocused();
-  expect(
-    await page.evaluate(() =>
-      window.onboardingCalls.map(({ command }) => command),
-    ),
-  ).toEqual(["sample_definitions"]);
+  await expect(sampleTrigger).toBeFocused();
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.onboardingCalls.map(({ command }) => command)),
+    )
+    .toEqual(["preview_world_set_import", "cancel_world_set_preview"]);
 });
 
 test("registered garden keeps full-width panes and read-only navigation", async ({

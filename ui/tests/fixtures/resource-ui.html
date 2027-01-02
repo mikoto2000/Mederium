@@ -1024,6 +1024,28 @@
       window.readWorldSetReceipt = () =>
         structuredClone(receiptStatus([...worldSetOperations.values()].at(-1)));
       const addedWorlds = new Set();
+      const sampleWorkflow = [
+        "setup",
+        "onboarding",
+        "onboarding-ready",
+      ].includes(scene);
+      const sampleCommands = new Set([
+        "preview_world_set_import",
+        "review_world_set_import",
+        "accept_world_set",
+        "cancel_world_set_preview",
+      ]);
+      if (sampleWorkflow) {
+        snapshot.worldSetAvailable = true;
+        snapshot.lifecycle = "Stopped";
+        snapshot.observationWorlds = [];
+      }
+      if (
+        scene === "garden-additions-management" &&
+        logParams.has("garden-membership")
+      ) {
+        snapshot.worldSetAvailable = true;
+      }
       const sampleWithDefault =
         scene === "world-sets" &&
         new URLSearchParams(location.search).has("sampleDefault");
@@ -2376,7 +2398,13 @@
           }
           throw new Error("Unexpected multi-scope command");
         }
-        if (scene === "world-sets" && !residentFileCommands.has(command)) {
+        if (
+          (scene === "world-sets" && !residentFileCommands.has(command)) ||
+          (sampleWorkflow &&
+            (sampleCommands.has(command) ||
+              (command === "select_observation_scope" &&
+                addedWorlds.has(args.destination.worldId))))
+        ) {
           switch (command) {
             case "preview_world_set_export":
             case "preview_world_set_import": {
@@ -2542,6 +2570,11 @@
                   const world = {
                     id,
                     name: item.name,
+                    ...(scene === "setup" && {
+                      markdown:
+                        '合成WORLD<script id="sample-xss">throw 1</' +
+                        "script>",
+                    }),
                     revision: 1,
                     selectedPlaceId: null,
                     places: [],
@@ -2647,6 +2680,12 @@
                   }));
                 }
               }
+              if (scene === "setup") {
+                Object.assign(catalog, snapshot.catalog);
+                snapshot.catalog = catalog;
+                snapshot.editingCatalog = catalog;
+              }
+              if (probeNeedsWorld) snapshot.catalog = catalog;
               return;
             }
 
@@ -3158,13 +3197,6 @@
             retainedProbeTokens: "0",
           };
         }
-        if (probeNeedsWorld && command === "load_samples") {
-          snapshot.editingCatalog = {
-            ...catalog,
-            world: { ...world, ...args.value.world },
-          };
-          return;
-        }
         if (command === "load_samples") {
           catalog.world = { ...world, ...args.value.world };
           catalog.place = {
@@ -3358,7 +3390,9 @@
           const worldCorrection = command === "correct_garden_world";
           const registered = worldCorrection
             ? snapshot.catalog.world
-            : snapshot.catalog.agents.find((agent) => agent.id === args.id);
+            : snapshot.managedResidents.find(
+                ({ definition }) => definition.id === args.id,
+              )?.definition;
           const revision = worldCorrection
             ? args.versions.appliedRevision
             : args.revision;
@@ -3965,46 +3999,78 @@
             calls.length === 0,
             "empty world does not start setup or inference automatically",
           );
+          markStage("setup-sample-selection");
+          const sampleTitle = "サンプルワールドを選ぶ";
           document.querySelector("#world-registration button").click();
-          await wait(() => document.querySelector(".sample-review"));
+          await wait(() => button(sampleTitle));
+          button(sampleTitle).click();
+          await wait(() => button("「雨窓の休憩室」の内容を確認"));
+          button("「雨窓の休憩室」の内容を確認").click();
+          await wait(() => button("選択内容を確認"));
+          const sampleDialog = document.querySelector("dialog[open]");
+          const definitions = [
+            ...sampleDialog.querySelectorAll('input[type="checkbox"]'),
+          ];
           check(
-            commandCount("sample_definitions") === 1 &&
-              commandCount("load_samples") === 0,
+            definitions.length === 6 &&
+              definitions.every((field) => field.checked),
+            "v3 sample starts with all six definitions selected",
+          );
+          check(
+            commandCount("preview_world_set_import") === 1 &&
+              commandCount("accept_world_set") === 0 &&
+              !catalog.world,
             "sample preview is separate from registration",
           );
-          const form = document.querySelector(".sample-review");
-          const longBody = "A日本語🌿".repeat(18000);
+          button("選択内容を確認").click();
+          await wait(() => button("取り込みを確定"));
           check(
-            [...form.querySelectorAll("textarea")].every(
-              (field) => field.maxLength === -1,
-            ),
-            "definition paste has no product length cap",
+            commandCount("review_world_set_import") === 1 &&
+              commandCount("accept_world_set") === 0 &&
+              !sampleDialog.querySelector("textarea"),
+            "review fixes the selected package definitions before accepting",
           );
-          form.elements.worldName.value = "編集した世界";
-          form.elements.worldMarkdown.value =
-            '編集したWORLD<script id="sample-xss">throw 1</' + "script>";
-          form.elements.placeMarkdown.value = "編集したPLACE";
-          form.elements.agent0Markdown.value = longBody;
-          form.elements.agent1Name.value = "編集した二人目";
-          form.elements.agent2Markdown.value = "編集したSOUL三";
-          form.requestSubmit();
-          form.requestSubmit();
-          await wait(
-            () =>
-              commandCount("load_samples") === 1 &&
-              !document.querySelector(".sample-review"),
-          );
-          const saved = calls.find((c) => c.command === "load_samples").args
-            .value;
+          const accept = button("取り込みを確定");
+          accept.click();
+          accept.click();
+          const openPlace = () =>
+            [...document.querySelectorAll("button")].find((entry) =>
+              entry.textContent.includes("「窓辺の談話室」を開く"),
+            );
+          await wait(openPlace);
+          const receipt = [...worldSetOperations.values()].at(-1);
+          const newWorldId = receipt.items.find(
+            ({ kind }) => kind === "world",
+          ).id;
           check(
-            saved.world.name === "編集した世界" &&
-              saved.world.markdown.includes("編集したWORLD") &&
-              saved.place.markdown === "編集したPLACE" &&
-              saved.agents[0].markdown === longBody &&
-              saved.agents[1].name === "編集した二人目" &&
-              saved.agents[2].markdown === "編集したSOUL三",
-            "edited draft definitions are submitted in one batch",
+            commandCount("accept_world_set") === 1 &&
+              commandCount("select_observation_scope") === 0 &&
+              !catalog.world &&
+              snapshot.managedResidents.length === 3 &&
+              snapshot.managedResidents.every(
+                ({ worldId, placeId, present, definition }) =>
+                  worldId === null &&
+                  placeId === null &&
+                  !present &&
+                  definition.modelProfileId === null,
+              ),
+            "one acceptance creates unassigned residents without opening the world",
           );
+          check(
+            document.documentElement.scrollWidth <= innerWidth + 2,
+            "sample confirmation fits narrow viewport",
+          );
+          openPlace().click();
+          await wait(() => catalog.world?.id === newWorldId);
+          check(
+            commandCount("select_observation_scope") === 1 &&
+              catalog.place.id ===
+                receipt.items.find(({ name }) => name === "窓辺の談話室").id &&
+              commandCount("simulation_control") === 0,
+            "opening the chosen place is a separate stopped operation",
+          );
+          await visit("箱庭");
+          await wait(() => button("観察をはじめる準備"));
           check(
             !!button("観察をはじめる準備"),
             "preparation can be opened again after sample registration",
@@ -4032,6 +4098,9 @@
             "sample confirmation fits narrow viewport",
           );
           stage = "world-correction";
+          snapshot.lifecycle = "Paused";
+          document.dispatchEvent(new Event("visibilitychange"));
+          await wait(() => button("誤記を訂正する")?.disabled);
           check(
             button("誤記を訂正する").disabled,
             "paused world can not be corrected",
@@ -4087,14 +4156,11 @@
           await wait(() => !active());
           stage = "soul-correction";
           await visit("住人");
-          document.querySelector(".resident-card-menu-toggle").click();
-          const residentCorrection = [
-            ...document
-              .querySelector(".resident-card")
-              .querySelectorAll("button"),
-          ].find((entry) => entry.textContent === "誤記を訂正する");
-          await wait(() => residentCorrection && !residentCorrection.disabled);
-          residentCorrection.click();
+          await wait(
+            () =>
+              button("誤記を訂正する") && !button("誤記を訂正する").disabled,
+          );
+          button("誤記を訂正する").click();
           const correctionButton = (label) =>
             [...active().querySelectorAll("button")].find(
               (entry) => entry.textContent.trim() === label,
@@ -4105,10 +4171,15 @@
             "SOUL correction uses the definition name",
           );
           const soul = active().querySelector("textarea");
+          const longBody = "訂正したSOUL" + "A日本語🌿".repeat(18000);
+          check(
+            soul.maxLength === -1,
+            "SOUL correction has no form length cap",
+          );
           Object.getOwnPropertyDescriptor(
             HTMLTextAreaElement.prototype,
             "value",
-          ).set.call(soul, "訂正したSOUL");
+          ).set.call(soul, longBody);
           soul.dispatchEvent(new Event("input", { bubbles: true }));
           await wait(() => !correctionButton("差分を確認する").disabled);
           correctionButton("差分を確認する").click();
@@ -4121,7 +4192,7 @@
           await wait(() => !correctionButton("訂正を確定する").disabled);
           correctionButton("訂正を確定する").click();
           await wait(
-            () => snapshot.catalog.agents[0].markdown === "訂正したSOUL",
+            () => snapshot.managedResidents[0].definition.markdown === longBody,
           );
           check(
             calls
@@ -4158,7 +4229,7 @@
           button("世界を削除する").click();
           await wait(() => !button("この世界を削除する").disabled);
           button("この世界を削除する").click();
-          await wait(() => button("サンプルを確認"));
+          await wait(() => button("サンプルワールドを選ぶ"));
           check(
             commandCount("delete_garden_target") === 2 && !catalog.world,
             "success returns to initial registration",
@@ -4166,14 +4237,14 @@
           await visit("利用量");
           const history = document.querySelector('select[name="world"]');
           check(
-            history?.value === worldId,
+            history?.value === newWorldId,
             "deleted world history can be selected without an active world",
           );
           button("検索").click();
           await wait(() => commandCount("query_usage") === 1);
           check(
             calls.find((entry) => entry.command === "query_usage").args
-              .worldId === worldId,
+              .worldId === newWorldId,
             "history lookup uses the retired world identity",
           );
 

@@ -168,12 +168,44 @@ test("preparation retries only the snapshot when a save succeeded", async ({
   ).toEqual(["apply_change"]);
 });
 
+async function acceptPreparationSample(page, guide) {
+  const title = "サンプルワールドを選ぶ";
+  await guide.getByRole("button", { name: title, exact: true }).click();
+  await page.getByRole("button", { name: title, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: title });
+  await dialog
+    .getByRole("button", { name: "「雨窓の休憩室」の内容を確認" })
+    .click();
+  await dialog.getByRole("button", { name: "選択内容を確認" }).click();
+  await dialog.getByRole("button", { name: "取り込みを確定" }).click();
+  const place = dialog.getByRole("button", { name: /「窓辺の談話室」を開く/ });
+  await expect(place).toBeVisible();
+  expect(
+    await page.evaluate(() => ({
+      observedWorld: window.onboardingSnapshot.catalog.world,
+      calls: window.onboardingCalls.map(({ command }) => command),
+    })),
+  ).toEqual({
+    observedWorld: null,
+    calls: [
+      "preview_world_set_import",
+      "review_world_set_import",
+      "accept_world_set",
+      "cancel_world_set_preview",
+    ],
+  });
+  await place.click();
+}
+
 test("preparation reuses an existing model and offers either world creation path", async ({
   page,
 }) => {
   await page.goto("/ui/tests/fixtures/resource-ui.html?scene=onboarding-ready");
   const guide = page.getByRole("region", { name: "観察をはじめる準備" });
   await expect(guide).toContainText("既存の接続先 / 登録済みモデル");
+  await expect(
+    guide.getByRole("button", { name: "サンプルを確認", exact: true }),
+  ).toHaveCount(0);
   await expect(guide.getByRole("button", { name: "接続先を追加" })).toHaveCount(
     0,
   );
@@ -185,17 +217,24 @@ test("preparation reuses an existing model and offers either world creation path
   await expect(
     guide.getByRole("heading", { name: "観察をはじめる準備" }),
   ).toBeFocused();
-  await guide.getByRole("button", { name: "サンプルを確認" }).click();
-  const samples = page.getByRole("dialog", { name: "サンプルを確認" });
-  await samples.getByRole("button", { name: "この内容で登録確定" }).click();
+  await acceptPreparationSample(page, guide);
+  await expect(guide).toContainText("雨窓の休憩室 / 窓辺の談話室を登録済み");
+  await expect(guide).toContainText("既存の接続先 / 登録済みモデル");
   await expect(
-    guide.getByRole("button", { name: "世界の上限設定" }),
-  ).toBeVisible();
+    guide.getByRole("button", { name: "所属を設定する" }),
+  ).toHaveCount(3);
   expect(
     await page.evaluate(() =>
-      window.onboardingCalls.map(({ command }) => command),
+      window.onboardingSnapshot.managedResidents.map(
+        ({ worldId, placeId, present, definition }) => [
+          worldId,
+          placeId,
+          present,
+          definition.modelProfileId,
+        ],
+      ),
     ),
-  ).toEqual(["sample_definitions", "load_samples"]);
+  ).toEqual(Array.from({ length: 3 }, () => [null, null, false, null]));
 });
 
 test("preparation keeps identically named models and resident assessment distinct", async ({
@@ -445,7 +484,7 @@ test("preparation requires a saved and applied world before offering an existing
   const next = guide.locator("h3 + div").first();
   const response = guide.getByRole("button", { name: "モデルの応答確認へ" });
   await expect(
-    next.getByRole("button", { name: "サンプルを確認" }),
+    next.getByRole("button", { name: "サンプルワールドを選ぶ" }),
   ).toBeVisible({ timeout: 2500 });
   await expect(
     guide.getByRole("button", { name: "自分で世界を登録" }),
@@ -462,11 +501,7 @@ test("preparation requires a saved and applied world before offering an existing
     page.getByRole("button", { name: "モデルの応答を確認" }),
   ).toHaveCount(0);
   await tab("箱庭").click();
-  await next.getByRole("button", { name: "サンプルを確認" }).click();
-  await page
-    .getByRole("dialog", { name: "サンプルを確認" })
-    .getByRole("button", { name: "この内容で登録確定" })
-    .click();
+  await acceptPreparationSample(page, next);
   await expect(guide).toContainText("世界の登録を反映しています");
   await expect(response).toHaveCount(0);
 
@@ -482,7 +517,13 @@ test("preparation requires a saved and applied world before offering an existing
     await page.evaluate(() =>
       window.onboardingCalls.map(({ command }) => command),
     ),
-  ).toEqual(["sample_definitions", "load_samples"]);
+  ).toEqual([
+    "preview_world_set_import",
+    "review_world_set_import",
+    "accept_world_set",
+    "cancel_world_set_preview",
+    "select_observation_scope",
+  ]);
   await response.click();
   const review = page.getByRole("dialog", {
     name: "モデルの応答を確認 — 既存の接続先 / 登録済みモデル",
@@ -494,8 +535,11 @@ test("preparation requires a saved and applied world before offering an existing
   ).toBeVisible();
   const calls = await page.evaluate(() => window.onboardingCalls);
   expect(calls.map(({ command }) => command)).toEqual([
-    "sample_definitions",
-    "load_samples",
+    "preview_world_set_import",
+    "review_world_set_import",
+    "accept_world_set",
+    "cancel_world_set_preview",
+    "select_observation_scope",
     "review_connection_probe",
   ]);
   expect(calls.at(-1).args.profileId).toBe("ready-profile");

@@ -256,7 +256,7 @@ test("最後の世界の削除後も全住人と登録導線に進める", async
   await expect(
     page
       .locator("#world-registration")
-      .getByRole("button", { name: "サンプルを確認", exact: true }),
+      .getByRole("button", { name: "サンプルワールドを選ぶ", exact: true }),
   ).toBeVisible();
   await expect(tab(page, "観察")).toBeDisabled();
   await tab(page, "全住人を見る").click();
