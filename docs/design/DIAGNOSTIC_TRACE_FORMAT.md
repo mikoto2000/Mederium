@@ -42,6 +42,16 @@ python scripts/analyze_diagnostic.py <app-data>/diagnostics/diagnostic-0.jsonl <
 
 出力はrunごとの保持状態、正常/失敗turn、用途別最新usage、Unknown観測数、own/other回復、user careの数値集計。原文理由は再出力せず、ファイルを共有する前の秘密混入確認も利用者側で行える。正常沈黙は有効な体験であり、成功率と会話品質を混同しない。実LLM品質は別の有限Alpha評価を必要とする。
 
+固定合成ファイルから個々の実行を確認するときは `--executions` を指定する。
+
+```powershell
+python scripts/analyze_diagnostic.py --executions --purpose Utterance $syntheticTrace
+```
+
+`executionDetails` は run 内の実行 ID ごとの明細。`--run-id`、`--turn-id`、`--purpose` は明細にだけ適用する。関連表示は明示ターン ID と同一 run 内の一意な開始・終了を照合し、`confirmed`（確認済み）、`notRecorded`（記録なし）、`unknown`（不明）、`notApplicable`（対象外）を返す。`complete` は選択した記録の保持状態で、各用途の収録範囲とは別の判定になる。
+
+利用量は最新の明示 `usageRevision` を使う。未受領、`Unknown`、`Invalid`、矛盾・不正値は明細の `total` が `null` になる。競合する最新のスナップショットまたは不正な実行スナップショットは用途・住人別の利用量集計から除外する。実測ゼロは `Known` の `0` として保持する。[合成ファイルの照合と範囲](../verification/issue-421/INVENTORY.md)
+
 ---
 
 # 旧候補・改訂履歴（現行仕様へ適用しない）
