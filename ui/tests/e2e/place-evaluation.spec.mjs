@@ -170,6 +170,58 @@ test("evaluation and preparation open the saved resident and connection settings
   expect(await calls(page)).toEqual([]);
 });
 
+test("the evaluation guide can review the saved route without approving it", async ({
+  page,
+}) => {
+  await update(page, () => {
+    const { snapshot } = window.placeEvaluation;
+    const [connection] = snapshot.catalog.connections;
+    connection.url = "http://evaluation.fixture.invalid/v1";
+    connection.authMode = "bearer";
+    snapshot.connectionDiscovery = [
+      {
+        connectionId: connection.id,
+        connectionRevision: connection.revision,
+        approvalRevision: null,
+      },
+    ];
+    snapshot.modelPreparation[0].status = "ApproveRoute";
+  });
+  const open = button(page, "この場の評価状況");
+  await open.click();
+  await button(row(status(page), "同名（2）"), "送信先を承認").click();
+  const approval = page.getByRole("dialog", {
+    name: "送信先を承認",
+    exact: true,
+  });
+  await expect(approval).toBeVisible();
+  expect(await calls(page)).toEqual([]);
+  await button(approval, "現在の経路を確認").click();
+  await expect(
+    approval.getByText("HTTP（暗号化なし）", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    approval.getByText("APIキー認証", { exact: true }),
+  ).toBeVisible();
+  const consent = approval.getByRole("combobox", { name: "平文送信" });
+  await expect(consent).toHaveValue("Denied");
+  await expect(consent).toHaveAccessibleDescription(/本文.*APIキー/);
+  await consent.selectOption("DedicatedKeyAndBody");
+  await button(approval, "送信先を承認を閉じる").click();
+  await expect(open).toBeVisible();
+  await expect(approval).toHaveCount(0);
+  expect(await calls(page)).toEqual([
+    {
+      command: "review_connection_route",
+      args: {
+        connectionId: "evaluation-connection",
+        connectionRevision: 1,
+        networkInterface: null,
+      },
+    },
+  ]);
+});
+
 test("individual confirmation, cancellation and a read-only retry keep their original IPC boundaries", async ({
   page,
 }) => {

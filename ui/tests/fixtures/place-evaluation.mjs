@@ -216,6 +216,26 @@ export function createPlaceEvaluation(snapshot) {
     holdStamina: false,
     failAfterAssessment: false,
     async invoke(command, args) {
+      if (command === "review_connection_route") {
+        if (
+          args.connectionId !== connection.id ||
+          args.connectionRevision !== connection.revision
+        )
+          throw "Conflict";
+        return {
+          reviewId: "evaluation-route-review",
+          connectionId: connection.id,
+          connectionRevision: connection.revision,
+          approvalRevision: 0,
+          url: connection.url,
+          addresses: ["192.0.2.1"],
+          network: "fixture",
+          interface: null,
+          plaintext: connection.url.startsWith("http:"),
+          authMode: connection.authMode,
+          expiresInMs: 120_000,
+        };
+      }
       if (command === "select_observation_scope") {
         const { worldId, placeId } = args.destination;
         const target = snapshot.observationWorlds
