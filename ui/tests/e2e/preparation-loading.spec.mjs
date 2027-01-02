@@ -137,6 +137,83 @@ test("a read failure while opening a step leaves the guide in place", async ({
   expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
 });
 
+test("the garden entry opens preparation when the first saved world is applied during the read", async ({
+  page,
+}) => {
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=onboarding-models&loading",
+  );
+  await page.waitForFunction(() => Boolean(window.onboardingSnapshot));
+  const registered = await page.evaluate(() => {
+    const snapshot = window.onboardingSnapshot;
+    window.appliedCatalog = snapshot.catalog;
+    snapshot.catalog = { ...snapshot.catalog, world: null, place: null };
+    snapshot.observationPreparation = "Incomplete";
+    snapshot.startPreparation = ["ParticipantMissing"];
+    document.dispatchEvent(new Event("visibilitychange"));
+    return `${window.appliedCatalog.world.name} / ${window.appliedCatalog.place.name}を登録済み`;
+  });
+  await button(page, "箱庭").click();
+  await expect(button(page, "観察")).toBeDisabled();
+  await hold(page, "read", "snapshot", true);
+  await started(page, "read");
+  await button(page, title).click();
+  await expect(loading(page)).toBeVisible();
+  await page.evaluate(() => {
+    window.onboardingSnapshot.catalog = window.appliedCatalog;
+    window.read.release();
+  });
+  await expect(guide(page)).toContainText(registered);
+  await expect(loading(page)).toBeHidden();
+  expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
+});
+
+test("switching the managed world during the grace period cancels the waiting preparation entry", async ({
+  page,
+}) => {
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=multi-scope&preparation&loading",
+  );
+  const observedTree = page.getByRole("region", { name: "世界と場" });
+  await button(observedTree, "世界B").click();
+  await button(observedTree, "Bの場").click();
+  await expect(button(page, "観察を始める")).toBeDisabled();
+  const garden = button(page, "箱庭");
+  await garden.click();
+  const entry = button(page, title);
+  const target = button(page, "庭の世界");
+  await expect(entry).toBeVisible();
+  await expect(target).not.toHaveAttribute("aria-current", "true");
+  const time = new Date("2027-01-02T00:00:00Z");
+  await page.clock.install({ time });
+  await page.clock.pauseAt(new Date(time.getTime() + 500));
+  await hold(page, "read", "snapshot", true);
+  expect(await page.evaluate(() => window.read.started)).toBe(true);
+  for (const control of [entry, target]) {
+    const rect = await control.boundingBox();
+    await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
+  }
+  await expect(target).toHaveAttribute("aria-current", "true");
+  await page.clock.runFor(151);
+  await page.clock.resume();
+  const loadingOpened = await loading(page).isVisible();
+  const detailReads = async () =>
+    (await commands(page)).filter((name) => name === "garden_detail").length;
+  const previousDetailReads = await detailReads();
+  await release(page, "read");
+  await expect(loading(page)).toBeHidden();
+  await expect(target).toHaveAttribute("aria-current", "true");
+  await expect.poll(detailReads).toBeGreaterThan(previousDetailReads);
+  await expect(garden).toHaveAttribute("aria-current", "page");
+  await expect(guide(page)).toHaveCount(0);
+  expect(loadingOpened).toBe(false);
+  expect(
+    await page.evaluate(() =>
+      window.preparationScopeCalls.map(({ command }) => command),
+    ),
+  ).toEqual(["select_observation_scope"]);
+});
+
 test("a guided destination without a dialog receives focus after the pending read", async ({
   page,
 }) => {
