@@ -456,6 +456,7 @@ button[aria-disabled="true"]:not(:disabled),
 .avatar-paste[aria-disabled="true"] {
   background: var(--control-unavailable-surface);
   border-color: var(--control-border);
+  border-style: dashed;
   color: var(--control-unavailable-ink);
 }
 :is(button[aria-current="page"], .primary) {

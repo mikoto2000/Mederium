@@ -1,5 +1,6 @@
 {
-  "baseline": "4d8069f82ef19de4bbbca33379b3229004bb6292",
+  "baseline": "2ba92a510ee9ebaadc1630356ac460994e47a04c",
+  "reviewed": "6291e46ce5252e9f0a708ba247978af0baf157cc",
   "browser": "159.0.4402.78",
   "viewports": [
     {
@@ -23,6 +24,14 @@
   ],
   "failures": {
     "before": [
+      "none/unavailable-observe:線種で識別",
+      "none/unavailable-observe:破線と輪郭を両方表示",
+      "none/unavailable-paste:線種で識別",
+      "none/unavailable-paste:破線と輪郭を両方表示",
+      "active/unavailable-observe:線種で識別",
+      "active/unavailable-observe:破線と輪郭を両方表示",
+      "active/unavailable-paste:線種で識別",
+      "active/unavailable-paste:破線と輪郭を両方表示",
       "forced-colors:選択印",
       "nav-current/normal:下線",
       "nav-current/hover:文字・アイコン/面",
@@ -103,6 +112,8 @@
     "after": []
   },
   "before": {
+    "revision": "2ba92a510ee9ebaadc1630356ac460994e47a04c",
+    "cssSha256": "f52eb0902195068e14ca1f1dd4858cf0a9d335d5c58c611b63b5ebd916ff97e9",
     "measurements": [
       {
         "id": "forced-colors/invalid-input:フォーカス",
@@ -1248,6 +1259,54 @@
     ],
     "checks": [
       {
+        "id": "none/unavailable-observe:線種で識別",
+        "passed": false,
+        "detail": [
+          "solid",
+          "solid"
+        ]
+      },
+      {
+        "id": "none/unavailable-observe:破線と輪郭を両方表示",
+        "passed": false
+      },
+      {
+        "id": "none/unavailable-paste:線種で識別",
+        "passed": false,
+        "detail": [
+          "solid",
+          "solid"
+        ]
+      },
+      {
+        "id": "none/unavailable-paste:破線と輪郭を両方表示",
+        "passed": false
+      },
+      {
+        "id": "active/unavailable-observe:線種で識別",
+        "passed": false,
+        "detail": [
+          "solid",
+          "solid"
+        ]
+      },
+      {
+        "id": "active/unavailable-observe:破線と輪郭を両方表示",
+        "passed": false
+      },
+      {
+        "id": "active/unavailable-paste:線種で識別",
+        "passed": false,
+        "detail": [
+          "solid",
+          "solid"
+        ]
+      },
+      {
+        "id": "active/unavailable-paste:破線と輪郭を両方表示",
+        "passed": false
+      },
+      {
         "id": "forced-colors:選択印",
         "passed": false
       },
@@ -2326,7 +2385,65 @@
     }
   },
   "after": {
+    "revision": "working tree",
+    "cssSha256": "f11abd54b1ce192bb9b0a382fda0516cb1130bd59fc07c28c13cced4a4aec210",
     "measurements": [
+      {
+        "id": "none/unavailable-observe:破線/面",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(240, 232, 220)",
+        "ratio": 3.8307017415280504,
+        "minimum": 3
+      },
+      {
+        "id": "none/unavailable-observe:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(250, 246, 237)",
+        "ratio": 7.421104632002836,
+        "minimum": 3
+      },
+      {
+        "id": "none/unavailable-paste:破線/面",
+        "first": "rgb(138, 112, 79)",
+        "second": "rgb(240, 232, 220)",
+        "ratio": 3.8307017415280504,
+        "minimum": 3
+      },
+      {
+        "id": "none/unavailable-paste:輪郭/周囲",
+        "first": "rgb(93, 71, 117)",
+        "second": "rgb(245, 237, 223)",
+        "ratio": 6.884331064123054,
+        "minimum": 3
+      },
+      {
+        "id": "active/unavailable-observe:破線/面",
+        "first": "rgb(55, 0, 110)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 15.134013837043632,
+        "minimum": 3
+      },
+      {
+        "id": "active/unavailable-observe:輪郭/周囲",
+        "first": "rgb(0, 0, 0)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 21,
+        "minimum": 3
+      },
+      {
+        "id": "active/unavailable-paste:破線/面",
+        "first": "rgb(0, 0, 0)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 21,
+        "minimum": 3
+      },
+      {
+        "id": "active/unavailable-paste:輪郭/周囲",
+        "first": "rgb(0, 0, 0)",
+        "second": "rgb(255, 255, 255)",
+        "ratio": 21,
+        "minimum": 3
+      },
       {
         "id": "forced-colors/invalid-input:フォーカス",
         "first": "rgb(0, 0, 0)",
@@ -3673,6 +3790,94 @@
       }
     ],
     "checks": [
+      {
+        "id": "none/unavailable-observe:線種で識別",
+        "passed": true,
+        "detail": [
+          "solid",
+          "dashed"
+        ]
+      },
+      {
+        "id": "none/unavailable-observe:破線と輪郭を両方表示",
+        "passed": true
+      },
+      {
+        "id": "none/unavailable-observe:破線/面",
+        "passed": true,
+        "detail": 3.8307017415280504
+      },
+      {
+        "id": "none/unavailable-observe:輪郭/周囲",
+        "passed": true,
+        "detail": 7.421104632002836
+      },
+      {
+        "id": "none/unavailable-paste:線種で識別",
+        "passed": true,
+        "detail": [
+          "solid",
+          "dashed"
+        ]
+      },
+      {
+        "id": "none/unavailable-paste:破線と輪郭を両方表示",
+        "passed": true
+      },
+      {
+        "id": "none/unavailable-paste:破線/面",
+        "passed": true,
+        "detail": 3.8307017415280504
+      },
+      {
+        "id": "none/unavailable-paste:輪郭/周囲",
+        "passed": true,
+        "detail": 6.884331064123054
+      },
+      {
+        "id": "active/unavailable-observe:線種で識別",
+        "passed": true,
+        "detail": [
+          "solid",
+          "dashed"
+        ]
+      },
+      {
+        "id": "active/unavailable-observe:破線と輪郭を両方表示",
+        "passed": true
+      },
+      {
+        "id": "active/unavailable-observe:破線/面",
+        "passed": true,
+        "detail": 15.134013837043632
+      },
+      {
+        "id": "active/unavailable-observe:輪郭/周囲",
+        "passed": true,
+        "detail": 21
+      },
+      {
+        "id": "active/unavailable-paste:線種で識別",
+        "passed": true,
+        "detail": [
+          "solid",
+          "dashed"
+        ]
+      },
+      {
+        "id": "active/unavailable-paste:破線と輪郭を両方表示",
+        "passed": true
+      },
+      {
+        "id": "active/unavailable-paste:破線/面",
+        "passed": true,
+        "detail": 21
+      },
+      {
+        "id": "active/unavailable-paste:輪郭/周囲",
+        "passed": true,
+        "detail": 21
+      },
       {
         "id": "forced-colors:選択印",
         "passed": true

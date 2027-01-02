@@ -1,15 +1,20 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
-import { markup, scenes } from "./fixtures.mjs";
+import { availability, markup, scenes } from "./fixtures.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-const baseline = "4d8069f82ef19de4bbbca33379b3229004bb6292";
+const baseline = "2ba92a510ee9ebaadc1630356ac460994e47a04c";
+const reviewed = "6291e46ce5252e9f0a708ba247978af0baf157cc";
 const phase = process.argv[2];
-assert.ok(["red", "compare"].includes(phase), "Specify red or compare");
+assert.ok(
+  ["red", "review-red", "compare"].includes(phase),
+  "Specify red, review-red or compare",
+);
 const output = resolve(
   process.argv[3] ?? join(root, "docs/verification/issue-418/evidence"),
 );
@@ -96,6 +101,7 @@ async function readStyle(locator) {
       surface: surface(element),
       outside: surface(element.parentElement),
       border: style.borderTopColor,
+      borderStyle: style.borderTopStyle,
       outline: style.outlineColor,
       outlineStyle: style.outlineStyle,
       outlineWidth: style.outlineWidth,
@@ -148,13 +154,20 @@ const trees = {};
 const screenshots = phase === "compare";
 
 try {
-  const versions = phase === "red" ? ["before"] : ["before", "after"];
-  for (const version of versions) {
-    const css = await stylesheet(
-      "style.css",
-      version === "before" ? baseline : undefined,
-    );
-    const result = (records[version] = { measurements: [], checks: [] });
+  const revisions =
+    phase === "review-red"
+      ? { review: reviewed }
+      : phase === "red"
+        ? { before: baseline }
+        : { before: baseline, after: undefined };
+  for (const [version, revision] of Object.entries(revisions)) {
+    const css = await stylesheet("style.css", revision);
+    const result = (records[version] = {
+      revision: revision ?? "working tree",
+      cssSha256: createHash("sha256").update(css).digest("hex"),
+      measurements: [],
+      checks: [],
+    });
     failures[version] = [];
     const confirm = (id, passed, detail) => {
       result.checks.push({ id, passed, detail });
@@ -165,6 +178,49 @@ try {
       result.measurements.push({ id, first, second, ratio, minimum });
       confirm(id, ratio >= minimum, ratio);
     };
+
+    for (const mode of ["none", "active"]) {
+      await runScene("availability", viewports[0], mode, async (page) => {
+        for (const control of ["observe", "paste"]) {
+          const available = await readStyle(
+            check(page, `available-${control}`),
+          );
+          const name = `unavailable-${control}`;
+          const unavailable = await readStyle(check(page, name));
+          confirm(
+            `${mode}/${name}:線種で識別`,
+            available.borderStyle === "solid" &&
+              unavailable.borderStyle === "dashed",
+            [available.borderStyle, unavailable.borderStyle],
+          );
+          await focusByTab(page, name);
+          const focused = await readStyle(check(page, name));
+          confirm(
+            `${mode}/${name}:破線と輪郭を両方表示`,
+            focused.borderStyle === "dashed" &&
+              focused.outlineStyle === "solid" &&
+              focused.outlineFits,
+          );
+          if (focused.borderStyle === "dashed") {
+            measure(
+              `${mode}/${name}:破線/面`,
+              focused.border,
+              focused.surface,
+              3,
+            );
+            measure(
+              `${mode}/${name}:輪郭/周囲`,
+              focused.outline,
+              focused.outside,
+              3,
+            );
+          }
+          if (mode === "active")
+            await shot(page, `availability-forced-${control}`);
+        }
+      });
+    }
+    if (phase === "review-red") continue;
 
     await runScene("observation", viewports[0], "active", async (page) => {
       await focusByTab(page, "nav-current");
@@ -282,7 +338,7 @@ try {
       try {
         const textSize = `html { font-size: ${viewport.zoom}%; }`;
         await page.setContent(
-          markup(scenes[name]).replace(
+          markup(name === "availability" ? availability : scenes[name]).replace(
             "</head>",
             `<style>${css}\n${textSize}</style></head>`,
           ),
@@ -394,7 +450,7 @@ try {
     }
 
     async function shot(page, name, options = {}) {
-      if (screenshots) {
+      if (screenshots || phase === "review-red") {
         await page.screenshot({
           path: join(output, `${name}-${version}.png`),
           animations: "disabled",
@@ -409,6 +465,7 @@ try {
     JSON.stringify(
       {
         baseline,
+        reviewed,
         browser: browser.version(),
         viewports,
         failures,
@@ -430,6 +487,7 @@ for (const [version, list] of Object.entries(failures)) {
 }
 if (
   (phase === "red" && failures.before.length > 0) ||
+  (phase === "review-red" && failures.review.length > 0) ||
   failures.after?.length > 0
 )
   process.exitCode = 1;

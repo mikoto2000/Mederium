@@ -137,6 +137,24 @@ export const scenes = {
   },
 };
 
+export const availability = {
+  current: "設定",
+  html: `
+    <main>
+      <section class="layout" aria-labelledby="availability-enabled" style="min-height: 0">
+        <h2 id="availability-enabled">利用可能</h2>
+        <nav class="primary-navigation"><button type="button" data-check="available-observe">観察</button></nav>
+        <div class="avatar-paste" tabindex="0" aria-disabled="false" data-check="available-paste">ここを選んで Ctrl+V で画像を貼り付け</div>
+      </section>
+      <section class="layout" aria-labelledby="availability-disabled" style="min-height: 0">
+        <h2 id="availability-disabled">利用不可</h2>
+        <nav class="primary-navigation"><button type="button" aria-disabled="true" aria-describedby="observe-unavailable" data-check="unavailable-observe">観察</button></nav>
+        <small id="observe-unavailable" hidden>箱庭で観察する場を選んでください。</small>
+        <div class="avatar-paste" tabindex="0" aria-disabled="true" data-check="unavailable-paste">ここを選んで Ctrl+V で画像を貼り付け</div>
+      </section>
+    </main>`,
+};
+
 export function markup({ current, html }) {
   return `<!doctype html><html lang="ja"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">

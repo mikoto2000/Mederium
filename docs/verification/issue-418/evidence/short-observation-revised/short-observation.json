@@ -1,0 +1,2412 @@
+{
+  "snapshot": "c109a845f7b1fad8a6b5f55f26415427ec319c17",
+  "browser": "159.0.4402.78",
+  "cssSha256": {
+    "branch389": "6876aa530621a42cb907b01c00b2f291536ac27eaabbb5ef0a62fcc593704eb1",
+    "with418": "88dd07c34cf47f71e57c066b5af70a305887f015c76b261c3c69f8d430edeff1"
+  },
+  "branch389": [
+    {
+      "width": 500,
+      "height": 499,
+      "folded": false,
+      "warning": false,
+      "settings": {
+        "x": 112.53125,
+        "y": 156.328125,
+        "width": 78.375,
+        "height": 31,
+        "bottom": 187.328125
+      },
+      "settingsInView": true,
+      "log": {
+        "x": 16,
+        "y": 358.578125,
+        "width": 453,
+        "height": 179.625,
+        "bottom": 538.203125
+      },
+      "visibleLogHeight": 140.421875,
+      "toolbar": {
+        "x": 16,
+        "y": 538.203125,
+        "width": 453,
+        "height": 86.96875,
+        "bottom": 625.171875
+      },
+      "toolbarPosition": "static",
+      "scrollEnd": 624.96875,
+      "overlap": 0,
+      "completeRows": 2,
+      "participantsHidden": false,
+      "labels": [
+        {
+          "text": "コンパクト表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 109.546875,
+            "width": 114.296875,
+            "height": 39.59375,
+            "bottom": 149.140625
+          }
+        },
+        {
+          "text": "参加中の住人を折りたたむ",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 202.90625,
+            "y": 157.328125,
+            "width": 165.359375,
+            "height": 29,
+            "bottom": 186.328125
+          }
+        },
+        {
+          "text": "世界と場を開く",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 20,
+            "y": 305.984375,
+            "width": 40.46875,
+            "height": 40.59375,
+            "bottom": 346.578125
+          }
+        },
+        {
+          "text": "一時停止",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 538.203125,
+            "width": 120,
+            "height": 32.59375,
+            "bottom": 570.796875
+          }
+        },
+        {
+          "text": "停止",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 148.75,
+            "y": 538.203125,
+            "width": 64.375,
+            "height": 32.59375,
+            "bottom": 570.796875
+          }
+        },
+        {
+          "text": "観察をはじめる準備",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 307.078125,
+            "y": 538.203125,
+            "width": 158.734375,
+            "height": 32.59375,
+            "bottom": 570.796875
+          }
+        },
+        {
+          "text": "お手入れ",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 583.6875,
+            "width": 91.46875,
+            "height": 32.59375,
+            "bottom": 616.28125
+          }
+        },
+        {
+          "text": "話題の種や情景を届ける",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 421.8125,
+            "y": 577.984375,
+            "width": 44,
+            "height": 44,
+            "bottom": 621.984375
+          }
+        }
+      ]
+    },
+    {
+      "width": 500,
+      "height": 499,
+      "folded": false,
+      "warning": true,
+      "settings": {
+        "x": 112.53125,
+        "y": 239.703125,
+        "width": 78.375,
+        "height": 31,
+        "bottom": 270.703125
+      },
+      "settingsInView": true,
+      "log": {
+        "x": 16,
+        "y": 441.953125,
+        "width": 453,
+        "height": 179.625,
+        "bottom": 621.578125
+      },
+      "visibleLogHeight": 57.046875,
+      "toolbar": {
+        "x": 16,
+        "y": 621.578125,
+        "width": 453,
+        "height": 214.359375,
+        "bottom": 835.9375
+      },
+      "toolbarPosition": "static",
+      "scrollEnd": 835.96875,
+      "overlap": 0,
+      "completeRows": 0,
+      "participantsHidden": false,
+      "labels": [
+        {
+          "text": "停止した理由 · 利用実績を確認してください。",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 16,
+            "y": 87.96875,
+            "width": 453,
+            "height": 46.796875,
+            "bottom": 134.765625
+          }
+        },
+        {
+          "text": "利用実績・復旧へ",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 145.953125,
+            "width": 149.4375,
+            "height": 40.59375,
+            "bottom": 186.546875
+          }
+        },
+        {
+          "text": "コンパクト表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 327.40625,
+            "y": 192.921875,
+            "width": 114.296875,
+            "height": 39.59375,
+            "bottom": 232.515625
+          }
+        },
+        {
+          "text": "参加中の住人を折りたたむ",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 202.90625,
+            "y": 240.703125,
+            "width": 165.359375,
+            "height": 29,
+            "bottom": 269.703125
+          }
+        },
+        {
+          "text": "世界と場を開く",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 20,
+            "y": 389.359375,
+            "width": 40.46875,
+            "height": 40.59375,
+            "bottom": 429.953125
+          }
+        },
+        {
+          "text": "評価を中断しました。残りは送信していません。接続と利用実績を確認して、もう一度「観察を始める」から見直してください。",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 16,
+            "y": 683.375,
+            "width": 453,
+            "height": 57.59375,
+            "bottom": 740.96875
+          }
+        },
+        {
+          "text": "再開する",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 748.96875,
+            "width": 120,
+            "height": 32.59375,
+            "bottom": 781.5625
+          }
+        },
+        {
+          "text": "停止",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 148.75,
+            "y": 748.96875,
+            "width": 64.375,
+            "height": 32.59375,
+            "bottom": 781.5625
+          }
+        },
+        {
+          "text": "観察をはじめる準備",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 307.078125,
+            "y": 748.96875,
+            "width": 158.734375,
+            "height": 32.59375,
+            "bottom": 781.5625
+          }
+        },
+        {
+          "text": "お手入れ",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 794.453125,
+            "width": 91.46875,
+            "height": 32.59375,
+            "bottom": 827.046875
+          }
+        },
+        {
+          "text": "話題の種や情景を届ける",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 421.8125,
+            "y": 788.75,
+            "width": 44,
+            "height": 44,
+            "bottom": 832.75
+          }
+        }
+      ]
+    },
+    {
+      "width": 500,
+      "height": 499,
+      "folded": true,
+      "warning": false,
+      "settings": {
+        "x": 112.53125,
+        "y": 156.328125,
+        "width": 78.375,
+        "height": 31,
+        "bottom": 187.328125
+      },
+      "settingsInView": true,
+      "log": {
+        "x": 16,
+        "y": 255.921875,
+        "width": 453,
+        "height": 179.625,
+        "bottom": 435.546875
+      },
+      "visibleLogHeight": 179.625,
+      "toolbar": {
+        "x": 16,
+        "y": 435.546875,
+        "width": 453,
+        "height": 86.96875,
+        "bottom": 522.515625
+      },
+      "toolbarPosition": "static",
+      "scrollEnd": 522.96875,
+      "overlap": 0,
+      "completeRows": 3,
+      "participantsHidden": true,
+      "labels": [
+        {
+          "text": "コンパクト表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 109.546875,
+            "width": 114.296875,
+            "height": 39.59375,
+            "bottom": 149.140625
+          }
+        },
+        {
+          "text": "参加中の住人を表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 202.90625,
+            "y": 157.328125,
+            "width": 136.359375,
+            "height": 29,
+            "bottom": 186.328125
+          }
+        },
+        {
+          "text": "世界と場を開く",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 20,
+            "y": 203.328125,
+            "width": 40.46875,
+            "height": 40.59375,
+            "bottom": 243.921875
+          }
+        },
+        {
+          "text": "一時停止",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 435.546875,
+            "width": 120,
+            "height": 32.59375,
+            "bottom": 468.140625
+          }
+        },
+        {
+          "text": "停止",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 148.75,
+            "y": 435.546875,
+            "width": 64.375,
+            "height": 32.59375,
+            "bottom": 468.140625
+          }
+        },
+        {
+          "text": "観察をはじめる準備",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 307.078125,
+            "y": 435.546875,
+            "width": 158.734375,
+            "height": 32.59375,
+            "bottom": 468.140625
+          }
+        },
+        {
+          "text": "お手入れ",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 481.03125,
+            "width": 91.46875,
+            "height": 32.59375,
+            "bottom": 513.625
+          }
+        },
+        {
+          "text": "話題の種や情景を届ける",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 421.8125,
+            "y": 475.328125,
+            "width": 44,
+            "height": 44,
+            "bottom": 519.328125
+          }
+        }
+      ]
+    },
+    {
+      "width": 500,
+      "height": 499,
+      "folded": true,
+      "warning": true,
+      "settings": {
+        "x": 112.53125,
+        "y": 239.703125,
+        "width": 78.375,
+        "height": 31,
+        "bottom": 270.703125
+      },
+      "settingsInView": true,
+      "log": {
+        "x": 16,
+        "y": 339.296875,
+        "width": 453,
+        "height": 179.625,
+        "bottom": 518.921875
+      },
+      "visibleLogHeight": 159.703125,
+      "toolbar": {
+        "x": 16,
+        "y": 518.921875,
+        "width": 453,
+        "height": 214.359375,
+        "bottom": 733.28125
+      },
+      "toolbarPosition": "static",
+      "scrollEnd": 732.96875,
+      "overlap": 0,
+      "completeRows": 2,
+      "participantsHidden": true,
+      "labels": [
+        {
+          "text": "停止した理由 · 利用実績を確認してください。",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 16,
+            "y": 87.96875,
+            "width": 453,
+            "height": 46.796875,
+            "bottom": 134.765625
+          }
+        },
+        {
+          "text": "利用実績・復旧へ",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 145.953125,
+            "width": 149.4375,
+            "height": 40.59375,
+            "bottom": 186.546875
+          }
+        },
+        {
+          "text": "コンパクト表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 327.40625,
+            "y": 192.921875,
+            "width": 114.296875,
+            "height": 39.59375,
+            "bottom": 232.515625
+          }
+        },
+        {
+          "text": "参加中の住人を表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 202.90625,
+            "y": 240.703125,
+            "width": 136.359375,
+            "height": 29,
+            "bottom": 269.703125
+          }
+        },
+        {
+          "text": "世界と場を開く",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 20,
+            "y": 286.703125,
+            "width": 40.46875,
+            "height": 40.59375,
+            "bottom": 327.296875
+          }
+        },
+        {
+          "text": "評価を中断しました。残りは送信していません。接続と利用実績を確認して、もう一度「観察を始める」から見直してください。",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 16,
+            "y": 580.71875,
+            "width": 453,
+            "height": 57.59375,
+            "bottom": 638.3125
+          }
+        },
+        {
+          "text": "再開する",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 646.3125,
+            "width": 120,
+            "height": 32.59375,
+            "bottom": 678.90625
+          }
+        },
+        {
+          "text": "停止",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 148.75,
+            "y": 646.3125,
+            "width": 64.375,
+            "height": 32.59375,
+            "bottom": 678.90625
+          }
+        },
+        {
+          "text": "観察をはじめる準備",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 307.078125,
+            "y": 646.3125,
+            "width": 158.734375,
+            "height": 32.59375,
+            "bottom": 678.90625
+          }
+        },
+        {
+          "text": "お手入れ",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 691.796875,
+            "width": 91.46875,
+            "height": 32.59375,
+            "bottom": 724.390625
+          }
+        },
+        {
+          "text": "話題の種や情景を届ける",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 421.8125,
+            "y": 686.09375,
+            "width": 44,
+            "height": 44,
+            "bottom": 730.09375
+          }
+        }
+      ]
+    },
+    {
+      "width": 500,
+      "height": 555,
+      "folded": false,
+      "warning": false,
+      "settings": {
+        "x": 112.53125,
+        "y": 156.328125,
+        "width": 78.375,
+        "height": 31,
+        "bottom": 187.328125
+      },
+      "settingsInView": true,
+      "log": {
+        "x": 16,
+        "y": 358.578125,
+        "width": 453,
+        "height": 199.796875,
+        "bottom": 558.375
+      },
+      "visibleLogHeight": 196.421875,
+      "toolbar": {
+        "x": 16,
+        "y": 558.375,
+        "width": 453,
+        "height": 86.96875,
+        "bottom": 645.34375
+      },
+      "toolbarPosition": "static",
+      "scrollEnd": 644.96875,
+      "overlap": 0,
+      "completeRows": 3,
+      "participantsHidden": false,
+      "labels": [
+        {
+          "text": "コンパクト表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 109.546875,
+            "width": 114.296875,
+            "height": 39.59375,
+            "bottom": 149.140625
+          }
+        },
+        {
+          "text": "参加中の住人を折りたたむ",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 202.90625,
+            "y": 157.328125,
+            "width": 165.359375,
+            "height": 29,
+            "bottom": 186.328125
+          }
+        },
+        {
+          "text": "世界と場を開く",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 20,
+            "y": 305.984375,
+            "width": 40.46875,
+            "height": 40.59375,
+            "bottom": 346.578125
+          }
+        },
+        {
+          "text": "一時停止",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 558.375,
+            "width": 120,
+            "height": 32.59375,
+            "bottom": 590.96875
+          }
+        },
+        {
+          "text": "停止",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 148.75,
+            "y": 558.375,
+            "width": 64.375,
+            "height": 32.59375,
+            "bottom": 590.96875
+          }
+        },
+        {
+          "text": "観察をはじめる準備",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 307.078125,
+            "y": 558.375,
+            "width": 158.734375,
+            "height": 32.59375,
+            "bottom": 590.96875
+          }
+        },
+        {
+          "text": "お手入れ",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 603.859375,
+            "width": 91.46875,
+            "height": 32.59375,
+            "bottom": 636.453125
+          }
+        },
+        {
+          "text": "話題の種や情景を届ける",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 421.8125,
+            "y": 598.15625,
+            "width": 44,
+            "height": 44,
+            "bottom": 642.15625
+          }
+        }
+      ]
+    },
+    {
+      "width": 500,
+      "height": 555,
+      "folded": false,
+      "warning": true,
+      "settings": {
+        "x": 112.53125,
+        "y": 239.703125,
+        "width": 78.375,
+        "height": 31,
+        "bottom": 270.703125
+      },
+      "settingsInView": true,
+      "log": {
+        "x": 16,
+        "y": 441.953125,
+        "width": 453,
+        "height": 199.796875,
+        "bottom": 641.75
+      },
+      "visibleLogHeight": 113.046875,
+      "toolbar": {
+        "x": 16,
+        "y": 641.75,
+        "width": 453,
+        "height": 214.359375,
+        "bottom": 856.109375
+      },
+      "toolbarPosition": "static",
+      "scrollEnd": 855.96875,
+      "overlap": 0,
+      "completeRows": 1,
+      "participantsHidden": false,
+      "labels": [
+        {
+          "text": "停止した理由 · 利用実績を確認してください。",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 16,
+            "y": 87.96875,
+            "width": 453,
+            "height": 46.796875,
+            "bottom": 134.765625
+          }
+        },
+        {
+          "text": "利用実績・復旧へ",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 145.953125,
+            "width": 149.4375,
+            "height": 40.59375,
+            "bottom": 186.546875
+          }
+        },
+        {
+          "text": "コンパクト表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 327.40625,
+            "y": 192.921875,
+            "width": 114.296875,
+            "height": 39.59375,
+            "bottom": 232.515625
+          }
+        },
+        {
+          "text": "参加中の住人を折りたたむ",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 202.90625,
+            "y": 240.703125,
+            "width": 165.359375,
+            "height": 29,
+            "bottom": 269.703125
+          }
+        },
+        {
+          "text": "世界と場を開く",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 20,
+            "y": 389.359375,
+            "width": 40.46875,
+            "height": 40.59375,
+            "bottom": 429.953125
+          }
+        },
+        {
+          "text": "評価を中断しました。残りは送信していません。接続と利用実績を確認して、もう一度「観察を始める」から見直してください。",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 16,
+            "y": 703.546875,
+            "width": 453,
+            "height": 57.59375,
+            "bottom": 761.140625
+          }
+        },
+        {
+          "text": "再開する",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 769.140625,
+            "width": 120,
+            "height": 32.59375,
+            "bottom": 801.734375
+          }
+        },
+        {
+          "text": "停止",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 148.75,
+            "y": 769.140625,
+            "width": 64.375,
+            "height": 32.59375,
+            "bottom": 801.734375
+          }
+        },
+        {
+          "text": "観察をはじめる準備",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 307.078125,
+            "y": 769.140625,
+            "width": 158.734375,
+            "height": 32.59375,
+            "bottom": 801.734375
+          }
+        },
+        {
+          "text": "お手入れ",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 814.625,
+            "width": 91.46875,
+            "height": 32.59375,
+            "bottom": 847.21875
+          }
+        },
+        {
+          "text": "話題の種や情景を届ける",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 421.8125,
+            "y": 808.921875,
+            "width": 44,
+            "height": 44,
+            "bottom": 852.921875
+          }
+        }
+      ]
+    },
+    {
+      "width": 500,
+      "height": 555,
+      "folded": true,
+      "warning": false,
+      "settings": {
+        "x": 112.53125,
+        "y": 156.328125,
+        "width": 78.375,
+        "height": 31,
+        "bottom": 187.328125
+      },
+      "settingsInView": true,
+      "log": {
+        "x": 16,
+        "y": 255.921875,
+        "width": 453,
+        "height": 199.796875,
+        "bottom": 455.71875
+      },
+      "visibleLogHeight": 199.796875,
+      "toolbar": {
+        "x": 16,
+        "y": 455.71875,
+        "width": 453,
+        "height": 86.96875,
+        "bottom": 542.6875
+      },
+      "toolbarPosition": "static",
+      "scrollEnd": 554.96875,
+      "overlap": 0,
+      "completeRows": 3,
+      "participantsHidden": true,
+      "labels": [
+        {
+          "text": "コンパクト表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 109.546875,
+            "width": 114.296875,
+            "height": 39.59375,
+            "bottom": 149.140625
+          }
+        },
+        {
+          "text": "参加中の住人を表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 202.90625,
+            "y": 157.328125,
+            "width": 136.359375,
+            "height": 29,
+            "bottom": 186.328125
+          }
+        },
+        {
+          "text": "世界と場を開く",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 20,
+            "y": 203.328125,
+            "width": 40.46875,
+            "height": 40.59375,
+            "bottom": 243.921875
+          }
+        },
+        {
+          "text": "一時停止",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 455.71875,
+            "width": 120,
+            "height": 32.59375,
+            "bottom": 488.3125
+          }
+        },
+        {
+          "text": "停止",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 148.75,
+            "y": 455.71875,
+            "width": 64.375,
+            "height": 32.59375,
+            "bottom": 488.3125
+          }
+        },
+        {
+          "text": "観察をはじめる準備",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 307.078125,
+            "y": 455.71875,
+            "width": 158.734375,
+            "height": 32.59375,
+            "bottom": 488.3125
+          }
+        },
+        {
+          "text": "お手入れ",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 501.203125,
+            "width": 91.46875,
+            "height": 32.59375,
+            "bottom": 533.796875
+          }
+        },
+        {
+          "text": "話題の種や情景を届ける",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 421.8125,
+            "y": 495.5,
+            "width": 44,
+            "height": 44,
+            "bottom": 539.5
+          }
+        }
+      ]
+    },
+    {
+      "width": 500,
+      "height": 555,
+      "folded": true,
+      "warning": true,
+      "settings": {
+        "x": 112.53125,
+        "y": 239.703125,
+        "width": 78.375,
+        "height": 31,
+        "bottom": 270.703125
+      },
+      "settingsInView": true,
+      "log": {
+        "x": 16,
+        "y": 339.296875,
+        "width": 453,
+        "height": 199.796875,
+        "bottom": 539.09375
+      },
+      "visibleLogHeight": 199.796875,
+      "toolbar": {
+        "x": 16,
+        "y": 539.09375,
+        "width": 453,
+        "height": 214.359375,
+        "bottom": 753.453125
+      },
+      "toolbarPosition": "static",
+      "scrollEnd": 752.96875,
+      "overlap": 0,
+      "completeRows": 3,
+      "participantsHidden": true,
+      "labels": [
+        {
+          "text": "停止した理由 · 利用実績を確認してください。",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 16,
+            "y": 87.96875,
+            "width": 453,
+            "height": 46.796875,
+            "bottom": 134.765625
+          }
+        },
+        {
+          "text": "利用実績・復旧へ",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 145.953125,
+            "width": 149.4375,
+            "height": 40.59375,
+            "bottom": 186.546875
+          }
+        },
+        {
+          "text": "コンパクト表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 327.40625,
+            "y": 192.921875,
+            "width": 114.296875,
+            "height": 39.59375,
+            "bottom": 232.515625
+          }
+        },
+        {
+          "text": "参加中の住人を表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 202.90625,
+            "y": 240.703125,
+            "width": 136.359375,
+            "height": 29,
+            "bottom": 269.703125
+          }
+        },
+        {
+          "text": "世界と場を開く",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 20,
+            "y": 286.703125,
+            "width": 40.46875,
+            "height": 40.59375,
+            "bottom": 327.296875
+          }
+        },
+        {
+          "text": "評価を中断しました。残りは送信していません。接続と利用実績を確認して、もう一度「観察を始める」から見直してください。",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 16,
+            "y": 600.890625,
+            "width": 453,
+            "height": 57.59375,
+            "bottom": 658.484375
+          }
+        },
+        {
+          "text": "再開する",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 666.484375,
+            "width": 120,
+            "height": 32.59375,
+            "bottom": 699.078125
+          }
+        },
+        {
+          "text": "停止",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 148.75,
+            "y": 666.484375,
+            "width": 64.375,
+            "height": 32.59375,
+            "bottom": 699.078125
+          }
+        },
+        {
+          "text": "観察をはじめる準備",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 307.078125,
+            "y": 666.484375,
+            "width": 158.734375,
+            "height": 32.59375,
+            "bottom": 699.078125
+          }
+        },
+        {
+          "text": "お手入れ",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 711.96875,
+            "width": 91.46875,
+            "height": 32.59375,
+            "bottom": 744.5625
+          }
+        },
+        {
+          "text": "話題の種や情景を届ける",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 421.8125,
+            "y": 706.265625,
+            "width": 44,
+            "height": 44,
+            "bottom": 750.265625
+          }
+        }
+      ]
+    }
+  ],
+  "with418": [
+    {
+      "width": 500,
+      "height": 499,
+      "folded": false,
+      "warning": false,
+      "settings": {
+        "x": 112.53125,
+        "y": 156.328125,
+        "width": 78.375,
+        "height": 31,
+        "bottom": 187.328125
+      },
+      "settingsInView": true,
+      "log": {
+        "x": 16,
+        "y": 358.578125,
+        "width": 453,
+        "height": 179.625,
+        "bottom": 538.203125
+      },
+      "visibleLogHeight": 140.421875,
+      "toolbar": {
+        "x": 16,
+        "y": 538.203125,
+        "width": 453,
+        "height": 86.96875,
+        "bottom": 625.171875
+      },
+      "toolbarPosition": "static",
+      "scrollEnd": 624.96875,
+      "overlap": 0,
+      "completeRows": 2,
+      "participantsHidden": false,
+      "labels": [
+        {
+          "text": "コンパクト表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 109.546875,
+            "width": 114.296875,
+            "height": 39.59375,
+            "bottom": 149.140625
+          }
+        },
+        {
+          "text": "参加中の住人を折りたたむ",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 202.90625,
+            "y": 157.328125,
+            "width": 165.359375,
+            "height": 29,
+            "bottom": 186.328125
+          }
+        },
+        {
+          "text": "世界と場を開く",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 20,
+            "y": 305.984375,
+            "width": 40.46875,
+            "height": 40.59375,
+            "bottom": 346.578125
+          }
+        },
+        {
+          "text": "一時停止",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 538.203125,
+            "width": 120,
+            "height": 32.59375,
+            "bottom": 570.796875
+          }
+        },
+        {
+          "text": "停止",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 148.75,
+            "y": 538.203125,
+            "width": 64.375,
+            "height": 32.59375,
+            "bottom": 570.796875
+          }
+        },
+        {
+          "text": "観察をはじめる準備",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 307.078125,
+            "y": 538.203125,
+            "width": 158.734375,
+            "height": 32.59375,
+            "bottom": 570.796875
+          }
+        },
+        {
+          "text": "お手入れ",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 583.6875,
+            "width": 91.46875,
+            "height": 32.59375,
+            "bottom": 616.28125
+          }
+        },
+        {
+          "text": "話題の種や情景を届ける",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 421.8125,
+            "y": 577.984375,
+            "width": 44,
+            "height": 44,
+            "bottom": 621.984375
+          }
+        }
+      ]
+    },
+    {
+      "width": 500,
+      "height": 499,
+      "folded": false,
+      "warning": true,
+      "settings": {
+        "x": 112.53125,
+        "y": 239.703125,
+        "width": 78.375,
+        "height": 31,
+        "bottom": 270.703125
+      },
+      "settingsInView": true,
+      "log": {
+        "x": 16,
+        "y": 441.953125,
+        "width": 453,
+        "height": 179.625,
+        "bottom": 621.578125
+      },
+      "visibleLogHeight": 57.046875,
+      "toolbar": {
+        "x": 16,
+        "y": 621.578125,
+        "width": 453,
+        "height": 214.359375,
+        "bottom": 835.9375
+      },
+      "toolbarPosition": "static",
+      "scrollEnd": 835.96875,
+      "overlap": 0,
+      "completeRows": 0,
+      "participantsHidden": false,
+      "labels": [
+        {
+          "text": "停止した理由 · 利用実績を確認してください。",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 16,
+            "y": 87.96875,
+            "width": 453,
+            "height": 46.796875,
+            "bottom": 134.765625
+          }
+        },
+        {
+          "text": "利用実績・復旧へ",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 145.953125,
+            "width": 149.4375,
+            "height": 40.59375,
+            "bottom": 186.546875
+          }
+        },
+        {
+          "text": "コンパクト表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 327.40625,
+            "y": 192.921875,
+            "width": 114.296875,
+            "height": 39.59375,
+            "bottom": 232.515625
+          }
+        },
+        {
+          "text": "参加中の住人を折りたたむ",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 202.90625,
+            "y": 240.703125,
+            "width": 165.359375,
+            "height": 29,
+            "bottom": 269.703125
+          }
+        },
+        {
+          "text": "世界と場を開く",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 20,
+            "y": 389.359375,
+            "width": 40.46875,
+            "height": 40.59375,
+            "bottom": 429.953125
+          }
+        },
+        {
+          "text": "評価を中断しました。残りは送信していません。接続と利用実績を確認して、もう一度「観察を始める」から見直してください。",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 16,
+            "y": 683.375,
+            "width": 453,
+            "height": 57.59375,
+            "bottom": 740.96875
+          }
+        },
+        {
+          "text": "再開する",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 748.96875,
+            "width": 120,
+            "height": 32.59375,
+            "bottom": 781.5625
+          }
+        },
+        {
+          "text": "停止",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 148.75,
+            "y": 748.96875,
+            "width": 64.375,
+            "height": 32.59375,
+            "bottom": 781.5625
+          }
+        },
+        {
+          "text": "観察をはじめる準備",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 307.078125,
+            "y": 748.96875,
+            "width": 158.734375,
+            "height": 32.59375,
+            "bottom": 781.5625
+          }
+        },
+        {
+          "text": "お手入れ",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 794.453125,
+            "width": 91.46875,
+            "height": 32.59375,
+            "bottom": 827.046875
+          }
+        },
+        {
+          "text": "話題の種や情景を届ける",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 421.8125,
+            "y": 788.75,
+            "width": 44,
+            "height": 44,
+            "bottom": 832.75
+          }
+        }
+      ]
+    },
+    {
+      "width": 500,
+      "height": 499,
+      "folded": true,
+      "warning": false,
+      "settings": {
+        "x": 112.53125,
+        "y": 156.328125,
+        "width": 78.375,
+        "height": 31,
+        "bottom": 187.328125
+      },
+      "settingsInView": true,
+      "log": {
+        "x": 16,
+        "y": 255.921875,
+        "width": 453,
+        "height": 179.625,
+        "bottom": 435.546875
+      },
+      "visibleLogHeight": 179.625,
+      "toolbar": {
+        "x": 16,
+        "y": 435.546875,
+        "width": 453,
+        "height": 86.96875,
+        "bottom": 522.515625
+      },
+      "toolbarPosition": "static",
+      "scrollEnd": 522.96875,
+      "overlap": 0,
+      "completeRows": 3,
+      "participantsHidden": true,
+      "labels": [
+        {
+          "text": "コンパクト表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 109.546875,
+            "width": 114.296875,
+            "height": 39.59375,
+            "bottom": 149.140625
+          }
+        },
+        {
+          "text": "参加中の住人を表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 202.90625,
+            "y": 157.328125,
+            "width": 136.359375,
+            "height": 29,
+            "bottom": 186.328125
+          }
+        },
+        {
+          "text": "世界と場を開く",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 20,
+            "y": 203.328125,
+            "width": 40.46875,
+            "height": 40.59375,
+            "bottom": 243.921875
+          }
+        },
+        {
+          "text": "一時停止",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 435.546875,
+            "width": 120,
+            "height": 32.59375,
+            "bottom": 468.140625
+          }
+        },
+        {
+          "text": "停止",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 148.75,
+            "y": 435.546875,
+            "width": 64.375,
+            "height": 32.59375,
+            "bottom": 468.140625
+          }
+        },
+        {
+          "text": "観察をはじめる準備",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 307.078125,
+            "y": 435.546875,
+            "width": 158.734375,
+            "height": 32.59375,
+            "bottom": 468.140625
+          }
+        },
+        {
+          "text": "お手入れ",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 481.03125,
+            "width": 91.46875,
+            "height": 32.59375,
+            "bottom": 513.625
+          }
+        },
+        {
+          "text": "話題の種や情景を届ける",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 421.8125,
+            "y": 475.328125,
+            "width": 44,
+            "height": 44,
+            "bottom": 519.328125
+          }
+        }
+      ]
+    },
+    {
+      "width": 500,
+      "height": 499,
+      "folded": true,
+      "warning": true,
+      "settings": {
+        "x": 112.53125,
+        "y": 239.703125,
+        "width": 78.375,
+        "height": 31,
+        "bottom": 270.703125
+      },
+      "settingsInView": true,
+      "log": {
+        "x": 16,
+        "y": 339.296875,
+        "width": 453,
+        "height": 179.625,
+        "bottom": 518.921875
+      },
+      "visibleLogHeight": 159.703125,
+      "toolbar": {
+        "x": 16,
+        "y": 518.921875,
+        "width": 453,
+        "height": 214.359375,
+        "bottom": 733.28125
+      },
+      "toolbarPosition": "static",
+      "scrollEnd": 732.96875,
+      "overlap": 0,
+      "completeRows": 2,
+      "participantsHidden": true,
+      "labels": [
+        {
+          "text": "停止した理由 · 利用実績を確認してください。",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 16,
+            "y": 87.96875,
+            "width": 453,
+            "height": 46.796875,
+            "bottom": 134.765625
+          }
+        },
+        {
+          "text": "利用実績・復旧へ",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 145.953125,
+            "width": 149.4375,
+            "height": 40.59375,
+            "bottom": 186.546875
+          }
+        },
+        {
+          "text": "コンパクト表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 327.40625,
+            "y": 192.921875,
+            "width": 114.296875,
+            "height": 39.59375,
+            "bottom": 232.515625
+          }
+        },
+        {
+          "text": "参加中の住人を表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 202.90625,
+            "y": 240.703125,
+            "width": 136.359375,
+            "height": 29,
+            "bottom": 269.703125
+          }
+        },
+        {
+          "text": "世界と場を開く",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 20,
+            "y": 286.703125,
+            "width": 40.46875,
+            "height": 40.59375,
+            "bottom": 327.296875
+          }
+        },
+        {
+          "text": "評価を中断しました。残りは送信していません。接続と利用実績を確認して、もう一度「観察を始める」から見直してください。",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 16,
+            "y": 580.71875,
+            "width": 453,
+            "height": 57.59375,
+            "bottom": 638.3125
+          }
+        },
+        {
+          "text": "再開する",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 646.3125,
+            "width": 120,
+            "height": 32.59375,
+            "bottom": 678.90625
+          }
+        },
+        {
+          "text": "停止",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 148.75,
+            "y": 646.3125,
+            "width": 64.375,
+            "height": 32.59375,
+            "bottom": 678.90625
+          }
+        },
+        {
+          "text": "観察をはじめる準備",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 307.078125,
+            "y": 646.3125,
+            "width": 158.734375,
+            "height": 32.59375,
+            "bottom": 678.90625
+          }
+        },
+        {
+          "text": "お手入れ",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 691.796875,
+            "width": 91.46875,
+            "height": 32.59375,
+            "bottom": 724.390625
+          }
+        },
+        {
+          "text": "話題の種や情景を届ける",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 421.8125,
+            "y": 686.09375,
+            "width": 44,
+            "height": 44,
+            "bottom": 730.09375
+          }
+        }
+      ]
+    },
+    {
+      "width": 500,
+      "height": 555,
+      "folded": false,
+      "warning": false,
+      "settings": {
+        "x": 112.53125,
+        "y": 156.328125,
+        "width": 78.375,
+        "height": 31,
+        "bottom": 187.328125
+      },
+      "settingsInView": true,
+      "log": {
+        "x": 16,
+        "y": 358.578125,
+        "width": 453,
+        "height": 199.796875,
+        "bottom": 558.375
+      },
+      "visibleLogHeight": 196.421875,
+      "toolbar": {
+        "x": 16,
+        "y": 558.375,
+        "width": 453,
+        "height": 86.96875,
+        "bottom": 645.34375
+      },
+      "toolbarPosition": "static",
+      "scrollEnd": 644.96875,
+      "overlap": 0,
+      "completeRows": 3,
+      "participantsHidden": false,
+      "labels": [
+        {
+          "text": "コンパクト表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 109.546875,
+            "width": 114.296875,
+            "height": 39.59375,
+            "bottom": 149.140625
+          }
+        },
+        {
+          "text": "参加中の住人を折りたたむ",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 202.90625,
+            "y": 157.328125,
+            "width": 165.359375,
+            "height": 29,
+            "bottom": 186.328125
+          }
+        },
+        {
+          "text": "世界と場を開く",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 20,
+            "y": 305.984375,
+            "width": 40.46875,
+            "height": 40.59375,
+            "bottom": 346.578125
+          }
+        },
+        {
+          "text": "一時停止",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 558.375,
+            "width": 120,
+            "height": 32.59375,
+            "bottom": 590.96875
+          }
+        },
+        {
+          "text": "停止",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 148.75,
+            "y": 558.375,
+            "width": 64.375,
+            "height": 32.59375,
+            "bottom": 590.96875
+          }
+        },
+        {
+          "text": "観察をはじめる準備",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 307.078125,
+            "y": 558.375,
+            "width": 158.734375,
+            "height": 32.59375,
+            "bottom": 590.96875
+          }
+        },
+        {
+          "text": "お手入れ",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 603.859375,
+            "width": 91.46875,
+            "height": 32.59375,
+            "bottom": 636.453125
+          }
+        },
+        {
+          "text": "話題の種や情景を届ける",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 421.8125,
+            "y": 598.15625,
+            "width": 44,
+            "height": 44,
+            "bottom": 642.15625
+          }
+        }
+      ]
+    },
+    {
+      "width": 500,
+      "height": 555,
+      "folded": false,
+      "warning": true,
+      "settings": {
+        "x": 112.53125,
+        "y": 239.703125,
+        "width": 78.375,
+        "height": 31,
+        "bottom": 270.703125
+      },
+      "settingsInView": true,
+      "log": {
+        "x": 16,
+        "y": 441.953125,
+        "width": 453,
+        "height": 199.796875,
+        "bottom": 641.75
+      },
+      "visibleLogHeight": 113.046875,
+      "toolbar": {
+        "x": 16,
+        "y": 641.75,
+        "width": 453,
+        "height": 214.359375,
+        "bottom": 856.109375
+      },
+      "toolbarPosition": "static",
+      "scrollEnd": 855.96875,
+      "overlap": 0,
+      "completeRows": 1,
+      "participantsHidden": false,
+      "labels": [
+        {
+          "text": "停止した理由 · 利用実績を確認してください。",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 16,
+            "y": 87.96875,
+            "width": 453,
+            "height": 46.796875,
+            "bottom": 134.765625
+          }
+        },
+        {
+          "text": "利用実績・復旧へ",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 145.953125,
+            "width": 149.4375,
+            "height": 40.59375,
+            "bottom": 186.546875
+          }
+        },
+        {
+          "text": "コンパクト表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 327.40625,
+            "y": 192.921875,
+            "width": 114.296875,
+            "height": 39.59375,
+            "bottom": 232.515625
+          }
+        },
+        {
+          "text": "参加中の住人を折りたたむ",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 202.90625,
+            "y": 240.703125,
+            "width": 165.359375,
+            "height": 29,
+            "bottom": 269.703125
+          }
+        },
+        {
+          "text": "世界と場を開く",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 20,
+            "y": 389.359375,
+            "width": 40.46875,
+            "height": 40.59375,
+            "bottom": 429.953125
+          }
+        },
+        {
+          "text": "評価を中断しました。残りは送信していません。接続と利用実績を確認して、もう一度「観察を始める」から見直してください。",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 16,
+            "y": 703.546875,
+            "width": 453,
+            "height": 57.59375,
+            "bottom": 761.140625
+          }
+        },
+        {
+          "text": "再開する",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 769.140625,
+            "width": 120,
+            "height": 32.59375,
+            "bottom": 801.734375
+          }
+        },
+        {
+          "text": "停止",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 148.75,
+            "y": 769.140625,
+            "width": 64.375,
+            "height": 32.59375,
+            "bottom": 801.734375
+          }
+        },
+        {
+          "text": "観察をはじめる準備",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 307.078125,
+            "y": 769.140625,
+            "width": 158.734375,
+            "height": 32.59375,
+            "bottom": 801.734375
+          }
+        },
+        {
+          "text": "お手入れ",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 814.625,
+            "width": 91.46875,
+            "height": 32.59375,
+            "bottom": 847.21875
+          }
+        },
+        {
+          "text": "話題の種や情景を届ける",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 421.8125,
+            "y": 808.921875,
+            "width": 44,
+            "height": 44,
+            "bottom": 852.921875
+          }
+        }
+      ]
+    },
+    {
+      "width": 500,
+      "height": 555,
+      "folded": true,
+      "warning": false,
+      "settings": {
+        "x": 112.53125,
+        "y": 156.328125,
+        "width": 78.375,
+        "height": 31,
+        "bottom": 187.328125
+      },
+      "settingsInView": true,
+      "log": {
+        "x": 16,
+        "y": 255.921875,
+        "width": 453,
+        "height": 199.796875,
+        "bottom": 455.71875
+      },
+      "visibleLogHeight": 199.796875,
+      "toolbar": {
+        "x": 16,
+        "y": 455.71875,
+        "width": 453,
+        "height": 86.96875,
+        "bottom": 542.6875
+      },
+      "toolbarPosition": "static",
+      "scrollEnd": 554.96875,
+      "overlap": 0,
+      "completeRows": 3,
+      "participantsHidden": true,
+      "labels": [
+        {
+          "text": "コンパクト表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 109.546875,
+            "width": 114.296875,
+            "height": 39.59375,
+            "bottom": 149.140625
+          }
+        },
+        {
+          "text": "参加中の住人を表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 202.90625,
+            "y": 157.328125,
+            "width": 136.359375,
+            "height": 29,
+            "bottom": 186.328125
+          }
+        },
+        {
+          "text": "世界と場を開く",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 20,
+            "y": 203.328125,
+            "width": 40.46875,
+            "height": 40.59375,
+            "bottom": 243.921875
+          }
+        },
+        {
+          "text": "一時停止",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 455.71875,
+            "width": 120,
+            "height": 32.59375,
+            "bottom": 488.3125
+          }
+        },
+        {
+          "text": "停止",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 148.75,
+            "y": 455.71875,
+            "width": 64.375,
+            "height": 32.59375,
+            "bottom": 488.3125
+          }
+        },
+        {
+          "text": "観察をはじめる準備",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 307.078125,
+            "y": 455.71875,
+            "width": 158.734375,
+            "height": 32.59375,
+            "bottom": 488.3125
+          }
+        },
+        {
+          "text": "お手入れ",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 501.203125,
+            "width": 91.46875,
+            "height": 32.59375,
+            "bottom": 533.796875
+          }
+        },
+        {
+          "text": "話題の種や情景を届ける",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 421.8125,
+            "y": 495.5,
+            "width": 44,
+            "height": 44,
+            "bottom": 539.5
+          }
+        }
+      ]
+    },
+    {
+      "width": 500,
+      "height": 555,
+      "folded": true,
+      "warning": true,
+      "settings": {
+        "x": 112.53125,
+        "y": 239.703125,
+        "width": 78.375,
+        "height": 31,
+        "bottom": 270.703125
+      },
+      "settingsInView": true,
+      "log": {
+        "x": 16,
+        "y": 339.296875,
+        "width": 453,
+        "height": 199.796875,
+        "bottom": 539.09375
+      },
+      "visibleLogHeight": 199.796875,
+      "toolbar": {
+        "x": 16,
+        "y": 539.09375,
+        "width": 453,
+        "height": 214.359375,
+        "bottom": 753.453125
+      },
+      "toolbarPosition": "static",
+      "scrollEnd": 752.96875,
+      "overlap": 0,
+      "completeRows": 3,
+      "participantsHidden": true,
+      "labels": [
+        {
+          "text": "停止した理由 · 利用実績を確認してください。",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 16,
+            "y": 87.96875,
+            "width": 453,
+            "height": 46.796875,
+            "bottom": 134.765625
+          }
+        },
+        {
+          "text": "利用実績・復旧へ",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 145.953125,
+            "width": 149.4375,
+            "height": 40.59375,
+            "bottom": 186.546875
+          }
+        },
+        {
+          "text": "コンパクト表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 327.40625,
+            "y": 192.921875,
+            "width": 114.296875,
+            "height": 39.59375,
+            "bottom": 232.515625
+          }
+        },
+        {
+          "text": "参加中の住人を表示",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 202.90625,
+            "y": 240.703125,
+            "width": 136.359375,
+            "height": 29,
+            "bottom": 269.703125
+          }
+        },
+        {
+          "text": "世界と場を開く",
+          "inView": true,
+          "inScrollRange": true,
+          "box": {
+            "x": 20,
+            "y": 286.703125,
+            "width": 40.46875,
+            "height": 40.59375,
+            "bottom": 327.296875
+          }
+        },
+        {
+          "text": "評価を中断しました。残りは送信していません。接続と利用実績を確認して、もう一度「観察を始める」から見直してください。",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 16,
+            "y": 600.890625,
+            "width": 453,
+            "height": 57.59375,
+            "bottom": 658.484375
+          }
+        },
+        {
+          "text": "再開する",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 666.484375,
+            "width": 120,
+            "height": 32.59375,
+            "bottom": 699.078125
+          }
+        },
+        {
+          "text": "停止",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 148.75,
+            "y": 666.484375,
+            "width": 64.375,
+            "height": 32.59375,
+            "bottom": 699.078125
+          }
+        },
+        {
+          "text": "観察をはじめる準備",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 307.078125,
+            "y": 666.484375,
+            "width": 158.734375,
+            "height": 32.59375,
+            "bottom": 699.078125
+          }
+        },
+        {
+          "text": "お手入れ",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 19.1875,
+            "y": 711.96875,
+            "width": 91.46875,
+            "height": 32.59375,
+            "bottom": 744.5625
+          }
+        },
+        {
+          "text": "話題の種や情景を届ける",
+          "inView": false,
+          "inScrollRange": true,
+          "box": {
+            "x": 421.8125,
+            "y": 706.265625,
+            "width": 44,
+            "height": 44,
+            "bottom": 750.265625
+          }
+        }
+      ]
+    }
+  ]
+}
