@@ -167,6 +167,20 @@ async function openNormalCompanion({ page, context, baseURL }) {
       );
       const originalCatalog = structuredClone(fixture.snapshot.catalog);
       const world = fixture.worlds[0];
+      fixture.snapshot.observationWorlds = fixture.worlds.map(
+        ({ id, name, places }) => ({
+          id,
+          name,
+          revision: 1,
+          selectedPlaceId: places[0]?.id ?? null,
+          places: places.map(({ id: placeId, name: placeName }) => ({
+            id: placeId,
+            name: placeName,
+            worldId: id,
+            revision: 1,
+          })),
+        }),
+      );
       const source = {
         worldId: world.id,
         placeId: world.places[0].id,
@@ -745,7 +759,27 @@ test("budget or usage guidance is visible only for the rejected world, place and
   await place.click();
   await expect(message).toHaveCount(0);
   await expect(usage).toHaveCount(0);
+
+  await second.click();
+  await page.evaluate(() => {
+    window.issue346DelayReview = false;
+  });
+  await companion.getByLabel("観察仲間に話す").fill("別の世界の確認");
+  await prepare.click();
+  await expect(message).toContainText("利用実績や予算期間");
+  await usage.click();
+  const review = page.getByRole("region", { name: "利用量を振り返る" });
+  await expect(
+    review.getByRole("heading", { name: "利用量を振り返る" }),
+  ).toBeFocused();
+  const world = review.getByLabel("利用記録を探す世界");
+  await expect(world).toHaveValue("44444444-4444-4444-8444-444444444444");
+  await expect(world.locator("option:checked")).toHaveText("遠い箱庭");
+  await expect(review.getByLabel("用途", { exact: true })).toHaveValue(
+    "Companion",
+  );
   expect(await page.evaluate(() => window.issue346Commands)).toEqual([
+    "review",
     "review",
     "review",
   ]);

@@ -2,9 +2,11 @@ import { expect, test } from "@playwright/test";
 
 test.use({ hasTouch: true });
 
+const currentWorld = "11111111-1111-4111-8111-111111111111";
+
 for (const width of [1182, 500, 320]) {
   test(
-    "recorded usage and existing budget entry at " + width + "px",
+    "recorded usage starts with the current world at " + width + "px",
     async ({ page, context, baseURL }) => {
       const external = [];
       await context.route("**/*", (route) => {
@@ -21,12 +23,12 @@ for (const width of [1182, 500, 320]) {
       await page.getByRole("button", { name: "利用量", exact: true }).click();
       const review = page.getByRole("region", { name: "利用量を振り返る" });
       await expect(review).toBeVisible();
-      await expect(
-        page.getByRole("heading", { name: "世界のトークン" }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: "世界の上限設定" }),
-      ).toBeVisible();
+      await expect(review.getByLabel("利用記録を探す世界")).toHaveValue(
+        currentWorld,
+      );
+      expect(
+        await page.evaluate(() => window.usageHistoryFixture.calls),
+      ).toEqual([]);
       await expect(review.getByText(/通知だけの設定/)).toBeVisible();
       await review.getByRole("button", { name: "記録を検索" }).click();
       await expect(
@@ -64,6 +66,7 @@ for (const width of [1182, 500, 320]) {
         "query_usage_history",
         "export_usage_history",
       ]);
+      expect(calls[0].args.filter.worldId).toBe(currentWorld);
       expect(calls[1].args.filter).toEqual(calls[0].args.filter);
       expect(calls[1].args.after).not.toBeNull();
       expect(calls[2].args).toEqual(calls[0].args.filter);
@@ -120,12 +123,15 @@ test("filters stay local and late results cannot replace the selected world", as
   await expect(
     review.getByText("グラフに表示できる値がありません。"),
   ).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: "予算期間と過去の調整を見る" }),
-  ).toHaveAttribute("href", "#period-usage-adjustments");
-  await expect(
-    page.getByRole("region", { name: "予算期間の利用量" }),
-  ).toBeVisible();
+  await expect(world).toHaveValue(currentWorld);
+  await expect(review).toContainText(
+    "過去の調整値は、実測の利用量とは区別して保存されています",
+  );
+  const lastSearch = await page.evaluate(() =>
+    window.usageHistoryFixture.calls.at(-1),
+  );
+  expect(lastSearch.command).toBe("query_usage_history");
+  expect(lastSearch.args.filter.worldId).toBe(currentWorld);
 });
 
 test("live and retired worlds with the same label are separately identifiable", async ({

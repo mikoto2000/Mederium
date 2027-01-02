@@ -6,7 +6,7 @@
   </head>
   <body>
     <div id="root"></div>
-    <pre id="resource-ui-result" hidden></pre>
+    <pre id="resource-ui-result" data-stage="mount" hidden></pre>
     <script type="module">
       import React from "react";
       import { createRoot } from "react-dom/client";
@@ -159,7 +159,9 @@
           epoch: "0",
         },
         startPreparation:
-          scene === "models" ? ["ModelMissing", "BudgetMissing"] : [],
+          scene === "models"
+            ? ["ModelMissing", "AccountingReviewRequired"]
+            : [],
         observationPreparation: scene === "observe" ? "Ready" : undefined,
         lifecycle: scene === "dormant" ? "Dormant" : "Paused",
         runIntent: scene === "dormant",
@@ -3568,6 +3570,11 @@
       };
       let observed;
       let stage = "mount";
+      const resultField = document.getElementById("resource-ui-result");
+      const markStage = (next) => {
+        stage = next;
+        resultField.dataset.stage = next;
+      };
       try {
         const root = createRoot(document.getElementById("root"));
         root.render(React.createElement(ResourceApp, { service }));
@@ -3735,6 +3742,7 @@
           await verifyAvatarPaste({ visit, button, wait, check, calls });
         } else if (scene === "navigation") {
           observed = { viewport: [innerWidth, innerHeight] };
+          markStage("navigation-initial-observation");
           await document.fonts.ready;
           await wait(
             () => button("観察").getAttribute("aria-current") === "page",
@@ -3744,6 +3752,7 @@
               .querySelector(".primary-navigation")
               .getBoundingClientRect().height;
           const observationHeaderHeight = headerHeight();
+          markStage("navigation-tab-round-trip");
           await visit("設定");
           check(
             Math.abs(observationHeaderHeight - headerHeight()) <= 1,
@@ -3755,13 +3764,16 @@
               innerWidth === 390,
               "the fixture renders at the exact narrow width",
             );
-          await wait(() => button("世界の予算設定"));
-          button("世界の予算設定").click();
-          await wait(() => button("世界の上限設定"));
+          markStage("navigation-usage-entry");
+          await visit("利用量");
+          const usageWorld = () =>
+            document.querySelector(".reported-usage form select");
+          await wait(() => usageWorld() && button("記録を検索"));
           check(
-            button("利用量").getAttribute("aria-current") === "page",
-            "budget opens usage directly",
+            usageWorld().value === world.id,
+            "usage opens with the observed world selected",
           );
+          markStage("navigation-residents");
           await visit("住人");
           check(
             document.querySelectorAll(".resident-card").length === 24,
@@ -3817,6 +3829,7 @@
           );
           checkCheckbox(assessment, "resident stamina assessment");
           assessment.closest("dialog").close();
+          markStage("navigation-garden-world");
           await visit("箱庭");
           check(
             document.querySelector(".garden-panes .registered-definition")
@@ -3901,6 +3914,7 @@
               document.documentElement.scrollWidth <= innerWidth + 2,
             "the garden has no horizontal overflow",
           );
+          markStage("navigation-garden-place");
           toggle.click();
           await wait(() => toggle.getAttribute("aria-expanded") === "false");
           check(!button("庭"), "the collapsed world hides its place");
@@ -3929,6 +3943,7 @@
           await wait(() => button("この場を観察する"));
           button("この場を観察する").click();
           await wait(() => button("再開する"));
+          markStage("navigation-return");
           await visit("設定");
           check(!nav.querySelector(".world-scope"), "settings are app-wide");
           check(
@@ -3937,8 +3952,8 @@
           );
           await visit("観察");
           check(
-            calls.every((call) => call.command === "world_usage_chart"),
-            "navigation issues only the read-only chart lookup on the usage tab",
+            calls.length === 0,
+            "navigation does not search usage or issue mutation commands",
           );
           check(
             !button("会話履歴"),
@@ -4164,6 +4179,7 @@
 
           observed = { viewport: [innerWidth, innerHeight] };
         } else if (scene === "recovery") {
+          markStage("recovery-stop-notification");
           await wait(() => button("準備を確認") && button("モデルの応答確認"));
           const stopCause = () =>
             document.querySelector("#observation-stop-reason");
@@ -4227,21 +4243,38 @@
           };
           openObservationStop();
           await wait(stopCause);
+          markStage("recovery-accounting");
           snapshot.lastError = "BudgetInsufficient";
           document.dispatchEvent(new Event("visibilitychange"));
           await wait(() =>
-            [...document.querySelectorAll('main [role="alert"]')].some(
-              (alert) => alert.textContent.includes("残量"),
-            ),
+            stopCause()?.textContent.includes("利用の上限で処理を停止しました"),
           );
           check(
-            stopCause()?.textContent.includes("残量") &&
-              !button("モデルの応答確認") &&
-              !!stopCause()?.querySelector("button"),
-            "budget stop links to budget without suggesting a model probe",
+            !button("モデルの応答確認") &&
+              !stopCause()?.querySelector("button"),
+            "a saved budget stop explains the limit without offering a budget edit or model probe",
           );
+          snapshot.lastError = "AccountingReviewRequired";
+          document.dispatchEvent(new Event("visibilitychange"));
+          await wait(() => button("利用実績・復旧へ"));
+          check(
+            stopCause()?.textContent.includes(
+              "利用実績や期間の確認が必要です",
+            ) && !button("モデルの応答確認"),
+            "an accounting stop offers recovery without suggesting a model probe",
+          );
+          const beforeRecovery = calls.length;
+          button("利用実績・復旧へ").click();
+          await wait(() => document.querySelector("#usage-recovery h3"));
+          check(
+            document.activeElement?.textContent === "復旧" &&
+              calls.length === beforeRecovery,
+            "opening recovery focuses its heading without issuing a native command",
+          );
+          markStage("recovery-model-probe");
           snapshot.lastError = "GateClosed";
           document.dispatchEvent(new Event("visibilitychange"));
+          await visit("観察");
           await wait(() => button("モデルの応答確認"));
           const centerY = (label) => {
             const bounds = button(label).getBoundingClientRect();
@@ -4460,7 +4493,7 @@
               recovery: "SettingsChanged",
             },
           ];
-          stage = "memory-review-rejected";
+          markStage("memory-review-rejected");
           await visit("設定");
           await wait(() => button("現在の設定で整理方針を確認"));
           check(
@@ -4472,9 +4505,8 @@
           const alert = () => currentDialog().querySelector('[role="alert"]');
           await wait(() => alert()?.textContent.includes("モデルの応答を確認"));
           check(
-            alert().textContent.includes(
-              "今回の内容と上限を確認できませんでした",
-            ) && alert().textContent.includes("推論は送信していません"),
+            alert().textContent.includes("今回の上限を確認できませんでした") &&
+              alert().textContent.includes("推論を送っていません"),
             "failed memory review explains the unsuccessful step and that nothing was sent",
           );
           check(
@@ -4488,7 +4520,7 @@
             () => inDialog("表示した上限で承認して実行")?.disabled === false,
           );
           check(!alert(), "a fresh review clears earlier error feedback");
-          stage = "memory-recovery-blocked";
+          markStage("memory-recovery-blocked");
           inDialog("表示した上限で承認して実行").click();
           await wait(() => alert());
           check(
@@ -4819,6 +4851,7 @@
           check(mode("summary").value === "low", "declared low reloads");
           observed = { viewport: [innerWidth, innerHeight] };
         } else if (scene === "models") {
+          markStage("models-settings");
           await visit("設定");
           const settings = document.querySelector(
             'section[aria-label="接続とモデル"]',
@@ -4889,6 +4922,7 @@
             "saved timeout is shown",
           );
           document.querySelector("dialog[open]").close();
+          markStage("models-preparation");
           await visit("観察");
           await wait(() => button("準備を確認"));
           check(
@@ -4898,9 +4932,14 @@
           button("準備を確認").click();
           await wait(() => document.querySelector("dialog[open]"));
           check(
-            document
-              .querySelector("dialog[open]")
-              .textContent.includes("世界の予算を設定してください"),
+            [
+              "モデルを登録し、API形式とモデル情報を確認してください",
+              "利用実績や期間の確認が必要です",
+            ].every((reason) =>
+              document
+                .querySelector("dialog[open]")
+                .textContent.includes(reason),
+            ),
             "all native preparation reasons are visible",
           );
           button("箱庭の準備へ").click();
@@ -5720,66 +5759,23 @@
               !document.querySelector("dialog[open]"),
               "management care is also one click",
             );
+            markStage("manage-usage");
+            const beforeUsage = calls.length;
             await visit("利用量");
-            button("世界の上限設定").click();
-            await wait(() =>
-              document.querySelector("dialog[open] form input[name=limit]"),
-            );
-            modal = document.querySelector("dialog[open]");
-            form = modal.querySelector("form");
-            form.elements.limit.value = "9007199254740993";
-            checkCheckbox(
-              form.elements.alertEnabled,
-              "world balance notification",
-            );
-            form.elements.alertEnabled.labels[0].click();
-            form.elements.alertThreshold.value = "33";
-            form.requestSubmit();
-            form.requestSubmit();
-            await wait(
-              () =>
-                commandCount("save_world_tokens") === 1 &&
-                !document.querySelector("dialog[open]"),
-            );
-            const capped = calls.find((c) => c.command === "save_world_tokens")
-              .args.value;
+            await wait(() => button("記録を検索"));
+            const usage = document.querySelector(".reported-usage");
             check(
-              capped.limit === "9007199254740993" &&
-                capped.alertEnabled === false &&
-                capped.alertThreshold === 33,
-              "exact world capacity and notification choices reach native once",
+              usage?.querySelector("form select")?.value === world.id &&
+                usage.textContent.includes(
+                  "APIの料金と請求明細は接続先で確認",
+                ) &&
+                !button("世界の上限設定") &&
+                !document.querySelector("dialog[open]") &&
+                calls.length === beforeUsage &&
+                commandCount("save_world_tokens") === 0,
+              "world usage is read-only and directs users to the provider for limits",
             );
-            button("世界の上限設定").click();
-            await wait(() => document.querySelector("dialog[open] form"));
-            modal = document.querySelector("dialog[open]");
-            form = modal.querySelector("form");
-            form.elements.mode.value = "Uncapped";
-            form.elements.mode.dispatchEvent(
-              new Event("change", { bubbles: true }),
-            );
-            await wait(() => form.elements.uncappedConsent);
-            check(
-              !form.checkValidity(),
-              "uncapped settings require explicit consent",
-            );
-            checkCheckbox(
-              form.elements.uncappedConsent,
-              "uncapped budget consent",
-            );
-            form.elements.uncappedConsent.labels[0].click();
-            form.requestSubmit();
-            await wait(
-              () =>
-                commandCount("save_world_tokens") === 2 &&
-                !document.querySelector("dialog[open]"),
-            );
-            const uncapped = calls.filter(
-              (c) => c.command === "save_world_tokens",
-            )[1].args.value;
-            check(
-              uncapped.mode === "Uncapped" && uncapped.limit === null,
-              "uncapped settings never send an invented capacity",
-            );
+            markStage("manage-resident-avatar");
             await visit("住人");
             button("設定を見る").click();
             await wait(() =>
@@ -5871,19 +5867,18 @@
       } catch (error) {
         errors.push(`fixture interaction failed at ${stage}: ${error.message}`);
       }
-      document.getElementById("resource-ui-result").textContent =
-        JSON.stringify({
-          scene,
-          passed: errors.length === 0,
-          geometry: observed,
-          commands: Object.fromEntries(
-            [...new Set(calls.map((c) => c.command))].map((name) => [
-              name,
-              commandCount(name),
-            ]),
-          ),
-          errors,
-        });
+      resultField.textContent = JSON.stringify({
+        scene,
+        passed: errors.length === 0,
+        geometry: observed,
+        commands: Object.fromEntries(
+          [...new Set(calls.map((c) => c.command))].map((name) => [
+            name,
+            commandCount(name),
+          ]),
+        ),
+        errors,
+      });
     </script>
   </body>
 </html>

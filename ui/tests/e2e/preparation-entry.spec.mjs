@@ -62,7 +62,7 @@ test("preparation entry follows the selected world and place", async ({
   ).toEqual(Array(4).fill("select_observation_scope"));
 });
 
-test("preparation entry stays available during budget waiting and inconclusive reads", async ({
+test("preparation entry stays available during accounting review and inconclusive reads", async ({
   page,
 }) => {
   await page.goto(
@@ -74,9 +74,11 @@ test("preparation entry stays available during budget waiting and inconclusive r
       const snapshot = window.onboardingSnapshot;
       snapshot.observationPreparation = state;
       snapshot.busy = state === "Active";
+      snapshot.startPreparation =
+        state === "Incomplete" ? ["AccountingReviewRequired"] : [];
       document.dispatchEvent(new Event("visibilitychange"));
     }, state);
-  for (const state of [undefined, "Active", "BudgetWaiting"]) {
+  for (const state of [undefined, "Active", "Incomplete"]) {
     await reflectPreparation("Ready");
     await expectBothEntries(page, false);
     await reflectPreparation(state);
@@ -84,8 +86,13 @@ test("preparation entry stays available during budget waiting and inconclusive r
   }
   await button(page, label).click();
   const guide = page.getByRole("region", { name: label });
-  await expect(guide).toContainText("開始すると予算待ちになります");
-  await expect(button(guide, "世界の上限設定")).toBeVisible();
+  await expect(guide).toBeVisible();
+  await expect(guide).toContainText("世界の予算設定は不要です");
+  expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
+  await button(guide, "復旧を確認").click();
+  await expect(
+    page.getByRole("heading", { name: "復旧", exact: true }),
+  ).toBeVisible();
   expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
 });
 

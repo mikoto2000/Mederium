@@ -10,11 +10,14 @@
     frame.addEventListener("load", () => {
       const result = frame.contentDocument.getElementById("resource-ui-result");
       if (!result) return;
+      const wrapperResult = document.getElementById("resource-ui-result");
       const copy = () => {
-        document.getElementById("resource-ui-result").textContent =
-          result.textContent;
+        wrapperResult.dataset.stage = result.dataset.stage;
+        wrapperResult.textContent = result.textContent;
       };
       new MutationObserver(copy).observe(result, {
+        attributes: true,
+        attributeFilter: ["data-stage"],
         childList: true,
         subtree: true,
         characterData: true,
