@@ -81,7 +81,7 @@
 | IMP-016 | 新しい住人を迎えるUI | UX | 好意的評価案 | P1 | 保留 | 一部実装済み | 4.5B/5 | R17 | AC40 |
 | IMP-017 | 初期設定体験 | UX | 好意的評価案・2026-12-17ユーザー体験評価・登録依頼 | P1 | 保留 | 検証中 | Alpha設定改善・準備入口の見直し・箱庭一覧からの登録 | R08/R16/R17/R46/R48/NFR02 | AC46/AC111/AC112/AC137/AC148 |
 | IMP-018 | キャラクターアイコンの任意設定 | FEATURE/UX | AI将来提案・2026-11-30ユーザー要望 | P1 | 未決定 | 設計中 | 未定 | R16 | 未採番（候補） |
-| IMP-019 | WORLDの背景・一般常識契約 | SPEC | AI提案・役割明確化依頼 / [#404](https://github.com/mikoto2000/Mederium/issues/404)・[照合記録](../verification/issue-404/RUN_RESULTS.md#imp-019) | P1 | 採用 | 一部実装済み | 4.5C | R01 | AC43 |
+| IMP-019 | WORLDの背景・一般常識契約 | SPEC | AI提案・役割明確化依頼 / [#404](https://github.com/mikoto2000/Mederium/issues/404)・[照合記録](../verification/issue-404/RUN_RESULTS.md#imp-019) / [#420](https://github.com/mikoto2000/Mederium/issues/420)・[入力案内の検証](../verification/issue-420/RUN_RESULTS.md) | P1 | 採用 | 一部実装済み | 4.5C | R01 | AC43 |
 | IMP-020 | app default LLM | FEATURE | ユーザー要望 | P1 | 採用 | 検証中 | 登録体験 #279 | R17 | AC40 |
 | IMP-021 | 新住人default活動予算 | FEATURE | ユーザー提案 | P1 | 未決定 | 設計中 | 4.5B | R18 | AC40 |
 | IMP-022 | default利用による作成簡素化 | UX | AI提案 | P1 | 採用 | 検証中 | 登録体験 #279 | R17 | AC40 |
@@ -191,7 +191,7 @@
 | IMP-126 | 住人のモデル未指定時にアプリの既定モデルを動的継承する | UX/仕様変更 | 2027-01-02利用者体験評価・AI改善提案への採用指示 / [#381](https://github.com/mikoto2000/Mederium/issues/381) | P1（案） | 採用 | 一部実装済み | #381 動的継承（実行時解決・影響表示） | R17/R46/R48（関連） | AC40/AC137〜140/AC146〜148（関連） |
 | IMP-127 | 観察開始時に配置済み住人の持続力・記憶特性を自動評価する | UX/仕様変更 | 2027-01-02利用者体験評価・AI改善提案への採用指示 / [#382](https://github.com/mikoto2000/Mederium/issues/382) | P2（案） | 採用 | 一部実装済み | #382 評価状況表示と開始連動の限定自動評価（PR #409、専用ブランチ） | R17/R46（関連） | AC40/AC137〜140（関連） |
 | IMP-128 | 観察仲間のチャット・観察日誌・送信確認画面を簡素化する | UX | 2027-01-02利用者体験評価・AI改善提案への採用指示 / [#387](https://github.com/mikoto2000/Mederium/issues/387) | P2（案） | 採用 | 未着手 | 未定 | R16/R49（関連） | AC149〜157（関連） |
-| IMP-129 | 観察仲間のチャット・経過報告が失敗する原因を特定し修正する | BUG/UX | 2027-01-02利用者不具合報告・修正依頼 / [#388](https://github.com/mikoto2000/Mederium/issues/388) | P1（案） | 採用 | 未着手 | 未定 | R49（関連） | AC149〜157（関連） |
+| IMP-129 | 観察仲間のチャット・経過報告が失敗する原因を特定し修正する | BUG/UX | 2027-01-02利用者不具合報告・修正依頼 / [#388](https://github.com/mikoto2000/Mederium/issues/388) | P1（案） | 採用 | 一部実装済み | 未定 | R49（関連） | AC149〜157（関連） |
 | IMP-130 | 観察画面の会話ログを高密度表示にし、既定にする | UX | 2027-01-02利用者体験評価・AI改善提案への採用指示 / [#389](https://github.com/mikoto2000/Mederium/issues/389) | P1（案） | 採用 | 未着手 | 未定 | R16（関連） | AC109（関連） |
 
 
@@ -1185,7 +1185,7 @@ P5対象画面の範囲、共通操作の文字・入力境界・フォーカス
 - 関連受け入れ条件: AC43
 - 関連する改善項目: [IMP-008](#imp-008)、[IMP-009](#imp-009)、[IMP-010](#imp-010)
 - 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
-- 関連Issue: [#404](https://github.com/mikoto2000/Mederium/issues/404)（現行実績・残作業の棚卸し）、[#265](https://github.com/mikoto2000/Mederium/issues/265)（体験の再評価）
+- 関連Issue: [#404](https://github.com/mikoto2000/Mederium/issues/404)（現行実績・残作業の棚卸し）、[#420](https://github.com/mikoto2000/Mederium/issues/420)（入力案内）、[#265](https://github.com/mikoto2000/Mederium/issues/265)（体験の再評価）
 - 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#12](https://github.com/mikoto2000/Mederium/pull/12)
 
 ### 背景・問題
@@ -1208,9 +1208,11 @@ WORLDは世界背景/一般常識のデータ。技術system命令・神視点�
 
 PR #8 の役割定義と PR #12 の当時の記憶経路を、現行の [判断・発話入力試験](../../crates/mederium-desktop/tests/resource_payload.rs)、[要約入力](../../crates/mederium-desktop/src/memory/payload.rs)、[H1 入力](../../crates/mederium-desktop/src/memory/h1.rs)、[登録画面](../../ui/src/ResourceEditors.tsx) と照合。AC43 の WORLD 部分は背景投影と技術命令分離の構造を確認した。 [#404 の証拠](../verification/issue-404/RUN_RESULTS.md#imp-019)
 
+#420 の未統合候補では、共通知識の説明と世界・場・住人の架空例を欄外に表示する。新規登録の空欄と登録済み設定の架空長文を、通常幅・狭幅・文字200%で合成検証した。 [利用者向け案内](../../README.md#世界の背景を書く) · [#420 の証拠](../verification/issue-420/RUN_RESULTS.md)
+
 ### 残作業・未検証事項
 
-共通知識として何を書くか、現実の常識との関係や秘密を書かない理由が案内から分かるかを本人に確認する。自然な活用と過剰説明は [#265](https://github.com/mikoto2000/Mederium/issues/265) の世界・場の評価軸で追跡する。具体的な SYSTEM 文言は提案段階。AC43 の seed／STATE 候補は別範囲。
+共通知識として何を書くか、現実の常識との関係や秘密の扱いが案内から分かるかを本人に確認する。#420 の WebView2・スクリーンリーダーでの確認と main 統合は未実施。自然な活用と過剰説明は [#265](https://github.com/mikoto2000/Mederium/issues/265) の世界・場の評価軸で追跡する。具体的な SYSTEM 文言は提案段階。AC43 の seed／STATE 候補は別範囲。
 
 ### 更新履歴
 
@@ -1219,6 +1221,8 @@ PR #8 の役割定義と PR #12 の当時の記憶経路を、現行の [判断�
 2026-11-29: 登録。2026-11-30: main `b66f593`（当初c368e5c、並行更新も反映）を棚卸し、採否「採用」/対応状況「一部実装済み」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
 
 2027-01-02（#404）: [PR #407](https://github.com/mikoto2000/Mederium/pull/407) の起票履歴を引き継ぎ、PR #8/#12 と現行の判断・発話、非 H1 と H1 の経路を照合し、説明と意味評価の残件を記録。採用／一部実装済みを維持。
+
+2027-01-02（#420）: 世界の背景欄に共通知識の説明と架空の記入例を追加した候補を、空欄・長文・狭幅・文字拡大の合成表示で確認。入力案内は未統合で、観察の意味品質の評価は #265 に残る。採用／一部実装済みを維持。 [検証記録](../verification/issue-420/RUN_RESULTS.md)
 
 <a id="imp-020"></a>
 
@@ -7419,7 +7423,7 @@ ObservationCompanionは有効な承認でsend、それ以外でreview表示に�
 - 登録日: 2027-01-02
 - 優先度: P1（案）
 - 採否: 採用
-- 対応状況: 未着手
+- 対応状況: 一部実装済み
 - 対応フェーズ: 未定
 - 関連要求: R49（関連）
 - 関連受け入れ条件: AC149〜157（関連）、#388の受け入れ条件
@@ -7442,19 +7446,20 @@ ObservationCompanionは有効な承認でsend、それ以外でreview表示に�
 
 ### 現在の実装状況
 
-ObservationCompanion.tsx L139–144のcompanionErrorではConflictとGateClosedを報告と同じ文言に変換する。resource_driver/companion.rs、application/companion.rs、companionTauri.tsで共有実行・エラー変換を確認したが、実際のコード・発生条件・送信段階は未確定。再現・原因特定・実装修正は未着手。
+公開 main `4d8069f` の `companionError` は個別案内のない `Conflict` と `GateClosed` を報告と同じ文言に変換する。#388 の専用ブランチでは、両タブが使うこの既存文言に「詳しい原因は確認できませんでした。」を追記した。ローカル候補で、公開 main への統合は未実施。チャットと経過報告の実原因は双方とも未確認。 [表示調査と検証](../verification/issue-388/RUN_RESULTS.md)
 
 ### 実装・検証の根拠
 
-利用者スクリーンショット2件、[ObservationCompanion.tsx](../../ui/src/ObservationCompanion.tsx)、[companion.rs（実行）](../../crates/mederium-desktop/src/resource_driver/companion.rs)、[companion.rs（IPC）](../../crates/mederium-desktop/src/application/companion.rs)、[companionTauri.ts](../../ui/src/platform/companionTauri.ts)、[#388](https://github.com/mikoto2000/Mederium/issues/388)。起票・静的確認のみ。
+[#388 の画面報告](https://github.com/mikoto2000/Mederium/issues/388)、[既存の表示コード](../../ui/src/ObservationCompanion.tsx)、[既存の個別案内変換](../../ui/src/platform/companionTauri.ts)を照合した。候補の文言と通知欄を静的に検証した。 [実行記録と受け入れ条件別の判定](../verification/issue-388/RUN_RESULTS.md)
 
 ### 残作業・未検証事項
 
-報告と実行ログ／版の照合・原因特定、チャット／日誌双方の合成再現・修正、承認済み1操作／明示確認、観察中／停止中・実行競合、複数世界／場、正当な拒否理由・復旧導線、Unknown／未精算・停止／取消・条件変化・二重操作、下書き・既存日誌・確認済み位置・会計保全・情報境界をNative/domain/DB・Fake IPC/Playwright等で検証する。関連仕様と受入条件を更新する。
+原票が求める体験評価版と返却コードの照合、両操作の原因特定・再現・根本修正、正しい対象での成功と保存、履歴・下書き・確認済み位置・会計記録の保全と実行契約の回帰は未確認。受け入れ条件は未達のため #388 は open。通知欄を共有する #387 の差分は後続で扱う。 [受け入れ条件別の判定](../verification/issue-388/RUN_RESULTS.md#受け入れ条件)
 
 ### 更新履歴
 
 - 2027-01-02: 利用者報告・修正依頼により #388 と IMP-129 を採用／未着手で登録。優先度P1案。
+- 2027-01-02: 公開資料と画面報告を照合し、原因を特定できない場合の文言をローカル候補に追加。採用を維持し、一部実装済みに更新。根本原因の解決と受け入れは未達。 [表示調査と検証](../verification/issue-388/RUN_RESULTS.md)
 
 <a id="imp-130"></a>
 
